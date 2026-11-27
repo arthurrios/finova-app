@@ -1379,6 +1379,12 @@ class MonthCarouselCell: UICollectionViewCell {
     // MARK: - Flip Methods
     
     func flipToBudgetView(allocations: [BudgetAllocation], summary: UnallocatedBudgetSummary) {
+        // A wide screen shows both faces at once and has no flip: refresh both in place (with this
+        // page's own ledger; the caller's data is read for the personal ledger only).
+        guard !isWideLayout else {
+            applyCardFaces()
+            return
+        }
         guard !isShowingBudgetView else { return }
 
         // Set state BEFORE animation to prevent icon flash
@@ -1448,6 +1454,14 @@ class MonthCarouselCell: UICollectionViewCell {
 
     /// Restores budget view state without animation (for when returning from navigation)
     func restoreBudgetViewState(allocations: [BudgetAllocation], summary: UnallocatedBudgetSummary) {
+        // The dashboard remembers the phone's budget face across months and screens (coming back
+        // from Budget History, the tag screens, or after an allocation change). On a wide screen there
+        // is no face to restore: applying the phone's budget face here hid the month card and the
+        // transactions. Refresh both in place instead, with this page's own ledger.
+        guard !isWideLayout else {
+            applyCardFaces()
+            return
+        }
         guard !isShowingBudgetView else { return }
 
         isShowingBudgetView = true

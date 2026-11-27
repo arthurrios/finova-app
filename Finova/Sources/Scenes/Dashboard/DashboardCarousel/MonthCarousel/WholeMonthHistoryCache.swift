@@ -59,6 +59,16 @@ final class WholeMonthHistoryCache {
     }
   }
 
+  /// Drops the cached series, so the next page that asks reads the ledger again. The dashboard calls
+  /// this when it reloads its data: some writes (the Demo seed, a sync, an import) reach the database
+  /// without one of the change notifications above, and a series read before them would otherwise
+  /// stay until the app restarts.
+  func invalidate() {
+    assert(Thread.isMainThread)
+    generation += 1
+    cache.removeAll()
+  }
+
   @objc private func dataChanged() {
     DispatchQueue.main.async { [weak self] in
       self?.generation += 1

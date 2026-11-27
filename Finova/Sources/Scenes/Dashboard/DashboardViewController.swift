@@ -197,6 +197,8 @@ final class DashboardViewController: UIViewController {
     }
 
     private func performDashboardRefresh() {
+        // The wide dashboard's history card reads a cached series; a reload reads it fresh.
+        WholeMonthHistoryCache.shared.invalidate()
         // Invalidate caches so we get fresh data
         viewModel.transactionLedger.invalidateCache()
         TransactionRepository.invalidateCache()
