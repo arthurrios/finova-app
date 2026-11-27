@@ -86,16 +86,23 @@ Until step 3 is done, every iOS Release build/archive and every Android release 
 3. Paste the 6 ids (see "IDs" above for the exact spots):
    - iOS: app id (with `~`), dashboard unit id, settings unit id.
    - Android: app id (with `~`), dashboard unit id, settings unit id.
-4. **Privacy & messaging:**
-   - Create and publish a **European regulations (GDPR)** message, for both apps. Without it,
-     users in the EEA and UK get no ads.
-   - Create and publish a **US states** message, for both apps.
-   - Do **NOT** create an **IDFA explainer** message. If one exists, turn it off. Finova shows its
-     own note before the iOS tracking prompt. (With the current order Google's card does not
-     appear anyway, but keep it off so it can never show.)
-   - Google's form itself cannot be styled from app code; only the editor's own options apply.
-5. **app-ads.txt:** AdMob → Apps → app-ads.txt shows one line. Put it in a file named
-   `app-ads.txt` at the root of the developer website listed in App Store Connect and Play Console.
+4. **Privacy & messaging** (both apps):
+   - **CREATE and publish the European regulations (GDPR, EEA + UK) message.** This is the
+     consent form. Without it the form never shows, and users in the EEA and UK get only
+     "limited ads" (less money).
+   - **CREATE and publish the US states message.**
+   - **Only the "IDFA explainer" message must NOT exist.** If one exists, turn it off. Finova shows
+     its own note before the iOS tracking prompt instead.
+   - Google's forms cannot be styled from app code; only the editor's own options apply.
+5. **app-ads.txt** (proves the ads are really yours):
+   - Copy the line AdMob shows under Apps → app-ads.txt. It looks like
+     `google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0`.
+   - Put it in a plain text file named `app-ads.txt` at the ROOT of the developer website:
+     `https://<your-site>/app-ads.txt`.
+   - Use the same website in both stores: App Store Connect (Marketing URL) and Play Console
+     (Store settings → Website).
+   - If you skip it: many advertisers do not bid on unverified apps, so fewer ads and less money,
+     and AdMob shows a warning on the app.
 6. **Before App Review:** Remote Config `ads_grace_days = 0`; set it back to 3 after approval.
 
 ### Firebase console → Remote Config
@@ -117,7 +124,9 @@ Also: answer "Yes, the app uses the Advertising Identifier" where asked, and kee
 
 ### Play Console (Android)
 - **App content → Ads**: "Yes, my app contains ads".
-- **App content → Advertising ID**: "Yes", purpose **Advertising or marketing**.
+- **App content → Advertising ID**: "Yes, my app uses advertising ID", purpose **Advertising or
+  marketing**. Required: the app declares `com.google.android.gms.permission.AD_ID`, and Play
+  rejects the release until this form is filled.
 - **Data safety**, add (collected and **shared** with Google, not required, encrypted in
   transit, users cannot request deletion through the app):
   - Device or other IDs (advertising ID) — Advertising or marketing, Analytics.
