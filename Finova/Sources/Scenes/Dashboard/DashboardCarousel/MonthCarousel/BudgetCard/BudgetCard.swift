@@ -409,6 +409,26 @@ final class BudgetCard: UIView {
         setupConstraints()
     }
 
+    /// Separator under the header (the normal card) or at the card's top (header collapsed).
+    private lazy var separatorBelowHeaderConstraint = headerSeparator.topAnchor.constraint(
+        equalTo: headerHorizontalStackView.bottomAnchor, constant: Metrics.spacing3)
+    private lazy var separatorAtTopConstraint = headerSeparator.topAnchor.constraint(equalTo: topAnchor)
+
+    /// Wide screens stack this card right under the month card, which already shows the month and the
+    /// same buttons, so the header and its divider line are dropped there to give the chart the room.
+    func setHeaderCollapsed(_ collapsed: Bool) {
+        guard headerHorizontalStackView.isHidden != collapsed else { return }
+        headerHorizontalStackView.isHidden = collapsed
+        headerSeparator.isHidden = collapsed
+        if collapsed {
+            separatorBelowHeaderConstraint.isActive = false
+            separatorAtTopConstraint.isActive = true
+        } else {
+            separatorAtTopConstraint.isActive = false
+            separatorBelowHeaderConstraint.isActive = true
+        }
+    }
+
     private func setupConstraints() {
         // Chart preferred height - extends downward from separator, may overlap footer
         let chartPreferredHeight = chartContainerView.heightAnchor.constraint(equalToConstant: 170)
@@ -421,7 +441,7 @@ final class BudgetCard: UIView {
             headerHorizontalStackView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing6),
 
             // Separator - matches MonthBudgetCard spacing
-            headerSeparator.topAnchor.constraint(equalTo: headerHorizontalStackView.bottomAnchor, constant: Metrics.spacing3),
+            separatorBelowHeaderConstraint,
             headerSeparator.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing6),
             headerSeparator.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing6),
 

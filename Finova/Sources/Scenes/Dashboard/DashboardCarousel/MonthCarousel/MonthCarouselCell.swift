@@ -102,6 +102,21 @@ class MonthCarouselCell: UICollectionViewCell {
     /// Where the search bar, the transaction list and the budget list sit. Below the card on a phone,
     /// beside it on a wide screen.
     private let listColumnGuide = UILayoutGuide()
+    private let leftColumnScroll: UIScrollView = {
+        let scroll = UIScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.showsVerticalScrollIndicator = false
+        scroll.alwaysBounceVertical = true
+        scroll.isHidden = true
+        return scroll
+    }()
+    private let leftColumnStack: UIStackView = {
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = Metrics.spacing4
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        return stack
+    }()
     /// Wide screens only: the last six months of the whole-month budget under the budget card, with
     /// the way into the full Budget History screen. Hidden on a phone.
     private lazy var historyPreview: AllocationHistoryPreviewView = {
@@ -803,40 +818,40 @@ class MonthCarouselCell: UICollectionViewCell {
     
     private func setupConstraints() {
         contentView.addLayoutGuide(listColumnGuide)
-        contentView.addSubview(historyPreview)
-        NSLayoutConstraint.activate([
-            historyPreview.topAnchor.constraint(equalTo: budgetCard.bottomAnchor, constant: Metrics.spacing4),
-            historyPreview.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
-            historyPreview.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
-        ])
         NSLayoutConstraint.activate([
             listColumnGuide.topAnchor.constraint(equalTo: contentView.topAnchor),
             listColumnGuide.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
         ])
 
-        // Phone layout: one column, the lists below the card. These are the exact constraints the
-        // cell always had, so an iPhone renders the same as before.
-        compactConstraints = [
-            budgetCard.topAnchor.constraint(equalTo: monthCard.topAnchor),
-            monthCard.trailingAnchor.constraint(
-                equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
-            listColumnGuide.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
-            listColumnGuide.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
-            searchContainerView.topAnchor.constraint(
-                equalTo: monthCard.bottomAnchor, constant: Metrics.spacing4),
-            allocationsTableHeaderView.topAnchor.constraint(
-                equalTo: budgetCard.bottomAnchor, constant: Metrics.spacing4),
-        ]
-
-        // Wide layout (iPad, open Duo): the card on the left, the lists on the right, both from the top.
-        wideConstraints = [
-            // Both cards at once, the budget card under the month card. No flip on a wide screen.
-            budgetCard.topAnchor.constraint(equalTo: monthCard.bottomAnchor, constant: Metrics.spacing4),
-            monthCard.widthAnchor.constraint(
+        // Wide screens only: the left column scrolls and holds the month card, the budget card and
+        // the history preview, stacked. Hidden (and empty) on a phone.
+        contentView.addSubview(leftColumnScroll)
+        leftColumnScroll.addSubview(leftColumnStack)
+        NSLayoutConstraint.activate([
+            leftColumnScroll.topAnchor.constraint(equalTo: contentView.topAnchor),
+            leftColumnScroll.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            leftColumnScroll.leadingAnchor.constraint(
+                equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
+            leftColumnScroll.widthAnchor.constraint(
                 equalTo: contentView.widthAnchor, multiplier: LayoutMetrics.leadingColumnFraction,
                 constant: -Metrics.spacing4),
+            leftColumnStack.topAnchor.constraint(
+                equalTo: leftColumnScroll.contentLayoutGuide.topAnchor, constant: Metrics.spacing4),
+            leftColumnStack.leadingAnchor.constraint(equalTo: leftColumnScroll.contentLayoutGuide.leadingAnchor),
+            leftColumnStack.trailingAnchor.constraint(equalTo: leftColumnScroll.contentLayoutGuide.trailingAnchor),
+            leftColumnStack.bottomAnchor.constraint(
+                equalTo: leftColumnScroll.contentLayoutGuide.bottomAnchor, constant: -Metrics.spacing4),
+            leftColumnStack.widthAnchor.constraint(equalTo: leftColumnScroll.frameLayoutGuide.widthAnchor),
+        ])
+
+        // Phone layout: one column, the lists below the card. The exact constraints the cell always
+        // had, so an iPhone renders the same as before.
+        compactConstraints = makePhoneCardConstraints()
+
+        // Wide layout (iPad, open Duo): the scrolling card column on the left, the lists on the right.
+        wideConstraints = [
             listColumnGuide.leadingAnchor.constraint(
-                equalTo: monthCard.trailingAnchor, constant: LayoutMetrics.columnGap),
+                equalTo: leftColumnScroll.trailingAnchor, constant: LayoutMetrics.columnGap),
             listColumnGuide.trailingAnchor.constraint(
                 equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
             searchContainerView.topAnchor.constraint(
@@ -857,14 +872,6 @@ class MonthCarouselCell: UICollectionViewCell {
         NSLayoutConstraint.activate(compactConstraints)
 
         NSLayoutConstraint.activate([
-            monthCard.topAnchor.constraint(equalTo: contentView.topAnchor, constant: Metrics.spacing4),
-            monthCard.leadingAnchor.constraint(
-                equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
-            
-            // BudgetCard overlays monthCard on a phone (the two flip); see compact/wide sets.
-            budgetCard.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
-            budgetCard.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
-            
             searchContainerView.leadingAnchor.constraint(equalTo: listColumnGuide.leadingAnchor),
             searchContainerView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor),
             searchContainerView.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
@@ -1528,6 +1535,28 @@ class MonthCarouselCell: UICollectionViewCell {
         return max(100, min(availableHeight - 10, Metrics.transactionsTableHeight + 100))
     }
     
+    /// The phone layout's card constraints: the month card full width at the top, the budget card
+    /// over it (the two flip), the lists below. Built fresh each time, because moving the cards into
+    /// the wide column removes every constraint that touched them.
+    private func makePhoneCardConstraints() -> [NSLayoutConstraint] {
+        [
+            monthCard.topAnchor.constraint(equalTo: contentView.topAnchor, constant: Metrics.spacing4),
+            monthCard.leadingAnchor.constraint(
+                equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
+            monthCard.trailingAnchor.constraint(
+                equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
+            budgetCard.topAnchor.constraint(equalTo: monthCard.topAnchor),
+            budgetCard.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
+            budgetCard.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
+            listColumnGuide.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
+            listColumnGuide.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
+            searchContainerView.topAnchor.constraint(
+                equalTo: monthCard.bottomAnchor, constant: Metrics.spacing4),
+            allocationsTableHeaderView.topAnchor.constraint(
+                equalTo: budgetCard.bottomAnchor, constant: Metrics.spacing4),
+        ]
+    }
+
     /// Switches between the phone and the wide layout. A no-op unless the width crosses
     /// `LayoutMetrics.wideMinWidth`, which no iPhone does.
     private func applyLayoutMode(forWidth width: CGFloat) {
@@ -1537,9 +1566,23 @@ class MonthCarouselCell: UICollectionViewCell {
         isWideLayout = wide
         if wide {
             NSLayoutConstraint.deactivate(compactConstraints)
+            // Into the scrolling left column, in reading order.
+            for card in [monthCard, budgetCard, historyPreview] as [UIView] {
+                card.removeFromSuperview()
+                leftColumnStack.addArrangedSubview(card)
+            }
+            leftColumnScroll.isHidden = false
             NSLayoutConstraint.activate(wideConstraints)
         } else {
             NSLayoutConstraint.deactivate(wideConstraints)
+            for card in [monthCard, budgetCard, historyPreview] as [UIView] {
+                card.removeFromSuperview()
+            }
+            leftColumnScroll.isHidden = true
+            // Back where the phone layout has them: the month card first, the budget card over it.
+            contentView.addSubview(monthCard)
+            contentView.addSubview(budgetCard)
+            compactConstraints = makePhoneCardConstraints()
             NSLayoutConstraint.activate(compactConstraints)
         }
         applyCardFaces()
@@ -1551,6 +1594,7 @@ class MonthCarouselCell: UICollectionViewCell {
     private func applyCardFaces() {
         monthCard.setFlipControlHidden(isWideLayout)
         budgetCard.setFlipBackHidden(isWideLayout)
+        budgetCard.setHeaderCollapsed(isWideLayout)
         guard isWideLayout else {
             historyPreviewHasData = false
             historyPreview.isHidden = true
@@ -1604,22 +1648,10 @@ class MonthCarouselCell: UICollectionViewCell {
         }
     }
 
-    /// Shows the preview only when it has data and fits between the budget card and the floating +
-    /// button. A squeezed chart reads worse than none, so it is hidden rather than compressed.
+    /// The preview shows on a wide screen when it has a series. The left column scrolls, so there is
+    /// no space check.
     private func updateHistoryPreviewFit() {
-        guard isWideLayout, historyPreviewHasData, contentView.bounds.width > 0 else {
-            historyPreview.isHidden = true
-            return
-        }
-        let width = monthCard.bounds.width
-        guard width > 0 else { return }
-        let needed = historyPreview.systemLayoutSizeFitting(
-            CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
-            withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel
-        ).height
-        let top = budgetCard.frame.maxY + Metrics.spacing4
-        let limit = contentView.bounds.height - Metrics.addButtonSize - Metrics.spacing6 - Metrics.spacing4
-        historyPreview.isHidden = top + needed > limit
+        historyPreview.isHidden = !(isWideLayout && historyPreviewHasData)
     }
 
 
