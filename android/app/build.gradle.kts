@@ -32,6 +32,13 @@ android {
         // Kept in step with the iOS feature line this build ports (release/v1.6.0).
         versionCode = 9
         versionName = "1.7.0"
+
+        // Ads (1.8.0). Google's official TEST ids: they show "Test Ad" and never pay.
+        // TODO(ads): Arthur, put the real AdMob app id and native ad unit ids in the release block
+        // below once the AdMob app exists. Debug builds keep the test ids forever.
+        manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
+        buildConfigField("String", "AD_UNIT_NATIVE_DASHBOARD", "\"ca-app-pub-3940256099942544/2247696110\"")
+        buildConfigField("String", "AD_UNIT_NATIVE_SETTINGS", "\"ca-app-pub-3940256099942544/2247696110\"")
     }
 
     signingConfigs {
@@ -47,6 +54,10 @@ android {
 
     buildTypes {
         release {
+            // TODO(ads): real ids here, e.g.
+            // manifestPlaceholders["admobAppId"] = "ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY"
+            // buildConfigField("String", "AD_UNIT_NATIVE_DASHBOARD", "\"ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ\"")
+            // buildConfigField("String", "AD_UNIT_NATIVE_SETTINGS", "\"ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ\"")
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             proguardFiles(
@@ -63,6 +74,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -96,6 +108,9 @@ dependencies {
     implementation(libs.androidx.core.splashscreen)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
+    implementation(libs.firebase.config)
+    implementation(libs.play.services.ads)
+    implementation(libs.user.messaging.platform)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.googleid)

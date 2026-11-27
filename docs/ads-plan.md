@@ -25,10 +25,13 @@ budget, card, payment, import, login, onboarding).
 - Both numbers are Remote Config values, so Arthur can change them without a release.
 
 ## Remote switch (Firebase Remote Config)
-- `ads_enabled` (bool, in-app default **true**), `ads_dashboard_enabled`, `ads_settings_enabled`,
-  `ads_grace_days` (default 3).
-- If Remote Config cannot load, the in-app defaults apply. Setting `ads_enabled = false` turns
-  every ad off on the next app start; no release needed.
+- `ads_enabled` (bool, in-app default **false** — approved change), `ads_dashboard_enabled`,
+  `ads_settings_enabled` (default true), `ads_grace_days` (default 3).
+- If Remote Config cannot load, the in-app defaults apply, so **no ads** until Arthur sets
+  `ads_enabled = true` in the Firebase console. App Review and the first 1.8.0 users see a clean
+  app. Setting it back to false turns every ad off on the next app start; no release needed.
+- Debug builds only: a "force ads" switch (iOS launch argument `-FinovaForceAds YES`, Android
+  intent extra `force_ads`) skips Remote Config and the grace period, for testing.
 
 ## "Ads are off" path
 - One small `AdsManager` (iOS) / `AdsController` (Android) decides `shouldShowAds`.

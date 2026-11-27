@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Exchange rates for foreign-currency income (1.7.0). Only currency codes and dates are sent. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Ads (1.8.0): the advertising ID. play-services-ads adds it too; it is written here so the
+         Play Console "Advertising ID" declaration has an obvious source. -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
 
     <application
         android:name=".FinovaApplication"
@@ -13,6 +16,17 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Finova">
+        <!-- AdMob app id. Set in app/build.gradle.kts (test id until Arthur adds the real one). -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="${admobAppId}" />
+        <!-- Start the ads SDK off the main thread, so a cold launch is not slower. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.flag.OPTIMIZE_INITIALIZATION"
+            android:value="true" />
+        <meta-data
+            android:name="com.google.android.gms.ads.flag.OPTIMIZE_AD_LOADING"
+            android:value="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

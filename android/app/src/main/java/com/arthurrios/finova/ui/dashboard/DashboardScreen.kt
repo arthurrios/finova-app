@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.lazy.itemsIndexed
+import com.arthurrios.finova.ads.AdPlacement
+import com.arthurrios.finova.ads.AdsPolicy
+import com.arthurrios.finova.ads.NativeAdSlot
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -185,6 +188,8 @@ fun DashboardScreen(
                         onOpenTags = onOpenTags,
                         onEditTag = onEditTag,
                         onOpenHistory = onOpenHistory,
+                        // Only the settled month carries the ad, so one ad is never in two places.
+                        showsAd = index == pagerState.settledPage,
                     )
                 }
             }
@@ -309,6 +314,7 @@ private fun MonthPage(
     onOpenTags: () -> Unit,
     onEditTag: (String) -> Unit,
     onOpenHistory: (YearMonth) -> Unit,
+    showsAd: Boolean = false,
 ) {
     if (showingBudget) {
         BudgetFace(page, state, actions, onFlip, onOpenBudgets, onOpenAllocation, onOpenTags, onEditTag, onOpenHistory)
@@ -319,6 +325,7 @@ private fun MonthPage(
     val filterActive = !filters.isEmpty(page.month.lengthOfMonth())
     // iOS swaps the card's balance for the shown rows' total whenever a search or filter is on.
     val filteredTotal = if (filterActive || query.isNotBlank()) rows.filteredTotal() else null
+    val adAfterRow = if (showsAd) AdsPolicy.dashboardAdAfterRow(rows.size) else null
     // Like iOS, the card, the search bar and the list header stay put; only the rows scroll,
     // inside the rounded list box that fills the rest of the page.
     Column(
@@ -374,6 +381,9 @@ private fun MonthPage(
                             },
                             onDelete = { onRequestDelete(row) },
                         )
+                        // Ads (1.8.0): one native ad under the third row, part of that row's item so
+                        // the row keys and the swipe-to-delete stay as they were.
+                        if (index == adAfterRow) NativeAdSlot(AdPlacement.DASHBOARD, dividerAbove = true)
                     }
                 }
             }
