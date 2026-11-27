@@ -55,14 +55,18 @@ budget, card, payment, import, login, onboarding).
 - The store answers to change are listed below, under "What Arthur must do".
 
 ## IDs (one place per platform; not secrets)
-- **iOS:** Xcode → Finova target → Build Settings, **Release** column: `FINOVA_ADMOB_APP_ID`,
-  `FINOVA_AD_UNIT_DASHBOARD`, `FINOVA_AD_UNIT_SETTINGS` (in `Finova.xcodeproj/project.pbxproj`,
-  marked `TODO(ads)`). Debug and Demo keep Google's test ids. Info.plist reads these settings.
+- **iOS:** Xcode → Finova target → Build Settings → search "FINOVA_" → **Release** row of
+  `FINOVA_ADMOB_APP_ID`, `FINOVA_AD_UNIT_DASHBOARD`, `FINOVA_AD_UNIT_SETTINGS`. Find them by
+  name: the `TODO(ads)` comment in `project.pbxproj` disappears the next time Xcode saves the file.
+  Debug and Demo keep Google's test ids. Info.plist reads these settings.
 - **Android:** top of `android/app/build.gradle.kts`: `admobRealAppId`,
   `admobRealDashboardUnit`, `admobRealSettingsUnit` (marked `TODO(ads)`). Debug keeps test ids.
-- **Guards:** an App Store archive fails in Xcode Cloud (`ci_scripts/ci_post_xcodebuild.sh`) and
-  an Android release build fails (`checkReleaseAdMobIds`, runs before `preReleaseBuild`) while any
-  test id is left. The Demo app (`*.demo`) is allowed test ids.
+- **Guards** (fail while any test id is left):
+  - iOS: the **"Check AdMob ids"** build phase (`scripts/check_admob_ids.sh`) fails every
+    **Release** build, so archives fail in Xcode Cloud AND in Xcode/CLI on a Mac. Xcode Cloud also
+    re-checks the archived Info.plist in `ci_scripts/ci_post_xcodebuild.sh`. The Demo app is allowed.
+  - Android: `checkReleaseAdMobIds` runs before `packageRelease` / `packageReleaseBundle`, so
+    `assembleRelease` and `bundleRelease` fail. Tests, lint and debug builds are not blocked.
 
 ## Out of scope
 - No "remove ads" purchase yet (could come with Pro later).
@@ -70,7 +74,7 @@ budget, card, payment, import, login, onboarding).
 
 ## What Arthur must do (before 1.7.0 ships)
 
-Until step 3 is done, App Store archives and Android release builds FAIL on purpose.
+Until step 3 is done, every iOS Release build/archive and every Android release APK/bundle FAILS on purpose.
 
 ### AdMob (admob.google.com)
 1. Create 2 apps:

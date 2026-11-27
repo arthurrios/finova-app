@@ -22,7 +22,8 @@ val keystoreProperties = Properties().apply {
 
 // Ads: the AdMob ids, in ONE place. They are not secrets.
 // Release builds use the three REAL ids below; paste Arthur's ids here. Debug builds always use
-// Google's test ids. A release build (assembleRelease / bundleRelease) fails while a test id is left.
+// Google's test ids. Making a release APK or bundle (assembleRelease / bundleRelease) fails while a
+// test id is left.
 val admobTestAppId = "ca-app-pub-3940256099942544~3347511713"
 val admobTestNativeUnit = "ca-app-pub-3940256099942544/2247696110"
 val admobRealAppId = admobTestAppId // TODO(ads): real Android app id, ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY
@@ -130,8 +131,9 @@ dependencies {
     testImplementation(libs.junit)
 }
 
-// Ads: a release build must not ship Google's test ids ("Test Ad", no revenue). Runs before every
-// release build; debug builds and unit tests are not affected.
+// Ads: a release APK or bundle must not ship Google's test ids ("Test Ad", no revenue). Hooked only
+// to the release packaging tasks (assembleRelease / bundleRelease reach them), so `test`, `lint` and
+// `build`-style checks keep working while the test ids are still in place.
 val checkReleaseAdMobIds by tasks.registering {
     doLast {
         val ids = mapOf(
@@ -148,4 +150,5 @@ val checkReleaseAdMobIds by tasks.registering {
         }
     }
 }
-tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseAdMobIds) }
+tasks.matching { it.name == "packageRelease" || it.name == "packageReleaseBundle" }
+    .configureEach { dependsOn(checkReleaseAdMobIds) }
