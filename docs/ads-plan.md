@@ -79,6 +79,8 @@ in Remote Config until it is done). With test ids in a release build, users see 
    optionally an IDFA explainer message. Without a published GDPR message, EEA users get no ads.
 5. Add `app-ads.txt` (the line AdMob gives) at the root of the developer website listed in
    App Store Connect and Play Console.
+6. Before submitting to App Review: Remote Config `ads_grace_days = 0`; back to 3 after
+   approval. See "App Review note" below.
 
 ### Firebase console → Remote Config
 Add these parameters (in-app defaults in brackets): `ads_enabled` [true],
@@ -118,13 +120,23 @@ Also: answer "Yes, the app uses the Advertising Identifier" where asked, and kee
 
 ## App Review note (paste into App Store Connect → App Review Information → Notes)
 
-Finova 1.8.0 shows Google AdMob native ads in two places only: one ad row in the dashboard
-transaction list (below the third transaction, when the month has at least three) and one ad
-card at the bottom of Settings. Each ad is labeled "Ad". There are no full-screen, video or
-app-open ads, and no ads inside any flow (adding a transaction, budgets, cards, payments,
-sign-in). Ads start 3 days after install, so a fresh install shows none at first. The App
-Tracking Transparency prompt appears only once ads are about to load, after Google's consent
-form where that form applies; declining tracking gives non-personalized ads. To see the ads
-in review, use an install older than 3 days, or tell us and we will set the grace period to 0
-in Remote Config for the review. Ad choices: Settings → About → "Privacy choices" (shown in
-regions where consent rules apply).
+**Before you submit:** in Firebase Remote Config set `ads_grace_days = 0` and publish. A fresh
+install (which is what App Review uses) then shows the consent form (where it applies), the
+tracking prompt and ads the first time the dashboard opens. The app reads Remote Config before
+it checks the grace period, so this works on a first launch. After approval, set it back to 3.
+Without this, the reviewer sees no ads and no tracking prompt, while the app declares tracking —
+a common rejection (Guideline 2.1 / 5.1.2, "could not locate the App Tracking Transparency
+prompt").
+
+Note to paste:
+
+> Finova shows Google AdMob native ads in two places only: one ad row in the dashboard
+> transaction list (below the third transaction, when the month has at least three) and one
+> ad card at the bottom of Settings. Each ad is labeled "Ad". There are no full-screen, video
+> or app-open ads, and no ads inside any flow (adding a transaction, budgets, cards, payments,
+> sign-in). The App Tracking Transparency prompt appears the first time the dashboard opens
+> after sign-in, after Google's consent form in regions where that form applies. Declining
+> tracking gives non-personalized ads. To review: sign in, open the dashboard (the prompt
+> appears), add three transactions to see the dashboard ad, then open Settings to see the
+> Settings ad. Ad privacy choices: Settings → About → "Privacy choices" (shown in regions
+> where consent rules apply).
