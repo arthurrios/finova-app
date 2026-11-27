@@ -687,7 +687,7 @@ class MonthCarouselCell: UICollectionViewCell {
             ? "budget.allocations.emptyState.description".localized
             : "budget.allocations.emptyState.filtered".localized
 
-        if isShowingBudgetView {
+        if isShowingBudgetView || isWideLayout {
             let hasContent = visibleRowCount > 0
             allocationsTableView.isHidden = !hasContent
             allocationsEmptyStateView.isHidden = hasContent
@@ -821,8 +821,18 @@ class MonthCarouselCell: UICollectionViewCell {
                 equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
             searchContainerView.topAnchor.constraint(
                 equalTo: contentView.topAnchor, constant: Metrics.spacing4),
+            // Both lists on the right: the budget categories sit under the transactions, below
+            // whichever of the table or its empty state is showing.
             allocationsTableHeaderView.topAnchor.constraint(
-                equalTo: contentView.topAnchor, constant: Metrics.spacing4),
+                greaterThanOrEqualTo: transactionTableView.bottomAnchor, constant: Metrics.spacing4),
+            allocationsTableHeaderView.topAnchor.constraint(
+                greaterThanOrEqualTo: emptyStateView.bottomAnchor, constant: Metrics.spacing4),
+            {
+                let pullUp = allocationsTableHeaderView.topAnchor.constraint(
+                    equalTo: tableHeaderView.bottomAnchor, constant: Metrics.spacing4)
+                pullUp.priority = .defaultLow
+                return pullUp
+            }(),
         ]
         NSLayoutConstraint.activate(compactConstraints)
 
@@ -1028,6 +1038,23 @@ class MonthCarouselCell: UICollectionViewCell {
         layoutIfNeeded()
     }
     
+    /// Wide layout: the right column holds both lists, transactions on top and budget categories
+    /// below, from the top of the card stack down to just above the floating + button. They share
+    /// the height 55/45. Each gets at least 100 pt.
+    private func wideListHeights() -> (transactions: CGFloat, allocations: CGFloat) {
+        let cellHeight = contentView.bounds.height > 0 ? contentView.bounds.height : bounds.height
+        let fixed =
+            Metrics.spacing4  // top
+            + Metrics.inputHeight + Metrics.spacing3  // search
+            + Metrics.spacing11  // transactions header
+            + Metrics.spacing4  // gap between the lists
+            + Metrics.spacing11 + (tagStripHeightConstraint?.constant ?? 0)  // categories header + chips
+            + Metrics.spacing4 + 10  // bottom padding
+            + Metrics.addButtonSize + Metrics.spacing6  // the floating + button
+        let shared = max(200, cellHeight - fixed)
+        return (max(100, (shared * 0.55).rounded(.down)), max(100, (shared * 0.45).rounded(.down)))
+    }
+
     private func calculateAvailableHeightForTable() -> CGFloat {
         // Get the cell's available height (use contentView for collection view cells)
         let cellHeight = contentView.bounds.height > 0 ? contentView.bounds.height : bounds.height
@@ -1064,8 +1091,7 @@ class MonthCarouselCell: UICollectionViewCell {
         
         // Available height for table is total height minus fixed components
         let availableHeight = cellHeight - fixedComponentsHeight
-        // The list column reaches the bottom of the screen, so leave room for the floating + button.
-        if isWideLayout { return max(100, availableHeight - 10 - Metrics.addButtonSize - Metrics.spacing6) }
+        if isWideLayout { return wideListHeights().transactions }
         
         // Return the available height, but ensure it's at least 0 and not more than the default max
         // Use a minimum of 100 to ensure at least one row can be shown
@@ -1476,8 +1502,7 @@ class MonthCarouselCell: UICollectionViewCell {
         let fixedComponentsHeight = topPadding + cardBlockHeight + tableHeaderHeight + bottomPadding
 
         let availableHeight = cellHeight - fixedComponentsHeight
-        // The list column reaches the bottom of the screen, so leave room for the floating + button.
-        if isWideLayout { return max(100, availableHeight - 10 - Metrics.addButtonSize - Metrics.spacing6) }
+        if isWideLayout { return wideListHeights().allocations }
 
         return max(100, min(availableHeight - 10, Metrics.transactionsTableHeight + 100))
     }
@@ -1507,6 +1532,9 @@ class MonthCarouselCell: UICollectionViewCell {
         budgetCard.setFlipBackHidden(isWideLayout)
         guard isWideLayout else {
             budgetCard.isHidden = !isShowingBudgetView
+            if !isShowingBudgetView {
+                setAllocationsViewsHidden(true, hasContent: false)
+            }
             return
         }
         if isShowingBudgetView {
@@ -1522,10 +1550,11 @@ class MonthCarouselCell: UICollectionViewCell {
         }
         monthCard.isHidden = false
         budgetCard.isHidden = false
-        setAllocationsViewsHidden(true, hasContent: false)
+        allocationsTableView.isUserInteractionEnabled = true
         if currentMonthAnchor > 0 {
             rebuildAllocationsUI()
         }
+        setAllocationsViewsHidden(false, hasContent: visibleRowCount > 0)
     }
 
     override func layoutSubviews() {
@@ -1546,7 +1575,7 @@ class MonthCarouselCell: UICollectionViewCell {
         // Update allocations table height when in budget view. Uses `visibleRowCount`, which is what
         // `numberOfRowsInSection` returns - this used to pass `currentAllocations.count`, dropping the
         // unallocated-spending rows, so a month with only off-plan spend never recomputed at all.
-        if isShowingBudgetView && visibleRowCount > 0 {
+        if (isShowingBudgetView || isWideLayout) && visibleRowCount > 0 {
             updateAllocationsTableHeight(count: visibleRowCount)
         }
         
