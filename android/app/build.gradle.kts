@@ -135,12 +135,14 @@ dependencies {
 // to the release packaging tasks (assembleRelease / bundleRelease reach them), so `test`, `lint` and
 // `build`-style checks keep working while the test ids are still in place.
 val checkReleaseAdMobIds by tasks.registering {
+    // Copied into plain values here, so the task holds no reference to the build script
+    // (the configuration cache cannot store script objects).
+    val ids = mapOf(
+        "admobRealAppId" to admobRealAppId,
+        "admobRealDashboardUnit" to admobRealDashboardUnit,
+        "admobRealSettingsUnit" to admobRealSettingsUnit,
+    )
     doLast {
-        val ids = mapOf(
-            "admobRealAppId" to admobRealAppId,
-            "admobRealDashboardUnit" to admobRealDashboardUnit,
-            "admobRealSettingsUnit" to admobRealSettingsUnit,
-        )
         val bad = ids.filter { (_, id) -> id.contains("3940256099942544") || !id.startsWith("ca-app-pub-") }
         if (bad.isNotEmpty()) {
             throw GradleException(
