@@ -164,7 +164,7 @@ final class AdsManager: NSObject {
     /// so users only see Finova's design (Arthur, 2026-11-27).
     private func gatherConsent(from viewController: UIViewController) {
         let info = ConsentInformation.shared
-        info.requestConsentInfoUpdate(with: RequestParameters()) { [weak self, weak viewController] error in
+        info.requestConsentInfoUpdate(with: Self.consentParameters()) { [weak self, weak viewController] error in
             if let error { logWarning("Consent info update: \(error.localizedDescription)") }
             guard let self else { return }
             guard error == nil, let viewController else {
@@ -181,8 +181,24 @@ final class AdsManager: NSObject {
                 }
             }
         }
-        // Consent from an earlier launch: start now, without waiting for the update.
-        if info.canRequestAds { startSDK() }
+        // Consent from an earlier launch: start now, without waiting for the update — but only
+        // when tracking is already decided, so no ad is ever asked for before the tracking prompt.
+        if info.canRequestAds, ATTrackingManager.trackingAuthorizationStatus != .notDetermined { startSDK() }
+    }
+
+    /// Debug builds only: `-FinovaConsentEEA YES` makes Google treat this device as being in the
+    /// EEA and forgets earlier consent, to test the GDPR form. Simulators are test devices already.
+    private static func consentParameters() -> RequestParameters {
+        let parameters = RequestParameters()
+        #if DEBUG
+            if UserDefaults.standard.bool(forKey: "FinovaConsentEEA") {
+                ConsentInformation.shared.reset()
+                let debug = DebugSettings()
+                debug.geography = .EEA
+                parameters.debugSettings = debug
+            }
+        #endif
+        return parameters
     }
 
     /// Finova's note, then the system tracking prompt — only while tracking is undecided. A "no"
