@@ -113,8 +113,19 @@ final class BudgetHistoryViewController: UIViewController {
         }
     }
 
+    /// Set once, so a range the user picks later is kept when coming back to this screen.
+    private var didApplyWideRange = false
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        // A wide screen (iPad, iPhone Duo inner screen) opens on twelve months: the dashboard's history
+        // card there shows twelve, so the insight tiles here read the same months and the same numbers.
+        if !didApplyWideRange {
+            didApplyWideRange = true
+            if LayoutMetrics.isWide(view.bounds.width) {
+                viewModel.range = .twelveMonths
+            }
+        }
         viewModel.load()
     }
 
