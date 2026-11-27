@@ -99,6 +99,13 @@ class MonthCarouselCell: UICollectionViewCell {
     private var tableHeightConstraint: NSLayoutConstraint?
     private var allocationsTableHeightConstraint: NSLayoutConstraint?
     private var monthCardHeightConstraint: NSLayoutConstraint?
+    /// Where the search bar, the transaction list and the budget list sit. Below the card on a phone,
+    /// beside it on a wide screen.
+    private let listColumnGuide = UILayoutGuide()
+    private var compactConstraints: [NSLayoutConstraint] = []
+    private var wideConstraints: [NSLayoutConstraint] = []
+    /// True when the cell is wide enough for the two-column layout (never on an iPhone).
+    private(set) var isWideLayout = false
     private var originalMonthCardHeight: CGFloat = 0  // Stored once, never changes
     private var isSearchActive: Bool = false
     var currentFilters = TransactionFilters()
@@ -781,22 +788,53 @@ class MonthCarouselCell: UICollectionViewCell {
     }
     
     private func setupConstraints() {
+        contentView.addLayoutGuide(listColumnGuide)
+        NSLayoutConstraint.activate([
+            listColumnGuide.topAnchor.constraint(equalTo: contentView.topAnchor),
+            listColumnGuide.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+        ])
+
+        // Phone layout: one column, the lists below the card. These are the exact constraints the
+        // cell always had, so an iPhone renders the same as before.
+        compactConstraints = [
+            monthCard.trailingAnchor.constraint(
+                equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
+            listColumnGuide.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
+            listColumnGuide.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
+            searchContainerView.topAnchor.constraint(
+                equalTo: monthCard.bottomAnchor, constant: Metrics.spacing4),
+            allocationsTableHeaderView.topAnchor.constraint(
+                equalTo: budgetCard.bottomAnchor, constant: Metrics.spacing4),
+        ]
+
+        // Wide layout (iPad, open Duo): the card on the left, the lists on the right, both from the top.
+        wideConstraints = [
+            monthCard.widthAnchor.constraint(
+                equalTo: contentView.widthAnchor, multiplier: LayoutMetrics.leadingColumnFraction,
+                constant: -Metrics.spacing4),
+            listColumnGuide.leadingAnchor.constraint(
+                equalTo: monthCard.trailingAnchor, constant: LayoutMetrics.columnGap),
+            listColumnGuide.trailingAnchor.constraint(
+                equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
+            searchContainerView.topAnchor.constraint(
+                equalTo: contentView.topAnchor, constant: Metrics.spacing4),
+            allocationsTableHeaderView.topAnchor.constraint(
+                equalTo: contentView.topAnchor, constant: Metrics.spacing4),
+        ]
+        NSLayoutConstraint.activate(compactConstraints)
+
         NSLayoutConstraint.activate([
             monthCard.topAnchor.constraint(equalTo: contentView.topAnchor, constant: Metrics.spacing4),
             monthCard.leadingAnchor.constraint(
                 equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
-            monthCard.trailingAnchor.constraint(
-                equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
             
             // BudgetCard overlays monthCard but doesn't affect its height
             budgetCard.topAnchor.constraint(equalTo: monthCard.topAnchor),
             budgetCard.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
             budgetCard.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
             
-            searchContainerView.topAnchor.constraint(
-                equalTo: monthCard.bottomAnchor, constant: Metrics.spacing4),
-            searchContainerView.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
-            searchContainerView.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
+            searchContainerView.leadingAnchor.constraint(equalTo: listColumnGuide.leadingAnchor),
+            searchContainerView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor),
             searchContainerView.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
             
             searchInput.topAnchor.constraint(equalTo: searchContainerView.topAnchor),
@@ -814,19 +852,19 @@ class MonthCarouselCell: UICollectionViewCell {
         NSLayoutConstraint.activate([
             tableHeaderView.topAnchor.constraint(
                 equalTo: searchContainerView.bottomAnchor, constant: Metrics.spacing3),
-            tableHeaderView.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
-            tableHeaderView.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
+            tableHeaderView.leadingAnchor.constraint(equalTo: listColumnGuide.leadingAnchor),
+            tableHeaderView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor),
             
             transactionTableView.topAnchor.constraint(equalTo: tableHeaderView.bottomAnchor),
-            transactionTableView.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
-            transactionTableView.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
+            transactionTableView.leadingAnchor.constraint(equalTo: listColumnGuide.leadingAnchor),
+            transactionTableView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor),
             // Remove bottom constraint - we'll use height constraint only to prevent compression
             // transactionTableView.bottomAnchor.constraint(
             //   lessThanOrEqualTo: contentView.bottomAnchor, constant: -Metrics.spacing4),
             
             emptyStateView.topAnchor.constraint(equalTo: tableHeaderView.bottomAnchor),
-            emptyStateView.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
-            emptyStateView.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
+            emptyStateView.leadingAnchor.constraint(equalTo: listColumnGuide.leadingAnchor),
+            emptyStateView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor),
             emptyStateView.heightAnchor.constraint(equalToConstant: Metrics.tableEmptyViewHeight),
             
             emptyStateIconImageView.leadingAnchor.constraint(
@@ -844,25 +882,23 @@ class MonthCarouselCell: UICollectionViewCell {
 
         // Allocations table constraints - positioned directly below budgetCard (no search bar)
         NSLayoutConstraint.activate([
-            allocationsTableHeaderView.topAnchor.constraint(
-                equalTo: budgetCard.bottomAnchor, constant: Metrics.spacing4),
-            allocationsTableHeaderView.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
-            allocationsTableHeaderView.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
+            allocationsTableHeaderView.leadingAnchor.constraint(equalTo: listColumnGuide.leadingAnchor),
+            allocationsTableHeaderView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor),
 
             // The strip sits between the header and both content views, so those two now hang off it
             // rather than off the header. At zero height it is layout-neutral.
             allocationTagStripView.topAnchor.constraint(
                 equalTo: allocationsTableHeaderView.bottomAnchor),
-            allocationTagStripView.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
-            allocationTagStripView.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
+            allocationTagStripView.leadingAnchor.constraint(equalTo: listColumnGuide.leadingAnchor),
+            allocationTagStripView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor),
 
             allocationsTableView.topAnchor.constraint(equalTo: allocationTagStripView.bottomAnchor),
-            allocationsTableView.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
-            allocationsTableView.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
+            allocationsTableView.leadingAnchor.constraint(equalTo: listColumnGuide.leadingAnchor),
+            allocationsTableView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor),
 
             allocationsEmptyStateView.topAnchor.constraint(equalTo: allocationTagStripView.bottomAnchor),
-            allocationsEmptyStateView.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
-            allocationsEmptyStateView.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
+            allocationsEmptyStateView.leadingAnchor.constraint(equalTo: listColumnGuide.leadingAnchor),
+            allocationsEmptyStateView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor),
             allocationsEmptyStateView.heightAnchor.constraint(equalToConstant: Metrics.tableEmptyViewHeight),
 
             allocationsEmptyStateIconImageView.leadingAnchor.constraint(
@@ -1014,13 +1050,17 @@ class MonthCarouselCell: UICollectionViewCell {
         let tableHeaderHeight = Metrics.spacing11
         let bottomPadding = Metrics.spacing4
         
-        // Sum of all fixed components
+        // Sum of all fixed components. In the wide layout the card is in the other column, so the
+        // list column starts at the top and may use the whole height.
+        let cardBlockHeight = isWideLayout ? 0 : monthCardHeight + spacingAfterCard
         let fixedComponentsHeight =
-        topPadding + monthCardHeight + spacingAfterCard + searchContainerHeight + spacingAfterSearch
+        topPadding + cardBlockHeight + searchContainerHeight + spacingAfterSearch
         + tableHeaderHeight + bottomPadding
         
         // Available height for table is total height minus fixed components
         let availableHeight = cellHeight - fixedComponentsHeight
+        // The list column reaches the bottom of the screen, so leave room for the floating + button.
+        if isWideLayout { return max(100, availableHeight - 10 - Metrics.addButtonSize - Metrics.spacing6) }
         
         // Return the available height, but ensure it's at least 0 and not more than the default max
         // Use a minimum of 100 to ensure at least one row can be shown
@@ -1427,14 +1467,34 @@ class MonthCarouselCell: UICollectionViewCell {
         let tableHeaderHeight = Metrics.spacing11 + (tagStripHeightConstraint?.constant ?? 0)
         let bottomPadding = Metrics.spacing4
 
-        let fixedComponentsHeight = topPadding + budgetCardHeight + spacingAfterCard + tableHeaderHeight + bottomPadding
+        let cardBlockHeight = isWideLayout ? 0 : budgetCardHeight + spacingAfterCard
+        let fixedComponentsHeight = topPadding + cardBlockHeight + tableHeaderHeight + bottomPadding
 
         let availableHeight = cellHeight - fixedComponentsHeight
+        // The list column reaches the bottom of the screen, so leave room for the floating + button.
+        if isWideLayout { return max(100, availableHeight - 10 - Metrics.addButtonSize - Metrics.spacing6) }
 
         return max(100, min(availableHeight - 10, Metrics.transactionsTableHeight + 100))
     }
     
+    /// Switches between the phone and the wide layout. A no-op unless the width crosses
+    /// `LayoutMetrics.wideMinWidth`, which no iPhone does.
+    private func applyLayoutMode(forWidth width: CGFloat) {
+        guard width > 0 else { return }
+        let wide = LayoutMetrics.isWide(width)
+        guard wide != isWideLayout else { return }
+        isWideLayout = wide
+        if wide {
+            NSLayoutConstraint.deactivate(compactConstraints)
+            NSLayoutConstraint.activate(wideConstraints)
+        } else {
+            NSLayoutConstraint.deactivate(wideConstraints)
+            NSLayoutConstraint.activate(compactConstraints)
+        }
+    }
+
     override func layoutSubviews() {
+        applyLayoutMode(forWidth: contentView.bounds.width)
         super.layoutSubviews()
 
         // Always ensure the month card height is set/restored to original

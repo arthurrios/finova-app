@@ -94,9 +94,8 @@ final class AddAllocationModalViewController: UIViewController {
     }
 
     private func setupConstraints() {
+        NSLayoutConstraint.activate(contentView.readableSheetHorizontalConstraints(in: view))
         NSLayoutConstraint.activate([
-            contentView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            contentView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             contentView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
 

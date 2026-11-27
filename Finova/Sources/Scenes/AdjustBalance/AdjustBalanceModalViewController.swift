@@ -70,9 +70,8 @@ final class AdjustBalanceModalViewController: UIViewController {
         let bottom = contentView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         self.bottomConstraint = bottom
 
+        NSLayoutConstraint.activate(contentView.readableSheetHorizontalConstraints(in: view))
         NSLayoutConstraint.activate([
-            contentView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            contentView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             bottom
         ])
     }
