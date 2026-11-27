@@ -1420,6 +1420,12 @@ class MonthCarouselCell: UICollectionViewCell {
     }
 
     func flipToTransactionView() {
+        // A wide screen has no flip; the phone's flip back would hide the budget card and the
+        // allocations list there.
+        guard !isWideLayout else {
+            applyCardFaces()
+            return
+        }
         guard isShowingBudgetView else { return }
 
         // Set state BEFORE animation to prevent icon flash
