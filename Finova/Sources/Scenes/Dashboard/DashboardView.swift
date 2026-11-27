@@ -383,10 +383,12 @@ final class DashboardView: UIView {
         equalTo: headerContainerView.bottomAnchor, constant: Metrics.spacing5),
       monthSelectorView.leadingAnchor.constraint(
         equalTo: leadingAnchor, constant: Metrics.spacing4),
+      // The safe area, not the edge: an iPhone Duo's outer screen reports its top-right camera as
+      // a right safe-area inset. Everywhere else the side insets are zero in portrait.
       monthSelectorView.trailingAnchor.constraint(
-        equalTo: trailingAnchor, constant: -Metrics.spacing4),
+        equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4),
 
-      monthCarousel.topAnchor.constraint(equalTo: monthSelectorView.bottomAnchor),
+      monthCarouselTopConstraint,
       monthCarousel.leadingAnchor.constraint(equalTo: leadingAnchor),
       monthCarousel.trailingAnchor.constraint(equalTo: trailingAnchor),
       monthCarousel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Metrics.spacing4),
@@ -482,6 +484,21 @@ final class DashboardView: UIView {
     delegate?.didTapProfile()
   }
 
+  private lazy var monthCarouselTopConstraint = monthCarousel.topAnchor.constraint(
+    equalTo: monthSelectorView.bottomAnchor)
+
+  /// A screen with a side safe area but none on top has a camera in a top corner below the header
+  /// (the iPhone Duo's outer screen: right inset 84, top 0). The month cards then start 16 pt lower,
+  /// so the first card's corner clears the camera (measured on the Duo simulator: the camera ends 12 pt
+  /// below where the card would start). iPhones and iPads have no side inset in portrait: no change.
+  private func keepCardsClearOfCornerCamera() {
+    let cornerCamera = (safeAreaInsets.right > 0 || safeAreaInsets.left > 0) && safeAreaInsets.top < 20
+    let gap = cornerCamera ? Metrics.spacing4 : 0
+    if monthCarouselTopConstraint.constant != gap {
+      monthCarouselTopConstraint.constant = gap
+    }
+  }
+
   /// The month carousel's width at the last layout. Zero until the first one.
   private var lastCarouselWidth: CGFloat = 0
 
@@ -504,6 +521,7 @@ final class DashboardView: UIView {
   override func safeAreaInsetsDidChange() {
     super.safeAreaInsetsDidChange()
     guard window != nil else { return }
+    keepCardsClearOfCornerCamera()
     let height = Metrics.headerHeight(forTopInset: safeAreaInsets.top)
     if headerHeightConstraint.constant != height {
       headerHeightConstraint.constant = height

@@ -99,6 +99,25 @@ class MonthSelectorView: UIView {
     }
   }
 
+  /// The bar's width at the last layout. Zero until the first one.
+  private var lastBarWidth: CGFloat = 0
+
+  /// Five months fill the bar, so a cell's width follows the bar's. When the bar's width changes after
+  /// the first layout (an iPhone Duo opening or closing), the old offset no longer centres the
+  /// selected month: re-centre it. A phone's width never changes, so this never acts there.
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let width = collectionView.bounds.width
+    guard width > 0, width != lastBarWidth else { return }
+    let isFirstLayout = lastBarWidth == 0
+    lastBarWidth = width
+    guard !isFirstLayout, selectedIndex < months.count else { return }
+    collectionView.collectionViewLayout.invalidateLayout()
+    collectionView.layoutIfNeeded()
+    collectionView.scrollToItem(
+      at: IndexPath(item: selectedIndex, section: 0), at: .centeredHorizontally, animated: false)
+  }
+
   func scrollToMonth(at index: Int, animated: Bool = true) {
     guard index >= 0, index < months.count else { return }
     selectedIndex = index
