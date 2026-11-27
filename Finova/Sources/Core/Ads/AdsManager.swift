@@ -108,6 +108,7 @@ final class AdsManager: NSObject {
             options: [choices])
         loader.delegate = self
         loaders[placement] = loader
+        logInfo("Requesting ad for \(placement)")
         loader.load(makeRequest())
     }
 
@@ -196,6 +197,7 @@ final class AdsManager: NSObject {
         sdkStarting = true
         MobileAds.shared.start { [weak self] _ in
             DispatchQueue.main.async {
+                logInfo("Ads SDK ready")
                 self?.isReady = true
                 self?.notifyChange()
             }
@@ -227,6 +229,7 @@ extension AdsManager: NativeAdLoaderDelegate {
         loaders[placement] = nil
         ads[placement] = nativeAd
         loadedAt[placement] = Date()
+        logInfo("Ad loaded for \(placement)")
         notifyChange()
     }
 

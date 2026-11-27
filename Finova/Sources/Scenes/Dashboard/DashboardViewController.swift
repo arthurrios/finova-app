@@ -1952,6 +1952,10 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
     }
 
     @objc private func adsDidChange() {
+        // The SDK can become ready after this screen appeared: ask for the ad then.
+        if AdsManager.shared.isReady, viewIfLoaded?.window != nil {
+            AdsManager.shared.request(.dashboard, rootViewController: self)
+        }
         let ad = AdsManager.shared.ad(for: .dashboard)
         guard ad !== shownDashboardAd else { return }
         shownDashboardAd = ad
