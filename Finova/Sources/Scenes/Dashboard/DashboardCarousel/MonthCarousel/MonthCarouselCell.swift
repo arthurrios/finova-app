@@ -1628,7 +1628,8 @@ class MonthCarouselCell: UICollectionViewCell {
         configureHistoryPreview()
     }
 
-    /// Fills the history preview with the six months up to the month on screen. The whole-month
+    /// Fills the history preview with the twelve months up to the month on screen (the wide left
+    /// column has room for a year, a taller chart and the insight tiles). The whole-month
     /// series comes from `WholeMonthHistoryCache` (one background read per ledger, reused across month
     /// pages), so drawing a page only slices it. Hidden for a month with no recorded history yet - a
     /// future month - and when there is nothing to chart.
@@ -1641,11 +1642,12 @@ class MonthCarouselCell: UICollectionViewCell {
             guard let self, self.isWideLayout, self.currentMonthAnchor == anchor else { return }
             guard let end = series.months.firstIndex(where: { $0.monthAnchor == anchor }) else { return }
             let months = BudgetHistorySeries(
-                filter: series.filter, months: Array(series.months.prefix(through: end).suffix(6))
+                filter: series.filter, months: Array(series.months.prefix(through: end).suffix(12))
             ).trimmingLeadingEmptyMonths()
             guard !months.months.isEmpty, !months.isEmpty else { return }
             self.historyPreview.configure(
-                series: months, selectedAnchor: anchor, isValuesHidden: ValueMask.isActive)
+                series: months, selectedAnchor: anchor, isValuesHidden: ValueMask.isActive,
+                isExpanded: true)
             self.historyPreviewHasData = true
             self.setNeedsLayout()
         }
