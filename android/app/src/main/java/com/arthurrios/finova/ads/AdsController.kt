@@ -68,6 +68,9 @@ class AdsController(
         fetchRemote {
             if (isAdFree()) {
                 Log.i(TAG, "Ads off: this account is on the ad-free list")
+                // Not "started": if another account signs in later, its first dashboard visit
+                // starts ads without a cold start.
+                started = false
                 return@fetchRemote
             }
             if (!AdsPolicy.adsAllowed(remote, forced, firstLaunchMillis(), System.currentTimeMillis())) {

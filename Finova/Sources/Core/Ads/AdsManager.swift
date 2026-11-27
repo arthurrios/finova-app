@@ -85,6 +85,9 @@ final class AdsManager: NSObject {
             guard let self else { return }
             guard !self.isAdFree else {
                 logInfo("Ads off: this account is on the ad-free list")
+                // Not "started": if another account signs in later, its first dashboard visit
+                // starts ads without a cold start.
+                self.started = false
                 return
             }
             guard AdsPolicy.adsAllowed(
