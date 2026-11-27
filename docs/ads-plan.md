@@ -45,7 +45,9 @@ budget, card, payment, import, login, onboarding).
 
 ## Privacy
 - iOS: App Tracking Transparency prompt (`NSUserTrackingUsageDescription`, en + pt-BR), asked
-  once, after the UMP form, never on first launch screen. If the user declines, ads are
+  once, never on the launch screen. Order: Finova's own note (bottom sheet, one "Continue"
+  button, `TrackingExplainerViewController`) → iOS tracking prompt → Google's consent form
+  (only where the law needs it). Android has no tracking prompt, so it has no note. If the user declines, ads are
   **non-personalized** (no IDFA). `SKAdNetworkItems` list from Google in Info.plist.
 - Android: `com.google.android.gms.permission.AD_ID` permission (comes with the SDK, made explicit).
 - Settings gets a "Privacy choices" row (UMP requires a way to change consent) — shown only
@@ -75,8 +77,12 @@ in Remote Config until it is done). With test ids in a release build, users see 
    - iOS app id: `Finova/Info.plist` → `GADApplicationIdentifier`.
    - iOS unit ids: `Finova/Sources/Core/Ads/AdsManager.swift` → `adUnitID(for:)` (release branch).
    - Android app id + unit ids: `android/app/build.gradle.kts` → the `release { }` block.
-4. **Privacy & messaging**: create a GDPR (EEA/UK) message and a US states message, and
-   optionally an IDFA explainer message. Without a published GDPR message, EEA users get no ads.
+4. **Privacy & messaging**: create a GDPR (EEA/UK) message and a US states message. Without a
+   published GDPR message, EEA users get no ads. Do NOT create an "IDFA explainer" message:
+   Finova shows its own note (in the app's design) before the iOS tracking prompt. The code asks
+   for tracking before Google's form, so Google's explainer would not show anyway.
+   Google's GDPR form itself cannot be styled from code on iOS or Android; only the options in
+   AdMob's message editor apply (logo, and whatever colors it offers).
 5. Add `app-ads.txt` (the line AdMob gives) at the root of the developer website listed in
    App Store Connect and Play Console.
 6. Before submitting to App Review: Remote Config `ads_grace_days = 0`; back to 3 after
@@ -134,9 +140,9 @@ Note to paste:
 > transaction list (below the third transaction, when the month has at least three) and one
 > ad card at the bottom of Settings. Each ad is labeled "Ad". There are no full-screen, video
 > or app-open ads, and no ads inside any flow (adding a transaction, budgets, cards, payments,
-> sign-in). The App Tracking Transparency prompt appears the first time the dashboard opens
-> after sign-in, after Google's consent form in regions where that form applies. Declining
-> tracking gives non-personalized ads. To review: sign in, open the dashboard (the prompt
+> sign-in). The first time the dashboard opens after sign-in, Finova shows a short note about
+> ads with one "Continue" button, then the App Tracking Transparency prompt, then Google's
+> consent form in regions where that form applies. Declining tracking gives non-personalized ads. To review: sign in, open the dashboard (the prompt
 > appears), add three transactions to see the dashboard ad, then open Settings to see the
 > Settings ad. Ad privacy choices: Settings → About → "Privacy choices" (shown in regions
 > where consent rules apply).

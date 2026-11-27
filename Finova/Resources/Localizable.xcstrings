@@ -1,6 +1,60 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "ads.tracking.explainer.title": {
+      "comment": "Ads (1.8.0): title of the note before the iOS tracking prompt",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ads keep Finova free"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os anúncios mantêm o Finova gratuito"
+          }
+        }
+      }
+    },
+    "ads.tracking.explainer.body": {
+      "comment": "Ads (1.8.0): body of the note before the iOS tracking prompt. Apple rule: never tell the user which button to tap.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finova is free thanks to a few ads. Next, iOS asks if ads may use your activity from other apps and websites. Whatever you choose, Finova never shares your balances or transactions with advertisers."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Finova é gratuito graças a alguns anúncios. Em seguida, o iOS pergunta se os anúncios podem usar sua atividade em outros apps e sites. Seja qual for sua escolha, o Finova nunca compartilha seus saldos ou lançamentos com anunciantes."
+          }
+        }
+      }
+    },
+    "ads.tracking.explainer.continue": {
+      "comment": "Ads (1.8.0): the only button on the note before the iOS tracking prompt",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar"
+          }
+        }
+      }
+    },
     "ads.badge": {
       "comment": "Ads (1.8.0): the label on a native ad",
       "extractionState": "manual",

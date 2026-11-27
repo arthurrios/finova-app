@@ -158,38 +158,55 @@ final class AdsManager: NSObject {
         }
     }
 
+    /// Order: consent info → Finova's own note + the iOS tracking prompt → Google's consent form
+    /// (only where the law needs it) → SDK. The tracking prompt comes before Google's form on
+    /// purpose: once tracking is decided, Google never shows its own white "IDFA explainer" card,
+    /// so users only see Finova's design (Arthur, 2026-11-27).
     private func gatherConsent(from viewController: UIViewController) {
         let info = ConsentInformation.shared
         info.requestConsentInfoUpdate(with: RequestParameters()) { [weak self, weak viewController] error in
             if let error { logWarning("Consent info update: \(error.localizedDescription)") }
             guard let self else { return }
             guard error == nil, let viewController else {
-                if info.canRequestAds { self.askTrackingThenStart() }
+                if info.canRequestAds { self.askTracking(from: viewController) { self.startSDK() } }
                 return
             }
-            ConsentForm.loadAndPresentIfRequired(from: viewController) { formError in
-                if let formError { logWarning("Consent form: \(formError.localizedDescription)") }
-                self.privacyOptionsRequired = info.privacyOptionsRequirementStatus == .required
-                self.notifyChange()
-                if info.canRequestAds { self.askTrackingThenStart() }
+            self.askTracking(from: viewController) { [weak viewController] in
+                guard let viewController else { return }
+                ConsentForm.loadAndPresentIfRequired(from: viewController) { formError in
+                    if let formError { logWarning("Consent form: \(formError.localizedDescription)") }
+                    self.privacyOptionsRequired = info.privacyOptionsRequirementStatus == .required
+                    self.notifyChange()
+                    if info.canRequestAds { self.startSDK() }
+                }
             }
         }
         // Consent from an earlier launch: start now, without waiting for the update.
-        if info.canRequestAds { askTrackingThenStart() }
+        if info.canRequestAds { startSDK() }
     }
 
-    /// The system tracking prompt, asked once, after the consent form. A "no" (or never asked)
-    /// gives non-personalized ads; see `makeRequest`.
-    private func askTrackingThenStart() {
+    /// Finova's note, then the system tracking prompt — only while tracking is undecided. A "no"
+    /// (or never asked) gives non-personalized ads; see `makeRequest`.
+    private func askTracking(from viewController: UIViewController?, then: @escaping () -> Void) {
         guard ATTrackingManager.trackingAuthorizationStatus == .notDetermined,
-              UIApplication.shared.applicationState == .active
+              UIApplication.shared.applicationState == .active,
+              let presenter = viewController.map(Self.topPresenter(from:))
         else {
-            startSDK()
+            then()
             return
         }
-        ATTrackingManager.requestTrackingAuthorization { [weak self] _ in
-            DispatchQueue.main.async { self?.startSDK() }
+        let note = TrackingExplainerViewController {
+            ATTrackingManager.requestTrackingAuthorization { _ in
+                DispatchQueue.main.async(execute: then)
+            }
         }
+        presenter.present(note, animated: true)
+    }
+
+    private static func topPresenter(from viewController: UIViewController) -> UIViewController {
+        var top = viewController
+        while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
+        return top
     }
 
     private func startSDK() {
