@@ -385,8 +385,12 @@ final class DashboardViewController: UIViewController {
     
     /// Called when an allocation is added/updated to immediately refresh the budget view
     func refreshAfterAllocationChange() {
-        // Ensure global budget view state is active
-        isGlobalBudgetViewActive = true
+        // Ensure global budget view state is active. Phone width only: a wide screen shows both faces
+        // and has no flip, so remembering the budget face there would flip the page unasked after an
+        // iPhone Duo folds to its outer screen.
+        if !LayoutMetrics.isWide(contentView.monthCarousel.bounds.width) {
+            isGlobalBudgetViewActive = true
+        }
 
         let allocationService = BudgetAllocationService()
         let visibleIndexPaths = contentView.monthCarousel.indexPathsForVisibleItems
@@ -1583,6 +1587,9 @@ extension DashboardViewController: UICollectionViewDataSource {
                 let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .personal)
                 cell.restoreBudgetViewState(allocations: allocations, summary: summary)
             }
+            // A reused page was reset to the phone's transaction face; on a wide screen show both
+            // cards again, for this month (no-op on a phone).
+            cell.showWideFacesIfNeeded()
 
             return cell
         } else {

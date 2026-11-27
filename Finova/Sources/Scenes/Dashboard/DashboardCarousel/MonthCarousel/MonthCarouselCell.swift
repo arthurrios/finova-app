@@ -185,6 +185,15 @@ class MonthCarouselCell: UICollectionViewCell {
     func setMonthAnchor(_ anchor: Int) {
         currentMonthAnchor = anchor
     }
+
+    /// The dashboard sets a page up with `setMonthAnchor`, the card refresh and the transactions, not
+    /// with `configure`. After `prepareForReuse` (which resets to the phone's transaction face: budget
+    /// card and allocations hidden) nothing showed them again on a wide screen, and the History card
+    /// kept the previous month's chart. Call after the page's month and ledger are set.
+    func showWideFacesIfNeeded() {
+        guard isWideLayout else { return }
+        applyCardFaces()
+    }
     
     // MARK: - UI Components
     
@@ -1659,7 +1668,7 @@ class MonthCarouselCell: UICollectionViewCell {
         let anchor = currentMonthAnchor
         guard anchor > 0 else { return }
         WholeMonthHistoryCache.shared.series(for: ledgerScope) { [weak self] series in
-            guard let self, self.isWideLayout, self.currentMonthAnchor == anchor else { return }
+                guard let self, self.isWideLayout, self.currentMonthAnchor == anchor else { return }
             guard let end = series.months.firstIndex(where: { $0.monthAnchor == anchor }) else { return }
             let months = BudgetHistorySeries(
                 filter: series.filter, months: Array(series.months.prefix(through: end).suffix(12))
