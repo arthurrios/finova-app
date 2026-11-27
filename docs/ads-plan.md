@@ -31,7 +31,8 @@ budget, card, payment, import, login, onboarding).
   `ads_enabled = true` in the Firebase console. App Review and the first 1.8.0 users see a clean
   app. Setting it back to false turns every ad off on the next app start; no release needed.
 - Debug builds only: a "force ads" switch (iOS launch argument `-FinovaForceAds YES`, Android
-  intent extra `force_ads`) skips Remote Config and the grace period, for testing.
+  intent extra `--ez finova.debug.forceAds true`) skips Remote Config and the grace
+  period, for testing.
 
 ## "Ads are off" path
 - One small `AdsManager` (iOS) / `AdsController` (Android) decides `shouldShowAds`.
@@ -46,7 +47,7 @@ budget, card, payment, import, login, onboarding).
 - Android: `com.google.android.gms.permission.AD_ID` permission (comes with the SDK, made explicit).
 - Settings gets a "Privacy choices" row (UMP requires a way to change consent) — shown only
   where UMP says it is required.
-- The doc lists the App Store privacy label and Play Data safety answers to change.
+- The store answers to change are listed below, under "What Arthur must do".
 
 ## IDs
 - Only Google's official **test** app IDs and test ad unit IDs in the code.
@@ -56,3 +57,56 @@ budget, card, payment, import, login, onboarding).
 ## Out of scope
 - No "remove ads" purchase yet (could come with Pro later).
 - No version bump; not in 1.7.0.
+
+## What Arthur must do (before turning ads on)
+
+Nothing here is needed to ship 1.8.0 with ads OFF. Do it before setting `ads_enabled = true`.
+
+### AdMob (admob.google.com)
+1. Create two apps: Finova iOS (bundle `com.arthurrios.FinanceApp`) and Finova Android
+   (`com.arthurrios.finova`). Link each to the existing Firebase project.
+2. Create 4 **Native advanced** ad units: iOS dashboard, iOS settings, Android dashboard,
+   Android settings.
+3. Put the ids in the code (each spot is marked `TODO(ads)`):
+   - iOS app id: `Finova/Info.plist` → `GADApplicationIdentifier`.
+   - iOS unit ids: `Finova/Sources/Core/Ads/AdsManager.swift` → `adUnitID(for:)` (release branch).
+   - Android app id + unit ids: `android/app/build.gradle.kts` → the `release { }` block.
+4. **Privacy & messaging**: create a GDPR (EEA/UK) message and a US states message, and
+   optionally an IDFA explainer message. Without a published GDPR message, EEA users get no ads.
+5. Add `app-ads.txt` (the line AdMob gives) at the root of the developer website listed in
+   App Store Connect and Play Console.
+
+### Firebase console → Remote Config
+Add these parameters (in-app defaults in brackets): `ads_enabled` [false],
+`ads_dashboard_enabled` [true], `ads_settings_enabled` [true], `ads_grace_days` [3],
+`ads_refresh_seconds` [60]. Set `ads_enabled = true` and publish to turn ads on.
+
+### App Store Connect → App Privacy (iOS)
+Add these data types. For each: **linked to the user = No**, **used for tracking = Yes**
+(only users who allow tracking are tracked, but Apple asks about the app as a whole):
+- Identifiers → **Device ID** (IDFA) — purposes: Third-Party Advertising.
+- Usage Data → **Product Interaction** and **Advertising Data** — Third-Party Advertising,
+  Analytics.
+- Diagnostics → **Performance Data** — Third-Party Advertising.
+- Location → **Coarse Location** (Google derives it from the IP) — Third-Party Advertising.
+Also: answer "Yes, the app uses the Advertising Identifier" where asked, and keep the
+`NSUserTrackingUsageDescription` text (already in the app, en + pt-BR).
+
+### Play Console (Android)
+- **App content → Ads**: "Yes, my app contains ads".
+- **App content → Advertising ID**: "Yes", purpose **Advertising or marketing**.
+- **Data safety**, add (collected and **shared** with Google, not required, encrypted in
+  transit, users cannot request deletion through the app):
+  - Device or other IDs (advertising ID) — Advertising or marketing, Analytics.
+  - App activity → App interactions — Advertising or marketing, Analytics.
+  - App info and performance → Diagnostics — Analytics, Advertising or marketing.
+  - Location → Approximate location — Advertising or marketing.
+- Target audience must not include children under 13, or AdMob needs child-directed settings.
+
+## Testing notes
+- Debug iOS: launch argument `-FinovaForceAds YES`. Debug Android:
+  `adb shell am start -n com.arthurrios.finova/.MainActivity --ez finova.debug.forceAds true`.
+- Android emulator `Pixel_9_Pro_API_36` (a "Google APIs" image): every test native ad fails with
+  "Incorrect native ad response. Click actions were not properly specified". Its Play Store
+  cannot open `market://` links, and forum reports tie this message to that. This is a likely
+  cause, NOT proven. Check on a real phone or a "Google Play" emulator image.
