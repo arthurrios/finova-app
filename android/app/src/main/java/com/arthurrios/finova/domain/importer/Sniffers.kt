@@ -98,7 +98,7 @@ object EncodingSniffer {
     }
 
     /** A BOM decoded as content glues U+FEFF to the first header cell and costs the first column. */
-    private fun stripBom(text: String) = text.removePrefix("﻿")
+    private fun stripBom(text: String) = text.removePrefix("\uFEFF")
 
     /**
      * The share of multi-byte sequence starts followed by well-formed continuation bytes. Pure ASCII

@@ -73,8 +73,6 @@ import com.arthurrios.finova.ui.theme.FinovaType
 import com.arthurrios.finova.ui.theme.CornerRadius as FinovaCorners
 import com.arthurrios.finova.ui.theme.Spacing
 import kotlin.math.ceil
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlin.math.roundToInt
 
 private val Dim = Color.Black.copy(alpha = 0.62f)
@@ -104,7 +102,10 @@ internal fun CoachMarkWindowLayer(center: CoachMarkCenter, host: Any) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     // Only while a guide runs: everyone else's windows stay exactly as they were.
-    val running by remember(center) { center.session.map { it != null }.distinctUntilChanged() }.collectAsState(center.session.value != null)
+    // collectAsState on the StateFlow itself: reading `session.value` here would not update this
+    // composable when a guide starts or ends (lint StateFlowValueCalledInComposition).
+    val session by center.session.collectAsState()
+    val running = session != null
     DisposableEffect(anchor, host, running) {
         if (!running) return@DisposableEffect onDispose { }
         val content = anchor.rootView.findViewById<ViewGroup>(android.R.id.content)
