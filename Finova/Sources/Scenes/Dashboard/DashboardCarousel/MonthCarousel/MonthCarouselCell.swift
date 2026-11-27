@@ -102,6 +102,18 @@ class MonthCarouselCell: UICollectionViewCell {
     /// Where the search bar, the transaction list and the budget list sit. Below the card on a phone,
     /// beside it on a wide screen.
     private let listColumnGuide = UILayoutGuide()
+    /// Wide screens only: the last six months of the whole-month budget under the budget card, with
+    /// the way into the full Budget History screen. Hidden on a phone.
+    private lazy var historyPreview: AllocationHistoryPreviewView = {
+        let view = AllocationHistoryPreviewView()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.isHidden = true
+        view.onTap = { [weak self] in
+            guard let self, self.currentMonthAnchor > 0 else { return }
+            self.onBudgetHistoryTapped?(self.currentMonthAnchor)
+        }
+        return view
+    }()
     private var compactConstraints: [NSLayoutConstraint] = []
     private var wideConstraints: [NSLayoutConstraint] = []
     /// True when the cell is wide enough for the two-column layout (never on an iPhone).
@@ -789,6 +801,12 @@ class MonthCarouselCell: UICollectionViewCell {
     
     private func setupConstraints() {
         contentView.addLayoutGuide(listColumnGuide)
+        contentView.addSubview(historyPreview)
+        NSLayoutConstraint.activate([
+            historyPreview.topAnchor.constraint(equalTo: budgetCard.bottomAnchor, constant: Metrics.spacing4),
+            historyPreview.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
+            historyPreview.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
+        ])
         NSLayoutConstraint.activate([
             listColumnGuide.topAnchor.constraint(equalTo: contentView.topAnchor),
             listColumnGuide.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
@@ -1040,7 +1058,7 @@ class MonthCarouselCell: UICollectionViewCell {
     
     /// Wide layout: the right column holds both lists, transactions on top and budget categories
     /// below, from the top of the card stack down to just above the floating + button. They share
-    /// the height 55/45. Each gets at least 100 pt.
+    /// the height half and half. Each gets at least 100 pt.
     private func wideListHeights() -> (transactions: CGFloat, allocations: CGFloat) {
         let cellHeight = contentView.bounds.height > 0 ? contentView.bounds.height : bounds.height
         let fixed =
@@ -1052,7 +1070,8 @@ class MonthCarouselCell: UICollectionViewCell {
             + Metrics.spacing4 + 10  // bottom padding
             + Metrics.addButtonSize + Metrics.spacing6  // the floating + button
         let shared = max(200, cellHeight - fixed)
-        return (max(100, (shared * 0.55).rounded(.down)), max(100, (shared * 0.45).rounded(.down)))
+        let half = max(100, (shared / 2).rounded(.down))
+        return (half, half)
     }
 
     private func calculateAvailableHeightForTable() -> CGFloat {
@@ -1531,6 +1550,7 @@ class MonthCarouselCell: UICollectionViewCell {
         monthCard.setFlipControlHidden(isWideLayout)
         budgetCard.setFlipBackHidden(isWideLayout)
         guard isWideLayout else {
+            historyPreview.isHidden = true
             budgetCard.isHidden = !isShowingBudgetView
             if !isShowingBudgetView {
                 setAllocationsViewsHidden(true, hasContent: false)
@@ -1555,6 +1575,31 @@ class MonthCarouselCell: UICollectionViewCell {
             rebuildAllocationsUI()
         }
         setAllocationsViewsHidden(false, hasContent: visibleRowCount > 0)
+        configureHistoryPreview()
+    }
+
+    /// Fills the history preview with the six months up to the month on screen. Read-only: the same
+    /// read the Budget History screen does. Hidden when there is no history to show.
+    private func configureHistoryPreview() {
+        guard currentMonthAnchor > 0 else {
+            historyPreview.isHidden = true
+            return
+        }
+        let series = BudgetHistoryService().history(in: ledgerScope, includeWholeMonth: true).wholeMonth
+        let end = series.months.firstIndex { $0.monthAnchor == currentMonthAnchor } ?? (series.months.count - 1)
+        guard end >= 0 else {
+            historyPreview.isHidden = true
+            return
+        }
+        let months = BudgetHistorySeries(
+            filter: series.filter, months: Array(series.months.prefix(through: end).suffix(6))
+        ).trimmingLeadingEmptyMonths()
+        let shows = !months.months.isEmpty && !months.isEmpty
+        historyPreview.isHidden = !shows
+        if shows {
+            historyPreview.configure(
+                series: months, selectedAnchor: currentMonthAnchor, isValuesHidden: ValueMask.isActive)
+        }
     }
 
     override func layoutSubviews() {
