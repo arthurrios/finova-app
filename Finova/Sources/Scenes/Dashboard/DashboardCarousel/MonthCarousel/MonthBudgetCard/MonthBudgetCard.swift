@@ -835,6 +835,11 @@ class MonthBudgetCard: UIView {
         flipDelegate?.didRequestFlip(isShowingBudgetView: !isShowingBudgetView)
     }
     
+    /// Wide screens show the budget card beside this one, so there is nothing to flip to.
+    func setFlipControlHidden(_ hidden: Bool) {
+        budgetViewToggleButton.isHidden = hidden
+    }
+
     func setShowingBudgetView(_ showing: Bool) {
         isShowingBudgetView = showing
         let imageName = showing ? "creditcard.fill" : "chart.pie.fill"

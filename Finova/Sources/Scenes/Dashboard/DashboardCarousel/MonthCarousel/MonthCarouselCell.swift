@@ -581,7 +581,7 @@ class MonthCarouselCell: UICollectionViewCell {
             DispatchQueue.main.async { [weak self] in self?.handleAllocationTagsChanged() }
             return
         }
-        guard isShowingBudgetView else { return }
+        guard isShowingBudgetView || isWideLayout else { return }
         rebuildAllocationsUI()
     }
 
@@ -712,8 +712,8 @@ class MonthCarouselCell: UICollectionViewCell {
             return
         }
 
-        // Only refresh if currently showing budget view
-        guard isShowingBudgetView else { return }
+        // Only refresh if the budget card is on screen (budget face, or always on a wide screen)
+        guard isShowingBudgetView || isWideLayout else { return }
 
         rebuildAllocationsUI()
     }
@@ -797,6 +797,7 @@ class MonthCarouselCell: UICollectionViewCell {
         // Phone layout: one column, the lists below the card. These are the exact constraints the
         // cell always had, so an iPhone renders the same as before.
         compactConstraints = [
+            budgetCard.topAnchor.constraint(equalTo: monthCard.topAnchor),
             monthCard.trailingAnchor.constraint(
                 equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
             listColumnGuide.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
@@ -809,6 +810,8 @@ class MonthCarouselCell: UICollectionViewCell {
 
         // Wide layout (iPad, open Duo): the card on the left, the lists on the right, both from the top.
         wideConstraints = [
+            // Both cards at once, the budget card under the month card. No flip on a wide screen.
+            budgetCard.topAnchor.constraint(equalTo: monthCard.bottomAnchor, constant: Metrics.spacing4),
             monthCard.widthAnchor.constraint(
                 equalTo: contentView.widthAnchor, multiplier: LayoutMetrics.leadingColumnFraction,
                 constant: -Metrics.spacing4),
@@ -828,8 +831,7 @@ class MonthCarouselCell: UICollectionViewCell {
             monthCard.leadingAnchor.constraint(
                 equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
             
-            // BudgetCard overlays monthCard but doesn't affect its height
-            budgetCard.topAnchor.constraint(equalTo: monthCard.topAnchor),
+            // BudgetCard overlays monthCard on a phone (the two flip); see compact/wide sets.
             budgetCard.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
             budgetCard.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
             
@@ -956,6 +958,9 @@ class MonthCarouselCell: UICollectionViewCell {
 
         // Now update table height with the correct available space
         updateTableHeight(txsCount: transactions.count)
+
+        // A wide screen keeps the budget card on screen, so fill it for this month too.
+        if isWideLayout { applyCardFaces() }
 
         // Ensure scroll state is recalculated after table view has fully laid out
         // This fixes timing issues where scroll gets locked after adding transactions
@@ -1491,6 +1496,36 @@ class MonthCarouselCell: UICollectionViewCell {
             NSLayoutConstraint.deactivate(wideConstraints)
             NSLayoutConstraint.activate(compactConstraints)
         }
+        applyCardFaces()
+    }
+
+    /// Which card faces show. A phone shows one card and flips between them. A wide screen shows the
+    /// month card and the budget card together (the transactions stay on the right) and hides both
+    /// flip buttons.
+    private func applyCardFaces() {
+        monthCard.setFlipControlHidden(isWideLayout)
+        budgetCard.setFlipBackHidden(isWideLayout)
+        guard isWideLayout else {
+            budgetCard.isHidden = !isShowingBudgetView
+            return
+        }
+        if isShowingBudgetView {
+            // Coming from a phone-width layout that was on the budget face: go back to transactions.
+            isShowingBudgetView = false
+            monthCard.setShowingBudgetView(false)
+            onBudgetViewStateChanged?(currentMonthAnchor, false)
+            searchContainerView.isHidden = false
+            tableHeaderView.isHidden = false
+            transactionTableView.isHidden = transactions.isEmpty
+            emptyStateView.isHidden = !transactions.isEmpty
+            transactionTableView.isUserInteractionEnabled = true
+        }
+        monthCard.isHidden = false
+        budgetCard.isHidden = false
+        setAllocationsViewsHidden(true, hasContent: false)
+        if currentMonthAnchor > 0 {
+            rebuildAllocationsUI()
+        }
     }
 
     override func layoutSubviews() {
@@ -1661,6 +1696,8 @@ extension MonthCarouselCell {
 
 extension MonthCarouselCell: MonthCardFlipDelegate {
     func didRequestFlip(isShowingBudgetView: Bool) {
+        // Wide screens show both cards; the flip buttons are hidden, so this is only a safety net.
+        guard !isWideLayout else { return }
         if isShowingBudgetView {
             // Guard against invalid month anchor (cell not yet configured)
             guard currentMonthAnchor > 0 else {

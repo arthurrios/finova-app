@@ -511,6 +511,11 @@ final class BudgetCard: UIView {
         gradientLayer.frame = bounds
     }
 
+    /// Wide screens show this card under the month card, so there is nothing to flip back to.
+    func setFlipBackHidden(_ hidden: Bool) {
+        flipBackButton.isHidden = hidden
+    }
+
     @objc private func flipBack() {
         delegate?.didRequestFlip(isShowingBudgetView: false)
     }
