@@ -14,11 +14,14 @@ enum AdPlacement: CaseIterable {
     case settings
 }
 
-/// The Remote Config values that steer ads. The defaults are what the app uses when Remote Config
-/// never loads: ads OFF, so a failed fetch can never surprise anyone. Arthur turns them on in the
-/// Firebase console by setting `ads_enabled` to true.
+/// Whether ads are on when Remote Config has not said otherwise (first launch, offline, a failed
+/// fetch). Arthur chose ON (2026-11-27); `ads_enabled = false` in Remote Config is the off switch.
+/// Change this one line to make ads opt-in instead.
+let adsEnabledByDefault = true
+
+/// The Remote Config values that steer ads (1.8.0), with the in-app defaults.
 struct AdsRemoteValues: Equatable {
-    var enabled = false
+    var enabled = adsEnabledByDefault
     var dashboardEnabled = true
     var settingsEnabled = true
     var graceDays = 3

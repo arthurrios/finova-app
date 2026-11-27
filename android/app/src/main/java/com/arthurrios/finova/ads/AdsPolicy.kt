@@ -4,12 +4,15 @@ package com.arthurrios.finova.ads
 enum class AdPlacement { DASHBOARD, SETTINGS }
 
 /**
- * The Remote Config values that steer ads (1.8.0). The defaults are what the app uses when Remote
- * Config never loads: ads OFF, so a failed fetch can never surprise anyone. Arthur turns them on in
- * the Firebase console by setting `ads_enabled` to true.
+ * Whether ads are on when Remote Config has not said otherwise (first launch, offline, a failed
+ * fetch). Arthur chose ON (2026-11-27); `ads_enabled = false` in Remote Config is the off switch.
+ * Change this one line to make ads opt-in instead.
  */
+const val ADS_ENABLED_BY_DEFAULT = true
+
+/** The Remote Config values that steer ads (1.8.0), with the in-app defaults. */
 data class AdsRemoteValues(
-    val enabled: Boolean = false,
+    val enabled: Boolean = ADS_ENABLED_BY_DEFAULT,
     val dashboardEnabled: Boolean = true,
     val settingsEnabled: Boolean = true,
     val graceDays: Long = 3,

@@ -25,11 +25,14 @@ budget, card, payment, import, login, onboarding).
 - Both numbers are Remote Config values, so Arthur can change them without a release.
 
 ## Remote switch (Firebase Remote Config)
-- `ads_enabled` (bool, in-app default **false** — approved change), `ads_dashboard_enabled`,
+- `ads_enabled` (bool, in-app default **true** — Arthur's choice, 2026-11-27), `ads_dashboard_enabled`,
   `ads_settings_enabled` (default true), `ads_grace_days` (default 3).
-- If Remote Config cannot load, the in-app defaults apply, so **no ads** until Arthur sets
-  `ads_enabled = true` in the Firebase console. App Review and the first 1.8.0 users see a clean
-  app. Setting it back to false turns every ad off on the next app start; no release needed.
+- The default is ONE constant per platform (`adsEnabledByDefault` in AdsPolicy.swift,
+  `ADS_ENABLED_BY_DEFAULT` in AdsPolicy.kt), so opt-in is a one-line change.
+- Remote Config is the off switch: `ads_enabled = false` turns every ad off on the next app
+  start; no release needed.
+- The consent form (UMP) and the tracking prompt (ATT) appear only when ads will load: never
+  while ads are off, and never during the grace period.
 - Debug builds only: a "force ads" switch (iOS launch argument `-FinovaForceAds YES`, Android
   intent extra `--ez finova.debug.forceAds true`) skips Remote Config and the grace
   period, for testing.
@@ -58,9 +61,10 @@ budget, card, payment, import, login, onboarding).
 - No "remove ads" purchase yet (could come with Pro later).
 - No version bump; not in 1.7.0.
 
-## What Arthur must do (before turning ads on)
+## What Arthur must do (before 1.8.0 ships)
 
-Nothing here is needed to ship 1.8.0 with ads OFF. Do it before setting `ads_enabled = true`.
+Ads are ON by default, so do all of this BEFORE 1.8.0 ships (or ship with `ads_enabled = false`
+in Remote Config until it is done). With test ids in a release build, users see only "Test Ad".
 
 ### AdMob (admob.google.com)
 1. Create two apps: Finova iOS (bundle `com.arthurrios.FinanceApp`) and Finova Android
@@ -77,9 +81,10 @@ Nothing here is needed to ship 1.8.0 with ads OFF. Do it before setting `ads_ena
    App Store Connect and Play Console.
 
 ### Firebase console → Remote Config
-Add these parameters (in-app defaults in brackets): `ads_enabled` [false],
+Add these parameters (in-app defaults in brackets): `ads_enabled` [true],
 `ads_dashboard_enabled` [true], `ads_settings_enabled` [true], `ads_grace_days` [3],
-`ads_refresh_seconds` [60]. Set `ads_enabled = true` and publish to turn ads on.
+`ads_refresh_seconds` [60]. Ads are on by default; set `ads_enabled = false` and publish to
+turn them off.
 
 ### App Store Connect → App Privacy (iOS)
 Add these data types. For each: **linked to the user = No**, **used for tracking = Yes**
@@ -110,3 +115,16 @@ Also: answer "Yes, the app uses the Advertising Identifier" where asked, and kee
   "Incorrect native ad response. Click actions were not properly specified". Its Play Store
   cannot open `market://` links, and forum reports tie this message to that. This is a likely
   cause, NOT proven. Check on a real phone or a "Google Play" emulator image.
+
+## App Review note (paste into App Store Connect → App Review Information → Notes)
+
+Finova 1.8.0 shows Google AdMob native ads in two places only: one ad row in the dashboard
+transaction list (below the third transaction, when the month has at least three) and one ad
+card at the bottom of Settings. Each ad is labeled "Ad". There are no full-screen, video or
+app-open ads, and no ads inside any flow (adding a transaction, budgets, cards, payments,
+sign-in). Ads start 3 days after install, so a fresh install shows none at first. The App
+Tracking Transparency prompt appears only once ads are about to load, after Google's consent
+form where that form applies; declining tracking gives non-personalized ads. To see the ads
+in review, use an install older than 3 days, or tell us and we will set the grace period to 0
+in Remote Config for the review. Ad choices: Settings → About → "Privacy choices" (shown in
+regions where consent rules apply).

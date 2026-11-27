@@ -13,11 +13,15 @@ final class AdsPolicyTests: XCTestCase {
     private let on = AdsRemoteValues(enabled: true)
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
 
-    func testDefaultsKeepAdsOff() {
-        XCTAssertFalse(AdsRemoteValues.defaults.enabled)
+    func testDefaultsFollowTheOneConstant() {
+        XCTAssertEqual(AdsRemoteValues.defaults.enabled, adsEnabledByDefault)
+        XCTAssertEqual(AdsRemoteValues.defaultsDictionary[AdsRemoteValues.keyEnabled] as? Bool, adsEnabledByDefault)
+    }
+
+    func testRemoteSwitchOffKeepsAdsOff() {
+        let off = AdsRemoteValues(enabled: false)
         XCTAssertFalse(AdsPolicy.adsAllowed(
-            remote: .defaults, forced: false, firstLaunch: start, now: start.addingTimeInterval(100 * day)))
-        XCTAssertEqual(AdsRemoteValues.defaultsDictionary[AdsRemoteValues.keyEnabled] as? Bool, false)
+            remote: off, forced: false, firstLaunch: start, now: start.addingTimeInterval(100 * day)))
     }
 
     func testGraceDaysHoldAdsBackForNewInstalls() {
@@ -29,7 +33,7 @@ final class AdsPolicyTests: XCTestCase {
     }
 
     func testForcedSkipsSwitchAndGrace() {
-        XCTAssertTrue(AdsPolicy.adsAllowed(remote: .defaults, forced: true, firstLaunch: start, now: start))
+        XCTAssertTrue(AdsPolicy.adsAllowed(remote: AdsRemoteValues(enabled: false), forced: true, firstLaunch: start, now: start))
         var dashboardOff = on
         dashboardOff.dashboardEnabled = false
         XCTAssertTrue(AdsPolicy.placementAllowed(.dashboard, remote: dashboardOff, forced: true))

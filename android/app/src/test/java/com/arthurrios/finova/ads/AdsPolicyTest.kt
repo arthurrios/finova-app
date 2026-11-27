@@ -10,10 +10,14 @@ class AdsPolicyTest {
     private val day = 24L * 60 * 60 * 1000
     private val on = AdsRemoteValues(enabled = true)
 
-    @Test fun defaultsKeepAdsOff() {
-        assertFalse(AdsRemoteValues.DEFAULTS.enabled)
-        assertFalse(AdsPolicy.adsAllowed(AdsRemoteValues.DEFAULTS, forced = false, firstLaunchMillis = 0, nowMillis = 100 * day))
-        assertEquals(false, AdsRemoteValues.defaultsMap()[AdsRemoteValues.KEY_ENABLED])
+    @Test fun defaultsFollowTheOneConstant() {
+        assertEquals(ADS_ENABLED_BY_DEFAULT, AdsRemoteValues.DEFAULTS.enabled)
+        assertEquals(ADS_ENABLED_BY_DEFAULT, AdsRemoteValues.defaultsMap()[AdsRemoteValues.KEY_ENABLED])
+    }
+
+    @Test fun remoteSwitchOffKeepsAdsOff() {
+        val off = AdsRemoteValues(enabled = false)
+        assertFalse(AdsPolicy.adsAllowed(off, forced = false, firstLaunchMillis = 0, nowMillis = 100 * day))
     }
 
     @Test fun graceDaysHoldAdsBackForNewInstalls() {
@@ -23,7 +27,7 @@ class AdsPolicyTest {
     }
 
     @Test fun forcedSkipsSwitchAndGrace() {
-        assertTrue(AdsPolicy.adsAllowed(AdsRemoteValues.DEFAULTS, forced = true, firstLaunchMillis = 10, nowMillis = 10))
+        assertTrue(AdsPolicy.adsAllowed(AdsRemoteValues(enabled = false), forced = true, firstLaunchMillis = 10, nowMillis = 10))
         assertTrue(AdsPolicy.placementAllowed(AdPlacement.DASHBOARD, on.copy(dashboardEnabled = false), forced = true))
     }
 
