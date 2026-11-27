@@ -57,6 +57,16 @@ enum Metrics {
     let hasDynamicIsland = topInset >= 59
     return hasDynamicIsland ? 136 : 116
   }
+  /// The header height for a given top safe area. Every iPhone and iPad today has a top inset between
+  /// 20 and 70 and keeps the height above. An iPhone Duo goes outside that range: 0 on its outer screen
+  /// (no status bar on top) and 82 on its inner screen. There the header is the inset plus the 77 pt of
+  /// content a Dynamic Island iPhone shows (136 - 59), so it is neither squeezed nor padded.
+  static func headerHeight(forTopInset topInset: CGFloat) -> CGFloat {
+    if (20...70).contains(topInset) {
+      return topInset >= 59 ? 136 : 116
+    }
+    return topInset + 77
+  }
   static let settingsHeaderHeight: CGFloat = 120
   static let cardHeaderHeight: CGFloat = 44
   static let tableEmptyViewHeight: CGFloat = 68

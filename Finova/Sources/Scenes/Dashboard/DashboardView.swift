@@ -17,9 +17,13 @@ final class DashboardView: UIView {
     let view = UIView()
     view.backgroundColor = Colors.gray100
     view.translatesAutoresizingMaskIntoConstraints = false
-    view.heightAnchor.constraint(equalToConstant: Metrics.headerHeight).isActive = true
     return view
   }()
+
+  /// Follows the top safe area (see `Metrics.headerHeight(forTopInset:)`), which changes when an
+  /// iPhone Duo opens or closes.
+  private lazy var headerHeightConstraint = headerContainerView.heightAnchor.constraint(
+    equalToConstant: Metrics.headerHeight)
 
   let headerItemsView: UIView = {
     let view = UIView()
@@ -317,6 +321,7 @@ final class DashboardView: UIView {
 
   private func setupLayout() {
     NSLayoutConstraint.activate([
+      headerHeightConstraint,
       headerContainerView.topAnchor.constraint(equalTo: topAnchor),
       headerContainerView.leadingAnchor.constraint(equalTo: leadingAnchor),
       headerContainerView.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -477,8 +482,37 @@ final class DashboardView: UIView {
     delegate?.didTapProfile()
   }
 
+  /// The month carousel's width at the last layout. Zero until the first one.
+  private var lastCarouselWidth: CGFloat = 0
+
+  /// Each month page is as wide as the carousel. When that width changes after the first layout (an
+  /// iPhone Duo opening or closing: 466 to 469 pt), the offset still counts old-width pages, so the
+  /// page would sit off-centre with the next one peeking in. Snap back to the same page at the new
+  /// width. A phone's width never changes, so this never acts there.
+  private func keepCarouselOnPage() {
+    let width = monthCarousel.bounds.width
+    guard width > 0, width != lastCarouselWidth else { return }
+    let oldWidth = lastCarouselWidth
+    lastCarouselWidth = width
+    guard oldWidth > 0 else { return }
+    let page = (monthCarousel.contentOffset.x / oldWidth).rounded()
+    monthCarousel.collectionViewLayout.invalidateLayout()
+    monthCarousel.layoutIfNeeded()
+    monthCarousel.contentOffset.x = page * width
+  }
+
+  override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    guard window != nil else { return }
+    let height = Metrics.headerHeight(forTopInset: safeAreaInsets.top)
+    if headerHeightConstraint.constant != height {
+      headerHeightConstraint.constant = height
+    }
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
+    keepCarouselOnPage()
 
     let cornerRadius = addButtonGlassContainer.bounds.height / 2
     addButtonGlassContainer.layer.cornerRadius = cornerRadius
