@@ -67,4 +67,16 @@ final class AdsPolicyTests: XCTestCase {
         XCTAssertFalse(AdsPolicy.needsReload(loadedAt: start, now: start.addingTimeInterval(59), refreshSeconds: 60))
         XCTAssertTrue(AdsPolicy.needsReload(loadedAt: start, now: start.addingTimeInterval(60), refreshSeconds: 60))
     }
+
+    func testAdFreeListMatchesTheSignedInUidOnly() {
+        let list = " uidA , uidB,uidC "
+        XCTAssertTrue(AdsPolicy.isAdFree(uid: "uidB", disabledUids: list))
+        XCTAssertTrue(AdsPolicy.isAdFree(uid: "uidA", disabledUids: list))
+        XCTAssertFalse(AdsPolicy.isAdFree(uid: "uidD", disabledUids: list))
+        XCTAssertFalse(AdsPolicy.isAdFree(uid: "uid", disabledUids: list)) // no partial matches
+        XCTAssertFalse(AdsPolicy.isAdFree(uid: nil, disabledUids: list))
+        XCTAssertFalse(AdsPolicy.isAdFree(uid: "", disabledUids: ""))
+        XCTAssertFalse(AdsPolicy.isAdFree(uid: "uidA", disabledUids: AdsRemoteValues.defaults.disabledUids))
+        XCTAssertEqual(AdsRemoteValues.defaultsDictionary[AdsRemoteValues.keyDisabledUids] as? String, "")
+    }
 }

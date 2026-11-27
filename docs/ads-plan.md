@@ -108,8 +108,21 @@ Until step 3 is done, every iOS Release build/archive and every Android release 
 ### Firebase console → Remote Config
 Add these parameters (in-app defaults in brackets): `ads_enabled` [true],
 `ads_dashboard_enabled` [true], `ads_settings_enabled` [true], `ads_grace_days` [3],
-`ads_refresh_seconds` [60]. Ads are on by default; set `ads_enabled = false` and publish to
-turn them off.
+`ads_refresh_seconds` [60], `ads_disabled_uids` [empty]. Ads are on by default; set
+`ads_enabled = false` and publish to turn them off.
+
+### Ad-free accounts (`ads_disabled_uids`)
+Accounts on this list never see ads: no ads load, the ads SDK never starts, and the tracking
+note, the iOS tracking prompt and Google's consent form never show. Same on iOS and Android.
+1. Find your UID: Firebase console → **Authentication** → **Users** → find your email → copy
+   the **User UID** column.
+2. Firebase console → **Remote Config** → add or edit `ads_disabled_uids` (type String).
+   Paste the UID. For more accounts, separate them with commas: `uidA,uidB`.
+3. Click **Publish changes**. The app picks it up on its next start (within about an hour).
+
+**Never tap your own real ads**, on any phone or account. AdMob counts it as invalid clicks and can
+limit or close the AdMob account. Test with Debug builds (they use Google's test ads), or put
+your account on the ad-free list.
 
 ### App Store Connect → App Privacy (iOS)
 Add these data types. For each: **linked to the user = No**, **used for tracking = Yes**

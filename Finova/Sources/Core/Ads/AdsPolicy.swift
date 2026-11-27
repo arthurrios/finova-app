@@ -26,12 +26,15 @@ struct AdsRemoteValues: Equatable {
     var settingsEnabled = true
     var graceDays = 3
     var refreshSeconds = 60
+    /// Firebase Auth UIDs that never see ads, comma-separated (Arthur's own account, testers).
+    var disabledUids = ""
 
     static let keyEnabled = "ads_enabled"
     static let keyDashboard = "ads_dashboard_enabled"
     static let keySettings = "ads_settings_enabled"
     static let keyGraceDays = "ads_grace_days"
     static let keyRefreshSeconds = "ads_refresh_seconds"
+    static let keyDisabledUids = "ads_disabled_uids"
 
     static let defaults = AdsRemoteValues()
 
@@ -43,6 +46,7 @@ struct AdsRemoteValues: Equatable {
             keySettings: NSNumber(value: defaults.settingsEnabled),
             keyGraceDays: NSNumber(value: defaults.graceDays),
             keyRefreshSeconds: NSNumber(value: defaults.refreshSeconds),
+            keyDisabledUids: defaults.disabledUids as NSString,
         ]
     }
 }
@@ -66,6 +70,13 @@ enum AdsPolicy {
         case .dashboard: return remote.dashboardEnabled
         case .settings: return remote.settingsEnabled
         }
+    }
+
+    /// True when `uid` is on the ad-free list: no ads, no SDK, no note, no prompts. Wins over
+    /// everything, the debug "force ads" switch included. No signed-in user is never ad-free.
+    static func isAdFree(uid: String?, disabledUids: String) -> Bool {
+        guard let uid, !uid.isEmpty else { return false }
+        return disabledUids.split(separator: ",").contains { $0.trimmingCharacters(in: .whitespaces) == uid }
     }
 
     /// The table row the dashboard ad takes, or nil for no ad. Transaction rows at or after it move

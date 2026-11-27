@@ -49,4 +49,16 @@ class AdsPolicyTest {
         assertFalse(AdsPolicy.needsReload(1_000, 60_999, 60))
         assertTrue(AdsPolicy.needsReload(1_000, 61_000, 60))
     }
+
+    @Test fun adFreeListMatchesTheSignedInUidOnly() {
+        val list = " uidA , uidB,uidC "
+        assertTrue(AdsPolicy.isAdFree("uidB", list))
+        assertTrue(AdsPolicy.isAdFree("uidA", list))
+        assertFalse(AdsPolicy.isAdFree("uidD", list))
+        assertFalse(AdsPolicy.isAdFree("uid", list)) // no partial matches
+        assertFalse(AdsPolicy.isAdFree(null, list))
+        assertFalse(AdsPolicy.isAdFree("", ""))
+        assertFalse(AdsPolicy.isAdFree("uidA", AdsRemoteValues.DEFAULTS.disabledUids))
+        assertEquals("", AdsRemoteValues.defaultsMap()[AdsRemoteValues.KEY_DISABLED_UIDS])
+    }
 }

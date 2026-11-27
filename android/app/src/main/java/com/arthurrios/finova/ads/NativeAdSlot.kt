@@ -41,6 +41,7 @@ fun NativeAdSlot(placement: AdPlacement, modifier: Modifier = Modifier, dividerA
     // One request per screen visit; the controller reuses a fresh ad instead of loading another.
     LaunchedEffect(ready, placement) { if (ready) ads.request(placement) }
     val ad by ads.ad(placement).collectAsState()
+    if (ads.isAdFree()) return
     val current = ad ?: return
     Column(modifier) {
         if (dividerAbove) HorizontalDivider(color = FinovaColors.Gray300)

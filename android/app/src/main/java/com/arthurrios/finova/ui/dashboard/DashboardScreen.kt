@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.lazy.itemsIndexed
 import com.arthurrios.finova.ads.AdPlacement
+import com.arthurrios.finova.appContainer
 import com.arthurrios.finova.ads.AdsPolicy
 import com.arthurrios.finova.ads.NativeAdSlot
 import androidx.compose.foundation.pager.HorizontalPager
@@ -137,6 +138,11 @@ fun DashboardScreen(
     }
 
     // The pager reports the settled page; the tabs follow it.
+    // Ads start here, once signed in (never on launch or sign-in screens), so the ad-free list can
+    // be checked before any consent form shows. Only the first call does anything.
+    val adsActivity = androidx.activity.compose.LocalActivity.current
+    val adsController = androidx.compose.ui.platform.LocalContext.current.appContainer.ads
+    LaunchedEffect(Unit) { adsActivity?.let(adsController::start) }
     LaunchedEffect(pagerState) {
         var previous: Int? = null
         snapshotFlow { pagerState.settledPage }.collect { index ->

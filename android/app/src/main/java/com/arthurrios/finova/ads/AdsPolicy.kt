@@ -17,6 +17,8 @@ data class AdsRemoteValues(
     val settingsEnabled: Boolean = true,
     val graceDays: Long = 3,
     val refreshSeconds: Long = 60,
+    /** Firebase Auth UIDs that never see ads, comma-separated (Arthur's own account, testers). */
+    val disabledUids: String = "",
 ) {
     companion object {
         const val KEY_ENABLED = "ads_enabled"
@@ -24,6 +26,7 @@ data class AdsRemoteValues(
         const val KEY_SETTINGS = "ads_settings_enabled"
         const val KEY_GRACE_DAYS = "ads_grace_days"
         const val KEY_REFRESH_SECONDS = "ads_refresh_seconds"
+        const val KEY_DISABLED_UIDS = "ads_disabled_uids"
 
         val DEFAULTS = AdsRemoteValues()
 
@@ -34,6 +37,7 @@ data class AdsRemoteValues(
             KEY_SETTINGS to DEFAULTS.settingsEnabled,
             KEY_GRACE_DAYS to DEFAULTS.graceDays,
             KEY_REFRESH_SECONDS to DEFAULTS.refreshSeconds,
+            KEY_DISABLED_UIDS to DEFAULTS.disabledUids,
         )
     }
 }
@@ -62,6 +66,15 @@ object AdsPolicy {
             AdPlacement.DASHBOARD -> remote.dashboardEnabled
             AdPlacement.SETTINGS -> remote.settingsEnabled
         }
+    }
+
+    /**
+     * True when [uid] is on the ad-free list: no ads, no SDK, no consent form. Wins over everything,
+     * the debug "force ads" switch included. No signed-in user is never ad-free.
+     */
+    fun isAdFree(uid: String?, disabledUids: String): Boolean {
+        if (uid.isNullOrBlank()) return false
+        return disabledUids.split(',').any { it.trim() == uid }
     }
 
     /** The index of the transaction row the dashboard ad goes under, or null for no ad. */

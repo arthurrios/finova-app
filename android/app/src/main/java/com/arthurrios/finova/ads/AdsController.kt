@@ -31,7 +31,11 @@ import kotlinx.coroutines.withContext
  * placement. When anything says no (switch off, grace period, no consent, no fill, an error) no ad
  * is ever published, and the screens draw exactly what they drew before ads existed.
  */
-class AdsController(private val context: Context) {
+class AdsController(
+    private val context: Context,
+    /** The signed-in Firebase Auth UID, or null. Read each time, so a different sign-in counts. */
+    private val currentUid: () -> String? = { null },
+) {
     /** Debug builds only (`--ez finova.debug.forceAds true`): skip Remote Config and the grace period. */
     var forced: Boolean = false
 
@@ -54,11 +58,18 @@ class AdsController(private val context: Context) {
 
     fun ad(placement: AdPlacement): StateFlow<NativeAd?> = ads.getValue(placement)
 
+    /** The signed-in user is on the Remote Config ad-free list (`ads_disabled_uids`). */
+    fun isAdFree(): Boolean = AdsPolicy.isAdFree(currentUid(), remote.disabledUids)
+
     /** Called once from the activity. Safe to call again; only the first call does anything. */
     fun start(activity: Activity) {
         if (started) return
         started = true
         fetchRemote {
+            if (isAdFree()) {
+                Log.i(TAG, "Ads off: this account is on the ad-free list")
+                return@fetchRemote
+            }
             if (!AdsPolicy.adsAllowed(remote, forced, firstLaunchMillis(), System.currentTimeMillis())) {
                 Log.i(TAG, "Ads off (remote=${remote.enabled}, forced=$forced)")
                 return@fetchRemote
@@ -69,7 +80,7 @@ class AdsController(private val context: Context) {
 
     /** Asks for a native ad for [placement] if none is loaded or the loaded one is old. */
     fun request(placement: AdPlacement) {
-        if (!_ready.value || placement in loading) return
+        if (!_ready.value || placement in loading || isAdFree()) return
         if (!AdsPolicy.placementAllowed(placement, remote, forced)) return
         val now = System.currentTimeMillis()
         if (!AdsPolicy.needsReload(loadedAt[placement], now, remote.refreshSeconds)) return
@@ -130,6 +141,7 @@ class AdsController(private val context: Context) {
                 settingsEnabled = config.getBoolean(AdsRemoteValues.KEY_SETTINGS),
                 graceDays = config.getLong(AdsRemoteValues.KEY_GRACE_DAYS),
                 refreshSeconds = config.getLong(AdsRemoteValues.KEY_REFRESH_SECONDS),
+                disabledUids = config.getString(AdsRemoteValues.KEY_DISABLED_UIDS),
             )
             then()
         }

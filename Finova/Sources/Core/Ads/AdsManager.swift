@@ -9,6 +9,7 @@
 //
 
 import AppTrackingTransparency
+import FirebaseAuth
 import FirebaseCore
 import FirebaseRemoteConfig
 import GoogleMobileAds
@@ -57,8 +58,15 @@ final class AdsManager: NSObject {
         #endif
     }
 
+    /// The signed-in user is on the Remote Config ad-free list (`ads_disabled_uids`). Read each
+    /// time, so signing in to another account counts at once.
+    var isAdFree: Bool {
+        let uid = FirebaseApp.app() != nil ? Auth.auth().currentUser?.uid : nil
+        return AdsPolicy.isAdFree(uid: uid, disabledUids: remote.disabledUids)
+    }
+
     func ad(for placement: AdPlacement) -> NativeAd? {
-        guard isReady, AdsPolicy.placementAllowed(placement, remote: remote, forced: forced) else { return nil }
+        guard isReady, !isAdFree, AdsPolicy.placementAllowed(placement, remote: remote, forced: forced) else { return nil }
         return ads[placement]
     }
 
@@ -75,6 +83,10 @@ final class AdsManager: NSObject {
         #endif
         fetchRemote { [weak self, weak viewController] in
             guard let self else { return }
+            guard !self.isAdFree else {
+                logInfo("Ads off: this account is on the ad-free list")
+                return
+            }
             guard AdsPolicy.adsAllowed(
                 remote: self.remote, forced: self.forced, firstLaunch: Self.firstLaunchDate(), now: Date())
             else {
@@ -90,7 +102,7 @@ final class AdsManager: NSObject {
 
     /// Asks for a native ad for `placement` if none is loaded or the loaded one is old.
     func request(_ placement: AdPlacement, rootViewController: UIViewController?) {
-        guard isReady, loaders[placement] == nil,
+        guard isReady, !isAdFree, loaders[placement] == nil,
               AdsPolicy.placementAllowed(placement, remote: remote, forced: forced),
               AdsPolicy.needsReload(loadedAt: loadedAt[placement], now: Date(), refreshSeconds: remote.refreshSeconds)
         else { return }
@@ -146,7 +158,8 @@ final class AdsManager: NSObject {
                 dashboardEnabled: config.configValue(forKey: AdsRemoteValues.keyDashboard).boolValue,
                 settingsEnabled: config.configValue(forKey: AdsRemoteValues.keySettings).boolValue,
                 graceDays: config.configValue(forKey: AdsRemoteValues.keyGraceDays).numberValue.intValue,
-                refreshSeconds: config.configValue(forKey: AdsRemoteValues.keyRefreshSeconds).numberValue.intValue)
+                refreshSeconds: config.configValue(forKey: AdsRemoteValues.keyRefreshSeconds).numberValue.intValue,
+                disabledUids: config.configValue(forKey: AdsRemoteValues.keyDisabledUids).stringValue)
             DispatchQueue.main.async {
                 self?.remote = values
                 then()

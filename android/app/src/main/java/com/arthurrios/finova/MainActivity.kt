@@ -35,8 +35,6 @@ class MainActivity : FragmentActivity() {
             )
         }
         if (savedInstanceState == null) readNotificationTap(intent)
-        // Ads: Remote Config switch, then consent, then the SDK. Does nothing while ads are off.
-        appContainer.ads.start(this)
         setContent {
             FinovaTheme {
                 FinovaNavHost(
