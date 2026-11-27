@@ -5,6 +5,7 @@
 //  Created by Arthur Rios on 17/07/25.
 //
 
+import GoogleMobileAds
 import UIKit
 
 final class SettingsView: UIView {
@@ -178,6 +179,26 @@ final class SettingsView: UIView {
     private let versionIconView = createIconView(imageName: "info.circle")
     private let versionTitleLabel = createSettingLabel(text: "settings.version.title".localized)
     let versionLabel = createDetailLabel(text: "")
+
+    // Ads (1.8.0): "Privacy choices" (only where Google UMP requires it) and one ad card at the end.
+    private let privacyChoicesContainer: UIView = {
+        let container = createSettingContainer()
+        container.isUserInteractionEnabled = true
+        container.isHidden = true
+        return container
+    }()
+    private let privacyChoicesIconView = createIconView(imageName: "hand.raised")
+    private let privacyChoicesLabel = createSettingLabel(text: "settings.privacyChoices.title".localized)
+    private let privacyChoicesChevron = createChevronView()
+    private let adCardView: NativeAdRowView = {
+        let view = NativeAdRowView()
+        view.backgroundColor = Colors.gray100
+        view.layer.cornerRadius = CornerRadius.large
+        view.clipsToBounds = true
+        view.isHidden = true
+        return view
+    }()
+    var onPrivacyChoicesTap: (() -> Void)?
     
     override init(frame: CGRect) {
         super.init(frame: .zero)
@@ -260,11 +281,52 @@ final class SettingsView: UIView {
         contentStackView.addArrangedSubview(aboutHeaderView)
         setupVersionContainer()
         contentStackView.addArrangedSubview(versionContainer)
+        setupPrivacyChoicesContainer()
+        contentStackView.addArrangedSubview(privacyChoicesContainer)
 
         // Account Section
         contentStackView.addArrangedSubview(accountHeaderView)
         setupDeleteAccountContainer()
         contentStackView.addArrangedSubview(deleteAccountContainer)
+
+        // Ads: below the last section, never between rows. Hidden (no gap) until an ad loads.
+        contentStackView.addArrangedSubview(adCardView)
+    }
+
+    /// Ads (1.8.0): shows the ad card, or hides it with no gap left behind.
+    func showAd(_ ad: NativeAd?) {
+        if let ad { adCardView.bind(ad) }
+        adCardView.isHidden = ad == nil
+    }
+
+    func setPrivacyChoicesVisible(_ visible: Bool) {
+        privacyChoicesContainer.isHidden = !visible
+    }
+
+    private func setupPrivacyChoicesContainer() {
+        privacyChoicesContainer.addSubview(privacyChoicesIconView)
+        privacyChoicesContainer.addSubview(privacyChoicesLabel)
+        privacyChoicesContainer.addSubview(privacyChoicesChevron)
+
+        privacyChoicesContainer.isAccessibilityElement = true
+        privacyChoicesContainer.accessibilityTraits = .button
+        privacyChoicesContainer.accessibilityLabel = privacyChoicesLabel.text
+
+        NSLayoutConstraint.activate([
+            privacyChoicesIconView.leadingAnchor.constraint(equalTo: privacyChoicesContainer.leadingAnchor, constant: Metrics.spacing4),
+            privacyChoicesIconView.centerYAnchor.constraint(equalTo: privacyChoicesContainer.centerYAnchor),
+
+            privacyChoicesLabel.leadingAnchor.constraint(equalTo: privacyChoicesIconView.trailingAnchor, constant: Metrics.spacing3),
+            privacyChoicesLabel.centerYAnchor.constraint(equalTo: privacyChoicesContainer.centerYAnchor),
+
+            privacyChoicesChevron.trailingAnchor.constraint(equalTo: privacyChoicesContainer.trailingAnchor, constant: -Metrics.spacing4),
+            privacyChoicesChevron.centerYAnchor.constraint(equalTo: privacyChoicesContainer.centerYAnchor)
+        ])
+    }
+
+    @objc
+    private func privacyChoicesTapped() {
+        onPrivacyChoicesTap?()
     }
     
     private func setupBiometricContainer() {
@@ -631,6 +693,9 @@ final class SettingsView: UIView {
 
         let guidesTap = UITapGestureRecognizer(target: self, action: #selector(guidesTapped))
         guidesContainer.addGestureRecognizer(guidesTap)
+
+        let privacyTap = UITapGestureRecognizer(target: self, action: #selector(privacyChoicesTapped))
+        privacyChoicesContainer.addGestureRecognizer(privacyTap)
     }
 
     @objc

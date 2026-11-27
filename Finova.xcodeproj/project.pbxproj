@@ -212,6 +212,7 @@
 				C6D36BD72DCB81B700A9AB2E /* Frameworks */,
 				C6D36BD82DCB81B700A9AB2E /* Resources */,
 				BA8363F7F315816E2B9EB6DC /* [CP] Embed Pods Frameworks */,
+				EF648FE762B3A96DA3B5DFA7 /* [CP] Copy Pods Resources */,
 			);
 			buildRules = (
 			);
@@ -342,17 +343,30 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Finova/Pods-Finova-frameworks-${CONFIGURATION}-input-files.xcfilelist",
 			);
-			inputPaths = (
-			);
 			name = "[CP] Embed Pods Frameworks";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Finova/Pods-Finova-frameworks-${CONFIGURATION}-output-files.xcfilelist",
 			);
-			outputPaths = (
-			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-Finova/Pods-Finova-frameworks.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+		EF648FE762B3A96DA3B5DFA7 /* [CP] Copy Pods Resources */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-Finova/Pods-Finova-resources-${CONFIGURATION}-input-files.xcfilelist",
+			);
+			name = "[CP] Copy Pods Resources";
+			outputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-Finova/Pods-Finova-resources-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-Finova/Pods-Finova-resources.sh\"\n";
 			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */

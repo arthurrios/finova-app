@@ -1,6 +1,42 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "ads.badge": {
+      "comment": "Ads (1.8.0): the label on a native ad",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ad"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anúncio"
+          }
+        }
+      }
+    },
+    "settings.privacyChoices.title": {
+      "comment": "Ads (1.8.0): opens the Google consent options",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy choices"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opções de privacidade"
+          }
+        }
+      }
+    },
     "0%": {
       "comment": "A label displayed when no budget amount has been allocated.",
       "extractionState": "manual",
