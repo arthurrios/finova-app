@@ -840,6 +840,12 @@ class MonthBudgetCard: UIView {
         budgetViewToggleButton.isHidden = hidden
     }
 
+    /// Hides the history icon. A wide screen hides it while the history preview card shows, because
+    /// the card is the way into the history there.
+    func setHistoryButtonHidden(_ hidden: Bool) {
+        historyButton.isHidden = hidden
+    }
+
     func setShowingBudgetView(_ showing: Bool) {
         isShowingBudgetView = showing
         let imageName = showing ? "creditcard.fill" : "chart.pie.fill"

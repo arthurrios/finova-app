@@ -153,6 +153,28 @@ final class LoginView: UIView {
     
     private var largeScreenConstraints: [NSLayoutConstraint] = []
     private var smallScreenConstraints: [NSLayoutConstraint] = []
+    private var compactImageConstraints: [NSLayoutConstraint] = []
+    private var wideImageConstraints: [NSLayoutConstraint] = []
+    private var isWideLayout = false
+
+    /// A wide screen (iPad, iPhone Duo inner screen) makes the hero image as wide as the inputs. A
+    /// phone keeps the original layout. The small-screen layout has no hero image, so it never changes.
+    override func layoutSubviews() {
+        let wide = !isSmallScreen && LayoutMetrics.isWide(bounds.width)
+        if wide != isWideLayout, !wideImageConstraints.isEmpty {
+            isWideLayout = wide
+            if wide {
+                NSLayoutConstraint.deactivate(compactImageConstraints)
+                loginImageView.setFillsWidth(true)
+                NSLayoutConstraint.activate(wideImageConstraints)
+            } else {
+                NSLayoutConstraint.deactivate(wideImageConstraints)
+                loginImageView.setFillsWidth(false)
+                NSLayoutConstraint.activate(compactImageConstraints)
+            }
+        }
+        super.layoutSubviews()
+    }
     
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -291,9 +313,6 @@ final class LoginView: UIView {
             largeScreenConstraints = [
                 // Large logo graphic
                 loginImageView.topAnchor.constraint(equalTo: topAnchor),
-                loginImageView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing3),
-                loginImageView.trailingAnchor.constraint(
-                    equalTo: trailingAnchor, constant: -Metrics.spacing3),
                 
                 // Container starts below large logo
                 containerView.topAnchor.constraint(equalTo: loginImageView.bottomAnchor),
@@ -303,6 +322,20 @@ final class LoginView: UIView {
             ]
             
             NSLayoutConstraint.activate(commonConstraints + largeScreenConstraints)
+            compactImageConstraints = [
+                loginImageView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing3),
+                loginImageView.trailingAnchor.constraint(
+                    equalTo: trailingAnchor, constant: -Metrics.spacing3),
+            ]
+            wideImageConstraints = [
+                // Same left and right edges as the inputs.
+                loginImageView.leadingAnchor.constraint(equalTo: emailTextField.leadingAnchor),
+                loginImageView.trailingAnchor.constraint(equalTo: emailTextField.trailingAnchor),
+                // The whole form fits on screen: the image gets shorter (cropped) before this breaks.
+                registerLinkContainer.bottomAnchor.constraint(
+                    lessThanOrEqualTo: safeAreaLayoutGuide.bottomAnchor, constant: -Metrics.spacing4),
+            ]
+            NSLayoutConstraint.activate(compactImageConstraints)
         }
     }
     

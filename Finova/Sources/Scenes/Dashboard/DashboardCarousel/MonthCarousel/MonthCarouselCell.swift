@@ -751,6 +751,9 @@ class MonthCarouselCell: UICollectionViewCell {
         monthCard.translatesAutoresizingMaskIntoConstraints = false
         monthCard.flipDelegate = self
         tableHeaderView.accessibilityIdentifier = CoachMarkTarget.dashboardTransactions.rawValue
+        // The history coach mark finds the first visible view with this id: the month card's icon on a
+        // phone, this preview on a wide screen (where the icon hides).
+        historyPreview.accessibilityIdentifier = CoachMarkTarget.dashboardHistory.rawValue
         allocationsTableHeaderView.accessibilityIdentifier = CoachMarkTarget.dashboardAllocations.rawValue
         budgetCard.delegate = self
 
@@ -1649,9 +1652,14 @@ class MonthCarouselCell: UICollectionViewCell {
     }
 
     /// The preview shows on a wide screen when it has a series. The left column scrolls, so there is
-    /// no space check.
+    /// no space check. While the preview shows, it is the way into the history, so the month card's
+    /// history icon hides (the budget card's header is already collapsed on a wide screen). With no
+    /// preview - a future month, nothing to chart, or a phone - the icon shows, so there is always a
+    /// way in.
     private func updateHistoryPreviewFit() {
-        historyPreview.isHidden = !(isWideLayout && historyPreviewHasData)
+        let showsPreview = isWideLayout && historyPreviewHasData
+        historyPreview.isHidden = !showsPreview
+        monthCard.setHistoryButtonHidden(showsPreview)
     }
 
 
