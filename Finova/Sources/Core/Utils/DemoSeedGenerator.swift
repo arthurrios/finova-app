@@ -36,7 +36,8 @@ struct DemoSeedGenerator {
     /// 4: five months of budgets ahead, a sixth left without one, and recurring bills outside allocations,
     /// for the forecast on budget history.
     /// 5: a US$ salary two days ahead (foreign-currency income, 1.7.0).
-    private static let seedVersion = 5
+    /// 6: a € salary for the American ledger too, and both rates frozen for the store captures.
+    private static let seedVersion = 6
     private static let seedQueue = DispatchQueue(label: "com.finova.demoseed", qos: .userInitiated)
     private static let lock = NSLock()
     private static var _isSeeding = false
@@ -207,25 +208,38 @@ private struct Writer {
         insertForeignSalary(viewModel: viewModel)
     }
 
-    /// One US$ income two days ahead, so it is live and shows the % badge. Rates are seeded too, so
-    /// the screenshot needs no network: entry 5.3381, newest 5.7651 (+8.0%). BRL datasets only.
+    /// One foreign-currency income two days ahead, so it is live and shows the % badge: US$ 5,000
+    /// for the Brazilian ledger, €4,500 for the American one. The rate pair is seeded too, so the
+    /// screenshot needs no network, and it is frozen: the newest quote is stored as fetched in the far
+    /// future, so `ForeignCurrencyService.latest` keeps serving it instead of the live market and
+    /// the store captures always show the same numbers. Quoted at 09:41 to match the status bar.
     private func insertForeignSalary(viewModel: AddTransactionModalViewModel) {
-        guard dataset.currency == "BRL" else { return }
+        let spec: (base: String, amount: Int, entry: Int, latest: Int, title: String)
+        switch dataset.currency {
+        case "BRL": spec = ("USD", 500_000, 5_338_100, 5_765_100, "Salary – Acme Inc.")
+        case "USD": spec = ("EUR", 450_000, 1_042_000, 1_081_000, "Salary – Acme GmbH")
+        default: return
+        }
         let today = FxDay.string(from: now, calendar: cal)
         let entryDay = cal.date(byAdding: .day, value: -14, to: now) ?? now
+        var quoted = cal.dateComponents([.year, .month, .day], from: now)
+        quoted.hour = 9
+        quoted.minute = 41
+        let quotedAt = Int((cal.date(from: quoted) ?? now).timeIntervalSince1970)
+        let frozenUntil = Int(now.timeIntervalSince1970) + 10 * 365 * 24 * 3600
         let latest = FxQuote(
-            base: "USD", quote: "BRL", date: today, rateMicros: 5_765_100,
-            source: .market, quotedAt: Int(now.timeIntervalSince1970))
-        DBHelper.shared.storeFxRate(
-            latest, requested: "latest", fetchedAt: Int(now.timeIntervalSince1970))
+            base: spec.base, quote: dataset.currency, date: today, rateMicros: spec.latest,
+            source: .market, quotedAt: quotedAt)
+        DBHelper.shared.storeFxRate(latest, requested: "latest", fetchedAt: frozenUntil)
         let foreign = ForeignAmount(
-            currency: "USD", amount: 500_000, entryRateMicros: 5_338_100,
+            currency: spec.base, amount: spec.amount, entryRateMicros: spec.entry,
             entryRateDate: FxDay.epoch(of: FxDay.string(from: entryDay, calendar: cal), calendar: cal))
         let payday = cal.date(byAdding: .day, value: 2, to: now) ?? now
         let result = viewModel.addTransaction(
-            title: "Salary – Acme Inc.",
+            title: spec.title,
             amount: FxConversion.convert(
-                fxAmount: 500_000, currency: "USD", rateMicros: latest.rateMicros, appCurrency: "BRL"),
+                fxAmount: spec.amount, currency: spec.base, rateMicros: latest.rateMicros,
+                appCurrency: dataset.currency),
             dateString: dateString(payday), categoryKey: TransactionCategory.salary.key,
             typeRaw: String(describing: TransactionType.income), foreign: foreign)
         if case .failure(let error) = result {
