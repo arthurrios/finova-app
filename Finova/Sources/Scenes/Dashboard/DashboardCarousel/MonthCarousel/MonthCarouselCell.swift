@@ -118,6 +118,8 @@ class MonthCarouselCell: UICollectionViewCell {
     private var wideConstraints: [NSLayoutConstraint] = []
     /// True when the cell is wide enough for the two-column layout (never on an iPhone).
     private(set) var isWideLayout = false
+    /// The history preview has a series to show; whether it also fits is checked on layout.
+    private var historyPreviewHasData = false
     private var originalMonthCardHeight: CGFloat = 0  // Stored once, never changes
     private var isSearchActive: Bool = false
     var currentFilters = TransactionFilters()
@@ -1550,6 +1552,7 @@ class MonthCarouselCell: UICollectionViewCell {
         monthCard.setFlipControlHidden(isWideLayout)
         budgetCard.setFlipBackHidden(isWideLayout)
         guard isWideLayout else {
+            historyPreviewHasData = false
             historyPreview.isHidden = true
             budgetCard.isHidden = !isShowingBudgetView
             if !isShowingBudgetView {
@@ -1578,33 +1581,52 @@ class MonthCarouselCell: UICollectionViewCell {
         configureHistoryPreview()
     }
 
-    /// Fills the history preview with the six months up to the month on screen. Read-only: the same
-    /// read the Budget History screen does. Hidden when there is no history to show.
+    /// Fills the history preview with the six months up to the month on screen. The whole-month
+    /// series comes from `WholeMonthHistoryCache` (one background read per ledger, reused across month
+    /// pages), so drawing a page only slices it. Hidden for a month with no recorded history yet - a
+    /// future month - and when there is nothing to chart.
     private func configureHistoryPreview() {
-        guard currentMonthAnchor > 0 else {
-            historyPreview.isHidden = true
-            return
-        }
-        let series = BudgetHistoryService().history(in: ledgerScope, includeWholeMonth: true).wholeMonth
-        let end = series.months.firstIndex { $0.monthAnchor == currentMonthAnchor } ?? (series.months.count - 1)
-        guard end >= 0 else {
-            historyPreview.isHidden = true
-            return
-        }
-        let months = BudgetHistorySeries(
-            filter: series.filter, months: Array(series.months.prefix(through: end).suffix(6))
-        ).trimmingLeadingEmptyMonths()
-        let shows = !months.months.isEmpty && !months.isEmpty
-        historyPreview.isHidden = !shows
-        if shows {
-            historyPreview.configure(
-                series: months, selectedAnchor: currentMonthAnchor, isValuesHidden: ValueMask.isActive)
+        historyPreviewHasData = false
+        historyPreview.isHidden = true
+        let anchor = currentMonthAnchor
+        guard anchor > 0 else { return }
+        WholeMonthHistoryCache.shared.series(for: ledgerScope) { [weak self] series in
+            guard let self, self.isWideLayout, self.currentMonthAnchor == anchor else { return }
+            guard let end = series.months.firstIndex(where: { $0.monthAnchor == anchor }) else { return }
+            let months = BudgetHistorySeries(
+                filter: series.filter, months: Array(series.months.prefix(through: end).suffix(6))
+            ).trimmingLeadingEmptyMonths()
+            guard !months.months.isEmpty, !months.isEmpty else { return }
+            self.historyPreview.configure(
+                series: months, selectedAnchor: anchor, isValuesHidden: ValueMask.isActive)
+            self.historyPreviewHasData = true
+            self.setNeedsLayout()
         }
     }
+
+    /// Shows the preview only when it has data and fits between the budget card and the floating +
+    /// button. A squeezed chart reads worse than none, so it is hidden rather than compressed.
+    private func updateHistoryPreviewFit() {
+        guard isWideLayout, historyPreviewHasData, contentView.bounds.width > 0 else {
+            historyPreview.isHidden = true
+            return
+        }
+        let width = monthCard.bounds.width
+        guard width > 0 else { return }
+        let needed = historyPreview.systemLayoutSizeFitting(
+            CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel
+        ).height
+        let top = budgetCard.frame.maxY + Metrics.spacing4
+        let limit = contentView.bounds.height - Metrics.addButtonSize - Metrics.spacing6 - Metrics.spacing4
+        historyPreview.isHidden = top + needed > limit
+    }
+
 
     override func layoutSubviews() {
         applyLayoutMode(forWidth: contentView.bounds.width)
         super.layoutSubviews()
+        updateHistoryPreviewFit()
 
         // Always ensure the month card height is set/restored to original
         if monthCard.bounds.width > 0 {
