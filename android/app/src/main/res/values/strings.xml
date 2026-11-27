@@ -387,7 +387,7 @@
     <string name="settings_currency_picker_title">Select Currency</string>
     <string name="settings_currency_picker_message">Choose the currency for displaying amounts</string>
     <string name="settings_notifications">Notifications</string>
-    <!-- Ads (1.8.0) -->
+    <!-- Ads (1.7.0) -->
     <string name="ads_badge">Ad</string>
     <string name="settings_privacy_choices">Privacy choices</string>
     <string name="settings_version">Version</string>

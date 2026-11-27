@@ -414,6 +414,10 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Finova/Info.plist;
+				/* Ads: Google test ids, always, in Demo builds. */
+				FINOVA_ADMOB_APP_ID = "ca-app-pub-3940256099942544~1458002511";
+				FINOVA_AD_UNIT_DASHBOARD = "ca-app-pub-3940256099942544/3986624511";
+				FINOVA_AD_UNIT_SETTINGS = "ca-app-pub-3940256099942544/3986624511";
 				INFOPLIST_KEY_CFBundleDisplayName = "Finova Demo";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "We need permission to use FaceID for authentication";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -554,6 +558,10 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Finova/Info.plist;
+				/* Ads: Google test ids, always, in Debug builds. */
+				FINOVA_ADMOB_APP_ID = "ca-app-pub-3940256099942544~1458002511";
+				FINOVA_AD_UNIT_DASHBOARD = "ca-app-pub-3940256099942544/3986624511";
+				FINOVA_AD_UNIT_SETTINGS = "ca-app-pub-3940256099942544/3986624511";
 				INFOPLIST_KEY_CFBundleDisplayName = Finova;
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "We need permission to use FaceID for authentication";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -591,6 +599,10 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Finova/Info.plist;
+				/* TODO(ads): paste the real AdMob ids here. ci_scripts/ci_post_xcodebuild.sh fails an archive that still has test ids. */
+				FINOVA_ADMOB_APP_ID = "ca-app-pub-3940256099942544~1458002511";
+				FINOVA_AD_UNIT_DASHBOARD = "ca-app-pub-3940256099942544/3986624511";
+				FINOVA_AD_UNIT_SETTINGS = "ca-app-pub-3940256099942544/3986624511";
 				INFOPLIST_KEY_CFBundleDisplayName = Finova;
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "We need permission to use FaceID for authentication";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;

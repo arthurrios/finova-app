@@ -44,10 +44,14 @@
 	<array>
 		<string>remote-notification</string>
 	</array>
-	<!-- Ads (1.8.0). Google's TEST AdMob app id: it only ever serves test ads.
-	     TODO(ads): Arthur, replace with the real AdMob iOS app id (ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY). -->
+	<!-- Ads. The ids come from build settings (Finova target, Release configuration): paste the real
+	     ones there. Debug and Demo builds keep Google's test ids. -->
 	<key>GADApplicationIdentifier</key>
-	<string>ca-app-pub-3940256099942544~1458002511</string>
+	<string>$(FINOVA_ADMOB_APP_ID)</string>
+	<key>FinovaAdUnitDashboard</key>
+	<string>$(FINOVA_AD_UNIT_DASHBOARD)</string>
+	<key>FinovaAdUnitSettings</key>
+	<string>$(FINOVA_AD_UNIT_SETTINGS)</string>
 	<!-- App Tracking Transparency prompt (translated in InfoPlist.xcstrings). -->
 	<key>NSUserTrackingUsageDescription</key>
 	<string>Finova shows a few ads to stay free. Allowing tracking makes them more relevant to you. Your financial data is never shared.</string>

@@ -1,4 +1,4 @@
-# Ads in Finova — plan (ships in 1.8.0)
+# Ads in Finova — plan (ships in 1.7.0, Arthur's call on 2026-11-27)
 
 Goal: earn some revenue with ads, but keep the app calm and trustworthy. Ads never cover
 amounts, buttons or the add (+) button, and never appear inside a flow (add transaction,
@@ -54,39 +54,45 @@ budget, card, payment, import, login, onboarding).
   where UMP says it is required.
 - The store answers to change are listed below, under "What Arthur must do".
 
-## IDs
-- Only Google's official **test** app IDs and test ad unit IDs in the code.
-- Real IDs sit in one config place per platform with a `TODO(ads)` note. Arthur creates the
-  AdMob app and ad units himself.
+## IDs (one place per platform; not secrets)
+- **iOS:** Xcode → Finova target → Build Settings, **Release** column: `FINOVA_ADMOB_APP_ID`,
+  `FINOVA_AD_UNIT_DASHBOARD`, `FINOVA_AD_UNIT_SETTINGS` (in `Finova.xcodeproj/project.pbxproj`,
+  marked `TODO(ads)`). Debug and Demo keep Google's test ids. Info.plist reads these settings.
+- **Android:** top of `android/app/build.gradle.kts`: `admobRealAppId`,
+  `admobRealDashboardUnit`, `admobRealSettingsUnit` (marked `TODO(ads)`). Debug keeps test ids.
+- **Guards:** an App Store archive fails in Xcode Cloud (`ci_scripts/ci_post_xcodebuild.sh`) and
+  an Android release build fails (`checkReleaseAdMobIds`, runs before `preReleaseBuild`) while any
+  test id is left. The Demo app (`*.demo`) is allowed test ids.
 
 ## Out of scope
 - No "remove ads" purchase yet (could come with Pro later).
-- No version bump; not in 1.7.0.
+- No version bump.
 
-## What Arthur must do (before 1.8.0 ships)
+## What Arthur must do (before 1.7.0 ships)
 
-Ads are ON by default, so do all of this BEFORE 1.8.0 ships (or ship with `ads_enabled = false`
-in Remote Config until it is done). With test ids in a release build, users see only "Test Ad".
+Until step 3 is done, App Store archives and Android release builds FAIL on purpose.
 
 ### AdMob (admob.google.com)
-1. Create two apps: Finova iOS (bundle `com.arthurrios.FinanceApp`) and Finova Android
-   (`com.arthurrios.finova`). Link each to the existing Firebase project.
-2. Create 4 **Native advanced** ad units: iOS dashboard, iOS settings, Android dashboard,
-   Android settings.
-3. Put the ids in the code (each spot is marked `TODO(ads)`):
-   - iOS app id: `Finova/Info.plist` → `GADApplicationIdentifier`.
-   - iOS unit ids: `Finova/Sources/Core/Ads/AdsManager.swift` → `adUnitID(for:)` (release branch).
-   - Android app id + unit ids: `android/app/build.gradle.kts` → the `release { }` block.
-4. **Privacy & messaging**: create a GDPR (EEA/UK) message and a US states message. Without a
-   published GDPR message, EEA users get no ads. Do NOT create an "IDFA explainer" message:
-   Finova shows its own note (in the app's design) before the iOS tracking prompt. The code asks
-   for tracking before Google's form, so Google's explainer would not show anyway.
-   Google's GDPR form itself cannot be styled from code on iOS or Android; only the options in
-   AdMob's message editor apply (logo, and whatever colors it offers).
-5. Add `app-ads.txt` (the line AdMob gives) at the root of the developer website listed in
-   App Store Connect and Play Console.
-6. Before submitting to App Review: Remote Config `ads_grace_days = 0`; back to 3 after
-   approval. See "App Review note" below.
+1. Create 2 apps:
+   - iOS: bundle id `com.arthurrios.FinanceApp`.
+   - Android: package `com.arthurrios.finova`.
+   - Link each app to the existing Firebase project when AdMob offers it.
+2. In each app, create 2 ad units of type **Native advanced**: "Dashboard" and "Settings".
+   That is 4 ad units in total.
+3. Paste the 6 ids (see "IDs" above for the exact spots):
+   - iOS: app id (with `~`), dashboard unit id, settings unit id.
+   - Android: app id (with `~`), dashboard unit id, settings unit id.
+4. **Privacy & messaging:**
+   - Create and publish a **European regulations (GDPR)** message, for both apps. Without it,
+     users in the EEA and UK get no ads.
+   - Create and publish a **US states** message, for both apps.
+   - Do **NOT** create an **IDFA explainer** message. If one exists, turn it off. Finova shows its
+     own note before the iOS tracking prompt. (With the current order Google's card does not
+     appear anyway, but keep it off so it can never show.)
+   - Google's form itself cannot be styled from app code; only the editor's own options apply.
+5. **app-ads.txt:** AdMob → Apps → app-ads.txt shows one line. Put it in a file named
+   `app-ads.txt` at the root of the developer website listed in App Store Connect and Play Console.
+6. **Before App Review:** Remote Config `ads_grace_days = 0`; set it back to 3 after approval.
 
 ### Firebase console → Remote Config
 Add these parameters (in-app defaults in brackets): `ads_enabled` [true],
@@ -115,6 +121,8 @@ Also: answer "Yes, the app uses the Advertising Identifier" where asked, and kee
   - App info and performance → Diagnostics — Analytics, Advertising or marketing.
   - Location → Approximate location — Advertising or marketing.
 - Target audience must not include children under 13, or AdMob needs child-directed settings.
+- **Release blocker:** no Android test ad has loaded yet (see Testing notes). Check on a real
+  phone before the Android release.
 
 ## Testing notes
 - Debug iOS: launch argument `-FinovaForceAds YES`. Debug Android:
@@ -142,7 +150,7 @@ Note to paste:
 > or app-open ads, and no ads inside any flow (adding a transaction, budgets, cards, payments,
 > sign-in). The first time the dashboard opens after sign-in, Finova shows a short note about
 > ads with one "Continue" button, then the App Tracking Transparency prompt, then Google's
-> consent form in regions where that form applies. Declining tracking gives non-personalized ads. To review: sign in, open the dashboard (the prompt
-> appears), add three transactions to see the dashboard ad, then open Settings to see the
+> consent form in regions where that form applies. Declining tracking gives non-personalized
+> ads. To review: sign in, open the dashboard (the prompt appears), add three transactions to see the dashboard ad, then open Settings to see the
 > Settings ad. Ad privacy choices: Settings → About → "Privacy choices" (shown in regions
 > where consent rules apply).

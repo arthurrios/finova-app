@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Ads (1.8.0): Remote Config switch → Google UMP consent → Mobile Ads SDK → one native ad per
+ * Ads (1.7.0): Remote Config switch → Google UMP consent → Mobile Ads SDK → one native ad per
  * placement. When anything says no (switch off, grace period, no consent, no fill, an error) no ad
  * is ever published, and the screens draw exactly what they drew before ads existed.
  */

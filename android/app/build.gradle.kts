@@ -20,6 +20,15 @@ val keystoreProperties = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
+// Ads: the AdMob ids, in ONE place. They are not secrets.
+// Release builds use the three REAL ids below; paste Arthur's ids here. Debug builds always use
+// Google's test ids. A release build (assembleRelease / bundleRelease) fails while a test id is left.
+val admobTestAppId = "ca-app-pub-3940256099942544~3347511713"
+val admobTestNativeUnit = "ca-app-pub-3940256099942544/2247696110"
+val admobRealAppId = admobTestAppId // TODO(ads): real Android app id, ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY
+val admobRealDashboardUnit = admobTestNativeUnit // TODO(ads): real dashboard native unit id
+val admobRealSettingsUnit = admobTestNativeUnit // TODO(ads): real settings native unit id
+
 android {
     namespace = "com.arthurrios.finova"
     compileSdk = 36
@@ -33,12 +42,10 @@ android {
         versionCode = 9
         versionName = "1.7.0"
 
-        // Ads (1.8.0). Google's official TEST ids: they show "Test Ad" and never pay.
-        // TODO(ads): Arthur, put the real AdMob app id and native ad unit ids in the release block
-        // below once the AdMob app exists. Debug builds keep the test ids forever.
-        manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
-        buildConfigField("String", "AD_UNIT_NATIVE_DASHBOARD", "\"ca-app-pub-3940256099942544/2247696110\"")
-        buildConfigField("String", "AD_UNIT_NATIVE_SETTINGS", "\"ca-app-pub-3940256099942544/2247696110\"")
+        // Ads: Google's test ids by default (they show "Test Ad" and never pay). See the top of file.
+        manifestPlaceholders["admobAppId"] = admobTestAppId
+        buildConfigField("String", "AD_UNIT_NATIVE_DASHBOARD", "\"$admobTestNativeUnit\"")
+        buildConfigField("String", "AD_UNIT_NATIVE_SETTINGS", "\"$admobTestNativeUnit\"")
     }
 
     signingConfigs {
@@ -54,10 +61,10 @@ android {
 
     buildTypes {
         release {
-            // TODO(ads): real ids here, e.g.
-            // manifestPlaceholders["admobAppId"] = "ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY"
-            // buildConfigField("String", "AD_UNIT_NATIVE_DASHBOARD", "\"ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ\"")
-            // buildConfigField("String", "AD_UNIT_NATIVE_SETTINGS", "\"ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ\"")
+            // Ads: the real ids from the top of this file.
+            manifestPlaceholders["admobAppId"] = admobRealAppId
+            buildConfigField("String", "AD_UNIT_NATIVE_DASHBOARD", "\"$admobRealDashboardUnit\"")
+            buildConfigField("String", "AD_UNIT_NATIVE_SETTINGS", "\"$admobRealSettingsUnit\"")
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             proguardFiles(
@@ -122,3 +129,23 @@ dependencies {
 
     testImplementation(libs.junit)
 }
+
+// Ads: a release build must not ship Google's test ids ("Test Ad", no revenue). Runs before every
+// release build; debug builds and unit tests are not affected.
+val checkReleaseAdMobIds by tasks.registering {
+    doLast {
+        val ids = mapOf(
+            "admobRealAppId" to admobRealAppId,
+            "admobRealDashboardUnit" to admobRealDashboardUnit,
+            "admobRealSettingsUnit" to admobRealSettingsUnit,
+        )
+        val bad = ids.filter { (_, id) -> id.contains("3940256099942544") || !id.startsWith("ca-app-pub-") }
+        if (bad.isNotEmpty()) {
+            throw GradleException(
+                "Release build still has Google TEST AdMob ids: ${bad.keys.joinToString()}. " +
+                    "Paste the real ids at the top of android/app/build.gradle.kts.",
+            )
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseAdMobIds) }

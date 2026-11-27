@@ -180,7 +180,7 @@ final class SettingsView: UIView {
     private let versionTitleLabel = createSettingLabel(text: "settings.version.title".localized)
     let versionLabel = createDetailLabel(text: "")
 
-    // Ads (1.8.0): "Privacy choices" (only where Google UMP requires it) and one ad card at the end.
+    // Ads (1.7.0): "Privacy choices" (only where Google UMP requires it) and one ad card at the end.
     private let privacyChoicesContainer: UIView = {
         let container = createSettingContainer()
         container.isUserInteractionEnabled = true
@@ -293,7 +293,7 @@ final class SettingsView: UIView {
         contentStackView.addArrangedSubview(adCardView)
     }
 
-    /// Ads (1.8.0): shows the ad card, or hides it with no gap left behind.
+    /// Ads (1.7.0): shows the ad card, or hides it with no gap left behind.
     func showAd(_ ad: NativeAd?) {
         if let ad { adCardView.bind(ad) }
         adCardView.isHidden = ad == nil

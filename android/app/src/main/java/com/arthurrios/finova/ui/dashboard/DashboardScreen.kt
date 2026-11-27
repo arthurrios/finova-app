@@ -381,7 +381,7 @@ private fun MonthPage(
                             },
                             onDelete = { onRequestDelete(row) },
                         )
-                        // Ads (1.8.0): one native ad under the third row, part of that row's item so
+                        // Ads (1.7.0): one native ad under the third row, part of that row's item so
                         // the row keys and the swipe-to-delete stay as they were.
                         if (index == adAfterRow) NativeAdSlot(AdPlacement.DASHBOARD, dividerAbove = true)
                     }

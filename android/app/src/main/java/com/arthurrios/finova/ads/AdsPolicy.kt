@@ -10,7 +10,7 @@ enum class AdPlacement { DASHBOARD, SETTINGS }
  */
 const val ADS_ENABLED_BY_DEFAULT = true
 
-/** The Remote Config values that steer ads (1.8.0), with the in-app defaults. */
+/** The Remote Config values that steer ads (1.7.0), with the in-app defaults. */
 data class AdsRemoteValues(
     val enabled: Boolean = ADS_ENABLED_BY_DEFAULT,
     val dashboardEnabled: Boolean = true,

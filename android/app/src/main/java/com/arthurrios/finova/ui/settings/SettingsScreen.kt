@@ -149,7 +149,7 @@ fun SettingsScreen(
                 }
                 Section(stringResource(R.string.settings_section_account))
                 Row(Icons.Outlined.Delete, stringResource(R.string.settings_delete_account), tint = FinovaColors.MainRed, onClick = viewModel::askDelete) {}
-                // Ads (1.8.0): one native ad below the last section, never between rows.
+                // Ads (1.7.0): one native ad below the last section, never between rows.
                 NativeAdSlot(
                     AdPlacement.SETTINGS,
                     modifier = Modifier

@@ -2,7 +2,7 @@
 //  TrackingExplainerViewController.swift
 //  Finova
 //
-//  Ads (1.8.0): Finova's own short note before the iOS tracking prompt, in the app's design
+//  Ads (1.7.0): Finova's own short note before the iOS tracking prompt, in the app's design
 //  instead of Google's white UMP card. Apple's rules for a pre-prompt are kept: one button
 //  ("Continue"), no "tap Allow" instruction, no reward, and nothing that looks like the system
 //  alert. It is shown only when the tracking status is not determined and ads are about to load.

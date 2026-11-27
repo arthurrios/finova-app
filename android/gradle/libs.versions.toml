@@ -21,7 +21,7 @@ splashscreen = "1.2.0"
 coroutinesPlayServices = "1.10.2"
 ksp = "2.2.0-2.0.2"
 room = "2.8.5"
-# Ads (1.8.0). UMP (the consent form) comes with play-services-ads.
+# Ads (1.7.0). UMP (the consent form) comes with play-services-ads.
 playServicesAds = "25.5.0"
 ump = "3.2.0"
 

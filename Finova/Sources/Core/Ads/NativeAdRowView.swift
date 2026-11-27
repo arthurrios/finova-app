@@ -2,7 +2,7 @@
 //  NativeAdRowView.swift
 //  Finova
 //
-//  Ads (1.8.0): a native ad drawn like a Finova list row — icon, "Ad" pill + headline, one line of
+//  Ads (1.7.0): a native ad drawn like a Finova list row — icon, "Ad" pill + headline, one line of
 //  body, and the call-to-action. Fixed colors like the rest of the app (it is light-only).
 //
 

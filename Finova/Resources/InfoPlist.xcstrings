@@ -2,7 +2,7 @@
   "sourceLanguage" : "en",
   "strings" : {
     "NSUserTrackingUsageDescription" : {
-      "comment" : "Ads (1.8.0): App Tracking Transparency prompt",
+      "comment" : "Ads (1.7.0): App Tracking Transparency prompt",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {

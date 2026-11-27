@@ -31,6 +31,29 @@ if [ ! -f "$PLIST" ]; then
 fi
 plutil -lint "$PLIST" >/dev/null || { echo "GoogleService-Info.plist in the archive is not a valid plist"; exit 1; }
 
+# Ads: an App Store archive must carry the real AdMob ids, never Google's test ids (they show
+# "Test Ad" and earn nothing). The Demo app (screenshots) keeps test ids on purpose.
+BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist")
+case "$BUNDLE_ID" in
+    *.demo) echo "--- Demo app ($BUNDLE_ID): test ad ids are expected" ;;
+    *)
+        for KEY in GADApplicationIdentifier FinovaAdUnitDashboard FinovaAdUnitSettings; do
+            VALUE=$(/usr/libexec/PlistBuddy -c "Print $KEY" "$APP/Info.plist" 2>/dev/null || true)
+            case "$VALUE" in
+                ca-app-pub-3940256099942544*)
+                    echo "$KEY is still Google's TEST id ($VALUE)."
+                    echo "Paste the real AdMob id into the Finova target's Release build settings (FINOVA_ADMOB_APP_ID / FINOVA_AD_UNIT_*)."
+                    exit 1 ;;
+                ca-app-pub-*) ;;
+                *)
+                    echo "$KEY is missing or not an AdMob id ('$VALUE')."
+                    exit 1 ;;
+            esac
+        done
+        echo "OK: real AdMob ids in the archive"
+        ;;
+esac
+
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Info.plist")
 BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Info.plist")
 echo "OK: Finova $VERSION ($BUILD) has its Firebase configuration"

@@ -2,7 +2,7 @@
 //  AdsPolicyTests.swift
 //  FinovaTests
 //
-//  Ads (1.8.0): the rules for when an ad may show. Mirrors AdsPolicyTest.kt on Android.
+//  Ads (1.7.0): the rules for when an ad may show. Mirrors AdsPolicyTest.kt on Android.
 //
 
 import XCTest

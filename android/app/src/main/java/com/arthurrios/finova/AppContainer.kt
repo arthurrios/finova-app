@@ -58,7 +58,7 @@ class AppContainer(private val context: Context) {
     private var tags: TagRepository? = null
     private var history: com.arthurrios.finova.notifications.NotificationHistoryStore? = null
 
-    /** Ads (1.8.0): off unless Remote Config turns them on. See docs/ads-plan.md. */
+    /** Ads (1.7.0): off unless Remote Config turns them on. See docs/ads-plan.md. */
     val ads: com.arthurrios.finova.ads.AdsController by lazy { com.arthurrios.finova.ads.AdsController(context) }
 
     val notificationSettings = com.arthurrios.finova.notifications.NotificationSettingsStore(context)

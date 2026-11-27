@@ -2,7 +2,7 @@
 //  AdsPolicy.swift
 //  Finova
 //
-//  Ads (1.8.0). The rules for when an ad may show, kept pure so the tests can pin them down.
+//  Ads (1.7.0). The rules for when an ad may show, kept pure so the tests can pin them down.
 //  Mirrors android/.../ads/AdsPolicy.kt. See docs/ads-plan.md.
 //
 
@@ -19,7 +19,7 @@ enum AdPlacement: CaseIterable {
 /// Change this one line to make ads opt-in instead.
 let adsEnabledByDefault = true
 
-/// The Remote Config values that steer ads (1.8.0), with the in-app defaults.
+/// The Remote Config values that steer ads (1.7.0), with the in-app defaults.
 struct AdsRemoteValues: Equatable {
     var enabled = adsEnabledByDefault
     var dashboardEnabled = true

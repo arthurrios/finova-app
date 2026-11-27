@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Exchange rates for foreign-currency income (1.7.0). Only currency codes and dates are sent. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Ads (1.8.0): the advertising ID. play-services-ads adds it too; it is written here so the
+    <!-- Ads (1.7.0): the advertising ID. play-services-ads adds it too; it is written here so the
          Play Console "Advertising ID" declaration has an obvious source. -->
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
 

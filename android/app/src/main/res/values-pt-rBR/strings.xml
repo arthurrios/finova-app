@@ -378,7 +378,7 @@
     <string name="settings_currency_picker_title">Selecionar Moeda</string>
     <string name="settings_currency_picker_message">Escolha a moeda para exibir valores</string>
     <string name="settings_notifications">Notificações</string>
-    <!-- Ads (1.8.0) -->
+    <!-- Ads (1.7.0) -->
     <string name="ads_badge">Anúncio</string>
     <string name="settings_privacy_choices">Opções de privacidade</string>
     <string name="settings_version">Versão</string>

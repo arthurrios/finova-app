@@ -27,7 +27,7 @@ final class DashboardViewController: UIViewController {
     private var updateToastTimer: Timer?
     
     private var currentCell: MonthCarouselCell?
-    /// Ads (1.8.0): the dashboard ad the tables last drew, so a repeat notice does not reload them.
+    /// Ads (1.7.0): the dashboard ad the tables last drew, so a repeat notice does not reload them.
     private var shownDashboardAd: AnyObject?
     weak var flowDelegate: DashboardFlowDelegate?
 
@@ -114,7 +114,7 @@ final class DashboardViewController: UIViewController {
         // Setup notification badge
         setupNotificationBadge()
 
-        // Ads (1.8.0): show the dashboard ad row once an ad loads.
+        // Ads (1.7.0): show the dashboard ad row once an ad loads.
         NotificationCenter.default.addObserver(
             self, selector: #selector(adsDidChange), name: AdsManager.didChange, object: nil)
     }
@@ -524,7 +524,7 @@ final class DashboardViewController: UIViewController {
 
         CoachMarkCenter.shared.dashboardDidAppear()
 
-        // Ads (1.8.0): off unless Remote Config turns them on. The first visit starts the consent
+        // Ads (1.7.0): off unless Remote Config turns them on. The first visit starts the consent
         // flow; every visit asks for an ad, and a fresh one is reused instead of loading another.
         AdsManager.shared.start(from: self)
         AdsManager.shared.request(.dashboard, rootViewController: self)
@@ -1934,7 +1934,7 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
         return count + (dashboardAdRow(transactionCount: count) == nil ? 0 : 1)
     }
 
-    /// Ads (1.8.0): the row the dashboard ad takes in this table, or nil (ads off, none loaded, or
+    /// Ads (1.7.0): the row the dashboard ad takes in this table, or nil (ads off, none loaded, or
     /// fewer than three transactions). Every row-to-transaction lookup goes through this.
     private func dashboardAdRow(transactionCount: Int) -> Int? {
         AdsPolicy.dashboardAdRow(

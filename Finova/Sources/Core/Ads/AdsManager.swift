@@ -2,7 +2,7 @@
 //  AdsManager.swift
 //  Finova
 //
-//  Ads (1.8.0): Remote Config switch → Google UMP consent → App Tracking Transparency → Mobile Ads
+//  Ads (1.7.0): Remote Config switch → Google UMP consent → App Tracking Transparency → Mobile Ads
 //  SDK → one native ad per placement. When anything says no (switch off, grace period, no consent,
 //  no fill, an error) no ad is ever handed out, and the screens draw exactly what they drew before
 //  ads existed. See docs/ads-plan.md.
@@ -23,20 +23,16 @@ final class AdsManager: NSObject {
 
     // MARK: Ad unit ids
 
-    // Google's official TEST ids: they show "Test Ad" and never pay.
-    // TODO(ads): Arthur, put the real native ad unit ids here (and the real app id in Info.plist,
-    // key GADApplicationIdentifier) once the AdMob app exists. Keep the test ids for DEBUG.
+    // The ids live in ONE place: the FINOVA_ADMOB_APP_ID / FINOVA_AD_UNIT_* build settings of the
+    // Finova target (Release = real ids, Debug and Demo = Google's test ids), copied into Info.plist.
+    // ci_scripts/ci_post_xcodebuild.sh fails an App Store archive that still has test ids.
     private static let testNativeUnit = "ca-app-pub-3940256099942544/3986624511"
 
     private static func adUnitID(for placement: AdPlacement) -> String {
-        #if DEBUG
-            return testNativeUnit
-        #else
-            switch placement {
-            case .dashboard: return testNativeUnit  // TODO(ads): real dashboard native unit id
-            case .settings: return testNativeUnit  // TODO(ads): real settings native unit id
-            }
-        #endif
+        let key = placement == .dashboard ? "FinovaAdUnitDashboard" : "FinovaAdUnitSettings"
+        let value = Bundle.main.object(forInfoDictionaryKey: key) as? String ?? ""
+        // An unset build setting would leave the key empty; never send that to Google.
+        return value.hasPrefix("ca-app-pub-") ? value : testNativeUnit
     }
 
     // MARK: State

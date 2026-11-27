@@ -43,7 +43,7 @@ final class SettingsViewController: UIViewController {
         }
     }
 
-    /// Ads (1.8.0): the settings ad card and the "Privacy choices" row.
+    /// Ads (1.7.0): the settings ad card and the "Privacy choices" row.
     @objc private func updateAds() {
         if AdsManager.shared.isReady, viewIfLoaded?.window != nil {
             AdsManager.shared.request(.settings, rootViewController: self)
