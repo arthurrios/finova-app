@@ -33,7 +33,21 @@ final class AppNavigationController: UINavigationController {
     if additionalSafeAreaInsets != wanted {
       additionalSafeAreaInsets = wanted
     }
+    // A turn from landscape to portrait can reach a header before the window reports the new
+    // insets, so headers also listen for this.
+    let capsule = window.cornerCapsuleWidth
+    if capsule != lastCapsuleWidth {
+      lastCapsuleWidth = capsule
+      NotificationCenter.default.post(name: .cornerCapsuleDidChange, object: nil)
+    }
   }
+
+  private var lastCapsuleWidth: CGFloat = 0
+}
+
+extension Notification.Name {
+  /// The open Duo's portrait status capsule appeared or went away (see `AppNavigationController`).
+  static let cornerCapsuleDidChange = Notification.Name("cornerCapsuleDidChange")
 }
 
 extension UIWindow {

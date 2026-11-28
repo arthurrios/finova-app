@@ -142,7 +142,11 @@ private final class HeaderHeightSizer: UIView {
         super.init(frame: .zero)
         isHidden = true
         isUserInteractionEnabled = false
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(capsuleChanged), name: .cornerCapsuleDidChange, object: nil)
     }
+
+    @objc private func capsuleChanged() { update() }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 

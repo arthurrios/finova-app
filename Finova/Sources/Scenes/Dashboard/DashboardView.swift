@@ -317,6 +317,9 @@ final class DashboardView: UIView {
   /// Arthur: on the closed Duo, a drag up anywhere on the dashboard folds the card, also on the
   /// header and the month bar, which sit outside the month page and its own fold drag.
   private func setupPageFoldDrag() {
+    // The bell and the header height follow the open Duo's portrait capsule.
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(cornerCapsuleChanged), name: .cornerCapsuleDidChange, object: nil)
     let pan = UIPanGestureRecognizer(target: self, action: #selector(dashboardDragged(_:)))
     pan.delegate = pageFoldGestureDelegate
     pan.cancelsTouchesInView = false
@@ -592,6 +595,8 @@ final class DashboardView: UIView {
     }
   }
 
+  @objc private func cornerCapsuleChanged() { safeAreaInsetsDidChange() }
+
   override func safeAreaInsetsDidChange() {
     super.safeAreaInsetsDidChange()
     guard window != nil else { return }
@@ -601,7 +606,11 @@ final class DashboardView: UIView {
     }
     // The bell moves left of the open Duo's portrait status capsule (see `AppNavigationController`).
     headerItemsView.keepTrailingClearOfCornerCapsule(base: Metrics.spacing5)
-    let height = Metrics.headerHeight(forTopInset: safeAreaInsets.top)
+    var height = Metrics.headerHeight(forTopInset: safeAreaInsets.top)
+    if let window, window.cornerCapsuleWidth > 0 {
+      // Never shorter than the open Duo's portrait capsule, the same rule as every other header.
+      height = max(height, window.safeAreaInsets.top)
+    }
     if headerHeightConstraint.constant != height {
       headerHeightConstraint.constant = height
     }
