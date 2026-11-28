@@ -329,6 +329,14 @@ final class DashboardView: UIView {
       guard monthCarousel.refreshControl != nil, !pullToRefreshControl.isRefreshing else { return }
       monthCarousel.refreshControl = nil
     } else if monthCarousel.refreshControl == nil {
+      // Never mid-drag: a drag that opened the card, through the list or the bar, must not go on
+      // to pull the refresh it just got back. Look again once the finger is up.
+      guard !monthCarousel.isTracking, !monthCarousel.isDragging else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+          self?.updatePullToRefreshAvailability()
+        }
+        return
+      }
       monthCarousel.refreshControl = pullToRefreshControl
     }
   }
