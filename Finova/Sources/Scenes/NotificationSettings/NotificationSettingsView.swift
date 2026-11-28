@@ -208,7 +208,7 @@ final class NotificationSettingsView: UIView, KeepsScrollAreaFullWidth {
     backButton.addTarget(self, action: #selector(handleDidTapBackButton), for: .touchUpInside)
 
     addSubview(scrollView)
-    scrollView.addSubview(headerContainerView)
+    addSubview(headerContainerView)
     scrollView.addSubview(contentStackView)
     headerContainerView.addSubview(headerItemsView)
     headerItemsView.addSubview(backButtonGlassContainer)
@@ -335,16 +335,17 @@ final class NotificationSettingsView: UIView, KeepsScrollAreaFullWidth {
 
   private func setupConstraints() {
     NSLayoutConstraint.activate([
-      scrollView.topAnchor.constraint(equalTo: topAnchor),
+      // Below the header, not under it: the header used to sit inside the scroll view pinned to
+      // the screen, and the list pinned to the header, so a list longer than the screen could not
+      // scroll at all. At rest the cards sit exactly where they did.
+      scrollView.topAnchor.constraint(equalTo: headerContainerView.bottomAnchor),
       scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
       scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
       scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
       headerContainerView.topAnchor.constraint(equalTo: topAnchor),
-      // The frame, not the content: the content keeps clear of a side safe area, and the header's
-      // colour must still reach the screen edge.
-      headerContainerView.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor),
-      headerContainerView.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor),
+      headerContainerView.leadingAnchor.constraint(equalTo: leadingAnchor),
+      headerContainerView.trailingAnchor.constraint(equalTo: trailingAnchor),
 
       headerItemsView.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
       headerItemsView.leadingAnchor.constraint(equalTo: headerContainerView.leadingAnchor),
@@ -364,13 +365,14 @@ final class NotificationSettingsView: UIView, KeepsScrollAreaFullWidth {
       headerTitleLabel.leadingAnchor.constraint(equalTo: backButtonGlassContainer.trailingAnchor, constant: Metrics.spacing4),
       headerTitleLabel.centerYAnchor.constraint(equalTo: backButtonGlassContainer.centerYAnchor),
 
-      contentStackView.topAnchor.constraint(equalTo: headerContainerView.bottomAnchor, constant: Metrics.spacing4),
+      contentStackView.topAnchor.constraint(
+        equalTo: scrollView.contentLayoutGuide.topAnchor, constant: Metrics.spacing4),
       contentStackView.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor, constant: Metrics.spacing4),
       contentStackView.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor, constant: -Metrics.spacing4),
       contentStackView.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -Metrics.spacing4),
       contentStackView.widthAnchor.constraint(equalTo: scrollView.widthAnchor, constant: -2 * Metrics.spacing4)
         .withPriority(UILayoutPriority(999)),
-      // The header scrolls in here, so the scroll area stays full width (its colour reaches the
+      // The scroll area stays full width (the page colour reaches the
       // edge) and only the content keeps clear of a side safe area (the closed Duo's status capsule).
       contentStackView.leadingAnchor.constraint(
         greaterThanOrEqualTo: safeAreaLayoutGuide.leadingAnchor, constant: Metrics.spacing4),

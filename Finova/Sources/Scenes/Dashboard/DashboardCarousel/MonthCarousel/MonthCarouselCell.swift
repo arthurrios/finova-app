@@ -148,6 +148,7 @@ class MonthCarouselCell: UICollectionViewCell {
     var transactionsOffsetObservation: NSKeyValueObservation?
     var allocationsOffsetObservation: NSKeyValueObservation?
     var collapseVisibilityObservation: ValueVisibilityObservation?
+    let foldGestureDelegate = SimultaneousGestureDelegate()
     /// The open iPhone Duo: wide, but one card at a time on the left and its own list on the right.
     private var usesOneCard: Bool {
         isWideLayout && traitCollection.userInterfaceIdiom == .phone
@@ -2193,6 +2194,14 @@ extension MonthCarouselCell {
         ])
         collapsedBar.addTarget(self, action: #selector(collapsedBarTapped), for: .touchUpInside)
 
+        // Arthur: scrolling the whole screen folds the card too, not only scrolling the list. A drag
+        // up anywhere on the page folds it; a drag down on the bar opens it. The pan runs alongside
+        // the carousel's sideways paging and the day slider and acts only on a mostly vertical drag.
+        let foldPan = UIPanGestureRecognizer(target: self, action: #selector(pageDragged(_:)))
+        foldPan.delegate = foldGestureDelegate
+        foldPan.cancelsTouchesInView = false
+        contentView.addGestureRecognizer(foldPan)
+
         transactionsOffsetObservation = transactionTableView.observe(\.contentOffset, options: [.new]) {
             [weak self] table, _ in
             DispatchQueue.main.async { self?.listDidScroll(table) }
@@ -2212,10 +2221,30 @@ extension MonthCarouselCell {
         let active = isShowingBudgetView ? allocationsTableView : transactionTableView
         guard table === active, !table.isHidden else { return }
         let y = table.contentOffset.y + table.adjustedContentInset.top
-        if !isCardCollapsed, y > 24, table.isTracking || table.isDecelerating {
+        // Only a finger (or its fling) moves the card. Folding the card itself also changes the
+        // list's offset; without this check a fold from a page drag, with the list at its top,
+        // would open the card again at once.
+        guard table.isTracking || table.isDecelerating else { return }
+        if !isCardCollapsed, y > 24 {
             setCardCollapsed(true, animated: true)
         } else if isCardCollapsed, y <= 0 {
             setCardCollapsed(false, animated: true)
+        }
+    }
+
+    @objc private func pageDragged(_ pan: UIPanGestureRecognizer) {
+        guard collapsesCardOnScroll, pan.state == .ended || pan.state == .changed else { return }
+        let move = pan.translation(in: contentView)
+        guard abs(move.y) > 40, abs(move.y) > abs(move.x) * 1.5 else { return }
+        if move.y < 0, !isCardCollapsed {
+            setCardCollapsed(true, animated: true)
+        } else if move.y > 0, isCardCollapsed {
+            // Down on the list only opens the card once the list is back at its top.
+            let active = isShowingBudgetView ? allocationsTableView : transactionTableView
+            let atTop = active.contentOffset.y + active.adjustedContentInset.top <= 0
+            if atTop || collapsedBar.frame.contains(pan.location(in: contentView)) {
+                setCardCollapsed(false, animated: true)
+            }
         }
     }
 
@@ -2346,4 +2375,13 @@ final class CollapsedCardBar: UIControl {
         valueLabel.text = value.maskedCurrencyString()
         accessibilityLabel = caption + ", " + value.maskedCurrencyString()
     }
+}
+
+/// Lets a gesture run together with every other one (the carousel's paging, the table's scroll,
+/// the day slider), so watching for a vertical drag never takes a touch away from them.
+final class SimultaneousGestureDelegate: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool { true }
 }
