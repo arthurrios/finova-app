@@ -1097,8 +1097,11 @@ class MonthCarouselCell: UICollectionViewCell {
         // then floats over the list, as on iPhone. Worked out from the last layout's frames: the
         // categories list starts at (its top - transactions height + T), so both lists at height h
         // end at cardBottom when h = (cardBottom - its top + transactions height) / 2. Never shrinks.
+        // Where the card's bottom sits with the left column scrolled to the top, so scrolling that
+        // column never changes the lists' height.
+        let leftScroll = leftColumnScroll.contentOffset.y + leftColumnScroll.adjustedContentInset.top
         let cardBottom = budgetCard.isHidden
-            ? 0 : budgetCard.convert(budgetCard.bounds, to: contentView).maxY
+            ? 0 : budgetCard.convert(budgetCard.bounds, to: contentView).maxY + leftScroll
         let listTop = allocationsTableView.convert(allocationsTableView.bounds, to: contentView).minY
         if cardBottom > 0, cardBottom <= cellHeight, !transactionTableView.isHidden,
            !allocationsTableView.isHidden, listTop > 0 {

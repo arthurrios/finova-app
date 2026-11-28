@@ -489,23 +489,39 @@ final class DashboardView: UIView {
   private lazy var monthCarouselTopConstraint = monthCarousel.topAnchor.constraint(
     equalTo: monthSelectorView.bottomAnchor)
 
-  /// The month carousel's width at the last layout. Zero until the first one.
-  private var lastCarouselWidth: CGFloat = 0
+  /// The month carousel's size at the last layout. Zero until the first one.
+  private var lastCarouselSize: CGSize = .zero
 
-  /// Each month page is as wide as the carousel. When that width changes after the first layout (an
-  /// iPhone Duo opening or closing: 466 to 469 pt), the offset still counts old-width pages, so the
-  /// page would sit off-centre with the next one peeking in. Snap back to the same page at the new
-  /// width. A phone's width never changes, so this never acts there.
+  /// Each month page is as large as the carousel. When that size changes after the first layout (an
+  /// iPhone Duo opening or closing, an iPad turning or its window being resized), the pages keep
+  /// their old size until the layout is redone, so the page would sit off-centre with the next one
+  /// peeking in. Redo the layout and snap back to the same month at the new size. The month comes
+  /// from the page on screen, not from the scroll offset: on a turn iOS has already rescaled the
+  /// offset, and dividing it by the old width again landed on the wrong month. A phone's carousel
+  /// never changes size, so this never acts there.
   private func keepCarouselOnPage() {
-    let width = monthCarousel.bounds.width
-    guard width > 0, width != lastCarouselWidth else { return }
-    let oldWidth = lastCarouselWidth
-    lastCarouselWidth = width
-    guard oldWidth > 0 else { return }
-    let page = (monthCarousel.contentOffset.x / oldWidth).rounded()
+    let size = monthCarousel.bounds.size
+    guard size.width > 0, size != lastCarouselSize else { return }
+    let oldSize = lastCarouselSize
+    lastCarouselSize = size
+    guard oldSize.width > 0 else { return }
+    let visible = monthCarousel.indexPathsForVisibleItems.map(\.item).sorted()
+    let page: CGFloat
+    if visible.count == 1, let only = visible.first {
+      page = CGFloat(only)
+    } else {
+      page = (monthCarousel.contentOffset.x / oldSize.width).rounded()
+    }
+    snapCarousel(toPage: page)
+    // During an iPad turn the pages keep their old frames through the rotation animation, even
+    // after the layout above. Do it once more when the turn has been applied.
+    DispatchQueue.main.async { [weak self] in self?.snapCarousel(toPage: page) }
+  }
+
+  private func snapCarousel(toPage page: CGFloat) {
     monthCarousel.collectionViewLayout.invalidateLayout()
     monthCarousel.layoutIfNeeded()
-    monthCarousel.contentOffset.x = page * width
+    monthCarousel.contentOffset.x = page * monthCarousel.bounds.width
   }
 
   override func safeAreaInsetsDidChange() {
