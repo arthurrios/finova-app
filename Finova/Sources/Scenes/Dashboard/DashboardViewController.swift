@@ -1256,7 +1256,8 @@ final class DashboardViewController: UIViewController {
     }
     
     private func buildHierarchy() {
-        setupContentViewToBounds(contentView: contentView, respectingSafeArea: false)
+        setupContentViewToBounds(
+            contentView: contentView, respectingSafeArea: false, respectingSideSafeArea: false)
     }
     
     func loadData() {

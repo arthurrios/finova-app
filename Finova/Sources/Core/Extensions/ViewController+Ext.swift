@@ -9,21 +9,47 @@ import Foundation
 import UIKit
 
 extension UIViewController {
-  func setupContentViewToBounds(contentView: UIView, respectingSafeArea: Bool = true) {
+  /// Pins a screen's content view to the screen.
+  ///
+  /// `respectingSafeArea: false` lets the content run under the status bar and to the side edges, so
+  /// a header's colour reaches the top. Even then, on a phone the content stays inside the side safe
+  /// area (`respectingSideSafeArea`): the iPhone Duo's outer screen has its status capsule (time,
+  /// Wi-Fi) on the right edge, about 70 pt wide, and it covered cards and titles. Every other iPhone
+  /// is portrait-only with no side inset, so there the side constraints change nothing. The iPad keeps
+  /// full-width content. The dashboard opts out: it handles the capsule itself.
+  func setupContentViewToBounds(
+    contentView: UIView, respectingSafeArea: Bool = true, respectingSideSafeArea: Bool = true
+  ) {
     view.addSubview(contentView)
     contentView.translatesAutoresizingMaskIntoConstraints = false
+    // What shows in a side inset the content now leaves free.
+    if view.backgroundColor == nil { view.backgroundColor = contentView.backgroundColor }
 
     let top = respectingSafeArea ? view.safeAreaLayoutGuide.topAnchor : view.topAnchor
     let bottom = view.bottomAnchor
     let lead = respectingSafeArea ? view.safeAreaLayoutGuide.leadingAnchor : view.leadingAnchor
     let trail = respectingSafeArea ? view.safeAreaLayoutGuide.trailingAnchor : view.trailingAnchor
 
-    NSLayoutConstraint.activate([
+    let leading = contentView.leadingAnchor.constraint(equalTo: lead)
+    let trailing = contentView.trailingAnchor.constraint(equalTo: trail)
+    var constraints = [
       contentView.topAnchor.constraint(equalTo: top),
       contentView.bottomAnchor.constraint(equalTo: bottom),
-      contentView.leadingAnchor.constraint(equalTo: lead),
-      contentView.trailingAnchor.constraint(equalTo: trail)
-    ])
+      leading,
+      trailing,
+    ]
+    if !respectingSafeArea, respectingSideSafeArea, UIDevice.current.userInterfaceIdiom == .phone {
+      // The edge pins give way to the safe area only where they disagree (the Duo's outer screen).
+      leading.priority = UILayoutPriority(999)
+      trailing.priority = UILayoutPriority(999)
+      constraints += [
+        contentView.leadingAnchor.constraint(
+          greaterThanOrEqualTo: view.safeAreaLayoutGuide.leadingAnchor),
+        contentView.trailingAnchor.constraint(
+          lessThanOrEqualTo: view.safeAreaLayoutGuide.trailingAnchor),
+      ]
+    }
+    NSLayoutConstraint.activate(constraints)
   }
 }
 

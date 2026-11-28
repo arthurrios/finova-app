@@ -41,12 +41,10 @@ final class BudgetAllocationDetailsViewController: UIViewController {
 
     // MARK: - Lifecycle
 
-    override func loadView() {
-        view = mainView
-    }
-
     override func viewDidLoad() {
         super.viewDidLoad()
+        // Through the shared helper, so the content keeps clear of the Duo's outer-screen status capsule.
+        setupContentViewToBounds(contentView: mainView, respectingSafeArea: false)
         navigationController?.setNavigationBarHidden(true, animated: false)
         mainView.delegate = self
         mainView.configure(with: viewModel)
