@@ -1966,6 +1966,20 @@ class MonthCarouselCell: UICollectionViewCell {
         addBordersExceptBottom(to: allocationsTableHeaderView, color: Colors.gray300)
 
         // The strip draws its own side hairlines; nothing to do for it here.
+
+        reportListColumnChange()
+    }
+
+    /// The dashboard centres its + button on this page's list column on the open Duo
+    /// (`oneCardListColumnFrame`). After a fold and unfold, or a turn, the page switches to that layout
+    /// after the dashboard has already placed the button, which then stayed in the bottom right corner.
+    /// So a change of the column asks the dashboard to place the button again.
+    private var lastReportedListColumnMidX: CGFloat?
+    private func reportListColumnChange() {
+        let midX = oneCardListColumnFrame?.midX
+        guard midX != lastReportedListColumnMidX else { return }
+        lastReportedListColumnMidX = midX
+        superview(of: DashboardView.self)?.setNeedsLayout()
     }
     
     override func prepareForReuse() {
