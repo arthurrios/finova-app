@@ -27,6 +27,8 @@ final class DashboardViewController: UIViewController {
     private var updateToastTimer: Timer?
     
     private var currentCell: MonthCarouselCell?
+    /// Ads (1.7.0): the dashboard ad the tables last drew, so a repeat notice does not reload them.
+    private var shownDashboardAd: AnyObject?
     weak var flowDelegate: DashboardFlowDelegate?
 
     private func mergeWithStatementTransactions(_ transactions: [Transaction]) -> [Transaction] {
@@ -112,6 +114,9 @@ final class DashboardViewController: UIViewController {
         // Setup notification badge
         setupNotificationBadge()
 
+        // Ads (1.7.0): show the dashboard ad row once an ad loads.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(adsDidChange), name: AdsManager.didChange, object: nil)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -518,6 +523,11 @@ final class DashboardViewController: UIViewController {
         checkAndShowNotificationSuccessAlert()
 
         CoachMarkCenter.shared.dashboardDidAppear()
+
+        // Ads (1.7.0): off unless Remote Config turns them on. The first visit starts the consent
+        // flow; every visit asks for an ad, and a fresh one is reused instead of loading another.
+        AdsManager.shared.start(from: self)
+        AdsManager.shared.request(.dashboard, rootViewController: self)
         refreshSetupReminder()
 
 #if DEBUG
@@ -1540,6 +1550,8 @@ extension DashboardViewController: UICollectionViewDataSource {
             cell.transactionTableView.delegate = self
             cell.transactionTableView.register(
                 TransactionCell.self, forCellReuseIdentifier: TransactionCell.reuseID)
+            cell.transactionTableView.register(
+                NativeAdTableCell.self, forCellReuseIdentifier: NativeAdTableCell.reuseID)
             
             let key = DateFormatter.keyFormatter.string(from: model.date)
             let txs = syncedViewModel.allTransactions.filter { tx in
@@ -1918,25 +1930,61 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
             parentCell.tag < syncedViewModel.monthData.count
         else { return 0 }
         
-        return parentCell.getDisplayedTransactions().count
+        let count = parentCell.getDisplayedTransactions().count
+        return count + (dashboardAdRow(transactionCount: count) == nil ? 0 : 1)
+    }
+
+    /// Ads (1.7.0): the row the dashboard ad takes in this table, or nil (ads off, none loaded, or
+    /// fewer than three transactions). Every row-to-transaction lookup goes through this.
+    private func dashboardAdRow(transactionCount: Int) -> Int? {
+        AdsPolicy.dashboardAdRow(
+            transactionCount: transactionCount,
+            adLoaded: AdsManager.shared.ad(for: .dashboard) != nil)
+    }
+
+    /// The transaction a table row shows, or nil for the ad row.
+    private func transaction(at indexPath: IndexPath, in txs: [Transaction]) -> Transaction? {
+        guard let index = AdsPolicy.transactionIndex(
+            forRow: indexPath.row, adRow: dashboardAdRow(transactionCount: txs.count)),
+              index < txs.count
+        else { return nil }
+        return txs[index]
+    }
+
+    @objc private func adsDidChange() {
+        // The SDK can become ready after this screen appeared: ask for the ad then.
+        if AdsManager.shared.isReady, viewIfLoaded?.window != nil {
+            AdsManager.shared.request(.dashboard, rootViewController: self)
+        }
+        let ad = AdsManager.shared.ad(for: .dashboard)
+        guard ad !== shownDashboardAd else { return }
+        shownDashboardAd = ad
+        for case let cell as MonthCarouselCell in contentView.monthCarousel.visibleCells {
+            cell.transactionTableView.reloadData()
+        }
     }
     
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell =
-        tableView.dequeueReusableCell(withIdentifier: TransactionCell.reuseID, for: indexPath)
-        as! TransactionCell
-        
         guard
             let parentCell = tableView.superview(of: MonthCarouselCell.self),
             parentCell.tag < syncedViewModel.monthData.count
         else {
-            return cell
+            return tableView.dequeueReusableCell(withIdentifier: TransactionCell.reuseID, for: indexPath)
         }
         
         let txs = parentCell.getDisplayedTransactions()
-        guard indexPath.row < txs.count else { return cell }
-        
-        let tx = txs[indexPath.row]
+        if indexPath.row == dashboardAdRow(transactionCount: txs.count),
+           let ad = AdsManager.shared.ad(for: .dashboard) {
+            let adCell = tableView.dequeueReusableCell(
+                withIdentifier: NativeAdTableCell.reuseID, for: indexPath) as! NativeAdTableCell
+            adCell.configure(with: ad)
+            return adCell
+        }
+
+        let cell =
+        tableView.dequeueReusableCell(withIdentifier: TransactionCell.reuseID, for: indexPath)
+        as! TransactionCell
+        guard let tx = transaction(at: indexPath, in: txs) else { return cell }
         
         let txCount: Int? = {
             guard tx.isCreditCardStatement == true else { return nil }
@@ -2021,6 +2069,11 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
     }
     
     func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
+        // The ad handles its own taps.
+        if let parentCell = tableView.superview(of: MonthCarouselCell.self),
+           indexPath.row == dashboardAdRow(transactionCount: parentCell.getDisplayedTransactions().count) {
+            return nil
+        }
         return indexPath
     }
     
@@ -2032,9 +2085,7 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
         else { return }
         
         let txs = parentCell.getDisplayedTransactions()
-        guard indexPath.row < txs.count else { return }
-        
-        let selectedTransaction = txs[indexPath.row]
+        guard let selectedTransaction = transaction(at: indexPath, in: txs) else { return }
 
         // Credit card statement rows navigate to Statement Details
         if selectedTransaction.isCreditCardStatement == true,

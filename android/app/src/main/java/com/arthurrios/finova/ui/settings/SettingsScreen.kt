@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,6 +62,9 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arthurrios.finova.R
+import com.arthurrios.finova.ads.AdPlacement
+import com.arthurrios.finova.ads.NativeAdSlot
+import com.arthurrios.finova.appContainer
 import com.arthurrios.finova.data.UserSettingsStore
 import com.arthurrios.finova.ui.components.ScreenHeader
 import com.arthurrios.finova.ui.theme.CornerRadius
@@ -93,6 +97,8 @@ fun SettingsScreen(
     val promptTitle = stringResource(R.string.biometric_prompt_title)
     val enableReason = stringResource(R.string.settings_biometric_enable_reason)
     val cancel = stringResource(R.string.alert_cancel)
+    val ads = LocalContext.current.appContainer.ads
+    val privacyOptionsRequired by ads.privacyOptionsRequired.collectAsStateWithLifecycle()
 
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
@@ -137,8 +143,20 @@ fun SettingsScreen(
                 Row(Icons.Outlined.Info, stringResource(R.string.settings_version)) {
                     Text(viewModel.appVersion, style = FinovaType.TextSM, color = FinovaColors.Gray500)
                 }
+                // Google UMP: users where consent rules apply (EEA, UK) must be able to change it.
+                if (privacyOptionsRequired && activity != null) {
+                    Row(Icons.Outlined.PrivacyTip, stringResource(R.string.settings_privacy_choices), onClick = { ads.showPrivacyOptions(activity) }) { Chevron() }
+                }
                 Section(stringResource(R.string.settings_section_account))
                 Row(Icons.Outlined.Delete, stringResource(R.string.settings_delete_account), tint = FinovaColors.MainRed, onClick = viewModel::askDelete) {}
+                // Ads (1.7.0): one native ad below the last section, never between rows.
+                NativeAdSlot(
+                    AdPlacement.SETTINGS,
+                    modifier = Modifier
+                        .padding(top = Spacing.S2)
+                        .clip(RoundedCornerShape(CornerRadius.Large))
+                        .background(FinovaColors.Gray100),
+                )
             }
         }
         if (state.deleting) {

@@ -9,6 +9,10 @@ target 'Finova' do
   # Core Dependencies
   pod 'Firebase/Auth'
   pod 'Firebase/Messaging'  # For push notifications (app updates, etc.)
+  pod 'Firebase/RemoteConfig'  # Remote on/off switch for ads (ads_enabled)
+
+  # Ads (1.8.0). Brings Google UMP (consent form) with it.
+  pod 'Google-Mobile-Ads-SDK', '~> 12.0'
 
   pod 'GoogleSignIn'
 

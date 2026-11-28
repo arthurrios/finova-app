@@ -34,13 +34,30 @@ final class SettingsViewController: UIViewController {
         NotificationCenter.default.addObserver(
             self, selector: #selector(handleTranslationDownloadStateChanged),
             name: .tagTranslationDownloadStateChanged, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(updateAds), name: AdsManager.didChange, object: nil)
         setup()
+        contentView.onPrivacyChoicesTap = { [weak self] in
+            guard let self else { return }
+            AdsManager.shared.presentPrivacyOptions(from: self)
+        }
+    }
+
+    /// Ads (1.7.0): the settings ad card and the "Privacy choices" row.
+    @objc private func updateAds() {
+        if AdsManager.shared.isReady, viewIfLoaded?.window != nil {
+            AdsManager.shared.request(.settings, rootViewController: self)
+        }
+        contentView.showAd(AdsManager.shared.ad(for: .settings))
+        contentView.setPrivacyChoicesVisible(AdsManager.shared.privacyOptionsRequired)
     }
     
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         // Refresh all settings when returning to settings
         viewModel.refreshAllSettings()
+        updateAds()
+        AdsManager.shared.request(.settings, rootViewController: self)
     }
     
     private func setup() {

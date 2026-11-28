@@ -20,5 +20,8 @@ object DebugEntry {
         CoachMarkGuideId.fromKey(intent.getStringExtra("finova.debug.guide"))?.let(container.coachMarks::queueReplay)
         // `--es finova.debug.currency BRL` sets the app currency (the US$ salary seed needs BRL).
         intent.getStringExtra("finova.debug.currency")?.let { container.settings.currencySetting = it }
+        // `--ez finova.debug.forceAds true` shows ads with the test ids, skipping Remote Config and
+        // the 3-day grace period (consent still applies).
+        if (intent.getBooleanExtra("finova.debug.forceAds", false)) container.ads.forced = true
     }
 }

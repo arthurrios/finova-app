@@ -1,6 +1,24 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "NSUserTrackingUsageDescription" : {
+      "comment" : "Ads (1.7.0): App Tracking Transparency prompt",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finova shows a few ads to stay free. Allowing tracking makes them more relevant to you. Your financial data is never shared."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Finova mostra alguns anúncios para continuar gratuito. Permitir o rastreamento deixa os anúncios mais relevantes para você. Seus dados financeiros nunca são compartilhados."
+          }
+        }
+      }
+    },
     "CFBundleDisplayName" : {
       "comment" : "Bundle display name",
       "extractionState" : "extracted_with_value",

@@ -20,6 +20,16 @@ val keystoreProperties = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
+// Ads: the AdMob ids, in ONE place. They are not secrets.
+// Release builds use the three REAL ids below; paste Arthur's ids here. Debug builds always use
+// Google's test ids. Making a release APK or bundle (assembleRelease / bundleRelease) fails while a
+// test id is left.
+val admobTestAppId = "ca-app-pub-3940256099942544~3347511713"
+val admobTestNativeUnit = "ca-app-pub-3940256099942544/2247696110"
+val admobRealAppId = admobTestAppId // TODO(ads): real Android app id, ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY
+val admobRealDashboardUnit = admobTestNativeUnit // TODO(ads): real dashboard native unit id
+val admobRealSettingsUnit = admobTestNativeUnit // TODO(ads): real settings native unit id
+
 android {
     namespace = "com.arthurrios.finova"
     compileSdk = 36
@@ -32,6 +42,11 @@ android {
         // Kept in step with the iOS feature line this build ports (release/v1.6.0).
         versionCode = 9
         versionName = "1.7.0"
+
+        // Ads: Google's test ids by default (they show "Test Ad" and never pay). See the top of file.
+        manifestPlaceholders["admobAppId"] = admobTestAppId
+        buildConfigField("String", "AD_UNIT_NATIVE_DASHBOARD", "\"$admobTestNativeUnit\"")
+        buildConfigField("String", "AD_UNIT_NATIVE_SETTINGS", "\"$admobTestNativeUnit\"")
     }
 
     signingConfigs {
@@ -47,6 +62,10 @@ android {
 
     buildTypes {
         release {
+            // Ads: the real ids from the top of this file.
+            manifestPlaceholders["admobAppId"] = admobRealAppId
+            buildConfigField("String", "AD_UNIT_NATIVE_DASHBOARD", "\"$admobRealDashboardUnit\"")
+            buildConfigField("String", "AD_UNIT_NATIVE_SETTINGS", "\"$admobRealSettingsUnit\"")
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             proguardFiles(
@@ -63,6 +82,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -96,6 +116,9 @@ dependencies {
     implementation(libs.androidx.core.splashscreen)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
+    implementation(libs.firebase.config)
+    implementation(libs.play.services.ads)
+    implementation(libs.user.messaging.platform)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.googleid)
@@ -107,3 +130,27 @@ dependencies {
 
     testImplementation(libs.junit)
 }
+
+// Ads: a release APK or bundle must not ship Google's test ids ("Test Ad", no revenue). Hooked only
+// to the release packaging tasks (assembleRelease / bundleRelease reach them), so `test`, `lint` and
+// `build`-style checks keep working while the test ids are still in place.
+val checkReleaseAdMobIds by tasks.registering {
+    // Copied into plain values here, so the task holds no reference to the build script
+    // (the configuration cache cannot store script objects).
+    val ids = mapOf(
+        "admobRealAppId" to admobRealAppId,
+        "admobRealDashboardUnit" to admobRealDashboardUnit,
+        "admobRealSettingsUnit" to admobRealSettingsUnit,
+    )
+    doLast {
+        val bad = ids.filter { (_, id) -> id.contains("3940256099942544") || !id.startsWith("ca-app-pub-") }
+        if (bad.isNotEmpty()) {
+            throw GradleException(
+                "Release build still has Google TEST AdMob ids: ${bad.keys.joinToString()}. " +
+                    "Paste the real ids at the top of android/app/build.gradle.kts.",
+            )
+        }
+    }
+}
+tasks.matching { it.name == "packageRelease" || it.name == "packageReleaseBundle" }
+    .configureEach { dependsOn(checkReleaseAdMobIds) }

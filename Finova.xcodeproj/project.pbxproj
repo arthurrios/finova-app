@@ -208,10 +208,12 @@
 			buildConfigurationList = C6D36BED2DCB81B800A9AB2E /* Build configuration list for PBXNativeTarget "Finova" */;
 			buildPhases = (
 				7D479B5942CC6C575E57A5A9 /* [CP] Check Pods Manifest.lock */,
+				4A2053500D95221357B4C88E /* Check AdMob ids */,
 				C6D36BD62DCB81B700A9AB2E /* Sources */,
 				C6D36BD72DCB81B700A9AB2E /* Frameworks */,
 				C6D36BD82DCB81B700A9AB2E /* Resources */,
 				BA8363F7F315816E2B9EB6DC /* [CP] Embed Pods Frameworks */,
+				EF648FE762B3A96DA3B5DFA7 /* [CP] Copy Pods Resources */,
 			);
 			buildRules = (
 			);
@@ -290,6 +292,27 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		4A2053500D95221357B4C88E /* Check AdMob ids */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/scripts/check_admob_ids.sh",
+			);
+			name = "Check AdMob ids";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/scripts/check_admob_ids.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
 		7D479B5942CC6C575E57A5A9 /* [CP] Check Pods Manifest.lock */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -342,17 +365,30 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Finova/Pods-Finova-frameworks-${CONFIGURATION}-input-files.xcfilelist",
 			);
-			inputPaths = (
-			);
 			name = "[CP] Embed Pods Frameworks";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Finova/Pods-Finova-frameworks-${CONFIGURATION}-output-files.xcfilelist",
 			);
-			outputPaths = (
-			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-Finova/Pods-Finova-frameworks.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+		EF648FE762B3A96DA3B5DFA7 /* [CP] Copy Pods Resources */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-Finova/Pods-Finova-resources-${CONFIGURATION}-input-files.xcfilelist",
+			);
+			name = "[CP] Copy Pods Resources";
+			outputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-Finova/Pods-Finova-resources-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-Finova/Pods-Finova-resources.sh\"\n";
 			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */
@@ -400,6 +436,10 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Finova/Info.plist;
+				/* Ads: Google test ids, always, in Demo builds. */
+				FINOVA_ADMOB_APP_ID = "ca-app-pub-3940256099942544~1458002511";
+				FINOVA_AD_UNIT_DASHBOARD = "ca-app-pub-3940256099942544/3986624511";
+				FINOVA_AD_UNIT_SETTINGS = "ca-app-pub-3940256099942544/3986624511";
 				INFOPLIST_KEY_CFBundleDisplayName = "Finova Demo";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "We need permission to use FaceID for authentication";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -540,6 +580,10 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Finova/Info.plist;
+				/* Ads: Google test ids, always, in Debug builds. */
+				FINOVA_ADMOB_APP_ID = "ca-app-pub-3940256099942544~1458002511";
+				FINOVA_AD_UNIT_DASHBOARD = "ca-app-pub-3940256099942544/3986624511";
+				FINOVA_AD_UNIT_SETTINGS = "ca-app-pub-3940256099942544/3986624511";
 				INFOPLIST_KEY_CFBundleDisplayName = Finova;
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "We need permission to use FaceID for authentication";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -577,6 +621,10 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Finova/Info.plist;
+				/* TODO(ads): paste the real AdMob ids here. The "Check AdMob ids" build phase fails a Release build that still has test ids. */
+				FINOVA_ADMOB_APP_ID = "ca-app-pub-3940256099942544~1458002511";
+				FINOVA_AD_UNIT_DASHBOARD = "ca-app-pub-3940256099942544/3986624511";
+				FINOVA_AD_UNIT_SETTINGS = "ca-app-pub-3940256099942544/3986624511";
 				INFOPLIST_KEY_CFBundleDisplayName = Finova;
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "We need permission to use FaceID for authentication";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
