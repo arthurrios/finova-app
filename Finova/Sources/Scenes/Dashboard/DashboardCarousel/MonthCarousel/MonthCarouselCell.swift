@@ -133,6 +133,21 @@ class MonthCarouselCell: UICollectionViewCell {
     private var wideConstraints: [NSLayoutConstraint] = []
     /// True when the cell is wide enough for the two-column layout (never on an iPhone).
     private(set) var isWideLayout = false
+    /// Short screens only (see `collapsesCardOnScroll`): the card is folded into `collapsedBar`.
+    var isCardCollapsed = false
+    lazy var collapsedBar = CollapsedCardBar()
+    lazy var collapseBackdrop: UIView = {
+        let view = UIView()
+        view.backgroundColor = Colors.gray200  // the dashboard's page colour
+        view.alpha = 0
+        view.isUserInteractionEnabled = false
+        return view
+    }()
+    var searchTopToCard: NSLayoutConstraint?
+    var allocationsTopToCard: NSLayoutConstraint?
+    var transactionsOffsetObservation: NSKeyValueObservation?
+    var allocationsOffsetObservation: NSKeyValueObservation?
+    var collapseVisibilityObservation: ValueVisibilityObservation?
     /// The open iPhone Duo: wide, but one card at a time on the left and its own list on the right.
     private var usesOneCard: Bool {
         isWideLayout && traitCollection.userInterfaceIdiom == .phone
@@ -568,6 +583,7 @@ class MonthCarouselCell: UICollectionViewCell {
         super.init(frame: frame)
         setupViews()
         setupNotificationObservers()
+        setupCollapsingCard()
     }
 
     required init?(coder: NSCoder) {
@@ -1175,7 +1191,8 @@ class MonthCarouselCell: UICollectionViewCell {
         
         // Sum of all fixed components. In the wide layout the card is in the other column, so the
         // list column starts at the top and may use the whole height.
-        let cardBlockHeight = isWideLayout ? 0 : monthCardHeight + spacingAfterCard
+        let cardBlockHeight =
+            isWideLayout ? 0 : (isCardCollapsed ? Self.collapsedBarHeight : monthCardHeight) + spacingAfterCard
         let fixedComponentsHeight =
         topPadding + cardBlockHeight + searchContainerHeight + spacingAfterSearch
         + tableHeaderHeight + bottomPadding
@@ -1189,7 +1206,9 @@ class MonthCarouselCell: UICollectionViewCell {
         // Add a small buffer (10 points) to ensure we don't compress the card
         // iPhone keeps its 250 pt cap. An iPad window in the phone layout (narrow Split View or a
         // resized window) is far taller than a phone, so there the list fills down to the bottom.
-        if traitCollection.userInterfaceIdiom == .pad { return max(100, availableHeight - 10) }
+        if traitCollection.userInterfaceIdiom == .pad || isCardCollapsed {
+            return max(100, availableHeight - 10)
+        }
         return max(100, min(availableHeight - 10, Metrics.transactionsTableHeight))
     }
     
@@ -1612,11 +1631,13 @@ class MonthCarouselCell: UICollectionViewCell {
         let tableHeaderHeight = Metrics.spacing11 + (tagStripHeightConstraint?.constant ?? 0)
         let bottomPadding = Metrics.spacing4
 
-        let cardBlockHeight = isWideLayout ? 0 : budgetCardHeight + spacingAfterCard
+        let cardBlockHeight =
+            isWideLayout ? 0 : (isCardCollapsed ? Self.collapsedBarHeight : budgetCardHeight) + spacingAfterCard
         let fixedComponentsHeight = topPadding + cardBlockHeight + tableHeaderHeight + bottomPadding
 
         let availableHeight = cellHeight - fixedComponentsHeight
         if isWideLayout { return wideListHeights().allocations }
+        if isCardCollapsed { return max(100, availableHeight - 10) }
 
         return max(100, min(availableHeight - 10, Metrics.transactionsTableHeight + 100))
     }
@@ -1625,7 +1646,14 @@ class MonthCarouselCell: UICollectionViewCell {
     /// over it (the two flip), the lists below. Built fresh each time, because moving the cards into
     /// the wide column removes every constraint that touched them.
     private func makePhoneCardConstraints() -> [NSLayoutConstraint] {
-        [
+        let searchTop = searchContainerView.topAnchor.constraint(
+            equalTo: monthCard.bottomAnchor, constant: Metrics.spacing4)
+        let allocationsTop = allocationsTableHeaderView.topAnchor.constraint(
+            equalTo: budgetCard.bottomAnchor, constant: Metrics.spacing4)
+        // Kept so a short screen can fold the card (`setCardCollapsed`).
+        searchTopToCard = searchTop
+        allocationsTopToCard = allocationsTop
+        return [
             monthCard.topAnchor.constraint(equalTo: contentView.topAnchor, constant: Metrics.spacing4),
             monthCard.leadingAnchor.constraint(
                 equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
@@ -1636,10 +1664,8 @@ class MonthCarouselCell: UICollectionViewCell {
             budgetCard.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
             listColumnGuide.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
             listColumnGuide.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
-            searchContainerView.topAnchor.constraint(
-                equalTo: monthCard.bottomAnchor, constant: Metrics.spacing4),
-            allocationsTableHeaderView.topAnchor.constraint(
-                equalTo: budgetCard.bottomAnchor, constant: Metrics.spacing4),
+            searchTop,
+            allocationsTop,
         ]
     }
 
@@ -1824,6 +1850,7 @@ class MonthCarouselCell: UICollectionViewCell {
         let inset = isWideLayout ? 0 : max(0, rightInset - Metrics.spacing4 - Metrics.spacing6)
         monthCard.setHeaderTrailingInset(inset)
         budgetCard.setHeaderTrailingInset(inset)
+        collapsedBar.setTrailingInset(inset)
     }
 
     override func layoutSubviews() {
@@ -1878,6 +1905,7 @@ class MonthCarouselCell: UICollectionViewCell {
     
     override func prepareForReuse() {
         super.prepareForReuse()
+        setCardCollapsed(false, animated: false)
         monthCard.resetForReuse()
 
         // Reset height values to force recalculation for new content
@@ -2121,5 +2149,201 @@ extension MonthCarouselCell: UITableViewDataSource, UITableViewDelegate {
             return 68  // AllocationCell with new layout
         }
         return UITableView.automaticDimension
+    }
+}
+
+
+// MARK: - Collapsing card (short screens)
+
+/// On a short screen (the iPhone Duo's outer one, 466 x 678 pt) the card leaves room for only two
+/// rows of the list. Arthur's rule: when the list scrolls up, the card folds into a slim bar with
+/// just the balance (the total budget on the budget face) and the list takes nearly the whole page;
+/// back at the top of the list the card opens again. The search stays at the top of the list.
+///
+/// Phones of normal height never meet the rule, so they look exactly as before. That includes the
+/// iPhone SE (667 pt tall but 375 pt wide) - only a short AND wide screen (the Duo's outer one)
+/// folds, because the SE keeps the layout people know.
+extension MonthCarouselCell {
+    static let collapsedBarHeight: CGFloat = 52
+
+    var collapsesCardOnScroll: Bool {
+        guard traitCollection.userInterfaceIdiom == .phone, !isWideLayout,
+              let size = window?.bounds.size
+        else { return false }
+        return size.height < 700 && size.width >= 420
+    }
+
+    func setupCollapsingCard() {
+        collapsedBar.translatesAutoresizingMaskIntoConstraints = false
+        collapseBackdrop.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(collapseBackdrop)
+        contentView.addSubview(collapsedBar)
+        NSLayoutConstraint.activate([
+            collapsedBar.topAnchor.constraint(equalTo: monthCard.topAnchor),
+            collapsedBar.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
+            collapsedBar.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
+            collapsedBar.heightAnchor.constraint(equalToConstant: Self.collapsedBarHeight),
+
+            // From the cell's top, so the folded card is fully covered (the bar's round corners
+            // sit on the page colour, not on the card).
+            collapseBackdrop.topAnchor.constraint(equalTo: contentView.topAnchor),
+            collapseBackdrop.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            collapseBackdrop.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            collapseBackdrop.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+        ])
+        collapsedBar.addTarget(self, action: #selector(collapsedBarTapped), for: .touchUpInside)
+
+        transactionsOffsetObservation = transactionTableView.observe(\.contentOffset, options: [.new]) {
+            [weak self] table, _ in
+            DispatchQueue.main.async { self?.listDidScroll(table) }
+        }
+        allocationsOffsetObservation = allocationsTableView.observe(\.contentOffset, options: [.new]) {
+            [weak self] table, _ in
+            DispatchQueue.main.async { self?.listDidScroll(table) }
+        }
+        collapseVisibilityObservation = ValueVisibilityStore.shared.observe { [weak self] _ in
+            self?.refreshCollapsedBar()
+        }
+    }
+
+    private func listDidScroll(_ table: UITableView) {
+        guard collapsesCardOnScroll, table.isScrollEnabled else { return }
+        // Only the list on the face that shows.
+        let active = isShowingBudgetView ? allocationsTableView : transactionTableView
+        guard table === active, !table.isHidden else { return }
+        let y = table.contentOffset.y + table.adjustedContentInset.top
+        if !isCardCollapsed, y > 24, table.isTracking || table.isDecelerating {
+            setCardCollapsed(true, animated: true)
+        } else if isCardCollapsed, y <= 0 {
+            setCardCollapsed(false, animated: true)
+        }
+    }
+
+    @objc private func collapsedBarTapped() {
+        let active = isShowingBudgetView ? allocationsTableView : transactionTableView
+        active.setContentOffset(CGPoint(x: 0, y: -active.adjustedContentInset.top), animated: false)
+        setCardCollapsed(false, animated: true)
+    }
+
+    func setCardCollapsed(_ collapsed: Bool, animated: Bool) {
+        let collapsed = collapsed && collapsesCardOnScroll
+        guard collapsed != isCardCollapsed || !animated else {
+            return
+        }
+        isCardCollapsed = collapsed
+        refreshCollapsedBar()
+        if collapsed {
+            // Above the cards: the page colour, the lists, then the bar.
+            contentView.bringSubviewToFront(collapseBackdrop)
+            for view in [searchContainerView, tableHeaderView, transactionTableView, emptyStateView,
+                         allocationsTableHeaderView, allocationTagStripView, allocationsTableView,
+                         allocationsEmptyStateView] as [UIView] {
+                contentView.bringSubviewToFront(view)
+            }
+            contentView.bringSubviewToFront(collapsedBar)
+        }
+        let shiftMonth = collapsed ? Self.collapsedBarHeight - monthCard.bounds.height : 0
+        let shiftBudget = collapsed ? Self.collapsedBarHeight - budgetCard.bounds.height : 0
+        let changes = { [self] in
+            searchTopToCard?.constant = Metrics.spacing4 + shiftMonth
+            allocationsTopToCard?.constant = Metrics.spacing4 + shiftBudget
+            collapsedBar.alpha = collapsed ? 1 : 0
+            collapseBackdrop.alpha = collapsed ? 1 : 0
+            monthCard.accessibilityElementsHidden = collapsed
+            budgetCard.accessibilityElementsHidden = collapsed
+            let txCount = isSearchActive ? filteredTransactions.count : transactions.count
+            updateTableHeight(txsCount: txCount)
+            if visibleRowCount > 0 { updateAllocationsTableHeight(count: visibleRowCount) }
+            contentView.layoutIfNeeded()
+        }
+        if animated {
+            UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState],
+                           animations: changes)
+        } else {
+            UIView.performWithoutAnimation(changes)
+        }
+    }
+
+    func refreshCollapsedBar() {
+        if isShowingBudgetView {
+            let total = budgetCard.collapsedTotal ?? 0
+            collapsedBar.configure(caption: "budget.total.label".localized, value: total)
+        } else {
+            let summary = monthCard.collapsedSummary
+            collapsedBar.configure(caption: summary.caption, value: summary.value)
+        }
+    }
+}
+
+/// The slim bar a folded card becomes: its caption on the left, the number on the right, on the
+/// card's own dark colour. A tap opens the card again. VoiceOver reads the caption and the full
+/// number (or "hidden" while values are hidden).
+final class CollapsedCardBar: UIControl {
+    private let captionLabel: UILabel = {
+        let label = UILabel()
+        label.font = Fonts.textSM.font
+        label.textColor = Colors.gray400
+        label.lineBreakMode = .byTruncatingTail
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
+
+    private let valueLabel: UILabel = {
+        let label = UILabel()
+        label.font = Fonts.titleSM.font
+        label.textColor = Colors.gray100
+        label.textAlignment = .right
+        label.setContentCompressionResistancePriority(.required, for: .horizontal)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
+
+    private let chevron: UIImageView = {
+        let view = UIImageView(
+            image: UIImage(
+                systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)))
+        view.tintColor = Colors.gray400
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.setContentHuggingPriority(.required, for: .horizontal)
+        return view
+    }()
+
+    private lazy var chevronTrailing = chevron.trailingAnchor.constraint(
+        equalTo: trailingAnchor, constant: -Metrics.spacing5)
+
+    /// Keeps the number and the arrow clear of the closed Duo's status capsule, the same way the
+    /// card header's buttons do.
+    func setTrailingInset(_ inset: CGFloat) {
+        chevronTrailing.constant = -Metrics.spacing5 - inset
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = Colors.gray700
+        layer.cornerRadius = CornerRadius.extraLarge
+        layer.cornerCurve = .continuous
+        alpha = 0
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityHint = "dashboard.collapsedCard.a11yHint".localized
+        [captionLabel, valueLabel, chevron].forEach(addSubview)
+        NSLayoutConstraint.activate([
+            captionLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing5),
+            captionLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            valueLabel.leadingAnchor.constraint(
+                greaterThanOrEqualTo: captionLabel.trailingAnchor, constant: Metrics.spacing3),
+            valueLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            chevron.leadingAnchor.constraint(equalTo: valueLabel.trailingAnchor, constant: Metrics.spacing3),
+            chevronTrailing,
+            chevron.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(caption: String, value: Int) {
+        captionLabel.text = caption
+        valueLabel.text = value.maskedCurrencyString()
+        accessibilityLabel = caption + ", " + value.maskedCurrencyString()
     }
 }

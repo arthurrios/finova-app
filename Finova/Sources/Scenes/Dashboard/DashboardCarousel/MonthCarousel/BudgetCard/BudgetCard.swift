@@ -24,6 +24,8 @@ final class BudgetCard: UIView {
 
     private var allocations: [BudgetAllocation] = []
     private var unallocatedSummary: UnallocatedBudgetSummary?
+    /// The month's total budget, for the collapsed bar on a short screen. Nil before the card has data.
+    var collapsedTotal: Int? { unallocatedSummary?.totalBudget }
     private var unallocatedSpending: [UnallocatedCategorySpending] = []
     weak var delegate: MonthCardFlipDelegate?
     private let gradientLayer = Colors.gradientBlack

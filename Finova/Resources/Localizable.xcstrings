@@ -7911,6 +7911,23 @@
         }
       }
     },
+    "dashboard.collapsedCard.a11yHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the card again"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre o cartão de novo"
+          }
+        }
+      }
+    },
     "dashboard.context.addingTo": {
       "extractionState": "manual",
       "localizations": {

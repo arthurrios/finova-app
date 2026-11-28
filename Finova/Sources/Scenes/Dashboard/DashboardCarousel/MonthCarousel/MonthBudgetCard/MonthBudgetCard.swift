@@ -867,6 +867,12 @@ class MonthBudgetCard: UIView {
         applyChartMode()
     }
 
+    /// What the collapsed bar shows on a short screen: this card's caption ("Balance on the 28th")
+    /// and the number the card shows under it.
+    var collapsedSummary: (caption: String, value: Int) {
+        (availableBudgetTextLabel.text ?? "", currentDisplayValue)
+    }
+
     // MARK: - Daily balance chart
 
     private var fillsHeight = false
