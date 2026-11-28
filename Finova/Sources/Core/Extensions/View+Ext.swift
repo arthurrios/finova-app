@@ -75,7 +75,10 @@ extension UIView {
     /// corner-adapted safe area, which iPadOS 26 moves past those buttons. Where there are none
     /// (iPhone, the Duo, a full-screen iPad) that safe area starts at the edge: nothing moves.
     func keepClearOfWindowControls(spacing: CGFloat = Metrics.spacing2) {
-        guard #available(iOS 26.0, *), let superview else { return }
+        // Only an iPad window has these buttons. On iPhone (and the Duo) the corner-adapted guide
+        // also bends around the rounded screen corners and would push the control right.
+        guard #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .pad,
+              let superview else { return }
         var holders: [UIView] = [self]
         var ancestor: UIView? = superview
         while let view = ancestor {
