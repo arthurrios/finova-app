@@ -5,6 +5,7 @@
 //  Created by Arthur Rios on 07/05/25.
 //
 
+import AVFoundation
 import Foundation
 import UIKit
 
@@ -70,10 +71,39 @@ class LogoGraphic: UIView {
         ])
     }
 
+    /// Arthur: the image's corners match the cards and inputs (`CornerRadius.extraLarge`). The artwork
+    /// has its own round corners, but they are cut off when the image fills the width (iPad, open
+    /// Duo), and they shrink with the image when it gets shorter (closed Duo). In those cases a mask
+    /// rounds the part of the image that shows. At full size on a phone the artwork's own corners
+    /// show and nothing changes.
+    private let cornerMask = CAShapeLayer()
+    private var fillsWidth = false
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        roundVisibleImage()
+    }
+
+    private func roundVisibleImage() {
+        let bounds = loginImageView.bounds
+        guard let image = loginImageView.image, bounds.width > 0, bounds.height > 0 else { return }
+        let visible = fillsWidth ? bounds : AVMakeRect(aspectRatio: image.size, insideRect: bounds)
+        let shrunk = visible.height < Metrics.loginHeroHeight - 0.5
+        guard fillsWidth || shrunk else {
+            loginImageView.layer.mask = nil
+            return
+        }
+        cornerMask.frame = bounds
+        cornerMask.path = UIBezierPath(roundedRect: visible, cornerRadius: CornerRadius.extraLarge).cgPath
+        loginImageView.layer.mask = cornerMask
+    }
+
     /// Phone: the image keeps its fixed height and fits inside it (unchanged). Wide screen: the image
     /// fills the full width and crops its pattern top and bottom when the height is capped. The logo
     /// sits in the middle of the image, so it stays in view.
     func setFillsWidth(_ fills: Bool) {
+        fillsWidth = fills
+        setNeedsLayout()
         loginImageView.contentMode = fills ? .scaleAspectFill : .scaleAspectFit
         loginImageView.clipsToBounds = fills
         clipsToBounds = fills

@@ -189,9 +189,17 @@ final class LoginView: UIView {
         // edge. (Not its on-screen position: the keyboard lift moves that.)
         // A wide screen (iPad, open Duo) shows the image edge to edge of the form, so it also keeps
         // a gap below the status bar; a phone keeps its original layout under the Dynamic Island.
-        let gap = isWideLayout
-            ? Metrics.spacing4
-            : max(0, Metrics.spacing3 - window.safeAreaInsets.top)
+        let gap: CGFloat
+        if window.cornerCapsuleWidth > 0 {
+            // The open Duo in portrait: the app takes the status capsule's top inset away so headers
+            // stay short (see `AppNavigationController`), but the image is wider than the space left of
+            // the capsule, so it starts below the capsule, where it started before.
+            gap = window.safeAreaInsets.top
+        } else {
+            gap = isWideLayout
+                ? Metrics.spacing4
+                : max(0, Metrics.spacing3 - window.safeAreaInsets.top)
+        }
         if heroTopConstraint.constant != gap { heroTopConstraint.constant = gap }
     }
     

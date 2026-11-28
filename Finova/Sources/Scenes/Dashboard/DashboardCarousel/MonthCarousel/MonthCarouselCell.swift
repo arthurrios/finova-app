@@ -1210,12 +1210,19 @@ class MonthCarouselCell: UICollectionViewCell {
         // Add a small buffer (10 points) to ensure we don't compress the card
         // iPhone keeps its 250 pt cap. An iPad window in the phone layout (narrow Split View or a
         // resized window) is far taller than a phone, so there the list fills down to the bottom.
-        if traitCollection.userInterfaceIdiom == .pad || isCardCollapsed {
+        if traitCollection.userInterfaceIdiom == .pad || isCardCollapsed || fillsListToBottom {
             return max(100, availableHeight - 10)
         }
         return max(100, min(availableHeight - 10, Metrics.transactionsTableHeight))
     }
     
+    /// The open Duo in portrait: its header is short (see `AppNavigationController`), so the page has
+    /// room and the list runs down to the bottom (Arthur), like an iPad window in the phone layout.
+    /// Every iPhone keeps its cap.
+    private var fillsListToBottom: Bool {
+        (window?.cornerCapsuleWidth ?? 0) > 0
+    }
+
     func toggleEmptyState(_ show: Bool) {
         transactionTableView.isHidden = show
         emptyStateView.isHidden = !show
@@ -1641,7 +1648,7 @@ class MonthCarouselCell: UICollectionViewCell {
 
         let availableHeight = cellHeight - fixedComponentsHeight
         if isWideLayout { return wideListHeights().allocations }
-        if isCardCollapsed { return max(100, availableHeight - 10) }
+        if isCardCollapsed || fillsListToBottom { return max(100, availableHeight - 10) }
 
         return max(100, min(availableHeight - 10, Metrics.transactionsTableHeight + 100))
     }

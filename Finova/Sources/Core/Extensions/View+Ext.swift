@@ -156,11 +156,29 @@ private final class HeaderHeightSizer: UIView {
         update()
     }
 
+    /// Each header row's own trailing margin, kept the first time the row is seen.
+    private var baseTrailing: [ObjectIdentifier: CGFloat] = [:]
+
     private func update() {
         guard let window, traitCollection.userInterfaceIdiom == .phone else { return }
-        let constant = Metrics.headerHeight(forTopInset: window.safeAreaInsets.top) - reduction
+        // The header's own top inset, not the window's: on the open Duo in portrait the app takes the
+        // status capsule's top inset away (see `AppNavigationController`).
+        let topInset = superview?.safeAreaInsets.top ?? window.safeAreaInsets.top
+        var constant = Metrics.headerHeight(forTopInset: topInset) - reduction
+        if window.cornerCapsuleWidth > 0 {
+            // Short, but never shorter than the capsule, so the capsule never covers the page.
+            constant = max(constant, window.safeAreaInsets.top)
+        }
         if height.constant != constant {
             height.constant = constant
+        }
+        // The header's rows lay out their buttons on their layout margins; there they move left of
+        // the capsule.
+        for row in superview?.subviews ?? [] where row !== self {
+            let key = ObjectIdentifier(row)
+            let base = baseTrailing[key] ?? row.directionalLayoutMargins.trailing
+            baseTrailing[key] = base
+            row.keepTrailingClearOfCornerCapsule(base: base)
         }
     }
 }

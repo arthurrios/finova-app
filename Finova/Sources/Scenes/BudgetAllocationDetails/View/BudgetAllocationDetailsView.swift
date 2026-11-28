@@ -335,6 +335,9 @@ final class BudgetAllocationDetailsView: UIView {
             top: Metrics.spacing4, leading: Metrics.spacing4, bottom: Metrics.spacing4,
             trailing: Metrics.spacing4)
         stackView.isLayoutMarginsRelativeArrangement = true
+        // The side margins skip the side safe area: the Duo's status capsule sits only at the top, so
+        // the bottom buttons reach the right edge like everywhere else (Arthur).
+        stackView.insetsLayoutMarginsFromSafeArea = false
         return stackView
     }()
 

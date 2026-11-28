@@ -599,6 +599,8 @@ final class DashboardView: UIView {
     for case let cell as MonthCarouselCell in monthCarousel.visibleCells {
       cell.keepCardButtonsInSafeArea()
     }
+    // The bell moves left of the open Duo's portrait status capsule (see `AppNavigationController`).
+    headerItemsView.keepTrailingClearOfCornerCapsule(base: Metrics.spacing5)
     let height = Metrics.headerHeight(forTopInset: safeAreaInsets.top)
     if headerHeightConstraint.constant != height {
       headerHeightConstraint.constant = height
