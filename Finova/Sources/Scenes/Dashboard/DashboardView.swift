@@ -30,6 +30,10 @@ final class DashboardView: UIView {
     view.directionalLayoutMargins = NSDirectionalEdgeInsets(
       top: Metrics.spacing3, leading: Metrics.spacing5, bottom: Metrics.spacing6,
       trailing: Metrics.spacing5)
+    // The dashboard sets the side margins itself from its own safe area (`applyHeaderMargins`).
+    // Left to UIKit, a fold of the iPhone Duo left a stale camera inset in the leading margin and
+    // pushed the avatar to the middle of the closed screen.
+    view.insetsLayoutMarginsFromSafeArea = false
     view.translatesAutoresizingMaskIntoConstraints = false
     return view
   }()
@@ -604,8 +608,7 @@ final class DashboardView: UIView {
     for case let cell as MonthCarouselCell in monthCarousel.visibleCells {
       cell.keepCardButtonsInSafeArea()
     }
-    // The bell moves left of the open Duo's portrait status capsule (see `AppNavigationController`).
-    headerItemsView.keepTrailingClearOfCornerCapsule(base: Metrics.spacing5)
+    applyHeaderMargins()
     var height = Metrics.headerHeight(forTopInset: safeAreaInsets.top)
     if let window, window.cornerCapsuleWidth > 0 {
       // Never shorter than the open Duo's portrait capsule, the same rule as every other header.
@@ -616,8 +619,22 @@ final class DashboardView: UIView {
     }
   }
 
+  /// The header's side margins: the page margin plus this view's side insets (the Duo's corner
+  /// camera), and on the trailing side the open Duo's portrait status capsule too, so the bell moves
+  /// left of it (see `AppNavigationController`). On an iPhone the insets are 0: the margins stay 20.
+  private func applyHeaderMargins() {
+    let leading = Metrics.spacing5 + safeAreaInsets.left
+    let trailing = Metrics.spacing5 + safeAreaInsets.right + (window?.cornerCapsuleWidth ?? 0)
+    let margins = headerItemsView.directionalLayoutMargins
+    if margins.leading != leading || margins.trailing != trailing {
+      headerItemsView.directionalLayoutMargins = NSDirectionalEdgeInsets(
+        top: margins.top, leading: leading, bottom: margins.bottom, trailing: trailing)
+    }
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
+    applyHeaderMargins()
     keepCarouselOnPage()
     placeAddButton()
 
