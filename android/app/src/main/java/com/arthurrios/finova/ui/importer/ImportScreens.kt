@@ -94,7 +94,8 @@ import java.time.format.FormatStyle
 import java.util.Date
 
 private val CardShape = RoundedCornerShape(CornerRadius.ExtraLarge)
-private val DayMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+// Display only, in the user's own order (en_US 12/20/2026, pt_BR 20/12/2026).
+private val DayMonthYear: DateTimeFormatter get() = com.arthurrios.finova.ui.format.LocaleDates.numericDate()
 
 /**
  * What the picker offers. Banks label CSV exports loosely, so anything can be picked (iOS accepts

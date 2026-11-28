@@ -60,7 +60,8 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-private val DateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+// Display only, in the user's own order (en_US 12/20/2026, pt_BR 20/12/2026).
+private val DateFormat: DateTimeFormatter get() = com.arthurrios.finova.ui.format.LocaleDates.numericDate()
 
 /**
  * Port of StatementPaymentView: pay a statement in full or in part, today or on a later date.

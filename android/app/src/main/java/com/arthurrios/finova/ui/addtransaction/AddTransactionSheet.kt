@@ -102,7 +102,8 @@ enum class AddMode { Normal, Recurring, Installments }
 /** What the sheet hands back on Save. */
 data class AddTransactionRequest(val draft: TransactionDraft, val mode: AddMode, val installments: Int)
 
-private val DateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+// Display only, in the user's own order (en_US 12/20/2026, pt_BR 20/12/2026).
+private val DateFormat: DateTimeFormatter get() = com.arthurrios.finova.ui.format.LocaleDates.numericDate()
 
 /**
  * "New transaction". Port of AddTransactionModalView on iOS 1.5.2. The iOS system parts use their Android counterparts: the sheet is a Material

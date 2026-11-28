@@ -72,7 +72,8 @@ import com.arthurrios.finova.ui.theme.Spacing
 import java.time.format.DateTimeFormatter
 
 private val CardShape = RoundedCornerShape(CornerRadius.ExtraLarge)
-private val DateFormat = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+// Display only, in the user's own order (en_US 12/20/2026, pt_BR 20/12/2026).
+private val DateFormat: DateTimeFormatter get() = com.arthurrios.finova.ui.format.LocaleDates.numericDate()
 
 /** Port of TransactionDetailsView / ViewController on iOS 1.5.2 (cards and payments come later). */
 @Composable
