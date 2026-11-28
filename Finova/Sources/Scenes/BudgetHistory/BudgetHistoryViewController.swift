@@ -135,6 +135,7 @@ final class BudgetHistoryViewController: UIViewController {
         textStack.translatesAutoresizingMaskIntoConstraints = false
 
         view.addSubview(headerContainerView)
+        headerContainerView.setHeaderHeight()
         headerContainerView.addSubview(headerItemsView)
         headerContainerView.addSubview(headerBorderView)
         headerItemsView.addSubview(backButtonGlassContainer)
@@ -149,7 +150,6 @@ final class BudgetHistoryViewController: UIViewController {
             headerContainerView.topAnchor.constraint(equalTo: view.topAnchor),
             headerContainerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             headerContainerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            headerContainerView.heightAnchor.constraint(equalToConstant: Metrics.headerHeight),
 
             headerItemsView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             headerItemsView.leadingAnchor.constraint(equalTo: headerContainerView.leadingAnchor),

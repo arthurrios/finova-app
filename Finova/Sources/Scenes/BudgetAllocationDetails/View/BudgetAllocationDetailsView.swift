@@ -44,7 +44,7 @@ final class BudgetAllocationDetailsView: UIView {
         let view = UIView()
         view.backgroundColor = Colors.gray100
         view.translatesAutoresizingMaskIntoConstraints = false
-        view.heightAnchor.constraint(equalToConstant: Metrics.headerHeight).isActive = true
+        view.setHeaderHeight()
         return view
     }()
 

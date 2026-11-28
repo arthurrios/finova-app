@@ -114,3 +114,53 @@ extension UIView {
         }
     }
 }
+
+extension UIView {
+    /// Gives a screen header its height: `Metrics.headerHeight` minus `reduction`, as before.
+    ///
+    /// An iPhone Duo changes its top safe area when it opens (0 pt outside, 82 pt inside), so a fixed
+    /// height leaves the open header squashed under the status bar. On a phone the height follows the
+    /// window's top inset with the same rule as the dashboard header (`Metrics.headerHeight(forTopInset:)`),
+    /// so a header is the same size below the status bar on both Duo screens (Arthur). Every other
+    /// iPhone has an inset in 20...70 and keeps its old height; the iPad keeps the fixed height.
+    func setHeaderHeight(reduction: CGFloat = 0) {
+        let height = heightAnchor.constraint(equalToConstant: Metrics.headerHeight - reduction)
+        height.isActive = true
+        let sizer = HeaderHeightSizer(height: height, reduction: reduction)
+        addSubview(sizer)
+    }
+}
+
+/// An empty, hidden view inside a header that moves the header's height when the top inset changes.
+private final class HeaderHeightSizer: UIView {
+    private let height: NSLayoutConstraint
+    private let reduction: CGFloat
+
+    init(height: NSLayoutConstraint, reduction: CGFloat) {
+        self.height = height
+        self.reduction = reduction
+        super.init(frame: .zero)
+        isHidden = true
+        isUserInteractionEnabled = false
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        update()
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        update()
+    }
+
+    private func update() {
+        guard let window, traitCollection.userInterfaceIdiom == .phone else { return }
+        let constant = Metrics.headerHeight(forTopInset: window.safeAreaInsets.top) - reduction
+        if height.constant != constant {
+            height.constant = constant
+        }
+    }
+}
