@@ -135,6 +135,9 @@ class MonthCarouselCell: UICollectionViewCell {
     private(set) var isWideLayout = false
     /// Short screens only (see `collapsesCardOnScroll`): the card is folded into `collapsedBar`.
     var isCardCollapsed = false
+    /// True from the moment a scroll opened the card at the list's top until that finger and its
+    /// fling have ended (`listDidScroll`).
+    var reopenedAtTopThisScroll = false
     lazy var collapsedBar = CollapsedCardBar()
     lazy var collapseBackdrop: UIView = {
         let view = UIView()
@@ -1920,6 +1923,12 @@ class MonthCarouselCell: UICollectionViewCell {
 
     override func layoutSubviews() {
         applyLayoutMode(forWidth: contentView.bounds.width)
+        // Only the closed Duo folds the card. A card folded there (by a scroll, or by the search
+        // keyboard) stayed folded when the Duo opened: the slim bar and its page-coloured cover sat
+        // over the left column, which looked empty. On any screen that does not fold, open it.
+        if isCardCollapsed && !collapsesCardOnScroll {
+            setCardCollapsed(false, animated: false)
+        }
         super.layoutSubviews()
         updateHistoryPreviewFit()
         keepCardButtonsInSafeArea()
@@ -2304,13 +2313,23 @@ extension MonthCarouselCell {
         // Only a finger (or its fling) moves the card. Folding the card itself also changes the
         // list's offset; without this check a fold from a page drag, with the list at its top,
         // would open the card again at once.
-        guard table.isTracking || table.isDecelerating else { return }
-        if !isCardCollapsed, y > 24 {
+        guard table.isTracking || table.isDecelerating else {
+            reopenedAtTopThisScroll = false
+            return
+        }
+        if !isCardCollapsed, y > 24, !reopenedAtTopThisScroll {
             setCardCollapsed(true, animated: true)
         } else if isCardCollapsed, y <= 0 {
+            // Arthur: back at the top, the card opens again. A fling that reached the top kept
+            // running after the card opened; the open card changed the list's size, the fling carried
+            // the list past the fold line, and the same fling folded the card again. So the fling
+            // stops at the top, and this scroll may not fold the card again.
+            reopenedAtTopThisScroll = true
+            table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
             setCardCollapsed(false, animated: true)
         }
     }
+
 
     /// Arthur: on the closed Duo, folding or opening the card must never start a pull-to-refresh.
     /// True while the card is folded, and until the finger lifts after a drag that opened it.
