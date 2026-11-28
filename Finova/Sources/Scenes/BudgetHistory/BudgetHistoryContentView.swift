@@ -25,30 +25,41 @@ struct BudgetHistoryContentView: View {
             emptyState
         } else {
             ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Metrics.spacing4) {
-                        // Grouped so a hidden back button leaves no gap above the controls.
-                        VStack(alignment: .leading, spacing: Metrics.spacing3) {
-                            backButton
-                            controls
+                Group {
+                    if usesTwoColumns {
+                        // Open iPhone Duo (Arthur's balanced layout): the chart and its controls on the
+                        // left, what the selection saved and why on the right, each scrolling alone.
+                        HStack(alignment: .top, spacing: 0) {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: Metrics.spacing4) {
+                                    headerControls
+                                    chartCard
+                                }
+                                .padding(.vertical, Metrics.spacing4)
+                            }
+                            .frame(width: contentWidth * LayoutMetrics.leadingColumnFraction)
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: Metrics.spacing4) {
+                                    resultCards
+                                    insights
+                                }
+                                .padding(.vertical, Metrics.spacing4)
+                            }
                         }
-                        .id(Self.topID)
-                        chartCard
-                        // A month ahead has saved nothing, so its card replaces the two that read results.
-                        if let forecast = viewModel.selectedForecast {
-                            forecastCard(forecast)
-                                .coachMarkTarget(.budgetHistoryForecastCard, inset: Metrics.spacing4)
-                        } else {
-                            savingsCard
-                                .coachMarkTarget(.budgetHistorySavings, inset: Metrics.spacing4)
-                            contributorsCard
-                                .id(Self.whyID)
+                    } else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: Metrics.spacing4) {
+                                headerControls
+                                chartCard
+                                resultCards
+                                insights
+                            }
+                            .padding(.vertical, Metrics.spacing4)
                         }
-                        insights
                     }
-                    .padding(.vertical, Metrics.spacing4)
                 }
                 .scrollIndicators(.hidden)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
                 // Drilling in shows the chart of what was opened; going back returns to the card it was
                 // opened from.
                 .onChange(of: scrollTarget) { _, target in
@@ -64,6 +75,34 @@ struct BudgetHistoryContentView: View {
                     withAnimation(.snappy(duration: 0.3)) { viewModel.choose(filter: filter) }
                 }
             }
+        }
+    }
+
+    /// Width of the screen's content, read without wrapping it in a GeometryReader.
+    @State private var contentWidth: CGFloat = 0
+    private var usesTwoColumns: Bool {
+        LayoutMetrics.showsOneCard(width: contentWidth, idiom: UIDevice.current.userInterfaceIdiom)
+    }
+
+    /// Grouped so a hidden back button leaves no gap above the controls.
+    private var headerControls: some View {
+        VStack(alignment: .leading, spacing: Metrics.spacing3) {
+            backButton
+            controls
+        }
+        .id(Self.topID)
+    }
+
+    /// A month ahead has saved nothing, so its card replaces the two that read results.
+    @ViewBuilder private var resultCards: some View {
+        if let forecast = viewModel.selectedForecast {
+            forecastCard(forecast)
+                .coachMarkTarget(.budgetHistoryForecastCard, inset: Metrics.spacing4)
+        } else {
+            savingsCard
+                .coachMarkTarget(.budgetHistorySavings, inset: Metrics.spacing4)
+            contributorsCard
+                .id(Self.whyID)
         }
     }
 
