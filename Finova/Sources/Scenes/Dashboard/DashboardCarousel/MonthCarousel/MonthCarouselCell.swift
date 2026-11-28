@@ -149,6 +149,9 @@ class MonthCarouselCell: UICollectionViewCell {
     var allocationsOffsetObservation: NSKeyValueObservation?
     var collapseVisibilityObservation: ValueVisibilityObservation?
     let foldGestureDelegate = SimultaneousGestureDelegate()
+    /// True while a finger that went down on a folded page is still down. The drag that opens the
+    /// card must not also pull the dashboard's refresh.
+    var foldDragStartedFolded = false
     /// The open iPhone Duo: wide, but one card at a time on the left and its own list on the right.
     private var usesOneCard: Bool {
         isWideLayout && traitCollection.userInterfaceIdiom == .phone
@@ -1906,6 +1909,7 @@ class MonthCarouselCell: UICollectionViewCell {
     
     override func prepareForReuse() {
         super.prepareForReuse()
+        foldDragStartedFolded = false
         setCardCollapsed(false, animated: false)
         monthCard.resetForReuse()
 
@@ -2232,7 +2236,30 @@ extension MonthCarouselCell {
         }
     }
 
+    /// Arthur: on the closed Duo, folding or opening the card must never start a pull-to-refresh.
+    /// True while the card is folded, and until the finger lifts after a drag that opened it.
+    var blocksPullToRefresh: Bool {
+        collapsesCardOnScroll && (isCardCollapsed || foldDragStartedFolded)
+    }
+
+    /// Tells the dashboard to look again at `blocksPullToRefresh`.
+    func reportPullToRefreshBlock() {
+        var view = superview
+        while let current = view, !(current is DashboardView) { view = current.superview }
+        (view as? DashboardView)?.updatePullToRefreshAvailability()
+    }
+
     @objc private func pageDragged(_ pan: UIPanGestureRecognizer) {
+        if pan.state == .began {
+            foldDragStartedFolded = collapsesCardOnScroll && isCardCollapsed
+        }
+        defer {
+            // When the finger lifts, after this drag's own fold or open, so the card state is final.
+            if [.ended, .cancelled, .failed].contains(pan.state), foldDragStartedFolded {
+                foldDragStartedFolded = false
+                reportPullToRefreshBlock()
+            }
+        }
         guard collapsesCardOnScroll, pan.state == .ended || pan.state == .changed else { return }
         let move = pan.translation(in: contentView)
         guard abs(move.y) > 40, abs(move.y) > abs(move.x) * 1.5 else { return }
@@ -2261,6 +2288,7 @@ extension MonthCarouselCell {
         }
         isCardCollapsed = collapsed
         refreshCollapsedBar()
+        reportPullToRefreshBlock()
         if collapsed {
             // Above the cards: the page colour, the lists, then the bar.
             contentView.bringSubviewToFront(collapseBackdrop)

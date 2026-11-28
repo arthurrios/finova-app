@@ -304,11 +304,33 @@ final class DashboardView: UIView {
     }
   }
 
-  private func setupRefreshControl() {
+  private lazy var pullToRefreshControl: UIRefreshControl = {
     let refreshControl = UIRefreshControl()
     refreshControl.addTarget(self, action: #selector(handleRefresh), for: .valueChanged)
     refreshControl.tintColor = Colors.mainMagenta
-    monthCarousel.refreshControl = refreshControl
+    return refreshControl
+  }()
+  private var monthPageObservation: NSKeyValueObservation?
+
+  private func setupRefreshControl() {
+    monthCarousel.refreshControl = pullToRefreshControl
+    // A new month page can show a folded or an open card, so look again when the page moves.
+    monthPageObservation = monthCarousel.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
+      DispatchQueue.main.async { self?.updatePullToRefreshAvailability() }
+    }
+  }
+
+  /// The closed iPhone Duo folds the card on a drag. While the card is folded, or a drag is opening
+  /// it, the pull-to-refresh is taken off, so that drag does not refresh too. Other screens never
+  /// fold, so they always keep it.
+  func updatePullToRefreshAvailability() {
+    let blocked = monthCarousel.visibleCells.contains { ($0 as? MonthCarouselCell)?.blocksPullToRefresh == true }
+    if blocked {
+      guard monthCarousel.refreshControl != nil, !pullToRefreshControl.isRefreshing else { return }
+      monthCarousel.refreshControl = nil
+    } else if monthCarousel.refreshControl == nil {
+      monthCarousel.refreshControl = pullToRefreshControl
+    }
   }
 
   @objc private func handleRefresh() {
@@ -316,7 +338,7 @@ final class DashboardView: UIView {
   }
 
   func endRefreshing() {
-    monthCarousel.refreshControl?.endRefreshing()
+    pullToRefreshControl.endRefreshing()
   }
 
   private func setupLayout() {
