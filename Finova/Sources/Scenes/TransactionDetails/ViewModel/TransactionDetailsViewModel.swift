@@ -84,7 +84,7 @@ final class TransactionDetailsViewModel {
   }
 
   func getFormattedDate() -> String {
-    return DateFormatter.fullDateFormatter.string(from: transaction.date)
+    return DateFormatter.displayDate.string(from: transaction.date)
   }
 
   func getCategoryDisplayName() -> String {

@@ -42,6 +42,8 @@ final class StatementPaymentViewModel {
 
     var cardLabel: String { "\(card.name) ****\(card.lastFourDigits)" }
 
+    // Same order as the payment-date field on this screen (still day-first), so the user never
+    // sees two date orders side by side. Moves to `displayDate` when the field does.
     var dueDateText: String {
         DateFormatter.fullDateFormatter.string(from: statement.dueDate)
     }

@@ -81,7 +81,7 @@ final class StatementDetailsViewModel {
     }
 
     var periodText: String {
-        let formatter = DateFormatter.fullDateFormatter
+        let formatter = DateFormatter.displayDate
         // The cycle starts ON the previous closing and ends the day before this one: a purchase made
         // on the closing day belongs to the next statement (`CreditCardService.calculateClosingDate`).
         let end = Calendar.current.date(byAdding: .day, value: -1, to: statement.closingDate)!
@@ -91,11 +91,11 @@ final class StatementDetailsViewModel {
     }
 
     var closingDateText: String {
-        DateFormatter.fullDateFormatter.string(from: statement.closingDate)
+        DateFormatter.displayDate.string(from: statement.closingDate)
     }
 
     var dueDateText: String {
-        DateFormatter.fullDateFormatter.string(from: statement.dueDate)
+        DateFormatter.displayDate.string(from: statement.dueDate)
     }
 
     var statusText: String {
@@ -112,7 +112,7 @@ final class StatementDetailsViewModel {
 
     var paidDateText: String? {
         guard let paidDate = statement.paidDate else { return nil }
-        return String(format: "statementDetails.paidOn".localized, DateFormatter.fullDateFormatter.string(from: paidDate))
+        return String(format: "statementDetails.paidOn".localized, DateFormatter.displayDate.string(from: paidDate))
     }
 
     func markAsPaid() {

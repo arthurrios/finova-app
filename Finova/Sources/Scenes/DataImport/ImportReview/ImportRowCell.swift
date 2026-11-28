@@ -145,8 +145,7 @@ final class ImportRowCell: UITableViewCell {
             : "import.review.a11y.excluded".localized
 
         if let parsed = row.parsed {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "dd/MM/yyyy"
+            let formatter = DateFormatter.displayDate
             subtitleLabel.text = "\(formatter.string(from: parsed.date)) · \(category.displayName)"
 
             let isIncome = parsed.signedCents > 0

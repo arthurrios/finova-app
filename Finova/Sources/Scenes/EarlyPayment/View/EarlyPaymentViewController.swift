@@ -83,7 +83,7 @@ extension EarlyPaymentViewController: EarlyPaymentViewDelegate {
             format: "earlyPayment.confirm.message".localized,
             viewModel.selectedCount,
             viewModel.selectedTotal.currencyString,
-            DateFormatter.fullDateFormatter.string(from: viewModel.paymentDate),
+            DateFormatter.fullDateFormatter.string(from: viewModel.paymentDate),  // matches the date field
             destinationText
         )
 

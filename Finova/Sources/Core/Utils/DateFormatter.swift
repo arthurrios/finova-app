@@ -38,6 +38,8 @@ extension DateFormatter {
     return formatter
   }()
 
+  /// Fixed "dd/MM/yyyy". Used to READ BACK typed dates and to pass dates between views and view
+  /// models, so it must stay fixed. To show a date, use `displayDate`.
   static let fullDateFormatter: DateFormatter = {
     let formatter = DateFormatter()
     formatter.dateFormat = "dd/MM/yyyy"
@@ -45,6 +47,32 @@ extension DateFormatter {
     formatter.timeZone = TimeZone.current
     return formatter
   }()
+
+  // MARK: Display only
+
+  /// A date as the user reads it, in their own order: "20/12/2026" in pt-BR, "12/20/2026" in
+  /// en-US. DISPLAY ONLY: never parse with it and never store or compare its output. Text that is
+  /// typed or read back (date fields, view-model date strings) keeps `fullDateFormatter`.
+  static let displayDate: DateFormatter = displayDate(locale: .current)
+
+  /// Day and month in the user's own order: "20/12" in pt-BR, "12/20" in en-US. Display only.
+  static let displayDayMonth: DateFormatter = displayDayMonth(locale: .current)
+
+  static func displayDate(locale: Locale) -> DateFormatter {
+    localized(template: "ddMMyyyy", locale: locale)
+  }
+
+  static func displayDayMonth(locale: Locale) -> DateFormatter {
+    localized(template: "ddMM", locale: locale)
+  }
+
+  private static func localized(template: String, locale: Locale) -> DateFormatter {
+    let formatter = DateFormatter()
+    formatter.locale = locale
+    formatter.timeZone = TimeZone.current
+    formatter.setLocalizedDateFormatFromTemplate(template)
+    return formatter
+  }
 
   // Debug formatter for troubleshooting
   static let debugDateFormatter: DateFormatter = {

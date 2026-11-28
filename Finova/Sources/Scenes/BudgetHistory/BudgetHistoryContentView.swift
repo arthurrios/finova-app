@@ -1281,11 +1281,7 @@ private struct ExpenseRow: View {
     let hidden: Bool
     let onTap: () -> Void
 
-    private static let dateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd/MM/yyyy"
-        return formatter
-    }()
+    private static let dateFormatter = DateFormatter.displayDate
 
     var body: some View {
         SwiftUI.Button(action: onTap) {

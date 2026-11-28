@@ -389,7 +389,7 @@ public final class TransactionCell: UITableViewCell {
   func configure(with configuration: TransactionCellConfiguration) {
     self.titleLabel.text = configuration.title
     self.dateLabel.text = (configuration.showsFullDate
-      ? DateFormatter.fullDateFormatter
+      ? DateFormatter.displayDate
       : DateFormatter.dayFormatter).string(from: configuration.date)
 
     // Dimmed, and reset explicitly on the other branch — cells are reused, so a settled row would

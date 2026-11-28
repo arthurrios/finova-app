@@ -995,7 +995,7 @@ final class TransactionDetailsView: UIView {
         let lastInstallment = (outstanding.isEmpty ? relatedInstallments : outstanding)
           .max { $0.date < $1.date }
         lastInstallmentDateLabel.text =
-          lastInstallment.map { DateFormatter.fullDateFormatter.string(from: $0.date) } ?? "N/A"
+          lastInstallment.map { DateFormatter.displayDate.string(from: $0.date) } ?? "N/A"
       } else {
         totalValueLabel.text = "N/A"
         remainingValueLabel?.text = "N/A"
@@ -1219,18 +1219,18 @@ extension TransactionDetailsView {
         guard let date = fx.rateDate else { return nil }
         let when = Date(timeIntervalSince1970: TimeInterval(date))
         if fx.rateSource == FxSource.market.rawValue {
-          return DateFormatter.fullDateFormatter.string(from: when) + " "
+          return DateFormatter.displayDate.string(from: when) + " "
             + ForeignCurrencyService.shortTime(epoch: date) + " · " + "fx.details.market".localized
         }
-        return DateFormatter.fullDateFormatter.string(from: when) + " · " + "fx.details.ecb".localized
+        return DateFormatter.displayDate.string(from: when) + " · " + "fx.details.ecb".localized
       }
       guard let quote = live else { return nil }
       if quote.source == .market, let at = quote.quotedAt {
-        return DateFormatter.fullDateFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(at)))
+        return DateFormatter.displayDate.string(from: Date(timeIntervalSince1970: TimeInterval(at)))
           + " " + ForeignCurrencyService.shortTime(epoch: at) + " · " + "fx.details.market".localized
       }
       return FxDay.epoch(of: quote.date).map {
-        DateFormatter.fullDateFormatter.string(from: Date(timeIntervalSince1970: TimeInterval($0)))
+        DateFormatter.displayDate.string(from: Date(timeIntervalSince1970: TimeInterval($0)))
       }.map { $0 + " · " + "fx.details.ecb".localized }
     }()
 

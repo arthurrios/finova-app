@@ -77,7 +77,7 @@ extension StatementPaymentViewController: StatementPaymentViewDelegate {
             format: "statementPayment.confirm.message".localized,
             viewModel.amount.currencyString,
             viewModel.cardLabel,
-            DateFormatter.fullDateFormatter.string(from: paymentDate),
+            DateFormatter.fullDateFormatter.string(from: paymentDate),  // matches the date field
             outcome
         )
 
