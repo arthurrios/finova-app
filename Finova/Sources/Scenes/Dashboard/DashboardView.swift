@@ -488,12 +488,19 @@ final class DashboardView: UIView {
     equalTo: monthSelectorView.bottomAnchor)
 
   /// A screen with a side safe area but none on top has a camera in a top corner below the header
-  /// (the iPhone Duo's outer screen: right inset 84, top 0). The month cards then start 16 pt lower,
-  /// so the first card's corner clears the camera (measured on the Duo simulator: the camera ends 12 pt
-  /// below where the card would start). iPhones and iPads have no side inset in portrait: no change.
+  /// (the iPhone Duo's outer screen: right inset 84, top 0). iOS gives no height for it, so this uses
+  /// the measured bottom of the camera on that screen (157 pt from the top, Duo simulator, iOS 27.2):
+  /// the first card (16 pt inside its page) starts 8 pt below it, whatever the header height is.
+  /// iPhones and iPads have no side inset in portrait: no change.
+  private static let cornerCameraBottom: CGFloat = 157
+
   private func keepCardsClearOfCornerCamera() {
     let cornerCamera = (safeAreaInsets.right > 0 || safeAreaInsets.left > 0) && safeAreaInsets.top < 20
-    let gap = cornerCamera ? Metrics.spacing4 : 0
+    var gap: CGFloat = 0
+    if cornerCamera {
+      let cardTop = monthSelectorView.frame.maxY + Metrics.spacing4
+      gap = max(0, Self.cornerCameraBottom + Metrics.spacing2 - cardTop)
+    }
     if monthCarouselTopConstraint.constant != gap {
       monthCarouselTopConstraint.constant = gap
     }
@@ -531,6 +538,7 @@ final class DashboardView: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
     keepCarouselOnPage()
+    keepCardsClearOfCornerCamera()
 
     let cornerRadius = addButtonGlassContainer.bounds.height / 2
     addButtonGlassContainer.layer.cornerRadius = cornerRadius

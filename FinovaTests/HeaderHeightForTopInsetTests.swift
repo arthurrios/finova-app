@@ -19,8 +19,9 @@ final class HeaderHeightForTopInsetTests: XCTestCase {
     XCTAssertEqual(Metrics.headerHeight(forTopInset: 62), 136)  // Dynamic Island Pro Max
   }
 
+  /// Inset + 12 pt padding + 40 pt avatar + 12 pt padding: equal space above and below the content.
   func testDuoScreensAddContentHeightToTheInset() {
-    XCTAssertEqual(Metrics.headerHeight(forTopInset: 0), 77)  // Duo outer screen
-    XCTAssertEqual(Metrics.headerHeight(forTopInset: 82), 159)  // Duo inner screen, full-screen mode
+    XCTAssertEqual(Metrics.headerHeight(forTopInset: 0), 64)  // Duo outer screen
+    XCTAssertEqual(Metrics.headerHeight(forTopInset: 82), 146)  // Duo inner screen, full-screen mode
   }
 }
