@@ -621,6 +621,16 @@ final class DashboardView: UIView {
     keepCarouselOnPage()
     placeAddButton()
 
+    // On the iPhone Duo the + floats over a list (closed: in the middle of the screen; open: in the
+    // middle of the transactions column). Its clear glass let the row text under it show through, so it read as a blurred,
+    // half-drawn circle; there it gets a solid page-coloured backing. An iPhone's + sits below its
+    // list, so it keeps the clear glass.
+    let floatsOverList = traitCollection.userInterfaceIdiom == .phone
+      && (LayoutMetrics.isWide(bounds.width) || (bounds.height < 700 && bounds.width >= 420)
+          || (window?.cornerCapsuleWidth ?? 0) > 0)
+    let backing = floatsOverList ? Colors.gray100 : UIColor.clear
+    if addButtonGlassContainer.backgroundColor != backing { addButtonGlassContainer.backgroundColor = backing }
+
     let cornerRadius = addButtonGlassContainer.bounds.height / 2
     addButtonGlassContainer.layer.cornerRadius = cornerRadius
     addButtonGlassContainer.clipsToBounds = true
@@ -637,18 +647,32 @@ final class DashboardView: UIView {
     }
   }
 
-  /// The + button sits in the middle on a phone. On a wide layout (iPad, open iPhone Duo) it moves to
-  /// the bottom trailing corner (Arthur: "bottom right instead of the bottom mid"), with the same
-  /// margin as the page, so it stays off the left card column.
+  /// The + button sits in the middle on a phone (and on the closed Duo). On an iPad it moves to the
+  /// bottom trailing corner (Arthur: "bottom right instead of the bottom mid"), with the same margin
+  /// as the page, so it stays off the left card column. On the open Duo it sits at the bottom,
+  /// centred on the transactions column: in the corner it covered the amounts.
   private lazy var addButtonCentered = addButtonGlassContainer.centerXAnchor.constraint(
     equalTo: centerXAnchor)
   private lazy var addButtonTrailing = addButtonGlassContainer.trailingAnchor.constraint(
     equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4)
 
   private func placeAddButton() {
-    let wide = LayoutMetrics.isWide(bounds.width)
-    guard addButtonTrailing.isActive != wide else { return }
-    if wide {
+    var trailing = LayoutMetrics.isWide(bounds.width)
+    var centreShift: CGFloat = 0
+    if LayoutMetrics.showsOneCard(width: bounds.width, idiom: traitCollection.userInterfaceIdiom) {
+      // The cells lay out after this view; make the list column's frame current first.
+      monthCarousel.layoutIfNeeded()
+      // Every page has the same columns and fills the carousel, which spans this view, so a cell's
+      // own x is this view's x.
+      if let column = monthCarousel.visibleCells.lazy
+        .compactMap({ ($0 as? MonthCarouselCell)?.oneCardListColumnFrame }).first {
+        trailing = false
+        centreShift = column.midX - bounds.midX
+      }
+    }
+    if addButtonCentered.constant != centreShift { addButtonCentered.constant = centreShift }
+    guard addButtonTrailing.isActive != trailing else { return }
+    if trailing {
       addButtonCentered.isActive = false
       addButtonTrailing.isActive = true
     } else {

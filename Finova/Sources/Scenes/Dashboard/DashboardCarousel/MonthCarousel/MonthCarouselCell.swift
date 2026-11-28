@@ -149,12 +149,26 @@ class MonthCarouselCell: UICollectionViewCell {
     var allocationsOffsetObservation: NSKeyValueObservation?
     var collapseVisibilityObservation: ValueVisibilityObservation?
     let foldGestureDelegate = SimultaneousGestureDelegate()
+    /// The folded bar's right edge; it ends before the closed Duo's status capsule.
+    lazy var collapsedBarTrailing = collapsedBar.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor)
     /// True while a finger that went down on a folded page is still down. The drag that opens the
     /// card must not also pull the dashboard's refresh.
     var foldDragStartedFolded = false
+    /// The transactions list's bottom room when no keyboard shows (the + button's clearance on the
+    /// iPhone Duo, 0 elsewhere). A hiding keyboard returns the list to this, not to 0: a turn of the
+    /// open Duo sends a keyboard-hide, and a 0 put the last row back under the +.
+    var transactionsRestingBottomInset: CGFloat = 0
     /// The open iPhone Duo: wide, but one card at a time on the left and its own list on the right.
     private var usesOneCard: Bool {
         isWideLayout && traitCollection.userInterfaceIdiom == .phone
+    }
+    /// The open Duo's right column (the transactions list), in the cell's space; nil in every other
+    /// layout. The dashboard centres its + button on it (Arthur: in the corner the + covered the
+    /// amounts; in the middle of the list it sits between the name and the amount).
+    var oneCardListColumnFrame: CGRect? {
+        guard usesOneCard else { return nil }
+        let frame = listColumnGuide.layoutFrame
+        return frame.width > 0 ? frame : nil
     }
     /// Wide layout, both lists on the right: categories under the transactions (iPad).
     private var allocationsBelowTransactionsConstraints: [NSLayoutConstraint] = []
@@ -1115,7 +1129,7 @@ class MonthCarouselCell: UICollectionViewCell {
             tableHeightConstraint?.constant = finalHeight
         }
         
-        transactionTableView.isScrollEnabled = (contentHeight > maxTableHeight)
+        applyAddButtonClearance(to: transactionTableView, contentHeight: contentHeight, height: maxTableHeight)
         transactionTableView.showsVerticalScrollIndicator = false
         
         layoutIfNeeded()
@@ -1621,8 +1635,24 @@ class MonthCarouselCell: UICollectionViewCell {
             allocationsTableHeightConstraint?.constant = finalHeight
         }
 
-        allocationsTableView.isScrollEnabled = (contentHeight > maxTableHeight)
+        applyAddButtonClearance(to: allocationsTableView, contentHeight: contentHeight, height: maxTableHeight)
         allocationsTableView.showsVerticalScrollIndicator = false
+    }
+
+    /// Where a list runs down behind the floating + button (the iPhone Duo, closed or open), it gets
+    /// room at its end, so its last row can scroll up above the +. An iPhone's list ends above the +,
+    /// and an iPad's + sits below its lists, so they keep no extra room.
+    private var listRunsUnderAddButton: Bool {
+        collapsesCardOnScroll || usesOneCard || fillsListToBottom
+    }
+
+    private func applyAddButtonClearance(to table: UITableView, contentHeight: CGFloat, height: CGFloat) {
+        let clearance = listRunsUnderAddButton ? Metrics.addButtonSize + Metrics.spacing6 : 0
+        let scrolls = contentHeight + clearance > height
+        table.isScrollEnabled = scrolls
+        let bottom = scrolls ? clearance : 0
+        if table === transactionTableView { transactionsRestingBottomInset = bottom }
+        if table.contentInset.bottom != bottom { table.contentInset.bottom = bottom }
     }
 
     private func calculateAvailableHeightForAllocationsTable() -> CGFloat {
@@ -1861,7 +1891,11 @@ class MonthCarouselCell: UICollectionViewCell {
         let inset = isWideLayout ? 0 : max(0, rightInset - Metrics.spacing4 - Metrics.spacing6)
         monthCard.setHeaderTrailingInset(inset)
         budgetCard.setHeaderTrailingInset(inset)
-        collapsedBar.setTrailingInset(inset)
+        // The folded bar is short enough to end before the capsule (the coordinator's check shot:
+        // the capsule covered its right end), so the bar itself moves in, not only its contents.
+        let barInset = isWideLayout ? 0 : max(0, rightInset - Metrics.spacing4)
+        if collapsedBarTrailing.constant != -barInset { collapsedBarTrailing.constant = -barInset }
+        collapsedBar.setTrailingInset(0)
     }
 
     override func layoutSubviews() {
@@ -2008,7 +2042,7 @@ extension MonthCarouselCell {
             if keyboardHeight > 0 {
                 // Keyboard is showing - adjust content inset to make table scrollable above keyboard
                 // This allows the table content to scroll above the keyboard
-                self.transactionTableView.contentInset.bottom = keyboardHeight
+                self.transactionTableView.contentInset.bottom = max(keyboardHeight, self.transactionsRestingBottomInset)
                 self.transactionTableView.scrollIndicatorInsets.bottom = keyboardHeight
                 
                 // Ensure the table can scroll by checking if content size exceeds visible area
@@ -2020,13 +2054,14 @@ extension MonthCarouselCell {
                 }
             } else {
                 // Keyboard is hiding - reset insets
-                self.transactionTableView.contentInset.bottom = 0
+                let resting = self.transactionsRestingBottomInset
+                self.transactionTableView.contentInset.bottom = resting
                 self.transactionTableView.scrollIndicatorInsets.bottom = 0
                 
                 // Recalculate scroll enabled state based on actual content
                 let contentHeight = self.transactionTableView.contentSize.height
                 let tableHeight = self.tableHeightConstraint?.constant ?? self.transactionTableView.bounds.height
-                self.transactionTableView.isScrollEnabled = (contentHeight > tableHeight)
+                self.transactionTableView.isScrollEnabled = (contentHeight + resting > tableHeight)
             }
         }
     }
@@ -2193,7 +2228,7 @@ extension MonthCarouselCell {
         NSLayoutConstraint.activate([
             collapsedBar.topAnchor.constraint(equalTo: monthCard.topAnchor),
             collapsedBar.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
-            collapsedBar.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
+            collapsedBarTrailing,
             collapsedBar.heightAnchor.constraint(equalToConstant: Self.collapsedBarHeight),
 
             // From the cell's top, so the folded card is fully covered (the bar's round corners
