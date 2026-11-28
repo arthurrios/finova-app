@@ -145,7 +145,7 @@ final class AddAllocationModalView: UIView {
         return label
     }()
 
-    private let amountTextField = Input(type: .currency, placeholder: "0,00")
+    private let amountTextField = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
 
     private let recurringLabel: UILabel = {
         let label = UILabel()

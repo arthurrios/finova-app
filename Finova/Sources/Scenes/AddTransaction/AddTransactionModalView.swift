@@ -121,7 +121,7 @@ final class AddTransactionModalView: UIView {
     ])
 
   // Separate input fields for installment editing
-  private lazy var totalValueTextField = Input(type: .currency, placeholder: "0,00")
+  private lazy var totalValueTextField = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
 
   private lazy var initialDateTextField = Input(
     type: .date(style: .fullDate), placeholder: "00/00/0000", icon: UIImage(named: "calendar"))
@@ -330,7 +330,7 @@ final class AddTransactionModalView: UIView {
     return input
   }()
 
-  private let moneyTextField = Input(type: .currency, placeholder: "0,00")
+  private let moneyTextField = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
 
   private let totalValueLabel: UILabel = {
     let label = UILabel()
@@ -479,7 +479,7 @@ final class AddTransactionModalView: UIView {
 
   /// R$ 0,05: how much less than the market the user's provider pays per 1 unit.
   private lazy var fxDiffField: Input = {
-    let input = Input(type: .currency, placeholder: "0,00")
+    let input = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
     input.textField.accessibilityLabel = "fx.diff.title".localized
     input.widthAnchor.constraint(equalToConstant: 128).isActive = true
     input.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -508,7 +508,7 @@ final class AddTransactionModalView: UIView {
 
   /// 0,9 %: the provider's fee, taken from the converted total.
   private lazy var fxFeeField: Input = {
-    let input = Input(type: .normal, placeholder: "0,00")
+    let input = Input(type: .normal, placeholder: .zeroAmountPlaceholder())
     input.textField.keyboardType = .decimalPad
     input.textField.textAlignment = .left
     input.textField.accessibilityLabel = "fx.feeRow.title".localized
@@ -1190,7 +1190,7 @@ final class AddTransactionModalView: UIView {
     let digits = CurrencyUtils.fractionDigits(for: AppConfig.currencyCode)
     let unit = Int(truncating: NSDecimalNumber(decimal: pow(10, max(0, 6 - digits))))
     fxDiffField.setCentsValue(micros / unit)
-    if micros == 0 { fxDiffField.textField.text = nil }  // Show the grey "0,00" hint, not a value.
+    if micros == 0 { fxDiffField.textField.text = nil }  // Show the grey zero hint, not a value.
   }
 
   @objc private func fxSaveDefaultTapped() {

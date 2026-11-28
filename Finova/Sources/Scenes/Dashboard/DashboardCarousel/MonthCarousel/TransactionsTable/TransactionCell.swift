@@ -389,7 +389,7 @@ public final class TransactionCell: UITableViewCell {
   func configure(with configuration: TransactionCellConfiguration) {
     self.titleLabel.text = configuration.title
     self.dateLabel.text = (configuration.showsFullDate
-      ? DateFormatter.fullDateFormatter
+      ? DateFormatter.displayDate
       : DateFormatter.dayFormatter).string(from: configuration.date)
 
     // Dimmed, and reset explicitly on the other branch — cells are reused, so a settled row would
@@ -678,7 +678,7 @@ final class FxBadgeLabel: UILabel {
     }
     attributedText = text
     let direction = tenths > 0 ? "fx.badge.a11y.up" : (tenths < 0 ? "fx.badge.a11y.down" : "fx.badge.a11y.flat")
-    accessibilityLabel = direction.localized(String(format: "%.1f", Double(abs(tenths)) / 10))
+    accessibilityLabel = direction.localized(FxMath.changeMagnitude(tenths: tenths))
   }
 
   override func drawText(in rect: CGRect) { super.drawText(in: rect.inset(by: insets)) }

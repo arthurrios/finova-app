@@ -421,22 +421,19 @@ final class ForeignCurrencyService {
     return formatter.currencySymbol ?? currency
   }
 
-  /// `US$ 5,000.00`: the phone's symbol for the currency, the digits in the money's own style
-  /// (1,000.00), so a dollar amount never reads like a reais one next to it.
-  static func format(amountMinor: Int, currency: String) -> String {
+  /// A foreign amount in the user's own number style: "US$ 5.000,00" in pt-BR, "$5,000.00" in
+  /// en-US, with the currency's own decimal places. DISPLAY ONLY: nothing parses this text.
+  static func format(amountMinor: Int, currency: String, locale: Locale = .autoupdatingCurrent) -> String {
     let digits = CurrencyUtils.fractionDigits(for: currency)
     let formatter = NumberFormatter()
-    formatter.numberStyle = .decimal
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.usesGroupingSeparator = true
-    formatter.groupingSeparator = ","
-    formatter.decimalSeparator = "."
-    formatter.groupingSize = 3
+    formatter.numberStyle = .currency
+    formatter.locale = locale
+    formatter.currencyCode = currency
     formatter.minimumFractionDigits = digits
     formatter.maximumFractionDigits = digits
     let value = NSDecimalNumber(value: amountMinor).dividing(
       by: NSDecimalNumber(decimal: pow(10, digits)))
-    return "\(symbol(for: currency)) " + (formatter.string(from: value) ?? "\(value)")
+    return formatter.string(from: value) ?? "\(currency) \(value)"
   }
 
   /// "Market rate · 18:59" for a live quote, "ECB, 26/11" for the fallback.

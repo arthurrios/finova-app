@@ -454,9 +454,7 @@ final class NotificationHistoryCell: UITableViewCell {
     } else if calendar.isDateInYesterday(date) {
       return "notificationHistory.yesterday".localized
     } else {
-      let formatter = DateFormatter()
-      formatter.dateFormat = "dd/MM"
-      return formatter.string(from: date)
+      return DateFormatter.displayDayMonth.string(from: date)
     }
   }
  

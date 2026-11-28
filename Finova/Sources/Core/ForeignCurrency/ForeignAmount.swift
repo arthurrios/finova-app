@@ -137,14 +137,22 @@ enum FxMath {
     return n >= 0 ? (2 * n + d) / (2 * d) : -((-2 * n + d) / (2 * d))
   }
 
-  /// `+8.0%`, `−2.3%`, `0.0%` (never `−0.0%`), with a real minus. Always a point, like the
-  /// Stocks app and like compact amounts in this app ("R$28.3k"), whatever the phone's format.
-  static func formatChange(tenths: Int) -> String {
-    let magnitude = abs(tenths)
-    let body = "\(magnitude / 10).\(magnitude % 10)%"
+  /// `+8.0%` in en-US, `+8,0%` in pt-BR, `−2.3%`, `0.0%` (never `−0.0%`), with a real minus. The
+  /// decimal mark follows the user's locale (Arthur, 2026-11-27); compact amounts ("R$28.3k") keep
+  /// their point by a separate rule. Integer math, so both platforms agree to the digit.
+  static func formatChange(tenths: Int, locale: Locale = .autoupdatingCurrent) -> String {
+    let body = changeMagnitude(tenths: tenths, locale: locale) + "%"
     if tenths > 0 { return "+" + body }
     if tenths < 0 { return "\u{2212}" + body }
     return body
+  }
+
+  /// The size of a change without sign or "%": 80 → "8.0" in en-US, "8,0" in pt-BR. Shared by the
+  /// badge text and its VoiceOver label so both read the same number.
+  static func changeMagnitude(tenths: Int, locale: Locale = .autoupdatingCurrent) -> String {
+    let magnitude = abs(tenths)
+    let mark = locale.decimalSeparator ?? "."
+    return "\(magnitude / 10)\(mark)\(magnitude % 10)"
   }
 
   private static func pow10(_ exponent: Int) -> Decimal {

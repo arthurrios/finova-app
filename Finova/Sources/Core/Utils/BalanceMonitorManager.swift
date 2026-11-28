@@ -223,14 +223,8 @@ final class BalanceMonitorManager {
       return
     }
 
-    // Formatar a data de acordo com o idioma
-    let dateFormatter = DateFormatter()
-    if let languageCode = Locale.current.languageCode, languageCode == "en" {
-      dateFormatter.dateFormat = "MM/dd"
-    } else {
-      dateFormatter.dateFormat = "dd/MM"
-    }
-    let formattedDate = dateFormatter.string(from: negativeDay)
+    // Day and month in the user's own order (display only: nothing reads this text back).
+    let formattedDate = DateFormatter.displayDayMonth.string(from: negativeDay)
 
     // 8 AM on the day before the balance goes negative.
     guard let dayBefore = calendar.date(byAdding: .day, value: -1, to: negativeDayStart) else {

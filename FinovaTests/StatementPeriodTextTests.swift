@@ -29,7 +29,7 @@ final class StatementPeriodTextTests: XCTestCase {
         let viewModel = StatementDetailsViewModel(card: card, statement: statement)
 
         XCTAssertEqual(
-            viewModel.periodText, "05/09/2026 — 04/10/2026",
+            viewModel.periodText, period(2026, 9, 5, to: 2026, 10, 4),
             "A purchase on 5 September is on October's statement, and one on 5 October on November's")
     }
 
@@ -50,6 +50,15 @@ final class StatementPeriodTextTests: XCTestCase {
 
         let viewModel = StatementDetailsViewModel(card: card, statement: statement)
 
-        XCTAssertEqual(viewModel.periodText, "31/03/2026 — 29/04/2026")
+        XCTAssertEqual(viewModel.periodText, period(2026, 3, 31, to: 2026, 4, 29))
+    }
+
+    /// The expected text in the run's own locale ("05/09/2026 — 04/10/2026" in pt-BR,
+    /// "09/05/2026 — 10/04/2026" in en-US): these tests check the days, not the date order.
+    private func period(_ y1: Int, _ m1: Int, _ d1: Int, to y2: Int, _ m2: Int, _ d2: Int) -> String {
+        let calendar = Calendar.current
+        let start = calendar.date(from: DateComponents(year: y1, month: m1, day: d1))!
+        let end = calendar.date(from: DateComponents(year: y2, month: m2, day: d2))!
+        return DateFormatter.displayDate.string(from: start) + " — " + DateFormatter.displayDate.string(from: end)
     }
 }

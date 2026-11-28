@@ -125,8 +125,7 @@ final class ImportHistoryViewModel {
 
     func dateRange(for batch: ImportBatch) -> String? {
         guard let min = batch.dateMin, let max = batch.dateMax else { return nil }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd/MM/yyyy"
+        let formatter = DateFormatter.displayDate
         return "\(formatter.string(from: min)) – \(formatter.string(from: max))"
     }
 }

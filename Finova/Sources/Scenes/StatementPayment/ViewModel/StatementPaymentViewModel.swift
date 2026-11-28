@@ -43,7 +43,7 @@ final class StatementPaymentViewModel {
     var cardLabel: String { "\(card.name) ****\(card.lastFourDigits)" }
 
     var dueDateText: String {
-        DateFormatter.fullDateFormatter.string(from: statement.dueDate)
+        DateFormatter.displayDate.string(from: statement.dueDate)
     }
 
     var statementLabel: String {
