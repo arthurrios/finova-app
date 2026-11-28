@@ -90,7 +90,10 @@ extension UIView {
                 pin.isActive = true
             }
         }
-        let corner = superview.layoutGuide(for: .safeArea(cornerAdaptation: .horizontal))
+        // The outermost view, not the superview: a header inside a scroll view (Credit Cards) gets
+        // no corner adaptation from its scroll view's guides.
+        let outermost = holders.last ?? superview
+        let corner = outermost.layoutGuide(for: .safeArea(cornerAdaptation: .horizontal))
         leadingAnchor.constraint(greaterThanOrEqualTo: corner.leadingAnchor, constant: spacing).isActive = true
     }
 
