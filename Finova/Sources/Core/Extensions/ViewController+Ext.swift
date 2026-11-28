@@ -22,8 +22,6 @@ extension UIViewController {
   ) {
     view.addSubview(contentView)
     contentView.translatesAutoresizingMaskIntoConstraints = false
-    // What shows in a side inset the content now leaves free.
-    if view.backgroundColor == nil { view.backgroundColor = contentView.backgroundColor }
 
     let top = respectingSafeArea ? view.safeAreaLayoutGuide.topAnchor : view.topAnchor
     let bottom = view.bottomAnchor
@@ -40,6 +38,8 @@ extension UIViewController {
     ]
     if !respectingSafeArea, respectingSideSafeArea, UIDevice.current.userInterfaceIdiom == .phone {
       // The edge pins give way to the safe area only where they disagree (the Duo's outer screen).
+      // What shows in a side inset the content leaves free. Phones only, so the iPad is untouched.
+      if view.backgroundColor == nil { view.backgroundColor = contentView.backgroundColor }
       leading.priority = UILayoutPriority(999)
       trailing.priority = UILayoutPriority(999)
       constraints += [
