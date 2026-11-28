@@ -8,18 +8,25 @@ import UIKit
 extension UIView {
   /// Horizontal constraints for a hand-made bottom sheet.
   ///
-  /// The sheet fills the container's width, like the old leading/trailing pins, up to
-  /// `LayoutMetrics.readableWidth`, and stays centred. Every iPhone is narrower than that limit,
-  /// so on a phone the sheet is exactly as wide as before. On an iPad or the open Duo it stops at a
-  /// readable width instead of stretching across the whole screen.
+  /// The sheet is 80% of the container's width, never narrower than `LayoutMetrics.readableWidth`
+  /// (640 pt) and never wider than `LayoutMetrics.sheetMaxWidth`, and stays centred. It used to stop
+  /// at 640 pt, which on a 13-inch iPad (1024 pt) looked like a phone sheet in the middle of the
+  /// screen. Every phone is narrower than 640 pt, so the "at least 640" pull cannot be met and the
+  /// sheet fills the phone's width exactly as before.
+  ///
+  /// iPad 13" portrait: 819 pt. iPad 11" portrait: 656 pt. Open Duo: 761 pt. iPad landscape: 820 pt.
   func readableSheetHorizontalConstraints(in container: UIView) -> [NSLayoutConstraint] {
-    let fillWidth = widthAnchor.constraint(equalTo: container.widthAnchor)
-    fillWidth.priority = UILayoutPriority(999)
+    let atLeastReadable = widthAnchor.constraint(
+      greaterThanOrEqualToConstant: LayoutMetrics.readableWidth)
+    atLeastReadable.priority = UILayoutPriority(999)
+    let share = widthAnchor.constraint(equalTo: container.widthAnchor, multiplier: 0.8)
+    share.priority = UILayoutPriority(998)
     return [
       centerXAnchor.constraint(equalTo: container.centerXAnchor),
       widthAnchor.constraint(lessThanOrEqualTo: container.widthAnchor),
-      widthAnchor.constraint(lessThanOrEqualToConstant: LayoutMetrics.readableWidth),
-      fillWidth,
+      widthAnchor.constraint(lessThanOrEqualToConstant: LayoutMetrics.sheetMaxWidth),
+      atLeastReadable,
+      share,
     ]
   }
 }

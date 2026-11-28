@@ -16,6 +16,8 @@ enum LayoutMetrics {
 
   /// Widest a single column of form content gets on a large screen.
   static let readableWidth: CGFloat = 640
+  /// The widest a hand-made bottom sheet gets (iPad landscape). See `readableSheetHorizontalConstraints`.
+  static let sheetMaxWidth: CGFloat = 820
 
   /// Gap between the two columns of a wide layout.
   static let columnGap: CGFloat = Metrics.spacing6

@@ -33,8 +33,16 @@ class LogoGraphic: UIView {
         setupConstraints()
     }
     
-    private lazy var fixedHeightConstraint = loginImageView.heightAnchor.constraint(
-        equalToConstant: Metrics.loginHeroHeight)
+    /// Below required: on a short screen (the iPhone Duo's outer one) the login form must fit, so
+    /// the image gets shorter (and, fitting its shape, narrower) instead. Never below
+    /// `minimumCompactHeight`. A tall phone has room for the full height, so it does not change.
+    private lazy var fixedHeightConstraint: NSLayoutConstraint = {
+        let height = loginImageView.heightAnchor.constraint(equalToConstant: Metrics.loginHeroHeight)
+        // 740, below the 750 that keeps labels from being squashed: the image gives way, not the text.
+        height.priority = UILayoutPriority(740)
+        return height
+    }()
+    private static let minimumCompactHeight: CGFloat = 120
 
     /// On a wide screen the image is as tall as its own shape wants for the full width, but this is
     /// below required: the screen's "form must fit" rule wins and the image gets shorter instead.
@@ -43,10 +51,12 @@ class LogoGraphic: UIView {
         let aspect = loginImageView.heightAnchor.constraint(
             equalTo: loginImageView.widthAnchor, multiplier: size.height / max(size.width, 1))
         aspect.priority = UILayoutPriority(700)
-        return [
-            aspect,
-            loginImageView.heightAnchor.constraint(greaterThanOrEqualToConstant: Metrics.loginHeroHeight),
-        ]
+        // Below required too: on a short wide screen (the open iPhone Duo, 669 pt tall) the
+        // welcome text and the buttons must fit, so the image goes below this (not below 120 pt).
+        let tallEnough = loginImageView.heightAnchor.constraint(
+            greaterThanOrEqualToConstant: Metrics.loginHeroHeight)
+        tallEnough.priority = UILayoutPriority(745)
+        return [aspect, tallEnough]
     }()
 
     private func setupConstraints() {
@@ -56,6 +66,7 @@ class LogoGraphic: UIView {
             loginImageView.trailingAnchor.constraint(equalTo: trailingAnchor),
             loginImageView.bottomAnchor.constraint(equalTo: bottomAnchor),
             fixedHeightConstraint,
+            loginImageView.heightAnchor.constraint(greaterThanOrEqualToConstant: Self.minimumCompactHeight),
         ])
     }
 
