@@ -776,6 +776,7 @@ final class TransactionDetailsView: UIView {
       moveToStatementChevron.widthAnchor.constraint(equalToConstant: 12),
       moveToStatementChevron.heightAnchor.constraint(equalToConstant: 12),
     ])
+    backButtonGlassContainer.keepClearOfWindowControls()
 
     NSLayoutConstraint.activate([
       // Action buttons container at bottom

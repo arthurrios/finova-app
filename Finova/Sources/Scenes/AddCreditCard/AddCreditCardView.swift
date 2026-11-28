@@ -366,6 +366,7 @@ final class AddCreditCardView: UIView {
             actionButtonsStackView.trailingAnchor.constraint(equalTo: actionButtonsContainerView.trailingAnchor),
             actionButtonsStackView.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
     }
 
     private func setupBackButtonGlassEffect() {

@@ -331,6 +331,7 @@ final class StatementDetailsView: UIView {
             actionButtonsStackView.trailingAnchor.constraint(equalTo: actionButtonsContainerView.trailingAnchor),
             actionButtonsStackView.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
 
         // Dynamic table height
         transactionsTableHeightConstraint = transactionsTableView.heightAnchor.constraint(equalToConstant: 0)

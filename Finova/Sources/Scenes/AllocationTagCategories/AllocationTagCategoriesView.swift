@@ -161,6 +161,7 @@ final class AllocationTagCategoriesView: UIView {
             tableView.bottomAnchor.constraint(
                 equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -Metrics.spacing4),
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
     }
 
     func configure(tagName: String) {

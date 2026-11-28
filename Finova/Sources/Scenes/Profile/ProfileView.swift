@@ -425,6 +425,7 @@ final class ProfileView: UIView {
             contentStackView.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -Metrics.spacing4),
             contentStackView.widthAnchor.constraint(equalTo: scrollView.widthAnchor, constant: -2 * Metrics.spacing4)
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
     }
 
     private func setupBackButtonGlassEffect() {

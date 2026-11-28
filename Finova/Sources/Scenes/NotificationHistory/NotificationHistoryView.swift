@@ -223,6 +223,7 @@ final class NotificationHistoryView: UIView {
       emptyStateSubtitleLabel.trailingAnchor.constraint(equalTo: emptyStateView.trailingAnchor),
       emptyStateSubtitleLabel.bottomAnchor.constraint(equalTo: emptyStateView.bottomAnchor)
     ])
+    backButtonGlassContainer.keepClearOfWindowControls()
   }
 
   func showEmptyState(_ show: Bool) {

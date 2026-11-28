@@ -428,6 +428,8 @@ final class DashboardView: UIView {
       addTransactionButton.trailingAnchor.constraint(equalTo: addButtonGlassContainer.trailingAnchor),
       addTransactionButton.bottomAnchor.constraint(equalTo: addButtonGlassContainer.bottomAnchor),
     ])
+    // An iPad window's corner buttons sit where the avatar starts.
+    profileTapArea.keepClearOfWindowControls()
 
     // Set up the month carousel height constraint with lower priority
     // since we also have top and bottom constraints

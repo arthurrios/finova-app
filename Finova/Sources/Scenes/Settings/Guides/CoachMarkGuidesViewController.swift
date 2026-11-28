@@ -172,6 +172,7 @@ final class CoachMarkGuidesView: UIView {
             rowsStackView.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -Metrics.spacing4),
             rowsStackView.widthAnchor.constraint(equalTo: scrollView.widthAnchor, constant: -2 * Metrics.spacing4),
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
     }
 
     func reload(isDone: (CoachMarkGuideID) -> Bool) {

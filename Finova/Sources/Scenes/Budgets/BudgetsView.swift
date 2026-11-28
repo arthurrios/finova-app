@@ -611,6 +611,7 @@ final class BudgetsView: UIView {
                 equalTo: emptyStateView.trailingAnchor, constant: -Metrics.spacing4),
             emptyStateDescriptionLabel.centerYAnchor.constraint(equalTo: emptyStateView.centerYAnchor)
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
     }
 
     override func layoutSubviews() {

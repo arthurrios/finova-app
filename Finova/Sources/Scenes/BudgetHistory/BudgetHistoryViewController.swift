@@ -183,6 +183,7 @@ final class BudgetHistoryViewController: UIViewController {
             textStack.trailingAnchor.constraint(
                 lessThanOrEqualTo: hideValuesButton.leadingAnchor, constant: -Metrics.spacing3),
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
     }
 
     private func embedContent() {

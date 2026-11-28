@@ -388,6 +388,7 @@ final class EarlyPaymentView: UIView {
                 equalTo: footerContainerView.trailingAnchor, constant: -Metrics.spacing4),
             continueButton.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
     }
 
     private func setupBackButtonGlassEffect() {

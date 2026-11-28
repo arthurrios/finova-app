@@ -273,6 +273,7 @@ final class AllocationTagsView: UIView {
             createTagButton.bottomAnchor.constraint(
                 equalTo: createTagButtonGlassContainer.bottomAnchor),
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
     }
 
     override func layoutSubviews() {

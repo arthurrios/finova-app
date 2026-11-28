@@ -381,6 +381,7 @@ final class AllocationTagEditView: UIView {
             iconStackView.trailingAnchor.constraint(equalTo: iconScrollView.trailingAnchor),
             iconStackView.heightAnchor.constraint(equalTo: iconScrollView.heightAnchor),
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
     }
 
     private func labeledField(label: String, field: UIView) -> UIStackView {

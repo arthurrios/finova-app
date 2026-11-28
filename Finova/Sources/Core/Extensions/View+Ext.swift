@@ -68,6 +68,32 @@ extension UIView {
         clipsToBounds = true
     }
 
+    /// Keeps a top-left header control (a back button, the dashboard avatar) out from under the
+    /// close/minimise/resize buttons iPadOS shows in the top-left corner of a window that is not full
+    /// screen. Call it after the view's own constraints are active. The view keeps its usual leading
+    /// pin, one step below required, and must also start at least `spacing` after the window's
+    /// corner-adapted safe area, which iPadOS 26 moves past those buttons. Where there are none
+    /// (iPhone, the Duo, a full-screen iPad) that safe area starts at the edge: nothing moves.
+    func keepClearOfWindowControls(spacing: CGFloat = Metrics.spacing2) {
+        guard #available(iOS 26.0, *), let superview else { return }
+        var holders: [UIView] = [self]
+        var ancestor: UIView? = superview
+        while let view = ancestor {
+            holders.append(view)
+            ancestor = view.superview
+        }
+        for holder in holders {
+            for pin in holder.constraints where pin.isActive && pin.priority == .required
+                && pin.relation == .equal && pin.firstItem === self && pin.firstAttribute == .leading {
+                pin.isActive = false
+                pin.priority = .required - 1
+                pin.isActive = true
+            }
+        }
+        let corner = superview.layoutGuide(for: .safeArea(cornerAdaptation: .horizontal))
+        leadingAnchor.constraint(greaterThanOrEqualTo: corner.leadingAnchor, constant: spacing).isActive = true
+    }
+
     func superview<T: UIView>(of type: T.Type) -> T? {
         return next as? T ?? superview?.superview(of: T.self)
     }

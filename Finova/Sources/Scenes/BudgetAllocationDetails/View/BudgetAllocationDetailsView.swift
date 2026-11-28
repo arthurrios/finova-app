@@ -703,6 +703,7 @@ final class BudgetAllocationDetailsView: UIView {
             actionButtonsStackView.trailingAnchor.constraint(equalTo: actionButtonsContainerView.trailingAnchor),
             actionButtonsStackView.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor)
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
 
         transactionsBelowHistoryConstraint = transactionsHeaderView.topAnchor.constraint(
             equalTo: historyPreviewView.bottomAnchor, constant: Metrics.spacing6)
