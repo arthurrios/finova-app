@@ -16,7 +16,7 @@ protocol NotificationSettingsViewDelegate: AnyObject {
   func didToggleCreditCardStatementNotifications(_ isEnabled: Bool)
 }
 
-final class NotificationSettingsView: UIView {
+final class NotificationSettingsView: UIView, KeepsScrollAreaFullWidth {
   weak var delegate: NotificationSettingsViewDelegate?
 
   private let scrollView: UIScrollView = {
@@ -367,6 +367,13 @@ final class NotificationSettingsView: UIView {
       contentStackView.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor, constant: -Metrics.spacing4),
       contentStackView.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -Metrics.spacing4),
       contentStackView.widthAnchor.constraint(equalTo: scrollView.widthAnchor, constant: -2 * Metrics.spacing4)
+        .withPriority(UILayoutPriority(999)),
+      // The header scrolls in here, so the scroll area stays full width (its colour reaches the
+      // edge) and only the content keeps clear of a side safe area (the closed Duo's status capsule).
+      contentStackView.leadingAnchor.constraint(
+        greaterThanOrEqualTo: safeAreaLayoutGuide.leadingAnchor, constant: Metrics.spacing4),
+      contentStackView.trailingAnchor.constraint(
+        lessThanOrEqualTo: safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4)
     ])
     backButtonGlassContainer.keepClearOfWindowControls()
   }

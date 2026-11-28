@@ -5,7 +5,7 @@
 
 import UIKit
 
-final class CreditCardsView: UIView {
+final class CreditCardsView: UIView, KeepsScrollAreaFullWidth {
     weak var delegate: CreditCardsViewDelegate?
 
     /// Sits between the title and the add button. The card list is rebuilt rather than reloaded, so
@@ -203,7 +203,14 @@ final class CreditCardsView: UIView {
             contentStackView.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor, constant: Metrics.spacing4),
             contentStackView.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor, constant: -Metrics.spacing4),
             contentStackView.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -Metrics.spacing4),
-            contentStackView.widthAnchor.constraint(equalTo: scrollView.widthAnchor, constant: -2 * Metrics.spacing4),
+            contentStackView.widthAnchor.constraint(equalTo: scrollView.widthAnchor, constant: -2 * Metrics.spacing4)
+              .withPriority(UILayoutPriority(999)),
+            // The header scrolls in here, so the scroll area stays full width (its colour reaches the
+            // edge) and only the content keeps clear of a side safe area (the closed Duo's status capsule).
+            contentStackView.leadingAnchor.constraint(
+              greaterThanOrEqualTo: safeAreaLayoutGuide.leadingAnchor, constant: Metrics.spacing4),
+            contentStackView.trailingAnchor.constraint(
+              lessThanOrEqualTo: safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4),
         ])
         backButtonGlassContainer.keepClearOfWindowControls()
     }

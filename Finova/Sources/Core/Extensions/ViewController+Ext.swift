@@ -12,11 +12,13 @@ extension UIViewController {
   /// Pins a screen's content view to the screen.
   ///
   /// `respectingSafeArea: false` lets the content run under the status bar and to the side edges, so
-  /// a header's colour reaches the top. Even then, on a phone the content stays inside the side safe
-  /// area (`respectingSideSafeArea`): the iPhone Duo's outer screen has its status capsule (time,
-  /// Wi-Fi) on the right edge, about 70 pt wide, and it covered cards and titles. Every other iPhone
-  /// is portrait-only with no side inset, so there the side constraints change nothing. The iPad keeps
-  /// full-width content. The dashboard opts out: it handles the capsule itself.
+  /// a header's and the page's colour reach the screen edge. On a phone the screen's scroll area then
+  /// moves inside the side safe area (`respectingSideSafeArea`): the iPhone Duo's outer screen has its
+  /// status capsule (time, Wi-Fi) on the right edge, about 70 pt wide, and it covered cards and
+  /// titles. Only the scroll area moves, so the header and footer backgrounds still reach the edge
+  /// and their buttons already keep clear through their layout margins. Every other iPhone is
+  /// portrait-only with no side inset, so nothing moves there. The iPad keeps full-width content. The
+  /// dashboard opts out: it handles the capsule itself.
   func setupContentViewToBounds(
     contentView: UIView, respectingSafeArea: Bool = true, respectingSideSafeArea: Bool = true
   ) {
@@ -28,28 +30,52 @@ extension UIViewController {
     let lead = respectingSafeArea ? view.safeAreaLayoutGuide.leadingAnchor : view.leadingAnchor
     let trail = respectingSafeArea ? view.safeAreaLayoutGuide.trailingAnchor : view.trailingAnchor
 
-    let leading = contentView.leadingAnchor.constraint(equalTo: lead)
-    let trailing = contentView.trailingAnchor.constraint(equalTo: trail)
-    var constraints = [
+    NSLayoutConstraint.activate([
       contentView.topAnchor.constraint(equalTo: top),
       contentView.bottomAnchor.constraint(equalTo: bottom),
-      leading,
-      trailing,
-    ]
-    if !respectingSafeArea, respectingSideSafeArea, UIDevice.current.userInterfaceIdiom == .phone {
-      // The edge pins give way to the safe area only where they disagree (the Duo's outer screen).
-      // What shows in a side inset the content leaves free. Phones only, so the iPad is untouched.
-      if view.backgroundColor == nil { view.backgroundColor = contentView.backgroundColor }
-      leading.priority = UILayoutPriority(999)
-      trailing.priority = UILayoutPriority(999)
-      constraints += [
-        contentView.leadingAnchor.constraint(
-          greaterThanOrEqualTo: view.safeAreaLayoutGuide.leadingAnchor),
-        contentView.trailingAnchor.constraint(
-          lessThanOrEqualTo: view.safeAreaLayoutGuide.trailingAnchor),
-      ]
+      contentView.leadingAnchor.constraint(equalTo: lead),
+      contentView.trailingAnchor.constraint(equalTo: trail),
+    ])
+    if !respectingSafeArea, respectingSideSafeArea, UIDevice.current.userInterfaceIdiom == .phone,
+       !(contentView is KeepsScrollAreaFullWidth) {
+      contentView.pinScrollAreasToSideSafeArea()
     }
-    NSLayoutConstraint.activate(constraints)
+  }
+}
+
+/// A screen whose header scrolls inside its scroll area, so moving the whole scroll area in would cut
+/// the header's colour short. It keeps its own content clear of the side safe area instead.
+protocol KeepsScrollAreaFullWidth: UIView {}
+
+extension UIView {
+  /// Moves each direct scroll view (tables included) from this view's side edges to its side safe
+  /// area, keeping each pin's constant. A safe area with no side inset makes this a no-op.
+  func pinScrollAreasToSideSafeArea() {
+    let guide = safeAreaLayoutGuide
+    for constraint in constraints where constraint.isActive && constraint.relation == .equal
+      && constraint.multiplier == 1
+    {
+      let pairs: [(item: AnyObject?, attribute: NSLayoutConstraint.Attribute)] = [
+        (constraint.firstItem, constraint.firstAttribute),
+        (constraint.secondItem, constraint.secondAttribute),
+      ]
+      guard pairs[0].attribute == pairs[1].attribute,
+            pairs[0].attribute == .leading || pairs[0].attribute == .trailing,
+            let scrollIndex = pairs.firstIndex(where: {
+              ($0.item as? UIScrollView)?.superview === self
+            }),
+            pairs[1 - scrollIndex].item === self,
+            let scroll = pairs[scrollIndex].item as? UIScrollView
+      else { continue }
+      // `scroll = self + c` or `self = scroll + c`: the same offset from the safe area.
+      let offset = scrollIndex == 0 ? constraint.constant : -constraint.constant
+      let replacement = pairs[0].attribute == .leading
+        ? scroll.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: offset)
+        : scroll.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: offset)
+      replacement.priority = constraint.priority
+      constraint.isActive = false
+      replacement.isActive = true
+    }
   }
 }
 
@@ -110,5 +136,13 @@ extension UIViewController {
     UIView.animate(withDuration: 1) {
       self.view.frame.origin.y = 0
     }
+  }
+}
+
+extension NSLayoutConstraint {
+  /// The same constraint at `priority`, for use inside `NSLayoutConstraint.activate([...])`.
+  func withPriority(_ priority: UILayoutPriority) -> NSLayoutConstraint {
+    self.priority = priority
+    return self
   }
 }

@@ -518,8 +518,10 @@ final class BudgetsView: UIView {
         // Phone layout: the list below the new-budget card. Same constraints as before, so an
         // iPhone renders the same.
         compactConstraints = [
+            // The safe area, not the edge: the closed iPhone Duo's status capsule sits on the right
+            // edge. With no side inset (every other iPhone, the iPad) the two are the same.
             newBudgetCardHeaderView.trailingAnchor.constraint(
-                equalTo: trailingAnchor, constant: -Metrics.spacing4),
+                equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4),
             listColumnGuide.leadingAnchor.constraint(equalTo: cardContentView.leadingAnchor),
             listColumnGuide.trailingAnchor.constraint(equalTo: cardContentView.trailingAnchor),
             budgetsTableHeaderView.topAnchor.constraint(
@@ -534,7 +536,7 @@ final class BudgetsView: UIView {
             listColumnGuide.leadingAnchor.constraint(
                 equalTo: cardContentView.trailingAnchor, constant: LayoutMetrics.columnGap),
             listColumnGuide.trailingAnchor.constraint(
-                equalTo: trailingAnchor, constant: -Metrics.spacing4),
+                equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4),
             budgetsTableHeaderView.topAnchor.constraint(
                 equalTo: headerContainerView.bottomAnchor, constant: Metrics.spacing4),
         ]
@@ -575,7 +577,7 @@ final class BudgetsView: UIView {
             newBudgetCardHeaderView.topAnchor.constraint(
                 equalTo: headerContainerView.bottomAnchor, constant: Metrics.spacing4),
             newBudgetCardHeaderView.leadingAnchor.constraint(
-                equalTo: leadingAnchor, constant: Metrics.spacing4),
+                equalTo: safeAreaLayoutGuide.leadingAnchor, constant: Metrics.spacing4),
             
             cardContentView.topAnchor.constraint(equalTo: newBudgetCardHeaderView.bottomAnchor),
             cardContentView.leadingAnchor.constraint(equalTo: newBudgetCardHeaderView.leadingAnchor),
