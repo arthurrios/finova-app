@@ -341,8 +341,10 @@ final class NotificationSettingsView: UIView, KeepsScrollAreaFullWidth {
       scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
       headerContainerView.topAnchor.constraint(equalTo: topAnchor),
-      headerContainerView.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
-      headerContainerView.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
+      // The frame, not the content: the content keeps clear of a side safe area, and the header's
+      // colour must still reach the screen edge.
+      headerContainerView.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor),
+      headerContainerView.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor),
 
       headerItemsView.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
       headerItemsView.leadingAnchor.constraint(equalTo: headerContainerView.leadingAnchor),
