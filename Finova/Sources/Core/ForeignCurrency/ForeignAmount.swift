@@ -141,12 +141,18 @@ enum FxMath {
   /// decimal mark follows the user's locale (Arthur, 2026-11-27); compact amounts ("R$28.3k") keep
   /// their point by a separate rule. Integer math, so both platforms agree to the digit.
   static func formatChange(tenths: Int, locale: Locale = .autoupdatingCurrent) -> String {
-    let magnitude = abs(tenths)
-    let mark = locale.decimalSeparator ?? "."
-    let body = "\(magnitude / 10)\(mark)\(magnitude % 10)%"
+    let body = changeMagnitude(tenths: tenths, locale: locale) + "%"
     if tenths > 0 { return "+" + body }
     if tenths < 0 { return "\u{2212}" + body }
     return body
+  }
+
+  /// The size of a change without sign or "%": 80 → "8.0" in en-US, "8,0" in pt-BR. Shared by the
+  /// badge text and its VoiceOver label so both read the same number.
+  static func changeMagnitude(tenths: Int, locale: Locale = .autoupdatingCurrent) -> String {
+    let magnitude = abs(tenths)
+    let mark = locale.decimalSeparator ?? "."
+    return "\(magnitude / 10)\(mark)\(magnitude % 10)"
   }
 
   private static func pow10(_ exponent: Int) -> Decimal {

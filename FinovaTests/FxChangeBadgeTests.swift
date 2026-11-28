@@ -28,4 +28,10 @@ final class FxChangeBadgeTests: XCTestCase {
     func testLargeChangeKeepsAllDigits() {
         XCTAssertEqual(FxMath.formatChange(tenths: 1234, locale: br), "+123,4%")
     }
+
+    /// VoiceOver reads the same number as the badge shows.
+    func testVoiceOverNumberMatchesTheBadge() {
+        XCTAssertEqual(FxMath.changeMagnitude(tenths: -23, locale: us), "2.3")
+        XCTAssertEqual(FxMath.changeMagnitude(tenths: -23, locale: br), "2,3")
+    }
 }
