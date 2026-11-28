@@ -146,6 +146,12 @@ final class StatementDetailsView: UIView {
     }()
 
     private var transactionsTableHeightConstraint: NSLayoutConstraint?
+    private lazy var scrollBottomToButtonsConstraint = scrollView.bottomAnchor.constraint(
+        equalTo: actionButtonsContainerView.topAnchor)
+    /// Wide screens only: a paid statement hides the button bar, and the page then reaches the bottom
+    /// of the screen instead of stopping above the hidden bar.
+    private lazy var scrollBottomToSafeAreaConstraint = scrollView.bottomAnchor.constraint(
+        equalTo: safeAreaLayoutGuide.bottomAnchor)
     private let maxTransactionsTableHeight: CGFloat = 300
 
     // MARK: - Footer
@@ -276,7 +282,7 @@ final class StatementDetailsView: UIView {
             scrollView.topAnchor.constraint(equalTo: headerContainerView.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: actionButtonsContainerView.topAnchor),
+            scrollBottomToButtonsConstraint,
 
             // Content view inside scroll view
             scrollContentView.topAnchor.constraint(equalTo: scrollView.topAnchor),
@@ -411,35 +417,46 @@ final class StatementDetailsView: UIView {
         return CGFloat(transactions.count) * cellHeight + separatorHeight
     }
 
-    /// Phone: the list is at most 300 pt and scrolls inside. Wide screen (iPad, iPhone Duo inner):
-    /// the list fills the screen down to the buttons (or the bottom), with no empty band under it,
-    /// and scrolls inside when it has more rows than fit. Arthur: every list on the wide screens
-    /// fills the height down to the last component.
+    /// Phone: the list is at most 300 pt and scrolls inside (unchanged).
+    /// Wide screen (iPad, iPhone Duo inner), Arthur's rule: every list fills the height down to the last
+    /// component, with no empty band. The list is never shorter than the space from its header down to
+    /// the button bar (or the bottom of the screen when the bar is hidden); with more rows it grows and
+    /// the page scrolls, so there is one scroll area, not a list scrolling inside a scrolling page.
     private func updateTransactionsTableHeight() {
         guard !transactions.isEmpty else { return }
         let contentHeight = transactionsContentHeight
-        var maxHeight = maxTransactionsTableHeight
         if LayoutMetrics.isWide(bounds.width), scrollView.bounds.height > 0 {
-            let tableTop = transactionsHeaderView.frame.maxY
-            let fill = scrollView.bounds.height - tableTop - Metrics.spacing4
-            maxHeight = max(maxTransactionsTableHeight, fill)
-            setTableHeight(maxHeight)
+            // Where the list starts depends on the summary card above it: settle that first.
+            scrollContentView.layoutIfNeeded()
+            let visibleHeight = scrollView.bounds.height
+                - scrollView.adjustedContentInset.top - scrollView.adjustedContentInset.bottom
+            let fill = visibleHeight - transactionsHeaderView.frame.maxY - Metrics.spacing4
+            setTableHeight(max(contentHeight, fill))
+            transactionsTableView.isScrollEnabled = false
         } else {
-            setTableHeight(min(contentHeight, maxHeight))
+            setTableHeight(min(contentHeight, maxTransactionsTableHeight))
+            transactionsTableView.isScrollEnabled = contentHeight > maxTransactionsTableHeight
         }
-        transactionsTableView.isScrollEnabled = contentHeight > maxHeight
     }
 
     private func setTableHeight(_ height: CGFloat) {
         if transactionsTableHeightConstraint?.constant != height {
             transactionsTableHeightConstraint?.constant = height
+            // One more pass with the new height; it stops once the value is stable.
+            setNeedsLayout()
         }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         // The fill height depends on where the list starts and how tall the scroll area is.
-        if LayoutMetrics.isWide(bounds.width) { updateTransactionsTableHeight() }
+        guard LayoutMetrics.isWide(bounds.width) else { return }
+        let reachBottom = actionButtonsContainerView.isHidden
+        if scrollBottomToSafeAreaConstraint.isActive != reachBottom {
+            scrollBottomToButtonsConstraint.isActive = !reachBottom
+            scrollBottomToSafeAreaConstraint.isActive = reachBottom
+        }
+        updateTransactionsTableHeight()
     }
 
     // MARK: - Info Row Helper
