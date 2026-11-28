@@ -1136,6 +1136,9 @@ class MonthCarouselCell: UICollectionViewCell {
         // Return the available height, but ensure it's at least 0 and not more than the default max
         // Use a minimum of 100 to ensure at least one row can be shown
         // Add a small buffer (10 points) to ensure we don't compress the card
+        // iPhone keeps its 250 pt cap. An iPad window in the phone layout (narrow Split View or a
+        // resized window) is far taller than a phone, so there the list fills down to the bottom.
+        if traitCollection.userInterfaceIdiom == .pad { return max(100, availableHeight - 10) }
         return max(100, min(availableHeight - 10, Metrics.transactionsTableHeight))
     }
     
