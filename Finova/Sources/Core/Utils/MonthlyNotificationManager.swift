@@ -134,6 +134,18 @@ final class MonthlyNotificationManager {
     return stored == Self.monthKey(for: Date()) ? .configured : .outdated
   }
 
+  /// The notification permission as it is now. Blocks the caller; never call on the main queue.
+  func authorizationStatus() -> UNAuthorizationStatus {
+    var status = UNAuthorizationStatus.notDetermined
+    let semaphore = DispatchSemaphore(value: 0)
+    notificationCenter.getNotificationSettings { settings in
+      status = settings.authorizationStatus
+      semaphore.signal()
+    }
+    semaphore.wait()
+    return status
+  }
+
   /// Whether the user allows notifications. Blocks on the notification centre, as the scheduler does,
   /// so call it off the main queue.
   func hasNotificationPermission() -> Bool {

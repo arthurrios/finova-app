@@ -167,6 +167,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
           print("✅ User granted permission for notifications")
           // Register for remote notifications (required for FCM)
           UIApplication.shared.registerForRemoteNotifications()
+          // First launch: the launch pass ran while this prompt was still open, found no permission
+          // and scheduled nothing. Schedule now, so the month does not wait for the next launch.
+          Self.monthlySchedulingQueue.async {
+            guard UserDefaultsManager.getUser()?.firebaseUID != nil,
+                  !MonthlyNotificationManager().areNotificationsScheduledForCurrentMonth()
+            else { return }
+            Self.rescheduleMonthlyNotificationsAndFlagAlert(successAlertType: "success")
+          }
         } else if let error = error {
           print("❌ \(error) - User did not grant permission for notifications")
         } else {
@@ -337,7 +345,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         // `scheduleAllMonthlyNotifications` blocks its caller on the notification centre and reads
         // the whole ledger, so it must not run on the main queue. It records the scheduled month
         // itself — see MonthlyNotificationManager.markCurrentMonthAsScheduled.
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.0) {
+        Self.monthlySchedulingQueue.asyncAfter(deadline: .now() + 1.0) {
           Self.rescheduleMonthlyNotificationsAndFlagAlert()
         }
 
@@ -347,7 +355,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
 
         // Schedule monthly notifications without showing alert immediately
         // The alert will be shown when the dashboard appears
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.0) {
+        Self.monthlySchedulingQueue.asyncAfter(deadline: .now() + 1.0) {
           Self.rescheduleMonthlyNotificationsAndFlagAlert()
         }
 
@@ -413,7 +421,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     // Schedule monthly notifications without showing alert immediately.
     // The alert will be shown when the dashboard appears.
     // Runs off the main queue: the call blocks on the notification centre and reads the ledger.
-    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2.0) {
+    Self.monthlySchedulingQueue.asyncAfter(deadline: .now() + 2.0) {
       Self.rescheduleMonthlyNotificationsAndFlagAlert(successAlertType: "success")
     }
   }
@@ -423,6 +431,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
   /// what retires the "notifications not configured" prompt for the same month.
   /// The month the "notifications are off" notice was last shown for.
   private static let permissionNoticeMonthKey = "notificationPermissionNoticeMonth"
+
+  /// Every monthly (re)schedule runs here, one at a time: each one clears and re-adds the same
+  /// identifiers, so two running together could delete each other's requests.
+  private static let monthlySchedulingQueue = DispatchQueue(
+    label: "finova.monthly-notification-scheduling", qos: .utility)
 
   private static func rescheduleMonthlyNotificationsAndFlagAlert(
     successAlertType: String = "rescheduled"
@@ -434,6 +447,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     // Setup Failed" came back on every launch, because a month without permission is never recorded
     // as scheduled. Say why instead, once a month; the month stays unrecorded so scheduling runs as
     // soon as permission is granted.
+    // Not asked yet (the system prompt is still open on a first launch): no notice. Saying
+    // "notifications are off" here showed the warning behind the prompt, even when the user then
+    // tapped Allow. The grant handler in `registerForNotifications` schedules once they answer.
+    if !success && monthlyManager.authorizationStatus() == .notDetermined { return }
+
     if !success && !monthlyManager.hasNotificationPermission() {
       let monthKey = MonthlyNotificationManager.monthKey(for: Date())
       guard UserDefaults.standard.string(forKey: permissionNoticeMonthKey) != monthKey else { return }
