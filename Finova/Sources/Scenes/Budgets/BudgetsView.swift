@@ -123,7 +123,7 @@ final class BudgetsView: UIView {
     private let dateInput = Input(
         type: .date(style: .monthYear), placeholder: "00/0000", icon: UIImage(named: "calendar"))
     
-    private let budgetValueInput = Input(type: .currency, placeholder: "0,00")
+    private let budgetValueInput = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
     
     private let addButton = Button(label: "budgets.button.add.title".localized)
 

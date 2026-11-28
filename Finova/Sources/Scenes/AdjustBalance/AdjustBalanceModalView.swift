@@ -96,7 +96,7 @@ final class AdjustBalanceModalView: UIView {
     }()
 
     private let realBalanceInput: Input = {
-        let input = Input(type: .currency, placeholder: "0,00")
+        let input = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
         return input
     }()
 

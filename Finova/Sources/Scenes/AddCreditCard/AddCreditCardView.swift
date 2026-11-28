@@ -91,7 +91,7 @@ final class AddCreditCardView: UIView {
     let lastFourInput = Input(type: .number, placeholder: "1234")
     let closingDayInput = Input(type: .picker(values: (1...28).map { String($0) }), placeholder: "15")
     let dueDayInput = Input(type: .picker(values: (1...28).map { String($0) }), placeholder: "22")
-    let creditLimitInput = Input(type: .currency, placeholder: "0,00")
+    let creditLimitInput = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
 
     // MARK: - Brand Selector
     let brandSelector: Input = {

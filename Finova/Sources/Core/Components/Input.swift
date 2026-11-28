@@ -162,6 +162,12 @@ class Input: UIView {
   }()
 
   private func configurePlaceholder(placeholder: String) {
+    // An amount field's zero hint uses this currency's decimal places ("0" for JPY), like the text
+    // typed into it. Any other hint is shown as given.
+    var placeholder = placeholder
+    if case .currency = type, placeholder == String.zeroAmountPlaceholder() {
+      placeholder = String.zeroAmountPlaceholder(fractionDigits: CurrencyUtils.fractionDigits(for: currencyCode))
+    }
     textField.placeholder = placeholder
     textField.attributedPlaceholder = NSAttributedString(
       string: placeholder, attributes: [NSAttributedString.Key.foregroundColor: Colors.gray400])
@@ -872,6 +878,7 @@ extension Input {
     guard type == .currency, code != currencyCode else { return }
     currencyCode = code
     configurePrefix()
+    configurePlaceholder(placeholder: placeholder)
     let cents = centsValue
     if !(textField.text ?? "").isEmpty { setCentsValue(cents) }
   }
