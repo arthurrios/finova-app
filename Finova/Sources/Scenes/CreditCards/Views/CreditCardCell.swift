@@ -126,6 +126,16 @@ final class CreditCardCell: UIView {
         addGestureRecognizer(longPress)
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let gradient = cardPreview.layer.sublayers?.first(where: { $0 is CAGradientLayer }),
+              gradient.frame != cardPreview.bounds else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gradient.frame = cardPreview.bounds
+        CATransaction.commit()
+    }
+
     func configure(with card: CreditCard) {
         cardNameLabel.text = card.name.uppercased()
         lastFourLabel.text = "**** **** **** \(card.lastFourDigits)"
@@ -134,7 +144,11 @@ final class CreditCardCell: UIView {
 
         // Gradient background
         let gradient = CAGradientLayer()
-        gradient.frame = CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width - 2 * (Metrics.spacing4 + Metrics.spacing3), height: 100)
+        // Sized to the card itself, not the screen: an iPad window can be narrower than the screen.
+        // `layoutSubviews` keeps it in step when the window is resized.
+        gradient.frame = cardPreview.bounds.width > 0
+            ? cardPreview.bounds
+            : CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width - 2 * (Metrics.spacing4 + Metrics.spacing3), height: 100)
         gradient.colors = [card.cardColor.startColor.cgColor, card.cardColor.endColor.cgColor]
         gradient.startPoint = CGPoint(x: 0, y: 0)
         gradient.endPoint = CGPoint(x: 1, y: 1)

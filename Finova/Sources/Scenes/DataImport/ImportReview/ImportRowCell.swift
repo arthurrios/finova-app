@@ -4,8 +4,10 @@
 //
 //  One proposed transaction in the review list.
 //
-//  Portrait-only, `UIRequiresFullScreen`, and 375 pt at the narrowest — so this is a vertical row,
-//  never a side-by-side before/after table.
+//  The screen can be as narrow as 320 pt (an iPad window in Slide Over or a narrow Split View; the
+//  iPhone is portrait-only), so this is a vertical row, never a side-by-side before/after table.
+//  The import entry is hidden in Settings (`isStatementImportEnabled`); check this screen at
+//  320 pt before turning it back on.
 //
 
 import UIKit

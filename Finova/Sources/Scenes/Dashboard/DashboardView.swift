@@ -17,15 +17,23 @@ final class DashboardView: UIView {
     let view = UIView()
     view.backgroundColor = Colors.gray100
     view.translatesAutoresizingMaskIntoConstraints = false
-    view.heightAnchor.constraint(equalToConstant: Metrics.headerHeight).isActive = true
     return view
   }()
+
+  /// Follows the top safe area (see `Metrics.headerHeight(forTopInset:)`), which changes when an
+  /// iPhone Duo opens or closes.
+  private lazy var headerHeightConstraint = headerContainerView.heightAnchor.constraint(
+    equalToConstant: Metrics.headerHeight)
 
   let headerItemsView: UIView = {
     let view = UIView()
     view.directionalLayoutMargins = NSDirectionalEdgeInsets(
       top: Metrics.spacing3, leading: Metrics.spacing5, bottom: Metrics.spacing6,
       trailing: Metrics.spacing5)
+    // The dashboard sets the side margins itself from its own safe area (`applyHeaderMargins`).
+    // Left to UIKit, a fold of the iPhone Duo left a stale camera inset in the leading margin and
+    // pushed the avatar to the middle of the closed screen.
+    view.insetsLayoutMarginsFromSafeArea = false
     view.translatesAutoresizingMaskIntoConstraints = false
     return view
   }()
@@ -300,11 +308,73 @@ final class DashboardView: UIView {
     }
   }
 
-  private func setupRefreshControl() {
+  private lazy var pullToRefreshControl: UIRefreshControl = {
     let refreshControl = UIRefreshControl()
     refreshControl.addTarget(self, action: #selector(handleRefresh), for: .valueChanged)
     refreshControl.tintColor = Colors.mainMagenta
-    monthCarousel.refreshControl = refreshControl
+    return refreshControl
+  }()
+  private var monthPageObservation: NSKeyValueObservation?
+
+  private let pageFoldGestureDelegate = SimultaneousGestureDelegate()
+
+  /// Arthur: on the closed Duo, a drag up anywhere on the dashboard folds the card, also on the
+  /// header and the month bar, which sit outside the month page and its own fold drag.
+  private func setupPageFoldDrag() {
+    // The bell and the header height follow the open Duo's portrait capsule.
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(cornerCapsuleChanged), name: .cornerCapsuleDidChange, object: nil)
+    let pan = UIPanGestureRecognizer(target: self, action: #selector(dashboardDragged(_:)))
+    pan.delegate = pageFoldGestureDelegate
+    pan.cancelsTouchesInView = false
+    addGestureRecognizer(pan)
+  }
+
+  @objc private func dashboardDragged(_ pan: UIPanGestureRecognizer) {
+    guard pan.state == .changed || pan.state == .ended else { return }
+    let move = pan.translation(in: self)
+    // The header is short: a finger that starts on it can travel only about 40 pt, so a smaller
+    // move, or a quick flick up, is enough here.
+    let flick = pan.state == .ended && pan.velocity(in: self).y < -300
+    guard move.y < -24 || flick, abs(move.y) > abs(move.x) * 1.5 else { return }
+    // The page in the middle of the carousel (its bounds are in content space).
+    let middleX = monthCarousel.bounds.midX
+    guard let cell = monthCarousel.visibleCells
+      .compactMap({ $0 as? MonthCarouselCell })
+      .first(where: { $0.frame.minX <= middleX && middleX < $0.frame.maxX }),
+      cell.collapsesCardOnScroll, !cell.isCardCollapsed
+    else { return }
+    cell.setCardCollapsed(true, animated: true)
+  }
+
+  private func setupRefreshControl() {
+    setupPageFoldDrag()
+    monthCarousel.refreshControl = pullToRefreshControl
+    // A new month page can show a folded or an open card, so look again when the page moves.
+    monthPageObservation = monthCarousel.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
+      DispatchQueue.main.async { self?.updatePullToRefreshAvailability() }
+    }
+  }
+
+  /// The closed iPhone Duo folds the card on a drag. While the card is folded, or a drag is opening
+  /// it, the pull-to-refresh is taken off, so that drag does not refresh too. Other screens never
+  /// fold, so they always keep it.
+  func updatePullToRefreshAvailability() {
+    let blocked = monthCarousel.visibleCells.contains { ($0 as? MonthCarouselCell)?.blocksPullToRefresh == true }
+    if blocked {
+      guard monthCarousel.refreshControl != nil, !pullToRefreshControl.isRefreshing else { return }
+      monthCarousel.refreshControl = nil
+    } else if monthCarousel.refreshControl == nil {
+      // Never mid-drag: a drag that opened the card, through the list or the bar, must not go on
+      // to pull the refresh it just got back. Look again once the finger is up.
+      guard !monthCarousel.isTracking, !monthCarousel.isDragging else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+          self?.updatePullToRefreshAvailability()
+        }
+        return
+      }
+      monthCarousel.refreshControl = pullToRefreshControl
+    }
   }
 
   @objc private func handleRefresh() {
@@ -312,11 +382,12 @@ final class DashboardView: UIView {
   }
 
   func endRefreshing() {
-    monthCarousel.refreshControl?.endRefreshing()
+    pullToRefreshControl.endRefreshing()
   }
 
   private func setupLayout() {
     NSLayoutConstraint.activate([
+      headerHeightConstraint,
       headerContainerView.topAnchor.constraint(equalTo: topAnchor),
       headerContainerView.leadingAnchor.constraint(equalTo: leadingAnchor),
       headerContainerView.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -378,10 +449,12 @@ final class DashboardView: UIView {
         equalTo: headerContainerView.bottomAnchor, constant: Metrics.spacing5),
       monthSelectorView.leadingAnchor.constraint(
         equalTo: leadingAnchor, constant: Metrics.spacing4),
+      // The safe area, not the edge: an iPhone Duo's outer screen reports its top-right camera as
+      // a right safe-area inset. Everywhere else the side insets are zero in portrait.
       monthSelectorView.trailingAnchor.constraint(
-        equalTo: trailingAnchor, constant: -Metrics.spacing4),
+        equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4),
 
-      monthCarousel.topAnchor.constraint(equalTo: monthSelectorView.bottomAnchor),
+      monthCarouselTopConstraint,
       monthCarousel.leadingAnchor.constraint(equalTo: leadingAnchor),
       monthCarousel.trailingAnchor.constraint(equalTo: trailingAnchor),
       monthCarousel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Metrics.spacing4),
@@ -411,7 +484,7 @@ final class DashboardView: UIView {
       transactionsTableShimmerView.bottomAnchor.constraint(
         equalTo: bottomAnchor, constant: -Metrics.spacing4),
 
-      addButtonGlassContainer.centerXAnchor.constraint(equalTo: centerXAnchor),
+      addButtonCentered,
       addButtonGlassContainer.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
       addButtonGlassContainer.heightAnchor.constraint(equalToConstant: Metrics.addButtonSize),
       addButtonGlassContainer.widthAnchor.constraint(equalToConstant: Metrics.addButtonSize),
@@ -421,6 +494,8 @@ final class DashboardView: UIView {
       addTransactionButton.trailingAnchor.constraint(equalTo: addButtonGlassContainer.trailingAnchor),
       addTransactionButton.bottomAnchor.constraint(equalTo: addButtonGlassContainer.bottomAnchor),
     ])
+    // An iPad window's corner buttons sit where the avatar starts.
+    profileTapArea.keepClearOfWindowControls()
 
     // Set up the month carousel height constraint with lower priority
     // since we also have top and bottom constraints
@@ -477,8 +552,101 @@ final class DashboardView: UIView {
     delegate?.didTapProfile()
   }
 
+  private lazy var monthCarouselTopConstraint = monthCarousel.topAnchor.constraint(
+    equalTo: monthSelectorView.bottomAnchor)
+
+  /// The month carousel's size at the last layout. Zero until the first one.
+  private var lastCarouselSize: CGSize = .zero
+
+  /// Each month page is as large as the carousel. When that size changes after the first layout (an
+  /// iPhone Duo opening or closing, an iPad turning or its window being resized), the pages keep
+  /// their old size until the layout is redone, so the page would sit off-centre with the next one
+  /// peeking in. Redo the layout and snap back to the same month at the new size. The month comes
+  /// from the page on screen, not from the scroll offset: on a turn iOS has already rescaled the
+  /// offset, and dividing it by the old width again landed on the wrong month. A phone's carousel
+  /// never changes size, so this never acts there.
+  private func keepCarouselOnPage() {
+    let size = monthCarousel.bounds.size
+    guard size.width > 0, size != lastCarouselSize else { return }
+    let oldSize = lastCarouselSize
+    lastCarouselSize = size
+    guard oldSize.width > 0 else { return }
+    let visible = monthCarousel.indexPathsForVisibleItems.map(\.item).sorted()
+    let page: CGFloat
+    if visible.count == 1, let only = visible.first {
+      page = CGFloat(only)
+    } else {
+      page = (monthCarousel.contentOffset.x / oldSize.width).rounded()
+    }
+    snapCarousel(toPage: page)
+    // During an iPad turn the pages keep their old frames through the rotation animation, even
+    // after the layout above. Do it once more when the turn has been applied.
+    DispatchQueue.main.async { [weak self] in self?.snapCarousel(toPage: page) }
+  }
+
+  private func snapCarousel(toPage page: CGFloat) {
+    monthCarousel.collectionViewLayout.invalidateLayout()
+    monthCarousel.layoutIfNeeded()
+    monthCarousel.contentOffset.x = page * monthCarousel.bounds.width
+    // A page decides phone or wide layout in its own layout pass. After the Duo opens on a page
+    // that was flipped to its budget card, that pass did not come, and the phone layout was left
+    // stretched across the wide screen. Ask each page on screen for it. Phones only (the Duo): an
+    // iPad never shows the one-card flip, and its turns and resizes already lay out correctly.
+    guard traitCollection.userInterfaceIdiom == .phone else { return }
+    for cell in monthCarousel.visibleCells {
+      cell.setNeedsLayout()
+      cell.layoutIfNeeded()
+    }
+  }
+
+  @objc private func cornerCapsuleChanged() { safeAreaInsetsDidChange() }
+
+  override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    guard window != nil else { return }
+    // The month cards move their buttons clear of a side inset (the Duo's corner camera).
+    for case let cell as MonthCarouselCell in monthCarousel.visibleCells {
+      cell.keepCardButtonsInSafeArea()
+    }
+    applyHeaderMargins()
+    var height = Metrics.headerHeight(forTopInset: safeAreaInsets.top)
+    if let window, window.cornerCapsuleWidth > 0 {
+      // Never shorter than the open Duo's portrait capsule, the same rule as every other header.
+      height = max(height, window.safeAreaInsets.top)
+    }
+    if headerHeightConstraint.constant != height {
+      headerHeightConstraint.constant = height
+    }
+  }
+
+  /// The header's side margins: the page margin plus this view's side insets (the Duo's corner
+  /// camera), and on the trailing side the open Duo's portrait status capsule too, so the bell moves
+  /// left of it (see `AppNavigationController`). On an iPhone the insets are 0: the margins stay 20.
+  private func applyHeaderMargins() {
+    let leading = Metrics.spacing5 + safeAreaInsets.left
+    let trailing = Metrics.spacing5 + safeAreaInsets.right + (window?.cornerCapsuleWidth ?? 0)
+    let margins = headerItemsView.directionalLayoutMargins
+    if margins.leading != leading || margins.trailing != trailing {
+      headerItemsView.directionalLayoutMargins = NSDirectionalEdgeInsets(
+        top: margins.top, leading: leading, bottom: margins.bottom, trailing: trailing)
+    }
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
+    applyHeaderMargins()
+    keepCarouselOnPage()
+    placeAddButton()
+
+    // On the iPhone Duo the + floats over a list (closed: in the middle of the screen; open: in the
+    // middle of the transactions column). Its clear glass let the row text under it show through, so it read as a blurred,
+    // half-drawn circle; there it gets a solid page-coloured backing. An iPhone's + sits below its
+    // list, so it keeps the clear glass.
+    let floatsOverList = traitCollection.userInterfaceIdiom == .phone
+      && (LayoutMetrics.isWide(bounds.width) || (bounds.height < 700 && bounds.width >= 420)
+          || (window?.cornerCapsuleWidth ?? 0) > 0)
+    let backing = floatsOverList ? Colors.gray100 : UIColor.clear
+    if addButtonGlassContainer.backgroundColor != backing { addButtonGlassContainer.backgroundColor = backing }
 
     let cornerRadius = addButtonGlassContainer.bounds.height / 2
     addButtonGlassContainer.layer.cornerRadius = cornerRadius
@@ -493,6 +661,40 @@ final class DashboardView: UIView {
           roundedRect: addTransactionButton.bounds,
           cornerRadius: cornerRadius
         ).cgPath
+    }
+  }
+
+  /// The + button sits in the middle on a phone (and on the closed Duo). On an iPad it moves to the
+  /// bottom trailing corner (Arthur: "bottom right instead of the bottom mid"), with the same margin
+  /// as the page, so it stays off the left card column. On the open Duo it sits at the bottom,
+  /// centred on the transactions column: in the corner it covered the amounts.
+  private lazy var addButtonCentered = addButtonGlassContainer.centerXAnchor.constraint(
+    equalTo: centerXAnchor)
+  private lazy var addButtonTrailing = addButtonGlassContainer.trailingAnchor.constraint(
+    equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4)
+
+  private func placeAddButton() {
+    var trailing = LayoutMetrics.isWide(bounds.width)
+    var centreShift: CGFloat = 0
+    if LayoutMetrics.showsOneCard(width: bounds.width, idiom: traitCollection.userInterfaceIdiom) {
+      // The cells lay out after this view; make the list column's frame current first.
+      monthCarousel.layoutIfNeeded()
+      // Every page has the same columns and fills the carousel, which spans this view, so a cell's
+      // own x is this view's x.
+      if let column = monthCarousel.visibleCells.lazy
+        .compactMap({ ($0 as? MonthCarouselCell)?.oneCardListColumnFrame }).first {
+        trailing = false
+        centreShift = column.midX - bounds.midX
+      }
+    }
+    if addButtonCentered.constant != centreShift { addButtonCentered.constant = centreShift }
+    guard addButtonTrailing.isActive != trailing else { return }
+    if trailing {
+      addButtonCentered.isActive = false
+      addButtonTrailing.isActive = true
+    } else {
+      addButtonTrailing.isActive = false
+      addButtonCentered.isActive = true
     }
   }
 

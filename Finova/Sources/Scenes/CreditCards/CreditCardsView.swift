@@ -5,7 +5,7 @@
 
 import UIKit
 
-final class CreditCardsView: UIView {
+final class CreditCardsView: UIView, KeepsScrollAreaFullWidth {
     weak var delegate: CreditCardsViewDelegate?
 
     /// Sits between the title and the add button. The card list is rebuilt rather than reloaded, so
@@ -23,7 +23,7 @@ final class CreditCardsView: UIView {
         let view = UIView()
         view.backgroundColor = Colors.gray100
         view.translatesAutoresizingMaskIntoConstraints = false
-        view.heightAnchor.constraint(equalToConstant: Metrics.headerHeight - 12).isActive = true
+        view.setHeaderHeight(reduction: 12)
         return view
     }()
 
@@ -129,7 +129,7 @@ final class CreditCardsView: UIView {
         backgroundColor = Colors.gray200
 
         addSubview(scrollView)
-        scrollView.addSubview(headerContainerView)
+        addSubview(headerContainerView)
         headerContainerView.addSubview(headerItemsView)
         headerItemsView.addSubview(backButtonGlassContainer)
         backButtonGlassContainer.addSubview(backButton)
@@ -160,14 +160,17 @@ final class CreditCardsView: UIView {
 
     private func setupConstraints() {
         NSLayoutConstraint.activate([
-            scrollView.topAnchor.constraint(equalTo: topAnchor),
+            // Below the header, not under it: the header used to sit inside the scroll view pinned to
+            // the screen, and the list pinned to the header, so a list longer than the screen could not
+            // scroll at all. At rest the cards sit exactly where they did.
+            scrollView.topAnchor.constraint(equalTo: headerContainerView.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
             headerContainerView.topAnchor.constraint(equalTo: topAnchor),
-            headerContainerView.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
-            headerContainerView.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
+            headerContainerView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            headerContainerView.trailingAnchor.constraint(equalTo: trailingAnchor),
 
             headerItemsView.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
             headerItemsView.leadingAnchor.constraint(equalTo: headerContainerView.leadingAnchor),
@@ -199,12 +202,21 @@ final class CreditCardsView: UIView {
             addButton.widthAnchor.constraint(equalToConstant: 36),
             addButton.heightAnchor.constraint(equalToConstant: 36),
 
-            contentStackView.topAnchor.constraint(equalTo: headerContainerView.bottomAnchor, constant: Metrics.spacing4),
+            contentStackView.topAnchor.constraint(
+              equalTo: scrollView.contentLayoutGuide.topAnchor, constant: Metrics.spacing4),
             contentStackView.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor, constant: Metrics.spacing4),
             contentStackView.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor, constant: -Metrics.spacing4),
             contentStackView.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -Metrics.spacing4),
-            contentStackView.widthAnchor.constraint(equalTo: scrollView.widthAnchor, constant: -2 * Metrics.spacing4),
+            contentStackView.widthAnchor.constraint(equalTo: scrollView.widthAnchor, constant: -2 * Metrics.spacing4)
+              .withPriority(UILayoutPriority(999)),
+            // The scroll area stays full width (the page colour reaches the
+            // edge) and only the content keeps clear of a side safe area (the closed Duo's status capsule).
+            contentStackView.leadingAnchor.constraint(
+              greaterThanOrEqualTo: safeAreaLayoutGuide.leadingAnchor, constant: Metrics.spacing4),
+            contentStackView.trailingAnchor.constraint(
+              lessThanOrEqualTo: safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4),
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
     }
 
     private func setupBackButtonGlassEffect() {

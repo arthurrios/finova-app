@@ -94,9 +94,8 @@ final class AddAllocationModalViewController: UIViewController {
     }
 
     private func setupConstraints() {
+        NSLayoutConstraint.activate(contentView.readableSheetHorizontalConstraints(in: view))
         NSLayoutConstraint.activate([
-            contentView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            contentView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             contentView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
 
@@ -111,9 +110,12 @@ final class AddAllocationModalViewController: UIViewController {
         heightConstraint.priority = UILayoutPriority(700)
         heightConstraint.isActive = true
 
-        // Minimum and maximum height
+        // Minimum and maximum height. The cap was 0.6, which on a short screen (the iPhone Duo's
+        // outer one, 678 pt: 407 pt) is less than the form needs, and this sheet does not scroll,
+        // so "Repeat monthly" was cut in half. On every iPhone the form fits well under 0.85, so
+        // the cap never binds there and nothing moves.
         contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: 320).isActive = true
-        contentView.heightAnchor.constraint(lessThanOrEqualTo: view.heightAnchor, multiplier: 0.6)
+        contentView.heightAnchor.constraint(lessThanOrEqualTo: view.heightAnchor, multiplier: 0.85)
             .isActive = true
     }
 

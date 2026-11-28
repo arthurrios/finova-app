@@ -30,7 +30,7 @@ final class SettingsView: UIView {
         let view = UIView()
         view.backgroundColor = Colors.gray100
         view.translatesAutoresizingMaskIntoConstraints = false
-        view.heightAnchor.constraint(equalToConstant: Metrics.headerHeight - 12).isActive = true
+        view.setHeaderHeight(reduction: 12)
         return view
     }()
     
@@ -242,6 +242,18 @@ final class SettingsView: UIView {
 
         setupSections()
         setupConstraints()
+        columnSplitter = StackColumnSplitter(
+            stack: contentStackView,
+            sectionStarts: [preferencesHeaderView, dataHeaderView, notificationsHeaderView,
+                            guidesHeaderView, aboutHeaderView, accountHeaderView])
+    }
+
+    /// Open iPhone Duo: the sections split into two balanced columns.
+    private var columnSplitter: StackColumnSplitter?
+
+    override func layoutSubviews() {
+        columnSplitter?.update(for: self)
+        super.layoutSubviews()
     }
     
     private func setupSections() {
@@ -650,6 +662,7 @@ final class SettingsView: UIView {
             contentStackView.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -Metrics.spacing4),
             contentStackView.widthAnchor.constraint(equalTo: scrollView.widthAnchor, constant: -2 * Metrics.spacing4)
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
     }
 
     private func setupBackButtonGlassEffect() {

@@ -202,6 +202,8 @@ final class DashboardViewController: UIViewController {
     }
 
     private func performDashboardRefresh() {
+        // The wide dashboard's history card reads a cached series; a reload reads it fresh.
+        WholeMonthHistoryCache.shared.invalidate()
         // Invalidate caches so we get fresh data
         viewModel.transactionLedger.invalidateCache()
         TransactionRepository.invalidateCache()
@@ -388,8 +390,15 @@ final class DashboardViewController: UIViewController {
     
     /// Called when an allocation is added/updated to immediately refresh the budget view
     func refreshAfterAllocationChange() {
-        // Ensure global budget view state is active
-        isGlobalBudgetViewActive = true
+        // Ensure global budget view state is active. Phone width only: a wide screen shows both faces
+        // and has no flip, so remembering the budget face there would flip the page unasked after an
+        // iPhone Duo folds to its outer screen.
+        // The open Duo flips like a phone, so it remembers the face too.
+        let carouselWidth = contentView.monthCarousel.bounds.width
+        if !LayoutMetrics.isWide(carouselWidth)
+            || LayoutMetrics.showsOneCard(width: carouselWidth, idiom: traitCollection.userInterfaceIdiom) {
+            isGlobalBudgetViewActive = true
+        }
 
         let allocationService = BudgetAllocationService()
         let visibleIndexPaths = contentView.monthCarousel.indexPathsForVisibleItems
@@ -1257,7 +1266,8 @@ final class DashboardViewController: UIViewController {
     }
     
     private func buildHierarchy() {
-        setupContentViewToBounds(contentView: contentView, respectingSafeArea: false)
+        setupContentViewToBounds(
+            contentView: contentView, respectingSafeArea: false, respectingSideSafeArea: false)
     }
     
     func loadData() {
@@ -1593,6 +1603,9 @@ extension DashboardViewController: UICollectionViewDataSource {
                 let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .personal)
                 cell.restoreBudgetViewState(allocations: allocations, summary: summary)
             }
+            // A reused page was reset to the phone's transaction face; on a wide screen show both
+            // cards again, for this month (no-op on a phone).
+            cell.showWideFacesIfNeeded()
 
             return cell
         } else {
@@ -2724,7 +2737,13 @@ extension DashboardViewController {
         }
         
         let keyboardHeight = keyboardFrame.height
-        
+
+        // On a short screen (the iPhone Duo's outer one) the open card pushes the search below the
+        // keyboard's top. Folding the card brings the search up under the slim bar, in view.
+        if currentCell.collapsesCardOnScroll {
+            currentCell.setCardCollapsed(true, animated: true)
+        }
+
         // Scroll collection view to ensure cell is visible above keyboard
         if let indexPath = contentView.monthCarousel.indexPath(for: currentCell) {
             contentView.monthCarousel.scrollToItem(

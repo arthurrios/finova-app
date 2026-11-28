@@ -479,6 +479,30 @@ final class TransactionLedgerService {
       transactions: allTransactions)
   }
 
+  /// The balance at the end of each day of a month, in one read of the transactions (index 0 is
+  /// day 1). The month card's daily balance chart draws it; one `calculateBalanceForDay` per day
+  /// would read every transaction again for each of the 28-31 days.
+  func dailyBalances(monthAnchor: Int, previousMonthBalance: Int, days: Int) -> [Int] {
+    guard days > 0 else { return [] }
+    var calendar = Calendar.current
+    calendar.timeZone = TimeZone.current
+    // The same rows and the same day rule as `computeDayBalance`, in one pass: each cash row of the
+    // month adds its amount to its own day, and a running sum turns that into end-of-day balances.
+    var netByDay = [Int](repeating: 0, count: days)
+    for transaction in fetchAllTransactionsIncludingStatements() {
+      guard transaction.creditCardId == nil || transaction.isCreditCardStatement == true else { continue }
+      let date = Date(timeIntervalSince1970: TimeInterval(transaction.dateTimestamp))
+      guard date.monthAnchor == monthAnchor else { continue }
+      let day = min(max(1, calendar.component(.day, from: date)), days)
+      netByDay[day - 1] += transaction.type == .income ? transaction.amount : -transaction.amount
+    }
+    var running = previousMonthBalance
+    return netByDay.map { net in
+      running += net
+      return running
+    }
+  }
+
   /// Shared logic: previousMonthBalance + net of cash transactions in the target month up to the target day.
   private func computeDayBalance(day: Int, monthAnchor: Int, previousMonthBalance: Int, transactions: [Transaction]) -> Int {
     let monthDate = Date(timeIntervalSince1970: TimeInterval(monthAnchor))

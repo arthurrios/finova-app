@@ -70,7 +70,8 @@ class MonthBudgetCard: UIView {
         axis: .horizontal,
         alignment: .center,
         arrangedSubviews: [
-            headerDateStackView, headerHideValuesButton, budgetViewToggleButton, historyButton, configIcon,
+            headerDateStackView, headerHideValuesButton, chartToggleButton, budgetViewToggleButton, historyButton,
+            configIcon,
         ])
     
     private lazy var headerDateStackView = UIStackView(
@@ -174,6 +175,10 @@ class MonthBudgetCard: UIView {
         let label = UILabel()
         label.font = Fonts.titleXS.font
         label.textColor = Colors.gray400
+        // The year takes the header's spare width, so the icons stay together on the right. The
+        // buttons and the date had equal hugging, and UIKit's pick between them moved when the
+        // chart button joined the row.
+        label.setContentHuggingPriority(UILayoutPriority(249), for: .horizontal)
         return label
     }()
     
@@ -414,6 +419,9 @@ class MonthBudgetCard: UIView {
         setupView()
         setupAnimatedNumberContainer()
         setupDaySlider()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleChartModeDidChange(_:)), name: Self.chartModeDidChange,
+            object: nil)
         setupGestureRecognizers()
         setupNotificationObserver()
     }
@@ -484,6 +492,7 @@ class MonthBudgetCard: UIView {
         
         updateAvailableBudgetDisplay()
         updateLimitSection(with: data)
+        applyChartMode()
     }
     
     private func updateLimitSection(with data: MonthBudgetCardType) {
@@ -597,6 +606,15 @@ class MonthBudgetCard: UIView {
         setupMainStackView()
     }
     
+    /// Extra space on the right of the header buttons, so they stay clear of a corner camera.
+    /// 0 (the default) leaves the header as it always was.
+    func setHeaderTrailingInset(_ inset: CGFloat) {
+        guard headerHorizontalStackView.directionalLayoutMargins.trailing != inset else { return }
+        headerHorizontalStackView.directionalLayoutMargins = NSDirectionalEdgeInsets(
+            top: 0, leading: 0, bottom: 0, trailing: inset)
+        headerHorizontalStackView.isLayoutMarginsRelativeArrangement = inset > 0
+    }
+
     private func setupMainStackView() {
         addSubview(mainStackView)
         mainStackView.pinToSuperview(
@@ -609,6 +627,7 @@ class MonthBudgetCard: UIView {
 
         // Add spacing between header icons
         headerHorizontalStackView.setCustomSpacing(Metrics.spacing2, after: headerHideValuesButton)
+        headerHorizontalStackView.setCustomSpacing(Metrics.spacing3, after: chartToggleButton)
         headerHorizontalStackView.setCustomSpacing(Metrics.spacing3, after: budgetViewToggleButton)
         headerHorizontalStackView.setCustomSpacing(Metrics.spacing3, after: historyButton)
         
@@ -835,6 +854,135 @@ class MonthBudgetCard: UIView {
         flipDelegate?.didRequestFlip(isShowingBudgetView: !isShowingBudgetView)
     }
     
+    /// Wide screens show the budget card beside this one, so there is nothing to flip to.
+    /// The open iPhone Duo stretches the card to the screen's bottom so it balances the list beside
+    /// it. The header stays at the top and Used/Limit at the bottom, and the daily balance chart takes
+    /// the space in between, above the slider (Arthur picked the chart over empty space). Off (the
+    /// default) the card is exactly as before.
+    func setFillsHeight(_ fills: Bool) {
+        guard fills != fillsHeight else { return }
+        fillsHeight = fills
+        availableBudgetStackView.setContentHuggingPriority(
+            fills ? UILayoutPriority(1) : .defaultLow, for: .vertical)
+        applyChartMode()
+    }
+
+    /// What the collapsed bar shows on a short screen: this card's caption ("Balance on the 28th")
+    /// and the number the card shows under it.
+    var collapsedSummary: (caption: String, value: Int) {
+        (availableBudgetTextLabel.text ?? "", currentDisplayValue)
+    }
+
+    // MARK: - Daily balance chart
+
+    private var fillsHeight = false
+    private static let prefersChartKey = "monthCard.showsDailyChart"
+    /// One choice for every month page, kept across launches.
+    private var prefersChart: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.prefersChartKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.prefersChartKey) }
+    }
+    private var chartLoadToken = 0
+
+    private lazy var dailyChart: DailyBalanceChartView = {
+        let chart = DailyBalanceChartView()
+        chart.delegate = self
+        chart.isHidden = true
+        chart.setContentHuggingPriority(UILayoutPriority(1), for: .vertical)
+        chart.setContentCompressionResistancePriority(UILayoutPriority(1), for: .vertical)
+        return chart
+    }()
+    /// The slider's own height, so swapping one for the other does not move anything on a phone.
+    private lazy var chartCompactHeight = dailyChart.heightAnchor.constraint(equalToConstant: 40)
+    private lazy var chartFillHeight = dailyChart.heightAnchor.constraint(greaterThanOrEqualToConstant: 80)
+
+    /// Swaps the day slider for the chart (iPhone, iPad, closed Duo). Hidden on the open Duo, which
+    /// shows both, and on a month without a budget, which has no slider.
+    private lazy var chartToggleButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.tintColor = Colors.gray100
+        button.addTarget(self, action: #selector(chartToggleTapped), for: .touchUpInside)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.isHidden = true
+        return button
+    }()
+
+    @objc private func chartToggleTapped() {
+        prefersChart.toggle()
+        applyChartMode()
+        // Every other month page reads the same choice when it next lays out.
+        NotificationCenter.default.post(name: Self.chartModeDidChange, object: self)
+    }
+
+    static let chartModeDidChange = Notification.Name("MonthBudgetCard.chartModeDidChange")
+
+    @objc private func handleChartModeDidChange(_ note: Notification) {
+        guard note.object as? MonthBudgetCard !== self else { return }
+        applyChartMode()
+    }
+
+    private func applyChartMode() {
+        let hasSlider = isDaySliderVisible && daySlider != nil
+        let showChart = hasSlider && (fillsHeight || prefersChart)
+
+        chartToggleButton.isHidden = !hasSlider || fillsHeight
+        let config = UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)
+        chartToggleButton.setImage(
+            UIImage(
+                systemName: prefersChart ? "slider.horizontal.3" : "chart.xyaxis.line",
+                withConfiguration: config),
+            for: .normal)
+        chartToggleButton.accessibilityLabel =
+            (prefersChart ? "monthCard.chartToggle.showSlider" : "monthCard.chartToggle.showChart").localized
+
+        if showChart, dailyChart.superview == nil, let slider = daySlider,
+           let index = availableBudgetStackView.arrangedSubviews.firstIndex(of: slider) {
+            availableBudgetStackView.insertArrangedSubview(dailyChart, at: index)
+        }
+        dailyChart.isHidden = !showChart
+        chartFillHeight.isActive = showChart && fillsHeight
+        chartCompactHeight.isActive = showChart && !fillsHeight
+        if let slider = daySlider, hasSlider {
+            slider.isHidden = showChart && !fillsHeight
+        }
+        if showChart { loadDailyBalances() }
+    }
+
+    /// Reads the month's end-of-day balances and hands them to the chart. Today and the month's last
+    /// day take the card's own figures, so the dot sits exactly on the number shown above it.
+    private func loadDailyBalances() {
+        guard let data = currentMonthData else { return }
+        chartLoadToken += 1
+        let token = chartLoadToken
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone.current
+        let days = calendar.range(of: .day, in: .month, for: data.date)?.count ?? 31
+        let isCurrent = isCurrentMonth()
+        let today = isCurrent ? calendar.component(.day, from: Date()) : 0
+        let ledger = ledgerService ?? TransactionLedgerService()
+        var balances = ledger.dailyBalances(
+            monthAnchor: data.date.monthAnchor, previousMonthBalance: data.previousBalance ?? 0,
+            days: days)
+        guard token == chartLoadToken, !balances.isEmpty else { return }
+        if isCurrent, today >= 1, today <= days, let current = data.currentBalance {
+            balances[today - 1] = current
+        } else if !isCurrent, let final = data.finalBalance {
+            balances[days - 1] = final
+        }
+        dailyChart.isFutureMonth = !isCurrent && data.date > Date()
+        dailyChart.configure(balances: balances, today: today, selectedDay: currentSelectedDay)
+    }
+
+    func setFlipControlHidden(_ hidden: Bool) {
+        budgetViewToggleButton.isHidden = hidden
+    }
+
+    /// Hides the history icon. A wide screen hides it while the history preview card shows, because
+    /// the card is the way into the history there.
+    func setHistoryButtonHidden(_ hidden: Bool) {
+        historyButton.isHidden = hidden
+    }
+
     func setShowingBudgetView(_ showing: Bool) {
         isShowingBudgetView = showing
         let imageName = showing ? "creditcard.fill" : "chart.pie.fill"
@@ -1346,6 +1494,7 @@ class MonthBudgetCard: UIView {
         // Animate balance update with enhanced effect
         animateAvailableBudgetUpdate()
         updateLimitSection(with: data)
+        applyChartMode()
     }
     
     private func animateAvailableBudgetUpdate() {
@@ -1445,6 +1594,7 @@ class MonthBudgetCard: UIView {
 extension MonthBudgetCard: DaySliderDelegate {
     func daySlider(_ slider: DaySlider, didSelectDay day: Int) {
         currentSelectedDay = day
+        dailyChart.setSelectedDay(day)
         displayMode = .daySpecific(day: day)
         // Always update on final selection to ensure correct state
         updateAvailableBudgetDisplay()
@@ -1459,6 +1609,7 @@ extension MonthBudgetCard: DaySliderDelegate {
     func daySlider(_ slider: DaySlider, didChangeDay day: Int) {
         // Real-time updates during sliding with throttling
         currentSelectedDay = day
+        dailyChart.setSelectedDay(day)
         displayMode = .daySpecific(day: day)
         
         // Throttle updates to improve performance
@@ -1467,5 +1618,23 @@ extension MonthBudgetCard: DaySliderDelegate {
             lastUpdateTime = currentTime
             updateAvailableBudgetDisplay()
         }
+    }
+}
+
+// MARK: - DailyBalanceChartViewDelegate
+extension MonthBudgetCard: DailyBalanceChartViewDelegate {
+    func dailyBalanceChart(_ chart: DailyBalanceChartView, didChangeDay day: Int) {
+        currentSelectedDay = day
+        displayMode = .daySpecific(day: day)
+        daySlider?.setDay(day, animated: false)
+        updateAvailableBudgetDisplay()
+    }
+
+    func dailyBalanceChart(_ chart: DailyBalanceChartView, didSelectDay day: Int) {
+        currentSelectedDay = day
+        displayMode = .daySpecific(day: day)
+        daySlider?.setDay(day, animated: true)
+        updateAvailableBudgetDisplay()
+        CoachMarkCenter.shared.post(.dashboardDayChanged)
     }
 }

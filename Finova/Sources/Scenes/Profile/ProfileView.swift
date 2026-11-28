@@ -16,7 +16,7 @@ final class ProfileView: UIView {
         let view = UIView()
         view.backgroundColor = Colors.gray100
         view.translatesAutoresizingMaskIntoConstraints = false
-        view.heightAnchor.constraint(equalToConstant: Metrics.headerHeight - 12).isActive = true
+        view.setHeaderHeight(reduction: 12)
         return view
     }()
 
@@ -264,7 +264,13 @@ final class ProfileView: UIView {
 
         setupSections()
         setupConstraints()
+        columnSplitter = StackColumnSplitter(
+            stack: contentStackView,
+            sectionStarts: [financialHeaderView, generalHeaderView, accountHeaderView])
     }
+
+    /// Open iPhone Duo: the sections split into two balanced columns.
+    private var columnSplitter: StackColumnSplitter?
 
     private func setupSections() {
         // User info section
@@ -425,6 +431,7 @@ final class ProfileView: UIView {
             contentStackView.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -Metrics.spacing4),
             contentStackView.widthAnchor.constraint(equalTo: scrollView.widthAnchor, constant: -2 * Metrics.spacing4)
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
     }
 
     private func setupBackButtonGlassEffect() {
@@ -500,6 +507,7 @@ final class ProfileView: UIView {
     }
 
     override func layoutSubviews() {
+        columnSplitter?.update(for: self)
         super.layoutSubviews()
         largeAvatar.layer.cornerRadius = Metrics.profileLargeImageSize / 2
     }

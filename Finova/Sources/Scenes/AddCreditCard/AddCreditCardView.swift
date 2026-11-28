@@ -13,7 +13,7 @@ final class AddCreditCardView: UIView {
         let view = UIView()
         view.backgroundColor = Colors.gray100
         view.translatesAutoresizingMaskIntoConstraints = false
-        view.heightAnchor.constraint(equalToConstant: Metrics.headerHeight - 12).isActive = true
+        view.setHeaderHeight(reduction: 12)
         return view
     }()
 
@@ -154,6 +154,9 @@ final class AddCreditCardView: UIView {
             top: Metrics.spacing4, leading: Metrics.spacing4, bottom: Metrics.spacing4,
             trailing: Metrics.spacing4)
         stackView.isLayoutMarginsRelativeArrangement = true
+        // The side margins skip the side safe area: the Duo's status capsule sits only at the top, so
+        // the bottom buttons reach the right edge like everywhere else (Arthur).
+        stackView.insetsLayoutMarginsFromSafeArea = false
         return stackView
     }()
 
@@ -366,6 +369,7 @@ final class AddCreditCardView: UIView {
             actionButtonsStackView.trailingAnchor.constraint(equalTo: actionButtonsContainerView.trailingAnchor),
             actionButtonsStackView.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
     }
 
     private func setupBackButtonGlassEffect() {

@@ -22,7 +22,7 @@ class AppFlowController {
     // MARK: - startFlow
     func startFlow() -> UINavigationController? {
         let viewController = viewControllersFactory.makeSplashViewController(flowDelegate: self)
-        navigationController = UINavigationController(rootViewController: viewController)
+        navigationController = AppNavigationController(rootViewController: viewController)
         return navigationController
     }
     

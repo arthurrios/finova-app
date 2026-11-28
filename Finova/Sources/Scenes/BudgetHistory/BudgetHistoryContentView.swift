@@ -25,30 +25,41 @@ struct BudgetHistoryContentView: View {
             emptyState
         } else {
             ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Metrics.spacing4) {
-                        // Grouped so a hidden back button leaves no gap above the controls.
-                        VStack(alignment: .leading, spacing: Metrics.spacing3) {
-                            backButton
-                            controls
+                Group {
+                    if usesTwoColumns {
+                        // Open iPhone Duo (Arthur's balanced layout): the chart and its controls on the
+                        // left, what the selection saved and why on the right, each scrolling alone.
+                        HStack(alignment: .top, spacing: 0) {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: Metrics.spacing4) {
+                                    headerControls
+                                    chartCard
+                                }
+                                .padding(.vertical, Metrics.spacing4)
+                            }
+                            .frame(width: contentWidth * LayoutMetrics.leadingColumnFraction)
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: Metrics.spacing4) {
+                                    resultCards
+                                    insights
+                                }
+                                .padding(.vertical, Metrics.spacing4)
+                            }
                         }
-                        .id(Self.topID)
-                        chartCard
-                        // A month ahead has saved nothing, so its card replaces the two that read results.
-                        if let forecast = viewModel.selectedForecast {
-                            forecastCard(forecast)
-                                .coachMarkTarget(.budgetHistoryForecastCard, inset: Metrics.spacing4)
-                        } else {
-                            savingsCard
-                                .coachMarkTarget(.budgetHistorySavings, inset: Metrics.spacing4)
-                            contributorsCard
-                                .id(Self.whyID)
+                    } else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: Metrics.spacing4) {
+                                headerControls
+                                chartCard
+                                resultCards
+                                insights
+                            }
+                            .padding(.vertical, Metrics.spacing4)
                         }
-                        insights
                     }
-                    .padding(.vertical, Metrics.spacing4)
                 }
                 .scrollIndicators(.hidden)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
                 // Drilling in shows the chart of what was opened; going back returns to the card it was
                 // opened from.
                 .onChange(of: scrollTarget) { _, target in
@@ -64,6 +75,34 @@ struct BudgetHistoryContentView: View {
                     withAnimation(.snappy(duration: 0.3)) { viewModel.choose(filter: filter) }
                 }
             }
+        }
+    }
+
+    /// Width of the screen's content, read without wrapping it in a GeometryReader.
+    @State private var contentWidth: CGFloat = 0
+    private var usesTwoColumns: Bool {
+        LayoutMetrics.showsOneCard(width: contentWidth, idiom: UIDevice.current.userInterfaceIdiom)
+    }
+
+    /// Grouped so a hidden back button leaves no gap above the controls.
+    private var headerControls: some View {
+        VStack(alignment: .leading, spacing: Metrics.spacing3) {
+            backButton
+            controls
+        }
+        .id(Self.topID)
+    }
+
+    /// A month ahead has saved nothing, so its card replaces the two that read results.
+    @ViewBuilder private var resultCards: some View {
+        if let forecast = viewModel.selectedForecast {
+            forecastCard(forecast)
+                .coachMarkTarget(.budgetHistoryForecastCard, inset: Metrics.spacing4)
+        } else {
+            savingsCard
+                .coachMarkTarget(.budgetHistorySavings, inset: Metrics.spacing4)
+            contributorsCard
+                .id(Self.whyID)
         }
     }
 
@@ -555,47 +594,8 @@ struct BudgetHistoryContentView: View {
     // MARK: - Insights
 
     private var insights: some View {
-        let series = viewModel.series
-        let scored = series.scoredMonths.count
-        let none = "budgetHistory.insight.none".localized
-
-        let onPlanValue = scored > 0
-            ? String(format: "budgetHistory.insight.onPlan.value.format".localized, series.monthsOnPlan, scored)
-            : none
-        let rangeValue: String = series.usageRange.map { range in
-            range.low == range.high ? "\(range.low)%" : "\(range.low)–\(range.high)%"
-        } ?? none
-        let streak = series.streak
-        let streakValue = scored == 0
-            ? none
-            : streak == 1
-                ? "budgetHistory.insight.streak.value.one".localized
-                : String(format: "budgetHistory.insight.streak.value.format".localized, streak)
-
-        return SectionCard(title: "budgetHistory.section.insights".localized) {
-            HStack(spacing: 0) {
-            InsightTile(
-                icon: "checkmark.seal.fill",
-                tint: Color(Colors.mainGreen),
-                title: "budgetHistory.insight.onPlan.title".localized,
-                value: onPlanValue,
-                caption: "budgetHistory.insight.onPlan.caption".localized)
-            VerticalSeparator()
-            InsightTile(
-                icon: "arrow.left.and.right",
-                tint: Color(Colors.mainMagenta),
-                title: "budgetHistory.insight.range.title".localized,
-                value: rangeValue,
-                caption: "budgetHistory.insight.range.caption".localized)
-            VerticalSeparator()
-            InsightTile(
-                icon: "flame.fill",
-                tint: streak > 0 ? Color(Colors.warningAmber) : Color(Colors.gray400),
-                title: "budgetHistory.insight.streak.title".localized,
-                value: streakValue,
-                caption: "budgetHistory.insight.streak.caption".localized)
-            }
-            .fixedSize(horizontal: false, vertical: true)
+        SectionCard(title: "budgetHistory.section.insights".localized) {
+            BudgetHistoryInsightsRow(series: viewModel.series)
         }
         .padding(.horizontal, Metrics.spacing4)
     }
@@ -1101,6 +1101,54 @@ private struct ForecastStatusPill: View {
         .frame(height: 22)
         .background(Capsule().fill(tint.opacity(0.1)))
         .fixedSize()
+    }
+}
+
+/// The three insight tiles - months on plan, usage range, streak - for a series. Shared by the full
+/// history screen and the wide dashboard's history card, so both read the same.
+struct BudgetHistoryInsightsRow: View {
+    let series: BudgetHistorySeries
+
+    var body: some View {
+        let scored = series.scoredMonths.count
+        let none = "budgetHistory.insight.none".localized
+
+        let onPlanValue = scored > 0
+            ? String(format: "budgetHistory.insight.onPlan.value.format".localized, series.monthsOnPlan, scored)
+            : none
+        let rangeValue: String = series.usageRange.map { range in
+            range.low == range.high ? "\(range.low)%" : "\(range.low)–\(range.high)%"
+        } ?? none
+        let streak = series.streak
+        let streakValue = scored == 0
+            ? none
+            : streak == 1
+                ? "budgetHistory.insight.streak.value.one".localized
+                : String(format: "budgetHistory.insight.streak.value.format".localized, streak)
+
+        HStack(spacing: 0) {
+            InsightTile(
+                icon: "checkmark.seal.fill",
+                tint: Color(Colors.mainGreen),
+                title: "budgetHistory.insight.onPlan.title".localized,
+                value: onPlanValue,
+                caption: "budgetHistory.insight.onPlan.caption".localized)
+            VerticalSeparator()
+            InsightTile(
+                icon: "arrow.left.and.right",
+                tint: Color(Colors.mainMagenta),
+                title: "budgetHistory.insight.range.title".localized,
+                value: rangeValue,
+                caption: "budgetHistory.insight.range.caption".localized)
+            VerticalSeparator()
+            InsightTile(
+                icon: "flame.fill",
+                tint: streak > 0 ? Color(Colors.warningAmber) : Color(Colors.gray400),
+                title: "budgetHistory.insight.streak.title".localized,
+                value: streakValue,
+                caption: "budgetHistory.insight.streak.caption".localized)
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

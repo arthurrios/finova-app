@@ -707,7 +707,11 @@ final class AddTransactionModalView: UIView {
     // Only scrolls when content exceeds the VC's max height cap.
     contentHeightConstraint?.isActive = false
     let heightC = scrollView.heightAnchor.constraint(equalTo: currentContentStackView.heightAnchor)
-    heightC.priority = .defaultHigh
+    // Below the labels' and fields' compression resistance (750). At 750 the two tied, and on a
+    // short screen (the iPhone Duo's outer one, 678 pt) Auto Layout squashed the FX card - the
+    // "You receive" lines vanished and the help text ran into the fee row - instead of letting the
+    // form scroll.
+    heightC.priority = UILayoutPriority(740)
     heightC.isActive = true
     contentHeightConstraint = heightC
   }

@@ -9,6 +9,8 @@ import Foundation
 import UIKit
 
 final class BudgetsViewController: UIViewController {
+    /// Keeps the focused field above the keyboard.
+    private var keyboardAvoider: KeyboardScrollAvoider?
     let contentView: BudgetsView
     let viewModel: BudgetsViewModel
     public weak var flowDelegate: BudgetsFlowDelegate?
@@ -31,6 +33,7 @@ final class BudgetsViewController: UIViewController {
     
     override func viewDidLoad() {
         super.viewDidLoad()
+        keyboardAvoider = KeyboardScrollAvoider(root: view)
         hideKeyboardWhenTappedAround()
         contentView.delegate = self
         contentView.suggestedAmount = { [weak self] in self?.viewModel.suggestedBudget(monthYearDate: $0) ?? 0 }
@@ -77,7 +80,9 @@ final class BudgetsViewController: UIViewController {
         let separatorHeight = CGFloat(max(0, budgetsData.count - 1)) * 1.0
         let contentHeight = CGFloat(budgetsData.count) * rowHeight + separatorHeight
         
-        let maxTableHeight: CGFloat = Metrics.budgetsTableHeight
+        // On a wide screen the list has its own column, so let it run down to the bottom (its
+        // bottom constraint stops it there). The phone keeps its fixed cap.
+        let maxTableHeight: CGFloat = contentView.isWideLayout ? 10_000 : Metrics.budgetsTableHeight
         let finalHeight = min(contentHeight, maxTableHeight)
         
         if tableHeightConstraint == nil {
@@ -91,7 +96,8 @@ final class BudgetsViewController: UIViewController {
             tableHeightConstraint?.constant = finalHeight
         }
         
-        contentView.budgetsTableView.isScrollEnabled = (contentHeight > maxTableHeight)
+        contentView.budgetsTableView.isScrollEnabled =
+            contentView.isWideLayout || (contentHeight > maxTableHeight)
         
         view.layoutIfNeeded()
     }

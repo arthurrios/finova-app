@@ -19,7 +19,7 @@ final class AllocationTagCategoriesView: UIView {
         let view = UIView()
         view.backgroundColor = Colors.gray100
         view.translatesAutoresizingMaskIntoConstraints = false
-        view.heightAnchor.constraint(equalToConstant: Metrics.headerHeight).isActive = true
+        view.setHeaderHeight()
         return view
     }()
 
@@ -161,6 +161,7 @@ final class AllocationTagCategoriesView: UIView {
             tableView.bottomAnchor.constraint(
                 equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -Metrics.spacing4),
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
     }
 
     func configure(tagName: String) {

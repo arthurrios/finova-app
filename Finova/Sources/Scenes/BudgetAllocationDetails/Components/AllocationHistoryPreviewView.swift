@@ -55,9 +55,14 @@ final class AllocationHistoryPreviewView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(series: BudgetHistorySeries, selectedAnchor: Int, isValuesHidden: Bool) {
+    /// `isExpanded` is the wide dashboard's version: a taller chart and the insight tiles, because the
+    /// left column there has the room.
+    func configure(
+        series: BudgetHistorySeries, selectedAnchor: Int, isValuesHidden: Bool, isExpanded: Bool = false
+    ) {
         let rootView = AllocationHistoryPreview(
-            series: series, selectedAnchor: selectedAnchor, isValuesHidden: isValuesHidden
+            series: series, selectedAnchor: selectedAnchor, isValuesHidden: isValuesHidden,
+            isExpanded: isExpanded
         ) { [weak self] in
             self?.onTap?()
         }
@@ -88,6 +93,7 @@ struct AllocationHistoryPreview: View {
     let series: BudgetHistorySeries
     let selectedAnchor: Int
     let isValuesHidden: Bool
+    var isExpanded = false
     let onTap: () -> Void
 
     private var summary: String {
@@ -106,17 +112,28 @@ struct AllocationHistoryPreview: View {
                     isValuesHidden: isValuesHidden,
                     isCompact: true
                 )
-                .frame(height: 76)
+                .frame(height: isExpanded ? 160 : 76)
                 // The chart's own selection gesture is off in compact mode; this keeps the whole card
                 // a single tap target.
                 .allowsHitTesting(false)
 
+                if isExpanded {
+                    Rectangle().fill(Color(Colors.gray300)).frame(height: 1)
+                    BudgetHistoryInsightsRow(series: series)
+                        .padding(.horizontal, -Metrics.spacing4)
+                        .allowsHitTesting(false)
+                    Rectangle().fill(Color(Colors.gray300)).frame(height: 1)
+                }
+
                 HStack(spacing: Metrics.spacing2) {
-                    Text(summary)
-                        .font(Font(Fonts.textXS.font))
-                        .foregroundStyle(Color(Colors.gray500))
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
+                    // The expanded card's "On plan" tile already says this.
+                    if !isExpanded {
+                        Text(summary)
+                            .font(Font(Fonts.textXS.font))
+                            .foregroundStyle(Color(Colors.gray500))
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Spacer(minLength: Metrics.spacing2)
                     HStack(spacing: 2) {
                         Text("budgetHistory.preview.cta".localized)

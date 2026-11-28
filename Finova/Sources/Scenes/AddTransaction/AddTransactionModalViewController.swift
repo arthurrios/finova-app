@@ -126,9 +126,8 @@ final class AddTransactionModalViewController: UIViewController {
   }
 
   private func setupConstraints() {
+    NSLayoutConstraint.activate(contentView.readableSheetHorizontalConstraints(in: view))
     NSLayoutConstraint.activate([
-      contentView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      contentView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       contentView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
 
@@ -594,29 +593,19 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
     keyboardHideWorkItem = nil
 
     guard
-      let keyboardFrame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey]
-        as? CGRect,
+      let keyboardTop = UIView.keyboardTopInWindow(notification, window: view.window),
       let animationDuration = notification.userInfo?[
-        UIResponder.keyboardAnimationDurationUserInfoKey] as? Double
+        UIResponder.keyboardAnimationDurationUserInfoKey] as? Double,
+      let field = contentView.focusedInput
     else {
       return
     }
 
-    // Convert keyboard frame to this view's coordinate space so the math is correct
-    // even when the VC is presented as a sheet on iPad (not necessarily full-screen).
-    let keyboardTopY = view.convert(keyboardFrame, from: nil).minY
-
-    // Shift exactly enough so the active input clears the keyboard with 16pt padding.
-    // Using the precise field position avoids under-shifting (which lets the keyboard
-    // overlap the input and intercept touches) and over-shifting.
-    let fieldOriginalBottom = activeInputOriginalBottomY()
-    let targetY = keyboardTopY - 16
-
-    if fieldOriginalBottom > targetY {
-      let shiftAmount = fieldOriginalBottom - targetY
-      UIView.animate(withDuration: animationDuration, delay: 0, options: [.curveEaseInOut]) {
-        self.contentView.transform = CGAffineTransform(translationX: 0, y: -shiftAmount)
-      }
+    // Lift exactly enough so the active input clears the keyboard with 16 pt padding: less lets
+    // the keyboard cover the input and take its touches, more throws the title off the top.
+    let lift = contentView.keyboardLift(toShow: field, keyboardTop: keyboardTop)
+    UIView.animate(withDuration: animationDuration, delay: 0, options: [.curveEaseInOut]) {
+      self.contentView.transform = CGAffineTransform(translationX: 0, y: -lift)
     }
   }
 
@@ -635,31 +624,5 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
     }
     keyboardHideWorkItem = workItem
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: workItem)
-  }
-
-  /// Returns the original (pre-transform) bottom Y of the currently focused input
-  /// in the view controller's view coordinate space.
-  private func activeInputOriginalBottomY() -> CGFloat {
-    func findFirstResponder(in searchView: UIView) -> UIView? {
-      if searchView.isFirstResponder { return searchView }
-      for sub in searchView.subviews {
-        if let found = findFirstResponder(in: sub) { return found }
-      }
-      return nil
-    }
-
-    guard let responder = findFirstResponder(in: contentView) else {
-      // No active input — fall back to the modal's natural bottom edge.
-      return view.bounds.height
-    }
-
-    // Convert the responder's frame into contentView-local coordinates.
-    // This is unaffected by contentView's own transform, so it gives us
-    // the original layout position.
-    let frameInContentView = responder.convert(responder.bounds, to: contentView)
-
-    // contentView is bottom-anchored to view, so its original top = view.height - contentView.height.
-    let originalContentTopY = view.bounds.height - contentView.bounds.height
-    return originalContentTopY + frameInContentView.maxY
   }
 }

@@ -24,6 +24,8 @@ final class BudgetCard: UIView {
 
     private var allocations: [BudgetAllocation] = []
     private var unallocatedSummary: UnallocatedBudgetSummary?
+    /// The month's total budget, for the collapsed bar on a short screen. Nil before the card has data.
+    var collapsedTotal: Int? { unallocatedSummary?.totalBudget }
     private var unallocatedSpending: [UnallocatedCategorySpending] = []
     weak var delegate: MonthCardFlipDelegate?
     private let gradientLayer = Colors.gradientBlack
@@ -409,6 +411,68 @@ final class BudgetCard: UIView {
         setupConstraints()
     }
 
+    /// Separator under the header (the normal card) or at the card's top (header collapsed).
+    private lazy var separatorBelowHeaderConstraint = headerSeparator.topAnchor.constraint(
+        equalTo: headerHorizontalStackView.bottomAnchor, constant: Metrics.spacing3)
+    private lazy var separatorAtTopConstraint = headerSeparator.topAnchor.constraint(equalTo: topAnchor)
+
+    private lazy var chartTopToSeparator = chartContainerView.topAnchor.constraint(
+        equalTo: headerSeparator.bottomAnchor, constant: Metrics.spacing5)
+    private lazy var chartBottomToProgressBar = chartContainerView.bottomAnchor.constraint(
+        equalTo: progressBar.topAnchor, constant: -Metrics.spacing6)
+    /// The space between the header line and the bottom bar; the donut centres in it when the card fills.
+    private let chartArea = UILayoutGuide()
+    private lazy var fillConstraints: [NSLayoutConstraint] = {
+        addLayoutGuide(chartArea)
+        return [
+            chartArea.topAnchor.constraint(equalTo: headerSeparator.bottomAnchor),
+            chartArea.bottomAnchor.constraint(equalTo: progressBar.topAnchor),
+            chartContainerView.centerYAnchor.constraint(equalTo: chartArea.centerYAnchor),
+            chartContainerView.topAnchor.constraint(
+                greaterThanOrEqualTo: headerSeparator.bottomAnchor, constant: Metrics.spacing5),
+            chartContainerView.bottomAnchor.constraint(
+                lessThanOrEqualTo: progressBar.topAnchor, constant: -Metrics.spacing6),
+        ]
+    }()
+
+    /// The open iPhone Duo stretches the card to the screen's bottom. The donut then keeps its own
+    /// size and centres between the header line and the bottom bar, instead of being pinned to both
+    /// (a square donut cannot stretch, and the header was pushed down). Off: exactly as before.
+    func setFillsHeight(_ fills: Bool) {
+        guard chartTopToSeparator.isActive == fills else { return }
+        if fills {
+            NSLayoutConstraint.deactivate([chartTopToSeparator, chartBottomToProgressBar])
+            NSLayoutConstraint.activate(fillConstraints)
+        } else {
+            NSLayoutConstraint.deactivate(fillConstraints)
+            NSLayoutConstraint.activate([chartTopToSeparator, chartBottomToProgressBar])
+        }
+    }
+
+    /// Wide screens stack this card right under the month card, which already shows the month and the
+    /// same buttons, so the header and its divider line are dropped there to give the chart the room.
+    func setHeaderCollapsed(_ collapsed: Bool) {
+        guard headerHorizontalStackView.isHidden != collapsed else { return }
+        headerHorizontalStackView.isHidden = collapsed
+        headerSeparator.isHidden = collapsed
+        if collapsed {
+            separatorBelowHeaderConstraint.isActive = false
+            separatorAtTopConstraint.isActive = true
+        } else {
+            separatorAtTopConstraint.isActive = false
+            separatorBelowHeaderConstraint.isActive = true
+        }
+    }
+
+    /// Extra space on the right of the header buttons, so they stay clear of a corner camera.
+    /// 0 (the default) leaves the header as it always was.
+    func setHeaderTrailingInset(_ inset: CGFloat) {
+        guard headerHorizontalStackView.directionalLayoutMargins.trailing != inset else { return }
+        headerHorizontalStackView.directionalLayoutMargins = NSDirectionalEdgeInsets(
+            top: 0, leading: 0, bottom: 0, trailing: inset)
+        headerHorizontalStackView.isLayoutMarginsRelativeArrangement = inset > 0
+    }
+
     private func setupConstraints() {
         // Chart preferred height - extends downward from separator, may overlap footer
         let chartPreferredHeight = chartContainerView.heightAnchor.constraint(equalToConstant: 170)
@@ -421,16 +485,16 @@ final class BudgetCard: UIView {
             headerHorizontalStackView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing6),
 
             // Separator - matches MonthBudgetCard spacing
-            headerSeparator.topAnchor.constraint(equalTo: headerHorizontalStackView.bottomAnchor, constant: Metrics.spacing3),
+            separatorBelowHeaderConstraint,
             headerSeparator.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing6),
             headerSeparator.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing6),
 
             // Chart container - top-anchored below separator, extends downward (may overlap footer)
-            chartContainerView.topAnchor.constraint(equalTo: headerSeparator.bottomAnchor, constant: Metrics.spacing5),
+            chartTopToSeparator,
             chartContainerView.centerXAnchor.constraint(equalTo: centerXAnchor),
             chartContainerView.widthAnchor.constraint(equalTo: chartContainerView.heightAnchor),
             // Hard limit: don't extend past the progress bar
-            chartContainerView.bottomAnchor.constraint(equalTo: progressBar.topAnchor, constant: -Metrics.spacing6),
+            chartBottomToProgressBar,
             chartPreferredHeight,
 
             // Footer - above progress bar
@@ -509,6 +573,11 @@ final class BudgetCard: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         gradientLayer.frame = bounds
+    }
+
+    /// Wide screens show this card under the month card, so there is nothing to flip back to.
+    func setFlipBackHidden(_ hidden: Bool) {
+        flipBackButton.isHidden = hidden
     }
 
     @objc private func flipBack() {

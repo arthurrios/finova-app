@@ -113,8 +113,19 @@ final class BudgetHistoryViewController: UIViewController {
         }
     }
 
+    /// Set once, so a range the user picks later is kept when coming back to this screen.
+    private var didApplyWideRange = false
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        // A wide screen (iPad, iPhone Duo inner screen) opens on twelve months: the dashboard's history
+        // card there shows twelve, so the insight tiles here read the same months and the same numbers.
+        if !didApplyWideRange {
+            didApplyWideRange = true
+            if LayoutMetrics.isWide(view.bounds.width) {
+                viewModel.range = .twelveMonths
+            }
+        }
         viewModel.load()
     }
 
@@ -124,6 +135,7 @@ final class BudgetHistoryViewController: UIViewController {
         textStack.translatesAutoresizingMaskIntoConstraints = false
 
         view.addSubview(headerContainerView)
+        headerContainerView.setHeaderHeight()
         headerContainerView.addSubview(headerItemsView)
         headerContainerView.addSubview(headerBorderView)
         headerItemsView.addSubview(backButtonGlassContainer)
@@ -138,7 +150,6 @@ final class BudgetHistoryViewController: UIViewController {
             headerContainerView.topAnchor.constraint(equalTo: view.topAnchor),
             headerContainerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             headerContainerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            headerContainerView.heightAnchor.constraint(equalToConstant: Metrics.headerHeight),
 
             headerItemsView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             headerItemsView.leadingAnchor.constraint(equalTo: headerContainerView.leadingAnchor),
@@ -172,6 +183,7 @@ final class BudgetHistoryViewController: UIViewController {
             textStack.trailingAnchor.constraint(
                 lessThanOrEqualTo: hideValuesButton.leadingAnchor, constant: -Metrics.spacing3),
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
     }
 
     private func embedContent() {

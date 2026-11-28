@@ -112,8 +112,11 @@ final class ProjectionExplainerView: UIView {
 
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: topAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            // The side safe area, not the edge: at the large detent on the closed iPhone Duo the
+            // status capsule on the right edge covered the amounts. No side inset (other iPhones, the
+            // iPad's sheet) makes the two the same.
+            scrollView.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
             contentStackView.topAnchor.constraint(

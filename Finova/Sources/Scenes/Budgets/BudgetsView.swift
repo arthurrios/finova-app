@@ -12,6 +12,12 @@ final class BudgetsView: UIView {
     public weak var delegate: BudgetsViewDelegate?
     
     private var tableHeightConstraint: NSLayoutConstraint?
+    /// Where the registered-budgets list sits: below the card on a phone, beside it on a wide screen.
+    private let listColumnGuide = UILayoutGuide()
+    private var compactConstraints: [NSLayoutConstraint] = []
+    private var wideConstraints: [NSLayoutConstraint] = []
+    /// True when the view is wide enough for two columns (never on an iPhone).
+    private(set) var isWideLayout = false
     private var budgets: [DisplayBudgetModel] = []
 
     private lazy var hideValuesButton: HideValuesButton = {
@@ -28,7 +34,7 @@ final class BudgetsView: UIView {
         let view = UIView()
         view.backgroundColor = Colors.gray100
         view.translatesAutoresizingMaskIntoConstraints = false
-        view.heightAnchor.constraint(equalToConstant: Metrics.headerHeight).isActive = true
+        view.setHeaderHeight()
         return view
     }()
     
@@ -503,6 +509,39 @@ final class BudgetsView: UIView {
     }
     
     private func setupConstraints() {
+        addLayoutGuide(listColumnGuide)
+        NSLayoutConstraint.activate([
+            listColumnGuide.topAnchor.constraint(equalTo: headerContainerView.bottomAnchor),
+            listColumnGuide.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+
+        // Phone layout: the list below the new-budget card. Same constraints as before, so an
+        // iPhone renders the same.
+        compactConstraints = [
+            // The safe area, not the edge: the closed iPhone Duo's status capsule sits on the right
+            // edge. With no side inset (every other iPhone, the iPad) the two are the same.
+            newBudgetCardHeaderView.trailingAnchor.constraint(
+                equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4),
+            listColumnGuide.leadingAnchor.constraint(equalTo: cardContentView.leadingAnchor),
+            listColumnGuide.trailingAnchor.constraint(equalTo: cardContentView.trailingAnchor),
+            budgetsTableHeaderView.topAnchor.constraint(
+                equalTo: cardContentView.bottomAnchor, constant: Metrics.spacing4),
+        ]
+
+        // Wide layout (iPad, open Duo): the card on the left, the list on the right, both from the top.
+        wideConstraints = [
+            newBudgetCardHeaderView.widthAnchor.constraint(
+                equalTo: widthAnchor, multiplier: LayoutMetrics.leadingColumnFraction,
+                constant: -Metrics.spacing4),
+            listColumnGuide.leadingAnchor.constraint(
+                equalTo: cardContentView.trailingAnchor, constant: LayoutMetrics.columnGap),
+            listColumnGuide.trailingAnchor.constraint(
+                equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4),
+            budgetsTableHeaderView.topAnchor.constraint(
+                equalTo: headerContainerView.bottomAnchor, constant: Metrics.spacing4),
+        ]
+        NSLayoutConstraint.activate(compactConstraints)
+
         NSLayoutConstraint.activate([
             headerContainerView.topAnchor.constraint(equalTo: topAnchor),
             headerContainerView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -538,32 +577,28 @@ final class BudgetsView: UIView {
             newBudgetCardHeaderView.topAnchor.constraint(
                 equalTo: headerContainerView.bottomAnchor, constant: Metrics.spacing4),
             newBudgetCardHeaderView.leadingAnchor.constraint(
-                equalTo: leadingAnchor, constant: Metrics.spacing4),
-            newBudgetCardHeaderView.trailingAnchor.constraint(
-                equalTo: trailingAnchor, constant: -Metrics.spacing4),
+                equalTo: safeAreaLayoutGuide.leadingAnchor, constant: Metrics.spacing4),
             
             cardContentView.topAnchor.constraint(equalTo: newBudgetCardHeaderView.bottomAnchor),
             cardContentView.leadingAnchor.constraint(equalTo: newBudgetCardHeaderView.leadingAnchor),
             cardContentView.trailingAnchor.constraint(equalTo: newBudgetCardHeaderView.trailingAnchor),
             
-            budgetsTableHeaderView.topAnchor.constraint(
-                equalTo: cardContentView.bottomAnchor, constant: Metrics.spacing4),
-            budgetsTableHeaderView.leadingAnchor.constraint(equalTo: cardContentView.leadingAnchor),
-            budgetsTableHeaderView.trailingAnchor.constraint(equalTo: cardContentView.trailingAnchor),
+            budgetsTableHeaderView.leadingAnchor.constraint(equalTo: listColumnGuide.leadingAnchor),
+            budgetsTableHeaderView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor),
             
             manageTagsButton.trailingAnchor.constraint(
                 equalTo: budgetsTableHeaderView.trailingAnchor, constant: -Metrics.spacing4),
             manageTagsButton.centerYAnchor.constraint(equalTo: budgetsTableHeaderView.centerYAnchor),
 
             budgetsTableView.topAnchor.constraint(equalTo: budgetsTableHeaderView.bottomAnchor),
-            budgetsTableView.leadingAnchor.constraint(equalTo: cardContentView.leadingAnchor),
-            budgetsTableView.trailingAnchor.constraint(equalTo: cardContentView.trailingAnchor),
+            budgetsTableView.leadingAnchor.constraint(equalTo: listColumnGuide.leadingAnchor),
+            budgetsTableView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor),
             budgetsTableView.bottomAnchor.constraint(
                 lessThanOrEqualTo: safeAreaLayoutGuide.bottomAnchor, constant: -Metrics.spacing8),
             
             emptyStateView.topAnchor.constraint(equalTo: budgetsTableHeaderView.bottomAnchor),
-            emptyStateView.leadingAnchor.constraint(equalTo: cardContentView.leadingAnchor),
-            emptyStateView.trailingAnchor.constraint(equalTo: cardContentView.trailingAnchor),
+            emptyStateView.leadingAnchor.constraint(equalTo: listColumnGuide.leadingAnchor),
+            emptyStateView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor),
             emptyStateView.heightAnchor.constraint(equalToConstant: Metrics.tableEmptyViewHeight),
             
             emptyStateIconImageView.leadingAnchor.constraint(
@@ -578,6 +613,28 @@ final class BudgetsView: UIView {
                 equalTo: emptyStateView.trailingAnchor, constant: -Metrics.spacing4),
             emptyStateDescriptionLabel.centerYAnchor.constraint(equalTo: emptyStateView.centerYAnchor)
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
+    }
+
+    override func layoutSubviews() {
+        applyLayoutMode(forWidth: bounds.width)
+        super.layoutSubviews()
+    }
+
+    /// Switches between the phone and the wide layout. A no-op unless the width crosses
+    /// `LayoutMetrics.wideMinWidth`, which no iPhone does.
+    private func applyLayoutMode(forWidth width: CGFloat) {
+        guard width > 0 else { return }
+        let wide = LayoutMetrics.isWide(width)
+        guard wide != isWideLayout else { return }
+        isWideLayout = wide
+        if wide {
+            NSLayoutConstraint.deactivate(compactConstraints)
+            NSLayoutConstraint.activate(wideConstraints)
+        } else {
+            NSLayoutConstraint.deactivate(wideConstraints)
+            NSLayoutConstraint.activate(compactConstraints)
+        }
     }
 
     private func setupBackButtonGlassEffect() {

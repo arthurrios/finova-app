@@ -18,6 +18,8 @@ protocol AllocationTagEditViewDelegate: AnyObject {
 }
 
 final class AllocationTagEditViewController: UIViewController {
+    /// Keeps the focused field above the keyboard.
+    private var keyboardAvoider: KeyboardScrollAvoider?
 
     let contentView: AllocationTagEditView
     private let tagService: AllocationTagService
@@ -46,6 +48,7 @@ final class AllocationTagEditViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        keyboardAvoider = KeyboardScrollAvoider(root: view)
         setupContentViewToBounds(contentView: contentView, respectingSafeArea: false)
         contentView.delegate = self
         refreshFromStore()

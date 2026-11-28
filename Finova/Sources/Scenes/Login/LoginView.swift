@@ -153,6 +153,66 @@ final class LoginView: UIView {
     
     private var largeScreenConstraints: [NSLayoutConstraint] = []
     private var smallScreenConstraints: [NSLayoutConstraint] = []
+    private var compactImageConstraints: [NSLayoutConstraint] = []
+    private var wideImageConstraints: [NSLayoutConstraint] = []
+    private var isWideLayout = false
+    /// The hero image's gap below the safe area. See `keepHeroInsideScreenPadding()`.
+    private lazy var heroTopConstraint = loginImageView.topAnchor.constraint(equalTo: topAnchor)
+    /// The whole form fits on the iPhone Duo's short outer screen: the image gets shorter before
+    /// Google sign-in and Register fall below the screen's edge. iPhone Duo only (Arthur: on an
+    /// iPhone the image stays as in 1.7.0, at its full height and lined up with the inputs; a
+    /// 393 x 852 iPhone 16 Pro hit this rule and got the Duo's shorter, drawn image).
+    private lazy var duoFormFitsConstraint = registerLinkContainer.bottomAnchor.constraint(
+        lessThanOrEqualTo: safeAreaLayoutGuide.bottomAnchor, constant: -Metrics.spacing4)
+
+    /// A wide screen (iPad, iPhone Duo inner screen) makes the hero image as wide as the inputs. A
+    /// phone keeps the original layout. The small-screen layout has no hero image, so it never changes.
+    override func layoutSubviews() {
+        let wide = !isSmallScreen && LayoutMetrics.isWide(bounds.width)
+        if wide != isWideLayout, !wideImageConstraints.isEmpty {
+            isWideLayout = wide
+            if wide {
+                NSLayoutConstraint.deactivate(compactImageConstraints)
+                loginImageView.setFillsWidth(true)
+                NSLayoutConstraint.activate(wideImageConstraints)
+            } else {
+                NSLayoutConstraint.deactivate(wideImageConstraints)
+                loginImageView.setFillsWidth(false)
+                NSLayoutConstraint.activate(compactImageConstraints)
+            }
+        }
+        keepHeroInsideScreenPadding()
+        let duoFit = !isSmallScreen && !isWideLayout && !compactImageConstraints.isEmpty
+            && LayoutMetrics.isIPhoneDuo(window)
+        if duoFormFitsConstraint.isActive != duoFit { duoFormFitsConstraint.isActive = duoFit }
+        super.layoutSubviews()
+    }
+
+    /// The hero image starts at the top of the safe area. The iPhone Duo's outer screen has no top
+    /// safe area, so the image touched the screen's rounded top edge and was cut off. It now keeps at
+    /// least the side padding (12 pt) from the screen's top edge. Where the safe area is already
+    /// deeper than that (status bar, Dynamic Island, iPad), the gap stays 0 and nothing moves.
+    private func keepHeroInsideScreenPadding() {
+        guard let window else { return }
+        // The view is pinned to the safe area, so its top sits `safeAreaInsets.top` below the screen
+        // edge. (Not its on-screen position: the keyboard lift moves that.)
+        // A wide screen (iPad, open Duo) shows the image edge to edge of the form, so it also keeps
+        // a gap below the status bar; a phone keeps its original layout under the Dynamic Island.
+        let gap: CGFloat
+        if window.cornerCapsuleWidth > 0 {
+            // The open Duo in portrait: the image is wider than the space left of the status capsule,
+            // so it starts below the capsule. Inside the navigation stack the app takes the capsule's
+            // top inset away (see `AppNavigationController`); shown on top of Splash, Login keeps it.
+            // So only the part the screen does not already leave is added.
+            let screenTop = superview?.safeAreaInsets.top ?? 0
+            gap = max(0, window.safeAreaInsets.top - screenTop)
+        } else {
+            gap = isWideLayout
+                ? Metrics.spacing4
+                : max(0, Metrics.spacing3 - window.safeAreaInsets.top)
+        }
+        if heroTopConstraint.constant != gap { heroTopConstraint.constant = gap }
+    }
     
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -290,10 +350,7 @@ final class LoginView: UIView {
             // Large screen constraints (original layout)
             largeScreenConstraints = [
                 // Large logo graphic
-                loginImageView.topAnchor.constraint(equalTo: topAnchor),
-                loginImageView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing3),
-                loginImageView.trailingAnchor.constraint(
-                    equalTo: trailingAnchor, constant: -Metrics.spacing3),
+                heroTopConstraint,
                 
                 // Container starts below large logo
                 containerView.topAnchor.constraint(equalTo: loginImageView.bottomAnchor),
@@ -303,6 +360,26 @@ final class LoginView: UIView {
             ]
             
             NSLayoutConstraint.activate(commonConstraints + largeScreenConstraints)
+            compactImageConstraints = [
+                loginImageView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing3),
+                loginImageView.trailingAnchor.constraint(
+                    equalTo: trailingAnchor, constant: -Metrics.spacing3),
+            ]
+            wideImageConstraints = [
+                // Same left and right edges as the inputs.
+                loginImageView.leadingAnchor.constraint(equalTo: emailTextField.leadingAnchor),
+                loginImageView.trailingAnchor.constraint(equalTo: emailTextField.trailingAnchor),
+                // The whole form fits on screen: the image gets shorter (cropped) before this breaks.
+                registerLinkContainer.bottomAnchor.constraint(
+                    lessThanOrEqualTo: safeAreaLayoutGuide.bottomAnchor, constant: -Metrics.spacing4),
+            ]
+            NSLayoutConstraint.activate(compactImageConstraints)
+            loginImageView.alignDrawnArt(
+                leading: emailTextField.leadingAnchor, trailing: emailTextField.trailingAnchor)
+            // The text never gives way to that rule; only the image does.
+            for label in [welcomeTitleLabel, welcomeSubtitleLabel] {
+                label.setContentCompressionResistancePriority(.required, for: .vertical)
+            }
         }
     }
     

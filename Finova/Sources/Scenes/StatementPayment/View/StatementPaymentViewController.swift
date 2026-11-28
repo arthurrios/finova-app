@@ -6,6 +6,8 @@
 import UIKit
 
 final class StatementPaymentViewController: UIViewController {
+    /// Keeps the focused field above the keyboard.
+    private var keyboardAvoider: KeyboardScrollAvoider?
     let contentView: StatementPaymentView
     let viewModel: StatementPaymentViewModel
     weak var flowDelegate: StatementPaymentFlowDelegate?
@@ -27,6 +29,7 @@ final class StatementPaymentViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        keyboardAvoider = KeyboardScrollAvoider(root: view)
         view.addSubview(contentView)
         setupContentViewToBounds(contentView: contentView, respectingSafeArea: false)
         contentView.delegate = self

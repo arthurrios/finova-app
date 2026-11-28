@@ -38,7 +38,7 @@ final class CoachMarkGuidesView: UIView {
         let view = UIView()
         view.backgroundColor = Colors.gray100
         view.translatesAutoresizingMaskIntoConstraints = false
-        view.heightAnchor.constraint(equalToConstant: Metrics.headerHeight - 12).isActive = true
+        view.setHeaderHeight(reduction: 12)
         return view
     }()
 
@@ -172,6 +172,7 @@ final class CoachMarkGuidesView: UIView {
             rowsStackView.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -Metrics.spacing4),
             rowsStackView.widthAnchor.constraint(equalTo: scrollView.widthAnchor, constant: -2 * Metrics.spacing4),
         ])
+        backButtonGlassContainer.keepClearOfWindowControls()
     }
 
     func reload(isDone: (CoachMarkGuideID) -> Bool) {

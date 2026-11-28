@@ -8001,6 +8001,23 @@
         }
       }
     },
+    "dashboard.collapsedCard.a11yHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the card again"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre o cartão de novo"
+          }
+        }
+      }
+    },
     "dashboard.context.addingTo": {
       "extractionState": "manual",
       "localizations": {
@@ -13100,6 +13117,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Saldo no dia %@"
+          }
+        }
+      }
+    },
+    "monthCard.chartToggle.showChart": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show daily balance chart"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar gráfico do saldo diário"
+          }
+        }
+      }
+    },
+    "monthCard.chartToggle.showSlider": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show day slider"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar seletor de dia"
           }
         }
       }
