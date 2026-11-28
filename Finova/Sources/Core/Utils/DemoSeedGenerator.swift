@@ -36,7 +36,10 @@ struct DemoSeedGenerator {
     /// 4: five months of budgets ahead, a sixth left without one, and recurring bills outside allocations,
     /// for the forecast on budget history.
     /// 5: a US$ salary two days ahead (foreign-currency income, 1.7.0).
-    private static let seedVersion = 5
+    /// 6: a € salary for the American ledger too, and both rates frozen for the store captures.
+    /// 7: made-up merchants and banks, no English in the Portuguese ledger, seeded tags, and budgets
+    /// that fit the current month and the months ahead.
+    private static let seedVersion = 7
     private static let seedQueue = DispatchQueue(label: "com.finova.demoseed", qos: .userInitiated)
     private static let lock = NSLock()
     private static var _isSeeding = false
@@ -203,29 +206,59 @@ private struct Writer {
         payEarly()
         cancelPurchase()
         payPastStatements(cards: cards)
-        insertAllocationsAndBudgets()
         insertForeignSalary(viewModel: viewModel)
+        insertAllocationsAndBudgets()
+        insertTags()
     }
 
-    /// One US$ income two days ahead, so it is live and shows the % badge. Rates are seeded too, so
-    /// the screenshot needs no network: entry 5.3381, newest 5.7651 (+8.0%). BRL datasets only.
+    /// Replaces the tag book with the dataset's tags. A reseed would otherwise keep tags typed for
+    /// the other ledger (or none at all), and the budget card's tag strip is part of the showcase.
+    private func insertTags() {
+        let service = AllocationTagService.shared
+        service.invalidateCache()
+        for tag in service.tags {
+            service.deleteTag(id: tag.id)
+        }
+        for spec in dataset.tags {
+            guard let tag = service.createTag(name: spec.name) else { continue }
+            for category in spec.categories {
+                service.assign(categoryKey: category.key, toTagId: tag.id)
+            }
+        }
+    }
+
+    /// One foreign-currency income two days ahead, so it is live and shows the % badge: US$ 5,000
+    /// for the Brazilian ledger, €4,500 for the American one. The rate pair is seeded too, so the
+    /// screenshot needs no network, and it is frozen: the newest quote is stored as fetched in the far
+    /// future, so `ForeignCurrencyService.latest` keeps serving it instead of the live market and
+    /// the store captures always show the same numbers. Quoted at 08:30, before the status bar's 09:41.
     private func insertForeignSalary(viewModel: AddTransactionModalViewModel) {
-        guard dataset.currency == "BRL" else { return }
+        let spec: (base: String, amount: Int, entry: Int, latest: Int, title: String)
+        switch dataset.currency {
+        case "BRL": spec = ("USD", 500_000, 5_338_100, 5_765_100, "Salário – Acme Inc.")
+        case "USD": spec = ("EUR", 450_000, 1_042_000, 1_081_000, "Salary – Acme GmbH")
+        default: return
+        }
         let today = FxDay.string(from: now, calendar: cal)
         let entryDay = cal.date(byAdding: .day, value: -14, to: now) ?? now
+        var quoted = cal.dateComponents([.year, .month, .day], from: now)
+        quoted.hour = 8
+        quoted.minute = 30
+        let quotedAt = Int((cal.date(from: quoted) ?? now).timeIntervalSince1970)
+        let frozenUntil = Int(now.timeIntervalSince1970) + 10 * 365 * 24 * 3600
         let latest = FxQuote(
-            base: "USD", quote: "BRL", date: today, rateMicros: 5_765_100,
-            source: .market, quotedAt: Int(now.timeIntervalSince1970))
-        DBHelper.shared.storeFxRate(
-            latest, requested: "latest", fetchedAt: Int(now.timeIntervalSince1970))
+            base: spec.base, quote: dataset.currency, date: today, rateMicros: spec.latest,
+            source: .market, quotedAt: quotedAt)
+        DBHelper.shared.storeFxRate(latest, requested: "latest", fetchedAt: frozenUntil)
         let foreign = ForeignAmount(
-            currency: "USD", amount: 500_000, entryRateMicros: 5_338_100,
+            currency: spec.base, amount: spec.amount, entryRateMicros: spec.entry,
             entryRateDate: FxDay.epoch(of: FxDay.string(from: entryDay, calendar: cal), calendar: cal))
         let payday = cal.date(byAdding: .day, value: 2, to: now) ?? now
         let result = viewModel.addTransaction(
-            title: "Salary – Acme Inc.",
+            title: spec.title,
             amount: FxConversion.convert(
-                fxAmount: 500_000, currency: "USD", rateMicros: latest.rateMicros, appCurrency: "BRL"),
+                fxAmount: spec.amount, currency: spec.base, rateMicros: latest.rateMicros,
+                appCurrency: dataset.currency),
             dateString: dateString(payday), categoryKey: TransactionCategory.salary.key,
             typeRaw: String(describing: TransactionType.income), foreign: foreign)
         if case .failure(let error) = result {
@@ -388,13 +421,25 @@ private struct Writer {
         }
     }
 
-    /// Cancels one purchase after its first installments, which books the estorno on the card.
+    /// Cancels one purchase after its first installments, which books the estorno on the card. The
+    /// refund is then retitled in the dataset's language: the service titles it in the phone's.
     private func cancelPurchase() {
         guard let installment = firstInstallment(titled: dataset.cancelledTitle) else { return }
         do {
             try InstallmentCancellationService(transactionRepo: txRepo).cancelPurchase(for: installment)
         } catch {
             logError("[DemoSeed] Cancelling '\(installment.title)' failed: \(error)")
+            return
+        }
+        let title = installment.title
+        let wanted = String(format: dataset.refundTitleFormat, title)
+        let serviceTitle = String(format: "cancellation.transaction.title".localized, title)
+        for row in txRepo.fetchAllTransactions()
+        where row.title != wanted && row.title != title && row.title == serviceTitle {
+            guard let id = row.id else { continue }
+            txRepo.updateDescriptors(
+                transactionId: id, title: wanted, category: row.category.key,
+                type: String(describing: row.type))
         }
     }
 
@@ -464,11 +509,56 @@ private struct Writer {
         }
         let averageMonth = Double(allSpending.reduce(0) { $0 + $1.amount }) / months / scale
         let budget = minor(DemoAmounts.round(averageMonth * 1.08))
+
+        // The open month and the months ahead get room for everything already on them, so the
+        // dashboard does not open over budget, no month plans more than it budgets ("Unallocated"
+        // stays positive) and the forecast reads "left", never "short". History keeps the flat
+        // budget, so past months still land on both sides of it.
+        let allocated = BudgetAllocationService(transactionRepo: txRepo)
+        let rows = txRepo.fetchAllTransactions().filter { $0.type == .expense }
         let budgetRepo = BudgetRepository()
         for offset in seededOffsets {
-            try? budgetRepo.insert(budget: BudgetModel(
-                monthDate: date(day: 1, monthOffset: offset).monthAnchor, amount: budget))
+            let anchor = date(day: 1, monthOffset: offset).monthAnchor
+            var amount = budget
+            if offset >= 0 {
+                let monthRows = rows.filter { $0.budgetMonthDate == anchor }
+                let allocations = allocated.getAllocationsWithUsage(forMonth: anchor, in: .personal)
+                let planned = allocations.reduce(0) { $0 + $1.allocatedAmount }
+                let allocatedKeys = Set(allocations.map(\.category))
+                let used = monthRows.filter { $0.isCreditCardStatement != true }
+                    .reduce(0) { $0 + $1.amount }
+                let outside = monthRows.filter {
+                    $0.isCreditCardStatement != true && $0.category != .creditCard
+                        && !allocatedKeys.contains($0.category)
+                }.reduce(0) { $0 + $1.amount }
+                let insideOverrun = Dictionary(grouping: monthRows.filter {
+                    $0.isCreditCardStatement != true && allocatedKeys.contains($0.category)
+                }, by: \.category).reduce(0) { sum, entry in
+                    let spent = entry.value.reduce(0) { $0 + $1.amount }
+                    let plan = allocations.filter { $0.category == entry.key }.reduce(0) { $0 + $1.allocatedAmount }
+                    return sum + max(0, spent - plan)
+                }
+                if offset == 0 {
+                    // The open month stays under the card's 75% amber line, so it opens calm. `used`
+                    // also counts card purchases the card's "used" leaves for their statement, so
+                    // this lands near two thirds on the card.
+                    amount = max(budget, roundUp(Double(used) / 0.82))
+                } else {
+                    amount = max(budget, roundUp(Double(planned + outside + insideOverrun) * 1.04))
+                }
+            }
+            try? budgetRepo.insert(budget: BudgetModel(monthDate: anchor, amount: amount))
         }
+    }
+
+    /// Minor units rounded up to two significant digits of major units, so a budget never lands
+    /// below what it was sized for.
+    private func roundUp(_ minorAmount: Double) -> Int {
+        let scale = pow(10, Double(CurrencyUtils.fractionDigits(for: dataset.currency)))
+        let major = minorAmount / scale
+        guard major > 0 else { return 0 }
+        let step = pow(10, floor(log10(major)) - 1)
+        return minor((major / step).rounded(.up) * step)
     }
 }
 #endif
