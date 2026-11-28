@@ -27,9 +27,41 @@ class LogoGraphic: UIView {
         fatalError("init(coder:) has not been implemented")
     }
     
+    /// The art drawn for the exact space (see `LoginPatternView`), shown instead of the picture on a
+    /// phone when the picture would be cropped or shrunk.
+    private let drawnArtView: LoginPatternView = {
+        let view = LoginPatternView()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.isHidden = true
+        view.layer.cornerRadius = CornerRadius.extraLarge
+        view.clipsToBounds = true
+        return view
+    }()
+
+    private lazy var drawnArtSides: [NSLayoutConstraint] = [
+        drawnArtView.leadingAnchor.constraint(equalTo: loginImageView.leadingAnchor),
+        drawnArtView.trailingAnchor.constraint(equalTo: loginImageView.trailingAnchor),
+    ]
+
+    /// Lines the drawn art up with other content (the Login fields). The square picture sits in the
+    /// middle, so its own wider frame never showed; the drawn art fills its frame, so it does.
+    func alignDrawnArt(leading: NSLayoutXAxisAnchor, trailing: NSLayoutXAxisAnchor, inset: CGFloat = 0) {
+        NSLayoutConstraint.deactivate(drawnArtSides)
+        drawnArtSides = [
+            drawnArtView.leadingAnchor.constraint(equalTo: leading, constant: inset),
+            drawnArtView.trailingAnchor.constraint(equalTo: trailing, constant: -inset),
+        ]
+        NSLayoutConstraint.activate(drawnArtSides)
+    }
+
     private func setupView() {
         addSubview(loginImageView)
+        addSubview(drawnArtView)
         translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            drawnArtView.topAnchor.constraint(equalTo: loginImageView.topAnchor),
+            drawnArtView.bottomAnchor.constraint(equalTo: loginImageView.bottomAnchor),
+        ] + drawnArtSides)
         
         setupConstraints()
     }
@@ -89,7 +121,16 @@ class LogoGraphic: UIView {
         guard let image = loginImageView.image, bounds.width > 0, bounds.height > 0 else { return }
         let visible = fillsWidth ? bounds : AVMakeRect(aspectRatio: image.size, insideRect: bounds)
         let shrunk = visible.height < Metrics.loginHeroHeight - 0.5
-        guard fillsWidth || shrunk else {
+        // Arthur: a crop works on the iPad's big space; on a phone (the Duo, a short iPhone) the
+        // picture's square shape does not fit, so a version drawn for the space is shown instead.
+        // A phone wider than any iPhone is the open Duo: there the square picture leaves wide empty
+        // sides, so it gets the drawn version too.
+        let widerThanIPhone = bounds.width > 500  // the widest iPhone is 440 pt
+        let drawsArt = (fillsWidth || shrunk || widerThanIPhone)
+            && traitCollection.userInterfaceIdiom == .phone
+        drawnArtView.isHidden = !drawsArt
+        loginImageView.alpha = drawsArt ? 0 : 1
+        guard fillsWidth || shrunk, !drawsArt else {
             loginImageView.layer.mask = nil
             return
         }

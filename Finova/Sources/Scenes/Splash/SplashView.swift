@@ -45,5 +45,10 @@ class SplashView: UIView {
             loginImageView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing3),
             loginImageView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing3)
         ])
+        // The same side edges as the Login fields, so the drawn art (open or closed Duo) does not
+        // jump sideways when Login takes over.
+        loginImageView.alignDrawnArt(
+            leading: safeAreaLayoutGuide.leadingAnchor, trailing: safeAreaLayoutGuide.trailingAnchor,
+            inset: Metrics.spacing8)
     }
 }

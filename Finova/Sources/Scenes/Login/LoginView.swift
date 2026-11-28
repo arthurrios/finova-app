@@ -367,6 +367,8 @@ final class LoginView: UIView {
                     lessThanOrEqualTo: safeAreaLayoutGuide.bottomAnchor, constant: -Metrics.spacing4),
             ]
             NSLayoutConstraint.activate(compactImageConstraints)
+            loginImageView.alignDrawnArt(
+                leading: emailTextField.leadingAnchor, trailing: emailTextField.trailingAnchor)
             // The text never gives way to that rule; only the image does.
             for label in [welcomeTitleLabel, welcomeSubtitleLabel] {
                 label.setContentCompressionResistancePriority(.required, for: .vertical)
