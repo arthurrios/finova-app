@@ -1678,6 +1678,27 @@ class MonthCarouselCell: UICollectionViewCell {
         applyCardFaces()
     }
 
+    /// On the open Duo both lists reach the bottom of the page, under the + button in the corner. A
+    /// clear footer lets the last row scroll up above the button. The iPad's lists already end above
+    /// the button, and a phone's list does not reach it, so they get no footer.
+    private func keepLastRowsClearOfAddButton() {
+        let height: CGFloat = usesOneCard ? Metrics.addButtonSize + Metrics.spacing4 : 0
+        for table in [transactionTableView, allocationsTableView] {
+            if height == 0 {
+                if table.tableFooterView?.tag == Self.addButtonFooterTag { table.tableFooterView = nil }
+                continue
+            }
+            guard table.tableFooterView == nil || table.tableFooterView?.tag == Self.addButtonFooterTag
+            else { continue }
+            let footer = UIView(frame: CGRect(x: 0, y: 0, width: table.bounds.width, height: height))
+            footer.tag = Self.addButtonFooterTag
+            footer.backgroundColor = .clear
+            table.tableFooterView = footer
+        }
+    }
+
+    private static let addButtonFooterTag = 0x5F00
+
     /// Which card faces show. A phone shows one card and flips between them. A wide screen shows the
     /// month card and the budget card together (the transactions stay on the right) and hides both
     /// flip buttons.
@@ -1692,6 +1713,7 @@ class MonthCarouselCell: UICollectionViewCell {
             monthCard.setFillsHeight(usesOneCard)
             budgetCard.setFillsHeight(usesOneCard)
         }
+        keepLastRowsClearOfAddButton()
         if usesOneCard {
             // The phone's fixed card height would fight the column-height one.
             monthCardHeightConstraint?.isActive = false

@@ -418,7 +418,7 @@ final class DashboardView: UIView {
       transactionsTableShimmerView.bottomAnchor.constraint(
         equalTo: bottomAnchor, constant: -Metrics.spacing4),
 
-      addButtonGlassContainer.centerXAnchor.constraint(equalTo: centerXAnchor),
+      addButtonCentered,
       addButtonGlassContainer.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
       addButtonGlassContainer.heightAnchor.constraint(equalToConstant: Metrics.addButtonSize),
       addButtonGlassContainer.widthAnchor.constraint(equalToConstant: Metrics.addButtonSize),
@@ -549,6 +549,7 @@ final class DashboardView: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
     keepCarouselOnPage()
+    placeAddButton()
 
     let cornerRadius = addButtonGlassContainer.bounds.height / 2
     addButtonGlassContainer.layer.cornerRadius = cornerRadius
@@ -563,6 +564,26 @@ final class DashboardView: UIView {
           roundedRect: addTransactionButton.bounds,
           cornerRadius: cornerRadius
         ).cgPath
+    }
+  }
+
+  /// The + button sits in the middle on a phone. On a wide layout (iPad, open iPhone Duo) it moves to
+  /// the bottom trailing corner (Arthur: "bottom right instead of the bottom mid"), with the same
+  /// margin as the page, so it stays off the left card column.
+  private lazy var addButtonCentered = addButtonGlassContainer.centerXAnchor.constraint(
+    equalTo: centerXAnchor)
+  private lazy var addButtonTrailing = addButtonGlassContainer.trailingAnchor.constraint(
+    equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4)
+
+  private func placeAddButton() {
+    let wide = LayoutMetrics.isWide(bounds.width)
+    guard addButtonTrailing.isActive != wide else { return }
+    if wide {
+      addButtonCentered.isActive = false
+      addButtonTrailing.isActive = true
+    } else {
+      addButtonTrailing.isActive = false
+      addButtonCentered.isActive = true
     }
   }
 
