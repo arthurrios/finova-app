@@ -157,6 +157,13 @@ class MonthCarouselCell: UICollectionViewCell {
     /// margin (the closed Duo's status capsule; 0 everywhere else).
     private var monthCardPhoneTrailing: NSLayoutConstraint?
     private var cardTrailingInset: CGFloat = 0
+    /// The slim bar's pins to the month card (top, sides). Built once; activated again whenever the
+    /// card comes back from the wide layout's column (`applyLayoutMode`).
+    lazy var collapsedBarPins: [NSLayoutConstraint] = [
+        collapsedBar.topAnchor.constraint(equalTo: monthCard.topAnchor),
+        collapsedBar.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
+        collapsedBarTrailing,
+    ]
     lazy var collapsedBarTrailing = collapsedBar.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor)
     /// True while a finger that went down on a folded page is still down. The drag that opens the
     /// card must not also pull the dashboard's refresh.
@@ -1753,6 +1760,10 @@ class MonthCarouselCell: UICollectionViewCell {
             contentView.addSubview(budgetCard)
             compactConstraints = makePhoneCardConstraints()
             NSLayoutConstraint.activate(compactConstraints)
+            // The slim bar is pinned to the month card. Moving the card into the wide column removed
+            // those pins, so after the Duo was opened and closed the folded bar kept an old frame: at
+            // the left edge and too short. Pin it to the card again.
+            NSLayoutConstraint.activate(collapsedBarPins)
         }
         applyCardFaces()
     }
@@ -2268,10 +2279,7 @@ extension MonthCarouselCell {
         collapseBackdrop.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(collapseBackdrop)
         contentView.addSubview(collapsedBar)
-        NSLayoutConstraint.activate([
-            collapsedBar.topAnchor.constraint(equalTo: monthCard.topAnchor),
-            collapsedBar.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
-            collapsedBarTrailing,
+        NSLayoutConstraint.activate(collapsedBarPins + [
             collapsedBar.heightAnchor.constraint(equalToConstant: Self.collapsedBarHeight),
 
             // From the cell's top, so the folded card is fully covered (the bar's round corners
