@@ -37,6 +37,21 @@ class SplashView: UIView {
         setupConstraints()
     }
     
+    /// The open Duo upright: the image starts below the status capsule, as on Login, so Login (shown
+    /// on top) covers it and no strip of it shows above Login. iPhones never meet this rule.
+    private lazy var belowCapsuleTop = loginImageView.topAnchor.constraint(
+        greaterThanOrEqualTo: topAnchor)
+
+    override func layoutSubviews() {
+        if let window, window.cornerCapsuleWidth > 0 {
+            belowCapsuleTop.constant = window.safeAreaInsets.top
+            belowCapsuleTop.isActive = true
+        } else {
+            belowCapsuleTop.isActive = false
+        }
+        super.layoutSubviews()
+    }
+
     private func setupConstraints() {
         NSLayoutConstraint.activate([
             logoImageView.centerXAnchor.constraint(equalTo: centerXAnchor),

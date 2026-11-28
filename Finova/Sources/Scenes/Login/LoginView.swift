@@ -191,10 +191,12 @@ final class LoginView: UIView {
         // a gap below the status bar; a phone keeps its original layout under the Dynamic Island.
         let gap: CGFloat
         if window.cornerCapsuleWidth > 0 {
-            // The open Duo in portrait: the app takes the status capsule's top inset away so headers
-            // stay short (see `AppNavigationController`), but the image is wider than the space left of
-            // the capsule, so it starts below the capsule, where it started before.
-            gap = window.safeAreaInsets.top
+            // The open Duo in portrait: the image is wider than the space left of the status capsule,
+            // so it starts below the capsule. Inside the navigation stack the app takes the capsule's
+            // top inset away (see `AppNavigationController`); shown on top of Splash, Login keeps it.
+            // So only the part the screen does not already leave is added.
+            let screenTop = superview?.safeAreaInsets.top ?? 0
+            gap = max(0, window.safeAreaInsets.top - screenTop)
         } else {
             gap = isWideLayout
                 ? Metrics.spacing4
