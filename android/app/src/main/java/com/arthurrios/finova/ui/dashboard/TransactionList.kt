@@ -369,7 +369,8 @@ internal fun DeleteBackground() {
 }
 
 /** iOS `DateFormatter.fullDateFormatter`: always dd/MM/yyyy, whatever the language. */
-private val DateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+// Display only, in the user's own order (en_US 12/20/2026, pt_BR 20/12/2026).
+private val DateFormatter: DateTimeFormatter get() = com.arthurrios.finova.ui.format.LocaleDates.numericDate()
 
 /** iOS `DateFormatter.dayFormatter`: the day only ("26"), for the dashboard list. */
 private val DayFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd")

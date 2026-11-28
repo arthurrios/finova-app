@@ -92,9 +92,9 @@ class FxMathTest {
     }
 
     @Test fun formatsChangeWithARealMinusAndAPoint() {
-        assertEquals("+8.0%", FxMath.formatChange(80))
-        assertEquals("−2.3%", FxMath.formatChange(-23))
-        assertEquals("0.0%", FxMath.formatChange(0))
+        assertEquals("+8.0%", FxMath.formatChange(80, java.util.Locale.US))
+        assertEquals("−2.3%", FxMath.formatChange(-23, java.util.Locale.US))
+        assertEquals("0.0%", FxMath.formatChange(0, java.util.Locale.US))
     }
 
     @Test fun toneMeansGoodOrBadForTheUser() {

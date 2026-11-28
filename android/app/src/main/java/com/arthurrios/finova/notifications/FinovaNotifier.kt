@@ -74,9 +74,9 @@ class FinovaNotifier(private val context: Context) {
                 s(R.string.notif_statement_check_title), s(R.string.notif_statement_check_body, item.cardName, money(item.amount)), "creditCardStatement",
             )
             is PlannedNotification.NegativeBalanceTomorrow -> {
-                // Month first in English, day first elsewhere, as iOS formats it.
-                val pattern = if (Locale.getDefault().language == "en") "MM/dd" else "dd/MM"
-                Triple(s(R.string.notif_negative_title), s(R.string.notif_negative_tomorrow, item.day.format(DateTimeFormatter.ofPattern(pattern))), "negativeBalance")
+                // Day and month in the order of the phone's REGION (en_GB is day first), as iOS does.
+                val date = item.day.format(com.arthurrios.finova.ui.format.LocaleDates.numericDayMonth())
+                Triple(s(R.string.notif_negative_title), s(R.string.notif_negative_tomorrow, date), "negativeBalance")
             }
         }
     }

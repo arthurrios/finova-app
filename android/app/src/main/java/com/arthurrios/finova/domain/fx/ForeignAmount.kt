@@ -131,10 +131,19 @@ object FxMath {
         return if (n >= 0) (2 * n + d) / (2 * d) else -((-2 * n + d) / (2 * d))
     }
 
-    /** `+8.0%`, `−2.3%`, `0.0%` (never `−0.0%`), with a real minus and always a point. */
-    fun formatChange(tenths: Long): String {
+    /**
+     * The size of a change without sign or "%", in the phone's decimal mark: 80 → "8.0" (en_US),
+     * "8,0" (pt_BR). Shared by the badge and its TalkBack label. Integer math, like iOS.
+     */
+    fun changeMagnitude(tenths: Long, locale: java.util.Locale = java.util.Locale.getDefault()): String {
         val magnitude = kotlin.math.abs(tenths)
-        val body = "${magnitude / 10}.${magnitude % 10}%"
+        val mark = java.text.DecimalFormatSymbols.getInstance(locale).decimalSeparator
+        return "${magnitude / 10}$mark${magnitude % 10}"
+    }
+
+    /** `+8.0%` (en_US), `+8,0%` (pt_BR), `−2.3%`, `0.0%` (never `−0.0%`), with a real minus. */
+    fun formatChange(tenths: Long, locale: java.util.Locale = java.util.Locale.getDefault()): String {
+        val body = changeMagnitude(tenths, locale) + "%"
         return when {
             tenths > 0 -> "+$body"
             tenths < 0 -> "−$body"

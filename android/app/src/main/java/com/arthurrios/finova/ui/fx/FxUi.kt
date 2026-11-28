@@ -49,13 +49,17 @@ object FxFormat {
         runCatching { Currency.getInstance(currency).getSymbol(locale) }.getOrDefault(currency)
 
     /**
-     * `US$ 5,000.00`: the phone's symbol for the currency, the digits in the money's own style
-     * (1,000.00), so a dollar amount never reads like a reais one next to it.
+     * A foreign amount in the phone's own number style, matching iOS: pt_BR "US$ 5.000,00",
+     * en_US "$5,000.00" / "€4,500.00", with the currency's own decimal places. Display only.
      */
-    fun amount(amountMinor: Long, currency: String): String {
+    fun amount(amountMinor: Long, currency: String, locale: Locale = Locale.getDefault()): String {
         val digits = FxCurrency.digits(currency)
-        val format = DecimalFormat("#,##0" + if (digits > 0) "." + "0".repeat(digits) else "", DecimalFormatSymbols(Locale.US))
-        return symbol(currency) + " " + format.format(BigDecimal.valueOf(amountMinor, digits))
+        val format = NumberFormat.getCurrencyInstance(locale).apply {
+            runCatching { this.currency = Currency.getInstance(currency) }
+            minimumFractionDigits = digits
+            maximumFractionDigits = digits
+        }
+        return format.format(BigDecimal.valueOf(amountMinor, digits))
     }
 
     /** `US$ 1 = R$ 5,7651` */
@@ -90,10 +94,10 @@ object FxFormat {
 
     /** Short date for rate labels: 26/11. */
     fun shortDate(epochSeconds: Long): String =
-        Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM"))
+        Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).format(com.arthurrios.finova.ui.format.LocaleDates.numericDayMonth())
 
     fun fullDate(epochSeconds: Long): String =
-        Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+        Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).format(com.arthurrios.finova.ui.format.LocaleDates.numericDate())
 
     fun shortTime(epochSeconds: Long): String =
         Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault())
@@ -119,7 +123,7 @@ fun FxBadge(tenths: Long, isIncome: Boolean, isLocked: Boolean, modifier: Modifi
         FxBadgeTone.Bad -> FinovaColors.MainRed
         FxBadgeTone.Neutral -> FinovaColors.Gray500
     }
-    val magnitude = "%.1f".format(Locale.ROOT, kotlin.math.abs(tenths) / 10.0)
+    val magnitude = FxMath.changeMagnitude(tenths)
     val a11y = when {
         tenths > 0 -> stringResource(R.string.fx_badge_a11y_up, magnitude)
         tenths < 0 -> stringResource(R.string.fx_badge_a11y_down, magnitude)

@@ -111,7 +111,8 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
 private val CardShape = RoundedCornerShape(CornerRadius.ExtraLarge)
-private val DayMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+// Display only, in the user's own order (en_US 12/20/2026, pt_BR 20/12/2026).
+private val DayMonthYear: DateTimeFormatter get() = com.arthurrios.finova.ui.format.LocaleDates.numericDate()
 
 /** The transaction list's row height, so the rows here read as the same kind of table. */
 private val RowHeight = 60.dp
