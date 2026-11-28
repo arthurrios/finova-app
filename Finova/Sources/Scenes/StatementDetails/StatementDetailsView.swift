@@ -154,6 +154,39 @@ final class StatementDetailsView: UIView {
         equalTo: safeAreaLayoutGuide.bottomAnchor)
     private let maxTransactionsTableHeight: CGFloat = 300
 
+    // Phone layout: the summary on top, the transactions under it, both full width.
+    private lazy var summaryTrailingFull = summaryCard.trailingAnchor.constraint(
+        equalTo: scrollContentView.trailingAnchor, constant: -Metrics.spacing4)
+    private lazy var transactionsBelowSummary = transactionsHeaderView.topAnchor.constraint(
+        equalTo: paidInfoLabel.bottomAnchor, constant: Metrics.spacing4)
+    private lazy var transactionsLeadingFull = transactionsHeaderView.leadingAnchor.constraint(
+        equalTo: scrollContentView.leadingAnchor, constant: Metrics.spacing4)
+    private var phoneColumnConstraints: [NSLayoutConstraint] {
+        [summaryTrailingFull, transactionsBelowSummary, transactionsLeadingFull]
+    }
+    /// Open iPhone Duo (Arthur's balanced layout): the summary on the left, the transactions on the
+    /// right from the top; the summary stretches to end with the list, its rows spread evenly.
+    private lazy var twoColumnConstraints: [NSLayoutConstraint] = [
+        summaryCard.widthAnchor.constraint(
+            equalTo: scrollContentView.widthAnchor, multiplier: LayoutMetrics.leadingColumnFraction,
+            constant: -Metrics.spacing4),
+        transactionsHeaderView.topAnchor.constraint(
+            equalTo: scrollContentView.topAnchor, constant: Metrics.spacing4),
+        transactionsHeaderView.leadingAnchor.constraint(
+            equalTo: summaryCard.trailingAnchor, constant: LayoutMetrics.columnGap),
+        paidInfoLabel.bottomAnchor.constraint(equalTo: transactionsTableView.bottomAnchor),
+    ]
+    private var usesTwoColumns = false
+
+    private func applyColumns() {
+        let two = LayoutMetrics.showsOneCard(width: bounds.width, idiom: traitCollection.userInterfaceIdiom)
+        guard two != usesTwoColumns else { return }
+        usesTwoColumns = two
+        NSLayoutConstraint.deactivate(two ? phoneColumnConstraints : twoColumnConstraints)
+        NSLayoutConstraint.activate(two ? twoColumnConstraints : phoneColumnConstraints)
+        summaryStackView.distribution = two ? .equalSpacing : .fill
+    }
+
     // MARK: - Footer
     private lazy var actionButtonsContainerView: UIView = {
         let view = UIView()
@@ -294,7 +327,7 @@ final class StatementDetailsView: UIView {
             // Summary card
             summaryCard.topAnchor.constraint(equalTo: scrollContentView.topAnchor, constant: Metrics.spacing4),
             summaryCard.leadingAnchor.constraint(equalTo: scrollContentView.leadingAnchor, constant: Metrics.spacing4),
-            summaryCard.trailingAnchor.constraint(equalTo: scrollContentView.trailingAnchor, constant: -Metrics.spacing4),
+            summaryTrailingFull,
 
             summaryStackView.topAnchor.constraint(equalTo: summaryCard.topAnchor, constant: Metrics.spacing4),
             summaryStackView.leadingAnchor.constraint(equalTo: summaryCard.leadingAnchor, constant: Metrics.spacing4),
@@ -304,11 +337,11 @@ final class StatementDetailsView: UIView {
             // Paid info label
             paidInfoLabel.topAnchor.constraint(equalTo: summaryCard.bottomAnchor, constant: Metrics.spacing3),
             paidInfoLabel.leadingAnchor.constraint(equalTo: scrollContentView.leadingAnchor, constant: Metrics.spacing4),
-            paidInfoLabel.trailingAnchor.constraint(equalTo: scrollContentView.trailingAnchor, constant: -Metrics.spacing4),
+            paidInfoLabel.trailingAnchor.constraint(equalTo: summaryCard.trailingAnchor),
 
             // Transactions section
-            transactionsHeaderView.topAnchor.constraint(equalTo: paidInfoLabel.bottomAnchor, constant: Metrics.spacing4),
-            transactionsHeaderView.leadingAnchor.constraint(equalTo: scrollContentView.leadingAnchor, constant: Metrics.spacing4),
+            transactionsBelowSummary,
+            transactionsLeadingFull,
             transactionsHeaderView.trailingAnchor.constraint(equalTo: scrollContentView.trailingAnchor, constant: -Metrics.spacing4),
 
             transactionsTableView.topAnchor.constraint(equalTo: transactionsHeaderView.bottomAnchor),
@@ -426,7 +459,16 @@ final class StatementDetailsView: UIView {
     private func updateTransactionsTableHeight() {
         guard !transactions.isEmpty else { return }
         let contentHeight = transactionsContentHeight
-        if LayoutMetrics.isWide(bounds.width), scrollView.bounds.height > 0 {
+        if usesTwoColumns, scrollView.bounds.height > 0 {
+            // Open Duo: the list takes exactly the visible height and scrolls inside, so the summary
+            // beside it (which ends with the list) stays one screen tall.
+            scrollContentView.layoutIfNeeded()
+            let visibleHeight = scrollView.bounds.height
+                - scrollView.adjustedContentInset.top - scrollView.adjustedContentInset.bottom
+            let fill = visibleHeight - transactionsHeaderView.frame.maxY - Metrics.spacing4
+            setTableHeight(max(100, fill))
+            transactionsTableView.isScrollEnabled = contentHeight > fill
+        } else if LayoutMetrics.isWide(bounds.width), scrollView.bounds.height > 0 {
             // Where the list starts depends on the summary card above it: settle that first.
             scrollContentView.layoutIfNeeded()
             let visibleHeight = scrollView.bounds.height
@@ -449,6 +491,7 @@ final class StatementDetailsView: UIView {
     }
 
     override func layoutSubviews() {
+        applyColumns()
         super.layoutSubviews()
         // The fill height depends on where the list starts and how tall the scroll area is.
         guard LayoutMetrics.isWide(bounds.width) else { return }

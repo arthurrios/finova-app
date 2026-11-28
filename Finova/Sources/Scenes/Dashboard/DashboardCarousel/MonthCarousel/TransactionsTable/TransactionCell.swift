@@ -476,6 +476,16 @@ public final class TransactionCell: UITableViewCell {
     valueTrailingToEdge.isActive = isStatement
   }
 
+  override public func layoutSubviews() {
+    super.layoutSubviews()
+    // The swipe moves `contentView` by setting its frame, and a row whose list got wider kept the old
+    // content width; the hidden delete panel (just right of the content) then showed on every row.
+    // Closed rows keep their content exactly as wide as the row. On a phone the two already match.
+    if contentView.frame.origin.x == 0, contentView.frame.width != bounds.width {
+      contentView.frame.size.width = bounds.width
+    }
+  }
+
   @objc
   private func handlePan(_ gesture: UIPanGestureRecognizer) {
     let fullWidth = contentView.bounds.width
