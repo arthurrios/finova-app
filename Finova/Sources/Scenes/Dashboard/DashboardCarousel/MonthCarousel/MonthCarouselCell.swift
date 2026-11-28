@@ -150,6 +150,10 @@ class MonthCarouselCell: UICollectionViewCell {
     var collapseVisibilityObservation: ValueVisibilityObservation?
     let foldGestureDelegate = SimultaneousGestureDelegate()
     /// The folded bar's right edge; it ends before the closed Duo's status capsule.
+    /// The month card's right edge in the phone layout, and how far it is moved in from the page
+    /// margin (the closed Duo's status capsule; 0 everywhere else).
+    private var monthCardPhoneTrailing: NSLayoutConstraint?
+    private var cardTrailingInset: CGFloat = 0
     lazy var collapsedBarTrailing = collapsedBar.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor)
     /// True while a finger that went down on a folded page is still down. The drag that opens the
     /// card must not also pull the dashboard's refresh.
@@ -1694,17 +1698,22 @@ class MonthCarouselCell: UICollectionViewCell {
         // Kept so a short screen can fold the card (`setCardCollapsed`).
         searchTopToCard = searchTop
         allocationsTopToCard = allocationsTop
+        // The card's right edge moves in on the closed iPhone Duo (`keepCardButtonsInSafeArea`); the
+        // lists keep the full width, so they hang off the page margin, not off the card.
+        let cardTrailing = monthCard.trailingAnchor.constraint(
+            equalTo: contentView.trailingAnchor, constant: -(Metrics.spacing4 + cardTrailingInset))
+        monthCardPhoneTrailing = cardTrailing
         return [
             monthCard.topAnchor.constraint(equalTo: contentView.topAnchor, constant: Metrics.spacing4),
             monthCard.leadingAnchor.constraint(
                 equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
-            monthCard.trailingAnchor.constraint(
-                equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
+            cardTrailing,
             budgetCard.topAnchor.constraint(equalTo: monthCard.topAnchor),
             budgetCard.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
             budgetCard.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
             listColumnGuide.leadingAnchor.constraint(equalTo: monthCard.leadingAnchor),
-            listColumnGuide.trailingAnchor.constraint(equalTo: monthCard.trailingAnchor),
+            listColumnGuide.trailingAnchor.constraint(
+                equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
             searchTop,
             allocationsTop,
         ]
@@ -1888,12 +1897,23 @@ class MonthCarouselCell: UICollectionViewCell {
     /// two-column layout keeps the card in the left column, far from a right-side inset.
     func keepCardButtonsInSafeArea() {
         let rightInset = window?.safeAreaInsets.right ?? 0
-        let inset = isWideLayout ? 0 : max(0, rightInset - Metrics.spacing4 - Metrics.spacing6)
+        // Closed iPhone Duo (Arthur: "narrow the card"): the status capsule sits over the card's top
+        // right corner, so the whole card ends before it, as the folded bar does. Every other screen
+        // keeps the full-width card: an iPhone has no side inset, and the open Duo and the iPad put
+        // the card in the left column.
+        let cardInset = !isWideLayout && collapsesCardOnScroll ? max(0, rightInset - Metrics.spacing4) : 0
+        if cardTrailingInset != cardInset {
+            cardTrailingInset = cardInset
+            monthCardPhoneTrailing?.constant = -(Metrics.spacing4 + cardInset)
+        }
+        // What is left of the inset after the card moved in: the header buttons step in by the part
+        // wider than their own 40 pt of padding, and the folded bar ends before the capsule.
+        let inset = isWideLayout ? 0 : max(0, rightInset - cardInset - Metrics.spacing4 - Metrics.spacing6)
         monthCard.setHeaderTrailingInset(inset)
         budgetCard.setHeaderTrailingInset(inset)
         // The folded bar is short enough to end before the capsule (the coordinator's check shot:
         // the capsule covered its right end), so the bar itself moves in, not only its contents.
-        let barInset = isWideLayout ? 0 : max(0, rightInset - Metrics.spacing4)
+        let barInset = isWideLayout ? 0 : max(0, rightInset - cardInset - Metrics.spacing4)
         if collapsedBarTrailing.constant != -barInset { collapsedBarTrailing.constant = -barInset }
         collapsedBar.setTrailingInset(0)
     }
