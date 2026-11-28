@@ -1091,7 +1091,20 @@ class MonthCarouselCell: UICollectionViewCell {
             + Metrics.spacing4 + 10  // bottom padding
             + Metrics.addButtonSize + Metrics.spacing6  // the floating + button
         let shared = max(200, cellHeight - fixed)
-        let half = max(100, (shared / 2).rounded(.down))
+        var half = max(100, (shared / 2).rounded(.down))
+        // When the left column ends lower than the lists (the open iPhone Duo: month card and budget
+        // card only), the lists grow so their bottom meets the budget card's bottom; the + button
+        // then floats over the list, as on iPhone. Worked out from the last layout's frames: the
+        // categories list starts at (its top - transactions height + T), so both lists at height h
+        // end at cardBottom when h = (cardBottom - its top + transactions height) / 2. Never shrinks.
+        let cardBottom = budgetCard.isHidden
+            ? 0 : budgetCard.convert(budgetCard.bounds, to: contentView).maxY
+        let listTop = allocationsTableView.convert(allocationsTableView.bounds, to: contentView).minY
+        if cardBottom > 0, cardBottom <= cellHeight, !transactionTableView.isHidden,
+           !allocationsTableView.isHidden, listTop > 0 {
+            let meetCard = (cardBottom - listTop + transactionTableView.bounds.height) / 2
+            half = max(half, meetCard.rounded(.down))
+        }
         return (half, half)
     }
 
