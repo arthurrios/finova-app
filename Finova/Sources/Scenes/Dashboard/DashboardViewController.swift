@@ -2686,7 +2686,13 @@ extension DashboardViewController {
         }
         
         let keyboardHeight = keyboardFrame.height
-        
+
+        // On a short screen (the iPhone Duo's outer one) the open card pushes the search below the
+        // keyboard's top. Folding the card brings the search up under the slim bar, in view.
+        if currentCell.collapsesCardOnScroll {
+            currentCell.setCardCollapsed(true, animated: true)
+        }
+
         // Scroll collection view to ensure cell is visible above keyboard
         if let indexPath = contentView.monthCarousel.indexPath(for: currentCell) {
             contentView.monthCarousel.scrollToItem(

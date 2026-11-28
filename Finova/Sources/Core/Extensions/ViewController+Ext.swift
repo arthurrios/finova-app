@@ -122,19 +122,24 @@ extension UIViewController {
     view.endEditing(true)
   }
 
+  /// Lifts the whole screen just enough to keep the focused field 16 pt above the keyboard. It
+  /// used to lift by half the keyboard height, which on a short screen (the iPhone Duo's outer
+  /// screen) left the lower fields under the keyboard and on a tall one lifted the top off screen.
   @objc private func keyboardWillShow(notification: Notification) {
-    guard
-      let keyboardFrame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+    guard let keyboardTop = UIView.keyboardTopInWindow(notification, window: view.window),
+          let field = view.focusedInput
     else { return }
-    let shift = keyboardFrame.height / 2
-    UIView.animate(withDuration: 1) {
-      self.view.frame.origin.y = -shift
+    let lift = view.keyboardLift(toShow: field, keyboardTop: keyboardTop)
+    let duration = notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double
+    UIView.animate(withDuration: duration ?? 0.25) {
+      self.view.transform = CGAffineTransform(translationX: 0, y: -lift)
     }
   }
 
   @objc private func keyboardWillHide(notification: Notification) {
-    UIView.animate(withDuration: 1) {
-      self.view.frame.origin.y = 0
+    let duration = notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double
+    UIView.animate(withDuration: duration ?? 0.25) {
+      self.view.transform = .identity
     }
   }
 }

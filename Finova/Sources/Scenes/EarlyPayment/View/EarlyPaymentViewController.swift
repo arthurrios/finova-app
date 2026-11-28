@@ -6,6 +6,8 @@
 import UIKit
 
 final class EarlyPaymentViewController: UIViewController {
+    /// Keeps the focused field above the keyboard.
+    private var keyboardAvoider: KeyboardScrollAvoider?
     let contentView: EarlyPaymentView
     let viewModel: EarlyPaymentViewModel
     weak var flowDelegate: EarlyPaymentFlowDelegate?
@@ -27,6 +29,7 @@ final class EarlyPaymentViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        keyboardAvoider = KeyboardScrollAvoider(root: view)
         view.addSubview(contentView)
         setupContentViewToBounds(contentView: contentView, respectingSafeArea: false)
         contentView.delegate = self

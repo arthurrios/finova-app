@@ -9,6 +9,8 @@ import Foundation
 import UIKit
 
 final class BudgetsViewController: UIViewController {
+    /// Keeps the focused field above the keyboard.
+    private var keyboardAvoider: KeyboardScrollAvoider?
     let contentView: BudgetsView
     let viewModel: BudgetsViewModel
     public weak var flowDelegate: BudgetsFlowDelegate?
@@ -31,6 +33,7 @@ final class BudgetsViewController: UIViewController {
     
     override func viewDidLoad() {
         super.viewDidLoad()
+        keyboardAvoider = KeyboardScrollAvoider(root: view)
         hideKeyboardWhenTappedAround()
         contentView.delegate = self
         contentView.suggestedAmount = { [weak self] in self?.viewModel.suggestedBudget(monthYearDate: $0) ?? 0 }
