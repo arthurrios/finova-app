@@ -524,7 +524,9 @@ final class DashboardView: UIView {
     monthCarousel.contentOffset.x = page * monthCarousel.bounds.width
     // A page decides phone or wide layout in its own layout pass. After the Duo opens on a page
     // that was flipped to its budget card, that pass did not come, and the phone layout was left
-    // stretched across the wide screen. Ask each page on screen for it.
+    // stretched across the wide screen. Ask each page on screen for it. Phones only (the Duo): an
+    // iPad never shows the one-card flip, and its turns and resizes already lay out correctly.
+    guard traitCollection.userInterfaceIdiom == .phone else { return }
     for cell in monthCarousel.visibleCells {
       cell.setNeedsLayout()
       cell.layoutIfNeeded()
