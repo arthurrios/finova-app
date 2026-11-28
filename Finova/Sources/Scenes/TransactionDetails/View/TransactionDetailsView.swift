@@ -653,7 +653,123 @@ final class TransactionDetailsView: UIView {
     setupConstraints()
   }
 
+  // MARK: - Columns
+
+  /// Phone layout: one column; the info card, the details card, then the optional sections.
+  private lazy var phoneColumnConstraints: [NSLayoutConstraint] = [
+    transactionInfoHeaderView.trailingAnchor.constraint(
+      equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
+    transactionDetailsHeaderView.topAnchor.constraint(
+      equalTo: transactionInfoContentView.bottomAnchor, constant: Metrics.spacing6),
+    transactionDetailsHeaderView.leadingAnchor.constraint(
+      equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
+    transactionDetailsHeaderView.trailingAnchor.constraint(
+      equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
+    tailStackView.topAnchor.constraint(
+      equalTo: transactionDetailsContentView.bottomAnchor, constant: Metrics.spacing4),
+    tailStackView.leadingAnchor.constraint(
+      equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
+    tailStackView.bottomAnchor.constraint(
+      equalTo: contentView.bottomAnchor, constant: -Metrics.spacing4),
+  ]
+
+  /// Open iPhone Duo (Arthur's balanced layout): the first cards on the left, the rest on the right
+  /// from the top. Either column can be the taller one, so the page ends below the taller.
+  private lazy var twoColumnSharedConstraints: [NSLayoutConstraint] = [
+    transactionInfoHeaderView.widthAnchor.constraint(
+      equalTo: contentView.widthAnchor, multiplier: LayoutMetrics.leadingColumnFraction,
+      constant: -Metrics.spacing4),
+    contentView.bottomAnchor.constraint(
+      greaterThanOrEqualTo: tailStackView.bottomAnchor, constant: Metrics.spacing4),
+    contentView.bottomAnchor.constraint(
+      greaterThanOrEqualTo: transactionDetailsContentView.bottomAnchor, constant: Metrics.spacing4),
+    contentView.bottomAnchor.constraint(
+      greaterThanOrEqualTo: transactionInfoContentView.bottomAnchor, constant: Metrics.spacing4),
+    // Otherwise the page could be any height above the taller column.
+    contentView.heightAnchor.constraint(equalToConstant: 0).withPriority(.fittingSizeLevel),
+  ]
+  /// Info on the left; details and the optional sections on the right.
+  private lazy var detailsOnRightConstraints: [NSLayoutConstraint] = [
+    transactionDetailsHeaderView.topAnchor.constraint(
+      equalTo: contentView.topAnchor, constant: Metrics.spacing4),
+    transactionDetailsHeaderView.leadingAnchor.constraint(
+      equalTo: transactionInfoHeaderView.trailingAnchor, constant: LayoutMetrics.columnGap),
+    transactionDetailsHeaderView.trailingAnchor.constraint(
+      equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
+    tailStackView.topAnchor.constraint(
+      equalTo: transactionDetailsContentView.bottomAnchor, constant: Metrics.spacing4),
+    tailStackView.leadingAnchor.constraint(equalTo: transactionDetailsHeaderView.leadingAnchor),
+  ]
+  /// Info and details on the left; the optional sections on the right.
+  private lazy var detailsOnLeftConstraints: [NSLayoutConstraint] = [
+    transactionDetailsHeaderView.topAnchor.constraint(
+      equalTo: transactionInfoContentView.bottomAnchor, constant: Metrics.spacing6),
+    transactionDetailsHeaderView.leadingAnchor.constraint(equalTo: transactionInfoHeaderView.leadingAnchor),
+    transactionDetailsHeaderView.trailingAnchor.constraint(equalTo: transactionInfoHeaderView.trailingAnchor),
+    tailStackView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: Metrics.spacing4),
+    tailStackView.leadingAnchor.constraint(
+      equalTo: transactionInfoHeaderView.trailingAnchor, constant: LayoutMetrics.columnGap),
+  ]
+
+  private enum Columns { case phone, detailsOnRight, detailsOnLeft }
+  private var columns = Columns.phone
+
+  private func constraints(for columns: Columns) -> [NSLayoutConstraint] {
+    switch columns {
+    case .phone: return phoneColumnConstraints
+    case .detailsOnRight: return twoColumnSharedConstraints + detailsOnRightConstraints
+    case .detailsOnLeft: return twoColumnSharedConstraints + detailsOnLeftConstraints
+    }
+  }
+
+  private func applyColumns() {
+    let wanted: Columns
+    if LayoutMetrics.showsOneCard(width: bounds.width, idiom: traitCollection.userInterfaceIdiom) {
+      // The split that makes the two columns closest in height. The optional sections are often
+      // all hidden; then the details card goes on the right.
+      let info = Self.fittingHeight(transactionInfoHeaderView) + Self.fittingHeight(transactionInfoContentView)
+      let details = Self.fittingHeight(transactionDetailsHeaderView)
+        + Self.fittingHeight(transactionDetailsContentView) + Metrics.spacing6
+      let tail = tailStackView.arrangedSubviews.contains { !$0.isHidden }
+        ? Self.fittingHeight(tailStackView) : 0
+      let leftAlone = abs(info - (details + tail))
+      let leftWithDetails = abs(info + details - tail)
+      // A card's height shifts a little with its column's width, so a switch must win clearly;
+      // otherwise the page could flip back and forth between layout passes.
+      let margin: CGFloat = 40
+      switch columns {
+      case .detailsOnLeft: wanted = leftAlone + margin < leftWithDetails || tail == 0 ? .detailsOnRight : .detailsOnLeft
+      case .detailsOnRight: wanted = tail > 0 && leftWithDetails + margin < leftAlone ? .detailsOnLeft : .detailsOnRight
+      case .phone: wanted = tail > 0 && leftWithDetails < leftAlone ? .detailsOnLeft : .detailsOnRight
+      }
+    } else {
+      wanted = .phone
+    }
+    guard wanted != columns else { return }
+    NSLayoutConstraint.deactivate(constraints(for: columns))
+    columns = wanted
+    NSLayoutConstraint.activate(constraints(for: wanted))
+  }
+
+  private static func fittingHeight(_ view: UIView) -> CGFloat {
+    view.bounds.width > 0
+      ? view.systemLayoutSizeFitting(
+        CGSize(width: view.bounds.width, height: UIView.layoutFittingCompressedSize.height),
+        withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+      : 0
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    // After the layout pass, so the cards have their real sizes to weigh. A change needs one more
+    // pass to place them.
+    let before = columns
+    applyColumns()
+    if columns != before { setNeedsLayout() }
+  }
+
   private func setupConstraints() {
+    NSLayoutConstraint.activate(phoneColumnConstraints)
     // Set content priorities to match TransactionCell behavior
     amountLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
     amountLabel.setContentHuggingPriority(.required, for: .horizontal)
@@ -716,8 +832,6 @@ final class TransactionDetailsView: UIView {
         equalTo: contentView.topAnchor, constant: Metrics.spacing4),
       transactionInfoHeaderView.leadingAnchor.constraint(
         equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
-      transactionInfoHeaderView.trailingAnchor.constraint(
-        equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
 
       transactionInfoContentView.topAnchor.constraint(
         equalTo: transactionInfoHeaderView.bottomAnchor),
@@ -727,12 +841,6 @@ final class TransactionDetailsView: UIView {
         equalTo: transactionInfoHeaderView.trailingAnchor),
 
       // Transaction details section
-      transactionDetailsHeaderView.topAnchor.constraint(
-        equalTo: transactionInfoContentView.bottomAnchor, constant: Metrics.spacing6),
-      transactionDetailsHeaderView.leadingAnchor.constraint(
-        equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
-      transactionDetailsHeaderView.trailingAnchor.constraint(
-        equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
 
       transactionDetailsContentView.topAnchor.constraint(
         equalTo: transactionDetailsHeaderView.bottomAnchor),
@@ -742,14 +850,8 @@ final class TransactionDetailsView: UIView {
         equalTo: transactionDetailsHeaderView.trailingAnchor),
 
       // Tail sections
-      tailStackView.topAnchor.constraint(
-        equalTo: transactionDetailsContentView.bottomAnchor, constant: Metrics.spacing4),
-      tailStackView.leadingAnchor.constraint(
-        equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
       tailStackView.trailingAnchor.constraint(
         equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
-      tailStackView.bottomAnchor.constraint(
-        equalTo: contentView.bottomAnchor, constant: -Metrics.spacing4),
 
       // Move to statement row
       moveToStatementContainer.heightAnchor.constraint(equalToConstant: Metrics.buttonHeight),
@@ -904,6 +1006,8 @@ final class TransactionDetailsView: UIView {
 
   // MARK: - Configuration
   func configure(with viewModel: TransactionDetailsViewModel) {
+    // The cards' heights change with the data, so the column split is weighed again.
+    defer { setNeedsLayout() }
     currentViewModel = viewModel
     if visibilityObservation == nil {
       visibilityObservation = ValueVisibilityStore.shared.observe { [weak self] _ in

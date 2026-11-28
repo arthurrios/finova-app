@@ -654,8 +654,6 @@ final class BudgetAllocationDetailsView: UIView {
                 equalTo: contentView.topAnchor, constant: Metrics.spacing4),
             summaryHeaderView.leadingAnchor.constraint(
                 equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
-            summaryHeaderView.trailingAnchor.constraint(
-                equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
 
             summaryContentView.topAnchor.constraint(equalTo: summaryHeaderView.bottomAnchor),
             summaryContentView.leadingAnchor.constraint(equalTo: summaryHeaderView.leadingAnchor),
@@ -666,20 +664,15 @@ final class BudgetAllocationDetailsView: UIView {
                 equalTo: summaryContentView.bottomAnchor, constant: Metrics.spacing6),
             historyPreviewView.leadingAnchor.constraint(
                 equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
-            historyPreviewView.trailingAnchor.constraint(
-                equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
+            historyPreviewView.trailingAnchor.constraint(equalTo: summaryHeaderView.trailingAnchor),
 
             // Transactions section
-            transactionsHeaderView.leadingAnchor.constraint(
-                equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
             transactionsHeaderView.trailingAnchor.constraint(
                 equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
 
             transactionsTableView.topAnchor.constraint(equalTo: transactionsHeaderView.bottomAnchor),
             transactionsTableView.leadingAnchor.constraint(equalTo: transactionsHeaderView.leadingAnchor),
             transactionsTableView.trailingAnchor.constraint(equalTo: transactionsHeaderView.trailingAnchor),
-            transactionsTableView.bottomAnchor.constraint(
-                equalTo: contentView.bottomAnchor, constant: -Metrics.spacing4),
 
             emptyStateView.topAnchor.constraint(equalTo: transactionsHeaderView.bottomAnchor),
             emptyStateView.leadingAnchor.constraint(equalTo: transactionsHeaderView.leadingAnchor),
@@ -710,6 +703,7 @@ final class BudgetAllocationDetailsView: UIView {
         transactionsBelowSummaryConstraint = transactionsHeaderView.topAnchor.constraint(
             equalTo: summaryContentView.bottomAnchor, constant: Metrics.spacing6)
         transactionsBelowSummaryConstraint?.isActive = true
+        NSLayoutConstraint.activate(phoneColumnConstraints)
 
         // Setup dynamic table height constraint
         transactionsTableHeightConstraint = transactionsTableView.heightAnchor.constraint(equalToConstant: 0)
@@ -840,14 +834,71 @@ final class BudgetAllocationDetailsView: UIView {
             historyPreviewView.configure(
                 series: series, selectedAnchor: selectedAnchor, isValuesHidden: ValueMask.isActive)
         }
-        // Deactivate first so the two are never active together.
-        if shows {
-            transactionsBelowSummaryConstraint?.isActive = false
+        placeTransactionsSection()
+    }
+
+    /// Phone: the transactions sit under the history card, or under the summary when there is no
+    /// history. Two columns: they start at the top of the right column, and the page ends below the
+    /// taller column.
+    private func placeTransactionsSection() {
+        let shows = !historyPreviewView.isHidden
+        // Deactivate first so two rules for one edge are never active together.
+        transactionsBelowSummaryConstraint?.isActive = false
+        transactionsBelowHistoryConstraint?.isActive = false
+        pageEndsBelowHistory.isActive = false
+        if usesTwoColumns {
+            pageEndsBelowHistory.isActive = shows
+        } else if shows {
             transactionsBelowHistoryConstraint?.isActive = true
         } else {
-            transactionsBelowHistoryConstraint?.isActive = false
             transactionsBelowSummaryConstraint?.isActive = true
         }
+    }
+
+    // MARK: - Columns
+
+    /// Phone layout: one column, summary, history, then the transactions; full width.
+    private lazy var phoneColumnConstraints: [NSLayoutConstraint] = [
+        summaryHeaderView.trailingAnchor.constraint(
+            equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
+        transactionsHeaderView.leadingAnchor.constraint(
+            equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
+        transactionsTableView.bottomAnchor.constraint(
+            equalTo: contentView.bottomAnchor, constant: -Metrics.spacing4),
+    ]
+
+    /// Open iPhone Duo (Arthur's balanced layout): the summary and the history on the left, the
+    /// transactions on the right from the top.
+    private lazy var twoColumnConstraints: [NSLayoutConstraint] = [
+        summaryHeaderView.widthAnchor.constraint(
+            equalTo: contentView.widthAnchor, multiplier: LayoutMetrics.leadingColumnFraction,
+            constant: -Metrics.spacing4),
+        transactionsHeaderView.topAnchor.constraint(
+            equalTo: contentView.topAnchor, constant: Metrics.spacing4),
+        transactionsHeaderView.leadingAnchor.constraint(
+            equalTo: summaryHeaderView.trailingAnchor, constant: LayoutMetrics.columnGap),
+        contentView.bottomAnchor.constraint(
+            greaterThanOrEqualTo: transactionsTableView.bottomAnchor, constant: Metrics.spacing4),
+        contentView.bottomAnchor.constraint(
+            greaterThanOrEqualTo: emptyStateView.bottomAnchor, constant: Metrics.spacing4),
+        contentView.bottomAnchor.constraint(
+            greaterThanOrEqualTo: summaryContentView.bottomAnchor, constant: Metrics.spacing4),
+        // Otherwise the page could be any height above the taller column.
+        contentView.heightAnchor.constraint(equalToConstant: 0).withPriority(.fittingSizeLevel),
+    ]
+    private lazy var pageEndsBelowHistory = contentView.bottomAnchor.constraint(
+        greaterThanOrEqualTo: historyPreviewView.bottomAnchor, constant: Metrics.spacing4)
+    private var usesTwoColumns = false
+
+    override func layoutSubviews() {
+        let two = LayoutMetrics.showsOneCard(width: bounds.width, idiom: traitCollection.userInterfaceIdiom)
+        if two != usesTwoColumns {
+            usesTwoColumns = two
+            NSLayoutConstraint.deactivate(two ? phoneColumnConstraints : twoColumnConstraints)
+            placeTransactionsSection()
+            NSLayoutConstraint.activate(two ? twoColumnConstraints : phoneColumnConstraints)
+        }
+        super.layoutSubviews()
     }
 
     func refreshTransactions(with viewModel: BudgetAllocationDetailsViewModel) {

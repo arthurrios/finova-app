@@ -221,6 +221,18 @@ final class SettingsView: UIView {
 
         setupSections()
         setupConstraints()
+        columnSplitter = StackColumnSplitter(
+            stack: contentStackView,
+            sectionStarts: [preferencesHeaderView, dataHeaderView, notificationsHeaderView,
+                            guidesHeaderView, aboutHeaderView, accountHeaderView])
+    }
+
+    /// Open iPhone Duo: the sections split into two balanced columns.
+    private var columnSplitter: StackColumnSplitter?
+
+    override func layoutSubviews() {
+        columnSplitter?.update(for: self)
+        super.layoutSubviews()
     }
     
     private func setupSections() {

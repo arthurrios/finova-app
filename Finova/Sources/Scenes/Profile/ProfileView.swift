@@ -264,7 +264,13 @@ final class ProfileView: UIView {
 
         setupSections()
         setupConstraints()
+        columnSplitter = StackColumnSplitter(
+            stack: contentStackView,
+            sectionStarts: [financialHeaderView, generalHeaderView, accountHeaderView])
     }
+
+    /// Open iPhone Duo: the sections split into two balanced columns.
+    private var columnSplitter: StackColumnSplitter?
 
     private func setupSections() {
         // User info section
@@ -501,6 +507,7 @@ final class ProfileView: UIView {
     }
 
     override func layoutSubviews() {
+        columnSplitter?.update(for: self)
         super.layoutSubviews()
         largeAvatar.layer.cornerRadius = Metrics.profileLargeImageSize / 2
     }

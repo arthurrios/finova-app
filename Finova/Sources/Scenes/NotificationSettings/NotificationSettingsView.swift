@@ -218,6 +218,16 @@ final class NotificationSettingsView: UIView, KeepsScrollAreaFullWidth {
 
     setupSections()
     setupConstraints()
+    columnSplitter = StackColumnSplitter(
+      stack: contentStackView, sectionStarts: [localHeaderView, pushHeaderView])
+  }
+
+  /// Open iPhone Duo: the sections split into two balanced columns.
+  private var columnSplitter: StackColumnSplitter?
+
+  override func layoutSubviews() {
+    columnSplitter?.update(for: self)
+    super.layoutSubviews()
   }
 
   private func setupSections() {
