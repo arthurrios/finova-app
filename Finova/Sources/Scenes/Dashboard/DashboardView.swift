@@ -312,7 +312,36 @@ final class DashboardView: UIView {
   }()
   private var monthPageObservation: NSKeyValueObservation?
 
+  private let pageFoldGestureDelegate = SimultaneousGestureDelegate()
+
+  /// Arthur: on the closed Duo, a drag up anywhere on the dashboard folds the card, also on the
+  /// header and the month bar, which sit outside the month page and its own fold drag.
+  private func setupPageFoldDrag() {
+    let pan = UIPanGestureRecognizer(target: self, action: #selector(dashboardDragged(_:)))
+    pan.delegate = pageFoldGestureDelegate
+    pan.cancelsTouchesInView = false
+    addGestureRecognizer(pan)
+  }
+
+  @objc private func dashboardDragged(_ pan: UIPanGestureRecognizer) {
+    guard pan.state == .changed || pan.state == .ended else { return }
+    let move = pan.translation(in: self)
+    // The header is short: a finger that starts on it can travel only about 40 pt, so a smaller
+    // move, or a quick flick up, is enough here.
+    let flick = pan.state == .ended && pan.velocity(in: self).y < -300
+    guard move.y < -24 || flick, abs(move.y) > abs(move.x) * 1.5 else { return }
+    // The page in the middle of the carousel (its bounds are in content space).
+    let middleX = monthCarousel.bounds.midX
+    guard let cell = monthCarousel.visibleCells
+      .compactMap({ $0 as? MonthCarouselCell })
+      .first(where: { $0.frame.minX <= middleX && middleX < $0.frame.maxX }),
+      cell.collapsesCardOnScroll, !cell.isCardCollapsed
+    else { return }
+    cell.setCardCollapsed(true, animated: true)
+  }
+
   private func setupRefreshControl() {
+    setupPageFoldDrag()
     monthCarousel.refreshControl = pullToRefreshControl
     // A new month page can show a folded or an open card, so look again when the page moves.
     monthPageObservation = monthCarousel.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
