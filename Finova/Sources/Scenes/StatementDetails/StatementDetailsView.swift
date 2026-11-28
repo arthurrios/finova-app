@@ -138,6 +138,8 @@ final class StatementDetailsView: UIView {
         tableView.showsVerticalScrollIndicator = false
         tableView.translatesAutoresizingMaskIntoConstraints = false
         tableView.register(TransactionCell.self, forCellReuseIdentifier: TransactionCell.reuseID)
+        // No separator lines under the last row when the list is taller than its rows (wide screens).
+        tableView.tableFooterView = UIView()
         tableView.dataSource = self
         tableView.delegate = self
         return tableView
@@ -398,17 +400,46 @@ final class StatementDetailsView: UIView {
             transactionsTableHeightConstraint?.constant = 0
         } else {
             transactionsTableView.isHidden = false
-
-            let cellHeight: CGFloat = 67
-            let separatorHeight = CGFloat(max(0, transactions.count - 1)) * 1.0
-            let contentHeight = CGFloat(transactions.count) * cellHeight + separatorHeight
-            let finalHeight = min(contentHeight, maxTransactionsTableHeight)
-            transactionsTableHeightConstraint?.constant = finalHeight
-
-            transactionsTableView.isScrollEnabled = contentHeight > maxTransactionsTableHeight
-
+            updateTransactionsTableHeight()
             transactionsTableView.reloadData()
         }
+    }
+
+    private var transactionsContentHeight: CGFloat {
+        let cellHeight: CGFloat = 67
+        let separatorHeight = CGFloat(max(0, transactions.count - 1)) * 1.0
+        return CGFloat(transactions.count) * cellHeight + separatorHeight
+    }
+
+    /// Phone: the list is at most 300 pt and scrolls inside. Wide screen (iPad, iPhone Duo inner):
+    /// the list fills the screen down to the buttons (or the bottom), with no empty band under it,
+    /// and scrolls inside when it has more rows than fit. Arthur: every list on the wide screens
+    /// fills the height down to the last component.
+    private func updateTransactionsTableHeight() {
+        guard !transactions.isEmpty else { return }
+        let contentHeight = transactionsContentHeight
+        var maxHeight = maxTransactionsTableHeight
+        if LayoutMetrics.isWide(bounds.width), scrollView.bounds.height > 0 {
+            let tableTop = transactionsHeaderView.frame.maxY
+            let fill = scrollView.bounds.height - tableTop - Metrics.spacing4
+            maxHeight = max(maxTransactionsTableHeight, fill)
+            setTableHeight(maxHeight)
+        } else {
+            setTableHeight(min(contentHeight, maxHeight))
+        }
+        transactionsTableView.isScrollEnabled = contentHeight > maxHeight
+    }
+
+    private func setTableHeight(_ height: CGFloat) {
+        if transactionsTableHeightConstraint?.constant != height {
+            transactionsTableHeightConstraint?.constant = height
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // The fill height depends on where the list starts and how tall the scroll area is.
+        if LayoutMetrics.isWide(bounds.width) { updateTransactionsTableHeight() }
     }
 
     // MARK: - Info Row Helper
