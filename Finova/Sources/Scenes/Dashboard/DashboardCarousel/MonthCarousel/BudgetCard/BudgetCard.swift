@@ -429,6 +429,15 @@ final class BudgetCard: UIView {
         }
     }
 
+    /// Extra space on the right of the header buttons, so they stay clear of a corner camera.
+    /// 0 (the default) leaves the header as it always was.
+    func setHeaderTrailingInset(_ inset: CGFloat) {
+        guard headerHorizontalStackView.directionalLayoutMargins.trailing != inset else { return }
+        headerHorizontalStackView.directionalLayoutMargins = NSDirectionalEdgeInsets(
+            top: 0, leading: 0, bottom: 0, trailing: inset)
+        headerHorizontalStackView.isLayoutMarginsRelativeArrangement = inset > 0
+    }
+
     private func setupConstraints() {
         // Chart preferred height - extends downward from separator, may overlap footer
         let chartPreferredHeight = chartContainerView.heightAnchor.constraint(equalToConstant: 170)

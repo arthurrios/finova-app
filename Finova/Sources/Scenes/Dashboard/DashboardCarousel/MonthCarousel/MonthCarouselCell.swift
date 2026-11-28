@@ -1694,10 +1694,26 @@ class MonthCarouselCell: UICollectionViewCell {
     }
 
 
+    /// Keeps the cards' top-right buttons inside the window's safe area. The iPhone Duo's outer screen
+    /// has its camera in the top-right corner (a right safe-area inset of 84 pt and no top inset), so
+    /// the buttons move left of it and the card itself can sit right under the month bar. On iPhone
+    /// and iPad there is no side inset in portrait: the inset stays 0 and nothing moves.
+    ///
+    /// The phone layout's card is 16 pt in from the screen edge and its buttons 24 pt in from the card
+    /// edge, so they need only the part of the safe-area inset that is wider than those 40 pt. The
+    /// two-column layout keeps the card in the left column, far from a right-side inset.
+    func keepCardButtonsInSafeArea() {
+        let rightInset = window?.safeAreaInsets.right ?? 0
+        let inset = isWideLayout ? 0 : max(0, rightInset - Metrics.spacing4 - Metrics.spacing6)
+        monthCard.setHeaderTrailingInset(inset)
+        budgetCard.setHeaderTrailingInset(inset)
+    }
+
     override func layoutSubviews() {
         applyLayoutMode(forWidth: contentView.bounds.width)
         super.layoutSubviews()
         updateHistoryPreviewFit()
+        keepCardButtonsInSafeArea()
 
         // Always ensure the month card height is set/restored to original
         if monthCard.bounds.width > 0 {

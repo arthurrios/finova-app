@@ -487,25 +487,6 @@ final class DashboardView: UIView {
   private lazy var monthCarouselTopConstraint = monthCarousel.topAnchor.constraint(
     equalTo: monthSelectorView.bottomAnchor)
 
-  /// A screen with a side safe area but none on top has a camera in a top corner below the header
-  /// (the iPhone Duo's outer screen: right inset 84, top 0). iOS gives no height for it, so this uses
-  /// the measured bottom of the camera on that screen (157 pt from the top, Duo simulator, iOS 27.2):
-  /// the first card (16 pt inside its page) starts 8 pt below it, whatever the header height is.
-  /// iPhones and iPads have no side inset in portrait: no change.
-  private static let cornerCameraBottom: CGFloat = 157
-
-  private func keepCardsClearOfCornerCamera() {
-    let cornerCamera = (safeAreaInsets.right > 0 || safeAreaInsets.left > 0) && safeAreaInsets.top < 20
-    var gap: CGFloat = 0
-    if cornerCamera {
-      let cardTop = monthSelectorView.frame.maxY + Metrics.spacing4
-      gap = max(0, Self.cornerCameraBottom + Metrics.spacing2 - cardTop)
-    }
-    if monthCarouselTopConstraint.constant != gap {
-      monthCarouselTopConstraint.constant = gap
-    }
-  }
-
   /// The month carousel's width at the last layout. Zero until the first one.
   private var lastCarouselWidth: CGFloat = 0
 
@@ -528,7 +509,10 @@ final class DashboardView: UIView {
   override func safeAreaInsetsDidChange() {
     super.safeAreaInsetsDidChange()
     guard window != nil else { return }
-    keepCardsClearOfCornerCamera()
+    // The month cards move their buttons clear of a side inset (the Duo's corner camera).
+    for case let cell as MonthCarouselCell in monthCarousel.visibleCells {
+      cell.keepCardButtonsInSafeArea()
+    }
     let height = Metrics.headerHeight(forTopInset: safeAreaInsets.top)
     if headerHeightConstraint.constant != height {
       headerHeightConstraint.constant = height
@@ -538,7 +522,6 @@ final class DashboardView: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
     keepCarouselOnPage()
-    keepCardsClearOfCornerCamera()
 
     let cornerRadius = addButtonGlassContainer.bounds.height / 2
     addButtonGlassContainer.layer.cornerRadius = cornerRadius
