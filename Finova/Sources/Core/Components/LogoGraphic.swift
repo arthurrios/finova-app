@@ -116,6 +116,22 @@ class LogoGraphic: UIView {
         roundVisibleImage()
     }
 
+    /// The image may get shorter only on the iPhone Duo (its short screens need the room). Every other
+    /// phone keeps the 1.7.0 rule: exactly `loginHeroHeight`, required. With the lower priority a
+    /// 393 x 852 iPhone 16 Pro let the image change size (Arthur: "It was aligned to the inputs
+    /// before, it was good").
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        let priority: UILayoutPriority = LayoutMetrics.isIPhoneDuo(window) ? UILayoutPriority(740) : .required
+        guard fixedHeightConstraint.priority != priority else { return }
+        // A priority may not change between required and optional while the constraint is active.
+        let wasActive = fixedHeightConstraint.isActive
+        fixedHeightConstraint.isActive = false
+        fixedHeightConstraint.priority = priority
+        fixedHeightConstraint.isActive = wasActive
+    }
+
     private func roundVisibleImage() {
         let bounds = loginImageView.bounds
         guard let image = loginImageView.image, bounds.width > 0, bounds.height > 0 else { return }
@@ -126,7 +142,8 @@ class LogoGraphic: UIView {
         // A phone wider than any iPhone is the open Duo: there the square picture leaves wide empty
         // sides, so it gets the drawn version too.
         let widerThanIPhone = bounds.width > 500  // the widest iPhone is 440 pt
-        let drawsArt = (fillsWidth || shrunk || widerThanIPhone)
+        // A shorter picture is the Duo's outer screen only; an iPhone keeps the picture (1.7.0).
+        let drawsArt = (fillsWidth || widerThanIPhone || (shrunk && LayoutMetrics.isIPhoneDuo(window)))
             && traitCollection.userInterfaceIdiom == .phone
         drawnArtView.isHidden = !drawsArt
         loginImageView.alpha = drawsArt ? 0 : 1

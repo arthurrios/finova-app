@@ -29,6 +29,17 @@ enum LayoutMetrics {
     width >= wideMinWidth
   }
 
+  /// The widest iPhone screen's short side (Pro Max, Plus).
+  static let widestIPhoneWidth: CGFloat = 440
+
+  /// The iPhone Duo, closed (466 x 678) or open (669 x 951): a phone whose screen is wider than any
+  /// iPhone on its short side. Every iPhone, in any orientation, is 440 pt or narrower there.
+  static func isIPhoneDuo(_ window: UIWindow?) -> Bool {
+    guard let window, window.traitCollection.userInterfaceIdiom == .phone else { return false }
+    let size = window.windowScene?.screen.bounds.size ?? window.bounds.size
+    return min(size.width, size.height) > widestIPhoneWidth
+  }
+
   /// The open iPhone Duo: a phone with a wide window. Its dashboard shows one card on the left and
   /// the one list that belongs to it on the right (Arthur's balanced layout), and flips like a phone.
   /// An iPad keeps both cards stacked on the left.

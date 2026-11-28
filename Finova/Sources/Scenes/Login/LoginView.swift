@@ -158,6 +158,12 @@ final class LoginView: UIView {
     private var isWideLayout = false
     /// The hero image's gap below the safe area. See `keepHeroInsideScreenPadding()`.
     private lazy var heroTopConstraint = loginImageView.topAnchor.constraint(equalTo: topAnchor)
+    /// The whole form fits on the iPhone Duo's short outer screen: the image gets shorter before
+    /// Google sign-in and Register fall below the screen's edge. iPhone Duo only (Arthur: on an
+    /// iPhone the image stays as in 1.7.0, at its full height and lined up with the inputs; a
+    /// 393 x 852 iPhone 16 Pro hit this rule and got the Duo's shorter, drawn image).
+    private lazy var duoFormFitsConstraint = registerLinkContainer.bottomAnchor.constraint(
+        lessThanOrEqualTo: safeAreaLayoutGuide.bottomAnchor, constant: -Metrics.spacing4)
 
     /// A wide screen (iPad, iPhone Duo inner screen) makes the hero image as wide as the inputs. A
     /// phone keeps the original layout. The small-screen layout has no hero image, so it never changes.
@@ -176,6 +182,9 @@ final class LoginView: UIView {
             }
         }
         keepHeroInsideScreenPadding()
+        let duoFit = !isSmallScreen && !isWideLayout && !compactImageConstraints.isEmpty
+            && LayoutMetrics.isIPhoneDuo(window)
+        if duoFormFitsConstraint.isActive != duoFit { duoFormFitsConstraint.isActive = duoFit }
         super.layoutSubviews()
     }
 
@@ -355,10 +364,6 @@ final class LoginView: UIView {
                 loginImageView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing3),
                 loginImageView.trailingAnchor.constraint(
                     equalTo: trailingAnchor, constant: -Metrics.spacing3),
-                // The whole form fits on a short screen (the iPhone Duo's outer one): the image gets
-                // shorter before Google sign-in and Register fall below the screen's edge.
-                registerLinkContainer.bottomAnchor.constraint(
-                    lessThanOrEqualTo: safeAreaLayoutGuide.bottomAnchor, constant: -Metrics.spacing4),
             ]
             wideImageConstraints = [
                 // Same left and right edges as the inputs.
