@@ -101,7 +101,7 @@ class TransactionLogicTests: XCTestCase {
         let result = viewModel.addTransaction(
             title: "Monthly Rent",
             amount: 150000,  // $1500.00
-            dateString: "15/03/2025",
+            dateString: dayFirst("15/03/2025"),
             categoryKey: "utilities",
             typeRaw: "expense",
             isRecurring: true
@@ -130,7 +130,7 @@ class TransactionLogicTests: XCTestCase {
         let result = viewModel.addTransaction(
             title: "Monthly Salary",
             amount: 500000,  // $5000.00
-            dateString: "01/03/2025",
+            dateString: dayFirst("01/03/2025"),
             categoryKey: "salary",
             typeRaw: "income",
             isRecurring: true
@@ -160,7 +160,7 @@ class TransactionLogicTests: XCTestCase {
         let result = viewModel.addTransaction(
             title: "Netflix Subscription",
             amount: 1999,  // $19.99
-            dateString: "05/01/2025",
+            dateString: dayFirst("05/01/2025"),
             categoryKey: "subscriptions",
             typeRaw: "expense",
             isRecurring: true
@@ -196,7 +196,7 @@ class TransactionLogicTests: XCTestCase {
         let result = viewModel.addTransaction(
             title: "Monthly Gym",
             amount: 5000,  // $50.00
-            dateString: "10/01/2025",
+            dateString: dayFirst("10/01/2025"),
             categoryKey: "fitness",
             typeRaw: "expense",
             isRecurring: true
@@ -252,7 +252,7 @@ class TransactionLogicTests: XCTestCase {
         let result = viewModel.addTransaction(
             title: "Phone Bill",
             amount: 8000,  // $80.00
-            dateString: "15/01/2025",
+            dateString: dayFirst("15/01/2025"),
             categoryKey: "communication",
             typeRaw: "expense",
             isRecurring: true
@@ -272,7 +272,7 @@ class TransactionLogicTests: XCTestCase {
         }
         let instances = allTransactions.filter { $0.parentTransactionId == parentTransaction.id }
         
-        let marchDate = DateFormatter.fullDateFormatter.date(from: "15/03/2025")!
+        let marchDate = DateFormatter.fullDateFormatter.date(from: dayFirst("15/03/2025"))!
         let marchInstance = instances.first {
             Calendar.current.isDate($0.date, equalTo: marchDate, toGranularity: .month)
         }
@@ -322,7 +322,7 @@ class TransactionLogicTests: XCTestCase {
         authenticateUniqueTestUser()
 
         let calendar = Calendar.current
-        let startDate = DateFormatter.fullDateFormatter.date(from: "15/01/2025")!
+        let startDate = DateFormatter.fullDateFormatter.date(from: dayFirst("15/01/2025"))!
 
         // Create the parent recurring transaction at $1000.00 (deterministic — no async path).
         let parentModel = TransactionModel(
@@ -350,7 +350,7 @@ class TransactionLogicTests: XCTestCase {
         recurringManager.materializeOccurrences(for: earlyAnchors) { _ in genExp.fulfill() }
         wait(for: [genExp], timeout: 5.0)
 
-        let marchDate = DateFormatter.fullDateFormatter.date(from: "15/03/2025")!
+        let marchDate = DateFormatter.fullDateFormatter.date(from: dayFirst("15/03/2025"))!
         let marchAnchor = marchDate.monthAnchor
         let created = transactionRepo.fetchAllTransactions()
         guard let marchInstance = created.first(where: {
@@ -424,7 +424,7 @@ class TransactionLogicTests: XCTestCase {
         let installmentData = InstallmentTransactionData(
             title: "MacBook Pro",
             totalAmount: 299999,  // $2999.99
-            date: "01/02/2025",
+            date: dayFirst("01/02/2025"),
             category: "miscellaneous",
             transactionType: "expense",
             installments: 6
@@ -479,7 +479,7 @@ class TransactionLogicTests: XCTestCase {
         let installmentData1 = InstallmentTransactionData(
             title: "iPhone Test UI",
             totalAmount: 120000,
-            date: "01/01/2025",
+            date: dayFirst("01/01/2025"),
             category: "miscellaneous",
             transactionType: "expense",
             installments: 3
@@ -488,7 +488,7 @@ class TransactionLogicTests: XCTestCase {
         let installmentData2 = InstallmentTransactionData(
             title: "Laptop Test UI",
             totalAmount: 250000,
-            date: "15/01/2025",
+            date: dayFirst("15/01/2025"),
             category: "miscellaneous",
             transactionType: "expense",
             installments: 5
@@ -548,7 +548,7 @@ class TransactionLogicTests: XCTestCase {
         let installmentData = InstallmentTransactionData(
             title: "iPhone",
             totalAmount: 100001,  // $1000.01 (intentionally not evenly divisible)
-            date: "01/01/2025",
+            date: dayFirst("01/01/2025"),
             category: "miscellaneous",
             transactionType: "expense",
             installments: 3
@@ -594,7 +594,7 @@ class TransactionLogicTests: XCTestCase {
         let installmentData = InstallmentTransactionData(
             title: "Invalid",
             totalAmount: 10000,
-            date: "01/01/2025",
+            date: dayFirst("01/01/2025"),
             category: "miscellaneous",
             transactionType: "expense",
             installments: 1
@@ -621,7 +621,7 @@ class TransactionLogicTests: XCTestCase {
         let result = viewModel.addTransaction(
             title: "Month End Salary",
             amount: 500000,
-            dateString: "15/01/2025",
+            dateString: dayFirst("15/01/2025"),
             categoryKey: "salary",
             typeRaw: "income",
             isRecurring: true
@@ -663,7 +663,7 @@ class TransactionLogicTests: XCTestCase {
         let regularResult = viewModel.addTransaction(
             title: "Regular Transaction",
             amount: 5000,
-            dateString: "01/01/2025",
+            dateString: dayFirst("01/01/2025"),
             categoryKey: "miscellaneous",
             typeRaw: "expense"
         )
@@ -671,7 +671,7 @@ class TransactionLogicTests: XCTestCase {
         let recurringResult = viewModel.addTransaction(
             title: "Recurring Transaction",
             amount: 10000,
-            dateString: "01/01/2025",
+            dateString: dayFirst("01/01/2025"),
             categoryKey: "utilities",
             typeRaw: "expense",
             isRecurring: true
@@ -758,7 +758,7 @@ class TransactionLogicTests: XCTestCase {
         let result = viewModel.addTransaction(
             title: "Test",
             amount: 10000,
-            dateString: "01/01/2025",
+            dateString: dayFirst("01/01/2025"),
             categoryKey: "nonexistent-category",
             typeRaw: "expense"
         )
@@ -781,7 +781,7 @@ class TransactionLogicTests: XCTestCase {
         let result = viewModel.addTransaction(
             title: "Test",
             amount: 10000,
-            dateString: "01/01/2025",
+            dateString: dayFirst("01/01/2025"),
             categoryKey: "miscellaneous",
             typeRaw: "invalid-type"
         )
@@ -797,4 +797,15 @@ class TransactionLogicTests: XCTestCase {
             }
         }
     }
+}
+
+/// The day-first literals above ("15/03/2025") turned into the date-field text of the current
+/// locale, which is what views hand to the view model ("03/15/2025" in en-US).
+private func dayFirst(_ text: String) -> String {
+    let fixed = DateFormatter()
+    fixed.locale = Locale(identifier: "en_US_POSIX")
+    fixed.calendar = Calendar(identifier: .gregorian)
+    fixed.timeZone = TimeZone.current
+    fixed.dateFormat = "dd/MM/yyyy"
+    return DateFormatter.fullDateFormatter.string(from: fixed.date(from: text)!)
 }
