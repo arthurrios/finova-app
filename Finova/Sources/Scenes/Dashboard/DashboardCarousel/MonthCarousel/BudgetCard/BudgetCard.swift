@@ -414,6 +414,39 @@ final class BudgetCard: UIView {
         equalTo: headerHorizontalStackView.bottomAnchor, constant: Metrics.spacing3)
     private lazy var separatorAtTopConstraint = headerSeparator.topAnchor.constraint(equalTo: topAnchor)
 
+    private lazy var chartTopToSeparator = chartContainerView.topAnchor.constraint(
+        equalTo: headerSeparator.bottomAnchor, constant: Metrics.spacing5)
+    private lazy var chartBottomToProgressBar = chartContainerView.bottomAnchor.constraint(
+        equalTo: progressBar.topAnchor, constant: -Metrics.spacing6)
+    /// The space between the header line and the bottom bar; the donut centres in it when the card fills.
+    private let chartArea = UILayoutGuide()
+    private lazy var fillConstraints: [NSLayoutConstraint] = {
+        addLayoutGuide(chartArea)
+        return [
+            chartArea.topAnchor.constraint(equalTo: headerSeparator.bottomAnchor),
+            chartArea.bottomAnchor.constraint(equalTo: progressBar.topAnchor),
+            chartContainerView.centerYAnchor.constraint(equalTo: chartArea.centerYAnchor),
+            chartContainerView.topAnchor.constraint(
+                greaterThanOrEqualTo: headerSeparator.bottomAnchor, constant: Metrics.spacing5),
+            chartContainerView.bottomAnchor.constraint(
+                lessThanOrEqualTo: progressBar.topAnchor, constant: -Metrics.spacing6),
+        ]
+    }()
+
+    /// The open iPhone Duo stretches the card to the screen's bottom. The donut then keeps its own
+    /// size and centres between the header line and the bottom bar, instead of being pinned to both
+    /// (a square donut cannot stretch, and the header was pushed down). Off: exactly as before.
+    func setFillsHeight(_ fills: Bool) {
+        guard chartTopToSeparator.isActive == fills else { return }
+        if fills {
+            NSLayoutConstraint.deactivate([chartTopToSeparator, chartBottomToProgressBar])
+            NSLayoutConstraint.activate(fillConstraints)
+        } else {
+            NSLayoutConstraint.deactivate(fillConstraints)
+            NSLayoutConstraint.activate([chartTopToSeparator, chartBottomToProgressBar])
+        }
+    }
+
     /// Wide screens stack this card right under the month card, which already shows the month and the
     /// same buttons, so the header and its divider line are dropped there to give the chart the room.
     func setHeaderCollapsed(_ collapsed: Bool) {
@@ -455,11 +488,11 @@ final class BudgetCard: UIView {
             headerSeparator.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing6),
 
             // Chart container - top-anchored below separator, extends downward (may overlap footer)
-            chartContainerView.topAnchor.constraint(equalTo: headerSeparator.bottomAnchor, constant: Metrics.spacing5),
+            chartTopToSeparator,
             chartContainerView.centerXAnchor.constraint(equalTo: centerXAnchor),
             chartContainerView.widthAnchor.constraint(equalTo: chartContainerView.heightAnchor),
             // Hard limit: don't extend past the progress bar
-            chartContainerView.bottomAnchor.constraint(equalTo: progressBar.topAnchor, constant: -Metrics.spacing6),
+            chartBottomToProgressBar,
             chartPreferredHeight,
 
             // Footer - above progress bar

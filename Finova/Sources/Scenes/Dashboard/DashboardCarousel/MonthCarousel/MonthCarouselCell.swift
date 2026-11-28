@@ -133,6 +133,22 @@ class MonthCarouselCell: UICollectionViewCell {
     private var wideConstraints: [NSLayoutConstraint] = []
     /// True when the cell is wide enough for the two-column layout (never on an iPhone).
     private(set) var isWideLayout = false
+    /// The open iPhone Duo: wide, but one card at a time on the left and its own list on the right.
+    private var usesOneCard: Bool {
+        isWideLayout && traitCollection.userInterfaceIdiom == .phone
+    }
+    /// Wide layout, both lists on the right: categories under the transactions (iPad).
+    private var allocationsBelowTransactionsConstraints: [NSLayoutConstraint] = []
+    /// One-card layout (open Duo): the categories list starts at the top of the right column, where
+    /// the search bar is when the transactions show, and each card reaches the bottom of the column.
+    private lazy var oneCardConstraints: [NSLayoutConstraint] = [
+        allocationsTableHeaderView.topAnchor.constraint(
+            equalTo: contentView.topAnchor, constant: Metrics.spacing4),
+        monthCard.heightAnchor.constraint(
+            equalTo: leftColumnScroll.frameLayoutGuide.heightAnchor, constant: -2 * Metrics.spacing4),
+        budgetCard.heightAnchor.constraint(
+            equalTo: leftColumnScroll.frameLayoutGuide.heightAnchor, constant: -2 * Metrics.spacing4),
+    ]
     /// The history preview has a series to show; whether it also fits is checked on layout.
     private var historyPreviewHasData = false
     private var originalMonthCardHeight: CGFloat = 0  // Stored once, never changes
@@ -868,8 +884,10 @@ class MonthCarouselCell: UICollectionViewCell {
                 equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
             searchContainerView.topAnchor.constraint(
                 equalTo: contentView.topAnchor, constant: Metrics.spacing4),
-            // Both lists on the right: the budget categories sit under the transactions, below
-            // whichever of the table or its empty state is showing.
+        ]
+        // Both lists on the right (iPad): the budget categories sit under the transactions, below
+        // whichever of the table or its empty state is showing.
+        allocationsBelowTransactionsConstraints = [
             allocationsTableHeaderView.topAnchor.constraint(
                 greaterThanOrEqualTo: transactionTableView.bottomAnchor, constant: Metrics.spacing4),
             allocationsTableHeaderView.topAnchor.constraint(
@@ -1022,6 +1040,12 @@ class MonthCarouselCell: UICollectionViewCell {
     
     private func updateMonthCardMinHeight() {
         guard monthCard.bounds.width > 0 else { return }
+        // The open Duo stretches the card to the column's height instead.
+        if usesOneCard {
+            monthCardHeightConstraint?.isActive = false
+            return
+        }
+        if let fixed = monthCardHeightConstraint, !fixed.isActive { fixed.isActive = true }
 
         // Calculate height only once and store it
         if originalMonthCardHeight == 0 {
@@ -1082,6 +1106,17 @@ class MonthCarouselCell: UICollectionViewCell {
     /// the height half and half. Each gets at least 100 pt.
     private func wideListHeights() -> (transactions: CGFloat, allocations: CGFloat) {
         let cellHeight = contentView.bounds.height > 0 ? contentView.bounds.height : bounds.height
+        if usesOneCard {
+            // One list at a time, from the top of the column down to the card's bottom (16 pt above
+            // the page's bottom), so both columns end on one line.
+            let transactions = cellHeight
+                - (Metrics.spacing4 + Metrics.inputHeight + Metrics.spacing3 + Metrics.spacing11)
+                - Metrics.spacing4
+            let allocations = cellHeight
+                - (Metrics.spacing4 + Metrics.spacing11 + (tagStripHeightConstraint?.constant ?? 0))
+                - Metrics.spacing4
+            return (max(100, transactions), max(100, allocations))
+        }
         let fixed =
             Metrics.spacing4  // top
             + Metrics.inputHeight + Metrics.spacing3  // search
@@ -1409,7 +1444,7 @@ class MonthCarouselCell: UICollectionViewCell {
     func flipToBudgetView(allocations: [BudgetAllocation], summary: UnallocatedBudgetSummary) {
         // A wide screen shows both faces at once and has no flip: refresh both in place (with this
         // page's own ledger; the caller's data is read for the personal ledger only).
-        guard !isWideLayout else {
+        guard !isWideLayout || usesOneCard else {
             applyCardFaces()
             return
         }
@@ -1450,7 +1485,7 @@ class MonthCarouselCell: UICollectionViewCell {
     func flipToTransactionView() {
         // A wide screen has no flip; the phone's flip back would hide the budget card and the
         // allocations list there.
-        guard !isWideLayout else {
+        guard !isWideLayout || usesOneCard else {
             applyCardFaces()
             return
         }
@@ -1492,7 +1527,7 @@ class MonthCarouselCell: UICollectionViewCell {
         // from Budget History, the tag screens, or after an allocation change). On a wide screen there
         // is no face to restore: applying the phone's budget face here hid the month card and the
         // transactions. Refresh both in place instead, with this page's own ledger.
-        guard !isWideLayout else {
+        guard !isWideLayout || usesOneCard else {
             applyCardFaces()
             return
         }
@@ -1626,6 +1661,10 @@ class MonthCarouselCell: UICollectionViewCell {
             NSLayoutConstraint.activate(wideConstraints)
         } else {
             NSLayoutConstraint.deactivate(wideConstraints)
+            NSLayoutConstraint.deactivate(allocationsBelowTransactionsConstraints)
+            NSLayoutConstraint.deactivate(oneCardConstraints)
+            monthCard.setFillsHeight(false)
+            budgetCard.setFillsHeight(false)
             for card in [monthCard, budgetCard, historyPreview] as [UIView] {
                 card.removeFromSuperview()
             }
@@ -1643,9 +1682,22 @@ class MonthCarouselCell: UICollectionViewCell {
     /// month card and the budget card together (the transactions stay on the right) and hides both
     /// flip buttons.
     private func applyCardFaces() {
-        monthCard.setFlipControlHidden(isWideLayout)
-        budgetCard.setFlipBackHidden(isWideLayout)
-        budgetCard.setHeaderCollapsed(isWideLayout)
+        let bothCards = isWideLayout && !usesOneCard
+        monthCard.setFlipControlHidden(bothCards)
+        budgetCard.setFlipBackHidden(bothCards)
+        budgetCard.setHeaderCollapsed(bothCards)
+        if isWideLayout {
+            NSLayoutConstraint.deactivate(usesOneCard ? allocationsBelowTransactionsConstraints : oneCardConstraints)
+            NSLayoutConstraint.activate(usesOneCard ? oneCardConstraints : allocationsBelowTransactionsConstraints)
+            monthCard.setFillsHeight(usesOneCard)
+            budgetCard.setFillsHeight(usesOneCard)
+        }
+        if usesOneCard {
+            // The phone's fixed card height would fight the column-height one.
+            monthCardHeightConstraint?.isActive = false
+            applyOneCardFace()
+            return
+        }
         guard isWideLayout else {
             historyPreviewHasData = false
             historyPreview.isHidden = true
@@ -1674,6 +1726,30 @@ class MonthCarouselCell: UICollectionViewCell {
         }
         setAllocationsViewsHidden(false, hasContent: visibleRowCount > 0)
         configureHistoryPreview()
+    }
+
+    /// Open iPhone Duo: the card the user picked on the left (the month card unless flipped) and its
+    /// own list on the right - the transactions with the search bar, or the budget categories. No
+    /// history card: the card header keeps its history button. The flip works like a phone's.
+    private func applyOneCardFace() {
+        historyPreviewHasData = false
+        historyPreview.isHidden = true
+        let budgetFace = isShowingBudgetView
+        monthCard.setShowingBudgetView(budgetFace)
+        monthCard.isHidden = budgetFace
+        budgetCard.isHidden = !budgetFace
+        searchContainerView.isHidden = budgetFace
+        tableHeaderView.isHidden = budgetFace
+        transactionTableView.isHidden = budgetFace || transactions.isEmpty
+        emptyStateView.isHidden = budgetFace || !transactions.isEmpty
+        transactionTableView.isUserInteractionEnabled = !budgetFace
+        allocationsTableView.isUserInteractionEnabled = budgetFace
+        if budgetFace {
+            if currentMonthAnchor > 0 { rebuildAllocationsUI() }
+            setAllocationsViewsHidden(false, hasContent: visibleRowCount > 0)
+        } else {
+            setAllocationsViewsHidden(true, hasContent: false)
+        }
     }
 
     /// Fills the history preview with the twelve months up to the month on screen (the wide left
@@ -1707,7 +1783,7 @@ class MonthCarouselCell: UICollectionViewCell {
     /// preview - a future month, nothing to chart, or a phone - the icon shows, so there is always a
     /// way in.
     private func updateHistoryPreviewFit() {
-        let showsPreview = isWideLayout && historyPreviewHasData
+        let showsPreview = isWideLayout && !usesOneCard && historyPreviewHasData
         historyPreview.isHidden = !showsPreview
         monthCard.setHistoryButtonHidden(showsPreview)
     }
@@ -1898,8 +1974,9 @@ extension MonthCarouselCell {
 
 extension MonthCarouselCell: MonthCardFlipDelegate {
     func didRequestFlip(isShowingBudgetView: Bool) {
-        // Wide screens show both cards; the flip buttons are hidden, so this is only a safety net.
-        guard !isWideLayout else { return }
+        // An iPad shows both cards; its flip buttons are hidden, so this is only a safety net there.
+        // The open Duo flips like a phone.
+        guard !isWideLayout || usesOneCard else { return }
         if isShowingBudgetView {
             // Guard against invalid month anchor (cell not yet configured)
             guard currentMonthAnchor > 0 else {

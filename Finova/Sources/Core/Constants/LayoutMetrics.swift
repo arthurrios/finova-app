@@ -26,4 +26,11 @@ enum LayoutMetrics {
   static func isWide(_ width: CGFloat) -> Bool {
     width >= wideMinWidth
   }
+
+  /// The open iPhone Duo: a phone with a wide window. Its dashboard shows one card on the left and
+  /// the one list that belongs to it on the right (Arthur's balanced layout), and flips like a phone.
+  /// An iPad keeps both cards stacked on the left.
+  static func showsOneCard(width: CGFloat, idiom: UIUserInterfaceIdiom) -> Bool {
+    isWide(width) && idiom == .phone
+  }
 }

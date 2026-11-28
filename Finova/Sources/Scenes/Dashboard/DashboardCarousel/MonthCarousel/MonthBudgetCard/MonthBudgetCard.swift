@@ -845,6 +845,35 @@ class MonthBudgetCard: UIView {
     }
     
     /// Wide screens show the budget card beside this one, so there is nothing to flip to.
+    /// Flexible space above and below the balance block, used only while the card fills a tall column.
+    private lazy var fillSpacers: [UIView] = (0..<2).map { _ in
+        let spacer = UIView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(UILayoutPriority(1), for: .vertical)
+        spacer.setContentCompressionResistancePriority(UILayoutPriority(1), for: .vertical)
+        return spacer
+    }
+    private lazy var fillSpacersEqual = fillSpacers[0].heightAnchor.constraint(
+        equalTo: fillSpacers[1].heightAnchor)
+
+    /// The open iPhone Duo stretches the card to the screen's bottom so it balances the list beside
+    /// it. The header stays at the top and Used/Limit at the bottom; two equal spacers centre the
+    /// balance block between them. Off (the default) the card is exactly as before.
+    func setFillsHeight(_ fills: Bool) {
+        let isOn = fillSpacers[0].superview != nil
+        guard fills != isOn else { return }
+        if fills {
+            guard let balanceIndex = mainStackView.arrangedSubviews.firstIndex(of: availableBudgetStackView)
+            else { return }
+            mainStackView.insertArrangedSubview(fillSpacers[1], at: balanceIndex + 1)
+            mainStackView.insertArrangedSubview(fillSpacers[0], at: balanceIndex)
+            fillSpacersEqual.isActive = true
+        } else {
+            fillSpacersEqual.isActive = false
+            fillSpacers.forEach { $0.removeFromSuperview() }
+        }
+    }
+
     func setFlipControlHidden(_ hidden: Bool) {
         budgetViewToggleButton.isHidden = hidden
     }

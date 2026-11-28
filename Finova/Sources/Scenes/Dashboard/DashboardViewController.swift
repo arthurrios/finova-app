@@ -388,7 +388,10 @@ final class DashboardViewController: UIViewController {
         // Ensure global budget view state is active. Phone width only: a wide screen shows both faces
         // and has no flip, so remembering the budget face there would flip the page unasked after an
         // iPhone Duo folds to its outer screen.
-        if !LayoutMetrics.isWide(contentView.monthCarousel.bounds.width) {
+        // The open Duo flips like a phone, so it remembers the face too.
+        let carouselWidth = contentView.monthCarousel.bounds.width
+        if !LayoutMetrics.isWide(carouselWidth)
+            || LayoutMetrics.showsOneCard(width: carouselWidth, idiom: traitCollection.userInterfaceIdiom) {
             isGlobalBudgetViewActive = true
         }
 
