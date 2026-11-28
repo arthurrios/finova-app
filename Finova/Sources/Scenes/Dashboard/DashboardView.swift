@@ -522,6 +522,13 @@ final class DashboardView: UIView {
     monthCarousel.collectionViewLayout.invalidateLayout()
     monthCarousel.layoutIfNeeded()
     monthCarousel.contentOffset.x = page * monthCarousel.bounds.width
+    // A page decides phone or wide layout in its own layout pass. After the Duo opens on a page
+    // that was flipped to its budget card, that pass did not come, and the phone layout was left
+    // stretched across the wide screen. Ask each page on screen for it.
+    for cell in monthCarousel.visibleCells {
+      cell.setNeedsLayout()
+      cell.layoutIfNeeded()
+    }
   }
 
   override func safeAreaInsetsDidChange() {
