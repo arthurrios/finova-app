@@ -26,9 +26,9 @@ val keystoreProperties = Properties().apply {
 // test id is left.
 val admobTestAppId = "ca-app-pub-3940256099942544~3347511713"
 val admobTestNativeUnit = "ca-app-pub-3940256099942544/2247696110"
-val admobRealAppId = admobTestAppId // TODO(ads): real Android app id, ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY
-val admobRealDashboardUnit = admobTestNativeUnit // TODO(ads): real dashboard native unit id
-val admobRealSettingsUnit = admobTestNativeUnit // TODO(ads): real settings native unit id
+val admobRealAppId = "ca-app-pub-8125336490526964~3145607195"
+val admobRealDashboardUnit = "ca-app-pub-8125336490526964/4789540551"
+val admobRealSettingsUnit = "ca-app-pub-8125336490526964/3638889226"
 
 android {
     namespace = "com.arthurrios.finova"
