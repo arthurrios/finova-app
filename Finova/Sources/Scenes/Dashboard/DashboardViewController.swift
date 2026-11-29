@@ -54,6 +54,12 @@ final class DashboardViewController: UIViewController {
     }
     private var lockedScrollDirection: ScrollDirection = .none
     private var initialContentOffset: CGPoint = .zero
+    /// True from the finger touching the month carousel until its scroll comes to rest. The direction
+    /// lock is for the finger only: a month picked in the bar scrolls the carousel by code, and a lock
+    /// left over from a pull-to-refresh bounce pushed that scroll back to the old month.
+    private var isUserScrollingCarousel = false
+    /// Set while a scroll by code (a month picked in the bar) reports that it stopped.
+    private var carouselStoppedFromCode = false
 
     // MARK: - Budget View State Tracking
     /// Global state for showing budget view (applies to all months)
@@ -1698,10 +1704,11 @@ extension DashboardViewController: UIScrollViewDelegate {
         // Reset direction lock and store initial offset
         lockedScrollDirection = .none
         initialContentOffset = scrollView.contentOffset
+        isUserScrollingCarousel = true
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        guard scrollView == contentView.monthCarousel else { return }
+        guard scrollView == contentView.monthCarousel, isUserScrollingCarousel else { return }
 
         // Determine scroll direction if not yet locked
         if lockedScrollDirection == .none {
@@ -1741,12 +1748,35 @@ extension DashboardViewController: UIScrollViewDelegate {
         if !decelerate {
             // Reset direction lock when scrolling ends without deceleration
             lockedScrollDirection = .none
+            isUserScrollingCarousel = false
         }
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        // Only a finger paging the carousel sideways picks the month from where it stopped. A month picked
+        // in the bar is already chosen when its scroll starts; a scroll sent during a pull-to-refresh
+        // bounce can stop before it moved, and reading the month there undid the pick.
+        let pagedByFinger = lockedScrollDirection == .horizontal
+        let stoppedFromCode = carouselStoppedFromCode
+        carouselStoppedFromCode = false
         // Reset direction lock when scrolling ends
         lockedScrollDirection = .none
+        if scrollView == contentView.monthCarousel {
+            isUserScrollingCarousel = false
+            if !pagedByFinger {
+                // The bounce itself never changes the month.
+                guard stoppedFromCode else { return }
+                // A scroll by code that stopped short is sent on to the chosen month.
+                let pageWidth = scrollView.frame.width
+                let page = Int(floor((scrollView.contentOffset.x - pageWidth / 2) / pageWidth) + 1)
+                let chosen = syncedViewModel.selectedIndex
+                if page != chosen, chosen < contentView.monthCarousel.numberOfItems(inSection: 0) {
+                    contentView.monthCarousel.scrollToItem(
+                        at: IndexPath(item: chosen, section: 0), at: .centeredHorizontally, animated: true)
+                    return
+                }
+            }
+        }
         if scrollView == contentView.monthCarousel {
             let pageWidth = scrollView.frame.width
             let page = Int(floor((scrollView.contentOffset.x - pageWidth / 2) / pageWidth) + 1)
@@ -1803,6 +1833,7 @@ extension DashboardViewController: UIScrollViewDelegate {
     }
     
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        if scrollView == contentView.monthCarousel { carouselStoppedFromCode = true }
         scrollViewDidEndDecelerating(scrollView)
     }
 }
@@ -1810,6 +1841,9 @@ extension DashboardViewController: UIScrollViewDelegate {
 extension DashboardViewController: SyncedCollectionsViewModelDelegate {
     func didUpdateSelectedIndex(_ index: Int, animated: Bool) {
         let ip = IndexPath(item: index, section: 0)
+        // The scroll below is by code: no finger lock may hold it on the old month.
+        lockedScrollDirection = .none
+        isUserScrollingCarousel = false
         
         if index < syncedViewModel.monthData.count {
             let model = syncedViewModel.monthData[index]
@@ -1862,6 +1896,10 @@ extension DashboardViewController: SyncedCollectionsViewModelDelegate {
 
         DispatchQueue.main.async {
             self.contentView.monthCarousel.reloadData()
+
+            // Read the month again: one picked in the bar since this reload began (a pull-to-refresh
+            // runs while the bar is still usable) must not be put back to the old one.
+            let currentSelectedIndex = self.syncedViewModel.selectedIndex
 
             // Handle month selection
             if currentSelectedIndex == 0 && data.isEmpty {
