@@ -40,6 +40,11 @@
 			</array>
 		</dict>
 	</dict>
+	<!-- Launch screen. Required since the iPad runs in split screen (no UIRequiresFullScreen):
+	     App Store Connect rejects a multitasking app without one (ITMS-90476). Empty = plain
+	     system background; the Splash screen draws the art right after. -->
+	<key>UILaunchScreen</key>
+	<dict/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
