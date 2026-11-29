@@ -50,6 +50,7 @@ class DashboardViewModel(
 
     private val selectedMonth = MutableStateFlow(SeriesMonths.todayIndex())
     private val valuesHidden = MutableStateFlow(settings.hideValues)
+    private val showsDailyChart = MutableStateFlow(settings.showsDailyChart)
 
     // Kept for the day slider, which asks for balances as the user drags.
     private var latestRows: List<Transaction> = emptyList()
@@ -68,9 +69,9 @@ class DashboardViewModel(
         repository.ledgerRows,
         combine(repository.budgets, repository.balanceOffset, cardRepository.activeCards, allocationRepository.all, repository.statements, ::Inputs),
         selectedMonth,
-        valuesHidden,
+        combine(valuesHidden, showsDailyChart, ::Pair),
         tagRepository?.book ?: kotlinx.coroutines.flow.flowOf(com.arthurrios.finova.domain.tags.AllocationTagBook()),
-    ) { rows, (budgets, offset, cards, allocations, statements), selected, hidden, tagBook ->
+    ) { rows, (budgets, offset, cards, allocations, statements), selected, (hidden, chart), tagBook ->
         // Allocation spending counts stored rows only, never the synthetic statement rows.
         val stored = rows.filterNot { it.isCreditCardStatement }
         latestRows = rows
@@ -89,6 +90,7 @@ class DashboardViewModel(
             currencyCode = settings.currencyCode,
             defaultBusinessDayRule = settings.defaultBusinessDayRule,
             valuesHidden = hidden,
+            showsDailyChart = chart,
             months = summaries.map { summary ->
                 MonthPageUi(
                     month = summary.month,
@@ -142,6 +144,15 @@ class DashboardViewModel(
 
     override fun balanceForDay(page: MonthPageUi, day: Int): Long =
         LedgerCalculator.balanceOn(latestRows, latestOffset, page.month.atDay(day.coerceIn(1, page.month.lengthOfMonth())))
+
+    override fun dailyBalances(page: MonthPageUi): List<Long> =
+        LedgerCalculator.dailyBalances(latestRows, latestOffset, page.month)
+
+    override fun onToggleDailyChart() {
+        val shows = !showsDailyChart.value
+        settings.showsDailyChart = shows
+        showsDailyChart.value = shows
+    }
 
     override fun currentBalanceToday(): Long = LedgerCalculator.balanceOn(latestRows, latestOffset, today())
 

@@ -23,6 +23,8 @@ data class DashboardUiState(
     val currencyCode: String = "BRL",
     val defaultBusinessDayRule: BusinessDayRule = BusinessDayRule.Exact,
     val valuesHidden: Boolean = false,
+    /** The month card shows the daily balance chart instead of the day slider. Off by default. */
+    val showsDailyChart: Boolean = false,
     val months: List<MonthPageUi> = emptyList(),
     val selectedMonth: Int = 0,
     val isLoading: Boolean = true,

@@ -969,4 +969,6 @@
     <string name="budgets_follow_income_percent_range">Digite um número inteiro de %1$d a %2$d.</string>
     <string name="budgets_follow_income_row_note">%d%% da renda</string>
     <string name="budgets_follow_income_title">Orçamento segue a renda</string>
+    <string name="month_card_chart_toggle_show_chart">Mostrar gráfico do saldo diário</string>
+    <string name="month_card_chart_toggle_show_slider">Mostrar seletor de dia</string>
 </resources>

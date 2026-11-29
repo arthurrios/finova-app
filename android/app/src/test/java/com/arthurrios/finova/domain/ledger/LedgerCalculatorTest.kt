@@ -43,6 +43,29 @@ class LedgerCalculatorTest {
         LedgerCalculator.monthlySummaries(rows, budgets, offset, listOf(aug, sep, oct), today)
 
     @Test
+    fun dailyBalancesMatchBalanceOnForEveryDayInOnePass() {
+        val rows = listOf(
+            tx(1_000_00, LocalDate.of(2026, 8, 20), type = TransactionType.Income),
+            tx(200_00, LocalDate.of(2026, 9, 3)),
+            tx(50_00, LocalDate.of(2026, 9, 3)),
+            tx(500_00, LocalDate.of(2026, 9, 10), type = TransactionType.Income),
+            tx(80_00, LocalDate.of(2026, 9, 12), card = 1), // a card purchase is not cash
+            tx(30_00, LocalDate.of(2026, 9, 14), settled = true), // paid early: left out
+            tx(300_00, LocalDate.of(2026, 9, 30), card = 1, statement = true), // the statement is
+            tx(70_00, LocalDate.of(2026, 10, 1)), // next month: not in September
+        )
+        val daily = LedgerCalculator.dailyBalances(rows, 100_00, sep)
+        assertEquals(30, daily.size)
+        for (day in 1..30) {
+            assertEquals("day $day", LedgerCalculator.balanceOn(rows, 100_00, sep.atDay(day)), daily[day - 1])
+        }
+        assertEquals(1_100_00L, daily[0])
+        assertEquals(850_00L, daily[2])
+        assertEquals(1_350_00L, daily[9])
+        assertEquals(1_050_00L, daily[29])
+    }
+
+    @Test
     fun aStatementPaymentLeavesTheBalanceButIsNotBudgetSpending() {
         // The purchase is the spending. The payment only moves the money that pays for it.
         val rows = listOf(

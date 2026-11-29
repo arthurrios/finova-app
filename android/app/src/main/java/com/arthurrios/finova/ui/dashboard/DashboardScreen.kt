@@ -77,6 +77,9 @@ interface DashboardActions : com.arthurrios.finova.ui.budget.AllocationSheetActi
     fun spendHistories(page: MonthPageUi): Map<com.arthurrios.finova.domain.model.TransactionCategory, com.arthurrios.finova.domain.allocation.CategorySpendHistory> = emptyMap()
     fun onSelectMonth(index: Int) {}
     fun balanceForDay(page: MonthPageUi, day: Int): Long = page.finalBalance ?: 0
+    /** End-of-day balances of the page's month, for the daily balance chart. */
+    fun dailyBalances(page: MonthPageUi): List<Long> = emptyList()
+    fun onToggleDailyChart() {}
     fun onToggleValues() {}
     fun onSaveTransaction(request: AddTransactionRequest) {}
     fun onProfile() {}
@@ -346,6 +349,9 @@ private fun MonthPage(
             currencyCode = state.currencyCode,
             valuesHidden = state.valuesHidden,
             balanceForDay = { actions.balanceForDay(page, it) },
+            showsChart = state.showsDailyChart,
+            onToggleChart = actions::onToggleDailyChart,
+            dailyBalances = { actions.dailyBalances(page) },
             onToggleValues = actions::onToggleValues,
             onAdjustBalance = onAdjustBalance,
             onBudgetView = onFlip,

@@ -22,6 +22,11 @@ class UserSettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_HIDE_VALUES, false)
         set(value) = prefs.edit { putBoolean(KEY_HIDE_VALUES, value) }
 
+    /** The month card shows the daily balance chart instead of the day slider (iOS `monthCard.showsDailyChart`). */
+    var showsDailyChart: Boolean
+        get() = prefs.getBoolean("month_card_shows_daily_chart", false)
+        set(value) = prefs.edit { putBoolean("month_card_shows_daily_chart", value) }
+
     /**
      * The currency amounts are shown in. iOS stores "auto" (follow the phone's region) or an ISO
      * code; so does Android.

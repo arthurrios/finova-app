@@ -80,5 +80,26 @@ object LedgerCalculator {
     fun balanceOn(rows: List<Transaction>, balanceOffset: Long, day: LocalDate): Long =
         balanceOffset + rows.filter { !it.isSettledEarly && it.isCash && it.date <= day }.sumOf { it.signedAmount }
 
+    /**
+     * The balance at the end of each day of [month], in one pass over [rows] (index 0 is day 1).
+     * The same rows and day rule as [balanceOn]: each cash row of the month adds to its own day,
+     * and a running sum from the balance at the end of the day before turns that into end-of-day
+     * balances. Port of `TransactionLedgerService.dailyBalances`.
+     */
+    fun dailyBalances(rows: List<Transaction>, balanceOffset: Long, month: java.time.YearMonth): List<Long> {
+        val days = month.lengthOfMonth()
+        val netByDay = LongArray(days)
+        var running = balanceOffset
+        val first = month.atDay(1)
+        for (row in rows) {
+            if (row.isSettledEarly || !row.isCash) continue
+            when {
+                row.date < first -> running += row.signedAmount
+                java.time.YearMonth.from(row.date) == month -> netByDay[row.date.dayOfMonth - 1] += row.signedAmount
+            }
+        }
+        return netByDay.map { running += it; running }
+    }
+
     private val Transaction.isCash: Boolean get() = creditCardId == null || isCreditCardStatement
 }

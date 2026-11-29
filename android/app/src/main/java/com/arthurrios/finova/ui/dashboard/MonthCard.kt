@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,6 +92,11 @@ fun MonthCard(
     onHistory: () -> Unit = {},
     /** Set while a search or filter is on: the card shows the shown rows' total instead. */
     filteredTotal: Long? = null,
+    /** The daily balance chart takes the slider's place (one choice for every month, kept). */
+    showsChart: Boolean = false,
+    onToggleChart: () -> Unit = {},
+    /** End-of-day balances of the month for the chart; index 0 is day 1. */
+    dailyBalances: () -> List<Long> = { emptyList() },
 ) {
     val daysInMonth = page.month.lengthOfMonth()
     val today = java.time.LocalDate.now().dayOfMonth
@@ -123,6 +130,20 @@ fun MonthCard(
                 if (!page.hasBudget) {
                     HideValuesButton(valuesHidden, onToggleValues)
                     Spacer(Modifier.width(Spacing.S2))
+                } else {
+                    // Swaps the day slider for the daily balance chart. Only a month with a budget
+                    // has a slider to swap.
+                    CompactIconButton(onClick = onToggleChart, size = Spacing.S6) {
+                        Icon(
+                            imageVector = if (showsChart) Icons.Filled.Tune else Icons.AutoMirrored.Filled.ShowChart,
+                            contentDescription = stringResource(
+                                if (showsChart) R.string.month_card_chart_toggle_show_slider else R.string.month_card_chart_toggle_show_chart,
+                            ),
+                            tint = FinovaColors.Gray100,
+                            modifier = Modifier.size(Spacing.S6),
+                        )
+                    }
+                    Spacer(Modifier.width(Spacing.S3))
                 }
                 CompactIconButton(onClick = onBudgetView, size = Spacing.S6, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardBudgetToggle)) {
                     Icon(
@@ -200,15 +221,38 @@ fun MonthCard(
                     HideValuesButton(valuesHidden, onToggleValues)
                 }
                 Spacer(Modifier.height(Spacing.S3))
-                DaySlider(
-                    day = selectedDay,
-                    daysInMonth = daysInMonth,
-                    todayInMonth = if (page.isCurrentMonth) today else null,
-                    onDayChange = {
-                        selectedDay = it
-                        coachMarks?.post(CoachMarkEvent.DashboardDayChanged)
-                    },
-                )
+                val onDay: (Int) -> Unit = {
+                    selectedDay = it
+                    coachMarks?.post(CoachMarkEvent.DashboardDayChanged)
+                }
+                if (showsChart) {
+                    // In the slider's own 40dp, so nothing on the card moves. Today and the last
+                    // day take the card's own figures, so the dot sits on the number shown above.
+                    val balances = remember(page, dailyBalances) {
+                        dailyBalances().toMutableList().also { list ->
+                            if (list.isEmpty()) return@also
+                            val current = page.currentBalance
+                            val final = page.finalBalance
+                            if (page.isCurrentMonth && current != null && today in 1..list.size) list[today - 1] = current
+                            else if (!page.isCurrentMonth && final != null) list[list.size - 1] = final
+                        }
+                    }
+                    DailyBalanceChart(
+                        balances = balances,
+                        today = if (page.isCurrentMonth) today else 0,
+                        isFutureMonth = !page.isCurrentMonth && !page.isPastMonth,
+                        selectedDay = selectedDay,
+                        onDayChange = onDay,
+                        stateText = stringResource(R.string.month_card_balance_on_day, localizedDayOfMonth(selectedDay)),
+                    )
+                } else {
+                    DaySlider(
+                        day = selectedDay,
+                        daysInMonth = daysInMonth,
+                        todayInMonth = if (page.isCurrentMonth) today else null,
+                        onDayChange = onDay,
+                    )
+                }
             } else {
                 FinovaOutlinedButton(
                     text = stringResource(R.string.month_card_define_budget),

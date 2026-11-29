@@ -974,4 +974,6 @@
     <string name="budgets_follow_income_percent_range">Type a whole number from %1$d to %2$d.</string>
     <string name="budgets_follow_income_row_note">%d%% of income</string>
     <string name="budgets_follow_income_title">Budget follows income</string>
+    <string name="month_card_chart_toggle_show_chart">Show daily balance chart</string>
+    <string name="month_card_chart_toggle_show_slider">Show day slider</string>
 </resources>
