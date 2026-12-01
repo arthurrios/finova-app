@@ -96,6 +96,29 @@ for (const keep of ["05/11", "3/10", "MERCADO BOM PRECO", "14,25%"]) {
 // The one-letter-per-piece name was found too.
 assert.ok(result.stats.singleCharPieces > 10);
 
+// ---------------------------------------------------------------- known limits, made visible
+
+const cents = (t) => [...t.matchAll(/(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?!\s?%)/g)]
+  .map((m) => Number(m[1].replace(/\./g, "") + m[2]));
+const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
+
+// "scale" does not hide amounts: the common divisor gives k back.
+assert.equal(cents(text).reduce(gcd), 3, "scale mode: k is recoverable (documented limit)");
+
+// "random" hides them, and the totals no longer add up (documented cost).
+const random = await cleanPdf({ pdfjs, PDFLib, data: bytes, terms: [NAME, STREET], seed: 7, amountMode: "random" });
+const rc = cents(random.cleanText.join("\n"));
+assert.equal(rc.length, 5);
+assert.notEqual(rc.slice(0, 3).reduce((a, b) => a + b, 0), rc[4], "random mode should not keep totals");
+assert.deepEqual(random.leaksFound, []);
+
+// A name nobody typed in stays, and the leak check cannot know it. The "Titular" line is listed
+// for a person to read instead.
+const forgot = await cleanPdf({ pdfjs, PDFLib, data: bytes, terms: [], seed: 1 });
+assert.deepEqual(forgot.leaksFound, []);
+assert.ok(forgot.cleanText.join("\n").includes("Joana Exemplar"), "untyped name stays (documented limit)");
+assert.ok(forgot.review.some((r) => r.line.includes("Titular")), "Titular line is listed for review");
+
 // ---------------------------------------------------------------- not a PDF / password
 
 await assert.rejects(cleanPdf({ pdfjs, PDFLib, data: new TextEncoder().encode("hello") }));

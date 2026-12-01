@@ -58,7 +58,7 @@ function termRegex(term) {
  * Builds the replacement rules. Order matters: money first (it changes length), then the
  * identity numbers (same length, digits only).
  */
-function makeRules({ terms, k, rng, fakes }) {
+function makeRules({ terms, k, amountMode, rng, fakes }) {
   const fakeDigits = (original) => {
     if (!fakes.has(original)) {
       fakes.set(original, original.replace(/\d/g, () => String(Math.floor(rng() * 10))));
@@ -75,11 +75,21 @@ function makeRules({ terms, k, rng, fakes }) {
 
   // Money in Brazilian format: 1.234,56 or 1234,56. Signs, "R$" and "D/C" are left as they are.
   // Not a percentage (14,25%).
+  //
+  // Two modes, and the friend picks:
+  // - "scale": every amount × k (a whole number). Totals and running balances stay exact, which is
+  //   what the totals check needs. It does NOT hide the amounts: every new amount is a multiple of
+  //   k, so anyone can find k (the common divisor) and divide it back out.
+  // - "random": every amount × its own random factor (0.5–2.0). The real amounts cannot be found,
+  //   but totals and balances no longer add up, so this file cannot test the totals check.
   rules.push({
     kind: "money",
     re: /(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?![\d])(?!\s?%)/g,
     replace: (m, whole, cents) => {
-      const value = BigInt(whole.replace(/\./g, "") + cents) * BigInt(k);
+      const original = BigInt(whole.replace(/\./g, "") + cents);
+      const value = amountMode === "random"
+        ? BigInt(Math.max(1, Math.round(Number(original) * (0.5 + rng() * 1.5))))
+        : original * BigInt(k);
       const str = value.toString().padStart(3, "0");
       const intPart = str.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
       return `${intPart},${str.slice(-2)}`;
@@ -228,7 +238,7 @@ async function pageTexts(pdfjs, bytes) {
  * @param {number} [o.k] amount multiplier, a whole number 2–5; random when absent
  * @param {number} [o.seed] for tests only
  */
-export async function cleanPdf({ pdfjs, PDFLib, data, password, terms = [], k, seed }) {
+export async function cleanPdf({ pdfjs, PDFLib, data, password, terms = [], k, seed, amountMode = "scale" }) {
   const rng = makeRng(seed);
   const factor = k ?? 2 + Math.floor(rng() * 4);
   const doc = await openPdf(pdfjs, data.slice(0), password);
@@ -237,7 +247,7 @@ export async function cleanPdf({ pdfjs, PDFLib, data, password, terms = [], k, s
 
   const counts = {};
   const leaks = new Set();
-  const rules = makeRules({ terms, k: factor, rng, fakes: new Map() });
+  const rules = makeRules({ terms, k: factor, amountMode, rng, fakes: new Map() });
 
   // Clean every line, then give each piece back its new text.
   const cleanedPages = pages.map((page) => {
@@ -310,5 +320,16 @@ export async function cleanPdf({ pdfjs, PDFLib, data, password, terms = [], k, s
     hiddenValues: leaks.size,
   };
 
-  return { cleanBytes, factor, stats, leaksFound: found, cleanText: texts };
+  // Lines a person must read. The leak check only knows what we replaced; a name nobody typed in
+  // is not "replaced", so it is not caught. These lines often carry names: the account holder, and
+  // in an extrato the people paid or paying by PIX/TED.
+  const review = [];
+  texts.forEach((t, pageIndex) => t.split("\n").forEach((line) => {
+    if (/\b(titular|nome|cliente|portador|pagador|favorecid[oa]|benefici[aá]ri[oa]|destinat[aá]ri[oa]|remetente|sr\.?|sra\.?)\b/i.test(line)
+        || /\b(pix|ted|doc|transf\w*)\b/i.test(line)) {
+      review.push({ page: pageIndex + 1, line });
+    }
+  }));
+
+  return { cleanBytes, factor, amountMode, stats, leaksFound: found, review, cleanText: texts };
 }

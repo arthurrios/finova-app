@@ -103,9 +103,18 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
 
   <section class="card" aria-labelledby="s2">
     <h2 id="s2">2. Palavras para esconder</h2>
-    <label for="terms">Uma por linha: seu nome, sua rua, sua cidade, nomes de lojas que você não quer mostrar.</label>
-    <textarea id="terms" spellcheck="false" placeholder="Maria da Silva&#10;Rua das Flores&#10;Campinas"></textarea>
-    <p class="hint">CPF, número do cartão, agência, conta, CEP, telefone e e-mail são trocados sozinhos. Datas, "parcela 3/10" e nomes de lojas ficam, porque o Finova precisa deles para o teste. Todos os valores são multiplicados por um número secreto, então os totais continuam batendo.</p>
+    <label for="terms">Uma por linha. Obrigatório: seu nome. Também: sua rua, sua cidade, nomes de pessoas para quem você mandou ou de quem recebeu PIX/TED, e lojas que você não quer mostrar.</label>
+    <textarea id="terms" spellcheck="false" placeholder="Maria da Silva&#10;Rua das Flores&#10;Campinas&#10;João Souza"></textarea>
+    <p class="hint">Trocados sozinhos: CPF, número do cartão, agência, conta, CEP, telefone e e-mail. <strong>Nomes só somem se estiverem nesta lista.</strong> Datas, "parcela 3/10" e nomes de lojas ficam, porque o Finova precisa deles para o teste.</p>
+  </section>
+
+  <section class="card" aria-labelledby="s2b">
+    <h2 id="s2b">Valores</h2>
+    <fieldset style="border:0;padding:0;margin:0;display:grid;gap:8px">
+      <legend class="hint" style="padding:0;margin-bottom:6px">Escolha como trocar os valores em R$.</legend>
+      <label style="font-weight:500"><input type="radio" name="amountMode" id="modeScale" value="scale" checked> Multiplicar todos pelo mesmo número. Os totais continuam batendo, o que ajuda o teste. <span class="hint">Mas quem quiser consegue descobrir os valores reais.</span></label>
+      <label style="font-weight:500"><input type="radio" name="amountMode" id="modeRandom" value="random"> Trocar cada valor por um valor aleatório. Ninguém descobre os valores reais. <span class="hint">Mas os totais deixam de bater.</span></label>
+    </fieldset>
   </section>
 
   <div class="row">
@@ -117,6 +126,10 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
     <h2 id="s3">3. Confira e salve</h2>
     <div class="status info" id="status" role="status"></div>
     <ul class="leaks" id="leaks" hidden></ul>
+    <div id="reviewBox" hidden style="display:grid;gap:6px">
+      <p><strong>Leia estas linhas antes de salvar.</strong> Elas costumam ter nomes de pessoas. Se ainda aparece um nome, coloque-o na lista do passo 2 e clique em Limpar de novo.</p>
+      <ul class="leaks" id="review"></ul>
+    </div>
     <div class="row">
       <label for="pageSel">Página</label>
       <select id="pageSel"></select>
@@ -190,13 +203,19 @@ $("pw").addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
 
 async function run() {
   if (!state.data) return;
+  const terms = $("terms").value.split("\n").map((s) => s.trim()).filter(Boolean);
+  if (!terms.length) {
+    $("runHint").textContent = "Digite pelo menos o seu nome no passo 2.";
+    $("terms").focus();
+    return;
+  }
   $("run").disabled = true;
   $("runHint").textContent = "Limpando…";
   try {
     const pdfjs = await loadPdfjs();
-    const terms = $("terms").value.split("\n").map((s) => s.trim()).filter(Boolean);
     const password = $("pwBox").hidden ? undefined : $("pw").value;
-    const result = await cleanPdf({ pdfjs, PDFLib: window.PDFLib, data: state.data, password, terms });
+    const amountMode = $("modeRandom").checked ? "random" : "scale";
+    const result = await cleanPdf({ pdfjs, PDFLib: window.PDFLib, data: state.data, password, terms, amountMode });
     $("pw").value = ""; // the password is not kept after use
     state.result = result;
     await showResult(pdfjs, result);
@@ -238,10 +257,14 @@ async function showResult(pdfjs, r) {
     $("save").disabled = true;
   } else {
     status.className = "status ok";
-    status.textContent = `Pronto. Troquei ${s.hiddenValues} dado(s) pessoal(is) e ${s.replaced.money ?? 0} valor(es). Conferi o PDF novo: nenhum dado escondido aparece nele.`;
+    status.textContent = `Troquei ${s.hiddenValues} dado(s) pessoal(is) e ${s.replaced.money ?? 0} valor(es). Conferi o PDF novo: nada do que troquei aparece nele. Nomes que não estão na lista do passo 2 não foram trocados: leia o texto abaixo.`;
     leaks.hidden = true;
     $("save").disabled = false;
   }
+  const review = $("review");
+  review.replaceChildren();
+  for (const r2 of result_review(r)) { const li = document.createElement("li"); li.textContent = r2; review.append(li); }
+  $("reviewBox").hidden = !review.children.length;
   if (s.pagesWithoutText && s.pagesWithoutText < s.pages) {
     status.textContent += ` Atenção: ${s.pagesWithoutText} página(s) são imagem e ficaram em branco.`;
   }
@@ -265,6 +288,10 @@ async function showResult(pdfjs, r) {
   for (let i = 1; i <= s.pages; i++) { const o = document.createElement("option"); o.value = i; o.textContent = i; sel.append(o); }
   sel.onchange = () => drawPages(+sel.value);
   await drawPages(1);
+}
+
+function result_review(r) {
+  return r.review.slice(0, 60).map((x) => `p. ${x.page}: ${x.line}`);
 }
 
 async function drawPage(doc, n, canvas) {
@@ -291,6 +318,8 @@ function reportRows(r) {
     ["Pedaços girados", String(s.rotatedPieces)],
     ["Trocas", rep],
     ["Vazamentos achados", String(r.leaksFound.length)],
+    ["Valores", r.amountMode === "random" ? "aleatórios" : "multiplicados"],
+    ["Linhas para ler", String(r.review.length)],
   ];
 }
 

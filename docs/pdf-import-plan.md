@@ -595,13 +595,24 @@ How it works (all in the friend's browser; the real PDF is never uploaded):
    - CPF, card numbers, account/agência numbers, CEP, phone, email → random digits / fake text,
      the same fake for the same original (so card sections still match);
    - the words the friend types (name, street, city) → "FULANO", "RUA EXEMPLO", …;
-   - every money amount (`1.234,56`) → amount × k, where k is a secret whole number from 2 to 5.
-     Multiplying by a whole number keeps every total and running balance exact to the cent.
+   - every money amount (`1.234,56`), in one of two modes the friend picks:
+     - **scale** (default): amount × k, one whole number from 2 to 5. Every total and running
+       balance stays exact, so the file can test the totals check (§5). It does NOT hide the
+       amounts: every new amount is a multiple of k, so the common divisor gives k back, and
+       anyone can divide it out. The page says so.
+     - **random**: each amount × its own random factor (0.5–2.0). The real amounts cannot be found,
+       but totals and balances no longer add up, so the file tests reading rows only, not the
+       totals check.
    Dates, `n/m` parcela markers and merchant names stay (the parser needs them). The friend can
    add merchant names to the replace list.
 5. **Leak check:** the page reads the NEW PDF back with pdf.js and searches it for every
    original CPF / card / account / long number it replaced and every word the friend typed.
    Any hit blocks saving and lists the hit.
+   Limit: it can only find what it replaced. A name the friend did not type in is not replaced,
+   so it is not caught. Extratos also carry OTHER people's names (PIX/TED payers and payees).
+   So: the page requires at least the friend's own name; it lists every line with a name label
+   (Titular, Nome, Favorecido, …) or a PIX/TED/transfer word under "read these lines before
+   saving"; and the full clean text is one tap away. A person still has to read it.
 6. The friend sees the original and the clean page side by side, then saves the clean PDF
    (Artifact `downloads` capability).
 
@@ -619,7 +630,7 @@ Code: `tools/pdf-cleaner/` — `clean-core.mjs` (the work), `page.html` (the pag
 (puts the core into `dist/index.html`, which is what gets published), `test/clean-core.test.mjs`
 (runs on a fake bill: `node tools/pdf-cleaner/test/clean-core.test.mjs <folder with pdfjs-dist@4.10.38
 and pdf-lib@1.17.1 in node_modules>`). Published as a private artifact on 2026-12-01:
-https://claude.ai/artifact/WeiGjQA1XZUuXpDEihiAQA (version 1, test page).
+https://claude.ai/artifact/WeiGjQA1XZUuXpDEihiAQA (version 2, test page).
 
 Tests:
 
