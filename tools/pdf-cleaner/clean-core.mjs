@@ -1,0 +1,314 @@
+// clean-core.mjs — Finova PDF cleaner, the part that does the work.
+//
+// Reads a bank PDF with pdf.js, replaces private data, and writes a BRAND-NEW PDF with pdf-lib.
+// The bank's PDF is never edited: its fonts often lack the glyphs new text would need, and an
+// edited file can keep old objects. A new file carries nothing from the old one but the text we
+// draw.
+//
+// Runs in a browser (the clean-up page) and in Node (tests). pdf.js and pdf-lib are passed in.
+
+/** Error the page shows as a password prompt. `wrong` is true after a bad try. */
+export class PasswordNeeded extends Error {
+  constructor(wrong) {
+    super(wrong ? "wrong password" : "password needed");
+    this.wrong = wrong;
+  }
+}
+
+// ---------------------------------------------------------------- random
+
+export function makeRng(seed = (Math.random() * 2 ** 32) >>> 0) {
+  let s = seed >>> 0 || 1;
+  return () => {
+    // xorshift32
+    s ^= s << 13; s >>>= 0;
+    s ^= s >>> 17;
+    s ^= s << 5; s >>>= 0;
+    return s / 2 ** 32;
+  };
+}
+
+// ---------------------------------------------------------------- text helpers
+
+const ACCENTS = {
+  a: "aáàâãä", e: "eéèêë", i: "iíìîï", o: "oóòôõö", u: "uúùûü", c: "cç", n: "nñ",
+};
+
+/** Lower case, no accents, no spaces. Used by the leak check. */
+export function fold(text) {
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, "");
+}
+
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** A regex for a typed term: any case, any accent, any run of spaces. */
+function termRegex(term) {
+  const parts = term.trim().split(/\s+/).map((word) =>
+    [...word.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()]
+      .map((ch) => (ACCENTS[ch] ? `[${ACCENTS[ch]}${ACCENTS[ch].toUpperCase()}]` : escapeRe(ch)))
+      .join(""));
+  return new RegExp(parts.join("\\s*"), "giu");
+}
+
+// ---------------------------------------------------------------- the rules
+
+/**
+ * Builds the replacement rules. Order matters: money first (it changes length), then the
+ * identity numbers (same length, digits only).
+ */
+function makeRules({ terms, k, rng, fakes }) {
+  const fakeDigits = (original) => {
+    if (!fakes.has(original)) {
+      fakes.set(original, original.replace(/\d/g, () => String(Math.floor(rng() * 10))));
+    }
+    return fakes.get(original);
+  };
+
+  const rules = [];
+
+  // Typed terms: name, street, city, merchants the friend wants hidden.
+  terms.filter((t) => t.trim().length >= 2).forEach((term, i) => {
+    rules.push({ kind: "term", re: termRegex(term), replace: () => `OCULTO${i + 1}`, leak: term });
+  });
+
+  // Money in Brazilian format: 1.234,56 or 1234,56. Signs, "R$" and "D/C" are left as they are.
+  // Not a percentage (14,25%).
+  rules.push({
+    kind: "money",
+    re: /(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?![\d])(?!\s?%)/g,
+    replace: (m, whole, cents) => {
+      const value = BigInt(whole.replace(/\./g, "") + cents) * BigInt(k);
+      const str = value.toString().padStart(3, "0");
+      const intPart = str.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+      return `${intPart},${str.slice(-2)}`;
+    },
+  });
+
+  const idRule = (kind, re) => rules.push({ kind, re, replace: (m) => fakeDigits(m), leak: true });
+
+  idRule("email", /[\w.+-]+@[\w-]+(\.[\w-]+)+/g); // digits only change; letters handled below
+  idRule("cpf", /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g);
+  idRule("cpf", /[*•xX]{3}\.\d{3}\.\d{3}-[*•xX]{2}/g); // masked CPF still shows 6 digits
+  idRule("cnpj", /\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g);
+  idRule("card", /\b(?:\d{4}[ .-]?){3}\d{4}\b/g);
+  idRule("card", /(?:[*•xX]{4}[ .-]?){1,3}\d{4}\b/g);
+  idRule("card", /\bfinal\s+\d{4}\b/gi);
+  idRule("cep", /\b\d{5}-\d{3}\b/g);
+  idRule("phone", /\(?\b\d{2}\)?\s?9?\d{4}-\d{4}\b/g);
+  idRule("account", /\b(?:ag[êe]ncia|ag\.?|conta(?:\s+corrente)?|c\/c|cc)\s*[:nº°.]*\s*\d[\d.\-/ ]{2,}\d/gi);
+  idRule("long-number", /\b\d{5,}\b/g);
+
+  // Email: also hide the letters, not just the digits.
+  rules[rules.findIndex((r) => r.kind === "email")].replace = () => "email@exemplo.com";
+  return rules;
+}
+
+// ---------------------------------------------------------------- lines
+
+/**
+ * Groups text pieces into lines and joins them into one string per line, keeping, for every
+ * character, which piece it came from. Rules then run on whole lines, so a number split over
+ * two pieces ("R$" + "1.234,56", or one piece per letter) is still found.
+ */
+function buildLines(items) {
+  const sorted = items
+    .map((it, index) => ({ ...it, index }))
+    .filter((it) => it.str.length > 0)
+    .sort((a, b) => b.y - a.y || a.x - b.x);
+
+  const lines = [];
+  for (const it of sorted) {
+    const tol = Math.max(1.5, it.size * 0.35);
+    let line = lines.find((l) => Math.abs(l.y - it.y) <= tol);
+    if (!line) { line = { y: it.y, items: [] }; lines.push(line); }
+    line.items.push(it);
+  }
+  for (const line of lines) {
+    line.items.sort((a, b) => a.x - b.x);
+    const chars = [];
+    let prev = null;
+    for (const it of line.items) {
+      if (prev) {
+        const gap = it.x - (prev.x + prev.width);
+        if (gap > it.size * 0.15 && !/\s$/.test(prev.str) && !/^\s/.test(it.str)) {
+          chars.push({ ch: " ", owner: -1 });
+        }
+      }
+      for (const ch of it.str) chars.push({ ch, owner: it.index });
+      prev = it;
+    }
+    line.chars = chars;
+  }
+  return lines;
+}
+
+/** Runs every rule over one line. A match's new text goes to the piece of its first character. */
+function cleanLine(line, rules, counts, leaks) {
+  let chars = line.chars;
+  for (const rule of rules) {
+    const text = chars.map((c) => c.ch).join("");
+    rule.re.lastIndex = 0;
+    const out = [];
+    let last = 0;
+    for (const m of text.matchAll(rule.re)) {
+      const start = m.index;
+      const end = start + m[0].length;
+      const owner = chars.slice(start, end).find((c) => c.owner >= 0)?.owner ?? -1;
+      const replacement = rule.replace(...m);
+      if (replacement === m[0]) continue;
+      out.push(...chars.slice(last, start));
+      for (const ch of replacement) out.push({ ch, owner, changed: true });
+      last = end;
+      counts[rule.kind] = (counts[rule.kind] || 0) + 1;
+      if (rule.leak === true) leaks.add(m[0]);
+      else if (typeof rule.leak === "string") leaks.add(rule.leak);
+    }
+    out.push(...chars.slice(last));
+    chars = out;
+  }
+  return chars;
+}
+
+// ---------------------------------------------------------------- reading
+
+async function openPdf(pdfjs, data, password) {
+  try {
+    return await pdfjs.getDocument({
+      data, password, isEvalSupported: false, disableFontFace: true, useSystemFonts: false,
+      verbosity: 0,
+    }).promise;
+  } catch (e) {
+    if (e?.name === "PasswordException") throw new PasswordNeeded(e.code === 2);
+    throw e;
+  }
+}
+
+async function readPages(doc) {
+  const pages = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const page = await doc.getPage(n);
+    const [x0, y0, x1, y1] = page.view;
+    const content = await page.getTextContent();
+    const items = content.items
+      .filter((it) => typeof it.str === "string")
+      .map((it) => {
+        const [a, b, c, d, e, f] = it.transform;
+        return {
+          str: it.str,
+          x: e - x0,
+          y: f - y0,
+          size: Math.hypot(c, d) || it.height || 10,
+          angle: Math.atan2(b, a) * (180 / Math.PI),
+          width: it.width,
+        };
+      });
+    pages.push({ width: x1 - x0, height: y1 - y0, rotate: page.rotate, items });
+  }
+  return pages;
+}
+
+async function pageTexts(pdfjs, bytes) {
+  const doc = await openPdf(pdfjs, bytes.slice(0));
+  const pages = await readPages(doc);
+  await doc.destroy();
+  return pages.map((p) => buildLines(p.items).map((l) => l.chars.map((c) => c.ch).join("")).join("\n"));
+}
+
+// ---------------------------------------------------------------- the whole job
+
+/**
+ * @param {object} o
+ * @param {object} o.pdfjs  pdf.js module
+ * @param {object} o.PDFLib pdf-lib module
+ * @param {Uint8Array} o.data  the bank PDF (never changed, never sent anywhere)
+ * @param {string} [o.password] used once, in memory
+ * @param {string[]} [o.terms] words to hide (name, street, ...)
+ * @param {number} [o.k] amount multiplier, a whole number 2–5; random when absent
+ * @param {number} [o.seed] for tests only
+ */
+export async function cleanPdf({ pdfjs, PDFLib, data, password, terms = [], k, seed }) {
+  const rng = makeRng(seed);
+  const factor = k ?? 2 + Math.floor(rng() * 4);
+  const doc = await openPdf(pdfjs, data.slice(0), password);
+  const pages = await readPages(doc);
+  await doc.destroy();
+
+  const counts = {};
+  const leaks = new Set();
+  const rules = makeRules({ terms, k: factor, rng, fakes: new Map() });
+
+  // Clean every line, then give each piece back its new text.
+  const cleanedPages = pages.map((page) => {
+    const newText = page.items.map(() => "");
+    const changed = page.items.map(() => false);
+    for (const line of buildLines(page.items)) {
+      for (const c of cleanLine(line, rules, counts, leaks)) {
+        if (c.owner < 0) continue;
+        newText[c.owner] += c.ch;
+        if (c.changed) changed[c.owner] = true;
+      }
+    }
+    return { ...page, items: page.items.map((it, i) => ({ ...it, str: newText[i], changed: changed[i] })) };
+  });
+
+  // Write the new PDF.
+  const { PDFDocument, StandardFonts, degrees } = PDFLib;
+  const out = await PDFDocument.create();
+  out.setTitle("Finova test fixture");
+  out.setAuthor("");
+  out.setSubject("");
+  out.setKeywords([]);
+  out.setCreator("Finova PDF cleaner");
+  out.setProducer("Finova PDF cleaner");
+  out.setCreationDate(new Date(0));
+  out.setModificationDate(new Date(0));
+  const font = await out.embedFont(StandardFonts.Helvetica);
+
+  const safe = (s) => [...s].map((ch) => {
+    try { font.encodeText(ch); return ch; } catch { return "?"; }
+  }).join("");
+
+  for (const page of cleanedPages) {
+    const p = out.addPage([page.width, page.height]);
+    for (const it of page.items) {
+      const text = safe(it.str.replace(/\s+$/, ""));
+      if (!text.trim()) continue;
+      let size = it.size;
+      // Keep unchanged text inside its old width, so columns do not run into each other.
+      const w = font.widthOfTextAtSize(text, size);
+      if (!it.changed && it.width > 0 && w > it.width * 1.1) size *= Math.max(0.6, (it.width * 1.05) / w);
+      p.drawText(text, { x: it.x, y: it.y, size, font, rotate: degrees(it.angle) });
+    }
+  }
+  const cleanBytes = await out.save({ useObjectStreams: true });
+
+  // Leak check: read the NEW file back and look for anything we replaced.
+  const texts = await pageTexts(pdfjs, cleanBytes);
+  const folded = fold(texts.join("\n"));
+  const digitsOnly = texts.join("\n").replace(/\D/g, "");
+  const found = [];
+  for (const original of leaks) {
+    const digits = original.replace(/\D/g, "");
+    if (fold(original) && folded.includes(fold(original))) found.push(original);
+    else if (digits.length >= 8 && digitsOnly.includes(digits)) found.push(original);
+  }
+
+  // Facts for the test report.
+  const all = pages.flatMap((p) => p.items).filter((it) => it.str.trim());
+  const chars = all.reduce((n, it) => n + it.str.length, 0);
+  const stats = {
+    pages: pages.length,
+    pagesWithoutText: pages.filter((p) => !p.items.some((it) => it.str.trim())).length,
+    textPieces: all.length,
+    averageCharsPerPiece: all.length ? +(chars / all.length).toFixed(1) : 0,
+    singleCharPieces: all.filter((it) => it.str.trim().length === 1).length,
+    rotatedPieces: all.filter((it) => Math.abs(it.angle) > 1).length,
+    rotatedPages: pages.filter((p) => p.rotate).length,
+    replaced: counts,
+    hiddenValues: leaks.size,
+  };
+
+  return { cleanBytes, factor, stats, leaksFound: found, cleanText: texts };
+}

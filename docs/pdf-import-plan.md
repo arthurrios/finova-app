@@ -546,12 +546,15 @@ For each bank we want to support (start with the ones Arthur and people close to
 - For §6.4: 2 extratos in a row where the first one has a scheduled (future) row.
 
 Banks (Arthur, 2026-12-01): **BTG, Nubank and Banco do Brasil.** These get bank profiles in step 5,
-in this order: Nubank, BTG, Banco do Brasil. (Nubank first because its fatura has virtual cards
-and parcelas, which test §6.1b and §6.3 early.) Notes:
+in this order: Nubank, BTG, Banco do Brasil. Arthur approved this order on 2026-12-01. Reasons:
+Arthur has his own Nubank PDFs but no statement history at BTG or Banco do Brasil; and the Nubank
+fatura has virtual cards and parcelas, which test §6.1b and §6.3 early. Notes:
 
-- BTG: our survey found no public page on its export formats. Step 1 starts by checking which
-  PDFs the BTG app and web give. Finova already has BTG-specific card code
-  (`CreditCardService.repairBTGStatementAssignments`), so BTG card cycles need extra tests.
+- BTG and Banco do Brasil PDFs come from friends, cleaned on their own device with the
+  clean-up page (§8.3). Their profiles start when those files arrive.
+- BTG: our survey found no public page on its export formats. Finova already has BTG-specific
+  card code (`CreditCardService.repairBTGStatementAssignments`), so BTG card cycles need extra
+  tests.
 - Other banks: the generic parser + the model jobs (§4.4) only. No profile in 1.8.0.
 
 Where: a private folder OUTSIDE the repo, e.g. `~/FinovaPrivateFixtures/<bank>/`. Never in git.
@@ -573,6 +576,51 @@ Where: a private folder OUTSIDE the repo, e.g. `~/FinovaPrivateFixtures/<bank>/`
 
 Arthur reviews each generated fixture once before it is committed.
 
+### 8.3 Friends' PDFs: the clean-up page
+
+Friends with BTG or Banco do Brasil accounts can help. They must not send real bank data. They
+use a clean-up page, published as a private Claude Artifact that Arthur shares.
+
+How it works (all in the friend's browser; the real PDF is never uploaded):
+
+1. The friend picks the PDF (`<input type=file>`). A locked PDF asks for its password; it is used
+   once in memory.
+2. pdf.js reads every text piece and its position. It does NOT edit the bank's PDF (bank PDFs
+   carry subset fonts, so new digits or letters may have no glyph).
+3. The page writes a BRAND-NEW PDF with pdf-lib: same page sizes, each text piece drawn at the
+   same place in a standard font. Lines, logos and images are not copied. Nothing of the old
+   file comes along: no old text objects, no metadata (Info, XMP), no notes, forms, bookmarks or
+   attachments.
+4. Before drawing, it replaces:
+   - CPF, card numbers, account/agência numbers, CEP, phone, email → random digits / fake text,
+     the same fake for the same original (so card sections still match);
+   - the words the friend types (name, street, city) → "FULANO", "RUA EXEMPLO", …;
+   - every money amount (`1.234,56`) → amount × k, where k is a secret whole number from 2 to 5.
+     Multiplying by a whole number keeps every total and running balance exact to the cent.
+   Dates, `n/m` parcela markers and merchant names stay (the parser needs them). The friend can
+   add merchant names to the replace list.
+5. **Leak check:** the page reads the NEW PDF back with pdf.js and searches it for every
+   original CPF / card / account / long number it replaced and every word the friend typed.
+   Any hit blocks saving and lists the hit.
+6. The friend sees the original and the clean page side by side, then saves the clean PDF
+   (Artifact `downloads` capability).
+
+Limits:
+
+- Scanned (image-only) PDFs have no text, so the page cannot clean them. It says so. We make our
+  own scanned fixtures (§8.2 item 5).
+- Not proven on real bank PDFs yet. A test page (spike) runs first on one of Arthur's Nubank
+  PDFs. It reports how pdf.js splits the text (whole words vs single letters) and whether the
+  rebuilt page keeps the columns. The full page and its estimate come after that test.
+- Whether friends outside Arthur's Claude organization can open the link and save the file is
+  not verified. Test with one friend first.
+
+Code: `tools/pdf-cleaner/` — `clean-core.mjs` (the work), `page.html` (the page), `build.mjs`
+(puts the core into `dist/index.html`, which is what gets published), `test/clean-core.test.mjs`
+(runs on a fake bill: `node tools/pdf-cleaner/test/clean-core.test.mjs <folder with pdfjs-dist@4.10.38
+and pdf-lib@1.17.1 in node_modules>`). Published as a private artifact on 2026-12-01:
+https://claude.ai/artifact/WeiGjQA1XZUuXpDEihiAQA (version 1, test page).
+
 Tests:
 
 - iOS: `FinovaTests` — golden tests per fixture (PDF → expected rows JSON + reconciliation result).
@@ -593,7 +641,7 @@ until step 8. iOS and Android are done in the same step so they do not drift.
 | 3 | Reconciler + review banner + new row badges | yes | yes | M |
 | 4 | Fatura: header, year rule, payment line, card sections (adicional/virtual), card picker, statement routing, same-card dedupe, paid-statement note, apply with card link | yes | yes | L |
 | 4b | Multi-month: series create + match (§6.3), scheduled rows, recurring match (§6.4), apply/undo with `import_matched_rows` (§6.5) | yes | yes | L |
-| 5 | Bank profiles: Nubank, then BTG, then Banco do Brasil (one PR per bank) | yes | yes | S–M each |
+| 5 | Bank profiles: Nubank (Arthur's PDFs), then BTG, then Banco do Brasil (friends' cleaned PDFs, §8.3) | yes | yes | S–M each |
 | 6 | OCR fallback for scanned pages | Vision | ML Kit v2 | M |
 | 7 | Model jobs (§4.4): rescue, second opinion, find sections + accuracy harness | iOS 26+ | — | L |
 | 7b | Same model jobs on Gemini Nano phones, if 7 shows a gain | — | ML Kit GenAI | M |

@@ -1,0 +1,349 @@
+<meta charset="utf-8">
+<title>Finova PDF Cleaner</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one narrow working column; the before/after pages sit side by side, stacked on phones. */
+:root {
+  --bg: #f6f4f7;
+  --surface: #ffffff;
+  --fg: #1d1820;
+  --muted: #6b6270;
+  --line: #e2dce6;
+  --accent: #b0127a;      /* Finova magenta */
+  --accent-fg: #ffffff;
+  --ok: #157a4a;
+  --ok-bg: #e5f4ec;
+  --bad: #b42318;
+  --bad-bg: #fdecea;
+  --display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --text: "Inter", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #151217; --surface: #1f1b22; --fg: #f1ecf3; --muted: #a79eac; --line: #342d39;
+  --accent: #ec5fb8; --accent-fg: #1a0b14; --ok: #5fd39a; --ok-bg: #13291e; --bad: #ff8a80; --bad-bg: #3a1714;
+  color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #151217; --surface: #1f1b22; --fg: #f1ecf3; --muted: #a79eac; --line: #342d39;
+  --accent: #ec5fb8; --accent-fg: #1a0b14; --ok: #5fd39a; --ok-bg: #13291e; --bad: #ff8a80; --bad-bg: #3a1714;
+  color-scheme: dark;
+}
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--text); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 48px;
+}
+main { max-width: 920px; margin: 0 auto; display: grid; gap: 20px; }
+h1, h2 { font-family: var(--display); text-wrap: balance; margin: 0; }
+h1 { font-size: 1.9rem; letter-spacing: -0.01em; }
+h2 { font-size: 1.1rem; }
+p { margin: 0; max-width: 65ch; }
+.lede { color: var(--muted); }
+.promise { display: flex; gap: 8px; align-items: baseline; font-size: 0.92rem; }
+.promise strong { color: var(--ok); }
+section.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: grid; gap: 12px; min-width: 0; }
+label { font-weight: 600; font-size: 0.9rem; }
+.hint { color: var(--muted); font-size: 0.85rem; }
+input[type=file], input[type=password], textarea {
+  font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%; box-sizing: border-box;
+}
+textarea { min-height: 90px; resize: vertical; font-family: var(--mono); font-size: 0.88rem; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+button {
+  font: inherit; font-weight: 600; border-radius: 8px; padding: 9px 16px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--surface); color: var(--fg);
+}
+button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.status { border-radius: 8px; padding: 10px 12px; font-weight: 500; }
+.status.ok { background: var(--ok-bg); color: var(--ok); }
+.status.bad { background: var(--bad-bg); color: var(--bad); }
+.status.info { background: var(--bg); color: var(--muted); }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 16px; margin: 0; }
+.stats div { display: grid; }
+.stats dt { color: var(--muted); font-size: 0.8rem; }
+.stats dd { margin: 0; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.pages { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 640px) { .pages { grid-template-columns: 1fr; } }
+.pages figure { margin: 0; display: grid; gap: 6px; min-width: 0; }
+.pages figcaption { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.pages canvas { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+pre.text { margin: 0; max-height: 320px; overflow: auto; background: var(--bg); border-radius: 8px; padding: 10px; font-family: var(--mono); font-size: 0.8rem; white-space: pre; }
+details summary { cursor: pointer; font-weight: 600; }
+select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.leaks { margin: 0; padding-left: 20px; font-family: var(--mono); font-size: 0.85rem; }
+@media (prefers-reduced-motion: no-preference) { button { transition: filter 0.15s; } button:hover:not(:disabled) { filter: brightness(1.05); } }
+</style>
+
+<main>
+  <header style="display:grid;gap:8px">
+    <h1>Limpar um PDF de banco para o Finova</h1>
+    <p class="lede">Esta página troca seus dados pessoais e os valores do seu extrato ou fatura por dados falsos. Depois você salva um PDF novo, limpo, para mandar ao Arthur.</p>
+    <p class="promise"><strong>●</strong> Tudo acontece neste aparelho. O PDF original não é enviado para lugar nenhum.</p>
+  </header>
+
+  <section class="card" aria-labelledby="s1">
+    <h2 id="s1">1. Escolha o PDF</h2>
+    <input type="file" id="file" accept="application/pdf,.pdf">
+    <div class="row">
+      <span class="hint">Sem um PDF agora?</span>
+      <button type="button" id="sample">Testar com uma fatura de exemplo</button>
+    </div>
+    <div id="pwBox" hidden style="display:grid;gap:6px">
+      <label for="pw">Este PDF tem senha</label>
+      <input type="password" id="pw" autocomplete="off">
+      <span class="hint" id="pwHint">A senha fica só na memória desta página. Ela não é salva.</span>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="s2">
+    <h2 id="s2">2. Palavras para esconder</h2>
+    <label for="terms">Uma por linha: seu nome, sua rua, sua cidade, nomes de lojas que você não quer mostrar.</label>
+    <textarea id="terms" spellcheck="false" placeholder="Maria da Silva&#10;Rua das Flores&#10;Campinas"></textarea>
+    <p class="hint">CPF, número do cartão, agência, conta, CEP, telefone e e-mail são trocados sozinhos. Datas, "parcela 3/10" e nomes de lojas ficam, porque o Finova precisa deles para o teste. Todos os valores são multiplicados por um número secreto, então os totais continuam batendo.</p>
+  </section>
+
+  <div class="row">
+    <button type="button" class="primary" id="run" disabled>Limpar o PDF</button>
+    <span class="hint" id="runHint">Escolha um PDF primeiro.</span>
+  </div>
+
+  <section class="card" id="result" hidden aria-labelledby="s3">
+    <h2 id="s3">3. Confira e salve</h2>
+    <div class="status info" id="status" role="status"></div>
+    <ul class="leaks" id="leaks" hidden></ul>
+    <div class="row">
+      <label for="pageSel">Página</label>
+      <select id="pageSel"></select>
+    </div>
+    <div class="pages">
+      <figure><figcaption>Original (só neste aparelho)</figcaption><canvas id="cOrig"></canvas></figure>
+      <figure><figcaption>Limpo (o que você vai mandar)</figcaption><canvas id="cClean"></canvas></figure>
+    </div>
+    <details>
+      <summary>Ler todo o texto do PDF limpo</summary>
+      <pre class="text" id="cleanText"></pre>
+    </details>
+    <div class="row">
+      <button type="button" class="primary" id="save" disabled>Salvar PDF limpo</button>
+      <span class="hint" id="saveHint"></span>
+    </div>
+  </section>
+
+  <section class="card" id="report" hidden aria-labelledby="s4">
+    <h2 id="s4">Relatório do teste</h2>
+    <p class="hint">Só números, sem nenhum dado seu. Mande ao Arthur se ele pedir.</p>
+    <dl class="stats" id="stats"></dl>
+    <div class="row"><button type="button" id="copy">Copiar relatório</button><span class="hint" id="copyHint"></span></div>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script type="module">
+/*CORE*/
+
+const PDFJS_BASE = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
+const $ = (id) => document.getElementById(id);
+const state = { data: null, name: "", result: null, origDoc: null, cleanDoc: null };
+
+let pdfjsPromise = null;
+function loadPdfjs() {
+  // The worker runs on this page's own thread: importing it first registers it, so pdf.js needs
+  // no separate Worker (the frame's rules make a worker from another host unreliable).
+  pdfjsPromise ??= (async () => {
+    await import(PDFJS_BASE + "pdf.worker.min.mjs");
+    return import(PDFJS_BASE + "pdf.min.mjs");
+  })();
+  return pdfjsPromise;
+}
+
+function setRunReady() {
+  $("run").disabled = !state.data;
+  $("runHint").textContent = state.data ? `Pronto: ${state.name}` : "Escolha um PDF primeiro.";
+}
+
+$("file").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  $("pwBox").hidden = true; $("pw").value = "";
+  if (!f) { state.data = null; setRunReady(); return; }
+  state.data = new Uint8Array(await f.arrayBuffer());
+  state.name = f.name;
+  setRunReady();
+});
+
+$("sample").addEventListener("click", async () => {
+  state.data = await sampleFatura();
+  state.name = "fatura-de-exemplo.pdf";
+  $("terms").value = "Joana Exemplar Teste\nRua das Palmeiras Falsas";
+  $("pwBox").hidden = true;
+  setRunReady();
+  run();
+});
+
+$("run").addEventListener("click", run);
+$("pw").addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+
+async function run() {
+  if (!state.data) return;
+  $("run").disabled = true;
+  $("runHint").textContent = "Limpando…";
+  try {
+    const pdfjs = await loadPdfjs();
+    const terms = $("terms").value.split("\n").map((s) => s.trim()).filter(Boolean);
+    const password = $("pwBox").hidden ? undefined : $("pw").value;
+    const result = await cleanPdf({ pdfjs, PDFLib: window.PDFLib, data: state.data, password, terms });
+    $("pw").value = ""; // the password is not kept after use
+    state.result = result;
+    await showResult(pdfjs, result);
+    $("runHint").textContent = "Feito. Confira abaixo.";
+  } catch (e) {
+    if (e instanceof PasswordNeeded) {
+      $("pwBox").hidden = false;
+      $("pwHint").textContent = e.wrong
+        ? "Senha errada. Tente de novo. (Inter: os 6 primeiros dígitos do CPF.)"
+        : "Digite a senha e clique em Limpar. Ela fica só na memória desta página.";
+      $("pw").focus();
+      $("runHint").textContent = "Precisa da senha.";
+    } else {
+      $("runHint").textContent = "Não deu para ler este arquivo. Ele é mesmo um PDF?";
+      console.error(e);
+    }
+  } finally {
+    $("run").disabled = !state.data;
+  }
+}
+
+async function showResult(pdfjs, r) {
+  $("result").hidden = false;
+  $("report").hidden = false;
+  const s = r.stats;
+  const status = $("status");
+  const leaks = $("leaks");
+  leaks.replaceChildren();
+
+  if (s.pagesWithoutText === s.pages) {
+    status.className = "status bad";
+    status.textContent = "Este PDF é só imagem (escaneado). Não há texto para limpar, então ele não serve. Baixe o PDF direto do app ou site do banco.";
+    $("save").disabled = true;
+  } else if (r.leaksFound.length) {
+    status.className = "status bad";
+    status.textContent = `Ainda encontrei ${r.leaksFound.length} dado(s) pessoal(is) no PDF limpo. Não salve. Mande este relatório ao Arthur.`;
+    leaks.hidden = false;
+    for (const l of r.leaksFound) { const li = document.createElement("li"); li.textContent = l; leaks.append(li); }
+    $("save").disabled = true;
+  } else {
+    status.className = "status ok";
+    status.textContent = `Pronto. Troquei ${s.hiddenValues} dado(s) pessoal(is) e ${s.replaced.money ?? 0} valor(es). Conferi o PDF novo: nenhum dado escondido aparece nele.`;
+    leaks.hidden = true;
+    $("save").disabled = false;
+  }
+  if (s.pagesWithoutText && s.pagesWithoutText < s.pages) {
+    status.textContent += ` Atenção: ${s.pagesWithoutText} página(s) são imagem e ficaram em branco.`;
+  }
+
+  $("cleanText").textContent = r.cleanText.map((t, i) => `— página ${i + 1} —\n${t}`).join("\n\n");
+
+  const stats = $("stats");
+  stats.replaceChildren();
+  for (const [k, v] of reportRows(r)) {
+    const d = document.createElement("div");
+    const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = v;
+    d.append(dt, dd); stats.append(d);
+  }
+
+  state.origDoc?.destroy(); state.cleanDoc?.destroy();
+  state.origDoc = await pdfjs.getDocument({ data: state.data.slice(0), isEvalSupported: false, verbosity: 0 }).promise.catch(() => null);
+  state.cleanDoc = await pdfjs.getDocument({ data: r.cleanBytes.slice(0), isEvalSupported: false, verbosity: 0 }).promise;
+  const sel = $("pageSel");
+  sel.replaceChildren();
+  for (let i = 1; i <= s.pages; i++) { const o = document.createElement("option"); o.value = i; o.textContent = i; sel.append(o); }
+  sel.onchange = () => drawPages(+sel.value);
+  await drawPages(1);
+}
+
+async function drawPage(doc, n, canvas) {
+  const ctx = canvas.getContext("2d");
+  if (!doc) { canvas.width = 300; canvas.height = 60; ctx.fillStyle = "#888"; ctx.fillText("Prévia indisponível (PDF com senha)", 10, 30); return; }
+  const page = await doc.getPage(n);
+  const vp = page.getViewport({ scale: 1.6 });
+  canvas.width = vp.width; canvas.height = vp.height;
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+}
+async function drawPages(n) {
+  await Promise.all([drawPage(state.origDoc, n, $("cOrig")), drawPage(state.cleanDoc, n, $("cClean"))]);
+}
+
+function reportRows(r) {
+  const s = r.stats;
+  const rep = Object.entries(s.replaced).map(([k, v]) => `${k} ${v}`).join(", ") || "nenhum";
+  return [
+    ["Páginas", String(s.pages)],
+    ["Páginas sem texto", String(s.pagesWithoutText)],
+    ["Pedaços de texto", String(s.textPieces)],
+    ["Letras por pedaço (média)", String(s.averageCharsPerPiece)],
+    ["Pedaços de 1 letra", String(s.singleCharPieces)],
+    ["Pedaços girados", String(s.rotatedPieces)],
+    ["Trocas", rep],
+    ["Vazamentos achados", String(r.leaksFound.length)],
+  ];
+}
+
+$("copy").addEventListener("click", async () => {
+  if (!state.result) return;
+  const text = "Finova PDF Cleaner — relatório\n" + reportRows(state.result).map(([k, v]) => `${k}: ${v}`).join("\n");
+  try { await navigator.clipboard.writeText(text); $("copyHint").textContent = "Copiado."; }
+  catch { $("copyHint").textContent = "Não deu para copiar. Selecione o texto acima."; }
+});
+
+$("save").addEventListener("click", async () => {
+  if (!state.result) return;
+  const filename = state.name.replace(/\.pdf$/i, "") + "-limpo.pdf";
+  const downloads = window.claude ? await window.claude.use("downloads") : null;
+  if (downloads) {
+    try { await downloads.save({ filename, data: state.result.cleanBytes }); $("saveHint").textContent = "Salvo."; }
+    catch (e) {
+      $("saveHint").textContent = e?.code === "declined" ? "Você cancelou. Clique de novo para salvar." :
+        e?.code === "host_unavailable" ? "Este app não salva arquivos. Abra a página num navegador ou computador." :
+        "Não deu para salvar aqui. Tente de novo daqui a pouco.";
+    }
+    return;
+  }
+  if (!window.claude) {
+    // Only outside Claude (local testing): a plain download link.
+    const url = URL.createObjectURL(new Blob([state.result.cleanBytes], { type: "application/pdf" }));
+    const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    $("saveHint").textContent = "Salvo (modo de teste local).";
+    return;
+  }
+  $("saveHint").textContent = "Salvar não está disponível nesta visualização do Claude. Abra o link num navegador com login no Claude.";
+});
+
+// A fake bill for the "try it" button. Every value is made up.
+async function sampleFatura() {
+  const { PDFDocument, StandardFonts } = window.PDFLib;
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const page = doc.addPage([595, 842]);
+  const t = (s, x, y, size = 10) => page.drawText(s, { x, y, size, font });
+  t("Banco Fictício S.A. — Fatura do cartão", 40, 800, 14);
+  t("Titular: Joana Exemplar Teste", 40, 770);
+  t("CPF: 987.654.321-00", 40, 755);
+  t("Endereço: Rua das Palmeiras Falsas, 123 — CEP 01234-567", 40, 740);
+  t("Cartão 5555 4444 3333 2222", 40, 725);
+  t("Agência 0001 Conta 123456-7", 40, 710);
+  t("Data", 40, 680, 9); t("Lançamento", 100, 680, 9); t("Valor", 450, 680, 9);
+  const rows = [["05/11", "MERCADO BOM PRECO", "123,45"], ["07/11", "LOJA X PARCELA 3/10", "100,00"],
+    ["09/11", "POSTO CENTRAL", "1.234,56"], ["12/11", "ESTORNO LOJA Y", "-20,01"]];
+  let y = 660;
+  for (const [d, desc, v] of rows) { t(d, 40, y); t(desc, 100, y); t("R$", 430, y); t(v, 450, y); y -= 16; }
+  t("Total desta fatura", 40, y - 20); t("R$", 430, y - 20); t("1.438,00", 450, y - 20);
+  return new Uint8Array(await doc.save());
+}
+</script>
