@@ -371,6 +371,7 @@ class Input: UIView {
       picker.locale = Locale.current
       picker.addTarget(self, action: #selector(dateChanged(_:)), for: .valueChanged)
       datePicker = picker
+      sizeInlineDatePicker(picker, width: UIScreen.main.bounds.width)
       textField.inputView = picker
       textField.addTarget(self, action: #selector(dateFieldDidBeginEditing), for: .editingDidBegin)
     }
@@ -843,6 +844,22 @@ extension Input: UITextFieldDelegate {
 
   @objc private func dateFieldDidBeginEditing() {
     setInitialDateFromTextField()
+    if let picker = datePicker, let width = window?.bounds.width, abs(picker.frame.width - width) > 0.5 {
+      sizeInlineDatePicker(picker, width: width)
+      textField.reloadInputViews()
+    }
+  }
+
+  /// The inline calendar is the keyboard here. Without an explicit height the keyboard area is
+  /// shorter than the calendar at full screen width, so the last week of the month is cut off.
+  private func sizeInlineDatePicker(_ picker: UIDatePicker, width: CGFloat) {
+    let fitting = picker.systemLayoutSizeFitting(
+      CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+      withHorizontalFittingPriority: .required,
+      verticalFittingPriority: .fittingSizeLevel
+    )
+    picker.frame = CGRect(x: 0, y: 0, width: width, height: ceil(fitting.height))
+    picker.autoresizingMask = [.flexibleWidth]
   }
 
   // MARK: - Done Button Toolbar
