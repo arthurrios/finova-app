@@ -169,18 +169,20 @@ PDF bytes
 
 ### 4.2 Recommendation: (c) hybrid, with (b) as the base
 
-The deterministic parser is the product. Every user gets it. The model is a small extra on iOS 26+.
-We can cut the model step without losing the feature.
+The deterministic parser is the base. Every user gets it. The model is there to RAISE ACCURACY
+(Arthur, 2026-12-01: keep the AI step). It never replaces the parser, and it never writes a date or
+an amount (§4.4).
 
 What users get:
 
 - **iOS 17.6–25 and most Android phones:** full PDF import. Text PDFs and scanned PDFs (OCR).
   Lines the parser cannot read are listed on the review screen as "not read", with the raw text,
   so the user knows they exist.
-- **iOS 26+ with Apple Intelligence:** the same, plus the model tries to rescue those "not read"
-  lines. Rescued rows get a "found by AI — check" badge.
-- **Android with Gemini Nano:** nothing extra in 1.8.0. Few phones have it, and the ML Kit GenAI
-  Prompt API is still early. We look again after 1.8.0.
+- **iOS 26+ with Apple Intelligence:** the same, plus the three model jobs in §4.4 (rescue lines,
+  second opinion on every line, find sections). Rows the model touched get a badge.
+- **Android with Gemini Nano** (ML Kit GenAI Prompt API, few phones): the same three jobs with the
+  same pointer-only contract, behind a flag, only after the iOS version proves a gain on the
+  fixtures (step 7b). Other Android phones get the parser only.
 
 ### 4.3 The deterministic parser
 
@@ -228,8 +230,26 @@ Our code then reads those exact words with `DateFieldParser` and `AmountParser`.
 does not parse, the line stays "not read". The model output is checked like any other untrusted
 input. The reconciler still runs after.
 
-Same rules as `FoundationModelsCategorizer`: check availability at call time, small batches,
-a fixed time budget (about 8 s), and never block the review screen.
+**The three model jobs** (all pointer-only):
+
+1. **Rescue.** Lines the parser could not read → `LineReading` above. Rescued rows get
+   `.foundByModel`.
+2. **Second opinion.** For EVERY line, the model gives a label: transaction, bill payment,
+   balance, subtotal, total, section header, scheduled, other. Where the model and the parser
+   disagree (for example the parser took a "Saldo" line as a transaction), the row gets a
+   "check this" badge. The parser's reading stays; the user decides.
+3. **Find sections.** For a bank with no profile, the model points at the line indexes of section
+   headers (card sections §6.1b, "Lançamentos futuros" §6.4) and of the printed total. Our code then
+   reads the total with `AmountParser`. The reconciler tells us if the guess was right.
+
+**Accuracy is measured, not assumed.** On the fixtures, a test harness compares, with and without
+the model: rows read correctly, rows missed, wrong rows, and how many statements reconcile. A job
+ships only if it raises these numbers and adds no wrong rows. The numbers go in the step 7 PR.
+
+Same rules as `FoundationModelsCategorizer`: check availability at call time, small batches
+(Apple's model has a context of about 4k tokens, so one page or less per call), a fixed time
+budget (about 8 s per job), and never block the review screen. The parser result is shown first;
+model badges arrive after.
 
 ## 5. Safety and reconciliation
 
@@ -340,26 +360,155 @@ the bill as paid.
 - Tests: import into a paid statement (flags unchanged, total changes); undo after that (total
   goes back); paid amount = PDF total.
 
-### 6.3 Installments ("parcela 3/10")
+### 6.3 Installments ("parcela 3/10") — create the series, match it later
 
-`TitleCleaner` already finds the `n/m` hint. Today it is only a warning
-(`.installmentHintIgnored`).
+Decision (Arthur, 2026-12-01): an import works across more than one month. A parcela line creates
+the future parcelas. Later faturas MATCH those rows. They never add a second copy.
 
-Plan for 1.8.0:
+How Finova stores a series today (iOS `AddTransactionModalViewModel.addTransactionWithInstallments`,
+Android `domain/series/SeriesRules.kt`):
 
-- Each installment line imports as ONE card charge on this statement, with the hint kept in the
-  title ("Loja X 3/10").
-- Duplicate check: if Finova already has a series for this card with the same total count, same
-  amount, and installment `n` on this statement, mark the row as an exact duplicate (excluded by
-  default). This is the common case: the user added the purchase in Finova on the day.
-- We do NOT create the other 7 future installments in 1.8.0. See open question Q1.
+- A hidden parent row: amount 0, `hasInstallments = true`, `originalAmount` = full price,
+  `totalInstallments = m`.
+- One child per parcela: `parentTransactionId`, `installmentNumber`, `totalInstallments`,
+  `seriesPeriod`. Child `n+1` goes on the statement right after child `n`
+  (`CreditCardService.nextStatement(after:for:userId:)`). Its date and budget month move to that
+  statement's due date.
+- Reminders: `InstallmentNotificationManager.scheduleNotifications(for:)`.
 
-### 6.4 Apply changes
+**Step 1 — find the series.** `TitleCleaner` already reads the `n/m` hint (today it only adds
+`.installmentHintIgnored`). For each parcela row, look for an existing series on the SAME card:
 
-`ImportApplyRequest` gets an optional `cardLink { creditCardId, statementId }`.
-`ImportApplyService` sets `creditCardId` / `statementId` on each row model, then recalculates the
-statement total. iOS and Android both. The undo service already deletes by batch, so undo works.
-After undo, recalculate the statement total again.
+- same `totalInstallments = m`;
+- child `n` amount equal to the row amount (child 1 may differ by the rounding cents, as Finova
+  puts the remainder on parcela 1);
+- similar title (`TitleSimilarity`, the same check the fuzzy duplicate tier uses);
+- child `n` sits on this statement, or on the one before or after (card cycles can drift by one).
+
+**Step 2 — what the row becomes.** New disposition `.matchesPlanned(existingId)`:
+
+| Case | On the review screen | On apply |
+|---|---|---|
+| Series found, child `n` matches | "Already planned in Finova (3/10)". Included. | Nothing new is inserted. The child is marked confirmed by this batch. If it sits on a neighbour statement, it moves to this one (`moveTransactionToStatement`). |
+| Series found, amount differs | Both amounts shown. The user picks "keep Finova's" or "use the bank's". Default: the bank's. | The chosen amount is written to child `n` only. |
+| No series found | "New installment purchase: 10 × R$ 100,00. Creates parcelas 3–10." | A new series: parent + children `n…m`. |
+
+**Step 3 — creating a new series from parcela `n/m`.**
+
+- Parent: `originalAmount = m × row amount` (an estimate; the PDF rarely prints the full price.
+  Some banks print it, for example "Total R$ 1.000,00"; then we use that).
+- Children `n…m`. Child `n` goes on THIS statement. Children `n+1…m` go on the next statements, with
+  the same chain logic as the add-transaction screen (`nextStatement`), due-date remap, and budget
+  month.
+- Children `1…n-1` are NOT created. Those statements are in the past, and some are already paid.
+  Creating them would change old totals. If the user later imports an older fatura with
+  parcela 2/10, that row matches this series (step 1) and adds child 2 to it.
+- Reminders are scheduled for the new children, the same as the add screen.
+- The shared series code must accept a series with missing early children. Today's repair passes
+  (`deduplicateAndFixCCInstallments`, `repairInstallmentStatementLinks` on iOS) were written for
+  full series. Step 4b starts by checking each of them against a partial series, with tests. If one
+  of them would "fix" it, we add a guard.
+
+**Step 4 — later faturas.** The January fatura shows "Loja X 4/10". Step 1 finds the series that
+the December import created. The row becomes `.matchesPlanned`. Nothing is duplicated. The
+content fingerprint (§3) is not enough here, because the date differs each month. Series
+matching is the tool.
+
+**The same rule for series the user typed by hand.** If the user created the purchase in Finova
+on the day they bought it, step 1 finds that series too. So the hand-made and imported series
+behave the same.
+
+### 6.4 Past months and scheduled (future) rows
+
+An import can touch more than one month.
+
+**Past months.**
+
+- Extrato rows keep their own dates. A PDF covering Sept–Nov puts rows in Sept, Oct and Nov.
+- Fatura rows all go to the one statement (§6.2), even when the purchase date is older.
+- A row in a month whose Finova card statement is already paid follows §6.2b (allowed, flags not
+  changed, note shown).
+
+**Scheduled rows printed in the PDF.**
+
+- Extratos often have a "Lançamentos futuros" / "Agendamentos" section (scheduled PIX, boletos,
+  debits). Faturas often have "Próximas faturas" / "Compras parceladas a vencer".
+- The header reader finds these sections by their titles (per bank profile).
+- Fatura "próximas faturas" lines are NOT imported as rows. They are used only to CHECK the
+  series we create in §6.3 (same count and amount). A mismatch shows a warning on the review
+  screen.
+- Extrato scheduled lines import as future-dated rows, with a "Scheduled" badge. When a later
+  extrato shows the real posted row (same amount, similar title, date within a few days), it
+  matches the scheduled row (`.matchesPlanned`), and the scheduled row takes the posted date.
+  No second copy.
+
+**Recurring rows already in Finova** (salary, rent, Netflix):
+
+- Before "insert", look for a recurring instance with the same title and amount in that month
+  (`TransactionRepository.fetchMatchingRecurringInstance(title:amount:budgetMonthDate:)` on iOS;
+  the same query is added on Android). A match becomes `.matchesPlanned`, not a new row.
+- If that month's instance is not created yet, the match creates it through the existing
+  recurring code, not as a loose row.
+- We do NOT create new recurring series from an import in 1.8.0. Later idea: "This looks monthly.
+  Make it recurring?"
+
+### 6.5 Apply and undo
+
+`ImportApplyRequest` gets:
+
+- an optional `cardLink { creditCardId, statementId }`;
+- `newSeries` (parent + children to create);
+- `matches` (existing row id + the change, if any: confirm, move statement, new amount, new date).
+
+`ImportApplyService`:
+
+- inserts rows and new series with the batch id, as today;
+- for each match, saves a "before" copy of the changed fields in a new table
+  `import_matched_rows (batch_uuid, transaction_id, before_json)`, then applies the change;
+- recalculates the total of EVERY touched statement (this one and the future ones);
+- schedules reminders for new future rows, and reconciles reminders for moved rows. It cancels
+  in bulk, never one row at a time (a per-row cancel hangs bulk work, as seen before).
+
+`ImportRollbackService` (undo):
+
+- deletes rows and series created by the batch (as today, plus series parents);
+- puts matched rows back from `before_json`;
+- recalculates every touched statement total and cancels reminders for deleted rows.
+
+**Undo when batches depend on each other.** Batch B depends on batch A when B matched a row that
+A created (Jan's 4/10 matched a child of Dec's series), or added a child to a series that A
+created (an older fatura's 2/10 joined Dec's series). Rule: **undo goes newest first.**
+
+- When B is applied, it records its dependency on A (new column
+  `import_matched_rows.depends_on_batch_uuid`, and `depends_on_batch_uuid` on any child B adds to
+  A's series).
+- Undo of A is blocked while any live batch depends on it. The screen says: "Undo 'Fatura Jan'
+  first. It uses rows from this import." with a button to that batch.
+- So A's undo never deletes a row B changed or added, and B's `before_json` never points at a
+  deleted row.
+- We do not move row ownership between batches. That would make an undo delete rows the user
+  did not bring in with that batch, which is harder to explain.
+- User edits keep today's `EditedRowPolicy`. A matched row the USER edited after the match is
+  "edited": with `.keepEdited`, undo of B does not restore `before_json` over the user's edit; it
+  only removes the batch link. With `.removeEdited`, it restores `before_json`.
+
+The `maxRowsPerBatch` cap (1,000) counts created future children too.
+
+Tests (iOS and Android, shared JSON fixtures):
+
+- Dec fatura with 3/10 → series with children 3–10 on Dec…Jul statements.
+- Then Jan fatura with 4/10 → match, no new row, no duplicate.
+- Same purchase typed by hand first → match, no new series.
+- Amount off by rounding cents on parcela 1 → still a match.
+- Older fatura with 2/10 imported after → child 2 added to the same series.
+- Undo Jan, then Dec → child 4 back to its old state, then the series is gone and every
+  statement total is back.
+- Undo Dec while Jan is live → blocked, with the "undo Jan first" message. Nothing changes.
+- Older 2/10 batch joined Dec's series → undo Dec is blocked until the 2/10 batch is undone.
+- User edits child 4 after Jan matched it → undo Jan with `.keepEdited` keeps the edit;
+  with `.removeEdited` restores `before_json`.
+- Extrato scheduled PIX → future row; next extrato posted PIX → match.
+- A recurring Netflix instance → match, not a new row.
 
 ## 7. Password-locked PDFs
 
@@ -392,8 +541,18 @@ For each bank we want to support (start with the ones Arthur and people close to
 - 2 extratos (one with a running balance, if the bank prints it).
 - 1 locked PDF if the bank locks them (Inter).
 - 1 photo/scan PDF of any statement (for OCR).
+- For §6.3: 2 or 3 faturas IN A ROW from the same card, with at least one parcela purchase that
+  runs across them. This is the only way to test "create the series, then match it".
+- For §6.4: 2 extratos in a row where the first one has a scheduled (future) row.
 
-Priority banks: Nubank, Itaú, Inter first. Then Bradesco, Banco do Brasil, Caixa, Santander, BTG.
+Banks (Arthur, 2026-12-01): **BTG, Nubank and Banco do Brasil.** These get bank profiles in step 5,
+in this order: Nubank, BTG, Banco do Brasil. (Nubank first because its fatura has virtual cards
+and parcelas, which test §6.1b and §6.3 early.) Notes:
+
+- BTG: our survey found no public page on its export formats. Step 1 starts by checking which
+  PDFs the BTG app and web give. Finova already has BTG-specific card code
+  (`CreditCardService.repairBTGStatementAssignments`), so BTG card cycles need extra tests.
+- Other banks: the generic parser + the model jobs (§4.4) only. No profile in 1.8.0.
 
 Where: a private folder OUTSIDE the repo, e.g. `~/FinovaPrivateFixtures/<bank>/`. Never in git.
 
@@ -428,14 +587,16 @@ until step 8. iOS and Android are done in the same step so they do not drift.
 
 | # | Step | iOS | Android | Size |
 |---|---|---|---|---|
-| 0 | **Fix the Excel text-cell bug** (below) + any other CSV bugs Arthur names | yes | yes | S |
+| 0 | **Fix every CSV/Excel importer bug** in the audit list below | yes | yes | M |
 | 1 | PDF open + password + text with positions + debug dump. No rows yet | PDFKit | pdfbox-android | M |
 | 2 | Line builder + header reader + generic line parser + content fingerprint → `ImportPlan`. Extrato first | yes | yes | L |
 | 3 | Reconciler + review banner + new row badges | yes | yes | M |
 | 4 | Fatura: header, year rule, payment line, card sections (adicional/virtual), card picker, statement routing, same-card dedupe, paid-statement note, apply with card link | yes | yes | L |
-| 5 | Bank profiles for the banks we have PDFs for (one PR per bank) | yes | yes | S each |
+| 4b | Multi-month: series create + match (§6.3), scheduled rows, recurring match (§6.4), apply/undo with `import_matched_rows` (§6.5) | yes | yes | L |
+| 5 | Bank profiles: Nubank, then BTG, then Banco do Brasil (one PR per bank) | yes | yes | S–M each |
 | 6 | OCR fallback for scanned pages | Vision | ML Kit v2 | M |
-| 7 | (Optional) Model rescue of "not read" lines | iOS 26+ only | — | M |
+| 7 | Model jobs (§4.4): rescue, second opinion, find sections + accuracy harness | iOS 26+ | — | L |
+| 7b | Same model jobs on Gemini Nano phones, if 7 shows a gain | — | ML Kit GenAI | M |
 | 8 | Turn on the import screen, "Open in Finova" from the share sheet, copy, release notes | yes | yes | S |
 
 Sizes: S = about 1 day, M = 2–3 days, L = about 1 week, with AI help. The real limit is test PDFs
@@ -467,29 +628,15 @@ Fix:
 4. If a column mixes both → convert number cells to text in the inferred format, then infer.
 5. Tests: XLSX and XLS with text `-120,50`, `1.234,56`, number `-50.5`, and a mixed column.
 
-## 10. Open questions for Arthur
+## 10. Decisions (Arthur, 2026-12-01)
 
-**Q1. Installments on a fatura.** A line says "Loja X 3/10".
+- **Q1 Installments:** option B, extended. An import works across past and future months. It
+  creates future parcelas, and later faturas match them (§6.3–6.5, step 4b).
+- **Q2 Banks:** BTG, Nubank and Banco do Brasil (§8.1, step 5).
+- **Q3 CSV/Excel:** fix every importer bug in step 0. Audit list in §9.
+- **Q4 AI step:** keep it, to raise accuracy (§4.4, steps 7 and 7b).
 
-- A. Import only this month's charge (one row). Recommended. Safe and simple. Future months come
-  with future faturas.
-- B. Import it and also create the 7 future installments. More useful, but future faturas then
-  hit duplicate checks, and a wrong read creates 7 wrong rows.
-
-I recommend A for 1.8.0.
-
-**Q2. Which PDFs can you get?** Which banks can you (or people close to you, with their OK)
-export both a fatura and an extrato from? This sets the order of step 5.
-
-**Q3. What else was broken in the CSV/Excel importer** in 1.6.0, besides the Excel amount bug? It
-all goes in step 0.
-
-**Q4. Model step (step 7).**
-
-- A. Keep it as an optional last step; cut it if time is short. Recommended.
-- B. Skip it in 1.8.0.
-
-I recommend A.
+No open questions now.
 
 ## 11. Risks
 
@@ -499,5 +646,10 @@ I recommend A.
   must split by x before it joins by y. Covered by fixtures once we have one.
 - **pdfbox-android size and speed** on old phones. Measure in step 1. Cap pages (for example 40).
 - **OCR misreads** `1` vs `7`, `,` vs `.`. Reconciliation catches most. OCR rows are always marked.
+- **A wrong parcela read creates many wrong rows** (10 instead of 1). Guards: the series preview on
+  the review screen ("creates parcelas 3–10"), the check against "próximas faturas" (§6.4), and
+  one-tap undo of the whole batch.
+- **Partial series** (children `1…n-1` missing) are new to Finova. The repair passes must be
+  checked first (§6.3 step 3).
 - **Card statement totals in Finova** may differ from the bank (Finova rules for credits and
   rollovers, see the statement-credit-rollover decision). Show both numbers; do not force them equal.
