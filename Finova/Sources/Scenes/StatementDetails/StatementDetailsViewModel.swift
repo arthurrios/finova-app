@@ -165,7 +165,7 @@ final class StatementDetailsViewModel {
 
         do {
             try transactionRepo.deleteTransactionAndRelated(id: transactionId)
-            recalculateAndReload()
+            recalculateStatementTotal()
             return .success(())
         } catch {
             return .failure(error)
@@ -183,7 +183,7 @@ final class StatementDetailsViewModel {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             let result = self.deleteTransaction(transaction)
-            DispatchQueue.main.async { completion(result) }
+            DispatchQueue.main.async { self.reloadAfterDelete(result, completion: completion) }
         }
     }
 
@@ -195,7 +195,7 @@ final class StatementDetailsViewModel {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             let result = self.deleteTransactionWithOption(transactionId: transactionId, option: option)
-            DispatchQueue.main.async { completion(result) }
+            DispatchQueue.main.async { self.reloadAfterDelete(result, completion: completion) }
         }
     }
 
@@ -211,21 +211,26 @@ final class StatementDetailsViewModel {
 
             try transactionRepo.deleteTransactionWithOption(id: transactionId, option: option)
 
-            recalculateAndReload()
+            recalculateStatementTotal()
             return .success(())
         } catch {
             return .failure(error)
         }
     }
 
-    private func recalculateAndReload() {
-        // Recalculate statement total in DB
-        if let stmtId = statement.id {
-            let creditCardService = CreditCardService()
-            creditCardService.recalculateStatementTotal(statementId: stmtId)
-        }
-        // Reload transactions and notify
-        loadTransactions()
+    /// Database work only, so it is safe on the background queue the deletes run on.
+    private func recalculateStatementTotal() {
+        guard let stmtId = statement.id else { return }
+        CreditCardService().recalculateStatementTotal(statementId: stmtId)
+    }
+
+    /// Runs on the main queue. `loadTransactions()` tells the screen to reload its table, and UIKit
+    /// aborts the app when that happens on a background thread (it crashed on every statement delete).
+    private func reloadAfterDelete(
+        _ result: Result<Void, Error>, completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        if case .success = result { loadTransactions() }
+        completion(result)
     }
 
     /// The card's closing day in the month before this statement's closing.
