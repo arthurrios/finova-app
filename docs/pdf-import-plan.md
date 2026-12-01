@@ -587,7 +587,7 @@ until step 8. iOS and Android are done in the same step so they do not drift.
 
 | # | Step | iOS | Android | Size |
 |---|---|---|---|---|
-| 0 | **Fix every CSV/Excel importer bug** in the audit list below | yes | yes | M |
+| 0 | **Fix every CSV/Excel importer bug** in the audit list below (B1–B21) | yes | yes | L (about 1.5 weeks) |
 | 1 | PDF open + password + text with positions + debug dump. No rows yet | PDFKit | pdfbox-android | M |
 | 2 | Line builder + header reader + generic line parser + content fingerprint → `ImportPlan`. Extrato first | yes | yes | L |
 | 3 | Reconciler + review banner + new row badges | yes | yes | M |
@@ -627,6 +627,255 @@ Fix:
 3. If the amount cells are text → infer the format from the text, as the CSV path does.
 4. If a column mixes both → convert number cells to text in the inferred format, then infer.
 5. Tests: XLSX and XLS with text `-120,50`, `1.234,56`, number `-50.5`, and a mixed column.
+
+This is **B1** in the list below.
+
+### Step 0 audit list (CSV/Excel importer, iOS + Android, 2026-12-01)
+
+How this list was made: two read-only audits traced each code path end to end on
+`release/v1.7.0` (tip `90e4f706`). Nothing was run. Each bug has a status:
+
+- **Confirmed** = the audit traced it, and I re-read the key lines myself.
+- **Traced** = the audit traced it; I did not re-read it.
+- **Not confirmed** = suspected, or one platform was not checked. Step 0 checks it first and
+  drops it if it is not real.
+
+Paths: iOS files are under `Finova/Sources/Core/Services/Import/` unless shown in full. Android
+files are under `android/app/src/main/java/com/arthurrios/finova/`. Line numbers are on
+`90e4f706`.
+
+Every fix gets a unit test on both platforms with the same input file (shared fixtures in the
+test folders, all fake data).
+
+#### High: wrong money, lost rows, or doubled rows
+
+**B1. Excel text cell `-120,50` reads as -12,050.00.** Confirmed (above).
+
+**B2. Rows narrower than the usual row width disappear without a trace.**
+- Symptom: XLSX `Data | Desc | Débito | Crédito`. Debit rows have no last cell, so they have 3
+  cells; credit rows have 4. Only rows with the most common width are kept. All credit rows and
+  the header vanish. They are not even listed as "could not be read". With the header gone, the
+  debit column can become a plain amount column, and every expense imports as income. Same for a
+  CSV row with an unquoted `;` in the description.
+- iOS: `Spreadsheet/XLSXReader.swift:298`, `Spreadsheet/XLSReader.swift:350` (rows end at the
+  last cell that has a value), `Inference/SchemaInferencer.swift:76` (keeps modal width only).
+- Android: `domain/importer/Spreadsheets.kt:217-223` and `:447-451`,
+  `domain/importer/SchemaInferencer.kt:65`, `domain/importer/CsvImportEngine.kt:52`.
+- Fix: pad workbook rows to the sheet width (header width or widest row). In CSVs, show rows with
+  the wrong width as failed rows with `RowError.shortRow` (it exists, but nothing produces it).
+- Test: the XLSX above with more debits than credits; a CSV with one broken row.
+- Status: Traced (both audits found it independently).
+
+**B3. Debit and credit are swapped when the headers are not recognised.**
+- Symptom: no header, or headers like "Out" / "In". The LEFT column becomes credit. Banks almost
+  always put debit first, so every sign is inverted. It is scored "proof", so the user is not
+  asked, and the mapping screen has no debit/credit picker to fix it.
+- iOS: `Inference/SchemaInferencer.swift:339-341`. Android: `domain/importer/SchemaInferencer.kt:262-264`.
+- Fix: default to debit first; score the direction `.weak` when no header decides it; add debit
+  and credit pickers to the mapping screen (see B10).
+- Test: an unlabeled two-column file; "Paid out / Paid in".
+- Status: Confirmed (I read both lines).
+
+**B4. A balance column that is filled only on some rows is read as a debit/credit pair.**
+- Symptom: transaction rows fill only "Valor"; "SALDO DO DIA" rows fill only "Saldo". Each row
+  fills one of the two, so the pair test passes. Saldo becomes debit and Valor becomes credit:
+  every daily balance imports as an expense, and every transaction as income.
+- Android: `domain/importer/SchemaInferencer.kt:261-271`, `:314-324`.
+- iOS: the same pair logic (`Inference/SchemaInferencer.swift:338`). The iOS audit reached the
+  same result through B2.
+- Fix: a column whose header says balance ("Saldo") or amount ("Valor") never joins a
+  debit/credit pair. Lines like "SALDO DO DIA" are skipped as rows.
+- Test: a Valor | Saldo file with daily balance rows.
+- Status: Traced on Android. Not confirmed on iOS as a separate path.
+
+**B5. Identical twin rows that are already in the ledger: one is imported again.**
+- Symptom: the ledger has two identical R$ 8,00 coffees. A new export of an overlapping period
+  (new bytes) holds both. Row A is an exact duplicate (left out). Row B is checked against the
+  in-file twins FIRST, marked "twin in file", and is included. Result: 3 coffees.
+- iOS: `Plan/ImportPlanner.swift:221` runs before the ledger match at `:225`;
+  `Matching/DuplicateIndex.swift` keeps one id per key. Android: `domain/importer/ImportPlanner.kt:132-135`.
+- Fix: count-aware matching. Each file row uses up one matching ledger row. Only rows beyond the
+  ledger count are new.
+- Test: ledger with 2 twins, file with 2 twins (0 new); file with 3 twins (1 new).
+- Status: Confirmed (I read both).
+
+**B6. A card's next installment is left out as an exact duplicate.**
+- Symptom: card files date every installment on the purchase day. Last month "MAGALU 1/10
+  -100,00 05/07" was imported. This month's "MAGALU 2/10 -100,00 05/07" cleans to the same title,
+  date and amount, so it is excluded by default.
+- Android: `domain/importer/Titles.kt:69-78` (strips `n/m`), `domain/importer/ImportPlanner.kt:130-135`.
+- iOS: `Normalization/TitleCleaner.swift` (`extractInstallmentHint` strips it) and the same key
+  in `Plan/ImportPlanner.swift`.
+- Fix: put the `n/m` hint in the exact-match key. For card files, use the series matching from
+  §6.3.
+- Test: the two lines above.
+- Status: Traced on Android. Not confirmed on iOS (same design; not traced line by line).
+
+**B7. iOS re-plan (after every mapping screen) reads the file wrong.**
+- Symptom: `replan` re-reads the bytes as CSV text.
+  - Workbooks: zip/OLE2 bytes are decoded as Latin-1 garbage. The user gets an "unterminated
+    quote" alert, or a review of garbage rows with Apply off. Workbooks reach the mapping screen
+    often (any single amount column with no balance).
+  - CSVs that needed the delimiter retry in `makePlan` (for example a Google Sheets export
+    `15/07/2026,MERCADO,"-120,50"`): `replan` sniffs `;` again, every row is one cell, every row fails.
+  - Files that start with `sep=;`: line numbers (and so fingerprints) differ by one between
+    `makePlan` and `replan`.
+- iOS: `CSVImportEngine.swift:138-143`. Android: not affected (`CsvImportEngine.replan` re-uses
+  `readTable`).
+- Fix: `makePlan` returns its rows; `replan` re-uses them and never re-reads bytes. This also
+  fits the PDF path (§3 item 7).
+- Test: XLSX → mapping → review; the Google Sheets CSV → mapping → review.
+- Status: Confirmed (I read this code in full when writing §3).
+
+**B8. A failed apply: the error is hidden, and Apply again imports rows twice.**
+- Symptom (both): apply writes in chunks (iOS 200, Android 100). A database error in chunk 4
+  leaves chunks 1–3 written and the batch marked failed. Apply stays on with the same plan, so a
+  retry writes those rows again. Rows of a failed batch do not count as "already imported" later.
+- iOS also hides the error: `onError` sets the failed state, then `onPlanUpdated` reloads and
+  hides it. More than 1,000 rows (`tooManyRows`) shows nothing at all.
+- iOS: `Scenes/DataImport/ImportReview/ImportReviewViewModel.swift:270-271`, `Apply/ImportApplyService.swift`.
+- Android: `data/repo/ImportRepository.kt:77-97`, `ui/importer/ImportViewModel.kt:250`,
+  fingerprint query in `ImportEntities.kt:84` (counts only `applied` batches).
+- Fix: after a failure, remove the rows written so far (the existing undo path), then show the
+  error and keep Apply on. Count `failed` batches' rows as imported until removed. Show
+  `tooManyRows` with the numbers.
+- Test: inject a failure in chunk 2; retry; expect no doubles. 1,001 rows shows the message.
+- Status: Confirmed (I read both).
+
+#### Medium: wrong result in some files, or a screen the user cannot fix
+
+**B9. Excel-saved CSVs with a preamble lose header detection.**
+- Symptom: Excel pads every line with `;`, so "Extrato;;;;" has the same width as data. The
+  header check looks only at the first row (the preamble), finds no header, and the real header
+  becomes a failed data row. All header hints are lost (feeds B3, B4). `preambleRows` is computed
+  but nothing uses it.
+- iOS: `Inference/SchemaInferencer.swift:76-82`. Android: `domain/importer/SchemaInferencer.kt`
+  (same design).
+- Fix: skip leading rows whose non-empty cells are fewer than half the width; look for the header
+  in the first 10 rows by keywords; use `preambleRows`.
+- Test: a CSV with 3 padded preamble lines.
+- Status: Traced on iOS; I confirmed `preambleRows` has no reader. Not confirmed on Android.
+
+**B10. The mapping screen cannot fix what it asks about.**
+- Symptom: there is no picker for debit, credit, D/C flag column, number format or header row.
+  Choosing "indicator column" on a file with no flag column makes every row income. "Separate
+  debit/credit" on a single-amount file fails every row with a wrong "unparseable amount" message.
+  `setColumn(.amount)` does not clear old debit/credit roles. The flag check is not
+  accent-folded: "DÉBITO" never equals "DEBITO", so those rows count as income.
+- iOS: `Scenes/DataImport/ImportMapping/ImportMappingViewModel.swift:118-130`, `Plan/ImportPlanner.swift:148-158`.
+- Android: `ui/importer/ImportScreens.kt:354-445`, `domain/importer/ImportPlanner.kt:88-89`,
+  `domain/importer/SchemaInferencer.kt:198-199`.
+- Fix: add the missing pickers; only offer sign options the chosen columns support; fold accents
+  in the flag check; clear conflicting roles.
+- Test: each sign option on each file shape; a "DÉBITO" flag file.
+- Status: Traced.
+
+**B11. The number format is marked "confirmed by the user" without being shown.**
+- Symptom: amounts like `12.5`, `23`, `1.500` cannot prove the format, so it falls back to the
+  phone's locale. On a pt-BR phone `12.5` becomes R$ 125,00; on an English phone `1.500` becomes
+  R$ 1,50. The mapping screen has no number-format field, yet `replan` marks it proven and
+  removes the `ambiguousNumberFormat` warning.
+- iOS: `CSVImportEngine.swift:151`, `Inference/AmountParser.swift:177-180`.
+- Android: `domain/importer/ResolvedSchema.kt:67-72`, `domain/importer/AmountParser.kt:125-128`.
+- Fix: add a number-format choice with a live preview of 3 amounts; mark it proven only if the
+  user saw it.
+- Test: both example files on both phone locales.
+- Status: Confirmed on iOS line 151 (I read it). Traced on Android.
+
+**B12. A date+description column ignores the chosen date format.**
+- Symptom: in a column like "07/15/2026 MERCADO", each row tries dd/MM first, row by row. In an
+  MM/dd file, "07/05/2026" becomes 7 May and "07/15/2026" becomes 15 July. The user's choice does
+  nothing. On iOS, failed fused rows always say "unparseable date", even when the amount failed.
+- iOS: `Plan/ImportPlanner.swift:100-101`, `Inference/DateFieldParser.swift:239-245`, `failureReason` at `:181`.
+- Android: `domain/importer/ImportPlanner.kt:53-56`, `domain/importer/DateFieldParser.kt:139-150`.
+- Fix: parse the leading date with `schema.dateFormat`; infer that format from all rows first.
+- Test: an MM/dd fused file.
+- Status: Confirmed (I read the iOS fused path in §3 work). Traced on Android.
+
+**B13. iOS undo can leave rows behind and still say it worked.**
+- Symptom: `try? transactionRepo.deleteBatch` hides errors; a throw half way leaves rows live, but
+  the batch is set to rolled back, and it cannot be undone again.
+- iOS: `Apply/ImportRollbackService.swift:171`. Android: no such bug found.
+- Fix: catch the error; keep the batch undoable; report the rows left.
+- Test: inject a delete failure half way.
+- Status: Confirmed (I read line 171).
+
+**B14. Android review screen is a dead end after the app is killed in the background.**
+- Symptom: the import state lives only in memory. The restored review screen draws nothing, and
+  back only opens a dialog that is never drawn. The user cannot leave.
+- Android: `ui/importer/ImportScreens.kt:489-490`. iOS: not checked.
+- Fix: when there is no plan, go back to import history.
+- Test: Compose test with an empty state.
+- Status: Confirmed (I read the lines). That Android restores this screen is assumed.
+
+**B15. XLS: all sheets mixed into one; formula text results are empty.**
+- Symptom: an `.xls` with 2 sheets: cells of sheet 2 overwrite sheet 1 and add rows. A
+  description made by a formula is blank (the `STRING` record 0x0207 is not read).
+- iOS: `Spreadsheet/XLSReader.swift:215-231` (sheets), `:316` (formula text).
+- Android: `domain/importer/Spreadsheets.kt:432-436` (formula text). Sheets: not checked on Android.
+- Fix: read only the first sheet with data (as XLSX does); handle `STRING` after `FORMULA`.
+- Test: 2-sheet XLS; XLS with a formula description.
+- Status: Traced on iOS; formula text traced on Android; Android sheets not confirmed.
+
+**B16. XLSX/XLS date column with some times at exactly midnight cannot be read in full.**
+- Symptom: midnight values render as `dd/MM/yyyy`, others as `dd/MM/yyyy HH:mm`. No single
+  format fits all, so the file goes to mapping, and either choice fails half the rows. A time like
+  23:59:45 can round to `24:00`, which never parses.
+- iOS: `Spreadsheet/XLSXReader.swift:282`, `Inference/DateFieldParser.swift:171-174`. Android: not checked.
+- Fix: render workbook date cells as date only (`dd/MM/yyyy`); the time is not used.
+- Test: a column with midnight and non-midnight values.
+- Status: Traced on iOS. Not confirmed on Android.
+
+#### Low
+
+**B17. 1904 date system ignored: dates 4 years and 1 day early.**
+- iOS: `Spreadsheet/SpreadsheetReader.swift:68-82`. Android: `domain/importer/Spreadsheets.kt:41-45`.
+- Fix: read `workbookPr date1904` (XLSX) and `DATEMODE` 0x0022 (XLS).
+- Test: a 1904 workbook.
+- Status: Confirmed (no `date1904` or `0x0022` anywhere in either importer).
+
+**B18. iOS orphan sweep would delete rows the user chose to keep; it is never called.**
+- Symptom: `sweepRolledBackImportOrphans` deletes every row of a rolled-back batch, including
+  rows kept on purpose by `.keepEdited`, with a raw `DELETE` (no notification or statement
+  clean-up). `ImportOrphanSweep.runIfNeeded` and `runDeferredRollbacks` have no callers, so a
+  batch in `rollbackDeferred` would stay there forever.
+- iOS: `Finova/Sources/Core/Database/DBHelper.swift:6080`, `Apply/ImportOrphanSweep.swift`.
+- Fix: skip kept rows; delete through the repository; call the sweep and deferred rollbacks at
+  launch, or remove them.
+- Status: Confirmed that there are no callers (I searched). The delete rule is traced.
+
+**B19. Android undo could delete a row the user turned into a recurring series.**
+- Symptom: the undo snapshot leaves out `isRecurring`, `hasInstallments`, `parentTransactionId`,
+  so such a row looks unedited and is deleted.
+- Android: `domain/importer/ImportBatch.kt:67-68`. iOS uses `updated_at` and keeps it.
+- Fix: add those fields to the snapshot.
+- Status: Not confirmed (depends on whether conversion keeps the row id).
+
+**B20. A row with both debit and credit filled loses its credit.**
+- Symptom: debit wins; credit is dropped. `RowDecision.debitAndCreditBothSet` exists but is
+  never produced.
+- iOS: `Plan/ImportPlanner.swift` `signedCents`, `.separateDebitCredit` case. Android:
+  `domain/importer/ImportPlanner.kt:79-83`.
+- Fix: produce `.needsDecision(.debitAndCreditBothSet)`.
+- Test: one row with both.
+- Status: Confirmed on iOS (I read it). Traced on Android.
+
+**B21. Android review row ignores the user's income/expense choice in its display.**
+- Symptom: after the user flips the type, the row still shows the old sign and colour. The saved
+  row and the total are right.
+- Android: `ui/importer/ImportScreens.kt:697-699`.
+- Fix: show the resolved type.
+- Status: Traced.
+
+**Also found (not a bug, clean-up):** the "needs a decision" rows and the sign prompt on the
+review screen can never appear. Weak date or sign confidence always sends the file to mapping
+first, and `replan` marks both as proven. Step 0 either removes this code or makes mapping stop
+marking unseen fields as proven (B11), which brings it back to life. Recommended: the second.
+
+**Checked and fine:** RK/MULRK, SST CONTINUE, shared-string rich text, Excel serial dates and the
+1900 leap-year bug, trailing minus / D-C suffix / parentheses in amounts, noon anchoring and DST,
+2-digit years, overrides keyed by fingerprint, the 1,000-row cap checked before writing, and
+`reconcileInterrupted`.
 
 ## 10. Decisions (Arthur, 2026-12-01)
 
