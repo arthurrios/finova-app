@@ -32,6 +32,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.background
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -214,7 +217,7 @@ private fun CoachMarkOverlay(center: CoachMarkCenter, host: Any, layer: CoachMar
     )
 
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = opacity }) {
-        DimLayer(hole, showRing = !shown.isBetweenSteps, animated = shown.animated, bounds = bounds)
+        DimLayer(hole, showRing = !shown.isBetweenSteps, animated = shown.animated, bounds = bounds, pulsing = shown.content.pulsing)
         CardLayout(
             hole = hole,
             bounds = bounds,
@@ -237,8 +240,7 @@ private fun CoachMarkOverlay(center: CoachMarkCenter, host: Any, layer: CoachMar
                         onDimTap()
                         center.nextTapped()
                     },
-                    onSkip = center::skipTapped,
-                    onSkipAll = center::skipAllTapped,
+                    onStop = center::stopTapped,
                     modifier = Modifier.alpha(cardOpacity),
                 )
             }
@@ -247,13 +249,35 @@ private fun CoachMarkOverlay(center: CoachMarkCenter, host: Any, layer: CoachMar
 }
 
 @Composable
-private fun DimLayer(hole: MarkRect?, showRing: Boolean, animated: Boolean, bounds: MarkBounds) {
+private fun DimLayer(hole: MarkRect?, showRing: Boolean, animated: Boolean, bounds: MarkBounds, pulsing: Boolean = false) {
     // A zero-size hole rather than none, so the first target grows out of the middle.
     val middle = Offset(bounds.width / 2, bounds.height / 2)
     val target = hole?.let { Rect(it.left, it.top, it.right, it.bottom) } ?: Rect(middle, Size.Zero)
     val rect by animateRectAsState(target, if (animated) tween(350) else snap(), label = "hole")
     val density = LocalDensity.current
-    val ringWidth = with(density) { RING_DP.dp.toPx() }
+    val baseRing = with(density) { RING_DP.dp.toPx() }
+    // On a step that waits for the user's tap the ring beats, so the eye finds what to press. With
+    // animations off (animator scale 0, Android's Reduce Motion) it is drawn thicker and still.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val reduceMotion = remember(context) {
+        android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "pulse")
+    val wave by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            tween(750, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "beat",
+    )
+    val beat = if (pulsing && !reduceMotion) wave else 0f
+    val ringWidth = when {
+        pulsing && reduceMotion -> baseRing * 2
+        else -> baseRing * (1f + 2f * beat)
+    }
+    val ringAlpha = 1f - 0.55f * beat
     val cardRadius = with(density) { FinovaCorners.ExtraLarge.toPx() }
     val roundWithin = with(density) { 8.dp.toPx() }
     val hasHole = hole != null
@@ -269,7 +293,7 @@ private fun DimLayer(hole: MarkRect?, showRing: Boolean, animated: Boolean, boun
         }
         drawPath(path, Dim)
         if (hasHole && showRing) {
-            drawPath(Path().apply { addRoundRect(shape) }, FinovaColors.MainMagenta, style = Stroke(ringWidth))
+            drawPath(Path().apply { addRoundRect(shape) }, FinovaColors.MainMagenta.copy(alpha = ringAlpha), style = Stroke(ringWidth))
         }
     }
 }
@@ -307,8 +331,7 @@ private fun CardLayout(
 private fun CoachMarkCard(
     content: CoachMarkContent,
     onNext: () -> Unit,
-    onSkip: () -> Unit,
-    onSkipAll: () -> Unit,
+    onStop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -321,8 +344,22 @@ private fun CoachMarkCard(
             verticalArrangement = Arrangement.spacedBy(Spacing.S2),
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(Spacing.S4),
         ) {
+            content.yourTurnKey?.let { key ->
+                // The next move is the user's, on a step that waits for a real tap.
+                Text(
+                    keyText(key),
+                    style = FinovaType.TextXS,
+                    color = FinovaColors.MainMagenta,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(FinovaCorners.Medium))
+                        .background(FinovaColors.MainMagenta.copy(alpha = 0.12f))
+                        .padding(horizontal = Spacing.S2, vertical = Spacing.S1),
+                )
+            }
             Text(
-                stringResource(
+                if (content.isIntro) keyText(content.guideTitleKey)
+                else stringResource(
                     com.arthurrios.finova.R.string.coach_marks_caption,
                     keyText(content.guideTitleKey), content.position, content.total,
                 ),
@@ -338,8 +375,7 @@ private fun CoachMarkCard(
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
             CardButtons(lastIsFilled = content.nextKey != null) {
-                content.skipAllKey?.let { QuietButton(it, onSkipAll) }
-                content.skipKey?.let { QuietButton(it, onSkip) }
+                content.stopKey?.let { QuietButton(it, onStop) }
                 content.nextKey?.let { key ->
                     Button(
                         onClick = onNext,

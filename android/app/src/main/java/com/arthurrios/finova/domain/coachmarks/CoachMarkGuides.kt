@@ -16,7 +16,14 @@ object CoachMarkGuides {
     /** The budget history's route, which a step waits for. Set here so this file needs no UI. */
     const val HISTORY_ROUTE = "history?category={category}&month={month}"
 
-    fun steps(guide: Guide, facts: CoachMarkFacts, mode: CoachMarkRunMode): List<CoachMarkStep> = when (guide) {
+    fun steps(guide: Guide, facts: CoachMarkFacts, mode: CoachMarkRunMode): List<CoachMarkStep> {
+        val steps = guideSteps(guide, facts, mode)
+        // A guide the app starts by itself first asks. One from Settings was already asked for.
+        if (mode != CoachMarkRunMode.Automatic || guide !in Guide.automaticChain || steps.isEmpty()) return steps
+        return listOf(info(guide, "intro", null).copy(isIntro = true)) + steps
+    }
+
+    private fun guideSteps(guide: Guide, facts: CoachMarkFacts, mode: CoachMarkRunMode): List<CoachMarkStep> = when (guide) {
         Guide.FirstBudget -> firstBudget(facts)
         Guide.Allocations -> allocations(facts, mode)
         Guide.SalaryAndExpenses -> salaryAndExpenses(facts)
@@ -95,6 +102,7 @@ object CoachMarkGuides {
     private fun firstBudget(facts: CoachMarkFacts): List<CoachMarkStep> {
         val guide = Guide.FirstBudget
         val backToDashboard = tap(guide, "back", Target.BudgetsBack, until = TargetVisible(Target.DashboardAdd))
+            .copy(claimsEvent = CoachMarkEvent.BudgetSaved, neutralTextKey = key(guide, "existingBack"))
         if (!facts.hasBudgetThisMonth) {
             return listOf(
                 tap(guide, "define", Target.DashboardDefineBudget, until = TargetVisible(Target.BudgetsForm)),
@@ -110,7 +118,8 @@ object CoachMarkGuides {
             tap(guide, "existingConfig", Target.DashboardConfig, until = TargetVisible(Target.BudgetsForm)),
             info(guide, "existingForm", Target.BudgetsForm),
             info(guide, "existingList", Target.BudgetsList, optional = true),
-            backToDashboard,
+            // Nothing was saved in this branch, so its way back must not say so.
+            tap(guide, "existingBack", Target.BudgetsBack, until = TargetVisible(Target.DashboardAdd)),
         )
     }
 
@@ -196,6 +205,7 @@ object CoachMarkGuides {
                 until = CoachMarkEvent.CreditCardSaved,
             )
             steps += info(guide, "note", Target.CreditCardsList, optional = true)
+                .copy(claimsEvent = CoachMarkEvent.CreditCardSaved, neutralTextKey = key(guide, "noteNeutral"))
         }
         return steps
     }

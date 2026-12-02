@@ -109,6 +109,11 @@ data class CoachMarkStep(
     val triedBy: CoachMarkAdvance? = null,
     /** On a note: the target only exists for some data, so a screen without it passes at once. */
     val skipsWhenAbsent: Boolean = false,
+    /** The card that opens an automatic guide and asks before anything starts. It is not counted. */
+    val isIntro: Boolean = false,
+    /** The text says this save happened. Shown only if it really fired in this run; else [neutralTextKey]. */
+    val claimsEvent: CoachMarkEvent? = null,
+    val neutralTextKey: String? = null,
 ) {
     val isAction: Boolean get() = kind is CoachMarkStepKind.Action
 }
@@ -144,11 +149,26 @@ data class CoachMarkSession(
     val index: Int = 0,
     /** Steps passed without being shown. The counter on the card must not include them. */
     val skippedStepCount: Int = 0,
+    /** The events that really moved this run on. A text may only claim a save that is in here. */
+    val firedEvents: List<CoachMarkEvent> = emptyList(),
 ) {
     val step: CoachMarkStep get() = steps[index]
     val isLastStep: Boolean get() = index == steps.lastIndex
-    val shownPosition: Int get() = index + 1 - skippedStepCount
-    val shownTotal: Int get() = steps.size - skippedStepCount
+
+    /** The intro card asks first. It is not one of the steps the counter talks about. */
+    private val introCount: Int get() = steps.takeWhile { it.isIntro }.size
+    val shownPosition: Int get() = index + 1 - skippedStepCount - introCount
+    val shownTotal: Int get() = steps.size - skippedStepCount - introCount
+
+    fun recorded(event: CoachMarkEvent): CoachMarkSession =
+        if (event in firedEvents) this else copy(firedEvents = firedEvents + event)
+
+    /** The text to show for the current step: a claim only when this run made it true. */
+    val shownTextKey: String
+        get() {
+            val claim = step.claimsEvent ?: return step.textKey
+            return if (claim in firedEvents) step.textKey else step.neutralTextKey ?: step.textKey
+        }
 
     /** The next session, or null when there was no next step: the guide is finished. */
     fun advanced(): CoachMarkSession? = if (isLastStep) null else copy(index = index + 1)

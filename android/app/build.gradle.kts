@@ -40,7 +40,7 @@ android {
         minSdk = 26
         targetSdk = 36
         // Kept in step with the iOS feature line this build ports (release/v1.6.0).
-        versionCode = 10
+        versionCode = 11
         versionName = "1.7.0"
 
         // Ads: Google's test ids by default (they show "Test Ad" and never pay). See the top of file.

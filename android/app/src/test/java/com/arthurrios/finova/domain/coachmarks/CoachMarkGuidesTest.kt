@@ -91,7 +91,7 @@ class CoachMarkGuidesTest {
     @Test fun budgetGuide() {
         assertEquals(listOf("define", "form", "back"), ids(CoachMarkGuideId.FirstBudget))
         assertEquals(
-            listOf("existingCard", "existingConfig", "existingForm", "existingList", "back"),
+            listOf("existingCard", "existingConfig", "existingForm", "existingList", "existingBack"),
             ids(CoachMarkGuideId.FirstBudget, everything),
         )
     }
@@ -189,7 +189,7 @@ class CoachMarkGuidesTest {
 
     private fun allStepKeys() = CoachMarkGuideId.entries.flatMap { guide ->
         allFacts.flatMap { facts ->
-            CoachMarkRunMode.entries.flatMap { mode -> CoachMarkGuides.steps(guide, facts, mode).map { it.textKey } }
+            CoachMarkRunMode.entries.flatMap { mode -> CoachMarkGuides.steps(guide, facts, mode).flatMap { listOfNotNull(it.textKey, it.neutralTextKey) } }
         }
     }.toSet()
 
@@ -207,8 +207,12 @@ class CoachMarkGuidesTest {
 
     @Test fun everyStepHasTextInBothLanguages() {
         val keys = allStepKeys() + CoachMarkGuideId.entries.flatMap { listOf(it.titleKey, it.subtitleKey) } +
-            listOf("next", "done", "skip", "skipAll", "close").map { "coachMarks.button.$it" }
+            listOf("next", "done", "stop", "start", "notNow", "gotIt").map { "coachMarks.button.$it" } +
+            "coachMarks.badge.yourTurn"
         keys.forEach { key -> assertNotNull(key, CoachMarkStrings.resource(key)) }
+        listOf("title", "message", "thisGuide", "allGuides", "cancel").forEach { id ->
+            listOf("values", "values-pt-rBR").forEach { folder -> assertNotNull("$folder: stop.$id", strings(folder)[resourceName("coachMarks.stop.$id")]) }
+        }
         listOf("values", "values-pt-rBR").forEach { folder ->
             val strings = strings(folder)
             keys.forEach { key -> assertNotNull("$folder: $key", strings[resourceName(key)]) }
@@ -230,6 +234,125 @@ class CoachMarkGuidesTest {
         listOf("values", "values-pt-rBR").forEach { folder ->
             val text = strings(folder).getValue("coach_marks_first_transaction_date_rule").lowercase()
             assertFalse(text, "holiday" in text || "feriado" in text)
+        }
+    }
+
+    // Intro, your turn, and saves the run really made (iOS 26f8e9a5, 85f8f602) -------------------
+
+    private val allModes = CoachMarkRunMode.entries
+
+    /** Every guide, in every mode, for an empty ledger, one with income, and a full one. */
+    private fun everyStepList(): List<Pair<String, List<CoachMarkStep>>> = CoachMarkGuideId.entries.flatMap { guide ->
+        listOf("empty" to nothing, "income" to CoachMarkFacts(hasIncomeThisMonth = true), "existing" to everything).flatMap { (name, facts) ->
+            allModes.map { mode -> "$guide.$name.$mode" to CoachMarkGuides.steps(guide, facts, mode) }
+        }
+    }
+
+    @Test fun everyAutomaticGuideOpensWithAnIntroThatAsksFirst() {
+        CoachMarkGuideId.automaticChain.forEach { guide ->
+            val list = CoachMarkGuides.steps(guide, withBudget, Automatic)
+            val intro = list.first()
+            assertTrue("$guide", intro.isIntro)
+            assertNull(intro.target)
+            assertEquals("coachMarks.${guide.key}.intro", intro.textKey)
+            assertEquals(1, list.count { it.isIntro })
+        }
+    }
+
+    @Test fun aGuideFromSettingsHasNoIntro() {
+        CoachMarkGuideId.entries.forEach { guide -> assertFalse("$guide", steps(guide).any { it.isIntro }) }
+    }
+
+    @Test fun theIntroIsNotCountedAsAStep() {
+        val list = CoachMarkGuides.steps(CoachMarkGuideId.FirstBudget, nothing, Automatic)
+        val session = CoachMarkSession(CoachMarkGuideId.FirstBudget, Automatic, list).advanced()!!
+        assertEquals(1, session.shownPosition)
+        assertEquals(list.size - 1, session.shownTotal)
+    }
+
+    @Test fun everyStepThatWaitsForATapSaysHowToContinue() {
+        mapOf("values" to "to continue.", "values-pt-rBR" to "para continuar.").forEach { (folder, ending) ->
+            val strings = strings(folder)
+            everyStepList().forEach { (name, list) ->
+                list.filter { it.isAction }.forEach { step ->
+                    assertTrue("$folder $name: ${step.textKey}", strings.getValue(resourceName(step.textKey)).endsWith(ending))
+                }
+            }
+        }
+    }
+
+    /** Only a step that waits for the user may say what to do "to continue". A note has Next. */
+    @Test fun aNoteNeverSaysTheUserMustActToContinue() {
+        mapOf("values" to "to continue", "values-pt-rBR" to "para continuar").forEach { (folder, phrase) ->
+            val strings = strings(folder)
+            everyStepList().forEach { (name, list) ->
+                list.filter { !it.isAction }.forEach { step ->
+                    assertFalse("$folder $name: ${step.textKey}", phrase in strings.getValue(resourceName(step.textKey)).lowercase())
+                }
+            }
+        }
+    }
+
+    private val claims = mapOf(
+        "values" to Regex("""\b(is|was|been) (saved|added)\b|\byour \w+ is here\b""", RegexOption.IGNORE_CASE),
+        "values-pt-rBR" to Regex("""\b(salv[oa]s?|adicionad[oa]s?)\b""", RegexOption.IGNORE_CASE),
+    )
+
+    /** A guide may only say something was saved or added after the user really saved it in this run. */
+    @Test fun noStepClaimsASaveThatThisRunDidNotMake() {
+        claims.forEach { (folder, claim) ->
+            val strings = strings(folder)
+            everyStepList().forEach { (name, list) ->
+                var didSave = false
+                list.forEach { step ->
+                    if (claim.containsMatchIn(strings.getValue(resourceName(step.textKey)))) {
+                        assertTrue("$folder $name: ${step.textKey} claims a save", didSave)
+                    }
+                    if (writesData(step)) didSave = true
+                }
+            }
+        }
+    }
+
+    @Test fun everyTextThatClaimsASaveIsGuardedAtRuntime() {
+        val strings = strings("values")
+        val claim = claims.getValue("values")
+        everyStepList().forEach { (name, list) ->
+            list.filter { claim.containsMatchIn(strings.getValue(resourceName(it.textKey))) }.forEach { step ->
+                assertNotNull("$name: ${step.textKey}", step.claimsEvent)
+                val neutral = step.neutralTextKey
+                assertNotNull("$name: ${step.textKey}", neutral)
+                assertFalse(claim.containsMatchIn(strings.getValue(resourceName(neutral!!))))
+            }
+        }
+    }
+
+    @Test fun aSavedTextShowsOnlyIfTheSaveFiredInThisRun() {
+        listOf(
+            Triple(CoachMarkGuideId.FirstBudget, CoachMarkEvent.BudgetSaved, "coachMarks.firstBudget.back" to "coachMarks.firstBudget.existingBack"),
+            Triple(CoachMarkGuideId.CreditCard, CoachMarkEvent.CreditCardSaved, "coachMarks.creditCard.note" to "coachMarks.creditCard.noteNeutral"),
+        ).forEach { (guide, event, keys) ->
+            val (claimKey, neutralKey) = keys
+            val list = steps(guide)
+            // Moved past the save by any route other than the save itself.
+            var skipped = CoachMarkSession(guide, Replay, list)
+            while (skipped.step.textKey != claimKey) skipped = skipped.advanced()!!
+            assertEquals("$guide", neutralKey, skipped.shownTextKey)
+            // The real save fired on the save step.
+            var saved = CoachMarkSession(guide, Replay, list)
+            while (!saved.isSatisfied(by = event)) saved = saved.advanced()!!
+            saved = saved.recorded(event)
+            while (saved.step.textKey != claimKey) saved = saved.advanced()!!
+            assertEquals("$guide", claimKey, saved.shownTextKey)
+        }
+    }
+
+    @Test fun theExistingBudgetBranchHasItsOwnWayBack() {
+        val existing = CoachMarkFacts(hasAnyBudget = true, hasBudgetThisMonth = true)
+        allModes.forEach { mode ->
+            val list = CoachMarkGuides.steps(CoachMarkGuideId.FirstBudget, existing, mode)
+            assertEquals("coachMarks.firstBudget.existingBack", list.last().textKey)
+            assertFalse(list.any { it.textKey == "coachMarks.firstBudget.back" })
         }
     }
 }

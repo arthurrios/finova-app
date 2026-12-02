@@ -14,6 +14,15 @@ object CoachMarkStrings {
     val keys: Set<String> get() = table.keys
 
     private val table: Map<String, Int> = mapOf(
+        "coachMarks.allocations.intro" to R.string.coach_marks_allocations_intro,
+        "coachMarks.badge.yourTurn" to R.string.coach_marks_badge_your_turn,
+        "coachMarks.button.notNow" to R.string.coach_marks_button_not_now,
+        "coachMarks.button.start" to R.string.coach_marks_button_start,
+        "coachMarks.button.stop" to R.string.coach_marks_button_stop,
+        "coachMarks.creditCard.noteNeutral" to R.string.coach_marks_credit_card_note_neutral,
+        "coachMarks.firstBudget.existingBack" to R.string.coach_marks_first_budget_existing_back,
+        "coachMarks.firstBudget.intro" to R.string.coach_marks_first_budget_intro,
+        "coachMarks.salaryAndExpenses.intro" to R.string.coach_marks_salary_and_expenses_intro,
         "coachMarks.allocations.add" to R.string.coach_marks_allocations_add,
         "coachMarks.allocations.allSet" to R.string.coach_marks_allocations_all_set,
         "coachMarks.allocations.amount" to R.string.coach_marks_allocations_amount,
@@ -32,12 +41,9 @@ object CoachMarkStrings {
         "coachMarks.budgetHistory.projectedCard" to R.string.coach_marks_budget_history_projected_card,
         "coachMarks.budgetHistory.range" to R.string.coach_marks_budget_history_range,
         "coachMarks.budgetHistory.savings" to R.string.coach_marks_budget_history_savings,
-        "coachMarks.button.close" to R.string.coach_marks_button_close,
         "coachMarks.button.done" to R.string.coach_marks_button_done,
         "coachMarks.button.gotIt" to R.string.coach_marks_button_got_it,
         "coachMarks.button.next" to R.string.coach_marks_button_next,
-        "coachMarks.button.skip" to R.string.coach_marks_button_skip,
-        "coachMarks.button.skipAll" to R.string.coach_marks_button_skip_all,
         "coachMarks.caption" to R.string.coach_marks_caption,
         "coachMarks.creditCard.add" to R.string.coach_marks_credit_card_add,
         "coachMarks.creditCard.avatar" to R.string.coach_marks_credit_card_avatar,

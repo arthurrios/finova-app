@@ -62,9 +62,14 @@ data class CoachMarkContent(
     val total: Int,
     val messageKey: String,
     val nextKey: String?,
-    /** null on a guide's last note, where Done is already the way out. */
-    val skipKey: String?,
-    val skipAllKey: String?,
+    /** The one way out. null on a guide's last note, where Done is already the way out. */
+    val stopKey: String?,
+    /** The badge on a step that waits for the user's own tap. null on a note. */
+    val yourTurnKey: String? = null,
+    /** The intro card: the guide's title alone, no step counter. */
+    val isIntro: Boolean = false,
+    /** The ring beats on a step that waits for the user's tap, so the eye finds what to press. */
+    val pulsing: Boolean = false,
 )
 
 /** What the overlay draws right now. Null means nothing, and nothing eats a touch. */
@@ -108,6 +113,17 @@ class CoachMarkCenter(
     /** The setup the dashboard should remind the user of. Never while a guide is running. */
     val reminder: StateFlow<CoachMarkGuideId?> = _reminder.asStateFlow()
 
+    /**
+     * The user stopped an automatic guide. The next one waits for the next launch, so stopping one
+     * never makes another appear a moment later. Only in memory, so a relaunch clears it.
+     */
+    private var isAutoStartPausedUntilRelaunch = false
+
+    private val _stopQuestion = MutableStateFlow(false)
+
+    /** "Stop this guide / Turn off all guides / Cancel" is up; the mark steps aside meanwhile. */
+    val stopQuestion: StateFlow<Boolean> = _stopQuestion.asStateFlow()
+
     private var autoStart: Job? = null
     private var starting: Job? = null
     private var queuedReplay: CoachMarkGuideId? = null
@@ -146,7 +162,7 @@ class CoachMarkCenter(
     /** A screen reports that the user really did something. */
     fun post(event: CoachMarkEvent) {
         val session = _session.value ?: return
-        if (session.isSatisfied(by = event)) return moveOn(session)
+        if (session.isSatisfied(by = event)) return moveOn(session.recorded(event))
         if (session.isTried(by = event) && isShowingStep && triedAdvanceAt == null) {
             triedAdvanceAt = now() + TRIED_PAUSE
         }
@@ -226,7 +242,7 @@ class CoachMarkCenter(
 
     suspend fun startAutomaticGuideIfDue() {
         val stage = stage ?: return
-        if (_session.value != null || !stage.isDashboardOnTop || !stage.isAppActive) return
+        if (_session.value != null || isAutoStartPausedUntilRelaunch || !stage.isDashboardOnTop || !stage.isAppActive) return
         val uid = currentUid() ?: return
         var state = store.load(uid)
         // Stops here for every existing user, so they pay for one preference read and no ledger read.
@@ -293,13 +309,17 @@ class CoachMarkCenter(
         val finished = _session.value ?: return
         _session.value = null
         _presentation.value = null
+        _stopQuestion.value = false
         isShowingStep = false
 
         currentUid()?.let { uid -> store.save(recording(ending, finished, store.load(uid)), uid) }
         scope.launch { refreshReminder() }
         if (finished.mode != CoachMarkRunMode.Automatic) return
-        // Each setup leads into the next: the chain carries on as soon as the dashboard is back.
-        if (ending == Ending.Completed || ending == Ending.Skipped) scheduleAutoStart(CHAIN_DELAY)
+        when (chainEffect(ending)) {
+            ChainEffect.Next -> scheduleAutoStart(CHAIN_DELAY)
+            ChainEffect.WaitForRelaunch -> isAutoStartPausedUntilRelaunch = true
+            ChainEffect.None -> Unit
+        }
     }
 
     // Card buttons -----------------------------------------------------------------------------
@@ -309,9 +329,26 @@ class CoachMarkCenter(
         if (!session.step.isAction) moveOn(session)
     }
 
-    fun skipTapped() = endSession(Ending.Skipped)
+    /** The card's Stop (or the intro's Not now). */
+    fun stopTapped() {
+        val session = _session.value ?: return
+        when (stopEffect(session)) {
+            StopEffect.End -> endSession(Ending.Skipped)
+            StopEffect.Ask -> {
+                // The mark steps aside while the question is up, and comes back on Cancel.
+                suspend()
+                _stopQuestion.value = true
+            }
+        }
+    }
 
-    fun skipAllTapped() = endSession(Ending.SkippedAll)
+    fun stopThisGuide() = endSession(Ending.Skipped)
+
+    fun stopAllGuides() = endSession(Ending.SkippedAll)
+
+    fun cancelStop() {
+        _stopQuestion.value = false
+    }
 
     // Tick -------------------------------------------------------------------------------------
 
@@ -319,6 +356,7 @@ class CoachMarkCenter(
     fun tick() {
         var session = _session.value ?: return
         val stage = stage ?: return
+        if (_stopQuestion.value) return
         val time = now()
         if (!stage.isAppActive) return suspend()
         val top = stage.topScreen ?: return suspend()
@@ -443,6 +481,23 @@ class CoachMarkCenter(
 
     enum class MissingTargetResponse { Wait, Show, StepAside, Skip, Abandon }
 
+    enum class ChainEffect {
+        /** Each setup leads into the next: the chain carries on as soon as the dashboard is back. */
+        Next,
+
+        /** The user said stop. The next guide may come on another day, never a moment later. */
+        WaitForRelaunch,
+        None,
+    }
+
+    enum class StopEffect {
+        /** Ends the guide at once. */
+        End,
+
+        /** Asks whether to stop this guide or every automatic guide. */
+        Ask,
+    }
+
     enum class ScreenChange { Same, Left, CameBack }
 
     companion object {
@@ -515,26 +570,46 @@ class CoachMarkCenter(
             return if (didLeave) ScreenChange.CameBack else ScreenChange.Same
         }
 
+        fun chainEffect(ending: Ending): ChainEffect = when (ending) {
+            Ending.Completed -> ChainEffect.Next
+            Ending.Skipped -> ChainEffect.WaitForRelaunch
+            Ending.SkippedAll, Ending.Abandoned -> ChainEffect.None
+        }
+
+        /**
+         * A guide from Settings was the user's own choice, so Stop just ends it. The intro's Not now
+         * already says which guide. Anywhere else in an automatic guide, Stop asks how far to go.
+         */
+        fun stopEffect(session: CoachMarkSession): StopEffect =
+            if (session.mode == CoachMarkRunMode.Automatic && !session.step.isIntro) StopEffect.Ask else StopEffect.End
+
         fun content(session: CoachMarkSession): CoachMarkContent {
             val step = session.step
-            val isAutomatic = session.mode == CoachMarkRunMode.Automatic
+            if (step.isIntro) {
+                return CoachMarkContent(
+                    guideTitleKey = session.guide.titleKey,
+                    position = 0,
+                    total = 0,
+                    messageKey = step.textKey,
+                    nextKey = "coachMarks.button.start",
+                    stopKey = "coachMarks.button.notNow",
+                    isIntro = true,
+                )
+            }
             val isFinalNote = session.isLastStep && !step.isAction
             return CoachMarkContent(
                 guideTitleKey = session.guide.titleKey,
                 position = session.shownPosition,
                 total = session.shownTotal,
-                messageKey = step.textKey,
+                messageKey = session.shownTextKey,
                 nextKey = when {
                     step.isAction -> null
                     session.isLastStep -> "coachMarks.button.done"
                     else -> "coachMarks.button.next"
                 },
-                skipKey = when {
-                    isFinalNote -> null
-                    isAutomatic -> "coachMarks.button.skip"
-                    else -> "coachMarks.button.close"
-                },
-                skipAllKey = if (isAutomatic && !isFinalNote) "coachMarks.button.skipAll" else null,
+                stopKey = if (isFinalNote) null else "coachMarks.button.stop",
+                yourTurnKey = if (step.isAction) "coachMarks.badge.yourTurn" else null,
+                pulsing = step.isAction,
             )
         }
     }

@@ -117,12 +117,14 @@ class CoachMarkCenterTest {
 
     // Card content -----------------------------------------------------------------------------
 
-    @Test fun captionAndButtonsDifferBetweenAutomaticAndReplay() {
+    @Test fun oneStopButtonThatAsksOnlyInAnAutomaticGuide() {
         val list = tour()
-        assertNotNull(CoachMarkCenter.content(CoachMarkSession(CoachMarkGuideId.DashboardTour, CoachMarkRunMode.Automatic, list)).skipAllKey)
-        val replay = CoachMarkCenter.content(CoachMarkSession(CoachMarkGuideId.DashboardTour, CoachMarkRunMode.Replay, list))
-        assertNull(replay.skipAllKey)
-        assertEquals("coachMarks.button.close", replay.skipKey)
+        val automatic = CoachMarkSession(CoachMarkGuideId.DashboardTour, CoachMarkRunMode.Automatic, list)
+        val replay = CoachMarkSession(CoachMarkGuideId.DashboardTour, CoachMarkRunMode.Replay, list)
+        assertEquals("coachMarks.button.stop", CoachMarkCenter.content(automatic).stopKey)
+        assertEquals("coachMarks.button.stop", CoachMarkCenter.content(replay).stopKey)
+        assertEquals(CoachMarkCenter.StopEffect.Ask, CoachMarkCenter.stopEffect(automatic))
+        assertEquals(CoachMarkCenter.StopEffect.End, CoachMarkCenter.stopEffect(replay))
     }
 
     @Test fun anActionStepHasNoNextAndTheLastNoteHasOnlyDone() {
@@ -131,8 +133,58 @@ class CoachMarkCenterTest {
         val list = tour()
         val last = CoachMarkCenter.content(CoachMarkSession(CoachMarkGuideId.DashboardTour, CoachMarkRunMode.Automatic, list, index = list.lastIndex))
         assertEquals("coachMarks.button.done", last.nextKey)
-        assertNull(last.skipKey)
-        assertNull(last.skipAllKey)
+        assertNull(last.stopKey)
+    }
+
+    @Test fun everyCardHasOneStopButtonExceptTheLast() {
+        CoachMarkRunMode.entries.forEach { mode ->
+            var session = CoachMarkSession(CoachMarkGuideId.DashboardTour, mode, tour())
+            assertEquals("coachMarks.button.stop", CoachMarkCenter.content(session).stopKey)
+            while (true) session = session.advanced() ?: break
+            session = CoachMarkSession(CoachMarkGuideId.DashboardTour, mode, tour(), index = tour().lastIndex)
+            assertNull(CoachMarkCenter.content(session).stopKey)
+        }
+    }
+
+    @Test fun theIntroAsksStartOrNotNow() {
+        CoachMarkGuideId.automaticChain.forEach { guide ->
+            val list = CoachMarkGuides.steps(guide, CoachMarkFacts(hasAnyBudget = true), CoachMarkRunMode.Automatic)
+            val content = CoachMarkCenter.content(CoachMarkSession(guide, CoachMarkRunMode.Automatic, list))
+            assertTrue(content.isIntro)
+            assertEquals("coachMarks.button.start", content.nextKey)
+            assertEquals("coachMarks.button.notNow", content.stopKey)
+            assertNull(content.yourTurnKey)
+        }
+    }
+
+    @Test fun onlyAStepThatWaitsForTheUserSaysYourTurnAndPulses() {
+        CoachMarkGuideId.entries.forEach { guide ->
+            CoachMarkRunMode.entries.forEach { mode ->
+                var session: CoachMarkSession? = CoachMarkSession(guide, mode, CoachMarkGuides.steps(guide, CoachMarkFacts(), mode))
+                while (session != null) {
+                    val content = CoachMarkCenter.content(session)
+                    assertEquals("$guide.${session.step.id}", session.step.isAction, content.yourTurnKey != null)
+                    assertEquals(session.step.isAction, content.pulsing)
+                    session = session.advanced()
+                }
+            }
+        }
+    }
+
+    @Test fun stopAsksOnlyInAnAutomaticGuidePastItsIntro() {
+        val automatic = CoachMarkGuides.steps(CoachMarkGuideId.SalaryAndExpenses, CoachMarkFacts(), CoachMarkRunMode.Automatic)
+        val session = CoachMarkSession(CoachMarkGuideId.SalaryAndExpenses, CoachMarkRunMode.Automatic, automatic)
+        assertEquals(CoachMarkCenter.StopEffect.End, CoachMarkCenter.stopEffect(session))
+        assertEquals(CoachMarkCenter.StopEffect.Ask, CoachMarkCenter.stopEffect(session.advanced()!!))
+        val replay = steps(CoachMarkGuideId.SalaryAndExpenses)
+        assertEquals(CoachMarkCenter.StopEffect.End, CoachMarkCenter.stopEffect(CoachMarkSession(CoachMarkGuideId.SalaryAndExpenses, CoachMarkRunMode.Replay, replay)))
+    }
+
+    @Test fun stoppingOneGuideNeverStartsTheNextOneRightAway() {
+        assertEquals(CoachMarkCenter.ChainEffect.Next, CoachMarkCenter.chainEffect(Ending.Completed))
+        assertEquals(CoachMarkCenter.ChainEffect.WaitForRelaunch, CoachMarkCenter.chainEffect(Ending.Skipped))
+        assertEquals(CoachMarkCenter.ChainEffect.None, CoachMarkCenter.chainEffect(Ending.SkippedAll))
+        assertEquals(CoachMarkCenter.ChainEffect.None, CoachMarkCenter.chainEffect(Ending.Abandoned))
     }
 
     // The engine, against a stage made of plain values -----------------------------------------
@@ -183,6 +235,38 @@ class CoachMarkCenterTest {
         val stepId get() = center.session.value?.step?.id
 
         fun replay(guide: CoachMarkGuideId) = center.startReplay(guide)
+    }
+
+    @Test fun stopThisGuideWaitsForTheNextLaunchBeforeTheNextGuide() = runBlocking {
+        val rig = Rig()
+        rig.center.startAutomaticGuideIfDue()
+        assertEquals("intro", rig.stepId)
+        rig.center.nextTapped() // Start
+        rig.center.stopTapped()
+        assertTrue(rig.center.stopQuestion.value)
+        rig.center.cancelStop() // Cancel keeps the guide.
+        assertNotNull(rig.center.session.value)
+        rig.center.stopTapped()
+        rig.center.stopThisGuide()
+        assertNull(rig.center.session.value)
+        assertFalse(rig.center.stopQuestion.value)
+        rig.center.startAutomaticGuideIfDue()
+        assertNull(rig.center.session.value)
+
+        // The next launch: a new center over the same saved state starts the next guide.
+        val relaunch = CoachMarkCenter(rig.store, { CoachMarkFacts() }, { "user" }, CoroutineScope(Dispatchers.Unconfined), { rig.time })
+            .also { it.stage = rig.stage }
+        relaunch.startAutomaticGuideIfDue()
+        assertNotNull(relaunch.session.value)
+        assertTrue(relaunch.session.value!!.guide != CoachMarkGuideId.SalaryAndExpenses)
+    }
+
+    @Test fun notNowOnTheIntroEndsAtOnce() = runBlocking {
+        val rig = Rig()
+        rig.center.startAutomaticGuideIfDue()
+        rig.center.stopTapped()
+        assertFalse(rig.center.stopQuestion.value)
+        assertNull(rig.center.session.value)
     }
 
     @Test fun eventsWithNoGuideRunningDoNothing() {
@@ -366,10 +450,13 @@ class CoachMarkCenterTest {
         assertEquals("filter", rig.stepId)
     }
 
-    @Test fun skipAllEndsItAndTheReminderTakesOver() = runBlocking {
+    @Test fun turningOffAllGuidesEndsItAndTheReminderTakesOver() = runBlocking {
         val rig = Rig()
         rig.center.startAutomaticGuideIfDue()
-        rig.center.skipAllTapped()
+        rig.center.nextTapped() // Start, on the intro.
+        rig.center.stopTapped()
+        assertTrue(rig.center.stopQuestion.value)
+        rig.center.stopAllGuides()
         assertNull(rig.center.session.value)
         assertTrue(rig.store.load("user").isAutoDisabled)
         rig.center.refreshReminder()
@@ -379,7 +466,9 @@ class CoachMarkCenterTest {
     @Test fun closingTheReminderHidesItForThreeDays() = runBlocking {
         val rig = Rig()
         rig.center.startAutomaticGuideIfDue()
-        rig.center.skipAllTapped()
+        rig.center.nextTapped()
+        rig.center.stopTapped()
+        rig.center.stopAllGuides()
         rig.center.refreshReminder()
         rig.center.dismissReminder()
         assertNull(rig.center.reminder.value)
@@ -400,7 +489,7 @@ class CoachMarkCenterTest {
     @Test fun aFinishedReplayShowsItsCheckAndALeftOneDoesNot() = runBlocking {
         val rig = Rig()
         rig.replay(CoachMarkGuideId.BudgetHistory)
-        rig.center.skipTapped()
+        rig.center.stopTapped() // From Settings, Stop ends at once.
         assertFalse(CoachMarkGuideId.BudgetHistory in rig.center.doneGuides())
 
         rig.replay(CoachMarkGuideId.BudgetHistory)
