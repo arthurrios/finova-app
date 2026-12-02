@@ -13,6 +13,16 @@ enum CoachMarkGuides {
     static func steps(
         for guide: CoachMarkGuideID, facts: CoachMarkFacts, mode: CoachMarkRunMode
     ) -> [CoachMarkStep] {
+        let steps = guideSteps(for: guide, facts: facts, mode: mode)
+        // A guide the app starts by itself first asks. One from Settings was already asked for.
+        guard mode == .automatic, CoachMarkGuideID.automaticChain.contains(guide), !steps.isEmpty
+        else { return steps }
+        return [intro(guide)] + steps
+    }
+
+    private static func guideSteps(
+        for guide: CoachMarkGuideID, facts: CoachMarkFacts, mode: CoachMarkRunMode
+    ) -> [CoachMarkStep] {
         switch guide {
         case .firstBudget: return firstBudget(facts)
         case .allocations: return allocations(facts, mode: mode)
@@ -39,6 +49,12 @@ enum CoachMarkGuides {
             id: id, target: target, textKey: key(guide, id), kind: .info,
             skipIfVisible: skipIfVisible, isTargetOptional: optional, triedBy: tried,
             skipsWhenAbsent: skipsWhenAbsent)
+    }
+
+    private static func intro(_ guide: CoachMarkGuideID) -> CoachMarkStep {
+        var step = info(guide, "intro", nil)
+        step.isIntro = true
+        return step
     }
 
     private static func tap(

@@ -252,6 +252,8 @@ final class CoachMarkGuideTests: XCTestCase {
         let steps = CoachMarkGuides.steps(
             for: .firstBudget, facts: CoachMarkFacts(), mode: .automatic)
         var session = CoachMarkSession(guide: .firstBudget, mode: .automatic, steps: steps)
+        XCTAssertEqual(session.step.id, "intro")
+        XCTAssertTrue(session.advance())
         XCTAssertTrue(session.advance())
         XCTAssertEqual(session.step.id, "form")
 
@@ -323,7 +325,9 @@ final class CoachMarkGuideTests: XCTestCase {
 
     func testEveryStepHasTextInBothLanguages() throws {
         var keys = CoachMarkGuideID.allCases.flatMap { [$0.titleKey, $0.subtitleKey] }
-        keys += ["next", "done", "skip", "skipAll", "close", "gotIt"].map { "coachMarks.button.\($0)" }
+        keys += ["next", "done", "stop", "start", "notNow", "gotIt"].map { "coachMarks.button.\($0)" }
+        keys += ["title", "message", "thisGuide", "allGuides", "cancel"].map { "coachMarks.stop.\($0)" }
+        keys.append("coachMarks.badge.yourTurn")
         for guide in CoachMarkGuideID.allCases {
             for facts in [CoachMarkFacts(), CoachMarkFacts(hasIncomeThisMonth: true), everything] {
                 for mode in [CoachMarkRunMode.automatic, .replay] {
@@ -374,8 +378,7 @@ final class CoachMarkOverlayTests: XCTestCase {
     private func makeOverlay(hole: CGRect?, touchable: Bool) -> CoachMarkOverlayView {
         let overlay = CoachMarkOverlayView(frame: bounds)
         overlay.bubble.configure(
-            .init(caption: "Guide · 1/3", message: "Message", nextTitle: nil, skipTitle: "Skip",
-                  skipAllTitle: nil))
+            .init(caption: "Guide · 1/3", message: "Message", nextTitle: nil, stopTitle: "Stop"))
         overlay.isActive = true
         overlay.show(hole: hole, touchable: touchable, keyboardTop: nil, animated: false)
         overlay.layoutIfNeeded()
@@ -433,8 +436,7 @@ final class CoachMarkOverlayTests: XCTestCase {
     private func makeTallSheetOverlay(keyboardTop: CGFloat? = nil) -> CoachMarkOverlayView {
         let overlay = CoachMarkOverlayView(frame: bounds)
         overlay.bubble.configure(
-            .init(caption: "Guide · 1/3", message: "Message", nextTitle: nil, skipTitle: "Skip",
-                  skipAllTitle: nil))
+            .init(caption: "Guide · 1/3", message: "Message", nextTitle: nil, stopTitle: "Stop"))
         overlay.isActive = true
         overlay.show(
             hole: bounds, touchable: true, keyboardTop: keyboardTop, animated: false, plain: true)
@@ -480,20 +482,22 @@ final class CoachMarkOverlayTests: XCTestCase {
         }
     }
 
-    private func layOutCard(width: CGFloat, skipAll: String?, next: String?) -> CoachMarkBubbleView {
+    private func layOutCard(
+        width: CGFloat, stop: String? = "Parar", next: String?, yourTurn: String? = nil
+    ) -> CoachMarkBubbleView {
         let bubble = CoachMarkBubbleView()
         bubble.configure(
             .init(caption: "Primeiro orçamento · 1/3", message: "Mensagem", nextTitle: next,
-                  skipTitle: "Pular", skipAllTitle: skipAll))
+                  stopTitle: stop, yourTurn: yourTurn))
         bubble.frame = CGRect(origin: .zero, size: bubble.fittingSize(width: width))
         bubble.layoutIfNeeded()
         return bubble
     }
 
     func testEveryCardButtonIsARealButtonWithAFullTapTarget() {
-        let bubble = layOutCard(width: 370, skipAll: "Pular todos", next: "Próximo")
+        let bubble = layOutCard(width: 370, next: "Próximo")
         let found = buttons(in: bubble)
-        XCTAssertEqual(found.count, 3)
+        XCTAssertEqual(found.count, 2)
         for button in found {
             XCTAssertNotNil(button.configuration?.baseBackgroundColor)
             XCTAssertGreaterThanOrEqual(button.frame.height, 44)
@@ -501,15 +505,15 @@ final class CoachMarkOverlayTests: XCTestCase {
     }
 
     func testNextOutranksTheQuietButtons() {
-        let found = buttons(in: layOutCard(width: 370, skipAll: "Pular todos", next: "Próximo"))
+        let found = buttons(in: layOutCard(width: 370, next: "Próximo"))
         let next = found.first { $0.configuration?.title == "Próximo" }
-        let skip = found.first { $0.configuration?.title == "Pular" }
+        let skip = found.first { $0.configuration?.title == "Parar" }
         XCTAssertEqual(next?.configuration?.baseBackgroundColor, Colors.mainMagenta)
         XCTAssertEqual(skip?.configuration?.baseBackgroundColor, Colors.gray200)
     }
 
     func testLongestButtonsStayInsideTheCardOnTheNarrowestPhone() {
-        let bubble = layOutCard(width: 288, skipAll: "Pular todos", next: "Próximo")
+        let bubble = layOutCard(width: 288, next: "Próximo")
         for button in buttons(in: bubble) {
             let frame = button.convert(button.bounds, to: bubble)
             XCTAssertGreaterThanOrEqual(frame.minX, 0)
@@ -519,15 +523,15 @@ final class CoachMarkOverlayTests: XCTestCase {
     }
 
     func testButtonsStackWithoutOverlapWhenARowCannotHoldThem() {
-        let bubble = layOutCard(width: 200, skipAll: "Pular todos", next: "Próximo")
+        let bubble = layOutCard(width: 160, stop: "Agora não", next: "Começar")
         let frames = buttons(in: bubble)
             .map { $0.convert($0.bounds, to: bubble) }
             .sorted { $0.minY < $1.minY }
-        XCTAssertEqual(frames.count, 3)
+        XCTAssertEqual(frames.count, 2)
         for (upper, lower) in zip(frames, frames.dropFirst()) {
             XCTAssertLessThanOrEqual(upper.maxY, lower.minY)
         }
-        XCTAssertLessThanOrEqual(frames[2].maxY, bubble.bounds.height)
+        XCTAssertLessThanOrEqual(frames[1].maxY, bubble.bounds.height)
     }
 
     func testANearFitLeavesTheRowInsteadOfClipping() {
@@ -539,14 +543,13 @@ final class CoachMarkOverlayTests: XCTestCase {
     func testNextKeepsItsTitleWhenAnActionStepLeadsToANote() {
         let bubble = CoachMarkBubbleView()
         bubble.configure(
-            .init(caption: "Guide · 2/5", message: "Tap here", nextTitle: nil, skipTitle: "Close",
-                  skipAllTitle: nil))
+            .init(caption: "Guide · 2/5", message: "Tap here", nextTitle: nil, stopTitle: "Stop",
+                  yourTurn: "Your turn"))
         bubble.frame = CGRect(origin: .zero, size: bubble.fittingSize(width: 370))
         bubble.layoutIfNeeded()
 
         bubble.configure(
-            .init(caption: "Guide · 3/5", message: "Tap here", nextTitle: "Next", skipTitle: "Close",
-                  skipAllTitle: nil))
+            .init(caption: "Guide · 3/5", message: "Tap here", nextTitle: "Next", stopTitle: "Stop"))
         let size = bubble.fittingSize(width: 370)
         bubble.frame = CGRect(origin: .zero, size: size)
         bubble.layoutIfNeeded()
@@ -558,7 +561,7 @@ final class CoachMarkOverlayTests: XCTestCase {
     }
 
     func testASingleButtonCardLooksTheSame() {
-        let found = buttons(in: layOutCard(width: 370, skipAll: nil, next: nil))
+        let found = buttons(in: layOutCard(width: 370, next: nil))
         XCTAssertEqual(found.count, 1)
         XCTAssertEqual(found.first?.configuration?.baseBackgroundColor, Colors.gray200)
     }
@@ -570,7 +573,7 @@ final class CoachMarkOverlayTests: XCTestCase {
         overlay.bubble.configure(
             .init(caption: "Salário e despesas principais · 3/4",
                   message: "Preencha nome, categoria, valor e data. Escolha Entrada e salve.",
-                  nextTitle: nil, skipTitle: "Pular", skipAllTitle: "Pular todos"))
+                  nextTitle: nil, stopTitle: "Parar", yourTurn: "Sua vez 👆"))
         overlay.isActive = true
         overlay.show(hole: sheet, touchable: true, keyboardTop: nil, animated: false, plain: true)
         overlay.layoutIfNeeded()
@@ -578,8 +581,8 @@ final class CoachMarkOverlayTests: XCTestCase {
         XCTAssertFalse(overlay.bubble.isHidden)
         XCTAssertTrue(phone.contains(overlay.bubble.frame))
         let titles = buttons(in: overlay.bubble).compactMap { $0.configuration?.title }
-        XCTAssertTrue(titles.contains("Pular"))
-        XCTAssertEqual(titles.count, 3)
+        XCTAssertTrue(titles.contains("Parar"))
+        XCTAssertEqual(titles.count, 2)
     }
 
     func testBubbleIsAlwaysReachable() {
@@ -1060,15 +1063,122 @@ final class CoachMarkCenterTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(steps.last).target)
     }
 
-    func testCaptionAndButtonsDifferBetweenAutomaticAndReplay() {
+    func testEveryCardHasOneStopButtonExceptTheLast() {
         let steps = CoachMarkGuides.steps(for: .dashboardTour, facts: CoachMarkFacts(), mode: .replay)
+        for mode in [CoachMarkRunMode.automatic, .replay] {
+            var session = CoachMarkSession(guide: .dashboardTour, mode: mode, steps: steps)
+            XCTAssertEqual(CoachMarkCenter.content(for: session).stopTitle, "coachMarks.button.stop".localized)
+            while session.advance() {}
+            XCTAssertNil(CoachMarkCenter.content(for: session).stopTitle)
+        }
+    }
 
-        let automatic = CoachMarkCenter.content(
-            for: CoachMarkSession(guide: .dashboardTour, mode: .automatic, steps: steps))
-        XCTAssertNotNil(automatic.skipAllTitle)
+    // MARK: - Intro, your turn and Stop
 
-        let replay = CoachMarkCenter.content(
-            for: CoachMarkSession(guide: .dashboardTour, mode: .replay, steps: steps))
-        XCTAssertNil(replay.skipAllTitle)
+    func testEveryAutomaticGuideOpensWithAnIntroThatAsksFirst() throws {
+        for guide in CoachMarkGuideID.automaticChain {
+            let steps = CoachMarkGuides.steps(for: guide, facts: CoachMarkFacts(hasAnyBudget: true), mode: .automatic)
+            let intro = try XCTUnwrap(steps.first)
+            XCTAssertTrue(intro.isIntro, "\(guide)")
+            XCTAssertNil(intro.target)
+            XCTAssertEqual(intro.textKey, "coachMarks.\(guide.rawValue).intro")
+            XCTAssertEqual(steps.filter(\.isIntro).count, 1)
+
+            let content = CoachMarkCenter.content(
+                for: CoachMarkSession(guide: guide, mode: .automatic, steps: steps))
+            XCTAssertEqual(content.nextTitle, "coachMarks.button.start".localized)
+            XCTAssertEqual(content.stopTitle, "coachMarks.button.notNow".localized)
+            XCTAssertNil(content.yourTurn)
+        }
+    }
+
+    func testAGuideFromSettingsHasNoIntro() {
+        for guide in CoachMarkGuideID.allCases {
+            let steps = CoachMarkGuides.steps(for: guide, facts: CoachMarkFacts(), mode: .replay)
+            XCTAssertFalse(steps.contains(where: \.isIntro), "\(guide)")
+        }
+    }
+
+    func testTheIntroIsNotCountedAsAStep() {
+        let steps = CoachMarkGuides.steps(for: .firstBudget, facts: CoachMarkFacts(), mode: .automatic)
+        var session = CoachMarkSession(guide: .firstBudget, mode: .automatic, steps: steps)
+        XCTAssertTrue(session.advance())
+        XCTAssertEqual(session.shownPosition, 1)
+        XCTAssertEqual(session.shownTotal, steps.count - 1)
+    }
+
+    func testOnlyAStepThatWaitsForTheUserSaysYourTurn() {
+        for guide in CoachMarkGuideID.allCases {
+            for mode in [CoachMarkRunMode.automatic, .replay] {
+                let steps = CoachMarkGuides.steps(for: guide, facts: CoachMarkFacts(), mode: mode)
+                var session = CoachMarkSession(guide: guide, mode: mode, steps: steps)
+                repeat {
+                    let content = CoachMarkCenter.content(for: session)
+                    XCTAssertEqual(
+                        content.yourTurn != nil, session.step.isAction, "\(guide).\(session.step.id)")
+                } while session.advance()
+            }
+        }
+    }
+
+    func testEveryStepThatWaitsForATapSaysHowToContinue() throws {
+        let bundle = Bundle(for: CoachMarkCenter.self)
+        let endings = ["en": "to continue.", "pt-BR": "para continuar."]
+        for (language, ending) in endings {
+            let path = try XCTUnwrap(bundle.path(forResource: language, ofType: "lproj"))
+            let localized = try XCTUnwrap(Bundle(path: path))
+            for guide in CoachMarkGuideID.allCases {
+                let everything = CoachMarkFacts(
+                    hasAnyBudget: true, hasBudgetThisMonth: true, hasAnyAllocation: true,
+                    hasAllocationThisMonth: true, hasRecurringTransaction: true, hasAnyTransaction: true,
+                    hasCreditCard: true)
+                for facts in [CoachMarkFacts(), CoachMarkFacts(hasIncomeThisMonth: true), everything] {
+                    for step in CoachMarkGuides.steps(for: guide, facts: facts, mode: .replay)
+                    where step.isAction {
+                        let text = localized.localizedString(forKey: step.textKey, value: nil, table: nil)
+                        XCTAssertTrue(text.hasSuffix(ending), "\(language): \(step.textKey)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testStopAsksOnlyInAnAutomaticGuidePastItsIntro() {
+        let automatic = CoachMarkGuides.steps(for: .salaryAndExpenses, facts: CoachMarkFacts(), mode: .automatic)
+        var session = CoachMarkSession(guide: .salaryAndExpenses, mode: .automatic, steps: automatic)
+        XCTAssertEqual(CoachMarkCenter.stopEffect(for: session), .end)
+        XCTAssertTrue(session.advance())
+        XCTAssertEqual(CoachMarkCenter.stopEffect(for: session), .ask)
+
+        let replay = CoachMarkGuides.steps(for: .salaryAndExpenses, facts: CoachMarkFacts(), mode: .replay)
+        XCTAssertEqual(
+            CoachMarkCenter.stopEffect(
+                for: CoachMarkSession(guide: .salaryAndExpenses, mode: .replay, steps: replay)),
+            .end)
+    }
+
+    func testStoppingOneGuideNeverStartsTheNextOneRightAway() {
+        XCTAssertEqual(CoachMarkCenter.chainEffect(after: .completed), .next)
+        XCTAssertEqual(CoachMarkCenter.chainEffect(after: .skipped), .waitForRelaunch)
+        XCTAssertEqual(CoachMarkCenter.chainEffect(after: .skippedAll), .none)
+        XCTAssertEqual(CoachMarkCenter.chainEffect(after: .abandoned), .none)
+    }
+
+    func testAnActionStepRingBeatsAndANoteRingDoesNot() {
+        let overlay = CoachMarkOverlayView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        overlay.isActive = true
+        let hole = CGRect(x: 170, y: 700, width: 60, height: 60)
+        overlay.show(hole: hole, touchable: true, keyboardTop: nil, animated: false, pulsing: true)
+        XCTAssertEqual(overlay.isRingPulsing, !UIAccessibility.isReduceMotionEnabled)
+        overlay.show(hole: hole, touchable: true, keyboardTop: nil, animated: false, pulsing: false)
+        XCTAssertFalse(overlay.isRingPulsing)
+    }
+
+    func testTheYourTurnBadgeShowsOnlyWhenAsked() {
+        let bubble = CoachMarkBubbleView()
+        bubble.configure(.init(caption: "c", message: "m", nextTitle: nil, stopTitle: "Stop", yourTurn: "Your turn"))
+        XCTAssertTrue(bubble.isYourTurnVisible)
+        bubble.configure(.init(caption: "c", message: "m", nextTitle: "Next", stopTitle: "Stop"))
+        XCTAssertFalse(bubble.isYourTurnVisible)
     }
 }

@@ -46,8 +46,27 @@ enum CoachMarkLayout {
 /// The card with the message and the way out.
 final class CoachMarkBubbleView: UIView {
     var onNext: (() -> Void)?
-    var onSkip: (() -> Void)?
-    var onSkipAll: (() -> Void)?
+    var onStop: (() -> Void)?
+
+    /// Tells the user the next move is theirs, on a step that waits for a real tap.
+    private let yourTurnLabel: InsetLabel = {
+        let label = InsetLabel()
+        label.font = Fonts.textXS.font
+        label.adjustsFontForContentSizeCategory = true
+        label.textColor = Colors.mainMagenta
+        label.backgroundColor = Colors.mainMagenta.withAlphaComponent(0.12)
+        label.layer.cornerRadius = CornerRadius.medium
+        label.layer.masksToBounds = true
+        label.numberOfLines = 1
+        label.setContentHuggingPriority(.required, for: .horizontal)
+        return label
+    }()
+
+    private lazy var yourTurnRow: UIStackView = {
+        let row = UIStackView(arrangedSubviews: [yourTurnLabel, UIView()])
+        row.axis = .horizontal
+        return row
+    }()
 
     private let captionLabel: UILabel = {
         let label = UILabel()
@@ -69,10 +88,8 @@ final class CoachMarkBubbleView: UIView {
 
     private static let buttonSpacing = Metrics.spacing2
 
-    private lazy var skipAllButton = makeButton(
-        background: Colors.gray200, foreground: Colors.gray600, action: #selector(skipAllTapped))
-    private lazy var skipButton = makeButton(
-        background: Colors.gray200, foreground: Colors.gray600, action: #selector(skipTapped))
+    private lazy var stopButton = makeButton(
+        background: Colors.gray200, foreground: Colors.gray600, action: #selector(stopTapped))
     private lazy var nextButton = makeButton(
         background: Colors.mainMagenta, foreground: Colors.gray100, action: #selector(nextTapped))
 
@@ -83,7 +100,7 @@ final class CoachMarkBubbleView: UIView {
     }()
 
     private lazy var buttonStack: UIStackView = {
-        let stack = UIStackView(arrangedSubviews: [skipAllButton, skipButton, buttonSpacer, nextButton])
+        let stack = UIStackView(arrangedSubviews: [stopButton, buttonSpacer, nextButton])
         stack.axis = .horizontal
         stack.spacing = Self.buttonSpacing
         stack.alignment = .center
@@ -99,7 +116,7 @@ final class CoachMarkBubbleView: UIView {
         layer.shadowRadius = 12
         layer.shadowOffset = CGSize(width: 0, height: 4)
 
-        let stack = UIStackView(arrangedSubviews: [captionLabel, messageLabel, buttonStack])
+        let stack = UIStackView(arrangedSubviews: [yourTurnRow, captionLabel, messageLabel, buttonStack])
         stack.axis = .vertical
         stack.spacing = Metrics.spacing2
         stack.setCustomSpacing(Metrics.spacing3, after: messageLabel)
@@ -154,18 +171,22 @@ final class CoachMarkBubbleView: UIView {
         var caption: String
         var message: String
         var nextTitle: String?
-        /// nil on a guide's last note, where Done is already the way out.
-        var skipTitle: String?
-        var skipAllTitle: String?
+        /// The one way out. nil on a guide's last note, where Done is already the way out.
+        var stopTitle: String?
+        /// The badge text on a step that waits for the user's own tap. nil on a note.
+        var yourTurn: String? = nil
     }
 
     func configure(_ content: Content) {
         captionLabel.text = content.caption
         messageLabel.text = content.message
+        yourTurnLabel.text = content.yourTurn
+        yourTurnRow.isHidden = content.yourTurn == nil
         setTitle(content.nextTitle, of: nextButton)
-        setTitle(content.skipTitle, of: skipButton)
-        setTitle(content.skipAllTitle, of: skipAllButton)
+        setTitle(content.stopTitle, of: stopButton)
     }
+
+    var isYourTurnVisible: Bool { !yourTurnRow.isHidden }
 
     private func setTitle(_ title: String?, of button: UIButton) {
         // Shown first, and applied now: a button that was hidden when its title changed keeps the
@@ -187,7 +208,7 @@ final class CoachMarkBubbleView: UIView {
     /// One row when the titles fit it. pt-BR on a narrow phone, or large text, stacks them instead.
     private func updateButtonLayout(textWidth: CGFloat) {
         let unlimited = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
-        let widths = [skipAllButton, skipButton, nextButton]
+        let widths = [stopButton, nextButton]
             .filter { !$0.isHidden }
             .map { ceil($0.sizeThatFits(unlimited).width) }
         let fitsOneRow = Self.fitsOneRow(buttonWidths: widths, width: textWidth)
@@ -218,8 +239,30 @@ final class CoachMarkBubbleView: UIView {
     }
 
     @objc private func nextTapped() { onNext?() }
-    @objc private func skipTapped() { onSkip?() }
-    @objc private func skipAllTapped() { onSkipAll?() }
+    @objc private func stopTapped() { onStop?() }
+}
+
+/// A label with room around its text, for the badge.
+private final class InsetLabel: UILabel {
+    private let insets = UIEdgeInsets(
+        top: Metrics.spacing1, left: Metrics.spacing2, bottom: Metrics.spacing1, right: Metrics.spacing2)
+
+    override func drawText(in rect: CGRect) {
+        super.drawText(in: rect.inset(by: insets))
+    }
+
+    override var intrinsicContentSize: CGSize {
+        let size = super.intrinsicContentSize
+        return CGSize(
+            width: size.width + insets.left + insets.right, height: size.height + insets.top + insets.bottom)
+    }
+
+    override func sizeThatFits(_ size: CGSize) -> CGSize {
+        let fitted = super.sizeThatFits(size)
+        return CGSize(
+            width: fitted.width + insets.left + insets.right,
+            height: fitted.height + insets.top + insets.bottom)
+    }
 }
 
 /// The dim layer, the hole, and the rule for who gets a touch.
@@ -241,6 +284,10 @@ final class CoachMarkOverlayView: UIView {
     /// rest of the step, so the card never stays on top of the controls.
     private(set) var isCardDismissed = false
     var isRingVisible: Bool { !ringLayer.isHidden }
+    /// The ring beats on a step that waits for the user's tap, so the eye finds what to press.
+    var isRingPulsing: Bool { ringLayer.animation(forKey: Self.pulseKey) != nil }
+    private static let pulseKey = "pulse"
+    private static let ringWidth: CGFloat = 2
     private var keyboardTop: CGFloat?
     private var cornerRadius: CGFloat = 0
 
@@ -257,7 +304,7 @@ final class CoachMarkOverlayView: UIView {
 
         ringLayer.fillColor = UIColor.clear.cgColor
         ringLayer.strokeColor = Colors.mainMagenta.cgColor
-        ringLayer.lineWidth = 2
+        ringLayer.lineWidth = Self.ringWidth
         layer.addSublayer(ringLayer)
 
         addSubview(bubble)
@@ -284,7 +331,7 @@ final class CoachMarkOverlayView: UIView {
     /// itself is not animated, because it is already moving.
     func show(
         hole newHole: CGRect?, touchable: Bool, keyboardTop: CGFloat?, animated: Bool,
-        plain: Bool = false
+        plain: Bool = false, pulsing: Bool = false
     ) {
         let padded = newHole?.insetBy(dx: -Metrics.spacing1 - 2, dy: -Metrics.spacing1 - 2)
         let isRound = padded.map { abs($0.width - $0.height) < 8 } ?? false
@@ -313,8 +360,39 @@ final class CoachMarkOverlayView: UIView {
         ringLayer.path = ringPath
         ringLayer.isHidden = padded == nil || plain
         CATransaction.commit()
+        updatePulse(pulsing && !ringLayer.isHidden)
 
         layoutBubble(animated: shouldAnimate)
+    }
+
+    /// With Reduce Motion the ring does not move. It is drawn thicker instead, so it still stands out.
+    private func updatePulse(_ pulsing: Bool) {
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ringLayer.lineWidth = pulsing && reduceMotion ? Self.ringWidth * 2 : Self.ringWidth
+        CATransaction.commit()
+
+        guard pulsing, !reduceMotion else {
+            ringLayer.removeAnimation(forKey: Self.pulseKey)
+            return
+        }
+        guard ringLayer.animation(forKey: Self.pulseKey) == nil else { return }
+        let width = CABasicAnimation(keyPath: "lineWidth")
+        width.fromValue = Self.ringWidth
+        width.toValue = Self.ringWidth * 3
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0.45
+        let pulse = CAAnimationGroup()
+        pulse.animations = [width, fade]
+        pulse.duration = 0.75
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        // Kept while the app is in the background, so the beat is still there on return.
+        pulse.isRemovedOnCompletion = false
+        ringLayer.add(pulse, forKey: Self.pulseKey)
     }
 
     func dismissCard() {
@@ -330,6 +408,7 @@ final class CoachMarkOverlayView: UIView {
     func prepareForNextStep() {
         isHoleTouchable = false
         ringLayer.isHidden = true
+        ringLayer.removeAnimation(forKey: Self.pulseKey)
         UIView.animate(withDuration: 0.15) { self.bubble.alpha = 0 }
     }
 

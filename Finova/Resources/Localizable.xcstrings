@@ -19990,57 +19990,6 @@
         }
       }
     },
-    "coachMarks.button.skip": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "End guide"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Encerrar guia"
-          }
-        }
-      }
-    },
-    "coachMarks.button.skipAll": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skip all"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pular todos"
-          }
-        }
-      }
-    },
-    "coachMarks.button.close": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Close"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fechar"
-          }
-        }
-      }
-    },
     "coachMarks.guide.firstBudget.title": {
       "extractionState": "manual",
       "localizations": {
@@ -20285,13 +20234,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Now set your budget: how much you plan to spend this month. Tap here."
+            "value": "Now set your budget: how much you plan to spend this month. Tap here to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Agora defina seu orçamento: quanto você pretende gastar neste mês. Toque aqui."
+            "value": "Agora defina seu orçamento: quanto você pretende gastar neste mês. Toque aqui para continuar."
           }
         }
       }
@@ -20302,13 +20251,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Check the month, type the amount and tap Save."
+            "value": "Check the month and type the amount. Tap Save to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Confira o mês, digite o valor e toque em Salvar."
+            "value": "Confira o mês e digite o valor. Toque em Salvar para continuar."
           }
         }
       }
@@ -20319,13 +20268,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your budget is saved. Go back to see it on your month."
+            "value": "Your budget is saved. Tap back to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Orçamento salvo. Volte para vê-lo no seu mês."
+            "value": "Orçamento salvo. Toque em voltar para continuar."
           }
         }
       }
@@ -20353,13 +20302,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap here to change a budget or plan other months."
+            "value": "Here you change a budget or plan other months. Tap here to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque aqui para alterar um orçamento ou planejar outros meses."
+            "value": "Aqui você altera um orçamento ou planeja outros meses. Toque aqui para continuar."
           }
         }
       }
@@ -20404,13 +20353,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Now split your budget by category. Tap here to turn the card to the budget side."
+            "value": "Now split your budget by category. This button turns the card to its budget side. Tap it to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Agora divida seu orçamento por categoria. Toque aqui para virar o cartão para o lado do orçamento."
+            "value": "Agora divida seu orçamento por categoria. Este botão vira o cartão para o lado do orçamento. Toque nele para continuar."
           }
         }
       }
@@ -20421,13 +20370,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap + to add a limit for a category."
+            "value": "You add a limit for each category with +. Tap + to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque em + para adicionar um limite a uma categoria."
+            "value": "Você adiciona um limite por categoria com o +. Toque em + para continuar."
           }
         }
       }
@@ -20489,13 +20438,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Go back to the month side of the card."
+            "value": "Go back to the month side of the card. Tap here to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Volte para o lado do mês no cartão."
+            "value": "Volte para o lado do mês no cartão. Toque aqui para continuar."
           }
         }
       }
@@ -20506,13 +20455,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start with your salary. Tap +."
+            "value": "Start with your salary. Tap + to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Comece pelo seu salário. Toque em +."
+            "value": "Comece pelo seu salário. Toque em + para continuar."
           }
         }
       }
@@ -20523,13 +20472,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose Recurring so it repeats every month."
+            "value": "Your salary repeats every month. Tap Recurring to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escolha Recorrente para repetir todo mês."
+            "value": "Seu salário se repete todo mês. Toque em Recorrente para continuar."
           }
         }
       }
@@ -20608,13 +20557,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Go back to the month side of the card."
+            "value": "Go back to the month side of the card. Tap here to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Volte para o lado do mês no cartão."
+            "value": "Volte para o lado do mês no cartão. Toque aqui para continuar."
           }
         }
       }
@@ -20625,13 +20574,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap + to record money in or out."
+            "value": "You record money in or out with +. Tap + to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque em + para registrar uma entrada ou uma saída."
+            "value": "Você registra entradas e saídas com o +. Toque em + para continuar."
           }
         }
       }
@@ -20693,13 +20642,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your cards are in your profile. Tap here to open it."
+            "value": "Your cards are in your profile. Tap here to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seus cartões ficam no seu perfil. Toque aqui para abrir."
+            "value": "Seus cartões ficam no seu perfil. Toque aqui para continuar."
           }
         }
       }
@@ -20710,13 +20659,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap Credit Cards."
+            "value": "Tap Credit Cards to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque em Cartões de Crédito."
+            "value": "Toque em Cartões de Crédito para continuar."
           }
         }
       }
@@ -20727,13 +20676,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap + to add your card."
+            "value": "Add your card with +. Tap + to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque em + para adicionar seu cartão."
+            "value": "Adicione seu cartão com o +. Toque em + para continuar."
           }
         }
       }
@@ -20778,13 +20727,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap here to compare your months with your plan."
+            "value": "Here you compare your months with your plan. Tap here to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque aqui para comparar seus meses com o planejado."
+            "value": "Aqui você compara seus meses com o planejado. Toque aqui para continuar."
           }
         }
       }
@@ -20811,13 +20760,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Go back to the month side of the card."
+            "value": "Go back to the month side of the card. Tap here to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Volte para o lado do mês no cartão."
+            "value": "Volte para o lado do mês no cartão. Toque aqui para continuar."
           }
         }
       }
@@ -20952,19 +20901,223 @@
         }
       }
     },
+    "coachMarks.salaryAndExpenses.intro": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let's add your salary together. You tap, I show the way."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vamos adicionar seu salário juntos. Você toca, eu mostro o caminho."
+          }
+        }
+      }
+    },
+    "coachMarks.firstBudget.intro": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let's set your first budget together. You tap, I show the way."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vamos definir seu primeiro orçamento juntos. Você toca, eu mostro o caminho."
+          }
+        }
+      }
+    },
+    "coachMarks.allocations.intro": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let's split your budget by category together. You tap, I show the way."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vamos dividir seu orçamento por categoria juntos. Você toca, eu mostro o caminho."
+          }
+        }
+      }
+    },
+    "coachMarks.button.start": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Começar"
+          }
+        }
+      }
+    },
+    "coachMarks.button.notNow": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not now"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agora não"
+          }
+        }
+      }
+    },
+    "coachMarks.button.stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar"
+          }
+        }
+      }
+    },
+    "coachMarks.badge.yourTurn": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your turn 👆"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua vez 👆"
+          }
+        }
+      }
+    },
+    "coachMarks.stop.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop the guide?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar o guia?"
+          }
+        }
+      }
+    },
+    "coachMarks.stop.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guides won't start by themselves again. You can still open them in Settings."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os guias não vão mais começar sozinhos. Você ainda pode abri-los nas Configurações."
+          }
+        }
+      }
+    },
+    "coachMarks.stop.thisGuide": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop this guide"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar este guia"
+          }
+        }
+      }
+    },
+    "coachMarks.stop.allGuides": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off all guides"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desligar todos os guias"
+          }
+        }
+      }
+    },
+    "coachMarks.stop.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar"
+          }
+        }
+      }
+    },
     "coachMarks.firstBudget.formWithIncome": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A good budget is what comes in each month. Tap the suggestion or type an amount, then tap Save."
+            "value": "A good budget is what comes in each month. Tap the suggestion or type an amount. Tap Save to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Um bom orçamento é o que entra no mês. Toque na sugestão ou digite um valor e toque em Salvar."
+            "value": "Um bom orçamento é o que entra no mês. Toque na sugestão ou digite um valor. Toque em Salvar para continuar."
           }
         }
       }
@@ -21284,13 +21437,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "All set. Tap Save."
+            "value": "All set. Tap Save to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tudo pronto. Toque em Salvar."
+            "value": "Tudo pronto. Toque em Salvar para continuar."
           }
         }
       }
@@ -21380,13 +21533,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "All set. Tap Save."
+            "value": "All set. Tap Save to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tudo pronto. Toque em Salvar."
+            "value": "Tudo pronto. Toque em Salvar para continuar."
           }
         }
       }
@@ -21444,13 +21597,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "All set. Tap Create Allocation."
+            "value": "All set. Tap Create Allocation to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tudo pronto. Toque em Criar Alocação."
+            "value": "Tudo pronto. Toque em Criar Alocação para continuar."
           }
         }
       }
@@ -21540,13 +21693,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "All set. Tap Save."
+            "value": "All set. Tap Save to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tudo pronto. Toque em Salvar."
+            "value": "Tudo pronto. Toque em Salvar para continuar."
           }
         }
       }

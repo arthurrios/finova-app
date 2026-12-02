@@ -144,6 +144,8 @@ struct CoachMarkStep: Equatable {
     /// On a note: the target only exists for some data, so a screen without it passes the step at
     /// once rather than leaving the user looking at nothing.
     var skipsWhenAbsent = false
+    /// The card that opens an automatic guide and asks before anything starts. It is not counted.
+    var isIntro = false
 
     var isAction: Bool {
         if case .action = kind { return true }
@@ -191,8 +193,10 @@ struct CoachMarkSession: Equatable {
 
     var step: CoachMarkStep { steps[index] }
     var isLastStep: Bool { index == steps.count - 1 }
-    var shownPosition: Int { index + 1 - skippedStepCount }
-    var shownTotal: Int { steps.count - skippedStepCount }
+    /// The intro card asks first. It is not one of the steps the counter talks about.
+    private var introCount: Int { steps.prefix { $0.isIntro }.count }
+    var shownPosition: Int { index + 1 - skippedStepCount - introCount }
+    var shownTotal: Int { steps.count - skippedStepCount - introCount }
 
     /// Passes a step whose result already holds. Returns false when it was the last one.
     mutating func skipStep() -> Bool {

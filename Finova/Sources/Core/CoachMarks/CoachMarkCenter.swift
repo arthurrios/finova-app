@@ -57,6 +57,9 @@ final class CoachMarkCenter {
     private var stepScreen: ObjectIdentifier?
     private var didLeaveStepScreen = false
     private var triedAdvanceAt: Date?
+    /// The user stopped an automatic guide. The next one waits for the next launch, so stopping
+    /// one never makes another appear a moment later. Only in memory, so a relaunch clears it.
+    private var isAutoStartPausedUntilRelaunch = false
     #if DEMO
     private var didStartDemoReplay = false
     #endif
@@ -114,6 +117,7 @@ final class CoachMarkCenter {
     /// Sign out. Nothing is remembered about the run that was cut off.
     func stop() {
         autoStartWork?.cancel()
+        isAutoStartPausedUntilRelaunch = false
         endSession(.abandoned)
     }
 
@@ -153,7 +157,13 @@ final class CoachMarkCenter {
     }
 
     private func startAutomaticGuideIfDue() {
-        guard session == nil, navigator?.isDashboardOnTop == true, let uid = currentUID else { return }
+        guard session == nil, !isAutoStartPausedUntilRelaunch, let uid = currentUID else { return }
+        guard navigator?.isDashboardOnTop == true else {
+            // An app alert, such as the one about notifications, can sit on the dashboard at launch.
+            // It goes away by itself, so try again rather than lose this launch's guide.
+            if isAlertOnTop() { scheduleAutoStart(after: 1) }
+            return
+        }
 
         #if DEMO
         CoachMarkFreshUserMode.applyIfNeeded(uid: uid, store: store)
@@ -230,9 +240,26 @@ final class CoachMarkCenter {
             store.save(Self.recording(ending, of: finished, in: store.load(uid: uid)), uid: uid)
         }
         guard finished.mode == .automatic else { return }
-        // Each setup leads into the next: the chain carries on as soon as the dashboard is back.
-        if ending == .completed || ending == .skipped {
-            scheduleAutoStart(after: 0.4)
+        switch Self.chainEffect(after: ending) {
+        case .next: scheduleAutoStart(after: 0.4)
+        case .waitForRelaunch: isAutoStartPausedUntilRelaunch = true
+        case .none: break
+        }
+    }
+
+    enum ChainEffect: Equatable {
+        /// Each setup leads into the next: the chain carries on as soon as the dashboard is back.
+        case next
+        /// The user said stop. The next guide may come on another day, never a moment later.
+        case waitForRelaunch
+        case none
+    }
+
+    static func chainEffect(after ending: Ending) -> ChainEffect {
+        switch ending {
+        case .completed: return .next
+        case .skipped: return .waitForRelaunch
+        case .skippedAll, .abandoned: return .none
         }
     }
 
@@ -433,6 +460,11 @@ final class CoachMarkCenter {
         return didLeave ? .cameBack : .same
     }
 
+    private func isAlertOnTop() -> Bool {
+        guard let window = appWindow() else { return false }
+        return CoachMarkTargetResolver.topViewController(from: window.rootViewController) is UIAlertController
+    }
+
     private func isTransitioning(_ top: UIViewController) -> Bool {
         top.transitionCoordinator != nil || top.navigationController?.transitionCoordinator != nil
     }
@@ -480,7 +512,7 @@ final class CoachMarkCenter {
         if isShowingStep {
             overlay.show(
                 hole: hole, touchable: true, keyboardTop: keyboardTop, animated: false,
-                plain: session.step.isPlain)
+                plain: session.step.isPlain, pulsing: session.step.isAction)
             return
         }
 
@@ -493,7 +525,7 @@ final class CoachMarkCenter {
         overlayWindow.isHidden = false
         overlay.show(
             hole: hole, touchable: true, keyboardTop: keyboardTop, animated: wasVisible,
-            plain: session.step.isPlain)
+            plain: session.step.isPlain, pulsing: session.step.isAction)
 
         if wasVisible {
             crossfadeBubble(overlay)
@@ -530,8 +562,7 @@ final class CoachMarkCenter {
         newWindow.frame = window.frame
         let bubble = newWindow.overlay.bubble
         bubble.onNext = { [weak self] in self?.nextTapped() }
-        bubble.onSkip = { [weak self] in self?.endSession(.skipped) }
-        bubble.onSkipAll = { [weak self] in self?.endSession(.skippedAll) }
+        bubble.onStop = { [weak self] in self?.stopTapped() }
         newWindow.overlay.onDimTapped = { [weak self] in
             self?.appWindow()?.endEditing(true)
         }
@@ -558,16 +589,63 @@ final class CoachMarkCenter {
         step.isAction ? .dismissCard : .advance
     }
 
+    enum StopEffect: Equatable {
+        /// Ends the guide at once.
+        case end
+        /// Asks whether to stop this guide or every automatic guide.
+        case ask
+    }
+
+    /// A guide from Settings was the user's own choice, so Stop just ends it. The intro's Not now
+    /// already says which guide. Anywhere else in an automatic guide, Stop asks how far to go.
+    static func stopEffect(for session: CoachMarkSession) -> StopEffect {
+        session.mode == .automatic && !session.step.isIntro ? .ask : .end
+    }
+
+    private func stopTapped() {
+        guard let session else { return }
+        switch Self.stopEffect(for: session) {
+        case .end: endSession(.skipped)
+        case .ask: askHowToStop()
+        }
+    }
+
+    private func askHowToStop() {
+        guard let window = appWindow(),
+              let top = CoachMarkTargetResolver.topViewController(from: window.rootViewController)
+        else { return }
+        // The mark steps aside while the question is up, and comes back on Cancel.
+        suspend()
+        let alert = UIAlertController(
+            title: "coachMarks.stop.title".localized, message: "coachMarks.stop.message".localized,
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "coachMarks.stop.thisGuide".localized, style: .default) {
+            [weak self] _ in self?.endSession(.skipped)
+        })
+        alert.addAction(UIAlertAction(title: "coachMarks.stop.allGuides".localized, style: .destructive) {
+            [weak self] _ in self?.endSession(.skippedAll)
+        })
+        alert.addAction(UIAlertAction(title: "coachMarks.stop.cancel".localized, style: .cancel))
+        top.present(alert, animated: true)
+    }
+
     private func configureBubble(_ overlay: CoachMarkOverlayView, for session: CoachMarkSession) {
         overlay.bubble.configure(Self.content(for: session))
     }
 
     static func content(for session: CoachMarkSession) -> CoachMarkBubbleView.Content {
         let step = session.step
+        let title = session.guide.titleKey.localized
+        if step.isIntro {
+            return CoachMarkBubbleView.Content(
+                caption: title,
+                message: step.textKey.localized,
+                nextTitle: "coachMarks.button.start".localized,
+                stopTitle: "coachMarks.button.notNow".localized)
+        }
+
         let caption = String(
-            format: "coachMarks.caption".localized,
-            session.guide.titleKey.localized, session.shownPosition, session.shownTotal)
-        let isAutomatic = session.mode == .automatic
+            format: "coachMarks.caption".localized, title, session.shownPosition, session.shownTotal)
         let isFinalNote = session.isLastStep && !step.isAction
 
         return CoachMarkBubbleView.Content(
@@ -576,10 +654,8 @@ final class CoachMarkCenter {
             nextTitle: step.isAction
                 ? nil
                 : (session.isLastStep ? "coachMarks.button.done" : "coachMarks.button.next").localized,
-            skipTitle: isFinalNote
-                ? nil
-                : (isAutomatic ? "coachMarks.button.skip" : "coachMarks.button.close").localized,
-            skipAllTitle: isAutomatic && !isFinalNote ? "coachMarks.button.skipAll".localized : nil)
+            stopTitle: isFinalNote ? nil : "coachMarks.button.stop".localized,
+            yourTurn: step.isAction ? "coachMarks.badge.yourTurn".localized : nil)
     }
 
     /// Steps aside without ending the session. The next tick brings it back.
