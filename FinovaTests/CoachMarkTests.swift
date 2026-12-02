@@ -1164,6 +1164,128 @@ final class CoachMarkCenterTests: XCTestCase {
         XCTAssertEqual(CoachMarkCenter.chainEffect(after: .abandoned), .none)
     }
 
+    private static let saveEvents: [CoachMarkEvent] = [
+        .budgetSaved, .allocationSaved, .transactionSaved, .creditCardSaved,
+    ]
+
+    /// Every guide, in every mode, for an empty ledger, an empty ledger with income, and a full one.
+    private func everyStepList() -> [(name: String, steps: [CoachMarkStep])] {
+        let everything = CoachMarkFacts(
+            hasAnyBudget: true, hasBudgetThisMonth: true, hasAnyAllocation: true,
+            hasAllocationThisMonth: true, hasRecurringTransaction: true, hasAnyTransaction: true,
+            hasCreditCard: true)
+        var lists: [(String, [CoachMarkStep])] = []
+        for guide in CoachMarkGuideID.allCases {
+            for (factsName, facts) in [
+                ("empty", CoachMarkFacts()), ("income", CoachMarkFacts(hasIncomeThisMonth: true)),
+                ("existing", everything),
+            ] {
+                for mode in [CoachMarkRunMode.automatic, .replay] {
+                    lists.append(("\(guide).\(factsName).\(mode)",
+                                  CoachMarkGuides.steps(for: guide, facts: facts, mode: mode)))
+                }
+            }
+        }
+        return lists
+    }
+
+    private func localized(_ language: String) throws -> Bundle {
+        let bundle = Bundle(for: CoachMarkCenter.self)
+        let path = try XCTUnwrap(bundle.path(forResource: language, ofType: "lproj"))
+        return try XCTUnwrap(Bundle(path: path))
+    }
+
+    /// A guide may only say something was saved or added after the user really saved it in this run.
+    func testNoStepClaimsASaveThatThisRunDidNotMake() throws {
+        let claims = [
+            "en": try NSRegularExpression(
+                pattern: #"\b(is|was|been) (saved|added)\b|\byour \w+ is here\b"#, options: .caseInsensitive),
+            "pt-BR": try NSRegularExpression(
+                pattern: #"\b(salv[oa]s?|adicionad[oa]s?)\b"#, options: .caseInsensitive),
+        ]
+        for (language, claim) in claims {
+            let bundle = try localized(language)
+            for (name, steps) in everyStepList() {
+                var didSave = false
+                for step in steps {
+                    let text = bundle.localizedString(forKey: step.textKey, value: nil, table: nil)
+                    let range = NSRange(text.startIndex..., in: text)
+                    if claim.firstMatch(in: text, range: range) != nil {
+                        XCTAssertTrue(didSave, "\(language) \(name): \(step.textKey) claims a save")
+                    }
+                    if Self.saveEvents.contains(where: { step.kind == .action(until: .event($0)) }) {
+                        didSave = true
+                    }
+                }
+            }
+        }
+    }
+
+    /// Only a step that waits for the user may say what to do "to continue". A note has Next.
+    func testANoteNeverSaysTheUserMustActToContinue() throws {
+        let phrases = ["en": "to continue", "pt-BR": "para continuar"]
+        for (language, phrase) in phrases {
+            let bundle = try localized(language)
+            for (name, steps) in everyStepList() {
+                for step in steps where !step.isAction {
+                    let text = bundle.localizedString(forKey: step.textKey, value: nil, table: nil)
+                    XCTAssertFalse(
+                        text.lowercased().contains(phrase), "\(language) \(name): \(step.textKey)")
+                }
+            }
+        }
+    }
+
+    func testASavedTextShowsOnlyIfTheSaveFiredInThisRun() throws {
+        let cases: [(CoachMarkGuideID, CoachMarkEvent, String, String)] = [
+            (.firstBudget, .budgetSaved, "coachMarks.firstBudget.back", "coachMarks.firstBudget.existingBack"),
+            (.creditCard, .creditCardSaved, "coachMarks.creditCard.note", "coachMarks.creditCard.noteNeutral"),
+        ]
+        for (guide, event, claimKey, neutralKey) in cases {
+            let steps = CoachMarkGuides.steps(for: guide, facts: CoachMarkFacts(), mode: .replay)
+            let claimIndex = try XCTUnwrap(steps.firstIndex { $0.textKey == claimKey })
+
+            // Moved past the save by any route other than the save itself.
+            var skipped = CoachMarkSession(guide: guide, mode: .replay, steps: steps)
+            while skipped.step.textKey != claimKey { XCTAssertTrue(skipped.advance()) }
+            XCTAssertEqual(skipped.shownTextKey, neutralKey, "\(guide)")
+
+            // The real save fired on the save step.
+            var saved = CoachMarkSession(guide: guide, mode: .replay, steps: steps)
+            while !saved.isSatisfied(by: event) { XCTAssertTrue(saved.advance()) }
+            saved.record(event)
+            while saved.step.textKey != claimKey { XCTAssertTrue(saved.advance()) }
+            XCTAssertEqual(saved.shownTextKey, claimKey, "\(guide)")
+            XCTAssertLessThan(steps.firstIndex { $0.kind == .action(until: .event(event)) } ?? .max, claimIndex)
+        }
+    }
+
+    func testEveryTextThatClaimsASaveIsGuardedAtRuntime() throws {
+        let claim = try NSRegularExpression(
+            pattern: #"\b(is|was|been) (saved|added)\b|\byour \w+ is here\b"#, options: .caseInsensitive)
+        let bundle = try localized("en")
+        for (name, steps) in everyStepList() {
+            for step in steps {
+                let text = bundle.localizedString(forKey: step.textKey, value: nil, table: nil)
+                guard claim.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+                else { continue }
+                XCTAssertNotNil(step.claimsEvent, "\(name): \(step.textKey)")
+                let neutral = try XCTUnwrap(step.neutralTextKey, "\(name): \(step.textKey)")
+                let neutralText = bundle.localizedString(forKey: neutral, value: nil, table: nil)
+                XCTAssertNil(claim.firstMatch(in: neutralText, range: NSRange(neutralText.startIndex..., in: neutralText)))
+            }
+        }
+    }
+
+    func testTheExistingBudgetBranchHasItsOwnWayBack() throws {
+        let existing = CoachMarkFacts(hasAnyBudget: true, hasBudgetThisMonth: true)
+        for mode in [CoachMarkRunMode.automatic, .replay] {
+            let steps = CoachMarkGuides.steps(for: .firstBudget, facts: existing, mode: mode)
+            XCTAssertEqual(try XCTUnwrap(steps.last).textKey, "coachMarks.firstBudget.existingBack")
+            XCTAssertFalse(steps.contains { $0.textKey == "coachMarks.firstBudget.back" })
+        }
+    }
+
     func testAnAlertAtLaunchDelaysTheGuideButNeverForever() {
         XCTAssertTrue(CoachMarkCenter.shouldRetryAutoStart(isAlertOnTop: true, retries: 0))
         XCTAssertFalse(CoachMarkCenter.shouldRetryAutoStart(isAlertOnTop: false, retries: 0))

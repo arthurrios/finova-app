@@ -105,7 +105,10 @@ final class CoachMarkCenter {
     /// A scene reports that the user really did something.
     func post(_ event: CoachMarkEvent) {
         guard var session else { return }
-        if session.isSatisfied(by: event) { return moveOn(&session) }
+        if session.isSatisfied(by: event) {
+            session.record(event)
+            return moveOn(&session)
+        }
         if session.isTried(by: event), isShowingStep, triedAdvanceAt == nil {
             triedAdvanceAt = Date().addingTimeInterval(Self.triedPause)
         }
@@ -512,7 +515,7 @@ final class CoachMarkCenter {
         if UIAccessibility.isVoiceOverRunning, session.step.ownsKeyboard {
             if !hasAnnouncedStep {
                 hasAnnouncedStep = true
-                UIAccessibility.post(notification: .announcement, argument: session.step.textKey.localized)
+                UIAccessibility.post(notification: .announcement, argument: session.shownTextKey.localized)
             }
             isShowingStep = true
             suspend()
@@ -663,7 +666,7 @@ final class CoachMarkCenter {
 
         return CoachMarkBubbleView.Content(
             caption: caption,
-            message: step.textKey.localized,
+            message: session.shownTextKey.localized,
             nextTitle: step.isAction
                 ? nil
                 : (session.isLastStep ? "coachMarks.button.done" : "coachMarks.button.next").localized,

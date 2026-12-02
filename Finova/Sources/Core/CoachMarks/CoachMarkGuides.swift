@@ -117,7 +117,9 @@ enum CoachMarkGuides {
 
     private static func firstBudget(_ facts: CoachMarkFacts) -> [CoachMarkStep] {
         let guide = CoachMarkGuideID.firstBudget
-        let backToDashboard = tap(guide, "back", .budgetsBack, until: .targetVisible(.dashboardAdd))
+        var backToDashboard = tap(guide, "back", .budgetsBack, until: .targetVisible(.dashboardAdd))
+        backToDashboard.claimsEvent = .budgetSaved
+        backToDashboard.neutralTextKey = key(guide, "existingBack")
 
         guard facts.hasBudgetThisMonth else {
             return [
@@ -133,7 +135,8 @@ enum CoachMarkGuides {
             tap(guide, "existingConfig", .dashboardConfig, until: .targetVisible(.budgetsForm)),
             info(guide, "existingForm", .budgetsForm),
             info(guide, "existingList", .budgetsList, optional: true),
-            backToDashboard,
+            // Nothing was saved in this branch, so its way back must not say so.
+            tap(guide, "existingBack", .budgetsBack, until: .targetVisible(.dashboardAdd)),
         ]
     }
 
@@ -230,7 +233,10 @@ enum CoachMarkGuides {
                     ("limit", .addCardLimit),
                 ],
                 save: .addCardSave, until: .creditCardSaved)
-            steps.append(info(guide, "note", .creditCardsList, optional: true))
+            var note = info(guide, "note", .creditCardsList, optional: true)
+            note.claimsEvent = .creditCardSaved
+            note.neutralTextKey = key(guide, "noteNeutral")
+            steps.append(note)
         }
         return steps
     }

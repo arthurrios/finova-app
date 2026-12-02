@@ -146,6 +146,9 @@ struct CoachMarkStep: Equatable {
     var skipsWhenAbsent = false
     /// The card that opens an automatic guide and asks before anything starts. It is not counted.
     var isIntro = false
+    /// The text says this save happened. Shown only if it really fired in this run; else `neutralTextKey`.
+    var claimsEvent: CoachMarkEvent?
+    var neutralTextKey: String?
 
     var isAction: Bool {
         if case .action = kind { return true }
@@ -184,6 +187,8 @@ struct CoachMarkSession: Equatable {
     private(set) var index = 0
     /// Steps passed without being shown. The counter on the card must not include them.
     private(set) var skippedStepCount = 0
+    /// The events that really moved this run on. A text may only claim a save that is in here.
+    private(set) var firedEvents: [CoachMarkEvent] = []
 
     init(guide: CoachMarkGuideID, mode: CoachMarkRunMode, steps: [CoachMarkStep]) {
         self.guide = guide
@@ -209,6 +214,16 @@ struct CoachMarkSession: Equatable {
         guard index + 1 < steps.count else { return false }
         index += 1
         return true
+    }
+
+    mutating func record(_ event: CoachMarkEvent) {
+        if !firedEvents.contains(event) { firedEvents.append(event) }
+    }
+
+    /// The text to show for the current step: a claim only when this run made it true.
+    var shownTextKey: String {
+        guard let claim = step.claimsEvent, !firedEvents.contains(claim) else { return step.textKey }
+        return step.neutralTextKey ?? step.textKey
     }
 
     func isSatisfied(by event: CoachMarkEvent) -> Bool {

@@ -20279,6 +20279,23 @@
         }
       }
     },
+    "coachMarks.firstBudget.existingBack": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you are done, tap back to continue."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando terminar, toque em voltar para continuar."
+          }
+        }
+      }
+    },
     "coachMarks.firstBudget.existingCard": {
       "extractionState": "manual",
       "localizations": {
@@ -20704,6 +20721,23 @@
         }
       }
     },
+    "coachMarks.creditCard.noteNeutral": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your cards appear here. Tap one to edit it. Statements appear in your month's transactions."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus cartões aparecem aqui. Toque em um para editar. As faturas aparecem nos lançamentos do mês."
+          }
+        }
+      }
+    },
     "coachMarks.creditCard.existingList": {
       "extractionState": "manual",
       "localizations": {
@@ -20841,13 +20875,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap + to open a new transaction. Close it to carry on."
+            "value": "+ opens a new transaction. Try it if you like."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque em + para abrir um novo lançamento. Feche para continuar."
+            "value": "O + abre um novo lançamento. Experimente se quiser."
           }
         }
       }
@@ -20857,13 +20891,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your reminders and alerts are here. Open them and come back."
+            "value": "Your reminders and alerts are here. Open them if you like."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seus lembretes e avisos ficam aqui. Abra e volte para continuar."
+            "value": "Seus lembretes e avisos ficam aqui. Abra se quiser."
           }
         }
       }
@@ -20873,13 +20907,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your profile has your cards and the settings. Open it and come back."
+            "value": "Your profile has your cards and the settings. Open it if you like."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seu perfil tem seus cartões e as configurações. Abra e volte para continuar."
+            "value": "Seu perfil tem seus cartões e as configurações. Abra se quiser."
           }
         }
       }
@@ -21437,13 +21471,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "All set. Tap Save to continue."
+            "value": "Check the details. Tap Save to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tudo pronto. Toque em Salvar para continuar."
+            "value": "Confira os dados. Toque em Salvar para continuar."
           }
         }
       }
@@ -21533,13 +21567,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "All set. Tap Save to continue."
+            "value": "Check the details. Tap Save to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tudo pronto. Toque em Salvar para continuar."
+            "value": "Confira os dados. Toque em Salvar para continuar."
           }
         }
       }
@@ -21597,13 +21631,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "All set. Tap Create Allocation to continue."
+            "value": "Check the details. Tap Create Allocation to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tudo pronto. Toque em Criar Alocação para continuar."
+            "value": "Confira os dados. Toque em Criar Alocação para continuar."
           }
         }
       }
@@ -21693,13 +21727,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "All set. Tap Save to continue."
+            "value": "Check the details. Tap Save to continue."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tudo pronto. Toque em Salvar para continuar."
+            "value": "Confira os dados. Toque em Salvar para continuar."
           }
         }
       }
