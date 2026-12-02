@@ -19996,13 +19996,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Skip"
+            "value": "End guide"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pular"
+            "value": "Encerrar guia"
           }
         }
       }
