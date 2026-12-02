@@ -33,10 +33,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.runtime.rememberCompositionContext
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
@@ -205,18 +206,22 @@ private fun CoachMarkOverlay(center: CoachMarkCenter, host: Any, layer: CoachMar
     val density = LocalDensity.current
     val view = LocalView.current
     val px = density.density
+    // The layer's size as state: a card shown in the first frame after the layer is added (the intro,
+    // which has no target to wait for) is measured while the view is still 0 x 0, and must be laid
+    // out again once it has its real size.
+    var layerSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize(view.width, view.height)) }
     val origin = remember(shown) { IntArray(2).also(view::getLocationOnScreen) }
     val hole = shown.hole?.offset(-origin[0].toFloat(), -origin[1].toFloat())?.inflated(CoachMarkLayout.HOLE_PADDING_DP * px)
         // A full-width control would push its ring off the sides of the screen.
-        ?.clampedAcross(view.width.toFloat(), RING_DP * px)
+        ?.clampedAcross(layerSize.width.toFloat(), RING_DP * px)
     layer.hole = hole
     val bounds = MarkBounds(
-        width = view.width.toFloat(),
-        height = view.height.toFloat(),
+        width = layerSize.width.toFloat(),
+        height = layerSize.height.toFloat(),
         safe = center.registry?.safeInsets(view) ?: MarkInsets(),
     )
 
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = opacity }) {
+    Box(Modifier.fillMaxSize().onSizeChanged { layerSize = it }.graphicsLayer { alpha = opacity }) {
         DimLayer(hole, showRing = !shown.isBetweenSteps, animated = shown.animated, bounds = bounds, pulsing = shown.content.pulsing)
         CardLayout(
             hole = hole,
