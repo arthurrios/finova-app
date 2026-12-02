@@ -660,19 +660,23 @@ and boxes survive outside payment-slip pages; the private values are replaced an
 amounts still add up; a logo image, a page thumbnail, page and document XMP and a boleto page
 (QR image + 40 barcode bars) all carrying private data leave nothing behind.
 Not covered: a QR code or barcode drawn as vectors on a page WITHOUT payment-slip words stays.
-Open points before it replaces version 1 on the page:
-- License: MuPDF is AGPL-3.0. Giving the page to friends counts as distributing it, so the
-  cleaner tool's own source must be offered under the AGPL too. The Finova app is a separate
-  program and is not affected. (A commercial MuPDF license from Artifex is the alternative.)
-- Size: the WebAssembly file is 10.4 MB, published next to the page (artifact limit 15 MB).
-- Not verified: that the artifact frame allows WebAssembly to run.
+Status (2026-12-01): Arthur chose MuPDF. The page (version 4) now cleans in place:
+- MuPDF runs in the friend's browser. Its WebAssembly file (10.4 MB) is published WITH the
+  artifact and fetched from it; nothing goes to another server.
+- If the view cannot run WebAssembly, the page falls back to version 1 (new plain page) and says
+  so on screen and in the report ("Modo").
+- License: MuPDF is AGPL-3.0, so `tools/pdf-cleaner/` is AGPL-3.0 (`LICENSE.txt`). The page has a
+  "Código-fonte e licença" section that shows its own source files (published with it) and links
+  MuPDF's source. The Finova app is a separate program and is not covered.
 - New values are drawn in Helvetica, so they look slightly different from the bank's font.
+- Verified in a local browser (example bill, MuPDF path and forced fallback). NOT verified inside
+  Claude's artifact viewer (WebAssembly, `downloads`) or on a real BTG PDF.
 
 Code: `tools/pdf-cleaner/` — `clean-core.mjs` (the work), `page.html` (the page), `build.mjs`
-(puts the core into `dist/index.html`, which is what gets published), `test/clean-core.test.mjs`
+(puts both cores into `dist/index.html` and copies the MuPDF .wasm and the source files into `dist/`; run it with the folder that holds `node_modules/mupdf@1.28.6`), `test/clean-core.test.mjs`
 (runs on a fake bill: `node tools/pdf-cleaner/test/clean-core.test.mjs <folder with pdfjs-dist@4.10.38
 and pdf-lib@1.17.1 in node_modules>`). Published as a private artifact on 2026-12-01:
-https://claude.ai/artifact/WeiGjQA1XZUuXpDEihiAQA (version 3, test page).
+https://claude.ai/artifact/WeiGjQA1XZUuXpDEihiAQA (version 4, in place with MuPDF).
 
 Tests:
 

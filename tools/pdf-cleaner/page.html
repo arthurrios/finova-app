@@ -85,6 +85,7 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
     <h1>Limpar um PDF de banco para o Finova</h1>
     <p class="lede">Esta página troca seus dados pessoais e os valores do seu extrato ou fatura por dados falsos. Depois você salva um PDF novo, limpo, para mandar ao Arthur.</p>
     <p class="promise"><strong>●</strong> Tudo acontece neste aparelho. O PDF original não é enviado para lugar nenhum.</p>
+    <p class="hint">O PDF limpo mantém o layout do banco. Só os dados pessoais e os valores mudam. Todas as imagens (logo, QR code, código de barras) são removidas, porque podem ter dados seus.</p>
   </header>
 
   <section class="card" aria-labelledby="s1">
@@ -154,6 +155,23 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
     <dl class="stats" id="stats"></dl>
     <div class="row"><button type="button" id="copy">Copiar relatório</button><span class="hint" id="copyHint"></span></div>
   </section>
+  <section class="card" aria-labelledby="s5">
+    <h2 id="s5">Código-fonte e licença</h2>
+    <p class="hint">Esta ferramenta usa o MuPDF (Artifex, licença AGPL-3.0). Por isso o código desta página também é AGPL-3.0, e você pode ler tudo abaixo. MuPDF 1.28.6: <a href="https://github.com/ArtifexSoftware/mupdf" target="_blank" rel="noopener">github.com/ArtifexSoftware/mupdf</a>. Licença: <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">gnu.org/licenses/agpl-3.0</a>. Também usa pdf.js (Apache-2.0) e pdf-lib (MIT).</p>
+    <details id="srcBox">
+      <summary>Ver o código-fonte desta página</summary>
+      <div class="row" style="margin-top:8px">
+        <select id="srcSel" aria-label="Arquivo">
+          <option value="source/page.html">page.html</option>
+          <option value="source/clean-core.mjs">clean-core.mjs</option>
+          <option value="source/redact-core.mjs">redact-core.mjs</option>
+          <option value="source/build.mjs">build.mjs</option>
+          <option value="source/LICENSE.txt">LICENSE.txt</option>
+        </select>
+      </div>
+      <pre class="text" id="srcText" style="margin-top:8px"></pre>
+    </details>
+  </section>
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
@@ -173,6 +191,21 @@ function loadPdfjs() {
     return import(PDFJS_BASE + "pdf.min.mjs");
   })();
   return pdfjsPromise;
+}
+
+// MuPDF (in-place cleaning). Its WebAssembly program is published WITH this page, so it is
+// fetched from the artifact itself; the bank PDF never leaves this device. If this view cannot
+// run WebAssembly, the page falls back to version 1 (a new plain page) and says so.
+const MUPDF_JS = "https://cdn.jsdelivr.net/npm/mupdf@1.28.6/dist/mupdf.js";
+let mupdfPromise = null;
+function loadMupdf() {
+  mupdfPromise ??= (async () => {
+    const res = await fetch("mupdf-wasm.wasm");
+    if (!res.ok) throw new Error(`wasm ${res.status}`);
+    globalThis["$libmupdf_wasm_Module"] = { wasmBinary: await res.arrayBuffer() };
+    return import(MUPDF_JS);
+  })();
+  return mupdfPromise;
 }
 
 function setRunReady() {
@@ -215,7 +248,13 @@ async function run() {
     const pdfjs = await loadPdfjs();
     const password = $("pwBox").hidden ? undefined : $("pw").value;
     const amountMode = $("modeRandom").checked ? "random" : "scale";
-    const result = await cleanPdf({ pdfjs, PDFLib: window.PDFLib, data: state.data, password, terms, amountMode });
+    let mupdf = null;
+    $("runHint").textContent = "Carregando o leitor de PDF (10 MB, só na primeira vez)…";
+    try { mupdf = await loadMupdf(); } catch (err) { console.warn("MuPDF unavailable", err); }
+    $("runHint").textContent = "Limpando…";
+    const result = mupdf
+      ? await redactPdf({ mupdf, PDFLib: window.PDFLib, pdfjs, data: state.data, password, terms, amountMode })
+      : { ...(await cleanPdf({ pdfjs, PDFLib: window.PDFLib, data: state.data, password, terms, amountMode })), fallback: true };
     $("pw").value = ""; // the password is not kept after use
     state.result = result;
     await showResult(pdfjs, result);
@@ -257,7 +296,12 @@ async function showResult(pdfjs, r) {
     $("save").disabled = true;
   } else {
     status.className = "status ok";
-    status.textContent = `Troquei ${s.hiddenValues} dado(s) pessoal(is) e ${s.replaced.money ?? 0} valor(es). Conferi o PDF novo: nada do que troquei aparece nele. Nomes que não estão na lista do passo 2 não foram trocados: leia o texto abaixo.`;
+    status.textContent = `Troquei ${s.hiddenValues} dado(s) pessoal(is) e ${s.replaced.money ?? 0} valor(es). Conferi o arquivo novo inteiro: nada do que troquei aparece nele. Nomes que não estão na lista do passo 2 não foram trocados: leia o texto abaixo.`;
+    if (r.fallback) {
+      status.textContent += " Aviso: este aparelho não rodou o leitor completo, então usei a versão simples: o PDF limpo é uma página branca só com o texto.";
+    } else {
+      status.textContent += ` O PDF mantém o layout do banco. Removi ${s.imagesRemoved} imagem(ns) (logos, QR codes, códigos de barras)${s.paymentSlipPagesWiped ? ` e os desenhos de ${s.paymentSlipPagesWiped} página(s) de boleto/Pix` : ""}.`;
+    }
     leaks.hidden = true;
     $("save").disabled = false;
   }
@@ -317,10 +361,19 @@ function reportRows(r) {
   return [
     ["Páginas", String(s.pages)],
     ["Páginas sem texto", String(s.pagesWithoutText)],
-    ["Pedaços de texto", String(s.textPieces)],
-    ["Letras por pedaço (média)", String(s.averageCharsPerPiece)],
-    ["Pedaços de 1 letra", String(s.singleCharPieces)],
-    ["Pedaços girados", String(s.rotatedPieces)],
+    ["Modo", r.fallback ? "versão simples (página nova)" : "no lugar (layout do banco)"],
+    ...(r.fallback ? [
+      ["Pedaços de texto", String(s.textPieces)],
+      ["Letras por pedaço (média)", String(s.averageCharsPerPiece)],
+      ["Pedaços de 1 letra", String(s.singleCharPieces)],
+      ["Pedaços girados", String(s.rotatedPieces)],
+    ] : [
+      ["Letras lidas", String(s.characters)],
+      ["Fontes", String(s.fonts)],
+      ["Trechos trocados", String(s.edits)],
+      ["Imagens removidas", String(s.imagesRemoved)],
+      ["Páginas de boleto/Pix limpas", String(s.paymentSlipPagesWiped)],
+    ]),
     ["Trocas", rep],
     ["Vazamentos achados", String(r.leaksFound.length)],
     ["Valores", r.amountMode === "random" ? "aleatórios" : "multiplicados"],
@@ -330,6 +383,13 @@ function reportRows(r) {
     ["Refeitos", r.amounts ? `lançamentos ${r.amounts.rows}, saldos ${r.amounts.balances}, totais ${r.amounts.totals}, outros ${r.amounts.independent}, sinal trocado ${r.amounts.signFlips}` : "—"],
   ];
 }
+
+async function showSource() {
+  try { $("srcText").textContent = await (await fetch($("srcSel").value)).text(); }
+  catch { $("srcText").textContent = "Não deu para abrir este arquivo aqui."; }
+}
+$("srcBox").addEventListener("toggle", () => { if ($("srcBox").open) showSource(); });
+$("srcSel").addEventListener("change", showSource);
 
 $("copy").addEventListener("click", async () => {
   if (!state.result) return;
