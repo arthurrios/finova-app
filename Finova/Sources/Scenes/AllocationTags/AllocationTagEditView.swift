@@ -257,6 +257,28 @@ final class AllocationTagEditView: UIView {
         return button
     }()
 
+    /// Bottom bar with the Save button. The screen already saved on Back, but first users looked
+    /// for a Save button and did not know their changes were kept (Arthur, 2026-12-02).
+    private let footerView: UIView = {
+        let view = UIView()
+        view.backgroundColor = Colors.gray100
+        view.translatesAutoresizingMaskIntoConstraints = false
+        return view
+    }()
+
+    private let footerBorderView: UIView = {
+        let view = UIView()
+        view.backgroundColor = Colors.gray300
+        view.translatesAutoresizingMaskIntoConstraints = false
+        return view
+    }()
+
+    let saveButton: Button = {
+        let button = Button(variant: .base, label: "common.save".localized)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        return button
+    }()
+
     // MARK: - Init
 
     override init(frame: CGRect) {
@@ -281,6 +303,9 @@ final class AllocationTagEditView: UIView {
 
         addSubview(scrollView)
         scrollView.addSubview(cardView)
+        addSubview(footerView)
+        footerView.addSubview(footerBorderView)
+        footerView.addSubview(saveButton)
 
         iconScrollView.addSubview(iconStackView)
 
@@ -317,6 +342,7 @@ final class AllocationTagEditView: UIView {
 
         backButton.addTarget(self, action: #selector(backTapped), for: .touchUpInside)
         deleteButton.addTarget(self, action: #selector(deleteTapped), for: .touchUpInside)
+        saveButton.addTarget(self, action: #selector(saveTapped), for: .touchUpInside)
         nameInput.textField.addTarget(self, action: #selector(nameChanged), for: .editingChanged)
         translatedNameInput.textField.addTarget(
             self, action: #selector(translatedNameChanged), for: .editingChanged)
@@ -358,7 +384,25 @@ final class AllocationTagEditView: UIView {
                 equalTo: headerContainerView.bottomAnchor, constant: Metrics.spacing4),
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: footerView.topAnchor),
+
+            footerView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            footerView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            footerView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            footerBorderView.topAnchor.constraint(equalTo: footerView.topAnchor),
+            footerBorderView.leadingAnchor.constraint(equalTo: footerView.leadingAnchor),
+            footerBorderView.trailingAnchor.constraint(equalTo: footerView.trailingAnchor),
+            footerBorderView.heightAnchor.constraint(equalToConstant: 1),
+
+            saveButton.topAnchor.constraint(
+                equalTo: footerBorderView.bottomAnchor, constant: Metrics.spacing4),
+            saveButton.leadingAnchor.constraint(
+                equalTo: footerView.leadingAnchor, constant: Metrics.spacing4),
+            saveButton.trailingAnchor.constraint(
+                equalTo: footerView.trailingAnchor, constant: -Metrics.spacing4),
+            saveButton.bottomAnchor.constraint(
+                equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -Metrics.spacing4),
 
             cardView.topAnchor.constraint(equalTo: scrollView.topAnchor),
             cardView.leadingAnchor.constraint(
@@ -538,6 +582,7 @@ final class AllocationTagEditView: UIView {
 
     @objc private func backTapped() { delegate?.didTapBackButton() }
     @objc private func deleteTapped() { delegate?.didTapDeleteTag() }
+    @objc private func saveTapped() { delegate?.didTapSave() }
     @objc private func categoriesTapped() { delegate?.didTapCategories() }
     @objc private func nameChanged() {
         delegate?.didChangeName(nameInput.textField.text ?? "")

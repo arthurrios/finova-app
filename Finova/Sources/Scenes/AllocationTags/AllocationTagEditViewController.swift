@@ -9,6 +9,7 @@ import UIKit
 
 protocol AllocationTagEditViewDelegate: AnyObject {
     func didTapBackButton()
+    func didTapSave()
     func didChangeName(_ name: String)
     func didChangeColorIndex(_ index: Int)
     func didChangeIconAssetName(_ assetName: String?)
@@ -182,6 +183,11 @@ extension AllocationTagEditViewController: AllocationTagEditViewDelegate {
         commitTranslationOverrideIfNeeded()
         commitNameIfNeeded()
         flowDelegate?.dismissAllocationTagEdit()
+    }
+
+    /// Same as Back: the screen keeps the edits on the way out, so Save and Back must agree.
+    func didTapSave() {
+        didTapBackButton()
     }
 
     func didChangeName(_ name: String) {
