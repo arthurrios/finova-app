@@ -546,15 +546,16 @@ For each bank we want to support (start with the ones Arthur and people close to
 - For §6.4: 2 extratos in a row where the first one has a scheduled (future) row.
 
 Banks (Arthur, 2026-12-01): **BTG, Nubank and Banco do Brasil.** These get bank profiles in step 5,
-in this order: Nubank, BTG, Banco do Brasil. Arthur approved this order on 2026-12-01. Reasons:
-Arthur has his own Nubank PDFs but no statement history at BTG or Banco do Brasil; and the Nubank
-fatura has virtual cards and parcelas, which test §6.1b and §6.3 early. Notes:
+in this order: BTG, Nubank, Banco do Brasil. Corrected by Arthur on 2026-12-01: the bank he has
+his own statements for, with real values and history, is BTG. Nubank and Banco do Brasil PDFs
+come from friends, cleaned on their own device with the clean-up page (§8.3); their profiles
+start when those files arrive. Notes:
 
-- BTG and Banco do Brasil PDFs come from friends, cleaned on their own device with the
-  clean-up page (§8.3). Their profiles start when those files arrive.
-- BTG: our survey found no public page on its export formats. Finova already has BTG-specific
-  card code (`CreditCardService.repairBTGStatementAssignments`), so BTG card cycles need extra
-  tests.
+- BTG first also tests Finova's BTG-specific card code early
+  (`CreditCardService.repairBTGStatementAssignments`); BTG card cycles need extra tests.
+- Arthur cleans his own BTG PDFs with the same page (§8.3) before any fixture is made from them.
+- Nubank is next because its fatura has virtual cards and parcelas (§6.1b, §6.3). Until a Nubank
+  file arrives, §6.1b is tested with a hand-made fixture.
 - Other banks: the generic parser + the model jobs (§4.4) only. No profile in 1.8.0.
 
 Where: a private folder OUTSIDE the repo, e.g. `~/FinovaPrivateFixtures/<bank>/`. Never in git.
@@ -652,7 +653,7 @@ until step 8. iOS and Android are done in the same step so they do not drift.
 | 3 | Reconciler + review banner + new row badges | yes | yes | M |
 | 4 | Fatura: header, year rule, payment line, card sections (adicional/virtual), card picker, statement routing, same-card dedupe, paid-statement note, apply with card link | yes | yes | L |
 | 4b | Multi-month: series create + match (§6.3), scheduled rows, recurring match (§6.4), apply/undo with `import_matched_rows` (§6.5) | yes | yes | L |
-| 5 | Bank profiles: Nubank (Arthur's PDFs), then BTG, then Banco do Brasil (friends' cleaned PDFs, §8.3) | yes | yes | S–M each |
+| 5 | Bank profiles: BTG (Arthur's own PDFs), then Nubank, then Banco do Brasil (friends' cleaned PDFs, §8.3) | yes | yes | S–M each |
 | 6 | OCR fallback for scanned pages | Vision | ML Kit v2 | M |
 | 7 | Model jobs (§4.4): rescue, second opinion, find sections + accuracy harness | iOS 26+ | — | L |
 | 7b | Same model jobs on Gemini Nano phones, if 7 shows a gain | — | ML Kit GenAI | M |
