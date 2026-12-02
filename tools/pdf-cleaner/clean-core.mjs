@@ -54,11 +54,151 @@ function termRegex(term) {
 
 // ---------------------------------------------------------------- the rules
 
+function formatCents(value) {
+  const str = (value < 0n ? -value : value).toString().padStart(3, "0");
+  const intPart = str.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${value < 0n ? "-" : ""}${intPart},${str.slice(-2)}`;
+}
+
+/**
+ * Self-check for running balances: on each row line with a row amount and a balance, does
+ * previous balance + row = this balance? Run on the original and on the clean text.
+ */
+export function checkBalanceChain(lines) {
+  let prev = null, checked = 0, ok = 0;
+  for (const text of lines) {
+    const kind = classifyLine(text);
+    const amounts = [...text.matchAll(MONEY_RE)].map((m) => {
+      const before = text.slice(0, m.index);
+      const after = text.slice(m.index + m[0].length);
+      const neg = /-\s*(r\$\s*)?$/i.test(before) || /^\s*(-|d\b)/i.test(after);
+      const v = BigInt(m[1].replace(/\./g, "") + m[2]);
+      return neg ? -v : v;
+    });
+    if (kind === "balance" && amounts.length) prev = amounts[amounts.length - 1];
+    if (kind === "row" && amounts.length >= 2) {
+      if (prev !== null) { checked++; if (prev + amounts[0] === amounts[amounts.length - 1]) ok++; }
+      prev = amounts[amounts.length - 1];
+    }
+  }
+  return { checked, ok };
+}
+
+// ---------------------------------------------------------------- random amounts that still add up
+
+/** What one line is, from its words. Decided on the ORIGINAL line text. */
+export function classifyLine(text) {
+  const t = fold(text.replace(/\s+/g, " ")).replace(/\s/g, "");
+  const raw = text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  if (/\b(sub)?total\b|valor da fatura|total a pagar|valor total/.test(raw)) {
+    if (/debito|saida|debit/.test(raw)) return "total-debit";
+    if (/credito|entrada|credit/.test(raw)) return "total-credit";
+    return "total";
+  }
+  if (/\bsaldo\b/.test(raw)) return "balance";
+  if (/limite|minimo|\bcet\b|taxa/.test(raw)) return "info";
+  if (/^\s*(\d{2}\/\d{2}(\/\d{2,4})?|\d{2}\s+(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)\w*)\b/.test(raw)) return "row";
+  void t;
+  return "other";
+}
+
+const MONEY_RE = /(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?![\d])(?!\s?%)/g;
+
+/**
+ * Random mode: plans every new amount BEFORE anything is written, because a fatura often prints
+ * its total at the top, above the rows it sums.
+ *
+ * Row amounts get a random factor (0.5–2.0). Every amount that is a sum of rows is rebuilt from
+ * the change in the rows, so the new file still adds up:
+ *
+ * - running balance (2nd amount on a row line) and "Saldo …" lines:
+ *     new = old + offset + (row changes up to here)
+ *   A "Saldo final/atual/disponível" line ABOVE all rows (a summary box) takes all row changes.
+ * - "Total …": new = old + (row changes in its scope) + (offset if a "Saldo" line is in scope).
+ *   Scope: the rows since the previous total; for a total above all rows, every row.
+ * - "Total de débitos / créditos": the same, counting only rows of that sign, on magnitudes.
+ * - "info" (limit, minimum payment) and "other" lines: their own random value, in no sum.
+ *
+ * `offset` (R$ 0–5.000) hides the opening balance. The sign of each amount is read from the text
+ * around it ("-", "R$ -", a trailing "-" or "D"). It works in document order, so an extrato printed
+ * newest-first gets wrong balances; the self-check reports that.
+ *
+ * Returns a map "page:line:n" → new signed value (negative = print a "-" in front).
+ */
+function planRandomAmounts(pagesLines, rng) {
+  const random = (v) => BigInt(Math.max(1, Math.round(Number(v) * (0.5 + rng() * 1.5))));
+  const offset = BigInt(Math.round(rng() * 500000));
+  const entries = [];
+  pagesLines.forEach((lines, page) => lines.forEach((text, line) => {
+    const kind = classifyLine(text);
+    let n = 0;
+    for (const m of text.matchAll(MONEY_RE)) {
+      const before = text.slice(0, m.index);
+      const after = text.slice(m.index + m[0].length);
+      const negative = /-\s*(r\$\s*)?$/i.test(before) || /^\s*(-|d\b)/i.test(after);
+      entries.push({ key: `${page}:${line}:${n}`, n, kind, text, negative,
+        original: BigInt(m[1].replace(/\./g, "") + m[2]) });
+      n++;
+    }
+  }));
+
+  const values = new Map();
+  const adjusted = { rows: 0, balances: 0, totals: 0, independent: 0, signFlips: 0 };
+  // Pass 1: rows.
+  const change = entries.map(() => ({ signed: 0n, neg: 0n, pos: 0n }));
+  entries.forEach((e, i) => {
+    if (e.kind !== "row" || e.n !== 0) return;
+    const v = random(e.original);
+    const d = v - e.original;
+    change[i] = { signed: e.negative ? -d : d, neg: e.negative ? d : 0n, pos: e.negative ? 0n : d };
+    values.set(e.key, e.negative ? v : v); // magnitude; the "-" stays in the text
+    adjusted.rows++;
+  });
+  const firstRow = entries.findIndex((e) => e.kind === "row");
+  const sum = (from, to, field) => change.slice(from, to).reduce((a, c) => a + c[field], 0n);
+  const hasBalance = (from, to) => entries.slice(from, to).some((e) => e.kind === "balance");
+  const put = (e, signed) => {
+    // The text keeps its own sign. If the value crossed zero, print a "-" (or count the flip).
+    if (!e.negative && signed < 0n) { values.set(e.key, signed); return; }
+    if (e.negative && signed > 0n) adjusted.signFlips++;
+    values.set(e.key, signed < 0n ? -signed : signed);
+  };
+
+  // Pass 2: balances and totals.
+  let lastTotal = { total: -1, "total-debit": -1, "total-credit": -1 };
+  entries.forEach((e, i) => {
+    const signedOld = e.negative ? -e.original : e.original;
+    const isRowBalance = e.kind === "row" && e.n > 0;
+    if (isRowBalance || e.kind === "balance") {
+      const summaryAbove = e.kind === "balance" && firstRow >= 0 && i < firstRow
+        && /final|atual|disponivel/i.test(e.text.normalize("NFD").replace(/[̀-ͯ]/g, ""));
+      put(e, signedOld + offset + (summaryAbove ? sum(0, entries.length, "signed") : sum(0, i + 1, "signed")));
+      adjusted.balances++;
+    } else if (e.kind.startsWith("total")) {
+      const above = firstRow >= 0 && i < firstRow;
+      const from = above ? 0 : lastTotal[e.kind] + 1;
+      const to = above ? entries.length : i;
+      if (e.kind === "total") {
+        put(e, signedOld + sum(from, to, "signed") + (hasBalance(from, to) ? offset : 0n));
+      } else {
+        const v = e.original + sum(from, to, e.kind === "total-debit" ? "neg" : "pos");
+        values.set(e.key, v < 0n ? -v : v);
+      }
+      if (!above) lastTotal[e.kind] = i;
+      adjusted.totals++;
+    } else if (e.kind !== "row") {
+      values.set(e.key, random(e.original));
+      adjusted.independent++;
+    }
+  });
+  return { values, adjusted, offset };
+}
+
 /**
  * Builds the replacement rules. Order matters: money first (it changes length), then the
  * identity numbers (same length, digits only).
  */
-function makeRules({ terms, k, amountMode, rng, fakes }) {
+function makeRules({ terms, k, plan, rng, fakes }) {
   const fakeDigits = (original) => {
     if (!fakes.has(original)) {
       fakes.set(original, original.replace(/\d/g, () => String(Math.floor(rng() * 10))));
@@ -80,19 +220,17 @@ function makeRules({ terms, k, amountMode, rng, fakes }) {
   // - "scale": every amount × k (a whole number). Totals and running balances stay exact, which is
   //   what the totals check needs. It does NOT hide the amounts: every new amount is a multiple of
   //   k, so anyone can find k (the common divisor) and divide it back out.
-  // - "random": every amount × its own random factor (0.5–2.0). The real amounts cannot be found,
-  //   but totals and balances no longer add up, so this file cannot test the totals check.
+  // - "random": every ROW amount × its own random factor (0.5–2.0), so the real amounts cannot be
+  //   found. Totals and balances are then recomputed from the new rows (see MoneyScrambler), so
+  //   they still add up, as far as the line rules can tell what each amount is.
   rules.push({
     kind: "money",
-    re: /(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?![\d])(?!\s?%)/g,
-    replace: (m, whole, cents) => {
-      const original = BigInt(whole.replace(/\./g, "") + cents);
-      const value = amountMode === "random"
-        ? BigInt(Math.max(1, Math.round(Number(original) * (0.5 + rng() * 1.5))))
-        : original * BigInt(k);
-      const str = value.toString().padStart(3, "0");
-      const intPart = str.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-      return `${intPart},${str.slice(-2)}`;
+    re: MONEY_RE,
+    replace: (m, ctx) => {
+      const original = BigInt(m[1].replace(/\./g, "") + m[2]);
+      const key = `${ctx.page}:${ctx.line}:${ctx.amountIndex++}`;
+      const value = plan ? (plan.values.get(key) ?? original) : original * BigInt(k);
+      return formatCents(value);
     },
   });
 
@@ -155,7 +293,7 @@ function buildLines(items) {
 }
 
 /** Runs every rule over one line. A match's new text goes to the piece of its first character. */
-function cleanLine(line, rules, counts, leaks) {
+function cleanLine(line, rules, counts, leaks, ctx) {
   let chars = line.chars;
   for (const rule of rules) {
     const text = chars.map((c) => c.ch).join("");
@@ -166,7 +304,7 @@ function cleanLine(line, rules, counts, leaks) {
       const start = m.index;
       const end = start + m[0].length;
       const owner = chars.slice(start, end).find((c) => c.owner >= 0)?.owner ?? -1;
-      const replacement = rule.replace(...m);
+      const replacement = rule.kind === "money" ? rule.replace(m, ctx) : rule.replace(...m);
       if (replacement === m[0]) continue;
       out.push(...chars.slice(last, start));
       for (const ch of replacement) out.push({ ch, owner, changed: true });
@@ -247,14 +385,18 @@ export async function cleanPdf({ pdfjs, PDFLib, data, password, terms = [], k, s
 
   const counts = {};
   const leaks = new Set();
-  const rules = makeRules({ terms, k: factor, amountMode, rng, fakes: new Map() });
+  const pageLines = pages.map((p) => buildLines(p.items));
+  const originalText = pageLines.map((lines) => lines.map((l) => l.chars.map((c) => c.ch).join("")));
+  const plan = amountMode === "random" ? planRandomAmounts(originalText, rng) : null;
+  const rules = makeRules({ terms, k: factor, plan, rng, fakes: new Map() });
 
   // Clean every line, then give each piece back its new text.
-  const cleanedPages = pages.map((page) => {
+  const cleanedPages = pages.map((page, pageIndex) => {
     const newText = page.items.map(() => "");
     const changed = page.items.map(() => false);
-    for (const line of buildLines(page.items)) {
-      for (const c of cleanLine(line, rules, counts, leaks)) {
+    for (const [lineIndex, line] of pageLines[pageIndex].entries()) {
+      const ctx = { page: pageIndex, line: lineIndex, amountIndex: 0 };
+      for (const c of cleanLine(line, rules, counts, leaks, ctx)) {
         if (c.owner < 0) continue;
         newText[c.owner] += c.ch;
         if (c.changed) changed[c.owner] = true;
@@ -331,5 +473,11 @@ export async function cleanPdf({ pdfjs, PDFLib, data, password, terms = [], k, s
     }
   }));
 
-  return { cleanBytes, factor, amountMode, stats, leaksFound: found, review, cleanText: texts };
+  const chain = {
+    original: checkBalanceChain(originalText.flat()),
+    clean: checkBalanceChain(texts.flatMap((t) => t.split("\n"))),
+  };
+  const amounts = plan ? { ...plan.adjusted } : null;
+
+  return { cleanBytes, factor, amountMode, stats, chain, amounts, leaksFound: found, review, cleanText: texts };
 }

@@ -105,12 +105,83 @@ const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
 // "scale" does not hide amounts: the common divisor gives k back.
 assert.equal(cents(text).reduce(gcd), 3, "scale mode: k is recoverable (documented limit)");
 
-// "random" hides them, and the totals no longer add up (documented cost).
-const random = await cleanPdf({ pdfjs, PDFLib, data: bytes, terms: [NAME, STREET], seed: 7, amountMode: "random" });
-const rc = cents(random.cleanText.join("\n"));
-assert.equal(rc.length, 5);
-assert.notEqual(rc.slice(0, 3).reduce((a, b) => a + b, 0), rc[4], "random mode should not keep totals");
-assert.deepEqual(random.leaksFound, []);
+// "random" hides the amounts AND rebuilds the total from the new rows.
+const signedCents = (line) => [...line.matchAll(/(-\s*)?(?:R\$\s*)?(-\s*)?(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?!\s?%)/g)]
+  .map((m) => (m[1] || m[2] ? -1 : 1) * Number(m[3].replace(/\./g, "") + m[4]));
+for (const seed of [7, 8, 9, 10, 11]) {
+  const random = await cleanPdf({ pdfjs, PDFLib, data: bytes, terms: [NAME, STREET], seed, amountMode: "random" });
+  const lines = random.cleanText.join("\n").split("\n");
+  const rows = lines.filter((l) => /^\d{2}\/\d{2} /.test(l)).map((l) => signedCents(l)[0]);
+  const total = signedCents(lines.find((l) => /Total desta fatura/.test(l)))[0];
+  assert.equal(rows.length, 4);
+  assert.equal(rows.reduce((a, b) => a + b, 0), total, `seed ${seed}: total must equal the new rows`);
+  assert.notDeepEqual(rows.map(Math.abs), [12345, 10000, 123456, 2001], "rows must change");
+  assert.notEqual(cents(lines.join("\n")).reduce(gcd) % 3, 0, "no common factor to recover");
+  assert.deepEqual(random.leaksFound, []);
+}
+
+// A fake EXTRATO: summary box on top, opening balance, running balance, debit/credit totals.
+async function fakeExtrato() {
+  const { PDFDocument, StandardFonts } = PDFLib;
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const page = doc.addPage([595, 842]);
+  const t = (s, x, y) => page.drawText(s, { x, y, size: 10, font });
+  t("Extrato de conta corrente", 40, 800);
+  t("Saldo final", 40, 780); t("R$ 2.150,00", 450, 780);   // summary ABOVE the rows
+  t("Saldo anterior", 40, 740); t("1.000,00", 450, 740);
+  const rows = [["01/11", "SALARIO EMPRESA", "3.000,00", "4.000,00"],
+    ["03/11", "ALUGUEL", "-1.500,00", "2.500,00"],
+    ["05/11", "MERCADO", "-350,00", "2.150,00"]];
+  let y = 720;
+  for (const [d, desc, v, b] of rows) { t(d, 40, y); t(desc, 100, y); t(v, 380, y); t(b, 450, y); y -= 16; }
+  t("Total de créditos", 40, y - 10); t("3.000,00", 380, y - 10);
+  t("Total de débitos", 40, y - 26); t("1.850,00", 380, y - 26);
+  return new Uint8Array(await doc.save());
+}
+const extrato = await fakeExtrato();
+for (const seed of [21, 22, 23]) {
+  const r = await cleanPdf({ pdfjs, PDFLib, data: extrato, terms: ["Nada"], seed, amountMode: "random" });
+  const lines = r.cleanText.join("\n").split("\n");
+  const val = (re) => signedCents(lines.find((l) => re.test(l)));
+  const rowLines = lines.filter((l) => /^\d{2}\/\d{2} /.test(l)).map(signedCents);
+  const opening = val(/Saldo anterior/)[0];
+  const closingTop = val(/Saldo final/)[0];
+  let bal = opening;
+  for (const [amount, balance] of rowLines) { bal += amount; assert.equal(balance, bal, `seed ${seed}: running balance`); }
+  assert.equal(closingTop, bal, `seed ${seed}: summary on top equals the last balance`);
+  assert.equal(val(/Total de cr/)[0], rowLines.filter(([a]) => a > 0).reduce((s, [a]) => s + a, 0));
+  assert.equal(val(/Total de d/)[0], rowLines.filter(([a]) => a < 0).reduce((s, [a]) => s - a, 0));
+  assert.notEqual(opening, 100000, "opening balance is hidden by the offset");
+  assert.deepEqual(r.chain.original, { checked: 3, ok: 3 });
+  assert.deepEqual(r.chain.clean, { checked: 3, ok: 3 });
+}
+
+// A fatura with its total ABOVE the rows, a previous balance and a payment line.
+async function fakeFaturaTopTotal() {
+  const { PDFDocument, StandardFonts } = PDFLib;
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const page = doc.addPage([595, 842]);
+  const t = (s, x, y) => page.drawText(s, { x, y, size: 10, font });
+  t("Total desta fatura", 40, 780); t("R$ 950,00", 450, 780);
+  t("Limite disponível", 40, 765); t("R$ 5.000,00", 450, 765);
+  t("Saldo anterior", 40, 740); t("800,00", 450, 740);
+  const rows = [["10/10", "PAGAMENTO RECEBIDO", "-800,00"], ["02/11", "LOJA A", "600,00"], ["04/11", "LOJA B", "350,00"]];
+  let y = 720;
+  for (const [d, desc, v] of rows) { t(d, 40, y); t(desc, 100, y); t(v, 450, y); y -= 16; }
+  return new Uint8Array(await doc.save());
+}
+const topTotal = await fakeFaturaTopTotal();
+for (const seed of [31, 32, 33]) {
+  const r = await cleanPdf({ pdfjs, PDFLib, data: topTotal, terms: ["Nada"], seed, amountMode: "random" });
+  const lines = r.cleanText.join("\n").split("\n");
+  const val = (re) => signedCents(lines.find((l) => re.test(l)))[0];
+  const rows = lines.filter((l) => /^\d{2}\/\d{2} /.test(l)).map((l) => signedCents(l)[0]);
+  assert.equal(val(/Total desta fatura/), val(/Saldo anterior/) + rows.reduce((a, b) => a + b, 0),
+    `seed ${seed}: total on top = previous balance + rows`);
+  assert.notEqual(val(/Limite/), 500000, "limit is changed too");
+}
 
 // A name nobody typed in stays, and the leak check cannot know it. The "Titular" line is listed
 // for a person to read instead.

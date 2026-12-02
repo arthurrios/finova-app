@@ -112,8 +112,8 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
     <h2 id="s2b">Valores</h2>
     <fieldset style="border:0;padding:0;margin:0;display:grid;gap:8px">
       <legend class="hint" style="padding:0;margin-bottom:6px">Escolha como trocar os valores em R$.</legend>
-      <label style="font-weight:500"><input type="radio" name="amountMode" id="modeScale" value="scale" checked> Multiplicar todos pelo mesmo número. Os totais continuam batendo, o que ajuda o teste. <span class="hint">Mas quem quiser consegue descobrir os valores reais.</span></label>
-      <label style="font-weight:500"><input type="radio" name="amountMode" id="modeRandom" value="random"> Trocar cada valor por um valor aleatório. Ninguém descobre os valores reais. <span class="hint">Mas os totais deixam de bater.</span></label>
+      <label style="font-weight:500"><input type="radio" name="amountMode" id="modeRandom" value="random" checked> Trocar cada lançamento por um valor aleatório, e refazer totais e saldos com os valores novos. Ninguém descobre os valores reais. <span class="hint">Os totais são refeitos pelas palavras da linha ("Total", "Saldo"). A página confere os saldos no fim e avisa se algo não bateu.</span></label>
+      <label style="font-weight:500"><input type="radio" name="amountMode" id="modeScale" value="scale"> Multiplicar todos pelo mesmo número. Os totais sempre batem. <span class="hint">Mas quem quiser consegue descobrir os valores reais. Use só se a primeira opção avisar que algo não bateu.</span></label>
     </fieldset>
   </section>
 
@@ -261,6 +261,11 @@ async function showResult(pdfjs, r) {
     leaks.hidden = true;
     $("save").disabled = false;
   }
+  const ch = r.chain;
+  if (r.amountMode === "random" && ch.original.checked && ch.clean.ok < ch.original.ok) {
+    status.className = "status bad";
+    status.textContent += ` Atenção: os saldos linha a linha batiam no original (${ch.original.ok} de ${ch.original.checked}) e não batem no limpo (${ch.clean.ok} de ${ch.clean.checked}). Tente a opção "Multiplicar todos pelo mesmo número".`;
+  }
   const review = $("review");
   review.replaceChildren();
   for (const r2 of result_review(r)) { const li = document.createElement("li"); li.textContent = r2; review.append(li); }
@@ -320,6 +325,9 @@ function reportRows(r) {
     ["Vazamentos achados", String(r.leaksFound.length)],
     ["Valores", r.amountMode === "random" ? "aleatórios" : "multiplicados"],
     ["Linhas para ler", String(r.review.length)],
+    ["Saldos linha a linha (original)", `${r.chain.original.ok} de ${r.chain.original.checked}`],
+    ["Saldos linha a linha (limpo)", `${r.chain.clean.ok} de ${r.chain.clean.checked}`],
+    ["Refeitos", r.amounts ? `lançamentos ${r.amounts.rows}, saldos ${r.amounts.balances}, totais ${r.amounts.totals}, outros ${r.amounts.independent}, sinal trocado ${r.amounts.signFlips}` : "—"],
   ];
 }
 

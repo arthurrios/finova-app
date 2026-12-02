@@ -598,15 +598,24 @@ How it works (all in the friend's browser; the real PDF is never uploaded):
      the same fake for the same original (so card sections still match);
    - the words the friend types (name, street, city) → "FULANO", "RUA EXEMPLO", …;
    - every money amount (`1.234,56`), in one of two modes the friend picks:
-     - **scale** (default): amount × k, one whole number from 2 to 5. Every total and running
-       balance stays exact, so the file can test the totals check (§5). It does NOT hide the
-       amounts: every new amount is a multiple of k, so the common divisor gives k back, and
-       anyone can divide it out. The page says so.
-     - **random**: each amount × its own random factor (0.5–2.0). The real amounts cannot be found,
-       but totals and balances no longer add up, so the file tests reading rows only, not the
-       totals check.
-   Dates, `n/m` parcela markers and merchant names stay (the parser needs them). The friend can
-   add merchant names to the replace list.
+     - **random** (default, Arthur 2026-12-01: "the total should change according to the values
+       scrambled"): each ROW amount gets its own random factor (0.5–2.0). Every amount that is a
+       sum of rows is then rebuilt from the new rows, so the file still adds up:
+       running balances and "Saldo …" lines = old + one random offset (hides the opening
+       balance) + the row changes so far; "Total …" = old + the row changes in its scope (rows
+       since the previous total, or every row for a total printed ABOVE the rows) + the offset
+       if a "Saldo" line is in that scope; "Total de débitos / créditos" = the same, counting
+       only rows of that sign. Limit, minimum payment and other lines get their own random value.
+       Every new amount is planned before anything is written, because faturas often print the
+       total at the top.
+       Limits: what is a row, a total or a balance is decided by the words on the line
+       ("Total", "Saldo", a leading date), not by a bank profile; it follows the document order,
+       so an extrato printed newest-first gets wrong balances. Self-check: the page recomputes the
+       line-by-line balance chain on the original and on the clean text and warns if it held
+       before and not after. Totals are not re-checked yet (that needs the §5 reconciler).
+     - **scale**: every amount × k, one whole number from 2 to 5. Totals always stay exact, but
+       it does NOT hide the amounts: every new amount is a multiple of k, so the common divisor
+       gives k back. The page says so, and offers it only as a fallback.
 5. **Leak check:** the page reads the NEW PDF back with pdf.js and searches it for every
    original CPF / card / account / long number it replaced and every word the friend typed.
    Any hit blocks saving and lists the hit.
@@ -632,7 +641,7 @@ Code: `tools/pdf-cleaner/` — `clean-core.mjs` (the work), `page.html` (the pag
 (puts the core into `dist/index.html`, which is what gets published), `test/clean-core.test.mjs`
 (runs on a fake bill: `node tools/pdf-cleaner/test/clean-core.test.mjs <folder with pdfjs-dist@4.10.38
 and pdf-lib@1.17.1 in node_modules>`). Published as a private artifact on 2026-12-01:
-https://claude.ai/artifact/WeiGjQA1XZUuXpDEihiAQA (version 2, test page).
+https://claude.ai/artifact/WeiGjQA1XZUuXpDEihiAQA (version 3, test page).
 
 Tests:
 
