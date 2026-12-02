@@ -157,7 +157,7 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
   </section>
   <section class="card" aria-labelledby="s5">
     <h2 id="s5">Código-fonte e licença</h2>
-    <p class="hint">Esta ferramenta usa o MuPDF (Artifex, licença AGPL-3.0). Por isso o código desta página também é AGPL-3.0, e você pode ler tudo abaixo. MuPDF 1.28.6: <a href="https://github.com/ArtifexSoftware/mupdf" target="_blank" rel="noopener">github.com/ArtifexSoftware/mupdf</a>. Licença: <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">gnu.org/licenses/agpl-3.0</a>. Também usa pdf.js (Apache-2.0) e pdf-lib (MIT).</p>
+    <p class="hint">Esta ferramenta usa o MuPDF (Artifex, licença AGPL-3.0). Por isso o código desta página também é AGPL-3.0, e você pode ler tudo abaixo. MuPDF 1.28.6: <a href="https://github.com/ArtifexSoftware/mupdf" target="_blank" rel="noopener">github.com/ArtifexSoftware/mupdf</a>. Licença: <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">gnu.org/licenses/agpl-3.0</a>. Também usa pdf.js (Apache-2.0) e pdf-lib (MIT). O código dessas bibliotecas é baixado de servidores públicos (jsDelivr e cdnjs), em versões fixas; o programa do MuPDF vem junto com esta página. Seu PDF e o texto dele nunca são enviados a nenhum servidor.</p>
     <details id="srcBox">
       <summary>Ver o código-fonte desta página</summary>
       <div class="row" style="margin-top:8px">
@@ -296,7 +296,7 @@ async function showResult(pdfjs, r) {
     $("save").disabled = true;
   } else {
     status.className = "status ok";
-    status.textContent = `Troquei ${s.hiddenValues} dado(s) pessoal(is) e ${s.replaced.money ?? 0} valor(es). Conferi o arquivo novo inteiro: nada do que troquei aparece nele. Nomes que não estão na lista do passo 2 não foram trocados: leia o texto abaixo.`;
+    status.textContent = `Troquei ${s.hiddenValues} dado(s) pessoal(is) diferente(s) e ${s.replaced.money ?? 0} valor(es). Conferi o arquivo novo inteiro: nada do que troquei aparece nele. Nomes que não estão na lista do passo 2 não foram trocados: leia o texto abaixo.`;
     if (r.fallback) {
       status.textContent += " Aviso: este aparelho não rodou o leitor completo, então usei a versão simples: o PDF limpo é uma página branca só com o texto.";
     } else {
@@ -370,11 +370,11 @@ function reportRows(r) {
     ] : [
       ["Letras lidas", String(s.characters)],
       ["Fontes", String(s.fonts)],
-      ["Trechos trocados", String(s.edits)],
+      ["Lugares alterados no PDF", String(s.edits)],
       ["Imagens removidas", String(s.imagesRemoved)],
       ["Páginas de boleto/Pix limpas", String(s.paymentSlipPagesWiped)],
     ]),
-    ["Trocas", rep],
+    ["Trocas por regra", rep],
     ["Vazamentos achados", String(r.leaksFound.length)],
     ["Valores", r.amountMode === "random" ? "aleatórios" : "multiplicados"],
     ["Linhas para ler", String(r.review.length)],

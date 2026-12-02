@@ -662,7 +662,10 @@ amounts still add up; a logo image, a page thumbnail, page and document XMP and 
 Not covered: a QR code or barcode drawn as vectors on a page WITHOUT payment-slip words stays.
 Status (2026-12-01): Arthur chose MuPDF. The page (version 4) now cleans in place:
 - MuPDF runs in the friend's browser. Its WebAssembly file (10.4 MB) is published WITH the
-  artifact and fetched from it; nothing goes to another server.
+  artifact and fetched from it. The page's code libraries (mupdf.js, pdf.js, pdf-lib) and fonts
+  load from public CDNs (jsDelivr, cdnjs, Google Fonts) at pinned versions, because the artifact
+  frame only runs scripts from those hosts. The bank PDF and its text are never sent anywhere.
+- The artifact is private until Arthur shares it from the page's Share menu.
 - If the view cannot run WebAssembly, the page falls back to version 1 (new plain page) and says
   so on screen and in the report ("Modo").
 - License: MuPDF is AGPL-3.0, so `tools/pdf-cleaner/` is AGPL-3.0 (`LICENSE.txt`). The page has a
