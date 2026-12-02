@@ -12,7 +12,7 @@
 //
 // mupdf, pdf-lib and pdf.js are passed in, so this runs in a browser and in Node.
 
-import { PasswordNeeded, makeRng, makeRules, planRandomAmounts, pageTexts, fold, checkBalanceChain, wordSet } from "./clean-core.mjs";
+import { PasswordNeeded, makeRng, makeRules, planRandomAmounts, pageTexts, fold, checkBalanceChain, wordSet, leakLabel } from "./clean-core.mjs";
 
 const PAYMENT_SLIP = /linha digit[aá]vel|c[oó]digo de barras|ficha de compensa[cç][aã]o|autentica[cç][aã]o mec[aâ]nica|pix copia e cola|qr ?code/i;
 
@@ -97,7 +97,7 @@ function editsForRow(row, rules, counts, leaks, ctx) {
       for (const ch of replacement) out.push({ ch, src: null, group });
       last = m.index + m[0].length;
       counts[rule.kind] = (counts[rule.kind] || 0) + 1;
-      if (rule.leak === true) leaks.add(m[0]);
+      if (rule.leak === true) { leaks.add(m[0]); rules.leakKinds?.set(m[0], rule.kind); }
       else if (typeof rule.leak === "string") leaks.add(rule.leak);
     }
     out.push(...chars.slice(last));
@@ -258,14 +258,14 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
   const leaksFound = [];
   for (const original of leaks) {
     const digits = original.replace(/\D/g, "");
-    if (fold(original) && folded.includes(fold(original))) leaksFound.push(original);
-    else if (digits.length >= 8 && digitsOnly.includes(digits)) leaksFound.push(original);
-    else if (original.trim().length >= 4 && fileText.includes(fold(original))) leaksFound.push(`${original} (inside the file)`);
+    if (fold(original) && folded.includes(fold(original))) leaksFound.push(leakLabel(original, rules));
+    else if (digits.length >= 8 && digitsOnly.includes(digits)) leaksFound.push(leakLabel(original, rules));
+    else if (original.trim().length >= 4 && fileText.includes(fold(original))) leaksFound.push(`${leakLabel(original, rules)}, dentro do arquivo`);
   }
   // Words: page text and the file's string objects (metadata, names), whole words only. Font
   // programs are left out on purpose: a font named "Times" must not count as the word "times".
   const outWords = wordSet(texts.join("\n") + "\n" + fileWords);
-  for (const w of rules.wordLeaks) if (outWords.has(fold(w))) leaksFound.push(w);
+  for (const w of rules.wordLeaks) if (outWords.has(fold(w))) leaksFound.push(`${w} (nome ou palavra)`);
 
   const review = [];
   texts.forEach((t, page) => t.split("\n").forEach((line) => {

@@ -36,6 +36,16 @@ const ACCENTS = {
   a: "aáàâãä", e: "eéèêë", i: "iíìîï", o: "oóòôõö", u: "uúùûü", c: "cç", n: "nñ",
 };
 
+const KIND_LABELS = {
+  cpf: "CPF", cnpj: "CNPJ", card: "cartão", account: "agência ou conta", cep: "CEP",
+  phone: "telefone", email: "e-mail", "long-number": "número longo", term: "palavra da lista",
+};
+/** "123.456.789-00 (CPF)": what was found, and which rule hid it, for the leak list. */
+export function leakLabel(original, rules) {
+  const kind = rules.leakKinds?.get(original);
+  return kind ? `${original} (${KIND_LABELS[kind] ?? kind})` : original;
+}
+
 /** Every word in a text, folded, for the word-by-word leak check. */
 export function wordSet(text) {
   return new Set([...text.matchAll(WORD_RE)].map((m) => fold(m[0])));
@@ -252,7 +262,9 @@ export function makeRules({ terms, k, plan, rng, fakes, wordKey = String(rng()) 
   idRule("card", /\bfinal\s+\d{4}\b/gi);
   idRule("cep", /\b\d{5}-\d{3}\b/g);
   idRule("phone", /\(?\b\d{2}\)?\s?9?\d{4}-\d{4}\b/g);
-  idRule("account", /\b(?:ag[êe]ncia|ag\.?|conta(?:\s+corrente)?|c\/c|cc)\s*[:nº°.]*\s*\d[\d.\-/ ]{2,}\d/gi);
+  // An account or branch number: digits, dots and dashes only. No "/" and no spaces, so the date
+  // and time printed after "Extrato de conta corrente 01/12/2026 21:44" are not taken for one.
+  idRule("account", /\b(?:ag[êe]ncia|ag\.?|conta(?:\s+corrente)?|c\/c|cc)\s*[:nº°.]*\s*\d[\d.\-]{2,}\d(?![\d\/])/gi);
   idRule("long-number", /\b\d{5,}\b/g);
 
   // Email: also hide the letters, not just the digits.
@@ -262,6 +274,7 @@ export function makeRules({ terms, k, plan, rng, fakes, wordKey = String(rng()) 
   // cities, merchants). See words.mjs. The originals go in their own leak set, checked word by
   // word (a substring check would find "ana" inside "banana").
   rules.wordLeaks = new Set();
+  rules.leakKinds = new Map();
   rules.push({
     kind: "word",
     re: WORD_RE,
@@ -331,7 +344,7 @@ function cleanLine(line, rules, counts, leaks, ctx) {
       for (const ch of replacement) out.push({ ch, owner, changed: true });
       last = end;
       counts[rule.kind] = (counts[rule.kind] || 0) + 1;
-      if (rule.leak === true) leaks.add(m[0]);
+      if (rule.leak === true) { leaks.add(m[0]); rules.leakKinds?.set(m[0], rule.kind); }
       else if (typeof rule.leak === "string") leaks.add(rule.leak);
     }
     out.push(...chars.slice(last));
@@ -466,11 +479,11 @@ export async function cleanPdf({ pdfjs, PDFLib, data, password, terms = [], k, s
   const found = [];
   for (const original of leaks) {
     const digits = original.replace(/\D/g, "");
-    if (fold(original) && folded.includes(fold(original))) found.push(original);
-    else if (digits.length >= 8 && digitsOnly.includes(digits)) found.push(original);
+    if (fold(original) && folded.includes(fold(original))) found.push(leakLabel(original, rules));
+    else if (digits.length >= 8 && digitsOnly.includes(digits)) found.push(leakLabel(original, rules));
   }
   const outWords = wordSet(texts.join("\n"));
-  for (const w of rules.wordLeaks) if (outWords.has(fold(w))) found.push(w);
+  for (const w of rules.wordLeaks) if (outWords.has(fold(w))) found.push(`${w} (nome ou palavra)`);
 
   // Facts for the test report.
   const all = pages.flatMap((p) => p.items).filter((it) => it.str.trim());

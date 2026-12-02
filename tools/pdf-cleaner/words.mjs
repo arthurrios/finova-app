@@ -64,6 +64,11 @@ combustivel
 finova test fixture cleaner pdf
 rua av avenida travessa alameda praça praca rodovia estrada bairro cidade estado uf apto apartamento
 bloco casa sala andar lote quadra
+contas compras tarifa tarifas investimento investimentos saúde saude lazer alimentação alimentacao
+transporte transportes educação educacao viagem viagens outros outras serviço servico serviços
+servicos vestuário vestuario roupas pets presentes doações doacoes doação doacao impostos imposto
+seguro seguros assinaturas moradia beleza cuidados pessoais eletrônicos eletronicos mercados
+supermercados receita federal
 `.split(/\s+/).filter(Boolean).map((w) => w.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()));
 
 const foldWord = (w) => w.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
