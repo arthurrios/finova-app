@@ -976,4 +976,5 @@
     <string name="budgets_follow_income_title">Budget follows income</string>
     <string name="month_card_chart_toggle_show_chart">Show daily balance chart</string>
     <string name="month_card_chart_toggle_show_slider">Show day slider</string>
+    <string name="common_save">Save</string>
 </resources>

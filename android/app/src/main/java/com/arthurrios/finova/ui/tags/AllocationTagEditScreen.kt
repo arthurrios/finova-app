@@ -45,6 +45,7 @@ import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.model.TransactionType
 import com.arthurrios.finova.domain.tags.AllocationTagPalette
 import com.arthurrios.finova.ui.components.FinovaAccentOutlinedButton
+import com.arthurrios.finova.ui.components.FinovaButton
 import com.arthurrios.finova.ui.components.FinovaTextField
 import com.arthurrios.finova.ui.components.ScreenHeader
 import com.arthurrios.finova.ui.dashboard.icon
@@ -136,7 +137,13 @@ fun AllocationTagEditScreen(viewModel: TagsViewModel, tagId: String, onBack: () 
             }
         }
         HorizontalDivider(color = FinovaColors.Gray300)
-        Column(Modifier.background(FinovaColors.Gray100).navigationBarsPadding().padding(Spacing.S4)) {
+        // Save and Delete in the bottom bar. Save is the same as Back: the screen already keeps the
+        // edits on the way out, but first users looked for a Save button (iOS 2231df0a).
+        Column(
+            verticalArrangement = Arrangement.spacedBy(Spacing.S3),
+            modifier = Modifier.background(FinovaColors.Gray100).navigationBarsPadding().padding(Spacing.S4),
+        ) {
+            FinovaButton(text = stringResource(R.string.common_save), onClick = leave)
             FinovaAccentOutlinedButton(text = stringResource(R.string.tags_edit_delete), onClick = { confirmDelete = true })
         }
     }
