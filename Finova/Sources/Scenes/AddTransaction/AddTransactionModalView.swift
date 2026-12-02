@@ -52,6 +52,15 @@ final class AddTransactionModalView: UIView {
     let sv = UIScrollView()
     sv.showsVerticalScrollIndicator = false
     sv.translatesAutoresizingMaskIntoConstraints = false
+    // The sheet sizes itself from this scroll view's content. With the default (.automatic)
+    // behaviour, on a short screen (iPhone 16 Pro, Duo outer screen) Installments -> Expense ->
+    // Credit Card made the layout pass never settle: the main thread spun at 100% and iOS killed
+    // the app. Most likely cause: once the form passes the height cap the scroll view becomes
+    // scrollable and UIKit starts adjusting its insets. Not measured; turning the adjustment off
+    // removes the freeze. Checked after the change: Save keeps the same 51 pt gap above the
+    // screen edge when the form fits (iPhone Air, add and edit), and stays clear of the home bar
+    // when scrolled to the bottom (Duo outer screen).
+    sv.contentInsetAdjustmentBehavior = .never
     return sv
   }()
 
