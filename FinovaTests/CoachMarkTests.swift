@@ -1164,6 +1164,13 @@ final class CoachMarkCenterTests: XCTestCase {
         XCTAssertEqual(CoachMarkCenter.chainEffect(after: .abandoned), .none)
     }
 
+    func testAnAlertAtLaunchDelaysTheGuideButNeverForever() {
+        XCTAssertTrue(CoachMarkCenter.shouldRetryAutoStart(isAlertOnTop: true, retries: 0))
+        XCTAssertFalse(CoachMarkCenter.shouldRetryAutoStart(isAlertOnTop: false, retries: 0))
+        XCTAssertFalse(
+            CoachMarkCenter.shouldRetryAutoStart(isAlertOnTop: true, retries: CoachMarkCenter.maxAlertRetries))
+    }
+
     func testAnActionStepRingBeatsAndANoteRingDoesNot() {
         let overlay = CoachMarkOverlayView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
         overlay.isActive = true

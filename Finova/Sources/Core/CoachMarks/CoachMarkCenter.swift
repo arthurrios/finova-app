@@ -60,6 +60,9 @@ final class CoachMarkCenter {
     /// The user stopped an automatic guide. The next one waits for the next launch, so stopping
     /// one never makes another appear a moment later. Only in memory, so a relaunch clears it.
     private var isAutoStartPausedUntilRelaunch = false
+    /// Tries made while an app alert covered the dashboard, since it last appeared.
+    private var alertRetries = 0
+    static let maxAlertRetries = 20
     #if DEMO
     private var didStartDemoReplay = false
     #endif
@@ -95,6 +98,7 @@ final class CoachMarkCenter {
             return
         }
         #endif
+        alertRetries = 0
         scheduleAutoStart(after: Self.autoStartDelay)
     }
 
@@ -161,7 +165,10 @@ final class CoachMarkCenter {
         guard navigator?.isDashboardOnTop == true else {
             // An app alert, such as the one about notifications, can sit on the dashboard at launch.
             // It goes away by itself, so try again rather than lose this launch's guide.
-            if isAlertOnTop() { scheduleAutoStart(after: 1) }
+            if Self.shouldRetryAutoStart(isAlertOnTop: isAlertOnTop(), retries: alertRetries) {
+                alertRetries += 1
+                scheduleAutoStart(after: 1)
+            }
             return
         }
 
@@ -186,6 +193,12 @@ final class CoachMarkCenter {
         // The facts describe this month, so the steps must run on it, as a replay does.
         navigator?.prepareDashboardForGuide()
         begin(guide, mode: .automatic, facts: facts)
+    }
+
+    /// Only while an alert covers the dashboard, and never for long: an alert the user leaves up
+    /// costs this launch's guide, not a timer that runs forever. A try never counts as a start.
+    static func shouldRetryAutoStart(isAlertOnTop: Bool, retries: Int) -> Bool {
+        isAlertOnTop && retries < maxAlertRetries
     }
 
     // MARK: - Session
