@@ -935,10 +935,11 @@ final class CoachMarkCenterTests: XCTestCase {
             .skip)
     }
 
+    /// A new user who stopped each guide, so none would start by itself and the reminder is due.
     private var unfinishedNewUser: CoachMarkState {
         var state = CoachMarkState()
         state.isEnrolled = true
-        state.isAutoDisabled = true
+        state.skipped = Set(CoachMarkGuideID.automaticChain)
         return state
     }
 
@@ -956,7 +957,35 @@ final class CoachMarkCenterTests: XCTestCase {
 
     func testReminderWaitsWhileAGuideWouldStartByItself() {
         var state = unfinishedNewUser
-        state.isAutoDisabled = false
+        state.skipped = []
+        XCTAssertNil(CoachMarkGating.reminderGuide(state: state, facts: CoachMarkFacts(), now: Date()))
+    }
+
+    func testTurningOffAllGuidesAlsoHidesTheReminderEvenAfterRelaunch() throws {
+        let suite = "CoachMarkReminderTurnOffTests"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = CoachMarkStateStore(defaults: defaults)
+
+        var state = unfinishedNewUser
+        XCTAssertNotNil(CoachMarkGating.reminderGuide(state: state, facts: CoachMarkFacts(), now: Date()))
+
+        state.isAutoDisabled = true
+        store.save(state, uid: "user")
+        // A relaunch reads the saved state again.
+        let reloaded = store.load(uid: "user")
+        XCTAssertTrue(reloaded.isAutoDisabled)
+        XCTAssertNil(CoachMarkGating.reminderGuide(state: reloaded, facts: CoachMarkFacts(), now: Date()))
+        XCTAssertNil(CoachMarkGating.reminderGuide(
+            state: reloaded, facts: CoachMarkFacts(),
+            now: Date().addingTimeInterval(CoachMarkGating.reminderPause * 10)))
+    }
+
+    func testTheTurnOffAnswerRecordsWhatHidesTheReminder() throws {
+        let steps = CoachMarkGuides.steps(for: .salaryAndExpenses, facts: CoachMarkFacts(), mode: .automatic)
+        let session = CoachMarkSession(guide: .salaryAndExpenses, mode: .automatic, steps: steps)
+        var state = unfinishedNewUser
+        state = CoachMarkCenter.recording(.skippedAll, of: session, in: state)
         XCTAssertNil(CoachMarkGating.reminderGuide(state: state, facts: CoachMarkFacts(), now: Date()))
     }
 

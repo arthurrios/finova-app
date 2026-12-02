@@ -12,8 +12,8 @@ struct CoachMarkState: Codable, Equatable {
     /// at all. A false here is what keeps an existing user from ever being interrupted, and it must
     /// never be recomputed, or the first budget a new user saves would end their own guide chain.
     var isEnrolled: Bool?
-    /// Skip all. Stops automatic guides for good; Settings still works, and the setup reminder may
-    /// still show, because it asks for nothing and closing it three times ends it too.
+    /// "Turn off all guides". Stops automatic guides and the setup reminder for good; Settings
+    /// still works. The user said no to being prompted, and the reminder is a prompt too.
     var isAutoDisabled = false
     var completed: Set<CoachMarkGuideID> = []
     var skipped: Set<CoachMarkGuideID> = []
@@ -88,7 +88,7 @@ enum CoachMarkGating {
     /// The setup to remind a new user of, or nil. Only for a setup no guide is about to offer, so it
     /// never competes with one. An existing user keeps the promise of never being interrupted.
     static func reminderGuide(state: CoachMarkState, facts: CoachMarkFacts, now: Date) -> CoachMarkGuideID? {
-        guard state.isEnrolled == true,
+        guard state.isEnrolled == true, !state.isAutoDisabled,
               (state.reminderDismissals ?? 0) < maxReminderDismissals,
               nextAutomaticGuide(state: state, facts: facts) == nil
         else { return nil }
