@@ -166,7 +166,7 @@ a { color: var(--magenta); }
   </section>
   <section class="card" aria-labelledby="s5">
     <h2 id="s5">Código-fonte e licença</h2>
-    <p class="hint">Esta ferramenta usa o MuPDF (Artifex, licença AGPL-3.0). Por isso o código desta página também é AGPL-3.0, e você pode ler tudo abaixo. MuPDF 1.28.6: <a href="https://github.com/ArtifexSoftware/mupdf" target="_blank" rel="noopener">github.com/ArtifexSoftware/mupdf</a>. Licença: <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">gnu.org/licenses/agpl-3.0</a>. Também usa pdf.js (Apache-2.0) e pdf-lib (MIT). O código dessas bibliotecas é baixado de servidores públicos (jsDelivr e cdnjs), em versões fixas; o programa do MuPDF vem junto com esta página. Seu PDF e o texto dele nunca são enviados a nenhum servidor.</p>
+    <p class="hint">Esta ferramenta usa o MuPDF (Artifex, licença AGPL-3.0). Por isso o código desta página também é AGPL-3.0, e você pode ler tudo abaixo. MuPDF 1.28.6: <a href="https://github.com/ArtifexSoftware/mupdf" target="_blank" rel="noopener">github.com/ArtifexSoftware/mupdf</a>. Licença: <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">gnu.org/licenses/agpl-3.0</a>. Também usa pdf.js (Apache-2.0) e pdf-lib (MIT). O código dessas bibliotecas é baixado do jsDelivr, em versões fixas e com verificação de integridade (o navegador recusa um arquivo alterado); o programa do MuPDF vem junto com esta página. Seu PDF e o texto dele nunca são enviados a nenhum servidor.</p>
     <details id="srcBox">
       <summary>Ver o código-fonte desta página</summary>
       <div class="row" style="margin-top:8px">
@@ -184,7 +184,12 @@ a { color: var(--magenta); }
   </section>
 </main>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<!-- Integrity checks. Every library is pinned to one version, and the browser refuses a file whose
+     fingerprint (SHA-384) does not match. build.mjs fills the fingerprints in from the exact
+     package files (checked equal to what jsDelivr serves). Modules get theirs from the import map;
+     a browser too old to read "integrity" there ignores it and runs without that check. -->
+<script type="importmap">__IMPORTMAP__</script>
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js" integrity="__SRI_PDFLIB__" crossorigin="anonymous"></script>
 <script type="module">
 /*CORE*/
 
@@ -207,12 +212,18 @@ function loadPdfjs() {
 // fetched from the artifact itself; the bank PDF never leaves this device. If this view cannot
 // run WebAssembly, the page falls back to version 1 (a new plain page) and says so.
 const MUPDF_JS = "https://cdn.jsdelivr.net/npm/mupdf@1.28.6/dist/mupdf.js";
+const WASM_SHA256 = "__WASM_SHA256__";
 let mupdfPromise = null;
 function loadMupdf() {
   mupdfPromise ??= (async () => {
     const res = await fetch("mupdf-wasm.wasm");
     if (!res.ok) throw new Error(`wasm ${res.status}`);
-    globalThis["$libmupdf_wasm_Module"] = { wasmBinary: await res.arrayBuffer() };
+    const wasm = await res.arrayBuffer();
+    // Check the program file before running it.
+    const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", wasm))]
+      .map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (digest !== WASM_SHA256) throw new Error("MuPDF program file failed its integrity check");
+    globalThis["$libmupdf_wasm_Module"] = { wasmBinary: wasm };
     return import(MUPDF_JS);
   })();
   return mupdfPromise;
@@ -228,7 +239,20 @@ function wordKey() {
   } catch { return (state.sessionKey ??= crypto.getRandomValues(new Uint32Array(4)).join("-")); }
 }
 
+// pdf-lib is a classic script with an integrity check. If the browser refused it, say so now and
+// stop: nothing can be cleaned without it.
+const BLOCKED = "Uma biblioteca desta página não passou na verificação de segurança e foi bloqueada. Nada foi processado. Avise o Arthur.";
+if (!window.PDFLib) {
+  queueMicrotask(() => {
+    $("runHint").textContent = BLOCKED;
+    $("run").disabled = true;
+    $("sample").disabled = true;
+    $("file").disabled = true;
+  });
+}
+
 function setRunReady() {
+  if (!window.PDFLib) return;
   $("run").disabled = !state.data;
   $("runHint").textContent = state.data ? `Pronto: ${state.name}` : "Escolha um PDF primeiro.";
 }
@@ -282,7 +306,9 @@ async function run() {
       $("pw").focus();
       $("runHint").textContent = "Precisa da senha.";
     } else {
-      $("runHint").textContent = "Não deu para ler este arquivo. Ele é mesmo um PDF?";
+      $("runHint").textContent = !window.PDFLib || /integrity|Failed to fetch dynamically imported module|error loading dynamically imported module/i.test(String(e?.message))
+        ? BLOCKED
+        : "Não deu para ler este arquivo. Ele é mesmo um PDF?";
       console.error(e);
     }
   } finally {

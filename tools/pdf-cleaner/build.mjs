@@ -5,6 +5,7 @@
 // Usage: node tools/pdf-cleaner/build.mjs <folder with node_modules/mupdf@1.28.6>
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -18,7 +19,27 @@ if (!page.includes("/*CORE*/")) throw new Error("page.html has no /*CORE*/ marke
 
 const dist = join(here, "dist");
 mkdirSync(join(dist, "source"), { recursive: true });
-writeFileSync(join(dist, "index.html"), page.replace("/*CORE*/", () => core));
+// Integrity fingerprints from the exact package files. jsDelivr serves npm files unchanged (checked
+// byte for byte on 2026-12-02), so these match what the browser downloads.
+const sri = (rel) => "sha384-" + createHash("sha384").update(readFileSync(join(modules, rel))).digest("base64");
+const JSD = "https://cdn.jsdelivr.net/npm/";
+const importmap = { imports: {}, integrity: {
+  [JSD + "pdfjs-dist@4.10.38/build/pdf.min.mjs"]: sri("pdfjs-dist/build/pdf.min.mjs"),
+  [JSD + "pdfjs-dist@4.10.38/build/pdf.worker.min.mjs"]: sri("pdfjs-dist/build/pdf.worker.min.mjs"),
+  [JSD + "mupdf@1.28.6/dist/mupdf.js"]: sri("mupdf/dist/mupdf.js"),
+  [JSD + "mupdf@1.28.6/dist/mupdf-wasm.js"]: sri("mupdf/dist/mupdf-wasm.js"),
+} };
+const wasmSha = createHash("sha256").update(readFileSync(join(modules, "mupdf/dist/mupdf-wasm.wasm"))).digest("hex");
+for (const [pkg, version] of [["pdfjs-dist", "4.10.38"], ["mupdf", "1.28.6"], ["pdf-lib", "1.17.1"]]) {
+  const got = JSON.parse(readFileSync(join(modules, pkg, "package.json"), "utf8")).version;
+  if (got !== version) throw new Error(`${pkg} is ${got}, the page pins ${version}`);
+}
+let html = page.replace("/*CORE*/", () => core)
+  .replace("__IMPORTMAP__", JSON.stringify(importmap))
+  .replace("__SRI_PDFLIB__", sri("pdf-lib/dist/pdf-lib.min.js"))
+  .replace("__WASM_SHA256__", wasmSha);
+if (/__[A-Z0-9_]+__/.test(html)) throw new Error("a placeholder was not filled");
+writeFileSync(join(dist, "index.html"), html);
 copyFileSync(join(modules, "mupdf/dist/mupdf-wasm.wasm"), join(dist, "mupdf-wasm.wasm"));
 for (const f of ["page.html", "words.mjs", "clean-core.mjs", "redact-core.mjs", "build.mjs"]) copyFileSync(join(here, f), join(dist, "source", f));
 copyFileSync(join(here, "LICENSE.txt"), join(dist, "source", "LICENSE.txt"));

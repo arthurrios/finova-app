@@ -153,6 +153,13 @@ PDF bytes
 5. OCR: **ML Kit Text Recognition v2, Latin** (on-device). Render the page to a bitmap with
    `PdfRenderer` (or pdfbox), then OCR it.
 
+**Why the app does not use MuPDF** (the library the clean-up page uses). MuPDF is AGPL-3.0:
+shipping it inside Finova would oblige us to publish Finova's whole source under the AGPL, or to
+buy a commercial license from Artifex. The app does not need it: PDFKit (iOS) and pdfbox-android
+(Apache-2.0) already give the text with positions, which is what the parser needs. Real users'
+PDFs are never scrambled: they are read as they are, on the user's own phone. Scrambling exists
+only so friends can give us test files without giving us their data.
+
 ## 4. Text → rows: the choice
 
 ### 4.1 The options
@@ -666,6 +673,15 @@ Status (2026-12-01): Arthur chose MuPDF. The page (version 4) now cleans in plac
   load from public CDNs (jsDelivr, cdnjs, Google Fonts) at pinned versions, because the artifact
   frame only runs scripts from those hosts. The bank PDF and its text are never sent anywhere.
 - The artifact is private until Arthur shares it from the page's Share menu.
+- Integrity checks (version 11): all libraries load from jsDelivr at pinned versions with
+  SHA-384 fingerprints (pdf-lib on its script tag; pdf.js and MuPDF's loader through an import
+  map), and the page checks the MuPDF WebAssembly file's SHA-256 before running it. `build.mjs`
+  computes the fingerprints from the package files, which were checked byte for byte against what
+  jsDelivr serves (2026-12-02). Tested with tampered copies: a changed pdf.js or pdf-lib is
+  blocked and the page says so; a changed MuPDF file is refused and the page falls back to
+  version 1, which uses only the checked libraries. A browser too old to read "integrity" in an
+  import map runs those modules without that check. Google Fonts CSS has no fingerprint (it
+  carries no code).
 - If the view cannot run WebAssembly, the page falls back to version 1 (new plain page) and says
   so on screen and in the report ("Modo").
 - License: MuPDF is AGPL-3.0, so `tools/pdf-cleaner/` is AGPL-3.0 (`LICENSE.txt`). The page has a
@@ -712,7 +728,7 @@ Code: `tools/pdf-cleaner/` — `clean-core.mjs` (the work), `page.html` (the pag
 (puts both cores into `dist/index.html` and copies the MuPDF .wasm and the source files into `dist/`; run it with the folder that holds `node_modules/mupdf@1.28.6`), `test/clean-core.test.mjs`
 (runs on a fake bill: `node tools/pdf-cleaner/test/clean-core.test.mjs <folder with pdfjs-dist@4.10.38
 and pdf-lib@1.17.1 in node_modules>`). Published as a private artifact on 2026-12-01:
-https://claude.ai/artifact/WeiGjQA1XZUuXpDEihiAQA (version 8, in place with MuPDF, automatic names).
+https://claude.ai/artifact/WeiGjQA1XZUuXpDEihiAQA (version 11, in place with MuPDF, automatic names, integrity checks).
 
 Tests:
 
