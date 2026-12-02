@@ -637,6 +637,24 @@ Limits:
 - Whether friends outside Arthur's Claude organization can open the link and save the file is
   not verified. Test with one friend first.
 
+**Version 2: change the bank's PDF in place (spike, 2026-12-01).** Arthur pointed out that
+version 1 gives a white page with plain text, so the importer is tested on a file that does not
+look like the bank's. Version 2 (`tools/pdf-cleaner/redact-core.mjs`) keeps the original file:
+MuPDF (WebAssembly build, npm `mupdf@1.28.6`) reads each character with its box, the same rules
+pick the private values, MuPDF REDACTS them (deletes those glyphs from the page content, not a
+white box over them), pdf-lib writes the new value in the same place in Helvetica, and the file is
+saved in full (no incremental update) without metadata, annotations, forms, bookmarks,
+attachments or encryption. Tested on a fake bill (`test/redact-core.test.mjs`): untouched text
+keeps its original font, every line and box survives, the 8 private values are replaced, and the
+random amounts still add up to the total.
+Open points before it replaces version 1 on the page:
+- License: MuPDF is AGPL-3.0. Giving the page to friends counts as distributing it, so the
+  cleaner tool's own source must be offered under the AGPL too. The Finova app is a separate
+  program and is not affected. (A commercial MuPDF license from Artifex is the alternative.)
+- Size: the WebAssembly file is 10.4 MB, published next to the page (artifact limit 15 MB).
+- Not verified: that the artifact frame allows WebAssembly to run.
+- New values are drawn in Helvetica, so they look slightly different from the bank's font.
+
 Code: `tools/pdf-cleaner/` — `clean-core.mjs` (the work), `page.html` (the page), `build.mjs`
 (puts the core into `dist/index.html`, which is what gets published), `test/clean-core.test.mjs`
 (runs on a fake bill: `node tools/pdf-cleaner/test/clean-core.test.mjs <folder with pdfjs-dist@4.10.38

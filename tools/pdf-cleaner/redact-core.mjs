@@ -1,0 +1,202 @@
+// redact-core.mjs — Finova PDF cleaner, version 2: change the bank's own PDF in place.
+//
+// Version 1 (clean-core.mjs) writes a brand-new PDF with plain text, which loses the bank's
+// fonts, lines, logos and structure. Here the original file is kept. Only the private values are
+// removed, with real redaction (MuPDF deletes the glyphs from the page content; a white box would
+// leave the old text underneath), and the new value is written in the same place.
+//
+// What stays from the bank's file: every other glyph with its original font and text encoding,
+// lines, boxes, logos, page sizes and the page structure. What changes: the redacted values
+// (drawn again in Helvetica), metadata, annotations, forms, bookmarks and attachments (removed),
+// and encryption (removed). The output is a full new save, never an incremental update.
+//
+// mupdf, pdf-lib and pdf.js are passed in, so this runs in a browser and in Node.
+
+import { PasswordNeeded, makeRng, makeRules, planRandomAmounts, pageTexts, fold, checkBalanceChain } from "./clean-core.mjs";
+
+/** Groups MuPDF characters into visual rows (a bank table row is often several MuPDF lines). */
+function visualRows(chars) {
+  const rows = [];
+  for (const ch of chars) {
+    const tol = Math.max(1.5, ch.size * 0.35);
+    let row = rows.find((r) => Math.abs(r.y - ch.origin[1]) <= tol);
+    if (!row) { row = { y: ch.origin[1], chars: [] }; rows.push(row); }
+    row.chars.push(ch);
+  }
+  rows.sort((a, b) => a.y - b.y);
+  for (const row of rows) {
+    row.chars.sort((a, b) => a.origin[0] - b.origin[0]);
+    const out = [];
+    let prev = null;
+    for (const ch of row.chars) {
+      if (prev) {
+        const gap = ch.quad[0] - prev.quad[2];
+        if (gap > ch.size * 0.25 && prev.c !== " " && ch.c !== " ") out.push({ ch: " ", src: null });
+      }
+      out.push({ ch: ch.c, src: ch });
+      prev = ch;
+    }
+    row.cells = out;
+    row.text = out.map((c) => c.ch).join("");
+  }
+  return rows;
+}
+
+/**
+ * Runs the rules over one row and returns the edits: which original characters to remove, and
+ * the text to write in their place. A later rule that overlaps an earlier edit merges with it.
+ */
+function editsForRow(row, rules, counts, leaks, ctx) {
+  let chars = row.cells.map((c) => ({ ...c, group: null }));
+  const groups = [];
+  for (const rule of rules) {
+    const text = chars.map((c) => c.ch).join("");
+    rule.re.lastIndex = 0;
+    const out = [];
+    let last = 0;
+    for (const m of text.matchAll(rule.re)) {
+      const replacement = rule.kind === "money" ? rule.replace(m, ctx) : rule.replace(...m);
+      if (replacement === m[0]) continue;
+      const span = chars.slice(m.index, m.index + m[0].length);
+      const group = { src: [], dead: false };
+      for (const c of span) {
+        if (c.group) { group.src.push(...c.group.src); c.group.dead = true; }
+        else if (c.src) group.src.push(c.src);
+      }
+      groups.push(group);
+      out.push(...chars.slice(last, m.index));
+      for (const ch of replacement) out.push({ ch, src: null, group });
+      last = m.index + m[0].length;
+      counts[rule.kind] = (counts[rule.kind] || 0) + 1;
+      if (rule.leak === true) leaks.add(m[0]);
+      else if (typeof rule.leak === "string") leaks.add(rule.leak);
+    }
+    out.push(...chars.slice(last));
+    chars = out;
+  }
+  return groups.filter((g) => !g.dead && g.src.length).map((g) => ({
+    src: g.src,
+    text: chars.filter((c) => c.group === g).map((c) => c.ch).join(""),
+  }));
+}
+
+const union = (quads) => quads.reduce((r, q) => [
+  Math.min(r[0], q[0], q[4]), Math.min(r[1], q[1], q[3]),
+  Math.max(r[2], q[2], q[6]), Math.max(r[3], q[5], q[7]),
+], [Infinity, Infinity, -Infinity, -Infinity]);
+
+/**
+ * @returns {{ cleanBytes, stats, chain, amounts, leaksFound, review, cleanText }}
+ */
+export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = [], amountMode = "random", k, seed }) {
+  const rng = makeRng(seed);
+  const factor = k ?? 2 + Math.floor(rng() * 4);
+
+  const doc = mupdf.Document.openDocument(data.slice(0), "application/pdf");
+  if (doc.needsPassword()) {
+    if (!password) throw new PasswordNeeded(false);
+    if (!doc.authenticatePassword(password)) throw new PasswordNeeded(true);
+  }
+  const pdf = doc.asPDF();
+  if (!pdf) throw new Error("not a PDF");
+
+  // 1. Read every character with its box, and build visual rows.
+  const pages = [];
+  for (let i = 0; i < doc.countPages(); i++) {
+    const page = pdf.loadPage(i);
+    const chars = [];
+    page.toStructuredText("preserve-whitespace").walk({
+      onChar(c, origin, font, size, quad) { chars.push({ c, origin, size, quad, font: font.getName() }); },
+    });
+    pages.push({ page, rows: visualRows(chars), bounds: page.getBounds() });
+  }
+
+  // 2. Plan the new amounts and run the rules (the same rules as version 1).
+  const originalText = pages.map((p) => p.rows.map((r) => r.text));
+  const plan = amountMode === "random" ? planRandomAmounts(originalText, rng) : null;
+  const rules = makeRules({ terms, k: factor, plan, rng, fakes: new Map() });
+  const counts = {};
+  const leaks = new Set();
+  const edits = pages.map((p, pageIndex) => p.rows.flatMap((row, line) =>
+    editsForRow(row, rules, counts, leaks, { page: pageIndex, line, amountIndex: 0 })));
+
+  // 3. Redact: the glyphs under each box are deleted from the page content.
+  pages.forEach((p, i) => {
+    if (!edits[i].length) return;
+    for (const e of edits[i]) {
+      e.rect = union(e.src.map((c) => c.quad));
+      const annot = p.page.createAnnotation("Redact");
+      annot.setRect(e.rect);
+    }
+    p.page.applyRedactions(false, mupdf.PDFPage.REDACT_IMAGE_NONE,
+      mupdf.PDFPage.REDACT_LINE_ART_NONE, mupdf.PDFPage.REDACT_TEXT_REMOVE);
+  });
+  const redacted = pdf.saveToBuffer("encrypt=none,garbage=4,compress").asUint8Array().slice(0);
+  doc.destroy?.();
+
+  // 4. Write the new values in place, and remove everything that can carry private data besides
+  //    the page text. pdf-lib always writes a full new file (no incremental update).
+  const { PDFDocument, StandardFonts, PDFName } = PDFLib;
+  const out = await PDFDocument.load(redacted, { updateMetadata: false });
+  const font = await out.embedFont(StandardFonts.Helvetica);
+  const safe = (s) => [...s].map((ch) => { try { font.encodeText(ch); return ch; } catch { return "?"; } }).join("");
+  out.getPages().forEach((page, i) => {
+    const [bx0, by0] = pages[i].bounds;
+    const height = page.getHeight();
+    for (const e of edits[i]) {
+      const first = e.src.reduce((a, b) => (b.origin[0] < a.origin[0] ? b : a));
+      page.drawText(safe(e.text), {
+        x: first.origin[0] - bx0,
+        y: height - (first.origin[1] - by0),
+        size: first.size,
+        font,
+      });
+    }
+    page.node.delete(PDFName.of("Annots"));
+  });
+  for (const key of ["Metadata", "AcroForm", "Outlines", "Names", "OpenAction", "PieceInfo", "StructTreeRoot"]) {
+    out.catalog.delete(PDFName.of(key));
+  }
+  const info = out.getInfoDict();
+  for (const key of info.keys()) info.delete(key);
+  out.setTitle("Finova test fixture");
+  out.setProducer("Finova PDF cleaner");
+  out.setCreator("Finova PDF cleaner");
+  const cleanBytes = await out.save({ useObjectStreams: true });
+
+  // 5. Leak check on the new file, as in version 1.
+  const texts = await pageTexts(pdfjs, cleanBytes);
+  const folded = fold(texts.join("\n"));
+  const digitsOnly = texts.join("\n").replace(/\D/g, "");
+  const leaksFound = [];
+  for (const original of leaks) {
+    const digits = original.replace(/\D/g, "");
+    if (fold(original) && folded.includes(fold(original))) leaksFound.push(original);
+    else if (digits.length >= 8 && digitsOnly.includes(digits)) leaksFound.push(original);
+  }
+
+  const review = [];
+  texts.forEach((t, page) => t.split("\n").forEach((line) => {
+    if (/\b(titular|nome|cliente|portador|pagador|favorecid[oa]|benefici[aá]ri[oa]|destinat[aá]ri[oa]|remetente|sr\.?|sra\.?)\b/i.test(line)
+        || /\b(pix|ted|doc|transf\w*)\b/i.test(line)) review.push({ page: page + 1, line });
+  }));
+
+  const allChars = pages.flatMap((p) => p.rows.flatMap((r) => r.cells.filter((c) => c.src)));
+  const stats = {
+    pages: pages.length,
+    pagesWithoutText: pages.filter((p) => !p.rows.length).length,
+    characters: allChars.length,
+    fonts: [...new Set(allChars.map((c) => c.src.font))].length,
+    edits: edits.flat().length,
+    replaced: counts,
+    hiddenValues: leaks.size,
+  };
+  return {
+    cleanBytes, factor, amountMode, stats, leaksFound, review, cleanText: texts,
+    amounts: plan ? { ...plan.adjusted } : null,
+    chain: {
+      original: checkBalanceChain(originalText.flat()),
+      clean: checkBalanceChain(texts.flatMap((t) => t.split("\n"))),
+    },
+  };
+}

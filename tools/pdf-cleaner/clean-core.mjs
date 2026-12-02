@@ -102,7 +102,7 @@ export function classifyLine(text) {
   return "other";
 }
 
-const MONEY_RE = /(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?![\d])(?!\s?%)/g;
+export const MONEY_RE = /(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?![\d])(?!\s?%)/g;
 
 /**
  * Random mode: plans every new amount BEFORE anything is written, because a fatura often prints
@@ -125,7 +125,7 @@ const MONEY_RE = /(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?![\d])(?!\s?%)/g
  *
  * Returns a map "page:line:n" → new signed value (negative = print a "-" in front).
  */
-function planRandomAmounts(pagesLines, rng) {
+export function planRandomAmounts(pagesLines, rng) {
   const random = (v) => BigInt(Math.max(1, Math.round(Number(v) * (0.5 + rng() * 1.5))));
   const offset = BigInt(Math.round(rng() * 500000));
   const entries = [];
@@ -198,7 +198,7 @@ function planRandomAmounts(pagesLines, rng) {
  * Builds the replacement rules. Order matters: money first (it changes length), then the
  * identity numbers (same length, digits only).
  */
-function makeRules({ terms, k, plan, rng, fakes }) {
+export function makeRules({ terms, k, plan, rng, fakes }) {
   const fakeDigits = (original) => {
     if (!fakes.has(original)) {
       fakes.set(original, original.replace(/\d/g, () => String(Math.floor(rng() * 10))));
@@ -357,7 +357,7 @@ async function readPages(doc) {
   return pages;
 }
 
-async function pageTexts(pdfjs, bytes) {
+export async function pageTexts(pdfjs, bytes) {
   const doc = await openPdf(pdfjs, bytes.slice(0));
   const pages = await readPages(doc);
   await doc.destroy();
