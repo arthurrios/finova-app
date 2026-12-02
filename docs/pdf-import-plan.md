@@ -1,6 +1,7 @@
 # PDF import plan — Finova 1.8.0
 
-Status: draft for Arthur's approval. Nothing is built yet.
+Status: draft for Arthur's approval. The PDF import is not built yet. Only the test tool for
+cleaning friends' PDFs exists (`tools/pdf-cleaner/`, §8.3).
 Branch: `feature/pdf-import` (from `release/v1.7.0`, tip `90e4f706`).
 Date: 2026-12-01.
 
@@ -621,7 +622,7 @@ Limits:
 
 - Scanned (image-only) PDFs have no text, so the page cannot clean them. It says so. We make our
   own scanned fixtures (§8.2 item 5).
-- Not proven on real bank PDFs yet. A test page (spike) runs first on one of Arthur's Nubank
+- Not proven on real bank PDFs yet. A test page (spike) runs first on one of Arthur's own BTG
   PDFs. It reports how pdf.js splits the text (whole words vs single letters) and whether the
   rebuilt page keeps the columns. The full page and its estimate come after that test.
 - Whether friends outside Arthur's Claude organization can open the link and save the file is
