@@ -14,6 +14,30 @@
 
 import { PasswordNeeded, makeRng, makeRules, planRandomAmounts, pageTexts, fold, checkBalanceChain } from "./clean-core.mjs";
 
+const PAYMENT_SLIP = /linha digit[aá]vel|c[oó]digo de barras|ficha de compensa[cç][aã]o|autentica[cç][aã]o mec[aâ]nica|pix copia e cola|qr ?code/i;
+
+/** Every decoded stream and string in the file, folded, for the whole-file leak check. */
+async function fileStrings(PDFLib, bytes) {
+  const { PDFDocument, PDFRawStream, PDFString, PDFHexString, decodePDFRawStream } = PDFLib;
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  const parts = [];
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    if (obj instanceof PDFRawStream) {
+      try { parts.push(new TextDecoder("latin1").decode(decodePDFRawStream(obj).decode())); }
+      catch { /* a filter pdf-lib cannot decode (images): already removed above */ }
+    }
+  }
+  const walk = (o, depth = 0) => {
+    if (!o || depth > 6) return;
+    if (o instanceof PDFString || o instanceof PDFHexString) { parts.push(o.decodeText()); return; }
+    if (o.entries) for (const [, v] of o.entries()) walk(v, depth + 1);
+    if (o.asArray) for (const v of o.asArray()) walk(v, depth + 1);
+  };
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) walk(obj.dict ?? obj);
+  walk(doc.context.trailerInfo.Info && doc.context.lookup(doc.context.trailerInfo.Info));
+  return fold(parts.join("\n"));
+}
+
 /** Groups MuPDF characters into visual rows (a bank table row is often several MuPDF lines). */
 function visualRows(chars) {
   const rows = [];
@@ -105,10 +129,16 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
   for (let i = 0; i < doc.countPages(); i++) {
     const page = pdf.loadPage(i);
     const chars = [];
-    page.toStructuredText("preserve-whitespace").walk({
+    const images = [];
+    page.toStructuredText("preserve-whitespace,preserve-images").walk({
       onChar(c, origin, font, size, quad) { chars.push({ c, origin, size, quad, font: font.getName() }); },
+      onImageBlock(bbox) { images.push(bbox); },
     });
-    pages.push({ page, rows: visualRows(chars), bounds: page.getBounds() });
+    const rows = visualRows(chars);
+    // A payment slip (boleto) or Pix page carries the amount, the payee and the payer in its
+    // barcode or QR code, drawn as an image OR as vector bars. Text rules cannot see inside them.
+    const paymentSlip = PAYMENT_SLIP.test(rows.map((r) => r.text).join("\n"));
+    pages.push({ page, rows, images, paymentSlip, bounds: page.getBounds() });
   }
 
   // 2. Plan the new amounts and run the rules (the same rules as version 1).
@@ -120,7 +150,22 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
   const edits = pages.map((p, pageIndex) => p.rows.flatMap((row, line) =>
     editsForRow(row, rules, counts, leaks, { page: pageIndex, line, amountIndex: 0 })));
 
-  // 3. Redact: the glyphs under each box are deleted from the page content.
+  // 3a. Images. A logo is harmless, but a barcode, a QR code, a signature or a scanned page is
+  //     not, and nothing here can tell them apart. So every image is removed. On a payment-slip
+  //     page, all vector drawing goes too (boletos often draw their barcode as thin bars).
+  const P = mupdf.PDFPage;
+  const removed = { images: 0, paymentSlipPages: 0 };
+  pages.forEach((p) => {
+    const rects = p.paymentSlip ? [p.bounds] : p.images;
+    if (!rects.length) return;
+    for (const rect of rects) p.page.createAnnotation("Redact").setRect(rect);
+    p.page.applyRedactions(false, P.REDACT_IMAGE_REMOVE,
+      p.paymentSlip ? P.REDACT_LINE_ART_REMOVE_IF_TOUCHED : P.REDACT_LINE_ART_NONE, P.REDACT_TEXT_NONE);
+    removed.images += p.images.length;
+    if (p.paymentSlip) removed.paymentSlipPages++;
+  });
+
+  // 3b. Text: the glyphs under each box are deleted from the page content.
   pages.forEach((p, i) => {
     if (!edits[i].length) return;
     for (const e of edits[i]) {
@@ -128,8 +173,7 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
       const annot = p.page.createAnnotation("Redact");
       annot.setRect(e.rect);
     }
-    p.page.applyRedactions(false, mupdf.PDFPage.REDACT_IMAGE_NONE,
-      mupdf.PDFPage.REDACT_LINE_ART_NONE, mupdf.PDFPage.REDACT_TEXT_REMOVE);
+    p.page.applyRedactions(false, P.REDACT_IMAGE_NONE, P.REDACT_LINE_ART_NONE, P.REDACT_TEXT_REMOVE);
   });
   const redacted = pdf.saveToBuffer("encrypt=none,garbage=4,compress").asUint8Array().slice(0);
   doc.destroy?.();
@@ -152,7 +196,8 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
         font,
       });
     }
-    page.node.delete(PDFName.of("Annots"));
+    // Page-level extras: a /Thumb is a picture of the ORIGINAL page, private values included.
+    for (const key of ["Annots", "Thumb", "Metadata", "PieceInfo", "B", "AA"]) page.node.delete(PDFName.of(key));
   });
   for (const key of ["Metadata", "AcroForm", "Outlines", "Names", "OpenAction", "PieceInfo", "StructTreeRoot"]) {
     out.catalog.delete(PDFName.of(key));
@@ -162,7 +207,16 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
   out.setTitle("Finova test fixture");
   out.setProducer("Finova PDF cleaner");
   out.setCreator("Finova PDF cleaner");
-  const cleanBytes = await out.save({ useObjectStreams: true });
+  // pdf-lib keeps objects that nothing points to any more (the old XMP, thumbnails, …) in the
+  // file. A last MuPDF save with garbage collection drops them.
+  const withOrphans = await out.save({ useObjectStreams: false });
+  const finalDoc = mupdf.Document.openDocument(withOrphans, "application/pdf");
+  const cleanBytes = finalDoc.asPDF().saveToBuffer("garbage=4,compress").asUint8Array().slice(0);
+  finalDoc.destroy?.();
+
+  // 4b. Leak check over the whole FILE, not just the page text: every decoded stream (XMP,
+  //     content, fonts) and every string object, read back from the saved bytes.
+  const fileText = await fileStrings(PDFLib, cleanBytes);
 
   // 5. Leak check on the new file, as in version 1.
   const texts = await pageTexts(pdfjs, cleanBytes);
@@ -173,6 +227,7 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
     const digits = original.replace(/\D/g, "");
     if (fold(original) && folded.includes(fold(original))) leaksFound.push(original);
     else if (digits.length >= 8 && digitsOnly.includes(digits)) leaksFound.push(original);
+    else if (original.trim().length >= 4 && fileText.includes(fold(original))) leaksFound.push(`${original} (inside the file)`);
   }
 
   const review = [];
@@ -188,6 +243,8 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
     characters: allChars.length,
     fonts: [...new Set(allChars.map((c) => c.src.font))].length,
     edits: edits.flat().length,
+    imagesRemoved: removed.images,
+    paymentSlipPagesWiped: removed.paymentSlipPages,
     replaced: counts,
     hiddenValues: leaks.size,
   };

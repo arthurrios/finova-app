@@ -89,4 +89,71 @@ console.log("kept pieces:", JSON.stringify(kept.map((i) => [i.str, i.font])));
 console.log("all pieces:", JSON.stringify(after.items.map((i) => [i.str, i.font])));
 console.log("fonts before:", [...origFonts], "paths before/after:", before.paths, after.paths);
 
+// ---------------------------------------------------------------- images, thumbnails, metadata, boleto
+
+const PNG_1x1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+async function riskyBill() {
+  const { PDFDocument, StandardFonts, PDFName, PDFString, rgb } = PDFLib;
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.TimesRoman);
+  const png = await doc.embedPng(Buffer.from(PNG_1x1, "base64"));
+  const p1 = doc.addPage([595, 842]);
+  p1.drawImage(png, { x: 480, y: 780, width: 60, height: 30 });            // "logo"
+  p1.drawText(`Titular: ${NAME}`, { x: 40, y: 770, size: 10, font });
+  p1.drawText("CPF: 987.654.321-00", { x: 40, y: 755, size: 10, font });
+  p1.drawLine({ start: { x: 30, y: 740 }, end: { x: 565, y: 740 }, thickness: 1 });
+  // A thumbnail of the original page and page-level XMP, both carrying private data.
+  p1.node.set(PDFName.of("Thumb"), png.ref);
+  const xmp = doc.context.stream(`<x:xmpmeta><dc:creator>${NAME} 987.654.321-00</dc:creator></x:xmpmeta>`, { Type: "Metadata", Subtype: "XML" });
+  p1.node.set(PDFName.of("Metadata"), doc.context.register(xmp));
+  doc.catalog.set(PDFName.of("Metadata"), doc.context.register(doc.context.stream(`<x:xmpmeta>${NAME}</x:xmpmeta>`)));
+  p1.node.set(PDFName.of("PieceInfo"), doc.context.obj({ Note: PDFString.of(NAME) }));
+  // Page 2: a boleto with vector barcode bars and a QR image.
+  const p2 = doc.addPage([595, 842]);
+  p2.drawText("Ficha de compensação", { x: 40, y: 800, size: 10, font });
+  p2.drawText("Linha digitável 34191.79001 01043.510047 91020.150008 8 99990000143800", { x: 40, y: 780, size: 9, font });
+  p2.drawText("Valor do documento R$ 1.438,00", { x: 40, y: 765, size: 9, font });
+  for (let i = 0; i < 40; i++) p2.drawRectangle({ x: 40 + i * 5, y: 700, width: (i % 3) + 1, height: 40, color: rgb(0, 0, 0) });
+  p2.drawImage(png, { x: 400, y: 680, width: 80, height: 80 });               // "QR"
+  return new Uint8Array(await doc.save());
+}
+
+async function perPage(bytes) {
+  const doc = await pdfjs.getDocument({ data: bytes.slice(0), verbosity: 0 }).promise;
+  const out = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const ops = await (await doc.getPage(n)).getOperatorList();
+    out.push({
+      images: ops.fnArray.filter((f) => f === pdfjs.OPS.paintImageXObject || f === pdfjs.OPS.paintInlineImageXObject).length,
+      paths: ops.fnArray.filter((f) => f === pdfjs.OPS.constructPath).length,
+    });
+  }
+  await doc.destroy();
+  return out;
+}
+
+const risky = await riskyBill();
+const rb = await perPage(risky);
+assert.ok(rb[0].images >= 1 && rb[1].images >= 1 && rb[1].paths >= 40, "sanity: the risky bill has images and bars");
+const rr = await redactPdf({ mupdf, PDFLib, pdfjs, data: risky, terms: [NAME], seed: 3 });
+const ra = await perPage(rr.cleanBytes);
+console.log("risky before:", JSON.stringify(rb), "after:", JSON.stringify(ra), "stats:", JSON.stringify(rr.stats));
+assert.deepEqual(rr.leaksFound, [], "whole-file leak check");
+assert.equal(ra[0].images, 0, "page 1: the image is removed");
+assert.equal(ra[0].paths, rb[0].paths, "page 1: lines are kept");
+assert.equal(ra[1].images, 0, "boleto page: QR image removed");
+assert.equal(ra[1].paths, 0, "boleto page: barcode bars removed");
+assert.equal(rr.stats.paymentSlipPagesWiped, 1);
+const reloaded = await PDFLib.PDFDocument.load(rr.cleanBytes, { updateMetadata: false });
+const node = reloaded.getPages()[0].node;
+for (const key of ["Thumb", "Metadata", "PieceInfo"]) assert.equal(node.get(PDFLib.PDFName.of(key)), undefined, `page /${key} removed`);
+assert.equal(reloaded.catalog.get(PDFLib.PDFName.of("Metadata")), undefined, "document XMP removed");
+// Raw check, independent of the cleaner's own leak check: no decoded stream holds the name.
+for (const [, obj] of reloaded.context.enumerateIndirectObjects()) {
+  if (obj instanceof PDFLib.PDFRawStream) {
+    let txt = ""; try { txt = new TextDecoder("latin1").decode(PDFLib.decodePDFRawStream(obj).decode()); } catch {}
+    assert.ok(!txt.includes("Joana") && !txt.includes("987.654.321-00"), "a stream still holds private data");
+  }
+}
+
 console.log("OK: all checks passed");

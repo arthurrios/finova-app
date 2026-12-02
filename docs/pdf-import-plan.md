@@ -644,9 +644,22 @@ MuPDF (WebAssembly build, npm `mupdf@1.28.6`) reads each character with its box,
 pick the private values, MuPDF REDACTS them (deletes those glyphs from the page content, not a
 white box over them), pdf-lib writes the new value in the same place in Helvetica, and the file is
 saved in full (no incremental update) without metadata, annotations, forms, bookmarks,
-attachments or encryption. Tested on a fake bill (`test/redact-core.test.mjs`): untouched text
-keeps its original font, every line and box survives, the 8 private values are replaced, and the
-random amounts still add up to the total.
+attachments or encryption.
+What it removes besides text, because the text rules cannot see inside it:
+- **Every image.** A logo is harmless, but a boleto barcode, a Pix QR code, a signature or a
+  scanned page is not, and the tool cannot tell them apart. So logos are lost too.
+- **Payment-slip pages** (text like "linha digitável", "código de barras", "ficha de
+  compensação", "Pix copia e cola", "QR code"): all images AND all vector drawing on that page,
+  because boletos often draw the barcode as thin bars. The page's text is still cleaned and kept.
+- Per page: `/Thumb` (a picture of the ORIGINAL page), `/Metadata`, `/PieceInfo`, `/Annots`.
+- Objects nothing points to any more: pdf-lib keeps them in the file, so a last MuPDF save with
+  garbage collection drops them. (The whole-file leak check found the old XMP this way.)
+Leak check: page text (pdf.js) AND every decoded stream and string object in the saved file.
+Tested on fake files (`test/redact-core.test.mjs`): untouched text keeps its original font; lines
+and boxes survive outside payment-slip pages; the private values are replaced and the random
+amounts still add up; a logo image, a page thumbnail, page and document XMP and a boleto page
+(QR image + 40 barcode bars) all carrying private data leave nothing behind.
+Not covered: a QR code or barcode drawn as vectors on a page WITHOUT payment-slip words stays.
 Open points before it replaces version 1 on the page:
 - License: MuPDF is AGPL-3.0. Giving the page to friends counts as distributing it, so the
   cleaner tool's own source must be offered under the AGPL too. The Finova app is a separate
