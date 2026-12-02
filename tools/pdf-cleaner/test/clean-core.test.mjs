@@ -90,7 +90,7 @@ for (const v of ["370,35", "300,00", "3.703,68", "-60,03", "4.314,00"]) {
 }
 assert.equal(370.35 + 300 + 3703.68 - 60.03, 4314.0);
 // Dates, parcela marker, merchants and the interest rate stay.
-for (const keep of ["05/11", "3/10", "MERCADO BOM PRECO", "14,25%"]) {
+for (const keep of ["05/11", "3/10", "PARCELA", "14,25%", "Total desta fatura"]) {
   assert.ok(text.includes(keep), `lost ${keep}`);
 }
 // The one-letter-per-piece name was found too.
@@ -183,16 +183,26 @@ for (const seed of [31, 32, 33]) {
   assert.notEqual(val(/Limite/), 500000, "limit is changed too");
 }
 
-// A name nobody typed in stays, and the leak check cannot know it. The "Titular" line is listed
-// for a person to read instead.
+// Nothing typed in: names, streets and merchants are still replaced (words.mjs). The "Titular"
+// line is still listed for a person to read.
 const forgot = await cleanPdf({ pdfjs, PDFLib, data: bytes, terms: [], seed: 1 });
 assert.deepEqual(forgot.leaksFound, []);
-assert.ok(forgot.cleanText.join("\n").includes("Joana Exemplar"), "untyped name stays (documented limit)");
+assert.ok(!/Joana|Exemplar|Teste|Palmeiras|Falsas/.test(forgot.cleanText.join("\n")), "names are hidden without typing them");
 assert.ok(forgot.review.some((r) => r.line.includes("Titular")), "Titular line is listed for review");
 
 // ---------------------------------------------------------------- not a PDF / password
 
 await assert.rejects(cleanPdf({ pdfjs, PDFLib, data: new TextEncoder().encode("hello") }));
 assert.ok(new PasswordNeeded(true).wrong);
+
+// Merchant names are replaced too, the same way for the same key, differently for another key.
+for (const w of ["BOM", "PRECO", "Fictício"]) assert.ok(!text.includes(w), `${w} should be replaced`);
+const k1 = await cleanPdf({ pdfjs, PDFLib, data: bytes, seed: 1, wordKey: "friend-a" });
+const k2 = await cleanPdf({ pdfjs, PDFLib, data: bytes, seed: 2, wordKey: "friend-a" });
+const k3 = await cleanPdf({ pdfjs, PDFLib, data: bytes, seed: 1, wordKey: "friend-b" });
+const merchant = (r) => r.cleanText.join("\n").split("\n").find((l) => l.startsWith("05/11")).replace(/R\$.*/, "").trim();
+assert.equal(merchant(k1), merchant(k2), "same key: same fake merchant");
+assert.notEqual(merchant(k1), merchant(k3), "other key: other fake merchant");
+console.log("merchant with key a / b:", merchant(k1), "/", merchant(k3));
 
 console.log("OK: all checks passed");

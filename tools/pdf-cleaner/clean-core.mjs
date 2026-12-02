@@ -1,4 +1,6 @@
 // clean-core.mjs — Finova PDF cleaner, the part that does the work.
+
+import { fakeWord, isVocabulary, WORD_RE } from "./words.mjs";
 //
 // Reads a bank PDF with pdf.js, replaces private data, and writes a BRAND-NEW PDF with pdf-lib.
 // The bank's PDF is never edited: its fonts often lack the glyphs new text would need, and an
@@ -33,6 +35,11 @@ export function makeRng(seed = (Math.random() * 2 ** 32) >>> 0) {
 const ACCENTS = {
   a: "aáàâãä", e: "eéèêë", i: "iíìîï", o: "oóòôõö", u: "uúùûü", c: "cç", n: "nñ",
 };
+
+/** Every word in a text, folded, for the word-by-word leak check. */
+export function wordSet(text) {
+  return new Set([...text.matchAll(WORD_RE)].map((m) => fold(m[0])));
+}
 
 /** Lower case, no accents, no spaces. Used by the leak check. */
 export function fold(text) {
@@ -198,7 +205,7 @@ export function planRandomAmounts(pagesLines, rng) {
  * Builds the replacement rules. Order matters: money first (it changes length), then the
  * identity numbers (same length, digits only).
  */
-export function makeRules({ terms, k, plan, rng, fakes }) {
+export function makeRules({ terms, k, plan, rng, fakes, wordKey = String(rng()) }) {
   const fakeDigits = (original) => {
     if (!fakes.has(original)) {
       fakes.set(original, original.replace(/\d/g, () => String(Math.floor(rng() * 10))));
@@ -250,6 +257,20 @@ export function makeRules({ terms, k, plan, rng, fakes }) {
 
   // Email: also hide the letters, not just the digits.
   rules[rules.findIndex((r) => r.kind === "email")].replace = () => "email@exemplo.com";
+
+  // Last: every word that is not statement vocabulary becomes a fake word (names, streets,
+  // cities, merchants). See words.mjs. The originals go in their own leak set, checked word by
+  // word (a substring check would find "ana" inside "banana").
+  rules.wordLeaks = new Set();
+  rules.push({
+    kind: "word",
+    re: WORD_RE,
+    replace: (m) => {
+      if (isVocabulary(m)) return m;
+      rules.wordLeaks.add(m);
+      return fakeWord(m, wordKey);
+    },
+  });
   return rules;
 }
 
@@ -376,9 +397,10 @@ export async function pageTexts(pdfjs, bytes) {
  * @param {number} [o.k] amount multiplier, a whole number 2–5; random when absent
  * @param {number} [o.seed] for tests only
  */
-export async function cleanPdf({ pdfjs, PDFLib, data, password, terms = [], k, seed, amountMode = "scale" }) {
+export async function cleanPdf({ pdfjs, PDFLib, data, password, terms = [], k, seed, amountMode = "scale", wordKey }) {
   const rng = makeRng(seed);
   const factor = k ?? 2 + Math.floor(rng() * 4);
+  wordKey ??= String(rng());
   const doc = await openPdf(pdfjs, data.slice(0), password);
   const pages = await readPages(doc);
   await doc.destroy();
@@ -388,7 +410,7 @@ export async function cleanPdf({ pdfjs, PDFLib, data, password, terms = [], k, s
   const pageLines = pages.map((p) => buildLines(p.items));
   const originalText = pageLines.map((lines) => lines.map((l) => l.chars.map((c) => c.ch).join("")));
   const plan = amountMode === "random" ? planRandomAmounts(originalText, rng) : null;
-  const rules = makeRules({ terms, k: factor, plan, rng, fakes: new Map() });
+  const rules = makeRules({ terms, k: factor, plan, rng, fakes: new Map(), wordKey });
 
   // Clean every line, then give each piece back its new text.
   const cleanedPages = pages.map((page, pageIndex) => {
@@ -446,6 +468,8 @@ export async function cleanPdf({ pdfjs, PDFLib, data, password, terms = [], k, s
     if (fold(original) && folded.includes(fold(original))) found.push(original);
     else if (digits.length >= 8 && digitsOnly.includes(digits)) found.push(original);
   }
+  const outWords = wordSet(texts.join("\n"));
+  for (const w of rules.wordLeaks) if (outWords.has(fold(w))) found.push(w);
 
   // Facts for the test report.
   const all = pages.flatMap((p) => p.items).filter((it) => it.str.trim());
@@ -460,6 +484,7 @@ export async function cleanPdf({ pdfjs, PDFLib, data, password, terms = [], k, s
     rotatedPages: pages.filter((p) => p.rotate).length,
     replaced: counts,
     hiddenValues: leaks.size,
+    wordsReplaced: rules.wordLeaks.size,
   };
 
   // Lines a person must read. The leak check only knows what we replaced; a name nobody typed in

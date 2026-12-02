@@ -83,8 +83,9 @@ assert.notDeepEqual(rows.map(Math.abs), [12345, 10000, 123456, 2001]);
 // The bank's own format survived: lines and boxes, and the untouched text in its original font.
 assert.equal(after.paths, before.paths, "every line and box is still there");
 const origFonts = new Set(before.items.map((i) => i.fontName));
-const kept = after.items.filter((i) => /MERCADO|POSTO|Lançamento|Banco Fict/.test(i.str));
+const kept = after.items.filter((i) => /MERCADO|POSTO|Lançamento|Total desta/.test(i.str));
 assert.ok(kept.length >= 4);
+assert.ok(kept.every((i) => i.font === "serif"), "kept words keep the bank font");
 console.log("kept pieces:", JSON.stringify(kept.map((i) => [i.str, i.font])));
 console.log("all pieces:", JSON.stringify(after.items.map((i) => [i.str, i.font])));
 console.log("fonts before:", [...origFonts], "paths before/after:", before.paths, after.paths);
@@ -184,5 +185,51 @@ assert.ok(at(842 - 775).length && at(842 - 775).every((c) => c === "1,1,1"), "wh
 assert.ok(at(842 - 740).length && at(842 - 740).every((c) => c === "0.8,0,0"), "red CPF stays red");
 assert.ok(at(842 - 700).length && at(842 - 700).every((c) => c === "0,0,0"), "black amount stays black");
 assert.deepEqual(dark.leaksFound, []);
+
+// ---------------------------------------------------------------- names without typing
+
+async function namesBill() {
+  const { PDFDocument, StandardFonts } = PDFLib;
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.TimesRoman);
+  const page = doc.addPage([595, 842]);
+  const t = (s, y) => page.drawText(s, { x: 40, y, size: 10, font });
+  t("Extrato de conta corrente", 800);
+  t("Cliente: Marcelo Albuquerque Pinheiro", 780);
+  t("Endereço: Avenida Paulista, Bela Vista, São Paulo", 765);
+  t("03/11 PIX ENVIADO MARIA SOUZA -150,00", 740);
+  t("04/11 PIX RECEBIDO Roberto Carvalho 300,00", 725);
+  t("05/11 COMPRA NETFLIX ASSINATURA -55,90", 710);
+  t("06/11 SUPERMERCADO ZAFFARI -230,45", 695);
+  return new Uint8Array(await doc.save());
+}
+// Overlapping rules keep the whole value: label, digits and separators.
+async function accountBill() {
+  const { PDFDocument, StandardFonts } = PDFLib;
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.TimesRoman);
+  const page = doc.addPage([595, 842]);
+  page.drawText("Agência 0001 Conta 123456-7", { x: 40, y: 800, size: 10, font });
+  page.drawText("Endereço: Rua X, 123 — CEP 01234-567", { x: 40, y: 780, size: 10, font });
+  return new Uint8Array(await doc.save());
+}
+const ab = await redactPdf({ mupdf, PDFLib, pdfjs, data: await accountBill(), seed: 2 });
+const at2 = ab.cleanText.join("\n");
+console.log("account bill:", JSON.stringify(at2));
+assert.match(at2, /Agência \d{4} Conta \d{6}-\d/, "account keeps its label and shape");
+assert.match(at2, /CEP \d{5}-\d{3}/, "CEP keeps its shape");
+assert.ok(!at2.includes("123456") && !at2.includes("01234-567"));
+assert.deepEqual(ab.leaksFound, []);
+
+const nb = await redactPdf({ mupdf, PDFLib, pdfjs, data: await namesBill(), seed: 9 });
+const nt = nb.cleanText.join("\n");
+console.log("--- names bill, nothing typed ---\n" + nt + "\n---", "words replaced:", nb.stats.wordsReplaced);
+for (const w of ["Marcelo", "Albuquerque", "Pinheiro", "Paulista", "Bela", "São Paulo", "MARIA", "SOUZA", "Roberto", "Carvalho", "NETFLIX", "ZAFFARI"]) {
+  assert.ok(!nt.includes(w), `${w} should be replaced`);
+}
+for (const w of ["Cliente", "PIX ENVIADO", "PIX RECEBIDO", "COMPRA", "SUPERMERCADO", "Extrato de conta corrente"]) {
+  assert.ok(nt.includes(w), `${w} should stay`);
+}
+assert.deepEqual(nb.leaksFound, []);
 
 console.log("OK: all checks passed");

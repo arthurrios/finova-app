@@ -676,11 +676,32 @@ Status (2026-12-01): Arthur chose MuPDF. The page (version 4) now cleans in plac
 - Verified in a local browser (example bill, MuPDF path and forced fallback). NOT verified inside
   Claude's artifact viewer (WebAssembly, `downloads`) or on a real BTG PDF.
 
+**Version 7 (2026-12-01): names hidden automatically, Finova's look.** Arthur asked that friends
+type nothing. `tools/pdf-cleaner/words.mjs` keeps only words on a list of statement vocabulary
+(labels like Total/Saldo/Fatura, payment rails like PIX/TED/COMPRA, months, bank and card-brand
+names, generic shop types like Supermercado/Posto, street types, small function words). Every
+other word becomes a pronounceable fake word of the same length and case: people's names,
+streets, cities, merchants, PIX counterparties — including names nobody would think to type.
+- The fake word comes from a keyed hash. The page keeps one random key per browser, so one
+  friend's files stay consistent (the same store has the same fake name every month, which the
+  installment matching in §6.3 needs), and nobody without the key can map a name back.
+- Cost: merchant names in friends' files are fake, so they cannot test category suggestions;
+  an unknown label word becomes fake too (it shows in the preview).
+- New values are squeezed sideways (Tz) to fit the width of the text they replace, so a wider
+  fake word never runs into the next word or amount.
+- Leak check for words is word-by-word on the page text and the file's string objects (not font
+  programs, where a font named "Times" would match the word "times").
+- Typing extra words is now optional and collapsed.
+- The page uses Finova's design system (Colors, Lato, 48 px controls, 8/12 px corners), light only
+  like the app.
+- Fixed on the way: when two rules hit the same spot ("Conta 123456-7": account rule, then the
+  long-number rule) the in-place path lost the label and separators; now the whole value is kept.
+
 Code: `tools/pdf-cleaner/` — `clean-core.mjs` (the work), `page.html` (the page), `build.mjs`
 (puts both cores into `dist/index.html` and copies the MuPDF .wasm and the source files into `dist/`; run it with the folder that holds `node_modules/mupdf@1.28.6`), `test/clean-core.test.mjs`
 (runs on a fake bill: `node tools/pdf-cleaner/test/clean-core.test.mjs <folder with pdfjs-dist@4.10.38
 and pdf-lib@1.17.1 in node_modules>`). Published as a private artifact on 2026-12-01:
-https://claude.ai/artifact/WeiGjQA1XZUuXpDEihiAQA (version 6, in place with MuPDF).
+https://claude.ai/artifact/WeiGjQA1XZUuXpDEihiAQA (version 7, in place with MuPDF, automatic names).
 
 Tests:
 

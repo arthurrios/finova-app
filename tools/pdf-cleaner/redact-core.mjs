@@ -12,7 +12,7 @@
 //
 // mupdf, pdf-lib and pdf.js are passed in, so this runs in a browser and in Node.
 
-import { PasswordNeeded, makeRng, makeRules, planRandomAmounts, pageTexts, fold, checkBalanceChain } from "./clean-core.mjs";
+import { PasswordNeeded, makeRng, makeRules, planRandomAmounts, pageTexts, fold, checkBalanceChain, wordSet } from "./clean-core.mjs";
 
 const PAYMENT_SLIP = /linha digit[aá]vel|c[oó]digo de barras|ficha de compensa[cç][aã]o|autentica[cç][aã]o mec[aâ]nica|pix copia e cola|qr ?code/i;
 
@@ -33,9 +33,10 @@ async function fileStrings(PDFLib, bytes) {
     if (o.entries) for (const [, v] of o.entries()) walk(v, depth + 1);
     if (o.asArray) for (const v of o.asArray()) walk(v, depth + 1);
   };
+  const streamCount = parts.length;
   for (const [, obj] of doc.context.enumerateIndirectObjects()) walk(obj.dict ?? obj);
   walk(doc.context.trailerInfo.Info && doc.context.lookup(doc.context.trailerInfo.Info));
-  return fold(parts.join("\n"));
+  return { all: fold(parts.join("\n")), strings: parts.slice(streamCount).join("\n") };
 }
 
 /** Groups MuPDF characters into visual rows (a bank table row is often several MuPDF lines). */
@@ -70,6 +71,8 @@ function visualRows(chars) {
  * Runs the rules over one row and returns the edits: which original characters to remove, and
  * the text to write in their place. A later rule that overlaps an earlier edit merges with it.
  */
+const root = (g) => { while (g && g.into) g = g.into; return g; };
+
 function editsForRow(row, rules, counts, leaks, ctx) {
   let chars = row.cells.map((c) => ({ ...c, group: null }));
   const groups = [];
@@ -82,10 +85,12 @@ function editsForRow(row, rules, counts, leaks, ctx) {
       const replacement = rule.kind === "money" ? rule.replace(m, ctx) : rule.replace(...m);
       if (replacement === m[0]) continue;
       const span = chars.slice(m.index, m.index + m[0].length);
-      const group = { src: [], dead: false };
+      const group = { src: [], dead: false, into: null };
       for (const c of span) {
-        if (c.group) { group.src.push(...c.group.src); c.group.dead = true; }
-        else if (c.src) group.src.push(c.src);
+        const g = root(c.group);
+        if (g && g !== group) {
+          if (!g.dead) { group.src.push(...g.src); g.dead = true; g.into = group; }
+        } else if (!g && c.src) group.src.push(c.src);
       }
       groups.push(group);
       out.push(...chars.slice(last, m.index));
@@ -98,9 +103,12 @@ function editsForRow(row, rules, counts, leaks, ctx) {
     out.push(...chars.slice(last));
     chars = out;
   }
+  // A group merged into a later one hands over ALL its characters: the ones the later rule did
+  // not touch too ("Conta 123456-7" → account rule, then "123456" → long-number rule: the text
+  // drawn is still "Conta 848222-2", not just "848222").
   return groups.filter((g) => !g.dead && g.src.length).map((g) => ({
     src: g.src,
-    text: chars.filter((c) => c.group === g).map((c) => c.ch).join(""),
+    text: chars.filter((c) => root(c.group) === g).map((c) => c.ch).join(""),
   }));
 }
 
@@ -112,9 +120,10 @@ const union = (quads) => quads.reduce((r, q) => [
 /**
  * @returns {{ cleanBytes, stats, chain, amounts, leaksFound, review, cleanText }}
  */
-export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = [], amountMode = "random", k, seed }) {
+export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = [], amountMode = "random", k, seed, wordKey }) {
   const rng = makeRng(seed);
   const factor = k ?? 2 + Math.floor(rng() * 4);
+  wordKey ??= String(rng());
 
   const doc = mupdf.Document.openDocument(data.slice(0), "application/pdf");
   if (doc.needsPassword()) {
@@ -144,7 +153,7 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
   // 2. Plan the new amounts and run the rules (the same rules as version 1).
   const originalText = pages.map((p) => p.rows.map((r) => r.text));
   const plan = amountMode === "random" ? planRandomAmounts(originalText, rng) : null;
-  const rules = makeRules({ terms, k: factor, plan, rng, fakes: new Map() });
+  const rules = makeRules({ terms, k: factor, plan, rng, fakes: new Map(), wordKey });
   const counts = {};
   const leaks = new Set();
   const edits = pages.map((p, pageIndex) => p.rows.flatMap((row, line) =>
@@ -180,7 +189,9 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
 
   // 4. Write the new values in place, and remove everything that can carry private data besides
   //    the page text. pdf-lib always writes a full new file (no incremental update).
-  const { PDFDocument, StandardFonts, PDFName, rgb, grayscale, cmyk } = PDFLib;
+  const { PDFDocument, StandardFonts, PDFName, rgb, grayscale, cmyk, pushGraphicsState, popGraphicsState,
+    beginText, endText, setFontAndSize, setTextMatrix, showText, setFillingColor, PDFOperator,
+    PDFOperatorNames, asPDFNumber } = PDFLib;
   // The new value takes the color of the text it replaces (white text on a dark band stays white).
   // MuPDF gives the color as components of the text's color space: 1 = gray, 3 = RGB, 4 = CMYK.
   const toColor = (c) => {
@@ -198,13 +209,25 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
     const height = page.getHeight();
     for (const e of edits[i]) {
       const first = e.src.reduce((a, b) => (b.origin[0] < a.origin[0] ? b : a));
-      page.drawText(safe(e.text), {
-        x: first.origin[0] - bx0,
-        y: height - (first.origin[1] - by0),
-        size: first.size,
-        color: toColor(first.color),
-        font,
-      });
+      const text = safe(e.text);
+      // Same font size as the bank's text, squeezed sideways (Tz) so it fits the width of what it
+      // replaces: Helvetica is wider than most bank fonts, and a fake word must not run into the
+      // next word or amount.
+      const room = e.rect[2] - e.rect[0];
+      const natural = font.widthOfTextAtSize(text, first.size);
+      const squeeze = natural > room && room > 0 ? Math.max(50, (100 * room) / natural) : 100;
+      const fontKey = page.node.newFontDictionary(font.name, font.ref);
+      page.pushOperators(
+        pushGraphicsState(),
+        setFillingColor(toColor(first.color)),
+        beginText(),
+        setFontAndSize(fontKey, first.size),
+        PDFOperator.of(PDFOperatorNames.SetTextHorizontalScaling, [asPDFNumber(squeeze)]),
+        setTextMatrix(1, 0, 0, 1, first.origin[0] - bx0, height - (first.origin[1] - by0)),
+        showText(font.encodeText(text)),
+        endText(),
+        popGraphicsState(),
+      );
     }
     // Page-level extras: a /Thumb is a picture of the ORIGINAL page, private values included.
     for (const key of ["Annots", "Thumb", "Metadata", "PieceInfo", "B", "AA"]) page.node.delete(PDFName.of(key));
@@ -226,7 +249,7 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
 
   // 4b. Leak check over the whole FILE, not just the page text: every decoded stream (XMP,
   //     content, fonts) and every string object, read back from the saved bytes.
-  const fileText = await fileStrings(PDFLib, cleanBytes);
+  const { all: fileText, strings: fileWords } = await fileStrings(PDFLib, cleanBytes);
 
   // 5. Leak check on the new file, as in version 1.
   const texts = await pageTexts(pdfjs, cleanBytes);
@@ -239,6 +262,10 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
     else if (digits.length >= 8 && digitsOnly.includes(digits)) leaksFound.push(original);
     else if (original.trim().length >= 4 && fileText.includes(fold(original))) leaksFound.push(`${original} (inside the file)`);
   }
+  // Words: page text and the file's string objects (metadata, names), whole words only. Font
+  // programs are left out on purpose: a font named "Times" must not count as the word "times".
+  const outWords = wordSet(texts.join("\n") + "\n" + fileWords);
+  for (const w of rules.wordLeaks) if (outWords.has(fold(w))) leaksFound.push(w);
 
   const review = [];
   texts.forEach((t, page) => t.split("\n").forEach((line) => {
@@ -257,6 +284,7 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
     paymentSlipPagesWiped: removed.paymentSlipPages,
     replaced: counts,
     hiddenValues: leaks.size,
+    wordsReplaced: rules.wordLeaks.size,
   };
   return {
     cleanBytes, factor, amountMode, stats, leaksFound, review, cleanText: texts,

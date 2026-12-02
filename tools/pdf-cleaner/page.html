@@ -2,90 +2,87 @@
 <title>Finova PDF Cleaner</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap">
 <style>
-/* Layout: one narrow working column; the before/after pages sit side by side, stacked on phones. */
+/* Finova's own design system (Finova/Sources/Core/Constants): Colors, Fonts (Lato), Metrics
+   (4 px grid, 48 px controls), CornerRadius. The app is light-only, so this page is too.
+   Layout: one narrow column of cards, like a Finova settings screen. */
 :root {
-  --bg: #f6f4f7;
-  --surface: #ffffff;
-  --fg: #1d1820;
-  --muted: #6b6270;
-  --line: #e2dce6;
-  --accent: #b0127a;      /* Finova magenta */
-  --accent-fg: #ffffff;
-  --ok: #157a4a;
-  --ok-bg: #e5f4ec;
-  --bad: #b42318;
-  --bad-bg: #fdecea;
-  --display: "Space Grotesk", "Inter", system-ui, sans-serif;
-  --text: "Inter", system-ui, -apple-system, sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --gray100: #F9FBF9; --gray200: #EFF0EF; --gray300: #E5E6E5; --gray400: #A1A2A1;
+  --gray500: #676767; --gray600: #494A49; --gray700: #0F0F0F;
+  --magenta: #DA4BDD; --magenta-low: rgba(220, 84, 222, 0.05);
+  --green: #1FA342; --green-low: rgba(31, 163, 66, 0.06);
+  --red: #D93A4A; --red-low: rgba(217, 58, 74, 0.06);
+  --amber: #F59E0B;
+  --font: "Lato", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --r-small: 4px; --r-large: 8px; --r-xl: 12px;
+  color-scheme: light;
 }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #151217; --surface: #1f1b22; --fg: #f1ecf3; --muted: #a79eac; --line: #342d39;
-  --accent: #ec5fb8; --accent-fg: #1a0b14; --ok: #5fd39a; --ok-bg: #13291e; --bad: #ff8a80; --bad-bg: #3a1714;
-  color-scheme: dark;
-} }
-:root[data-theme="dark"] {
-  --bg: #151217; --surface: #1f1b22; --fg: #f1ecf3; --muted: #a79eac; --line: #342d39;
-  --accent: #ec5fb8; --accent-fg: #1a0b14; --ok: #5fd39a; --ok-bg: #13291e; --bad: #ff8a80; --bad-bg: #3a1714;
-  color-scheme: dark;
-}
+[hidden] { display: none !important; }
 body {
-  background: var(--bg); color: var(--fg); font-family: var(--text); font-size: 15px; line-height: 1.5;
+  background: var(--gray200); color: var(--gray700); font-family: var(--font); font-size: 14px; line-height: 1.45;
   padding-left: max(16px, env(safe-area-inset-left, 0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px));
   padding-block: 24px 48px;
 }
-main { max-width: 920px; margin: 0 auto; display: grid; gap: 20px; }
-h1, h2 { font-family: var(--display); text-wrap: balance; margin: 0; }
-h1 { font-size: 1.9rem; letter-spacing: -0.01em; }
-h2 { font-size: 1.1rem; }
+main { max-width: 720px; margin: 0 auto; display: grid; gap: 16px; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 14px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gray600); }
+.brand::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--magenta); }
+h1 { font-size: 28px; font-weight: 900; line-height: 1.15; margin: 0; text-wrap: balance; }
+h2 { font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; margin: 0; color: var(--gray600); }
 p { margin: 0; max-width: 65ch; }
-.lede { color: var(--muted); }
-.promise { display: flex; gap: 8px; align-items: baseline; font-size: 0.92rem; }
-.promise strong { color: var(--ok); }
-section.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: grid; gap: 12px; min-width: 0; }
-label { font-weight: 600; font-size: 0.9rem; }
-.hint { color: var(--muted); font-size: 0.85rem; }
+.lede { font-size: 16px; color: var(--gray600); }
+.promise { display: flex; gap: 8px; align-items: center; font-weight: 700; color: var(--green); background: var(--green-low); border: 1px solid rgba(31, 163, 66, 0.25); border-radius: var(--r-large); padding: 12px; }
+section.card { background: var(--gray100); border: 1px solid var(--gray300); border-radius: var(--r-xl); padding: 20px; display: grid; gap: 12px; min-width: 0; }
+label { font-weight: 700; font-size: 14px; }
+.hint { color: var(--gray500); font-size: 12px; }
+ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 input[type=file], input[type=password], textarea {
-  font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%; box-sizing: border-box;
+  font: inherit; font-size: 16px; color: var(--gray700); background: var(--gray200); border: 1px solid var(--gray300);
+  border-radius: var(--r-large); padding: 12px; width: 100%; box-sizing: border-box; min-height: 48px;
 }
-textarea { min-height: 90px; resize: vertical; font-family: var(--mono); font-size: 0.88rem; }
-.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+textarea { min-height: 80px; resize: vertical; font-family: var(--mono); font-size: 13px; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 button {
-  font: inherit; font-weight: 600; border-radius: 8px; padding: 9px 16px; cursor: pointer;
-  border: 1px solid var(--line); background: var(--surface); color: var(--fg);
+  font: inherit; font-size: 16px; font-weight: 700; border-radius: var(--r-large); min-height: 48px; padding: 0 20px; cursor: pointer;
+  border: 1px solid var(--magenta); background: var(--magenta-low); color: var(--magenta);
 }
-button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-button:disabled { opacity: 0.45; cursor: not-allowed; }
-button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.status { border-radius: 8px; padding: 10px 12px; font-weight: 500; }
-.status.ok { background: var(--ok-bg); color: var(--ok); }
-.status.bad { background: var(--bad-bg); color: var(--bad); }
-.status.info { background: var(--bg); color: var(--muted); }
-.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 16px; margin: 0; }
+button.primary { background: var(--magenta); color: var(--gray100); }
+button:disabled { color: var(--gray400); border-color: var(--gray400); background: var(--gray600); cursor: not-allowed; }
+button.primary:disabled { color: var(--gray400); }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--magenta); outline-offset: 2px; }
+.choice { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; background: var(--gray100); border: 1px solid var(--gray300); border-radius: var(--r-large); padding: 12px; cursor: pointer; }
+.choice:has(input:checked) { border-color: var(--magenta); background: var(--magenta-low); }
+.choice input { accent-color: var(--magenta); margin-top: 3px; }
+.choice strong { display: block; }
+.status { border-radius: var(--r-large); padding: 12px; font-weight: 700; border: 1px solid transparent; }
+.status.ok { background: var(--green-low); color: var(--green); border-color: rgba(31, 163, 66, 0.25); }
+.status.bad { background: var(--red-low); color: var(--red); border-color: rgba(217, 58, 74, 0.25); }
+.status.info { background: var(--gray200); color: var(--gray500); }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 16px; margin: 0; }
 .stats div { display: grid; }
-.stats dt { color: var(--muted); font-size: 0.8rem; }
-.stats dd { margin: 0; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.stats dt { color: var(--gray500); font-size: 12px; }
+.stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .pages { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 640px) { .pages { grid-template-columns: 1fr; } }
 .pages figure { margin: 0; display: grid; gap: 6px; min-width: 0; }
-.pages figcaption { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-.pages canvas { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
-pre.text { margin: 0; max-height: 320px; overflow: auto; background: var(--bg); border-radius: 8px; padding: 10px; font-family: var(--mono); font-size: 0.8rem; white-space: pre; }
-details summary { cursor: pointer; font-weight: 600; }
-select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
-.leaks { margin: 0; padding-left: 20px; font-family: var(--mono); font-size: 0.85rem; }
-@media (prefers-reduced-motion: no-preference) { button { transition: filter 0.15s; } button:hover:not(:disabled) { filter: brightness(1.05); } }
+.pages figcaption { font-size: 10px; font-weight: 700; color: var(--gray500); text-transform: uppercase; letter-spacing: 0.06em; }
+.pages canvas { width: 100%; height: auto; border: 1px solid var(--gray300); border-radius: var(--r-small); background: #fff; }
+pre.text { margin: 0; max-height: 320px; overflow: auto; background: var(--gray200); border-radius: var(--r-large); padding: 12px; font-family: var(--mono); font-size: 12px; white-space: pre; }
+details summary { cursor: pointer; font-weight: 700; color: var(--magenta); }
+select { font: inherit; color: var(--gray700); background: var(--gray200); border: 1px solid var(--gray300); border-radius: var(--r-large); padding: 8px 10px; min-height: 40px; }
+.leaks { margin: 0; padding-left: 20px; font-family: var(--mono); font-size: 12px; }
+a { color: var(--magenta); }
+@media (prefers-reduced-motion: no-preference) { button { transition: filter 0.15s; } button:hover:not(:disabled) { filter: brightness(1.06); } }
 </style>
 
 <main>
-  <header style="display:grid;gap:8px">
-    <h1>Limpar um PDF de banco para o Finova</h1>
-    <p class="lede">Esta página troca seus dados pessoais e os valores do seu extrato ou fatura por dados falsos. Depois você salva um PDF novo, limpo, para mandar ao Arthur.</p>
-    <p class="promise"><strong>●</strong> Tudo acontece neste aparelho. O PDF original não é enviado para lugar nenhum.</p>
-    <p class="hint">O PDF limpo mantém o layout do banco. Só os dados pessoais e os valores mudam. Todas as imagens (logo, QR code, código de barras) são removidas, porque podem ter dados seus.</p>
+  <header style="display:grid;gap:12px">
+    <span class="brand">Finova</span>
+    <h1>Limpar um PDF de banco</h1>
+    <p class="lede">Esta página troca seus dados pessoais, os nomes e os valores do seu extrato ou fatura por dados falsos. Depois você salva um PDF limpo para mandar ao Arthur.</p>
+    <p class="promise">🔒 Tudo acontece neste aparelho. O seu PDF não é enviado para lugar nenhum.</p>
   </header>
 
   <section class="card" aria-labelledby="s1">
@@ -103,18 +100,30 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
   </section>
 
   <section class="card" aria-labelledby="s2">
-    <h2 id="s2">2. Palavras para esconder</h2>
-    <label for="terms">Uma por linha. Obrigatório: seu nome. Também: sua rua, sua cidade, nomes de pessoas para quem você mandou ou de quem recebeu PIX/TED, e lojas que você não quer mostrar.</label>
-    <textarea id="terms" spellcheck="false" placeholder="Maria da Silva&#10;Rua das Flores&#10;Campinas&#10;João Souza"></textarea>
-    <p class="hint">Trocados sozinhos: CPF, número do cartão, agência, conta, CEP, telefone e e-mail. <strong>Nomes só somem se estiverem nesta lista.</strong> Datas, "parcela 3/10" e nomes de lojas ficam, porque o Finova precisa deles para o teste.</p>
+    <h2 id="s2">O que a página troca sozinha</h2>
+    <ul class="plain">
+      <li>Seu nome, endereço e cidade, e nomes de pessoas em PIX e TED.</li>
+      <li>Nomes de lojas e empresas. A mesma loja ganha sempre o mesmo nome falso, também nas suas outras faturas.</li>
+      <li>CPF, cartão, agência, conta, CEP, telefone e e-mail.</li>
+      <li>Todos os valores em R$.</li>
+      <li>Imagens (logo, QR code, código de barras), que podem ter dados seus.</li>
+    </ul>
+    <p class="hint">Ficam: o layout do banco, as datas, "parcela 3/10" e palavras como PIX, COMPRA, TOTAL e SALDO, porque o Finova precisa delas para o teste.</p>
+    <details>
+      <summary>Opcional: esconder mais alguma palavra</summary>
+      <div style="display:grid;gap:6px;margin-top:8px">
+        <label for="terms">Uma por linha. Só se, ao conferir, alguma palavra sua ainda aparecer.</label>
+        <textarea id="terms" spellcheck="false"></textarea>
+      </div>
+    </details>
   </section>
 
   <section class="card" aria-labelledby="s2b">
-    <h2 id="s2b">Valores</h2>
+    <h2 id="s2b">2. Valores</h2>
     <fieldset style="border:0;padding:0;margin:0;display:grid;gap:8px">
-      <legend class="hint" style="padding:0;margin-bottom:6px">Escolha como trocar os valores em R$.</legend>
-      <label style="font-weight:500"><input type="radio" name="amountMode" id="modeRandom" value="random" checked> Trocar cada lançamento por um valor aleatório, e refazer totais e saldos com os valores novos. Ninguém descobre os valores reais. <span class="hint">Os totais são refeitos pelas palavras da linha ("Total", "Saldo"). A página confere os saldos no fim e avisa se algo não bateu.</span></label>
-      <label style="font-weight:500"><input type="radio" name="amountMode" id="modeScale" value="scale"> Multiplicar todos pelo mesmo número. Os totais sempre batem. <span class="hint">Mas quem quiser consegue descobrir os valores reais. Use só se a primeira opção avisar que algo não bateu.</span></label>
+      <legend class="hint" style="padding:0;margin-bottom:8px">Escolha como trocar os valores em R$.</legend>
+      <label class="choice"><input type="radio" name="amountMode" id="modeRandom" value="random" checked><span><strong>Valores aleatórios (recomendado)</strong><span class="hint">Cada lançamento ganha um valor novo, e totais e saldos são refeitos. Ninguém descobre os valores reais. A página confere os saldos e avisa se algo não bateu.</span></span></label>
+      <label class="choice"><input type="radio" name="amountMode" id="modeScale" value="scale"><span><strong>Multiplicar todos pelo mesmo número</strong><span class="hint">Os totais sempre batem, mas quem quiser consegue descobrir os valores reais. Use só se a primeira opção avisar que algo não bateu.</span></span></label>
     </fieldset>
   </section>
 
@@ -128,7 +137,7 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
     <div class="status info" id="status" role="status"></div>
     <ul class="leaks" id="leaks" hidden></ul>
     <div id="reviewBox" hidden style="display:grid;gap:6px">
-      <p><strong>Leia estas linhas antes de salvar.</strong> Elas costumam ter nomes de pessoas. Se ainda aparece um nome, coloque-o na lista do passo 2 e clique em Limpar de novo.</p>
+      <p><strong>Confira estas linhas antes de salvar.</strong> Elas costumam ter nomes de pessoas. Se ainda aparecer algum nome real, coloque-o em "Opcional: esconder mais alguma palavra" e clique em Limpar de novo.</p>
       <ul class="leaks" id="review"></ul>
     </div>
     <div class="row">
@@ -163,6 +172,7 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
       <div class="row" style="margin-top:8px">
         <select id="srcSel" aria-label="Arquivo">
           <option value="source/page.html">page.html</option>
+          <option value="source/words.mjs">words.mjs</option>
           <option value="source/clean-core.mjs">clean-core.mjs</option>
           <option value="source/redact-core.mjs">redact-core.mjs</option>
           <option value="source/build.mjs">build.mjs</option>
@@ -208,6 +218,16 @@ function loadMupdf() {
   return mupdfPromise;
 }
 
+// One random key per browser: the same store gets the same fake name in all of this person's
+// files, and nobody without the key can map a fake name back.
+function wordKey() {
+  try {
+    let k = localStorage.getItem("finova-cleaner-key");
+    if (!k) { k = crypto.getRandomValues(new Uint32Array(4)).join("-"); localStorage.setItem("finova-cleaner-key", k); }
+    return k;
+  } catch { return (state.sessionKey ??= crypto.getRandomValues(new Uint32Array(4)).join("-")); }
+}
+
 function setRunReady() {
   $("run").disabled = !state.data;
   $("runHint").textContent = state.data ? `Pronto: ${state.name}` : "Escolha um PDF primeiro.";
@@ -225,7 +245,6 @@ $("file").addEventListener("change", async (e) => {
 $("sample").addEventListener("click", async () => {
   state.data = await sampleFatura();
   state.name = "fatura-de-exemplo.pdf";
-  $("terms").value = "Joana Exemplar Teste\nRua das Palmeiras Falsas";
   $("pwBox").hidden = true;
   setRunReady();
   run();
@@ -237,11 +256,6 @@ $("pw").addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
 async function run() {
   if (!state.data) return;
   const terms = $("terms").value.split("\n").map((s) => s.trim()).filter(Boolean);
-  if (!terms.length) {
-    $("runHint").textContent = "Digite pelo menos o seu nome no passo 2.";
-    $("terms").focus();
-    return;
-  }
   $("run").disabled = true;
   $("runHint").textContent = "Limpando…";
   try {
@@ -253,8 +267,8 @@ async function run() {
     try { mupdf = await loadMupdf(); } catch (err) { console.warn("MuPDF unavailable", err); }
     $("runHint").textContent = "Limpando…";
     const result = mupdf
-      ? await redactPdf({ mupdf, PDFLib: window.PDFLib, pdfjs, data: state.data, password, terms, amountMode })
-      : { ...(await cleanPdf({ pdfjs, PDFLib: window.PDFLib, data: state.data, password, terms, amountMode })), fallback: true };
+      ? await redactPdf({ mupdf, PDFLib: window.PDFLib, pdfjs, data: state.data, password, terms, amountMode, wordKey: wordKey() })
+      : { ...(await cleanPdf({ pdfjs, PDFLib: window.PDFLib, data: state.data, password, terms, amountMode, wordKey: wordKey() })), fallback: true };
     $("pw").value = ""; // the password is not kept after use
     state.result = result;
     await showResult(pdfjs, result);
@@ -296,7 +310,7 @@ async function showResult(pdfjs, r) {
     $("save").disabled = true;
   } else {
     status.className = "status ok";
-    status.textContent = `Troquei ${s.hiddenValues} dado(s) pessoal(is) diferente(s) e ${s.replaced.money ?? 0} valor(es). Conferi o arquivo novo inteiro: nada do que troquei aparece nele. Nomes que não estão na lista do passo 2 não foram trocados: leia o texto abaixo.`;
+    status.textContent = `Troquei ${s.hiddenValues} dado(s) pessoal(is) diferente(s) e ${s.replaced.money ?? 0} valor(es). Conferi o arquivo novo inteiro: nada do que troquei aparece nele. Nomes de pessoas e lojas foram trocados sozinhos. Leia o texto abaixo para conferir.`;
     if (r.fallback) {
       status.textContent += " Aviso: este aparelho não rodou o leitor completo, então usei a versão simples: o PDF limpo é uma página branca só com o texto.";
     } else {
@@ -377,6 +391,7 @@ function reportRows(r) {
     ["Trocas por regra", rep],
     ["Vazamentos achados", String(r.leaksFound.length)],
     ["Valores", r.amountMode === "random" ? "aleatórios" : "multiplicados"],
+    ["Palavras trocadas", String(s.wordsReplaced ?? 0)],
     ["Linhas para ler", String(r.review.length)],
     ["Saldos linha a linha (original)", `${r.chain.original.ok} de ${r.chain.original.checked}`],
     ["Saldos linha a linha (limpo)", `${r.chain.clean.ok} de ${r.chain.clean.checked}`],

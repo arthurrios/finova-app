@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const modules = resolve(process.argv[2] ?? ".", "node_modules");
 const strip = (src) => src.replace(/^import .*$/gm, "").replace(/^export /gm, "");
-const core = strip(readFileSync(join(here, "clean-core.mjs"), "utf8"))
+const core = strip(readFileSync(join(here, "words.mjs"), "utf8"))
+  + "\n" + strip(readFileSync(join(here, "clean-core.mjs"), "utf8"))
   + "\n" + strip(readFileSync(join(here, "redact-core.mjs"), "utf8"));
 const page = readFileSync(join(here, "page.html"), "utf8");
 if (!page.includes("/*CORE*/")) throw new Error("page.html has no /*CORE*/ marker");
@@ -19,6 +20,6 @@ const dist = join(here, "dist");
 mkdirSync(join(dist, "source"), { recursive: true });
 writeFileSync(join(dist, "index.html"), page.replace("/*CORE*/", () => core));
 copyFileSync(join(modules, "mupdf/dist/mupdf-wasm.wasm"), join(dist, "mupdf-wasm.wasm"));
-for (const f of ["page.html", "clean-core.mjs", "redact-core.mjs", "build.mjs"]) copyFileSync(join(here, f), join(dist, "source", f));
+for (const f of ["page.html", "words.mjs", "clean-core.mjs", "redact-core.mjs", "build.mjs"]) copyFileSync(join(here, f), join(dist, "source", f));
 copyFileSync(join(here, "LICENSE.txt"), join(dist, "source", "LICENSE.txt"));
 console.log("wrote", dist);
