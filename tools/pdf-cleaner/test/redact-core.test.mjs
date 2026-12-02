@@ -213,6 +213,8 @@ async function accountBill() {
   page.drawText("Agência 0001 Conta 123456-7", { x: 40, y: 800, size: 10, font });
   page.drawText("Extrato de conta corrente 01/12/2026 21:44", { x: 40, y: 820, size: 10, font });
   page.drawText("Conta corrente: 98765-4", { x: 40, y: 760, size: 10, font });
+  page.drawText("Ag/Conta 0001/12345-6", { x: 40, y: 720, size: 10, font });
+  page.drawText("Conta 1234/56789-0", { x: 40, y: 700, size: 10, font });
   page.drawText("21/09/2026 07h34 Tarifas Pix enviado Receita Federal -R$ 12,00", { x: 40, y: 740, size: 10, font });
   page.drawText("Endereço: Rua X, 123 — CEP 01234-567", { x: 40, y: 780, size: 10, font });
   return new Uint8Array(await doc.save());
@@ -225,6 +227,8 @@ assert.match(at2, /CEP \d{5}-\d{3}/, "CEP keeps its shape");
 assert.ok(at2.includes("Extrato de conta corrente 01/12/2026 21:44"), "a date after 'conta corrente' is not an account number");
 assert.ok(!at2.includes("98765-4") && /Conta corrente: \d{5}-\d/.test(at2), "a real account number is still replaced");
 assert.ok(at2.includes("Tarifas Pix enviado Receita Federal"), "BTG category and public payee words stay");
+assert.match(at2, /Ag\/Conta \d{4}\/\d{5}-\d/, "agência/conta with a slash keeps its shape");
+for (const secret of ["0001/12345-6", "12345-6", "1234/56789-0", "56789-0"]) assert.ok(!at2.includes(secret), `${secret} must be replaced`);
 assert.ok(!at2.includes("123456") && !at2.includes("01234-567"));
 assert.deepEqual(ab.leaksFound, []);
 

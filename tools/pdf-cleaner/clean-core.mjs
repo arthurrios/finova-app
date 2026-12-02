@@ -262,9 +262,10 @@ export function makeRules({ terms, k, plan, rng, fakes, wordKey = String(rng()) 
   idRule("card", /\bfinal\s+\d{4}\b/gi);
   idRule("cep", /\b\d{5}-\d{3}\b/g);
   idRule("phone", /\(?\b\d{2}\)?\s?9?\d{4}-\d{4}\b/g);
-  // An account or branch number: digits, dots and dashes only. No "/" and no spaces, so the date
-  // and time printed after "Extrato de conta corrente 01/12/2026 21:44" are not taken for one.
-  idRule("account", /\b(?:ag[êe]ncia|ag\.?|conta(?:\s+corrente)?|c\/c|cc)\s*[:nº°.]*\s*\d[\d.\-]{2,}\d(?![\d\/])/gi);
+  // An account or branch number: digits, dots, dashes and "/" ("0001/12345-6"), no spaces. It may
+  // not START with a date, so "Extrato de conta corrente 01/12/2026 21:44" (the issue date and
+  // time) is not taken for one.
+  idRule("account", /\b(?:ag[êe]ncia|ag\.?|conta(?:\s+corrente)?|c\/c|cc)\s*[:nº°.]*\s*(?!\d{1,2}\/\d{1,2}\/\d{2,4})\d[\d.\-/]{2,}\d/gi);
   idRule("long-number", /\b\d{5,}\b/g);
 
   // Email: also hide the letters, not just the digits.
