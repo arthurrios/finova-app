@@ -156,4 +156,33 @@ for (const [, obj] of reloaded.context.enumerateIndirectObjects()) {
   }
 }
 
+// ---------------------------------------------------------------- colors are kept
+
+async function darkBandBill() {
+  const { PDFDocument, StandardFonts, rgb } = PDFLib;
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.TimesRoman);
+  const page = doc.addPage([595, 842]);
+  page.drawRectangle({ x: 30, y: 760, width: 535, height: 40, color: rgb(0.05, 0.1, 0.3) });  // dark band
+  page.drawText("Total desta fatura", { x: 40, y: 775, size: 12, font, color: rgb(1, 1, 1) });
+  page.drawText("R$ 1.438,00", { x: 450, y: 775, size: 12, font, color: rgb(1, 1, 1) });        // white
+  page.drawText("CPF: 987.654.321-00", { x: 40, y: 740, size: 10, font, color: rgb(0.8, 0, 0) }); // red
+  page.drawText("05/11 MERCADO", { x: 40, y: 700, size: 10, font });
+  page.drawText("1.438,00", { x: 450, y: 700, size: 10, font });                                  // black
+  return new Uint8Array(await doc.save());
+}
+const dark = await redactPdf({ mupdf, PDFLib, pdfjs, data: await darkBandBill(), terms: ["Nada"], seed: 4 });
+const colors = [];
+const outDoc = mupdf.Document.openDocument(dark.cleanBytes, "application/pdf");
+outDoc.loadPage(0).toStructuredText("preserve-whitespace").walk({
+  onChar(c, origin, font, size, quad, color) { if (/\d/.test(c)) colors.push({ y: Math.round(origin[1]), font: font.getName(), color: Array.from(color).map((x) => +x.toFixed(2)) }); },
+});
+const newDigits = colors.filter((c) => /Helvetica/i.test(c.font));
+const at = (y) => newDigits.filter((c) => Math.abs(c.y - y) < 3).map((c) => c.color.join(","));
+console.log("colors of new digits:", JSON.stringify([...new Set(newDigits.map((c) => `${c.y}:${c.color}`))]));
+assert.ok(at(842 - 775).length && at(842 - 775).every((c) => c === "1,1,1"), "white total stays white");
+assert.ok(at(842 - 740).length && at(842 - 740).every((c) => c === "0.8,0,0"), "red CPF stays red");
+assert.ok(at(842 - 700).length && at(842 - 700).every((c) => c === "0,0,0"), "black amount stays black");
+assert.deepEqual(dark.leaksFound, []);
+
 console.log("OK: all checks passed");

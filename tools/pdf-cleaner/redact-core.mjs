@@ -131,7 +131,7 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
     const chars = [];
     const images = [];
     page.toStructuredText("preserve-whitespace,preserve-images").walk({
-      onChar(c, origin, font, size, quad) { chars.push({ c, origin, size, quad, font: font.getName() }); },
+      onChar(c, origin, font, size, quad, color) { chars.push({ c, origin, size, quad, color, font: font.getName() }); },
       onImageBlock(bbox) { images.push(bbox); },
     });
     const rows = visualRows(chars);
@@ -180,7 +180,16 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
 
   // 4. Write the new values in place, and remove everything that can carry private data besides
   //    the page text. pdf-lib always writes a full new file (no incremental update).
-  const { PDFDocument, StandardFonts, PDFName } = PDFLib;
+  const { PDFDocument, StandardFonts, PDFName, rgb, grayscale, cmyk } = PDFLib;
+  // The new value takes the color of the text it replaces (white text on a dark band stays white).
+  // MuPDF gives the color as components of the text's color space: 1 = gray, 3 = RGB, 4 = CMYK.
+  const toColor = (c) => {
+    const v = Array.from(c ?? []).map((x) => Math.min(1, Math.max(0, Number(x) || 0)));
+    if (v.length === 1) return grayscale(v[0]);
+    if (v.length === 3) return rgb(v[0], v[1], v[2]);
+    if (v.length === 4) return cmyk(v[0], v[1], v[2], v[3]);
+    return rgb(0, 0, 0);
+  };
   const out = await PDFDocument.load(redacted, { updateMetadata: false });
   const font = await out.embedFont(StandardFonts.Helvetica);
   const safe = (s) => [...s].map((ch) => { try { font.encodeText(ch); return ch; } catch { return "?"; } }).join("");
@@ -193,6 +202,7 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
         x: first.origin[0] - bx0,
         y: height - (first.origin[1] - by0),
         size: first.size,
+        color: toColor(first.color),
         font,
       });
     }

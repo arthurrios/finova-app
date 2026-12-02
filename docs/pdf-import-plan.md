@@ -671,7 +671,8 @@ Status (2026-12-01): Arthur chose MuPDF. The page (version 4) now cleans in plac
 - License: MuPDF is AGPL-3.0, so `tools/pdf-cleaner/` is AGPL-3.0 (`LICENSE.txt`). The page has a
   "Código-fonte e licença" section that shows its own source files (published with it) and links
   MuPDF's source. The Finova app is a separate program and is not covered.
-- New values are drawn in Helvetica, so they look slightly different from the bank's font.
+- New values are drawn in Helvetica, so they look slightly different from the bank's font. They
+  keep the original text color (Arthur saw white text on a dark band turn black; fixed in v6).
 - Verified in a local browser (example bill, MuPDF path and forced fallback). NOT verified inside
   Claude's artifact viewer (WebAssembly, `downloads`) or on a real BTG PDF.
 
@@ -679,7 +680,7 @@ Code: `tools/pdf-cleaner/` — `clean-core.mjs` (the work), `page.html` (the pag
 (puts both cores into `dist/index.html` and copies the MuPDF .wasm and the source files into `dist/`; run it with the folder that holds `node_modules/mupdf@1.28.6`), `test/clean-core.test.mjs`
 (runs on a fake bill: `node tools/pdf-cleaner/test/clean-core.test.mjs <folder with pdfjs-dist@4.10.38
 and pdf-lib@1.17.1 in node_modules>`). Published as a private artifact on 2026-12-01:
-https://claude.ai/artifact/WeiGjQA1XZUuXpDEihiAQA (version 4, in place with MuPDF).
+https://claude.ai/artifact/WeiGjQA1XZUuXpDEihiAQA (version 6, in place with MuPDF).
 
 Tests:
 
