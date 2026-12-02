@@ -5,6 +5,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { cleanPdf, PasswordNeeded } from "../clean-core.mjs";
+import { hmacSha256, fakeWord } from "../words.mjs";
+import { createHmac } from "node:crypto";
 
 const modules = path.resolve(process.argv[2] ?? ".", "node_modules");
 const require = createRequire(path.join(modules, "noop.js"));
@@ -196,7 +198,7 @@ await assert.rejects(cleanPdf({ pdfjs, PDFLib, data: new TextEncoder().encode("h
 assert.ok(new PasswordNeeded(true).wrong);
 
 // Merchant names are replaced too, the same way for the same key, differently for another key.
-for (const w of ["BOM", "PRECO", "Fictício"]) assert.ok(!text.includes(w), `${w} should be replaced`);
+for (const w of ["BOM", "PRECO", "CENTRAL", "Fictício"]) assert.ok(!text.includes(w), `${w} should be replaced`);
 const k1 = await cleanPdf({ pdfjs, PDFLib, data: bytes, seed: 1, wordKey: "friend-a" });
 const k2 = await cleanPdf({ pdfjs, PDFLib, data: bytes, seed: 2, wordKey: "friend-a" });
 const k3 = await cleanPdf({ pdfjs, PDFLib, data: bytes, seed: 1, wordKey: "friend-b" });
@@ -204,5 +206,11 @@ const merchant = (r) => r.cleanText.join("\n").split("\n").find((l) => l.startsW
 assert.equal(merchant(k1), merchant(k2), "same key: same fake merchant");
 assert.notEqual(merchant(k1), merchant(k3), "other key: other fake merchant");
 console.log("merchant with key a / b:", merchant(k1), "/", merchant(k3));
+
+// The fake words come from HMAC-SHA-256 (checked against Node's own), not a small hash.
+const enc = (x) => new TextEncoder().encode(x);
+assert.equal(Buffer.from(hmacSha256(enc("k"), enc("fake|0|0|maria"))).toString("hex"),
+  createHmac("sha256", "k").update("fake|0|0|maria").digest("hex"));
+assert.equal(fakeWord("MARIA", "k"), fakeWord("maria", "k").toUpperCase(), "same word, same fake, case kept");
 
 console.log("OK: all checks passed");

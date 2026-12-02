@@ -682,13 +682,24 @@ type nothing. `tools/pdf-cleaner/words.mjs` keeps only words on a list of statem
 names, generic shop types like Supermercado/Posto, street types, small function words). Every
 other word becomes a pronounceable fake word of the same length and case: people's names,
 streets, cities, merchants, PIX counterparties — including names nobody would think to type.
-- The fake word comes from a keyed hash. The page keeps one random key per browser, so one
-  friend's files stay consistent (the same store has the same fake name every month, which the
-  installment matching in §6.3 needs), and nobody without the key can map a name back.
+- The fake word comes from HMAC-SHA-256 with a 128-bit random key that the page keeps in the
+  friend's browser. One friend's files stay consistent (the same store has the same fake name
+  every month, which the installment matching in §6.3 needs). Whoever gets the file knows at
+  least one real/fake pair (the friend's own name), but without the key cannot compute the fake
+  for any other name, so names cannot be checked or mapped back. (Version 7 used a 32-bit hash,
+  which one known pair could brute-force; replaced in version 8.)
 - Cost: merchant names in friends' files are fake, so they cannot test category suggestions;
   an unknown label word becomes fake too (it shows in the preview).
-- New values are squeezed sideways (Tz) to fit the width of the text they replace, so a wider
-  fake word never runs into the next word or amount.
+- Known gap: a real word that is ALSO on the vocabulary list stays visible, for example a shop
+  type in a merchant name ("POSTO", "LOJA", "SUPERMERCADO"), a bank or brand name that is also a
+  common word ("Inter", "Next", "Original", "Express"), or "Mercado Pago". These reveal the kind
+  of shop, not who the person is. ("central" was taken off the list in version 8.)
+- Letter runs next to digits are replaced too ("MARIA123" → "VOMAJ123", "PAG*JOAO99" →
+  "PAG*ZOFU99"); only text inside an email or joined by "_" is skipped (emails are handled by
+  their own rule).
+- New values are squeezed sideways (Tz, down to 25 %) to fit the width of the text they replace;
+  the fallback path shrinks the font size instead (down to 35 %). So a new value usually fits;
+  an extreme case past those limits can still touch the next word.
 - Leak check for words is word-by-word on the page text and the file's string objects (not font
   programs, where a font named "Times" would match the word "times").
 - Typing extra words is now optional and collapsed.
@@ -701,7 +712,7 @@ Code: `tools/pdf-cleaner/` — `clean-core.mjs` (the work), `page.html` (the pag
 (puts both cores into `dist/index.html` and copies the MuPDF .wasm and the source files into `dist/`; run it with the folder that holds `node_modules/mupdf@1.28.6`), `test/clean-core.test.mjs`
 (runs on a fake bill: `node tools/pdf-cleaner/test/clean-core.test.mjs <folder with pdfjs-dist@4.10.38
 and pdf-lib@1.17.1 in node_modules>`). Published as a private artifact on 2026-12-01:
-https://claude.ai/artifact/WeiGjQA1XZUuXpDEihiAQA (version 7, in place with MuPDF, automatic names).
+https://claude.ai/artifact/WeiGjQA1XZUuXpDEihiAQA (version 8, in place with MuPDF, automatic names).
 
 Tests:
 

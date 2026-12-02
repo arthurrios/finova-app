@@ -201,6 +201,7 @@ async function namesBill() {
   t("04/11 PIX RECEBIDO Roberto Carvalho 300,00", 725);
   t("05/11 COMPRA NETFLIX ASSINATURA -55,90", 710);
   t("06/11 SUPERMERCADO ZAFFARI -230,45", 695);
+  t("07/11 PAG*JOAO99 MARIA123 -12,00", 680);
   return new Uint8Array(await doc.save());
 }
 // Overlapping rules keep the whole value: label, digits and separators.
@@ -224,7 +225,7 @@ assert.deepEqual(ab.leaksFound, []);
 const nb = await redactPdf({ mupdf, PDFLib, pdfjs, data: await namesBill(), seed: 9 });
 const nt = nb.cleanText.join("\n");
 console.log("--- names bill, nothing typed ---\n" + nt + "\n---", "words replaced:", nb.stats.wordsReplaced);
-for (const w of ["Marcelo", "Albuquerque", "Pinheiro", "Paulista", "Bela", "São Paulo", "MARIA", "SOUZA", "Roberto", "Carvalho", "NETFLIX", "ZAFFARI"]) {
+for (const w of ["Marcelo", "Albuquerque", "Pinheiro", "Paulista", "Bela", "São Paulo", "MARIA", "SOUZA", "Roberto", "Carvalho", "NETFLIX", "ZAFFARI", "JOAO"]) {
   assert.ok(!nt.includes(w), `${w} should be replaced`);
 }
 for (const w of ["Cliente", "PIX ENVIADO", "PIX RECEBIDO", "COMPRA", "SUPERMERCADO", "Extrato de conta corrente"]) {

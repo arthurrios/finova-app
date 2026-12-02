@@ -215,7 +215,7 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
       // next word or amount.
       const room = e.rect[2] - e.rect[0];
       const natural = font.widthOfTextAtSize(text, first.size);
-      const squeeze = natural > room && room > 0 ? Math.max(50, (100 * room) / natural) : 100;
+      const squeeze = natural > room && room > 0 ? Math.max(25, (100 * room) / natural) : 100;
       const fontKey = page.node.newFontDictionary(font.name, font.ref);
       page.pushOperators(
         pushGraphicsState(),

@@ -450,9 +450,10 @@ export async function cleanPdf({ pdfjs, PDFLib, data, password, terms = [], k, s
       const text = safe(it.str.replace(/\s+$/, ""));
       if (!text.trim()) continue;
       let size = it.size;
-      // Keep unchanged text inside its old width, so columns do not run into each other.
+      // Keep the text inside its old width (changed or not), so it does not run into the next
+      // column. This fallback path shrinks the font size; the MuPDF path squeezes sideways.
       const w = font.widthOfTextAtSize(text, size);
-      if (!it.changed && it.width > 0 && w > it.width * 1.1) size *= Math.max(0.6, (it.width * 1.05) / w);
+      if (it.width > 0 && w > it.width * 1.05) size *= Math.max(0.35, (it.width * 1.02) / w);
       p.drawText(text, { x: it.x, y: it.y, size, font, rotate: degrees(it.angle) });
     }
   }
