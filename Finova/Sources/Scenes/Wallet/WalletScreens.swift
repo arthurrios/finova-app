@@ -148,6 +148,7 @@ final class WalletViewController: WalletScreenViewController {
       return
     }
     titleLabel.text = wallet.name.uppercased()
+    titleLabel.applyStyle()
     subtitleLabel.text = "wallet.screen.subtitle".localized(wallet.currency)
     clear()
 
@@ -322,6 +323,7 @@ final class CurrencyBudgetViewController: WalletScreenViewController {
 
   override func reload() {
     titleLabel.text = "wallet.budget.title".localized(currency).uppercased()
+    titleLabel.applyStyle()
     let names = service.wallets().filter { $0.currency == currency }.map(\.name)
     let f = DateFormatter()
     f.locale = .autoupdatingCurrent

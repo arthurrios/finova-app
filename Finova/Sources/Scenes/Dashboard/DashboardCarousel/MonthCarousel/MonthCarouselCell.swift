@@ -330,8 +330,9 @@ class MonthCarouselCell: UICollectionViewCell {
         Metrics.inputHeight + (showsBalancesRow ? Self.balancesRowBlock : 0)
     }
 
-    /// Shows or hides the balances row and resizes the search block.
-    private func refreshBalancesRow() {
+    /// Shows or hides the balances row and resizes the search block. The dashboard calls this when it
+    /// hands out the cell; `.walletDataChanged` calls it after any wallet change.
+    func refreshBalancesRow() {
         let show = WalletService.shared.hasWallets
         if show { balancesRow.refresh() }
         guard show != showsBalancesRow || searchContainerHeightConstraint?.constant != searchBlockHeight else { return }

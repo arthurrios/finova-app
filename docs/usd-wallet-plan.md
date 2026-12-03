@@ -345,3 +345,26 @@ sources are kept in the coordinator's notes folder, `usd-wallet-mockups/`:
 balance, USD budget and entries, (d) transfer R$ → US$ with the rate used, (e) foreign income with
 "Recebido em: Principal / Carteira USD", (f) USD budget screen. Screen (f) shows the decided Q4 = (b) rule.
 
+
+## 12. iOS build notes (feature/usd-wallet, 2026-12-02)
+
+Where the iOS build differs from the plan above. Android must copy the build, not the older text.
+
+- **Transfer legs are skipped in one place.** `TransactionRepository.statementPaymentDebitIds()` now
+  also returns every row with `wallet_transfer_uuid`. All "used / usage / history" readers already skip
+  that set, so §5's per-reader edits were not needed. Balances still count the legs.
+- **Editing a transfer:** the main leg has no Edit button; it shows a note instead. To change a
+  transfer, delete it (either leg deletes both) and make it again.
+- **Prefill when buying dollars (main → wallet):** the form uses the market rate only. The saved
+  provider difference and fee defaults are applied only for wallet → main, where they match how the
+  1.7.0 defaults were made (money arriving in reais). He still corrects the amounts by hand.
+- **"Recebido em: Carteira"** is offered only for a new, one-time, foreign-currency income. A
+  recurring or installment income always lands in the main balance (recurring wallet entries are out
+  of scope, §7).
+- **Per-currency allocations** are plain carry-forward rows (`CurrencyBudgetAllocations`), with no
+  history screen yet.
+- **Not done in v1 iOS:** import duplicate matching and reminders do not skip transfer legs yet
+  (§5 rows 4-5). The transfer writes its main leg with `DBHelper.insertTransaction` and schedules no
+  reminder itself. Whether a later app-wide reminder pass picks up a future-dated leg was not checked.
+- **Dashboard row:** the dashboard never calls `MonthCarouselCell.configure`; the row refreshes when the
+  dashboard hands out the cell and on `.walletDataChanged`.

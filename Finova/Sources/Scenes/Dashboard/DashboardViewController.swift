@@ -1513,6 +1513,7 @@ extension DashboardViewController: UICollectionViewDataSource {
             
             cell.monthCard.delegate = self
             cell.searchDelegate = self
+            cell.refreshBalancesRow()
             cell.onAllocationTapped = { [weak self] allocation in
                 self?.flowDelegate?.navigateToAllocationDetails(allocation: allocation)
             }

@@ -289,7 +289,8 @@ enum WalletViews {
     fill.layer.cornerRadius = 4
     fill.translatesAutoresizingMaskIntoConstraints = false
     track.addSubview(fill)
-    let ratio = total > 0 ? min(1, CGFloat(used) / CGFloat(total)) : (used > 0 ? 1 : 0)
+    // No budget set: show an empty bar, not a full one.
+    let ratio = total > 0 ? min(1, CGFloat(used) / CGFloat(total)) : 0
     NSLayoutConstraint.activate([
       fill.leadingAnchor.constraint(equalTo: track.leadingAnchor),
       fill.topAnchor.constraint(equalTo: track.topAnchor),
