@@ -23149,6 +23149,42 @@
         }
       }
     },
+    "wallet.split.seriesFailedBody": {
+      "comment": "Alert message: why the series split failed; the income edit is saved",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One month's income is smaller than the parts, or a part has no rate. The income was saved; no month got the new split."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em um dos meses a entrada é menor que as partes, ou uma parte está sem cotação. A entrada foi salva; nenhum mês recebeu a nova divisão."
+          }
+        }
+      }
+    },
+    "wallet.split.seriesFailedTitle": {
+      "comment": "Alert title: the split could not go to the other months",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Split saved for no other month"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Divisão não aplicada aos outros meses"
+          }
+        }
+      }
+    },
     "wallet.split.stays": {
       "comment": "What stays in the account; %@ is the currency symbol",
       "extractionState": "manual",

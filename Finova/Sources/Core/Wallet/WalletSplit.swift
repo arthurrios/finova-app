@@ -182,7 +182,10 @@ extension WalletService {
       SELECT id, date, COALESCE(series_period, budget_month_date) AS period FROM Transactions
        WHERE parent_transaction_id = ? AND type = 'income' AND (is_deleted IS NULL OR is_deleted = 0);
       """, [parent])
-    try saveSplit(incomeId: editedIncomeId, parts: parts, previousDate: previousDate)
+
+    // 1. Plan and check every month before writing any: a month whose income is smaller than the
+    //    parts, or a part that cannot be priced, stops the whole series save (nothing written).
+    var plan: [(id: Int, parts: [IncomeSplitPart])] = [(editedIncomeId, parts)]
     for month in months {
       guard let id = month["id"] as? Int, id != editedIncomeId else { continue }
       if futureOnly, (month["period"] as? Int ?? 0) < period { continue }
@@ -195,7 +198,21 @@ extension WalletService {
         }
         return copy
       }
-      try saveSplit(incomeId: id, parts: template)
+      plan.append((id, template))
+    }
+    for item in plan {
+      guard let info = splitIncome(transactionId: item.id) else { throw WalletError.notFound }
+      guard item.parts.reduce(0, { $0 + $1.sourceMinor }) <= info.income.sourceMinor else { throw WalletError.invalidAmount }
+      for part in item.parts {
+        guard let q = quote(part, income: info.income), q.mainMinor > 0, q.receivedMinor > 0 else {
+          throw WalletError.invalidAmount
+        }
+      }
+    }
+
+    // 2. Write.
+    for item in plan {
+      try saveSplit(incomeId: item.id, parts: item.parts, previousDate: item.id == editedIncomeId ? previousDate : nil)
     }
   }
 

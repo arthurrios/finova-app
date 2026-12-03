@@ -438,7 +438,9 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
         switch result {
         case .success:
           Self.refreshForeignIfNeeded(data)
-          // A split set in this edit goes to every month in the chosen scope.
+          // A split set in this edit goes to every month in the chosen scope. If one month cannot
+          // take it (its income is smaller than the parts, or a part has no rate), nothing is
+          // written and the user is told; the income edit itself is already saved.
           if let parts = data.splitParts, data.splitEdited, editOption != .currentSelection {
             do {
               try WalletService.shared.applySplitToSeries(
@@ -446,6 +448,10 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
                 previousDate: data.splitPreviousDate)
             } catch {
               logError("Series split not saved: \(error)")
+              self?.flowDelegate?.didUpdateTransaction()
+              self?.handleError(
+                title: "wallet.split.seriesFailedTitle".localized, message: "wallet.split.seriesFailedBody".localized)
+              return
             }
           }
           // A series edit updates each month's row in place; a month that was split gets its

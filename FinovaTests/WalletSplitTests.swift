@@ -244,6 +244,45 @@ final class WalletSplitTests: XCTestCase {
     XCTAssertEqual(wallets.splitEntries(incomeId: may).count, 1, "May was replaced, not doubled")
   }
 
+  private func makeSeries() throws -> (parent: Int, months: [Int]) {
+    let parent = try addUSDSalary(on: day(2))
+    var months: [Int] = []
+    for period in 3...5 {
+      let row = try addUSDSalary(on: day(period))
+      XCTAssertTrue(db.runStatement(
+        "UPDATE Transactions SET parent_transaction_id = ?, series_period = ? WHERE id = ?;", [parent, period, row]))
+      months.append(row)
+    }
+    return (parent, months)
+  }
+
+  /// Saving the series with no parts takes the split out of every month in scope.
+  func testSeriesSplitWithNoPartsRemovesItEverywhere() throws {
+    let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let series = try makeSeries()
+    try wallets.applySplitToSeries(
+      editedIncomeId: series.months[0], parts: [IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 100_000)], futureOnly: false)
+    XCTAssertEqual(wallets.balance(walletUuid: usd.uuid), 300_000)
+
+    try wallets.applySplitToSeries(editedIncomeId: series.months[0], parts: [], futureOnly: false)
+
+    XCTAssertEqual(wallets.balance(walletUuid: usd.uuid), 0)
+    XCTAssertEqual(legSum(), 0)
+  }
+
+  /// One month whose income is smaller than the parts stops the whole series: nothing is written.
+  func testSeriesSplitLargerThanOneMonthWritesNothing() throws {
+    let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let series = try makeSeries()
+    XCTAssertTrue(db.runStatement("UPDATE Transactions SET fx_amount = 50000 WHERE id = ?;", [series.months[2]]))  // US$ 500
+
+    XCTAssertThrowsError(try wallets.applySplitToSeries(
+      editedIncomeId: series.months[0], parts: [IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 100_000)], futureOnly: false))
+
+    XCTAssertEqual(db.fetchSingleInt("SELECT COUNT(*) FROM WalletEntries;"), 0)
+    XCTAssertEqual(legSum(), 0)
+  }
+
   /// The migration adds the two split columns to an existing wallet database.
   func testMigrationAddsTheSplitColumns() {
     let columns = db.queryRows("PRAGMA table_info(WalletEntries);", []).compactMap { $0["name"] as? String }
