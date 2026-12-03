@@ -635,7 +635,7 @@ final class AddTransactionModalView: UIView {
     return stack
   }()
 
-  private let walletDestinationAmount = WalletViews.big("", size: 22)
+  private let walletDestinationAmount = WalletViews.big("")
   private let walletDestinationNote = WalletViews.label(nil, Fonts.textSM, Colors.gray500, lines: 0)
   private lazy var walletDestinationPicker: UIButton = {
     let b = UIButton(type: .system)

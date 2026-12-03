@@ -117,7 +117,7 @@ final class BalancesViewController: WalletScreenViewController {
       if missingRate {
         views.append(WalletViews.label("wallet.balances.noRate".localized, Fonts.textSM, Colors.gray500, lines: 0))
       } else {
-        views.append(WalletViews.big("≈ " + WalletText.main(totalMinor), size: 26))
+        views.append(WalletViews.big("≈ " + WalletText.main(totalMinor)))
         if let rateNote { views.append(WalletViews.label(rateNote, Fonts.textXS, Colors.gray500, lines: 0)) }
       }
       views.append(WalletViews.label("wallet.balances.estimateNote".localized, Fonts.textXS, Colors.gray500, lines: 0))
@@ -152,7 +152,7 @@ final class WalletViewController: WalletScreenViewController {
 
   override func reload() {
     guard let wallet = service.wallet(uuid: walletUuid) else {
-      navigationController?.popViewController(animated: true)
+      if navigationController?.topViewController === self { navigationController?.popViewController(animated: true) }
       return
     }
     titleLabel.text = wallet.name.uppercased()
@@ -168,7 +168,7 @@ final class WalletViewController: WalletScreenViewController {
     dark.isLayoutMarginsRelativeArrangement = true
     dark.layoutMargins = UIEdgeInsets(top: Metrics.spacing5, left: Metrics.spacing5, bottom: Metrics.spacing5, right: Metrics.spacing5)
     dark.addArrangedSubview(WalletViews.caption("wallet.screen.balance".localized, color: Colors.gray400))
-    dark.addArrangedSubview(WalletViews.big(WalletText.money(balance, wallet.currency), size: 34, color: .white))
+    dark.addArrangedSubview(WalletViews.big(WalletText.money(balance, wallet.currency), color: Colors.gray100))
     var note = "wallet.screen.notInMain".localized
     if let quote = ForeignCurrencyService.shared.cachedLatest(for: wallet.currency) {
       let approx = FxConversion.convert(
@@ -193,11 +193,11 @@ final class WalletViewController: WalletScreenViewController {
     var budgetViews: [UIView] = [
       UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [
         WalletViews.caption("wallet.budget.cardTitle".localized(wallet.currency, Self.monthShort(month))),
-        WalletViews.label("›", Fonts(size: 20), Colors.gray400),
+        WalletViews.chevron(),
       ]),
     ]
     let amounts = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [
-      WalletViews.big(WalletText.money(used, wallet.currency), size: 22),
+      WalletViews.big(WalletText.money(used, wallet.currency)),
       WalletViews.label(budget.map { "wallet.budget.of".localized(WalletText.money($0, wallet.currency)) }
         ?? "wallet.budget.noBudget".localized, Fonts.textSM, Colors.gray500),
     ])
@@ -239,7 +239,7 @@ final class WalletViewController: WalletScreenViewController {
       title = e.kind == .transferIn ? "wallet.entry.fromMain".localized : "wallet.entry.toMain".localized
       if let counter = e.counterAmountMinor, let rate = e.rateMicros {
         let key = e.kind == .transferIn ? "wallet.entry.sentDetail" : "wallet.entry.receivedDetail"
-        subtitle += " · " + key.localized(WalletText.main(counter), AddTransactionModalView.plainRate(rate))
+        subtitle += " · " + key.localized(WalletText.main(counter), WalletText.rate(rate))
       }
       icon = UIImage(named: e.kind == .transferIn ? "lucide_iconTransferDown" : "lucide_iconTransferUp")?
         .withRenderingMode(.alwaysTemplate)
@@ -271,10 +271,10 @@ final class WalletViewController: WalletScreenViewController {
     b.setTitle(title, for: .normal)
     b.titleLabel?.font = Fonts.buttonSM.font
     b.titleLabel?.adjustsFontSizeToFitWidth = true
-    b.setTitleColor(.white, for: .normal)
-    b.backgroundColor = primary ? Colors.mainMagenta : UIColor.white.withAlphaComponent(0.12)
+    b.setTitleColor(Colors.gray100, for: .normal)
+    b.backgroundColor = primary ? Colors.mainMagenta : Colors.gray600
     b.layer.cornerRadius = CornerRadius.large
-    b.heightAnchor.constraint(equalToConstant: 40).isActive = true
+    b.heightAnchor.constraint(equalToConstant: Metrics.spacing10).isActive = true
     b.addTarget(self, action: action, for: .touchUpInside)
     return b
   }
@@ -341,7 +341,7 @@ final class CurrencyBudgetViewController: WalletScreenViewController {
     // Used this month.
     var usedViews: [UIView] = [WalletViews.caption("wallet.budget.usedTitle".localized)]
     let amounts = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [
-      WalletViews.big(WalletText.money(used, currency), size: 26),
+      WalletViews.big(WalletText.money(used, currency)),
       WalletViews.label(budget.map { "wallet.budget.of".localized(WalletText.money($0, currency)) }
         ?? "wallet.budget.noBudget".localized, Fonts.textSM, Colors.gray500),
     ])
@@ -537,7 +537,7 @@ final class WalletsListViewController: WalletScreenViewController {
     if all.isEmpty {
       // First time: what a wallet is, before anything else.
       stack.addArrangedSubview(WalletViews.card([
-        WalletViews.icon(UIImage(named: "lucide_arrowRightLeft")?.withRenderingMode(.alwaysTemplate)),
+        WalletViews.leading(WalletViews.icon(UIImage(named: "lucide_arrowRightLeft")?.withRenderingMode(.alwaysTemplate))),
         WalletViews.label("wallet.intro.title".localized, Fonts.titleMD, Colors.gray700, lines: 0),
         WalletViews.label("wallet.intro.body1".localized, Fonts.textSM, Colors.gray600, lines: 0),
         WalletViews.label("wallet.intro.body2".localized, Fonts.textSM, Colors.gray600, lines: 0),
@@ -598,7 +598,7 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
 
   override func reload() {
     guard let e = service.entry(uuid: entryUuid), let wallet = service.wallet(uuid: e.walletUuid) else {
-      navigationController?.popViewController(animated: true)
+      if navigationController?.topViewController === self { navigationController?.popViewController(animated: true) }
       return
     }
     let main = service.mainCurrency
@@ -620,7 +620,7 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
     }
     var head: [UIView] = [
       WalletViews.caption(kindName(e)),
-      WalletViews.big(amountText, size: 28, color: color),
+      WalletViews.big(amountText, color: color),
     ]
     if let title = e.title, !title.isEmpty { head.append(WalletViews.label(title, Fonts.textSMBold)) }
     stack.addArrangedSubview(WalletViews.card(head, spacing: Metrics.spacing2))
@@ -673,7 +673,7 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
         if c.spreadMicros > 0 {
           costs.append(WalletViews.keyValue(
             "wallet.costs.spread".localized,
-            AddTransactionModalView.plainRate(c.spreadMicros) + " " + ForeignCurrencyService.symbol(for: main), bold: false))
+            WalletText.perUnit(c.spreadMicros, main), bold: false))
         }
         if c.feeBps > 0 {
           costs.append(WalletViews.keyValue(
@@ -740,7 +740,7 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
       guard let self else { return }
       do {
         try self.service.deleteEntry(uuid: e.uuid)
-        self.navigationController?.popViewController(animated: true)
+        if self.navigationController?.topViewController === self { self.navigationController?.popViewController(animated: true) }
       } catch {
         logError("[Wallet] delete failed: \(error)")
       }

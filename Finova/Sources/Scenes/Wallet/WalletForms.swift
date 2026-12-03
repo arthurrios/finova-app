@@ -13,7 +13,7 @@ import UIKit
 class WalletFormViewController: UIViewController {
   let titleLabel = UILabel()
   let stack = UIStackView()
-  let saveButton = UIButton(type: .system)
+  let saveButton = Button(variant: .base, label: "")
   private let scroll = UIScrollView()
 
   override func viewDidLoad() {
@@ -40,10 +40,6 @@ class WalletFormViewController: UIViewController {
     stack.translatesAutoresizingMaskIntoConstraints = false
     scroll.addSubview(stack)
 
-    saveButton.titleLabel?.font = Fonts.buttonMD.font
-    saveButton.setTitleColor(.white, for: .normal)
-    saveButton.backgroundColor = Colors.mainMagenta
-    saveButton.layer.cornerRadius = CornerRadius.large
     saveButton.translatesAutoresizingMaskIntoConstraints = false
     saveButton.addTarget(self, action: #selector(didTapSave), for: .touchUpInside)
     view.addSubview(saveButton)
@@ -52,7 +48,7 @@ class WalletFormViewController: UIViewController {
       header.topAnchor.constraint(equalTo: view.topAnchor, constant: Metrics.spacing7),
       header.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Metrics.spacing6),
       header.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Metrics.spacing6),
-      close.widthAnchor.constraint(equalToConstant: 20), close.heightAnchor.constraint(equalToConstant: 20),
+      close.widthAnchor.constraint(equalToConstant: Metrics.spacing5), close.heightAnchor.constraint(equalToConstant: Metrics.spacing5),
       scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: Metrics.spacing5),
       scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -81,8 +77,14 @@ class WalletFormViewController: UIViewController {
   private func revealFirstResponder() {
     guard let field = Self.firstResponder(in: stack) else { return }
     view.layoutIfNeeded()
-    let rect = field.convert(field.bounds, to: scroll).insetBy(dx: 0, dy: -Metrics.spacing4)
-    scroll.scrollRectToVisible(rect, animated: true)
+    // Content coordinates of the field; scroll just enough that its bottom clears the Save button.
+    let rect = field.convert(field.bounds, to: stack)
+    let visible = scroll.bounds.height
+    let maxOffset = max(0, scroll.contentSize.height - visible)
+    let target = min(maxOffset, max(0, rect.maxY + Metrics.spacing4 - visible))
+    if target > scroll.contentOffset.y || rect.minY < scroll.contentOffset.y {
+      scroll.setContentOffset(CGPoint(x: 0, y: rect.minY < scroll.contentOffset.y ? rect.minY : target), animated: true)
+    }
   }
 
   private static func firstResponder(in view: UIView) -> UIView? {

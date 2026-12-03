@@ -10,6 +10,23 @@
 import UIKit
 
 enum WalletText {
+  /// A rate as a plain number with 4 decimals in the phone's format: 5,9398.
+  static func rate(_ micros: Int) -> String {
+    let f = NumberFormatter()
+    f.numberStyle = .decimal
+    f.locale = .autoupdatingCurrent
+    f.minimumFractionDigits = 4
+    f.maximumFractionDigits = 4
+    return f.string(from: NSDecimalNumber(decimal: Decimal(micros) / Decimal(FxMath.microsPerUnit))) ?? "\(micros)"
+  }
+
+  /// A per-unit amount in micros as money: 50_000 → "R$ 0,05".
+  static func perUnit(_ micros: Int, _ currency: String) -> String {
+    let digits = CurrencyUtils.fractionDigits(for: currency)
+    let unit = Int(truncating: NSDecimalNumber(decimal: pow(10, max(0, 6 - digits))))
+    return money(micros / max(unit, 1), currency)
+  }
+
   /// A wallet-currency amount in the phone's format.
   static func money(_ minor: Int, _ currency: String) -> String {
     ForeignCurrencyService.format(amountMinor: minor, currency: currency)
@@ -93,8 +110,8 @@ class WalletScreenViewController: UIViewController {
       header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       glass.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: Metrics.spacing4),
       glass.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: Metrics.spacing5),
-      glass.widthAnchor.constraint(equalToConstant: 36),
-      glass.heightAnchor.constraint(equalToConstant: 36),
+      glass.widthAnchor.constraint(equalToConstant: Metrics.spacing9),
+      glass.heightAnchor.constraint(equalToConstant: Metrics.spacing9),
       back.topAnchor.constraint(equalTo: glass.topAnchor),
       back.leadingAnchor.constraint(equalTo: glass.leadingAnchor),
       back.trailingAnchor.constraint(equalTo: glass.trailingAnchor),
@@ -182,9 +199,10 @@ enum WalletViews {
     return l
   }
 
-  static func big(_ text: String, size: CGFloat = 28, color: UIColor = Colors.gray700) -> UILabel {
+  /// A large amount: `Fonts.titleLG`, scaled down to fit.
+  static func big(_ text: String, color: UIColor = Colors.gray700) -> UILabel {
     let l = UILabel()
-    l.font = Fonts(size: size, weight: .black).font
+    l.font = Fonts.titleLG.font
     l.textColor = color
     l.text = text
     l.adjustsFontSizeToFitWidth = true
@@ -206,9 +224,9 @@ enum WalletViews {
     box.layer.borderWidth = 1
     box.layer.borderColor = Colors.gray300.cgColor
     box.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([box.widthAnchor.constraint(equalToConstant: 38), box.heightAnchor.constraint(equalToConstant: 38)])
+    NSLayoutConstraint.activate([box.widthAnchor.constraint(equalToConstant: Metrics.spacing10), box.heightAnchor.constraint(equalToConstant: Metrics.spacing10)])
     if let text {
-      let l = label(text, Fonts(size: 12, weight: .black), Colors.mainMagenta)
+      let l = label(text, Fonts.titleXS, Colors.mainMagenta)
       l.textAlignment = .center
       l.translatesAutoresizingMaskIntoConstraints = false
       box.addSubview(l)
@@ -219,7 +237,7 @@ enum WalletViews {
       iv.contentMode = .scaleAspectFit
       iv.translatesAutoresizingMaskIntoConstraints = false
       box.addSubview(iv)
-      NSLayoutConstraint.activate([iv.centerXAnchor.constraint(equalTo: box.centerXAnchor), iv.centerYAnchor.constraint(equalTo: box.centerYAnchor), iv.widthAnchor.constraint(equalToConstant: 18), iv.heightAnchor.constraint(equalToConstant: 18)])
+      NSLayoutConstraint.activate([iv.centerXAnchor.constraint(equalTo: box.centerXAnchor), iv.centerYAnchor.constraint(equalTo: box.centerYAnchor), iv.widthAnchor.constraint(equalToConstant: Metrics.spacing5), iv.heightAnchor.constraint(equalToConstant: Metrics.spacing5)])
     }
     return box
   }
@@ -230,29 +248,28 @@ enum WalletViews {
     chevron: Bool = false, background: UIColor? = nil, action: (() -> Void)? = nil
   ) -> UIView {
     let titleL = label(title, Fonts.textSMBold)
-    titleL.font = Fonts(size: 15, weight: .bold).font
     var texts: [UIView] = [titleL]
     if let subtitle { texts.append(label(subtitle, Fonts.textXS, Colors.gray500, lines: 2)) }
-    let textStack = UIStackView(axis: .vertical, spacing: 3, arrangedSubviews: texts)
+    let textStack = UIStackView(axis: .vertical, spacing: Metrics.spacing1, arrangedSubviews: texts)
     var items: [UIView] = []
     if let icon { items.append(icon) }
     items.append(textStack)
     if let amount {
-      let a = label(amount, Fonts(size: 15, weight: .bold), amountColor)
+      let a = label(amount, Fonts.textSMBold, amountColor)
       a.textAlignment = .right
       a.setContentCompressionResistancePriority(.required, for: .horizontal)
       a.setContentHuggingPriority(.required, for: .horizontal)
       items.append(a)
     }
     if chevron {
-      let c = label("›", Fonts(size: 20), Colors.gray400)
+      let c = WalletViews.chevron()
       c.setContentHuggingPriority(.required, for: .horizontal)
       items.append(c)
     }
     let row = TapRow(axis: .horizontal, spacing: Metrics.spacing3, arrangedSubviews: items)
     row.alignment = .center
     row.isLayoutMarginsRelativeArrangement = true
-    row.layoutMargins = UIEdgeInsets(top: 14, left: Metrics.spacing5, bottom: 14, right: Metrics.spacing5)
+    row.layoutMargins = UIEdgeInsets(top: Metrics.spacing4, left: Metrics.spacing5, bottom: Metrics.spacing4, right: Metrics.spacing5)
     row.backgroundColor = background
     row.action = action
     if action != nil {
@@ -264,29 +281,42 @@ enum WalletViews {
   }
 
   /// A full-width text button like "+ Nova carteira".
+  /// The app's outlined `Button` ("+ Nova carteira").
   static func ghostButton(_ title: String, target: Any, action: Selector) -> UIButton {
-    let b = UIButton(type: .system)
-    b.setTitle(title, for: .normal)
-    b.titleLabel?.font = Fonts.buttonMD.font
-    b.setTitleColor(Colors.mainMagenta, for: .normal)
-    b.backgroundColor = Colors.lowMagenta
-    b.layer.cornerRadius = CornerRadius.large
-    b.layer.borderWidth = 1
-    b.layer.borderColor = Colors.mainMagenta.withAlphaComponent(0.45).cgColor
+    let b = Button(variant: .outlined, label: title)
     b.heightAnchor.constraint(equalToConstant: Metrics.buttonHeight).isActive = true
     b.addTarget(target, action: action, for: .touchUpInside)
     return b
   }
 
+  /// Keeps a fixed-size view at its own size, on the left, inside a vertical stack.
+  static func leading(_ view: UIView) -> UIView {
+    let row = UIStackView(axis: .horizontal, spacing: 0, arrangedSubviews: [view, UIView()])
+    row.alignment = .center
+    return row
+  }
+
+  /// The same "›" the Settings rows use.
+  static func chevron() -> UIView {
+    let iv = UIImageView(image: UIImage(systemName: "chevron.right"))
+    iv.tintColor = Colors.gray400
+    iv.contentMode = .scaleAspectFit
+    iv.translatesAutoresizingMaskIntoConstraints = false
+    iv.widthAnchor.constraint(equalToConstant: Metrics.spacing3).isActive = true
+    iv.heightAnchor.constraint(equalToConstant: Metrics.spacing3).isActive = true
+    iv.setContentHuggingPriority(.required, for: .horizontal)
+    return iv
+  }
+
   static func progress(used: Int, total: Int) -> UIView {
     let track = UIView()
     track.backgroundColor = Colors.gray300
-    track.layer.cornerRadius = 4
+    track.layer.cornerRadius = CornerRadius.small
     track.clipsToBounds = true
-    track.heightAnchor.constraint(equalToConstant: 8).isActive = true
+    track.heightAnchor.constraint(equalToConstant: Metrics.spacing2).isActive = true
     let fill = UIView()
     fill.backgroundColor = used > total && total > 0 ? Colors.mainRed : Colors.mainMagenta
-    fill.layer.cornerRadius = 4
+    fill.layer.cornerRadius = CornerRadius.small
     fill.translatesAutoresizingMaskIntoConstraints = false
     track.addSubview(fill)
     // No budget set: show an empty bar, not a full one.
@@ -301,8 +331,8 @@ enum WalletViews {
   }
 
   static func keyValue(_ key: String, _ value: String, valueColor: UIColor = Colors.gray700, bold: Bool = true) -> UIView {
-    let k = label(key, Fonts(size: 14), Colors.gray700)
-    let v = label(value, Fonts(size: 14, weight: bold ? .bold : .regular), valueColor)
+    let k = label(key, Fonts.textSM, Colors.gray700)
+    let v = label(value, bold ? Fonts.textSMBold : Fonts.textSM, valueColor)
     v.textAlignment = .right
     v.setContentCompressionResistancePriority(.required, for: .horizontal)
     return UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [k, v])
@@ -324,7 +354,7 @@ final class TapRow: UIStackView {
 /// The dashboard's "SALDOS  R$ 37.358 · US$ 1.240" row (mockup a). Whole units, phone's format.
 final class DashboardBalancesRow: UIView {
   var onTap: (() -> Void)?
-  private let valueLabel = WalletViews.label(nil, Fonts(size: 16, weight: .bold))
+  private let valueLabel = WalletViews.label(nil, Fonts.titleMD)
 
   init() {
     super.init(frame: .zero)
@@ -335,8 +365,8 @@ final class DashboardBalancesRow: UIView {
     layer.borderColor = Colors.gray300.cgColor
     let icon = WalletViews.icon(UIImage(named: "lucide_arrowRightLeft")?.withRenderingMode(.alwaysTemplate))
     let caption = WalletViews.caption("wallet.balances.title".localized)
-    let texts = UIStackView(axis: .vertical, spacing: 2, arrangedSubviews: [caption, valueLabel])
-    let chevron = WalletViews.label("›", Fonts(size: 20), Colors.gray400)
+    let texts = UIStackView(axis: .vertical, spacing: Metrics.spacing1, arrangedSubviews: [caption, valueLabel])
+    let chevron = WalletViews.chevron()
     chevron.setContentHuggingPriority(.required, for: .horizontal)
     let row = UIStackView(axis: .horizontal, spacing: Metrics.spacing3, arrangedSubviews: [icon, texts, chevron])
     row.alignment = .center
