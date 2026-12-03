@@ -154,15 +154,25 @@ currencies balances"**. Interpretation (coordinator's reading, kept here):
 **Q4 (open). What does a currency's "budget follows income" follow?**
 - A: only income from outside (salary, "Add income"). Transfers count for neither budget. Simple, but
   money he converts into reais never grows the reais budget.
-- **B (pick): what really became available in that currency that month = income from outside +
-  transfers in − transfers out** (never below 0).
+- **B (pick): what really became available in that currency = income from outside + transfers in −
+  transfers out, with no floor: a month that ends negative carries the minus into the next month(s)
+  of that currency.**
   - March: USD = 1,000 − 500 = US$ 500; main = its own income + R$ 2.800.
-  - Every real unit counts once, in the budget of the currency it ends up in. No double counting:
-    a transfer adds to one side and subtracts from the other.
+  - Counted once **over time**, not always inside one month. Example: January R$ 10.000 salary (main
+    follows 10.000). February no income, he converts R$ 5.600 → US$ 1,000: main February = −5.600,
+    shown as 0 and carried, so main March = its income − 5.600; USD February = +1,000. The R$ 5.600
+    counted in January's main budget is taken back later, so it is not doubled in the long run.
+  - **Main cost of B: buying dollars lowers the R$ follows-income.** R$ 10.000 salary and R$ 5.600
+    converted in the same month → the R$ budget follows R$ 4.400. Converting savings from earlier
+    months lowers the next R$ budgets (the carried minus).
+  - **Limits of B:** inside one month the sum of both budgets equals the outside income only when that
+    month's income covers the transfers out; otherwise the balance is made up in later months. A
+    budget is never shown below 0.
   - A transfer is still never **spending** (budget usage and charts skip it, Q3-A).
   - Month attribution: income in the month it arrives; converted money in the month he converts it.
-  - A month where more leaves than arrives is clamped at 0 (the budget follows money available,
-    never a negative income).
+- An earlier draft clamped a negative month at 0 and claimed "every real counts once". That was
+  wrong: with the clamp, the January R$ 5.600 above would count in January's main budget **and** in
+  February's USD budget. The carry rule replaces it.
 
 ### Reuse per currency (iOS / Android)
 
@@ -203,13 +213,16 @@ Form: From **Main** → To **USD wallet**; "You send R$ [5.600,00]", "You get US
 ### Transfer from a received income
 On a received income's Details (any currency): **"Send part to a wallet"** opens the same form, with
 "You send" prefilled with the income amount. The income row does not change; the transfer is a
-separate pair, so budgets and follows-income still see the full income.
+separate pair, so budget usage and charts still see the full income. Follows-income depends on Q4:
+under A the main follows-income still sees the full income; under B (pick) the main→wallet transfer
+lowers the main follows-income and raises the USD one by the same money.
 
 A foreign income received straight in dollars (the Higlobe case): see Q1.
 
 ### Transfer back (wallet → main)
 The same form reversed: "You send US$", "You get R$". The main leg is an income row in category
-Transfer, excluded from follows-income (§5).
+Transfer, never counted as spending. For follows-income it depends on Q4: under A it is excluded;
+under B (pick) it adds to the main follows-income and subtracts from the USD one.
 
 ### Wallet screen
 The balance on top in its own currency, the entries below (a transfer shows both sides), and the
@@ -231,16 +244,22 @@ iOS (`FinovaTests`), Android (`app/src/test` + one `androidTest`):
   `FxMath`); edit and delete move both; a failure mid-write leaves neither.
 - Main balance: a R$ 5.600 transfer lowers the main balance by 5.600 on that day and changes nothing
   else.
-- Budgets: a transfer leg is not in category usage, charts or follows-income; wallet→main is not
-  counted as income.
+- Budgets: a transfer leg is never in category usage or charts, in either currency. Follows-income:
+  see the Q4 tests below (A: transfers never count; B: they count as net money moved).
 - Per-currency budgets: a USD wallet `expense` of US$ 50 in March raises the USD budget's March usage
   by US$ 50 and changes no main-budget figure. Two USD wallets share one USD budget. A main
   `Transactions` expense never touches the USD budget.
-- Follows-income per currency (Q4-B): March has a US$ 1,000 wallet income and a US$ 500 → R$ 2.800
-  transfer. Then the USD follows-income for March is US$ 500 and the main one is its own income +
-  R$ 2.800. The sum of both, converted at the transfer rate, equals the outside income exactly
-  (nothing lost, nothing doubled). A month with more out than in gives 0, never a negative number.
-  A wallet `income` entry never reaches the main follows-income.
+- Follows-income per currency, Q4-B:
+  - March: US$ 1,000 wallet income and US$ 500 → R$ 2.800. USD March = US$ 500; main March = its
+    own income + R$ 2.800.
+  - Carry: January R$ 10.000 income; February no income and R$ 5.600 → US$ 1,000; March R$ 10.000
+    income. Main: Jan 10.000, Feb shown 0 (carry −5.600), Mar 4.400. USD: Feb 1,000. Over Jan–Mar
+    the main sums 14.400 and the USD part is US$ 1,000 (= R$ 5.600 at the transfer rate): together
+    20.000, the outside income, counted once.
+  - Same month: R$ 10.000 income and R$ 5.600 converted → main follows R$ 4.400.
+  - A wallet `income` entry never reaches the main follows-income.
+- Follows-income per currency, Q4-A: transfers never change either follows-income; the same March
+  gives USD US$ 1,000 and main only its own income.
 - Balances screen: same-currency wallets summed; the total uses the cached rate; no rate → no total.
 - The same golden numbers on both platforms.
 
@@ -271,7 +290,8 @@ balances"**. So:
 - Wallet income counts on arrival, **in its own currency's budget**, not in the main one (§5).
   This replaces the earlier fix (a).
 - Budgets per currency are in v1 (§5, §9 step 9). Wallets of one currency share one budget.
-- **Open: Q4** (§5): what a currency's follows-income follows. Pick B.
+- **Open: Q4** (§5): what a currency's follows-income follows. Pick B (net money moved, with a
+  carried minus; buying dollars lowers the R$ budget).
 
 The options below are kept for the record.
 
