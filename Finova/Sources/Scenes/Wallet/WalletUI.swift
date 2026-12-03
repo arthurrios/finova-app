@@ -11,20 +11,28 @@ import UIKit
 
 enum WalletText {
   /// A rate as a plain number with 4 decimals in the phone's format: 5,9398.
-  static func rate(_ micros: Int) -> String {
+  static func rate(_ micros: Int, locale: Locale = .autoupdatingCurrent) -> String {
     let f = NumberFormatter()
     f.numberStyle = .decimal
-    f.locale = .autoupdatingCurrent
+    f.locale = locale
     f.minimumFractionDigits = 4
     f.maximumFractionDigits = 4
+    f.roundingMode = .halfEven
     return f.string(from: NSDecimalNumber(decimal: Decimal(micros) / Decimal(FxMath.microsPerUnit))) ?? "\(micros)"
   }
 
-  /// A per-unit amount in micros as money: 50_000 → "R$ 0,05".
-  static func perUnit(_ micros: Int, _ currency: String) -> String {
+  /// A per-unit amount in micros as money: 50_000 → "R$ 0,05". Never drops part of a cent: a value
+  /// below the currency's digits keeps up to 6 decimals (55_000 → "R$ 0,055").
+  static func perUnit(_ micros: Int, _ currency: String, locale: Locale = .autoupdatingCurrent) -> String {
+    let f = NumberFormatter()
+    f.numberStyle = .currency
+    f.locale = locale
+    f.currencyCode = currency
     let digits = CurrencyUtils.fractionDigits(for: currency)
-    let unit = Int(truncating: NSDecimalNumber(decimal: pow(10, max(0, 6 - digits))))
-    return money(micros / max(unit, 1), currency)
+    f.minimumFractionDigits = digits
+    f.maximumFractionDigits = 6
+    let value = Decimal(micros) / Decimal(FxMath.microsPerUnit)
+    return f.string(from: NSDecimalNumber(decimal: value)) ?? "\(value)"
   }
 
   /// A wallet-currency amount in the phone's format.

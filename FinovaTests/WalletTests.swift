@@ -160,6 +160,25 @@ final class WalletTests: XCTestCase {
     XCTAssertEqual(q.netReceivedMinor, 555_000 - 2_775 - 1_000)
   }
 
+  // MARK: - Display formatters
+
+  func testRateShowsFourDecimalsInTheGivenLocale() {
+    XCTAssertEqual(WalletText.rate(5_939_817, locale: Locale(identifier: "pt_BR")), "5,9398")
+    XCTAssertEqual(WalletText.rate(5_600_000, locale: Locale(identifier: "pt_BR")), "5,6000")
+    XCTAssertEqual(WalletText.rate(5_939_817, locale: Locale(identifier: "en_US")), "5.9398")
+  }
+
+  func testPerUnitNeverDropsPartOfACent() {
+    let br = Locale(identifier: "pt_BR")
+    func clean(_ s: String) -> String { s.replacingOccurrences(of: "\u{00A0}", with: " ") }
+    XCTAssertEqual(clean(WalletText.perUnit(50_000, "BRL", locale: br)), "R$ 0,05")
+    XCTAssertEqual(clean(WalletText.perUnit(55_000, "BRL", locale: br)), "R$ 0,055")
+    XCTAssertEqual(clean(WalletText.perUnit(59_999, "BRL", locale: br)), "R$ 0,059999")
+    // JPY has no decimals: a whole yen shows plain, a fraction keeps its digits.
+    XCTAssertEqual(clean(WalletText.perUnit(3_000_000, "JPY", locale: br)), "JP¥ 3")
+    XCTAssertEqual(clean(WalletText.perUnit(3_500_000, "JPY", locale: br)), "JP¥ 3,5")
+  }
+
   // MARK: - Wallets and the one balance
 
   func testAWalletInTheMainCurrencyIsRefused() {
