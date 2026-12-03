@@ -27,6 +27,10 @@ final class DashboardViewController: UIViewController {
     private var updateToastTimer: Timer?
     
     private var currentCell: MonthCarouselCell?
+    /// The wallet account's card and list, shown in place of the month card (see `selectAccount`).
+    private var walletAccountView: WalletAccountView?
+    /// nil = the main balance; otherwise the wallet currency shown in place of the month card.
+    private(set) var activeAccount: String?
     /// Ads (1.7.0): the dashboard ad the tables last drew, so a repeat notice does not reload them.
     private var shownDashboardAd: AnyObject?
     weak var flowDelegate: DashboardFlowDelegate?
@@ -130,7 +134,7 @@ final class DashboardViewController: UIViewController {
 
         // Update notification badge count
         updateNotificationBadge()
-        contentView.refreshAccountSwitcher()
+        selectAccount(activeAccount, animated: false)
 
         // Refresh avatar in case it was changed in Profile screen (async to avoid blocking main thread)
         DispatchQueue.global(qos: .userInitiated).async {
@@ -1424,11 +1428,49 @@ extension DashboardViewController: DashboardViewDelegate {
         flowDelegate?.selectTab(index)
     }
 
-    func didSelectAccount(_ currency: String) {
-        WalletNavigator.showCurrencyDashboard(currency, from: self)
+    func didSelectAccount(_ currency: String?) {
+        selectAccount(currency, animated: true)
+    }
+
+    // MARK: - Accounts (main balance / wallet currencies)
+
+
+    private var selectedMonthAnchor: Int {
+        let i = syncedViewModel.selectedIndex
+        guard syncedViewModel.monthData.indices.contains(i) else { return Date().monthAnchor }
+        return syncedViewModel.monthData[i].date.monthAnchor
+    }
+
+    /// Switches the dashboard in place: the header, month selector and tab bar stay; only the card
+    /// and the list change (a cross-fade), with a selection haptic.
+    func selectAccount(_ currency: String?, animated: Bool) {
+        if animated { UISelectionFeedbackGenerator().selectionChanged() }
+        let code = currency.flatMap { c in WalletService.shared.walletCurrencies.contains(c) ? c : nil }
+        activeAccount = code
+        contentView.refreshAccountSwitcher(selected: code)
+        guard let code else {
+            contentView.showAccountView(nil, animated: animated)
+            walletAccountView = nil
+            return
+        }
+        if let view = walletAccountView {
+            view.setCurrency(code)
+            view.month = selectedMonthAnchor
+            if animated { view.crossFade() }
+        } else {
+            let view = WalletAccountView(currency: code, month: selectedMonthAnchor)
+            view.host = self
+            walletAccountView = view
+            contentView.showAccountView(view, animated: animated)
+        }
+        walletAccountView?.matchCardHeight(currentCell?.monthCard.bounds.height ?? 0)
     }
 
     func didTapAddTransaction() {
+        if let activeAccount {
+            flowDelegate?.openAddWalletTransaction(currency: activeAccount)
+            return
+        }
         // If budget view is showing, open add allocation modal instead
         if let currentCell = currentCell, currentCell.isShowingBudgetView {
             let monthAnchor = syncedViewModel.monthData[syncedViewModel.selectedIndex].date.monthAnchor
@@ -1849,6 +1891,7 @@ extension DashboardViewController: UIScrollViewDelegate {
 
 extension DashboardViewController: SyncedCollectionsViewModelDelegate {
     func didUpdateSelectedIndex(_ index: Int, animated: Bool) {
+        walletAccountView?.month = selectedMonthAnchor
         let ip = IndexPath(item: index, section: 0)
         // The scroll below is by code: no finger lock may hold it on the old month.
         lockedScrollDirection = .none

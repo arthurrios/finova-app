@@ -46,13 +46,28 @@ final class ProfileView: UIView {
 
     /// As a bottom-menu tab root there is no back button.
     func hideBackButtonForTabRoot() {
-        backButtonGlassContainer.collapseHeaderButton(followedBy: headerTitleLabel)
+        backButtonGlassContainer.collapseHeaderButton(followedBy: headerTextStack)
     }
 
     private lazy var backButtonGlassContainer: UIView = {
         let container = UIView()
         container.translatesAutoresizingMaskIntoConstraints = false
         return container
+    }()
+
+    /// Title + subtitle, like the other tab headers (Orçamentos, Carteiras).
+    private lazy var headerTextStack: UIStackView = {
+        let stack = UIStackView(axis: .vertical, spacing: Metrics.spacing1, arrangedSubviews: [headerTitleLabel, headerSubtitleLabel])
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        return stack
+    }()
+
+    private let headerSubtitleLabel: UILabel = {
+        let label = UILabel()
+        label.font = Fonts.textSM.font
+        label.textColor = Colors.gray500
+        label.text = "profile.header.subtitle".localized
+        return label
     }()
 
     private let headerTitleLabel: UILabel = {
@@ -265,7 +280,7 @@ final class ProfileView: UIView {
         headerItemsView.addSubview(backButtonGlassContainer)
         backButtonGlassContainer.addSubview(backButton)
         setupBackButtonGlassEffect()
-        headerItemsView.addSubview(headerTitleLabel)
+        headerItemsView.addSubview(headerTextStack)
 
         setupSections()
         setupConstraints()
@@ -421,9 +436,9 @@ final class ProfileView: UIView {
             backButton.trailingAnchor.constraint(equalTo: backButtonGlassContainer.trailingAnchor),
             backButton.bottomAnchor.constraint(equalTo: backButtonGlassContainer.bottomAnchor),
 
-            headerTitleLabel.leadingAnchor.constraint(
+            headerTextStack.leadingAnchor.constraint(
                 equalTo: backButtonGlassContainer.trailingAnchor, constant: Metrics.spacing4),
-            headerTitleLabel.centerYAnchor.constraint(equalTo: backButtonGlassContainer.centerYAnchor),
+            headerTextStack.centerYAnchor.constraint(equalTo: backButtonGlassContainer.centerYAnchor),
 
             scrollView.topAnchor.constraint(equalTo: headerContainerView.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),

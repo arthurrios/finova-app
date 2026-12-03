@@ -73,6 +73,24 @@
         }
       }
     },
+    "profile.header.subtitle": {
+      "comment": "Profile tab header subtitle.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your profile and preferences"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu perfil e preferências"
+          }
+        }
+      }
+    },
     "settings.privacyChoices.title": {
       "comment": "Ads (1.7.0): opens the Google consent options",
       "extractionState": "manual",
@@ -19945,6 +19963,24 @@
         }
       }
     },
+    "wallet.add.title": {
+      "comment": "Add form title on a wallet account. %@ = US$.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New entry · %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novo lançamento · %@"
+          }
+        }
+      }
+    },
     "wallet.back": {
       "comment": "Back button.",
       "extractionState": "manual",
@@ -20643,6 +20679,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Limite"
+          }
+        }
+      }
+    },
+    "wallet.card.noLimit": {
+      "comment": "Wallet card: no budget for this currency.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No limit"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem limite"
           }
         }
       }
@@ -21615,6 +21669,60 @@
           "stringUnit": {
             "state": "translated",
             "value": "Para Principal"
+          }
+        }
+      }
+    },
+    "wallet.filter.all": {
+      "comment": "Filter menu.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos"
+          }
+        }
+      }
+    },
+    "wallet.filter.expense": {
+      "comment": "Filter menu.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expenses"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saídas"
+          }
+        }
+      }
+    },
+    "wallet.filter.income": {
+      "comment": "Filter menu.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Income"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entradas"
           }
         }
       }

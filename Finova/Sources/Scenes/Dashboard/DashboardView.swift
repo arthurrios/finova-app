@@ -262,13 +262,11 @@ final class DashboardView: UIView {
     contextTapArea.addSubview(accountContextChevron)
     headerItemsView.addSubview(notificationButton)
     headerItemsView.addSubview(accountSwitcher)
-    accountSwitcher.onSelect = { [weak self] code in
-      guard let self else { return }
-      self.refreshAccountSwitcher()  // The dashboard is always the main balance.
-      if let code { self.delegate?.didSelectAccount(code) }
-    }
+    accountSwitcher.onSelect = { [weak self] code in self?.delegate?.didSelectAccount(code) }
     walletObserver = NotificationCenter.default.addObserver(
-      forName: .walletDataChanged, object: nil, queue: .main) { [weak self] _ in self?.refreshAccountSwitcher() }
+      forName: .walletDataChanged, object: nil, queue: .main) { [weak self] _ in
+      self?.refreshAccountSwitcher(selected: self?.selectedAccount)
+    }
     headerItemsView.addSubview(notificationBadge)
     notificationBadge.addSubview(notificationBadgeLabel)
     headerItemsView.addSubview(profileTapButton)
@@ -729,10 +727,40 @@ final class DashboardView: UIView {
     }
   }
 
+  /// The account shown: nil = the main balance, or a wallet currency.
+  private(set) var selectedAccount: String?
+  private weak var accountView: UIView?
+
   /// Shows the switcher only when a wallet exists, with fresh balances.
-  func refreshAccountSwitcher() {
-    accountSwitcher.refresh(selected: nil)
+  func refreshAccountSwitcher(selected: String? = nil) {
+    selectedAccount = selected
+    accountSwitcher.refresh(selected: selected)
     accountSwitcher.isHidden = accountSwitcher.accountCount < 2
+  }
+
+  /// A wallet account's card and list, laid exactly over the month carousel (the header, month
+  /// selector and tab bar stay). nil removes it.
+  func showAccountView(_ view: UIView?, animated: Bool) {
+    if let old = accountView, old !== view {
+      if animated {
+        UIView.animate(withDuration: 0.2, animations: { old.alpha = 0 }) { _ in old.removeFromSuperview() }
+      } else {
+        old.removeFromSuperview()
+      }
+    }
+    guard let view, view.superview == nil else { return }
+    insertSubview(view, aboveSubview: monthCarousel)
+    NSLayoutConstraint.activate([
+      view.topAnchor.constraint(equalTo: monthCarousel.topAnchor),
+      view.leadingAnchor.constraint(equalTo: monthCarousel.leadingAnchor),
+      view.trailingAnchor.constraint(equalTo: monthCarousel.trailingAnchor),
+      view.bottomAnchor.constraint(equalTo: bottomAnchor),
+    ])
+    accountView = view
+    if animated {
+      view.alpha = 0
+      UIView.animate(withDuration: 0.2) { view.alpha = 1 }
+    }
   }
 
   @objc

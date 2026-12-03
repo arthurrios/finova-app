@@ -12,6 +12,8 @@ protocol DashboardFlowDelegate: AnyObject {
     func navigateToBudgets(date: Date?)
     func openAddTransactionModal()
     func selectTab(_ index: Int)
+    /// The + while a wallet account is shown: the add form for that currency.
+    func openAddWalletTransaction(currency: String)
     func openAddAllocationModal(forMonth monthAnchor: Int, preselectedCategory: TransactionCategory?)
     func navigateToProfile()
     func navigateToNotificationHistory()

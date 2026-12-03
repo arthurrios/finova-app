@@ -16,30 +16,14 @@ enum WalletNavigator {
     push(WalletViewController(walletUuid: uuid), from: vc)
   }
 
-  /// The dashboard of one wallet currency (all its wallets together), switched to from the account
-  /// switcher. It replaces the dashboard's place under the Início tab, with a fade, like a switch.
-  static func showCurrencyDashboard(_ currency: String, from vc: UIViewController) {
-    guard let nav = vc.navigationController else { return }
-    let target = WalletDashboardViewController(currency: currency)
-    (nav as? AppNavigationController)?.markTabRoot(target, index: 0)
-    let fade = CATransition()
-    fade.type = .fade
-    fade.duration = 0.2
-    nav.view.layer.add(fade, forKey: kCATransition)
-    var stack = nav.viewControllers
-    if stack.last is WalletDashboardViewController { stack.removeLast() }
-    nav.setViewControllers(stack + [target], animated: false)
-  }
-
-  /// Back to the main dashboard from a wallet dashboard (the switcher's first segment).
-  static func showMainDashboard(from vc: UIViewController) {
+  /// Início on an account: the dashboard, switched in place to the main balance (nil) or a wallet
+  /// currency. Used by the Carteiras tab rows.
+  static func showAccount(_ currency: String?, from vc: UIViewController) {
     guard let nav = vc.navigationController,
-          let dashboard = nav.viewControllers.last(where: { $0 is DashboardViewController }) else { return }
-    let fade = CATransition()
-    fade.type = .fade
-    fade.duration = 0.2
-    nav.view.layer.add(fade, forKey: kCATransition)
+          let dashboard = nav.viewControllers.last(where: { $0 is DashboardViewController }) as? DashboardViewController
+    else { return }
     nav.popToViewController(dashboard, animated: false)
+    dashboard.selectAccount(currency, animated: false)
   }
 
   static func showWallets(from vc: UIViewController) {
@@ -82,17 +66,24 @@ final class BalancesViewController: WalletScreenViewController {
   private let service = WalletService.shared
 
   override func reload() {
-    titleLabel.text = "wallet.balances.title".localized
+    titleLabel.text = "wallet.list.title".localized
     titleLabel.applyStyle()
     subtitleLabel.text = "wallet.balances.subtitle".localized
     clear()
 
+    // Every row opens Início on that account.
+    func open(_ code: String?) -> () -> Void {
+      { [weak self] in
+        guard let self else { return }
+        WalletNavigator.showAccount(code, from: self)
+      }
+    }
     let main = TransactionLedgerService().balanceAsOf()
     var rows: [UIView] = [WalletViews.row(
       icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: service.mainCurrency)),
       title: "wallet.balances.main".localized,
       subtitle: "wallet.balances.mainSubtitle".localized(service.mainCurrency),
-      amount: WalletText.main(main))]
+      amount: WalletText.main(main), chevron: true, action: open(nil))]
     var totalMinor = main
     var rateNote: String?
     var missingRate = false
@@ -104,12 +95,7 @@ final class BalancesViewController: WalletScreenViewController {
         subtitle: several
           ? "wallet.balances.walletCount".localized(group.currency, group.wallets.count)
           : group.currency,
-        amount: WalletText.money(group.totalMinor, group.currency),
-        chevron: !several,
-        action: several ? nil : { [weak self] in
-          guard let self else { return }
-          WalletNavigator.showWallet(group.wallets[0].uuid, from: self)
-        }))
+        amount: WalletText.money(group.totalMinor, group.currency), chevron: true, action: open(group.currency)))
       if several {
         for w in group.wallets {
           rows.append(WalletViews.row(
@@ -148,18 +134,29 @@ final class BalancesViewController: WalletScreenViewController {
       }
       views.append(WalletViews.label("wallet.balances.estimateNote".localized, Fonts.textXS, Colors.gray500, lines: 0))
       stack.addArrangedSubview(WalletViews.card(views))
+      let buttons = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [
+        WalletViews.ghostButton("wallet.screen.transfer".localized, target: self, action: #selector(transfer)),
+        WalletViews.ghostButton("wallet.balances.newWallet".localized, target: self, action: #selector(newWallet)),
+      ])
+      buttons.distribution = .fillEqually
+      stack.addArrangedSubview(buttons)
     } else {
       stack.addArrangedSubview(WalletViews.card([
         WalletViews.label("wallet.balances.emptyTitle".localized, Fonts.textSMBold),
         WalletViews.label("wallet.balances.emptyBody".localized, Fonts.textSM, Colors.gray500, lines: 0),
       ]))
+      stack.addArrangedSubview(WalletViews.ghostButton(
+        "wallet.balances.newWallet".localized, target: self, action: #selector(newWallet)))
     }
-    stack.addArrangedSubview(WalletViews.ghostButton(
-      "wallet.balances.newWallet".localized, target: self, action: #selector(newWallet)))
   }
 
   @objc private func newWallet() {
     WalletNavigator.present(WalletEditFormViewController(wallet: nil), from: self)
+  }
+
+  @objc private func transfer() {
+    guard let first = service.wallets().first else { return }
+    WalletNavigator.present(TransferFormViewController(from: .main, to: .wallet(first.uuid)), from: self)
   }
 }
 
@@ -775,16 +772,18 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
   }
 }
 
-// MARK: - Wallet dashboard (the main dashboard's layout, in a wallet currency)
+// MARK: - Wallet account on the dashboard (the main dashboard's card and list, in a wallet currency)
 
-/// The dark month card, laid out like the dashboard's `MonthBudgetCard`: month / year, the balance,
-/// then "Usado" and "Limite" over the magenta progress bar. Same tokens; wallet currency.
+/// The dark month card, laid out like the dashboard's `MonthBudgetCard`: month / year, the balance
+/// with the eye, the day-slider row, then "Usado" and "Limite" over the progress bar. It takes the
+/// main card's height (set by `WalletAccountView`), so switching accounts never moves the screen.
 final class WalletMonthCard: UIView {
   private let gradient = Colors.gradientBlack
   private let monthLabel = UILabel()
   private let yearLabel = UILabel()
   private let balanceCaption = UILabel()
   private let balanceLabel = UILabel()
+  private let eyeButton = HideValuesButton(style: .onCard)
   private let usedValue = UILabel()
   private let limitValue = UILabel()
   private let progress = RoundedProgressBar()
@@ -802,6 +801,7 @@ final class WalletMonthCard: UIView {
     yearLabel.textColor = Colors.gray400
     let header = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [monthLabel, yearLabel, UIView()])
     header.alignment = .firstBaseline
+    header.heightAnchor.constraint(equalToConstant: Metrics.spacing6).isActive = true
     let separator = UIView()
     separator.backgroundColor = Colors.gray600
     separator.heightAnchor.constraint(equalToConstant: 1).isActive = true
@@ -811,6 +811,11 @@ final class WalletMonthCard: UIView {
     balanceLabel.textColor = Colors.gray100
     balanceLabel.adjustsFontSizeToFitWidth = true
     balanceLabel.minimumScaleFactor = 0.6
+    eyeButton.translatesAutoresizingMaskIntoConstraints = false
+    eyeButton.widthAnchor.constraint(equalToConstant: Metrics.spacing9).isActive = true
+    eyeButton.heightAnchor.constraint(equalToConstant: Metrics.spacing9).isActive = true
+    let balanceRow = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [balanceLabel, eyeButton])
+    balanceRow.alignment = .center
 
     func pair(_ caption: String, _ value: UILabel, alignment: UIStackView.Alignment) -> UIStackView {
       let c = UILabel()
@@ -831,12 +836,15 @@ final class WalletMonthCard: UIView {
     progress.progressTintColor = Colors.mainMagenta
     progress.translatesAutoresizingMaskIntoConstraints = false
 
+    // The flexible gap stands where the main card has its day slider: the card keeps the main
+    // card's height and the rows keep their places.
+    let sliderSpace = UIView()
+    sliderSpace.setContentHuggingPriority(.defaultLow, for: .vertical)
     let main = UIStackView(axis: .vertical, spacing: Metrics.spacing3, arrangedSubviews: [
-      header, separator, balanceCaption, balanceLabel, usedLimit,
+      header, separator, balanceCaption, balanceRow, sliderSpace, usedLimit,
     ])
     main.setCustomSpacing(Metrics.spacing4, after: header)
     main.setCustomSpacing(Metrics.spacing2, after: balanceCaption)
-    main.setCustomSpacing(Metrics.spacing5, after: balanceLabel)
     main.translatesAutoresizingMaskIntoConstraints = false
     addSubview(main)
     addSubview(progress)
@@ -844,7 +852,7 @@ final class WalletMonthCard: UIView {
       main.topAnchor.constraint(equalTo: topAnchor, constant: Metrics.spacing6),
       main.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing6),
       main.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing6),
-      main.bottomAnchor.constraint(equalTo: progress.topAnchor, constant: -Metrics.spacing6),
+      main.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Metrics.spacing7),
       progress.leadingAnchor.constraint(equalTo: leadingAnchor),
       progress.trailingAnchor.constraint(equalTo: trailingAnchor),
       progress.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -868,197 +876,224 @@ final class WalletMonthCard: UIView {
     let hidden = ValueMask.isActive
     balanceLabel.text = hidden ? ValueMask.placeholder : WalletText.money(balance, currency)
     usedValue.text = hidden ? ValueMask.placeholder : WalletText.money(used, currency)
-    limitValue.text = limit.map { hidden ? ValueMask.placeholder : WalletText.money($0, currency) } ?? "∞"
-    let fraction = (limit ?? 0) > 0 ? min(1, Float(used) / Float(limit!)) : 0
-    progress.progressTintColor = (limit ?? 0) > 0 && used > limit! ? Colors.mainRed : Colors.mainMagenta
-    progress.progress = fraction
+    if let limit, limit > 0 {
+      limitValue.text = hidden ? ValueMask.placeholder : WalletText.money(limit, currency)
+      progress.isHidden = false
+      progress.progressTintColor = used > limit ? Colors.mainRed : Colors.mainMagenta
+      progress.progress = min(1, Float(used) / Float(limit))
+    } else {
+      // No USD budget yet: no empty track.
+      limitValue.text = "wallet.card.noLimit".localized
+      progress.isHidden = true
+    }
   }
 }
 
-/// A wallet currency's dashboard: the same layout as the main one (switcher, month selector, dark
-/// month card, search, the same transaction rows), with the wallet's money.
-final class WalletDashboardViewController: UIViewController, MonthSelectorDelegate, UITableViewDataSource,
-  UITableViewDelegate, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout
-{
+/// A wallet currency's card and transaction list, shown in place of the dashboard's month card and
+/// list (same size and place) while that account is selected. The header, month selector and tab
+/// bar are the dashboard's own and never move.
+final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegate {
   private let service = WalletService.shared
-  private let currency: String
-  private let scroll = UIScrollView()
-  private let stack = UIStackView()
-  private let switcher = AccountSwitcher(compact: true)
-  private let headerTitle = UILabel()
-  private let headerSubtitle = UILabel()
-  private let monthSelector = MonthSelectorView()
+  private(set) var currency: String
+  var month: Int { didSet { reload() } }
+  /// The screen that presents details, forms and alerts.
+  weak var host: UIViewController?
+
   private let card = WalletMonthCard()
+  private var cardHeight: NSLayoutConstraint!
   private let searchInput = Input(
     type: .normal, placeholder: "transactions.search.placeholder".localized,
     icon: UIImage(named: "search")?.withRenderingMode(.alwaysTemplate), iconPosition: .left)
-  private let listHeader = CardHeader(headerTitle: "wallet.screen.entries".localized, itemsQuantity: "0")
-  private let table = UITableView(frame: .zero, style: .plain)
-  private var tableHeight: NSLayoutConstraint!
-  private let emptyLabel = WalletViews.label("wallet.screen.noEntries".localized, Fonts.textSM, Colors.gray500, lines: 0)
-  private var months: [Int] = []
-  private var monthIndex = 0
+  private let filterButton = UIButton(type: .system)
+  private let tableHeader = UIStackView()
+  private let headerTitle = UILabel()
+  private let countLabel = UILabel()
+  private let countPill = UIStackView()
+  private let table = UITableView()
+  private let emptyState = UIView()
   private var rows: [WalletEntry] = []
-  private var observer: NSObjectProtocol?
+  private var kindFilter: TransactionType?
+  private var observers: [NSObjectProtocol] = []
+  private var visibility: ValueVisibilityObservation?
   private static let rowHeight: CGFloat = 67
 
-  init(currency: String) {
+  init(currency: String, month: Int) {
     self.currency = currency
-    super.init(nibName: nil, bundle: nil)
+    self.month = month
+    super.init(frame: .zero)
+    translatesAutoresizingMaskIntoConstraints = false
+    backgroundColor = Colors.gray200
+    build()
+    observers.append(NotificationCenter.default.addObserver(forName: .walletDataChanged, object: nil, queue: .main) {
+      [weak self] _ in self?.reload()
+    })
+    visibility = ValueVisibilityStore.shared.observe { [weak self] _ in self?.reload() }
+    reload()
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  deinit { observer.map(NotificationCenter.default.removeObserver) }
+  deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 
-  override func viewDidLoad() {
-    super.viewDidLoad()
-    view.backgroundColor = Colors.gray100
-    navigationController?.setNavigationBarHidden(true, animated: false)
+  func setCurrency(_ code: String) {
+    currency = code
+    kindFilter = nil
+    searchInput.textField.text = nil
+    reload()
+  }
 
-    // Header like the dashboard's: a title on the left, the account switcher at the same place
-    // (left of where the dashboard has its bell), on the same gray100 band.
-    let header = UIView()
-    header.backgroundColor = Colors.gray100
-    header.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(header)
-    headerTitle.fontStyle = Fonts.titleSM
-    headerTitle.textColor = Colors.gray700
-    headerSubtitle.font = Fonts.textSM.font
-    headerSubtitle.textColor = Colors.gray500
-    let titles = UIStackView(axis: .vertical, spacing: Metrics.spacing1, arrangedSubviews: [headerTitle, headerSubtitle])
-    let headerRow = UIStackView(axis: .horizontal, spacing: Metrics.spacing3, arrangedSubviews: [titles, switcher])
-    headerRow.alignment = .center
-    headerRow.translatesAutoresizingMaskIntoConstraints = false
-    header.addSubview(headerRow)
-    NSLayoutConstraint.activate([
-      header.topAnchor.constraint(equalTo: view.topAnchor),
-      header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      headerRow.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: Metrics.spacing3),
-      headerRow.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: Metrics.spacing5),
-      // The dashboard's bell sits here; the switcher keeps the same distance from the edge.
-      headerRow.trailingAnchor.constraint(
-        equalTo: header.trailingAnchor, constant: -(Metrics.spacing5 + Metrics.logoutButtonSize + Metrics.spacing3)),
-      headerRow.bottomAnchor.constraint(equalTo: header.bottomAnchor, constant: -Metrics.spacing6),
-    ])
+  /// The main card's height, so the two cards line up exactly.
+  func matchCardHeight(_ height: CGFloat) {
+    guard height > 0 else { return }
+    cardHeight.constant = height
+  }
 
-    scroll.translatesAutoresizingMaskIntoConstraints = false
-    scroll.keyboardDismissMode = .onDrag
-    view.addSubview(scroll)
-    stack.axis = .vertical
-    stack.spacing = Metrics.spacing5
-    stack.translatesAutoresizingMaskIntoConstraints = false
-    scroll.addSubview(stack)
-    NSLayoutConstraint.activate([
-      scroll.topAnchor.constraint(equalTo: header.bottomAnchor),
-      scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-      stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: Metrics.spacing4),
-      stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -Metrics.spacing4),
-      stack.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: Metrics.spacing4),
-      stack.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -Metrics.spacing4),
-    ])
+  private func build() {
+    addSubview(card)
+    cardHeight = card.heightAnchor.constraint(equalToConstant: Metrics.monthCardShimmerHeight)
+    cardHeight.isActive = true
 
-    switcher.onSelect = { [weak self] code in
-      guard let self else { return }
-      if let code {
-        if code != self.currency { WalletNavigator.showCurrencyDashboard(code, from: self) }
-      } else {
-        WalletNavigator.showMainDashboard(from: self)
-      }
-    }
-    monthSelector.delegate = self
-    // Fed like the dashboard's: five months across the bar.
-    monthSelector.collectionView.dataSource = self
-    monthSelector.collectionView.delegate = self
-    monthSelector.collectionView.register(MonthCell.self, forCellWithReuseIdentifier: MonthCell.reuseID)
-    monthSelector.translatesAutoresizingMaskIntoConstraints = false
-    monthSelector.heightAnchor.constraint(equalToConstant: Metrics.spacing8).isActive = true  // As on the dashboard.
     searchInput.layer.backgroundColor = Colors.gray100.cgColor
+    searchInput.translatesAutoresizingMaskIntoConstraints = false
     searchInput.textField.addTarget(self, action: #selector(searchChanged), for: .editingChanged)
+    searchInput.textField.returnKeyType = .search
+    // The dashboard's filter button, same look.
+    filterButton.setImage(UIImage(named: "filter")?.withRenderingMode(.alwaysTemplate), for: .normal)
+    filterButton.tintColor = Colors.gray600
+    filterButton.backgroundColor = Colors.gray100
+    filterButton.layer.cornerRadius = Metrics.inputHeight / 2
+    filterButton.layer.borderWidth = 1
+    filterButton.layer.borderColor = Colors.gray300.cgColor
+    filterButton.showsMenuAsPrimaryAction = true
+    filterButton.translatesAutoresizingMaskIntoConstraints = false
+    updateFilterMenu()
+    addSubview(searchInput)
+    addSubview(filterButton)
 
-    let actions = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [
-      actionButton("wallet.screen.transfer".localized, #selector(didTapTransfer)),
-      actionButton("wallet.screen.addExpense".localized, #selector(didTapExpense)),
-      actionButton("wallet.screen.addIncome".localized, #selector(didTapIncome)),
-    ])
-    actions.distribution = .fillEqually
-
-    card.isUserInteractionEnabled = true
-    card.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(didTapCard)))
+    // The dashboard's "LANÇAMENTOS  n" header.
+    tableHeader.axis = .horizontal
+    tableHeader.alignment = .center
+    tableHeader.distribution = .equalSpacing
+    tableHeader.backgroundColor = Colors.gray100
+    tableHeader.layer.cornerRadius = CornerRadius.extraLarge
+    tableHeader.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+    tableHeader.layer.borderWidth = 1
+    tableHeader.layer.borderColor = Colors.gray300.cgColor
+    tableHeader.layoutMargins = UIEdgeInsets(top: 0, left: Metrics.spacing5, bottom: 0, right: Metrics.spacing4)
+    tableHeader.isLayoutMarginsRelativeArrangement = true
+    tableHeader.translatesAutoresizingMaskIntoConstraints = false
+    headerTitle.fontStyle = Fonts.title2XS
+    headerTitle.textColor = Colors.gray500
+    headerTitle.text = "transactions.header.title".localized
+    headerTitle.applyStyle()
+    countLabel.font = Fonts.titleXS.font
+    countLabel.textColor = Colors.gray600
+    countLabel.textAlignment = .center
+    countPill.axis = .horizontal
+    countPill.backgroundColor = Colors.gray300
+    countPill.layoutMargins = UIEdgeInsets(top: 0, left: Metrics.spacing2, bottom: 0, right: Metrics.spacing2)
+    countPill.isLayoutMarginsRelativeArrangement = true
+    countPill.layer.cornerRadius = 9
+    countPill.clipsToBounds = true
+    countPill.addArrangedSubview(countLabel)
+    countPill.heightAnchor.constraint(equalToConstant: 18).isActive = true
+    tableHeader.addArrangedSubview(headerTitle)
+    tableHeader.addArrangedSubview(countPill)
+    addSubview(tableHeader)
 
     table.register(TransactionCell.self, forCellReuseIdentifier: TransactionCell.reuseID)
     table.dataSource = self
     table.delegate = self
-    table.isScrollEnabled = false
     table.rowHeight = Self.rowHeight
-    table.separatorInset = .zero
     table.backgroundColor = Colors.gray100
-    tableHeight = table.heightAnchor.constraint(equalToConstant: 0)
-    tableHeight.isActive = true
-    listHeader.layer.cornerRadius = 0
-    listHeader.layer.borderWidth = 0
-    let emptyWrap = UIStackView(axis: .vertical, spacing: 0, arrangedSubviews: [emptyLabel])
-    emptyWrap.isLayoutMarginsRelativeArrangement = true
-    emptyWrap.layoutMargins = UIEdgeInsets(top: Metrics.spacing4, left: Metrics.spacing5, bottom: Metrics.spacing4, right: Metrics.spacing5)
-    let list = WalletViews.card([listHeader, WalletViews.divider(), table, emptyWrap], padded: false, spacing: 0)
+    table.layer.borderWidth = 1
+    table.layer.borderColor = Colors.gray300.cgColor
+    table.layer.cornerRadius = CornerRadius.extraLarge
+    table.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+    table.separatorInset = .zero
+    table.separatorColor = Colors.gray300
+    table.contentInset.bottom = FinovaTabBar.height + Metrics.spacing4
+    table.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(table)
 
-    // Same order as the dashboard: month selector, card, then the list area.
-    for v in [monthSelector, card, actions, searchInput, list] as [UIView] { stack.addArrangedSubview(v) }
-    stack.setCustomSpacing(Metrics.spacing3, after: card)
+    // The dashboard's empty list, same look and text.
+    emptyState.backgroundColor = Colors.gray100
+    emptyState.layer.borderWidth = 1
+    emptyState.layer.borderColor = Colors.gray300.cgColor
+    emptyState.layer.cornerRadius = CornerRadius.extraLarge
+    emptyState.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+    emptyState.translatesAutoresizingMaskIntoConstraints = false
+    let icon = UIImageView(image: UIImage(named: "iconBankSlip"))
+    icon.tintColor = Colors.gray400
+    icon.contentMode = .scaleAspectFit
+    icon.translatesAutoresizingMaskIntoConstraints = false
+    let text = UILabel()
+    text.font = Fonts.textXS.font
+    text.textColor = Colors.gray500
+    text.numberOfLines = 0
+    text.text = "transactions.emptyState.description".localized
+    text.translatesAutoresizingMaskIntoConstraints = false
+    emptyState.addSubview(icon)
+    emptyState.addSubview(text)
+    addSubview(emptyState)
 
-    let current = Date().monthAnchor
-    months = (-12...2).map { BudgetsViewModel.monthAnchor(current, plusMonths: $0) }
-    monthIndex = 12
-    observer = NotificationCenter.default.addObserver(forName: .walletDataChanged, object: nil, queue: .main) {
-      [weak self] _ in self?.reload()
+    NSLayoutConstraint.activate([
+      card.topAnchor.constraint(equalTo: topAnchor, constant: Metrics.spacing4),
+      card.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing4),
+      card.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
+
+      searchInput.topAnchor.constraint(equalTo: card.bottomAnchor, constant: Metrics.spacing4),
+      searchInput.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      searchInput.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
+      searchInput.trailingAnchor.constraint(equalTo: filterButton.leadingAnchor, constant: -Metrics.spacing2),
+      filterButton.centerYAnchor.constraint(equalTo: searchInput.centerYAnchor),
+      filterButton.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      filterButton.widthAnchor.constraint(equalToConstant: Metrics.inputHeight),
+      filterButton.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
+
+      tableHeader.topAnchor.constraint(equalTo: searchInput.bottomAnchor, constant: Metrics.spacing3),
+      tableHeader.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      tableHeader.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      tableHeader.heightAnchor.constraint(equalToConstant: Metrics.spacing11),
+
+      table.topAnchor.constraint(equalTo: tableHeader.bottomAnchor),
+      table.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      table.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      table.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+      emptyState.topAnchor.constraint(equalTo: tableHeader.bottomAnchor),
+      emptyState.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      emptyState.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      emptyState.heightAnchor.constraint(equalToConstant: Metrics.tableEmptyViewHeight),
+      icon.leadingAnchor.constraint(equalTo: emptyState.leadingAnchor, constant: Metrics.spacing5),
+      icon.centerYAnchor.constraint(equalTo: emptyState.centerYAnchor),
+      icon.widthAnchor.constraint(equalToConstant: Metrics.spacing8),
+      icon.heightAnchor.constraint(equalToConstant: Metrics.spacing8),
+      text.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: Metrics.spacing5),
+      text.trailingAnchor.constraint(equalTo: emptyState.trailingAnchor, constant: -Metrics.spacing4),
+      text.centerYAnchor.constraint(equalTo: emptyState.centerYAnchor),
+    ])
+  }
+
+  private func updateFilterMenu() {
+    func action(_ title: String, _ type: TransactionType?) -> UIAction {
+      UIAction(title: title, state: kindFilter == type ? .on : .off) { [weak self] _ in
+        self?.kindFilter = type
+        self?.updateFilterMenu()
+        self?.reload()
+      }
     }
-  }
-
-  override func viewWillAppear(_ animated: Bool) {
-    super.viewWillAppear(animated)
-    navigationController?.setNavigationBarHidden(true, animated: false)
-    reload()
-  }
-
-  private var monthSelectorReady = false
-
-  /// The selector's collection view needs a window before it can select a month (the dashboard sets
-  /// it up the same way, after the page is on screen).
-  override func viewDidAppear(_ animated: Bool) {
-    super.viewDidAppear(animated)
-    guard !monthSelectorReady else { return }
-    monthSelectorReady = true
-    view.layoutIfNeeded()
-    monthSelector.configure(
-      months: months.map { WalletViewController.monthShort($0).uppercased() }, selectedIndex: monthIndex)
-  }
-
-  private func actionButton(_ title: String, _ action: Selector) -> UIButton {
-    let b = Button(variant: .outlined, label: title)
-    b.titleLabel?.font = Fonts.buttonSM.font
-    b.titleLabel?.adjustsFontSizeToFitWidth = true
-    b.heightAnchor.constraint(equalToConstant: Metrics.spacing10).isActive = true
-    b.addTarget(self, action: action, for: .touchUpInside)
-    return b
+    filterButton.menu = UIMenu(children: [
+      action("wallet.filter.all".localized, nil),
+      action("wallet.filter.income".localized, .income),
+      action("wallet.filter.expense".localized, .expense),
+    ])
+    filterButton.tintColor = kindFilter == nil ? Colors.gray600 : Colors.mainMagenta
   }
 
   private var wallets: [Wallet] { service.wallets().filter { $0.currency == currency } }
-  private var month: Int { months[monthIndex] }
 
-  private func reload() {
-    guard !wallets.isEmpty else {
-      WalletNavigator.showMainDashboard(from: self)
-      return
-    }
-    switcher.refresh(selected: currency)
-    headerTitle.text = "wallet.screen.subtitle".localized(currency).uppercased()
-    headerTitle.applyStyle()
-    headerSubtitle.text = wallets.map(\.name).joined(separator: " · ")
-
-    // The balance at the end of the month (today for the current month), like the dashboard card.
+  func reload() {
     let current = Date().monthAnchor
     let asOf: Date
     let caption: String
@@ -1066,8 +1101,7 @@ final class WalletDashboardViewController: UIViewController, MonthSelectorDelega
       asOf = Date()
       caption = "wallet.card.balanceToday".localized(Calendar.current.component(.day, from: Date()))
     } else {
-      let start = Date.fromMonthAnchor(BudgetsViewModel.monthAnchor(month, plusMonths: 1))
-      asOf = start.addingTimeInterval(-1)
+      asOf = Date.fromMonthAnchor(BudgetsViewModel.monthAnchor(month, plusMonths: 1)).addingTimeInterval(-1)
       caption = "wallet.card.balanceEnd".localized
     }
     let balance = wallets.reduce(0) { $0 + service.balance(walletUuid: $1.uuid, asOf: asOf) }
@@ -1079,11 +1113,12 @@ final class WalletDashboardViewController: UIViewController, MonthSelectorDelega
     let query = (searchInput.textField.text ?? "").trimmingCharacters(in: .whitespaces).lowercased()
     rows = service.entries(currency: currency)
       .filter { $0.monthAnchor == month }
+      .filter { kindFilter == nil || (kindFilter == .income) == ($0.signedAmount >= 0) }
       .filter { query.isEmpty || title(of: $0).lowercased().contains(query) }
       .sorted { ($0.date, $0.uuid) > ($1.date, $1.uuid) }
-    listHeader.configure(headerTitle: "wallet.screen.entries".localized, itemsQuantity: String(rows.count))
-    tableHeight.constant = CGFloat(rows.count) * Self.rowHeight
-    emptyLabel.superview?.isHidden = !rows.isEmpty
+    countLabel.text = String(rows.count)
+    emptyState.isHidden = !rows.isEmpty
+    table.isHidden = rows.isEmpty
     table.reloadData()
   }
 
@@ -1096,8 +1131,6 @@ final class WalletDashboardViewController: UIViewController, MonthSelectorDelega
       return e.title?.isEmpty == false ? e.title! : (WalletText.categoryName(e.category) ?? "")
     }
   }
-
-  // MARK: Table
 
   func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows.count }
 
@@ -1119,7 +1152,7 @@ final class WalletDashboardViewController: UIViewController, MonthSelectorDelega
 
   func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
     tableView.deselectRow(at: indexPath, animated: true)
-    WalletNavigator.showEntry(rows[indexPath.row].uuid, from: self)
+    if let host { WalletNavigator.showEntry(rows[indexPath.row].uuid, from: host) }
   }
 
   private func confirmDelete(_ e: WalletEntry, completion: @escaping (Bool) -> Void) {
@@ -1136,82 +1169,15 @@ final class WalletDashboardViewController: UIViewController, MonthSelectorDelega
         completion(false)
       }
     })
-    present(alert, animated: true)
+    host?.present(alert, animated: true)
   }
-
-  // MARK: Month selector
-
-  func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-    monthSelector.months.count
-  }
-
-  func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-    guard let cell = collectionView.dequeueReusableCell(withReuseIdentifier: MonthCell.reuseID, for: indexPath)
-      as? MonthCell else { return UICollectionViewCell() }
-    cell.configure(title: monthSelector.months[indexPath.item])
-    return cell
-  }
-
-  func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-    select(indexPath.item)
-  }
-
-  func collectionView(
-    _ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout,
-    sizeForItemAt indexPath: IndexPath
-  ) -> CGSize {
-    let spacing = (collectionViewLayout as? UICollectionViewFlowLayout)?.minimumInteritemSpacing ?? 0
-    return CGSize(width: (collectionView.bounds.width - spacing * 4) / 5, height: collectionView.bounds.height)
-  }
-
-  func didTapPrev() { select(monthIndex - 1) }
-  func didTapNext() { select(monthIndex + 1) }
-  func didSelectMonth(at index: Int) { select(index) }
-
-  private func select(_ index: Int) {
-    guard months.indices.contains(index) else { return }
-    monthIndex = index
-    reload()
-    if monthSelectorReady { monthSelector.scrollToMonth(at: index, animated: true) }
-  }
-
-  // MARK: Actions
-
-  /// The wallet to act on: the only one, or a choice when there are several of this currency.
-  private func pickWallet(_ then: @escaping (Wallet) -> Void) {
-    let list = wallets
-    if list.count == 1 { return then(list[0]) }
-    let sheet = UIAlertController(title: "wallet.transfer.pickWallet".localized, message: nil, preferredStyle: .actionSheet)
-    for w in list {
-      sheet.addAction(UIAlertAction(title: w.name, style: .default) { _ in then(w) })
-    }
-    sheet.addAction(UIAlertAction(title: "wallet.cancel".localized, style: .cancel))
-    sheet.popoverPresentationController?.sourceView = view
-    present(sheet, animated: true)
-  }
-
-  @objc private func didTapTransfer() {
-    pickWallet { [weak self] w in
-      guard let self else { return }
-      WalletNavigator.present(TransferFormViewController(from: .main, to: .wallet(w.uuid)), from: self)
-    }
-  }
-
-  @objc private func didTapExpense() {
-    pickWallet { [weak self] w in
-      guard let self else { return }
-      WalletNavigator.present(WalletEntryFormViewController(walletUuid: w.uuid, kind: .expense), from: self)
-    }
-  }
-
-  @objc private func didTapIncome() {
-    pickWallet { [weak self] w in
-      guard let self else { return }
-      WalletNavigator.present(WalletEntryFormViewController(walletUuid: w.uuid, kind: .income), from: self)
-    }
-  }
-
-  @objc private func didTapCard() { WalletNavigator.showBudget(currency: currency, from: self) }
 
   @objc private func searchChanged() { reload() }
+
+  /// The card amounts and the list cross-fade when the account changes.
+  func crossFade() {
+    for v in [card, table, emptyState] as [UIView] {
+      UIView.transition(with: v, duration: 0.2, options: .transitionCrossDissolve, animations: nil)
+    }
+  }
 }

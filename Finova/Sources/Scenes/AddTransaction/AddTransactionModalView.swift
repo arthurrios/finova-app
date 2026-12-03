@@ -1171,6 +1171,38 @@ final class AddTransactionModalView: UIView {
       date = dateTextField.textField.text ?? ""
     }
 
+    // The + on a wallet account: an income or expense in that wallet, in its own currency.
+    if let currency = lockedWalletCurrency {
+      guard amount > 0, let wallet = WalletService.shared.wallets().first(where: { $0.currency == currency }) else {
+        return
+      }
+      let isIncome = incomeSelectorButton.variant == .selected
+      let picked = DateFormatter.fullDateFormatter.date(from: date) ?? Date()
+      let when = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: picked) ?? picked
+      let fee = isIncome ? WalletService.receiveFee(wallet) : 0
+      let net = max(0, amount - fee)
+      guard net > 0 else { return }
+      var rate: Int?
+      var counter: Int?
+      if isIncome, let quote = ForeignCurrencyService.shared.cachedLatest(for: currency) {
+        rate = quote.rateMicros
+        counter = FxConversion.convert(
+          fxAmount: net, currency: currency, rateMicros: quote.rateMicros, appCurrency: AppConfig.currencyCode)
+      }
+      do {
+        try WalletService.shared.addEntry(
+          walletUuid: wallet.uuid, kind: isIncome ? .income : .expense, amountMinor: net, date: when,
+          title: title.isEmpty ? nil : title,
+          category: categoryKey.isEmpty ? (isIncome ? TransactionCategory.salary.key : TransactionCategory.miscellaneous.key) : categoryKey,
+          rateMicros: rate, counterAmountMinor: counter,
+          costs: fee > 0 ? WalletCosts(fixedFeeMinor: fee, fixedFeeCurrency: currency) : nil)
+        delegate?.closeModal()
+      } catch {
+        delegate?.handleError(title: "wallet.form.failed".localized, message: "")
+      }
+      return
+    }
+
     // Received straight into a wallet (Q1-A): a wallet income entry in its own currency. The main
     // balance and the main budget never see it; it counts in that currency's budget on arrival.
     if let walletUuid = receiveWalletUuid, receivingWallets.contains(where: { $0.uuid == walletUuid }) {
@@ -1355,6 +1387,15 @@ final class AddTransactionModalView: UIView {
   /// The picker exists only for income, never for installments, and only when the app currency is
   /// one the rate provider covers. Anything else resets the field to the app currency.
   func updateCurrencyAvailability() {
+    if let locked = lockedWalletCurrency {
+      moneyTextField.setCurrencyMenu(nil)
+      if selectedCurrency != locked {
+        selectedCurrency = locked
+        moneyTextField.setCurrency(locked)
+      }
+      updateFxHint()
+      return
+    }
     let isIncome = incomeSelectorButton.variant == .selected
     let mode = isEditMode ? (editingTransaction?.mode ?? .normal) : transactionModelControl.getSelectedMode()
     let available = isIncome && mode != .installments && ForeignCurrencyService.shared.isAvailable
@@ -1387,6 +1428,23 @@ final class AddTransactionModalView: UIView {
       ])
   }
 
+  // MARK: Wallet account mode (the tab bar's + while a wallet currency is shown)
+
+  /// Set when the form adds to a wallet: the amount is in that currency (locked), the title shows
+  /// it, and saving writes a wallet income or expense (never a main-balance row).
+  private(set) var lockedWalletCurrency: String?
+
+  func lockToWallet(currency: String) {
+    lockedWalletCurrency = currency
+    headerTitleLabel.text = "wallet.add.title".localized(ForeignCurrencyService.symbol(for: currency))
+    headerTitleLabel.applyStyle()
+    transactionModelControl.isHidden = true
+    selectedCurrency = currency
+    moneyTextField.setCurrency(currency)
+    moneyTextField.setCurrencyMenu(nil)
+    updateFxHint()
+  }
+
   private func selectCurrency(_ code: String) {
     selectedCurrency = code
     manualRateMicros = nil
@@ -1417,6 +1475,13 @@ final class AddTransactionModalView: UIView {
 
   /// Fills the FX card. Locked rows show their locked rate; the provider difference still applies.
   func updateFxHint() {
+    if lockedWalletCurrency != nil {
+      // No conversion and no "Recebido em": the money is already in the wallet's currency.
+      fxCard.isHidden = true
+      receivedIntoStack.isHidden = true
+      walletDestinationCard.isHidden = true
+      return
+    }
     let app = AppConfig.currencyCode
     defer { updateReceivedInto() }
     guard selectedCurrency != app else {
@@ -1659,6 +1724,8 @@ final class AddTransactionModalView: UIView {
   }
 
   func showPaymentMethodSection(_ show: Bool) {
+    // A wallet has no credit cards (v1): no payment method.
+    let show = show && lockedWalletCurrency == nil
     if show && isEditMode && paymentMethodSection.superview == nil {
       // Insert after editModeInputStackView in the edit mode stack
       if let inputIndex = editModeContentStackView.arrangedSubviews.firstIndex(of: editModeInputStackView) {
