@@ -22915,6 +22915,24 @@
         }
       }
     },
+    "wallet.split.onlyThisMonth": {
+      "comment": "Button: save the edit (and the split) for this month only",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This month only"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só este mês"
+          }
+        }
+      }
+    },
     "wallet.split.overTotal": {
       "comment": "Error: the parts add up to more than the income",
       "extractionState": "manual",
@@ -22983,6 +23001,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cotação · %1$@ por %2$@ 1"
+          }
+        }
+      }
+    },
+    "wallet.split.recurringOnlyThis": {
+      "comment": "Edit alert of a recurring income that has a split: the split applies to this month only",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The split applies to this month only. The other months stay as they are."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A divisão vale só para este mês. Os outros meses continuam como estão."
           }
         }
       }

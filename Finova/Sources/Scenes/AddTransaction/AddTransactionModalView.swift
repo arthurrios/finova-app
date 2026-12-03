@@ -639,8 +639,10 @@ final class AddTransactionModalView: UIView {
   private var splitAvailable: Bool {
     guard lockedWalletCurrency == nil, receiveWalletUuid == nil,
           incomeSelectorButton.variant == .selected, !WalletService.shared.wallets().isEmpty else { return false }
-    let mode = isEditMode ? (editingTransaction?.mode ?? .normal) : transactionModelControl.getSelectedMode()
-    return mode == .normal
+    // A new income splits only when it is a single one. Editing also splits one occurrence of a
+    // recurring income (the edit is then saved for "this month only").
+    if isEditMode { return editingTransaction.map { $0.mode == .normal || $0.mode == .recurring } ?? false }
+    return transactionModelControl.getSelectedMode() == .normal
   }
 
   private var splitRemainder: Int {
@@ -2008,6 +2010,15 @@ final class AddTransactionModalView: UIView {
 
       alert.addAction(editAllAction)
       alert.addAction(cancelAction)
+    } else if transactionData.splitParts != nil {
+      // A split belongs to one month: only "this one" can carry it.
+      alert.message = "wallet.split.recurringOnlyThis".localized
+      alert.addAction(UIAlertAction(title: "wallet.split.onlyThisMonth".localized, style: .default) { [weak self] _ in
+        self?.performSingleEdit(
+          transactionId: transactionId, transactionData: transactionData,
+          installmentData: installmentData, mode: mode)
+      })
+      alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
     } else {
       // For recurring transactions, allow three options
       // Edit only this transaction

@@ -397,6 +397,8 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
       return result
     }) { [weak self] in
       Self.refreshForeignIfNeeded(data)
+      // "Only this one": the split goes with this occurrence (its id does not change).
+      self?.saveSplitIfNeeded(data, incomeId: id)
       self?.dismissModal()
       self?.flowDelegate?.didUpdateTransaction()
     }
