@@ -181,8 +181,10 @@ final class SplitPartViewController: WalletFormViewController {
       feeInput.setCurrency(wallet.currency)
       if part.feeMinor > 0 { feeInput.setCentsValue(part.feeMinor) }
     }
+    // Prefilled with the rate of the income's day when cached, else the latest; always editable.
     if prefillRate, converts, let wallet,
-       let rate = ForeignCurrencyService.shared.cachedLatest(for: wallet.currency)?.rateMicros {
+       let rate = income.date.flatMap({ service.dayRate(wallet.currency, on: Date(timeIntervalSince1970: TimeInterval($0))) })
+         ?? ForeignCurrencyService.shared.cachedLatest(for: wallet.currency)?.rateMicros {
       part.rateMicros = rate
     }
     rateInput.textField.text = part.rateMicros.map { WalletText.rate($0) }

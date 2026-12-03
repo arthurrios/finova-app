@@ -31,6 +31,11 @@ enum WalletNavigator {
   }
 
   static func showEntry(_ uuid: String, from vc: UIViewController) {
+    // A part of a split income is that income: open it, never a transfer screen.
+    if let income = WalletService.shared.entry(uuid: uuid)?.splitOfTransactionId {
+      NotificationCenter.default.post(name: .openTransactionDetails, object: nil, userInfo: ["transactionId": income])
+      return
+    }
     push(WalletEntryDetailsViewController(entryUuid: uuid), from: vc)
   }
 
@@ -1196,8 +1201,8 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   }
 
   private func title(of e: WalletEntry) -> String {
-    // A part of a split income: "Do <título>".
-    if e.transferUuid != nil, let t = e.title, !t.isEmpty { return t }
+    // A part of a split income shows as that income.
+    if let income = e.splitOfTransactionId, let row = service.splitIncomeRow(transactionId: income) { return row.title }
     switch e.kind {
     case .transferIn: return "wallet.entry.fromMain".localized
     case .transferOut: return "wallet.entry.toMain".localized
@@ -1213,14 +1218,17 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     let cell = tableView.dequeueReusableCell(withIdentifier: TransactionCell.reuseID, for: indexPath) as! TransactionCell
     let e = rows[indexPath.row]
     let incoming = e.signedAmount >= 0
-    let category: TransactionCategory = e.transferUuid != nil
+    let splitRow = e.splitOfTransactionId.flatMap { service.splitIncomeRow(transactionId: $0) }
+    let categoryKey = splitRow?.category ?? e.category
+    let category: TransactionCategory = e.transferUuid != nil && splitRow == nil
       ? .transfer
-      : (TransactionCategory.allCases.first { $0.key == e.category } ?? (incoming ? .salary : .miscellaneous))
+      : (TransactionCategory.allCases.first { $0.key == categoryKey } ?? (incoming ? .salary : .miscellaneous))
     cell.configure(with: TransactionCellConfiguration(
       category: category, title: title(of: e), date: Date(timeIntervalSince1970: TimeInterval(e.date)),
       value: abs(e.signedAmount), transactionType: incoming ? .income : .expense, transactionMode: .normal,
       installmentNumber: nil, totalInstallments: nil, isCreditCardStatement: false,
-      statementTransactionCount: nil, creditCardId: nil, showsFullDate: false, currencyCode: currency))
+      statementTransactionCount: nil, creditCardId: nil, showsFullDate: false, currencyCode: currency,
+      isSplit: splitRow != nil))
     cell.onDelete = { [weak self] completion in self?.confirmDelete(e, completion: completion) }
     return cell
   }
@@ -1231,6 +1239,18 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   }
 
   private func confirmDelete(_ e: WalletEntry, completion: @escaping (Bool) -> Void) {
+    // A part of a split income: removing it takes this wallet out of the split.
+    if e.splitOfTransactionId != nil {
+      let alert = UIAlertController(
+        title: "wallet.split.removeFromWalletTitle".localized, message: "wallet.split.removeFromWalletBody".localized,
+        preferredStyle: .alert)
+      alert.addAction(UIAlertAction(title: "wallet.cancel".localized, style: .cancel) { _ in completion(false) })
+      alert.addAction(UIAlertAction(title: "wallet.delete".localized, style: .destructive) { [weak self] _ in
+        do { try self?.service.deleteEntry(uuid: e.uuid); completion(true) } catch { completion(false) }
+      })
+      host?.present(alert, animated: true)
+      return
+    }
     let isTransfer = e.transferUuid != nil
     let alert = UIAlertController(
       title: (isTransfer ? "wallet.entry.deleteTransferTitle" : "wallet.entry.deleteTitle").localized,

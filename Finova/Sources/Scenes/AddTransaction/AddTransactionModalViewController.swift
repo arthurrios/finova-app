@@ -556,9 +556,9 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
     guard let id else { return }
     if parts.isEmpty && WalletService.shared.splitEntries(incomeId: id).isEmpty { return }
     do {
-      // An edit may change the income's amount or rate: every part is written again at the new rate.
+      // An edit may change the income's amount or rate: parts whose legs no longer match are rewritten.
       try WalletService.shared.saveSplit(
-        incomeId: id, parts: parts, previousDate: incomeId == nil ? nil : data.splitPreviousDate, force: incomeId != nil)
+        incomeId: id, parts: parts, previousDate: incomeId == nil ? nil : data.splitPreviousDate)
     } catch {
       logError("Split parts not saved: \(error)")
     }

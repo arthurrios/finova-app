@@ -509,33 +509,39 @@ final class TransactionDetailsView: UIView {
     splitCard.arrangedSubviews.forEach { $0.removeFromSuperview() }
     guard !entries.isEmpty else { return }
     let income = info.income
+    let main = service.mainCurrency
+    func inMain(_ minor: Int) -> Int {
+      guard income.currency != main, let rate = income.rateMicros else { return minor }
+      return FxConversion.convert(fxAmount: minor, currency: income.currency, rateMicros: rate, appCurrency: main)
+    }
+    var rows: [UIView] = []
     var sent = 0
     for e in entries {
       guard let wallet = service.wallet(uuid: e.walletUuid) else { continue }
       let source = service.splitSource(of: e, income: income)
       sent += source
-      var details = ["→ " + WalletText.money(e.amountMinor, wallet.currency)]
-      if wallet.currency != income.currency, let rate = e.rateMicros {
-        details.append(ForeignCurrencyService.rateText(rateMicros: rate, currency: wallet.currency, appCurrency: service.mainCurrency))
-      }
+      var details: [String] = []
+      if wallet.currency != income.currency { details.append("→ " + WalletText.money(e.amountMinor, wallet.currency)) }
       if let fee = e.costs?.fixedFeeMinor, fee > 0 {
         details.append("wallet.split.feeLine".localized(WalletText.money(fee, wallet.currency)))
       }
-      let uuid = e.uuid
-      splitCard.addArrangedSubview(WalletViews.row(
+      rows.append(WalletViews.row(
         icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: wallet.currency)),
-        title: wallet.name, subtitle: details.joined(separator: " · "),
-        amount: WalletText.money(source, income.currency), chevron: true,
-        action: { [weak self] in self?.onOpenSplitPart?(uuid) }))
-      splitCard.addArrangedSubview(WalletViews.divider())
+        title: "\(wallet.name) (\(ForeignCurrencyService.symbol(for: wallet.currency)))",
+        subtitle: details.isEmpty ? nil : details.joined(separator: " · "),
+        amount: WalletText.money(source, income.currency)))
     }
-    let stays = WalletViews.keyValue(
-      "wallet.split.stays".localized(ForeignCurrencyService.symbol(for: income.currency)),
-      WalletText.money(income.sourceMinor - sent, income.currency))
-    let pad = UIStackView(axis: .vertical, spacing: 0, arrangedSubviews: [stays])
-    pad.isLayoutMarginsRelativeArrangement = true
-    pad.layoutMargins = UIEdgeInsets(top: Metrics.spacing4, left: Metrics.spacing5, bottom: Metrics.spacing4, right: Metrics.spacing5)
-    splitCard.addArrangedSubview(pad)
+    // The account the income was added to keeps the rest.
+    let rest = income.sourceMinor - sent
+    let restRow = WalletViews.row(
+      icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: main)),
+      title: "\("wallet.balances.main".localized) (\(ForeignCurrencyService.symbol(for: main)))",
+      subtitle: income.currency == main ? "wallet.split.rest".localized : "→ " + WalletText.money(inMain(rest), main),
+      amount: WalletText.money(rest, income.currency))
+    for (i, row) in ([restRow] + rows).enumerated() {
+      if i > 0 { splitCard.addArrangedSubview(WalletViews.divider()) }
+      splitCard.addArrangedSubview(row)
+    }
   }
 
   // MARK: - Refunded Installments (for cancellation credits)

@@ -31,6 +31,8 @@ struct SplitIncome: Equatable {
   var sourceMinor: Int
   /// Main currency per 1 unit × 1,000,000. Nil for an income in the main currency.
   var rateMicros: Int?
+  /// The income's day (epoch). A part's rate is prefilled with that day's rate when cached.
+  var date: Int? = nil
 }
 
 extension WalletService {
@@ -58,17 +60,22 @@ extension WalletService {
 
   /// The income behind a Transactions row (its currency, typed amount and implied rate).
   func splitIncome(transactionId: Int) -> (income: SplitIncome, title: String, date: Int)? {
+    splitIncomeRow(transactionId: transactionId).map { ($0.income, $0.title, $0.date) }
+  }
+
+  /// The income behind a part, with its category (a part shows as that income in every wallet).
+  func splitIncomeRow(transactionId: Int) -> (income: SplitIncome, title: String, date: Int, category: String?)? {
     guard let row = db.queryRows(
-      "SELECT title, amount, date, fx_currency, fx_amount FROM Transactions WHERE id = ?;", [transactionId]).first,
+      "SELECT title, amount, date, category, fx_currency, fx_amount FROM Transactions WHERE id = ?;", [transactionId]).first,
           let amount = row["amount"] as? Int, let date = row["date"] as? Int else { return nil }
     let title = row["title"] as? String ?? ""
     if let currency = row["fx_currency"] as? String, let fx = row["fx_amount"] as? Int, currency != mainCurrency {
       let rate = FxMath.impliedRateMicros(
         typedAmount: amount, fxAmount: fx, fxDigits: CurrencyUtils.fractionDigits(for: currency),
         baseDigits: CurrencyUtils.fractionDigits(for: mainCurrency))
-      return (SplitIncome(currency: currency, sourceMinor: fx, rateMicros: rate), title, date)
+      return (SplitIncome(currency: currency, sourceMinor: fx, rateMicros: rate, date: date), title, date, row["category"] as? String)
     }
-    return (SplitIncome(currency: mainCurrency, sourceMinor: amount, rateMicros: nil), title, date)
+    return (SplitIncome(currency: mainCurrency, sourceMinor: amount, rateMicros: nil, date: date), title, date, row["category"] as? String)
   }
 
   /// The saved parts of an income, oldest first.
@@ -103,49 +110,74 @@ extension WalletService {
     ).compactMap { $0["split_of_tx_id"] as? Int })
   }
 
-  /// Writes the parts of an income: new parts become transfers; saved parts are kept, replaced (when
-  /// changed or when the income moved to another day) or deleted (when removed). Each part is a
-  /// normal transfer on the income's day, titled "Do <título>" on the wallet side.
-  func saveSplit(incomeId: Int, parts: [IncomeSplitPart], previousDate: Int? = nil, force: Bool = false) throws {
+  /// Writes the parts of an income. Every part is quoted first, so a part that cannot be priced
+  /// stops the save before anything changes. A part is written again only when it changed, when
+  /// the income moved to another day, or when its legs no longer match the income's rate (the rate
+  /// locked or the amount was edited). A rewritten part gets its new transfer before the old one is
+  /// removed, and removed parts go last, so a failed write leaves an extra row, never a lost one.
+  func saveSplit(incomeId: Int, parts: [IncomeSplitPart], previousDate: Int? = nil) throws {
     guard let info = splitIncome(transactionId: incomeId) else { throw WalletError.notFound }
     let date = Date(timeIntervalSince1970: TimeInterval(info.date))
-    let saved = splitParts(incomeId: incomeId)
-    let keep = Set(parts.compactMap(\.transferUuid))
-    for old in saved where !keep.contains(old.transferUuid ?? "") {
-      if let uuid = old.transferUuid { try deleteTransfer(transferUuid: uuid) }
-    }
     let moved = previousDate != nil && previousDate != info.date
-    for part in parts {
-      if let uuid = part.transferUuid, let before = saved.first(where: { $0.transferUuid == uuid }),
-         before == part, !moved, !force { continue }
-      // A move re-reads the rate of the new day for a converted part.
-      var part = part
-      if moved, let wallet = wallet(uuid: part.walletUuid), wallet.currency != info.income.currency {
-        part.rateMicros = nil
+    let savedParts = splitParts(incomeId: incomeId)
+    let savedEntries = splitEntries(incomeId: incomeId)
+
+    // 1. Price every part.
+    var plan: [(part: IncomeSplitPart, mainMinor: Int, receivedMinor: Int, breakdown: WalletCostBreakdown?, rewrite: Bool)] = []
+    for var part in parts {
+      guard let wallet = wallet(uuid: part.walletUuid) else { throw WalletError.notFound }
+      // A move to another day reads that day's closing rate when it is cached; otherwise the part
+      // keeps its own rate (never today's rate for a past day).
+      if moved, wallet.currency != info.income.currency, let rate = dayRate(wallet.currency, on: date) {
+        part.rateMicros = rate
       }
       guard let q = quote(part, income: info.income), q.mainMinor > 0, q.receivedMinor > 0 else {
         throw WalletError.invalidAmount
       }
-      if let uuid = part.transferUuid { try deleteTransfer(transferUuid: uuid) }
+      var rewrite = true
+      if let uuid = part.transferUuid, !moved,
+         savedParts.contains(where: { $0.transferUuid == uuid && $0 == part }),
+         let leg = mainLeg(transferUuid: uuid), leg.amount == q.mainMinor,
+         savedEntries.first(where: { $0.transferUuid == uuid })?.amountMinor == q.receivedMinor {
+        rewrite = false
+      }
+      plan.append((part, q.mainMinor, q.receivedMinor, q.breakdown, rewrite))
+    }
+
+    // 2. Write new and changed parts.
+    for item in plan where item.rewrite {
+      let part = item.part
       let transferUuid = try transfer(
-        from: .main, to: .wallet(part.walletUuid), sentMinor: q.mainMinor, receivedMinor: q.receivedMinor,
-        date: date, marketRateMicros: q.breakdown?.marketRateMicros,
-        costs: q.breakdown == nil ? nil : WalletCosts(fixedFeeMinor: part.feeMinor, fixedFeeCurrency: wallet(uuid: part.walletUuid)?.currency),
-        breakdown: q.breakdown)
+        from: .main, to: .wallet(part.walletUuid), sentMinor: item.mainMinor, receivedMinor: item.receivedMinor,
+        date: date, marketRateMicros: item.breakdown?.marketRateMicros,
+        costs: item.breakdown == nil ? nil : WalletCosts(fixedFeeMinor: part.feeMinor, fixedFeeCurrency: wallet(uuid: part.walletUuid)?.currency),
+        breakdown: item.breakdown)
       _ = db.runStatement(
         "UPDATE WalletEntries SET split_of_tx_id = ?, split_source_minor = ?, title = ? WHERE transfer_uuid = ?;",
-        [incomeId, part.sourceMinor, "wallet.split.fromTitle".localized(info.title), transferUuid])
+        [incomeId, part.sourceMinor, info.title, transferUuid])
+      if let old = part.transferUuid { try deleteTransfer(transferUuid: old) }
+    }
+
+    // 3. Remove the parts the user took out.
+    let keep = Set(parts.compactMap(\.transferUuid))
+    for old in savedParts where !keep.contains(old.transferUuid ?? "") {
+      if let uuid = old.transferUuid { try deleteTransfer(transferUuid: uuid) }
     }
     notifyChanged(mainLedger: true)
   }
 
-  /// The income's rate changed (locked on its day, or edited): every part is written again at the
-  /// income's new rate, so the main legs always add up to what the income really brought.
+  /// The closing rate of `date` for `currency`, when it is cached (main per 1 unit × 1,000,000).
+  func dayRate(_ currency: String, on date: Date) -> Int? {
+    db.cachedFxRate(base: currency, quote: mainCurrency, requested: "close:" + FxDay.string(from: date))?.quote.rateMicros
+  }
+
+  /// The income's rate changed (locked on its day, or edited): parts whose legs no longer match the
+  /// new rate are written again, so the main legs always add up to what the income really brought.
   func resyncSplits(incomeIds: [Int]) {
     for id in incomeIds {
       let parts = splitParts(incomeId: id)
       guard !parts.isEmpty else { continue }
-      do { try saveSplit(incomeId: id, parts: parts, force: true) } catch { logError("Split resync failed: \(error)") }
+      do { try saveSplit(incomeId: id, parts: parts) } catch { logError("Split resync failed: \(error)") }
     }
   }
 
@@ -161,6 +193,15 @@ extension WalletService {
         "UPDATE WalletEntries SET split_of_tx_id = NULL WHERE split_of_tx_id = ?;", [incomeId])
     }
     notifyChanged(mainLedger: true)
+  }
+
+  /// Main-ledger legs of split parts. The income shows once, whole, with its split icon; these legs
+  /// stay in the balance but out of the list (a split is not a transfer to the user).
+  func splitLegTransactionIds() -> Set<Int> {
+    Set(db.queryRows("""
+      SELECT t.id AS id FROM Transactions t JOIN WalletEntries e ON e.transfer_uuid = t.wallet_transfer_uuid
+       WHERE e.split_of_tx_id IS NOT NULL AND e.is_deleted = 0 AND (t.is_deleted IS NULL OR t.is_deleted = 0);
+      """, []).compactMap { $0["id"] as? Int })
   }
 
   /// The income id of the transfer whose main leg is `transactionId`, if that transfer is a part.

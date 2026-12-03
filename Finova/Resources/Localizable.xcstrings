@@ -22652,13 +22652,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "+ Add part"
+            "value": "+ Add wallet"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "+ Adicionar parte"
+            "value": "+ Adicionar carteira"
           }
         }
       }
@@ -22778,13 +22778,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "SPLIT"
+            "value": "SPLIT ACROSS WALLETS"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "DIVIDIDO"
+            "value": "DIVIDIDO ENTRE CARTEIRAS"
           }
         }
       }
@@ -22814,13 +22814,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "EDIT PART"
+            "value": "EDIT WALLET PART"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "EDITAR PARTE"
+            "value": "EDITAR CARTEIRA"
           }
         }
       }
@@ -22904,13 +22904,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "NEW PART"
+            "value": "ADD WALLET"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "NOVA PARTE"
+            "value": "ADICIONAR CARTEIRA"
           }
         }
       }
@@ -22958,13 +22958,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "PARTS"
+            "value": "WALLETS"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "PARTES"
+            "value": "CARTEIRAS"
           }
         }
       }
@@ -22987,6 +22987,42 @@
         }
       }
     },
+    "wallet.split.removeFromWalletBody": {
+      "comment": "Alert message: the part goes back to the account the income was added to",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This part goes back to the account the income was added to."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta parte volta para a conta onde a entrada foi registrada."
+          }
+        }
+      }
+    },
+    "wallet.split.removeFromWalletTitle": {
+      "comment": "Alert title: take this wallet out of a split income",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from this wallet?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover desta carteira?"
+          }
+        }
+      }
+    },
     "wallet.split.removePart": {
       "comment": "Button that removes one part",
       "extractionState": "manual",
@@ -22994,13 +23030,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove part"
+            "value": "Remove wallet"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remover parte"
+            "value": "Remover carteira"
           }
         }
       }
@@ -23048,13 +23084,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save part"
+            "value": "Save"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Salvar parte"
+            "value": "Salvar"
           }
         }
       }
