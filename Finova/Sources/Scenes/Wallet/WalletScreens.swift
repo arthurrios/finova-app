@@ -824,6 +824,8 @@ final class WalletMonthCard: UIView, DaySliderDelegate {
     separator.heightAnchor.constraint(equalToConstant: 1).isActive = true
     balanceCaption.font = Fonts.textSM.font
     balanceCaption.textColor = Colors.gray400
+    // The main card's caption row is as tall as its filter badge.
+    balanceCaption.heightAnchor.constraint(equalToConstant: Metrics.spacing5).isActive = true
     balanceLabel.font = Fonts.titleLG.font
     balanceLabel.textColor = Colors.gray100
     balanceLabel.adjustsFontSizeToFitWidth = true
@@ -859,13 +861,14 @@ final class WalletMonthCard: UIView, DaySliderDelegate {
     daySlider.heightAnchor.constraint(equalToConstant: 40).isActive = true
     // Takes any extra height, so the card keeps the main card's height.
     let filler = UIView()
-    filler.setContentHuggingPriority(.defaultLow, for: .vertical)
+    filler.setContentHuggingPriority(.fittingSizeLevel, for: .vertical)
+    filler.setContentCompressionResistancePriority(.fittingSizeLevel, for: .vertical)
     let main = UIStackView(axis: .vertical, spacing: Metrics.spacing3, arrangedSubviews: [
       header, separator, balanceCaption, balanceRow, daySlider, filler, usedLimit,
     ])
     main.setCustomSpacing(Metrics.spacing4, after: header)
-    // The main card's balance sits a little lower under its caption.
-    main.setCustomSpacing(Metrics.spacing4, after: balanceCaption)
+    // The main card has only spacing2 between the slider and "Usado".
+    main.setCustomSpacing(Metrics.spacing2, after: daySlider)
     main.setCustomSpacing(0, after: filler)
     main.translatesAutoresizingMaskIntoConstraints = false
     addSubview(main)
