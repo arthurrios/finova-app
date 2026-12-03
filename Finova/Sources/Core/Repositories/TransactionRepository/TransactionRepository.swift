@@ -165,8 +165,24 @@ final class TransactionRepository: TransactionRepositoryProtocol {
     // on any host where the notification daemon is not answering.
     TransactionNotificationManager.shared.cancelNotifications(for: ids)
 
+    // A wallet transfer is two legs; removing the main one from any screen removes the wallet one
+    // too, so neither balance keeps half a transfer.
+    let marks = Array(repeating: "?", count: ids.count).joined(separator: ",")
+    let transferUuids = db.queryRows(
+      "SELECT DISTINCT wallet_transfer_uuid AS t FROM Transactions WHERE id IN (\(marks)) AND wallet_transfer_uuid IS NOT NULL;",
+      ids).compactMap { $0["t"] as? String }
+
     for id in ids {
       try deleteRow(id: id)
+    }
+
+    if !transferUuids.isEmpty {
+      let tMarks = Array(repeating: "?", count: transferUuids.count).joined(separator: ",")
+      db.runStatement("""
+        UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending'
+         WHERE transfer_uuid IN (\(tMarks));
+        """, [Int(Date().timeIntervalSince1970)] + transferUuids)
+      NotificationCenter.default.post(name: .walletDataChanged, object: nil)
     }
 
     Self.invalidateCache()

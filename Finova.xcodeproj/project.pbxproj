@@ -13,10 +13,13 @@
 		53BFFF0951D0D04B6EC82067 /* ForeignCurrencyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F972D02DD9FC1F81259B07EE /* ForeignCurrencyService.swift */; };
 		73D78B56DD4BAFB8DF6A4C1F /* ForeignAmount.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAF044CAE359F4FEA020087B /* ForeignAmount.swift */; };
 		8FAE205B38ADF97E127A6C1A /* Pods_FinovaTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 368924A4C493636AE9030A68 /* Pods_FinovaTests.framework */; };
+		AA498E4155C4213E73BCB3A1 /* WalletScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64679F33A76EBCA4438ADEE0 /* WalletScreens.swift */; };
+		C2FDA6C369A9CD94F5089105 /* WalletForms.swift in Sources */ = {isa = PBXBuildFile; fileRef = 250257ACA5DE64D4C77BF72A /* WalletForms.swift */; };
 		C6D36C652DCCFCE700A9AB2E /* SwiftEmailValidator in Frameworks */ = {isa = PBXBuildFile; productRef = C6D36C642DCCFCE700A9AB2E /* SwiftEmailValidator */; };
 		D424FF60D0FAB38A53F61EC3 /* FxRateProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85D628B9216318D0A18B43B2 /* FxRateProvider.swift */; };
 		DB32E8E67DB3E741BCAC51CD /* WalletTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D4F960AA32D9931B1AB7220 /* WalletTests.swift */; };
 		F7EAC37C1C98866273847620 /* WalletService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E29D4F007427D10A2C748DE9 /* WalletService.swift */; };
+		FB6F028939096FCCD8337873 /* WalletUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 487ADF095FB1D2E8D1E88F1B /* WalletUI.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -31,11 +34,14 @@
 
 /* Begin PBXFileReference section */
 		142A5A4F50FBB26CAD8D0112 /* Pods-Finova.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Finova.release.xcconfig"; path = "Target Support Files/Pods-Finova/Pods-Finova.release.xcconfig"; sourceTree = "<group>"; };
+		250257ACA5DE64D4C77BF72A /* WalletForms.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WalletForms.swift; sourceTree = "<group>"; };
 		368924A4C493636AE9030A68 /* Pods_FinovaTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_FinovaTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		428564A5355B5A4031117B24 /* Pods-FinovaTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FinovaTests.debug.xcconfig"; path = "Target Support Files/Pods-FinovaTests/Pods-FinovaTests.debug.xcconfig"; sourceTree = "<group>"; };
 		4877EBCCDDE9D6D608AFE81C /* WalletBudgets.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WalletBudgets.swift; sourceTree = "<group>"; };
+		487ADF095FB1D2E8D1E88F1B /* WalletUI.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WalletUI.swift; sourceTree = "<group>"; };
 		4BC265732368314ECCB7ED77 /* Pods-FinovaTests.demo.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FinovaTests.demo.xcconfig"; path = "Target Support Files/Pods-FinovaTests/Pods-FinovaTests.demo.xcconfig"; sourceTree = "<group>"; };
 		4C1213A9FB6A1739B3AE0F31 /* Pods_Finova.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Finova.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		64679F33A76EBCA4438ADEE0 /* WalletScreens.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WalletScreens.swift; sourceTree = "<group>"; };
 		66D82F0427A82D78DFC8E245 /* Pods-FinanceAppTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FinanceAppTests.release.xcconfig"; path = "Target Support Files/Pods-FinanceAppTests/Pods-FinanceAppTests.release.xcconfig"; sourceTree = "<group>"; };
 		85D628B9216318D0A18B43B2 /* FxRateProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FxRateProvider.swift; sourceTree = "<group>"; };
 		861F0E47F80E55F2555B81A9 /* Pods-FinanceApp.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FinanceApp.debug.xcconfig"; path = "Target Support Files/Pods-FinanceApp/Pods-FinanceApp.debug.xcconfig"; sourceTree = "<group>"; };
@@ -160,13 +166,34 @@
 			path = ForeignCurrency;
 			sourceTree = "<group>";
 		};
+		8E05E4F3021818AF257716CD /* Scenes */ = {
+			isa = PBXGroup;
+			children = (
+				A92D2858D5696EC37997D0D5 /* Wallet */,
+			);
+			name = Scenes;
+			path = Scenes;
+			sourceTree = "<group>";
+		};
 		9D9D6E67D6CEA5EB05674CA5 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
 				15615424E1F5648B21AE8722 /* Core */,
+				8E05E4F3021818AF257716CD /* Scenes */,
 			);
 			name = Sources;
 			path = Sources;
+			sourceTree = "<group>";
+		};
+		A92D2858D5696EC37997D0D5 /* Wallet */ = {
+			isa = PBXGroup;
+			children = (
+				487ADF095FB1D2E8D1E88F1B /* WalletUI.swift */,
+				64679F33A76EBCA4438ADEE0 /* WalletScreens.swift */,
+				250257ACA5DE64D4C77BF72A /* WalletForms.swift */,
+			);
+			name = Wallet;
+			path = Wallet;
 			sourceTree = "<group>";
 		};
 		B6EF22C3E549CEB7DB518A3F /* Pods */ = {
@@ -442,6 +469,9 @@
 				3C0223149A9424762821563D /* WalletModels.swift in Sources */,
 				F7EAC37C1C98866273847620 /* WalletService.swift in Sources */,
 				2746A2C9A11B7AF8115ADCF4 /* WalletBudgets.swift in Sources */,
+				FB6F028939096FCCD8337873 /* WalletUI.swift in Sources */,
+				AA498E4155C4213E73BCB3A1 /* WalletScreens.swift in Sources */,
+				C2FDA6C369A9CD94F5089105 /* WalletForms.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

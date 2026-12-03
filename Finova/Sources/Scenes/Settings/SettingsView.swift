@@ -148,6 +148,18 @@ final class SettingsView: UIView {
     private let importDataLabel = createSettingLabel(text: "settings.import.title".localized)
     private let importDataChevron = createChevronView()
 
+    // Wallets Section (separate balances in other currencies)
+    private let walletsHeaderView = createSectionHeader(title: "settings.section.wallets".localized)
+
+    private let walletsContainer: UIView = {
+        let container = createSettingContainer()
+        container.isUserInteractionEnabled = true
+        return container
+    }()
+    private let walletsIconView = createIconView(imageName: "dollarsign.arrow.circlepath")
+    private let walletsLabel = createSettingLabel(text: "settings.wallets.title".localized)
+    private let walletsChevron = createChevronView()
+
     // Guides Section
     private let guidesHeaderView = createSectionHeader(title: "settings.section.guides".localized)
 
@@ -244,7 +256,7 @@ final class SettingsView: UIView {
         setupConstraints()
         columnSplitter = StackColumnSplitter(
             stack: contentStackView,
-            sectionStarts: [preferencesHeaderView, dataHeaderView, notificationsHeaderView,
+            sectionStarts: [preferencesHeaderView, walletsHeaderView, dataHeaderView, notificationsHeaderView,
                             guidesHeaderView, aboutHeaderView, accountHeaderView])
     }
 
@@ -271,6 +283,11 @@ final class SettingsView: UIView {
         setupDownloadLanguagesContainer()
         contentStackView.addArrangedSubview(downloadLanguagesContainer)
         contentStackView.addArrangedSubview(translateTagsFooterLabel)
+
+        // Wallets section
+        contentStackView.addArrangedSubview(walletsHeaderView)
+        setupWalletsContainer()
+        contentStackView.addArrangedSubview(walletsContainer)
 
         // Data section
         if Self.isStatementImportEnabled {
@@ -571,6 +588,23 @@ final class SettingsView: UIView {
         ])
     }
     
+    private func setupWalletsContainer() {
+        walletsContainer.addSubview(walletsIconView)
+        walletsContainer.addSubview(walletsLabel)
+        walletsContainer.addSubview(walletsChevron)
+        walletsContainer.isAccessibilityElement = true
+        walletsContainer.accessibilityTraits = .button
+        walletsContainer.accessibilityLabel = walletsLabel.text
+        NSLayoutConstraint.activate([
+            walletsIconView.leadingAnchor.constraint(equalTo: walletsContainer.leadingAnchor, constant: Metrics.spacing4),
+            walletsIconView.centerYAnchor.constraint(equalTo: walletsContainer.centerYAnchor),
+            walletsLabel.leadingAnchor.constraint(equalTo: walletsIconView.trailingAnchor, constant: Metrics.spacing3),
+            walletsLabel.centerYAnchor.constraint(equalTo: walletsContainer.centerYAnchor),
+            walletsChevron.trailingAnchor.constraint(equalTo: walletsContainer.trailingAnchor, constant: -Metrics.spacing4),
+            walletsChevron.centerYAnchor.constraint(equalTo: walletsContainer.centerYAnchor)
+        ])
+    }
+
     private func setupGuidesContainer() {
         guidesContainer.addSubview(guidesIconView)
         guidesContainer.addSubview(guidesLabel)
@@ -704,6 +738,9 @@ final class SettingsView: UIView {
         let importDataTap = UITapGestureRecognizer(target: self, action: #selector(importDataTapped))
         importDataContainer.addGestureRecognizer(importDataTap)
 
+        let walletsTap = UITapGestureRecognizer(target: self, action: #selector(walletsTapped))
+        walletsContainer.addGestureRecognizer(walletsTap)
+
         let guidesTap = UITapGestureRecognizer(target: self, action: #selector(guidesTapped))
         guidesContainer.addGestureRecognizer(guidesTap)
 
@@ -744,6 +781,11 @@ final class SettingsView: UIView {
     @objc
     private func notificationsTapped() {
         delegate?.didTapNotifications()
+    }
+
+    @objc
+    private func walletsTapped() {
+        delegate?.didTapWallets()
     }
 
     @objc

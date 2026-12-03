@@ -251,18 +251,18 @@ final class WalletService {
     return transferUuid
   }
 
-  /// Removes both legs. The main leg goes through the repository so notifications reconcile.
+  /// Removes both legs. The main leg goes through the repository, which also removes the wallet
+  /// leg and reconciles notifications. Not wrapped in `inTransaction`: `deleteBatch` must not run
+  /// inside one (see its comment).
   func deleteTransfer(transferUuid: String) throws {
     let ids = db.queryRows(
       "SELECT id FROM Transactions WHERE wallet_transfer_uuid = ? AND (is_deleted IS NULL OR is_deleted = 0);",
       [transferUuid]).compactMap { $0["id"] as? Int }
-    try db.inTransaction {
-      if !ids.isEmpty { try TransactionRepository(db: db).deleteBatch(ids: ids) }
-      guard db.runStatement("""
-        UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending'
-         WHERE transfer_uuid = ?;
-        """, [nowEpoch, transferUuid]) else { throw WalletError.writeFailed }
-    }
+    if !ids.isEmpty { try TransactionRepository(db: db).deleteBatch(ids: ids) }
+    guard db.runStatement("""
+      UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending'
+       WHERE transfer_uuid = ? AND is_deleted = 0;
+      """, [nowEpoch, transferUuid]) else { throw WalletError.writeFailed }
     changed(mainLedger: true)
   }
 

@@ -1,0 +1,380 @@
+//
+//  WalletUI.swift
+//  Finova
+//
+//  Shared pieces for the wallet screens (docs/usd-wallet-plan.md §6, mockups a–f): the standard
+//  header with the glass back button, cards, rows, and money text. Full amounts always follow the
+//  phone's locale for every currency ("US$ 1.000,00" on pt-BR).
+//
+
+import UIKit
+
+enum WalletText {
+  /// A wallet-currency amount in the phone's format.
+  static func money(_ minor: Int, _ currency: String) -> String {
+    ForeignCurrencyService.format(amountMinor: minor, currency: currency)
+  }
+
+  /// "+US$ 1.000,00" / "−US$ 42,40" (a real minus).
+  static func signed(_ minor: Int, _ currency: String) -> String {
+    let body = money(abs(minor), currency)
+    return minor < 0 ? "\u{2212}" + body : "+" + body
+  }
+
+  /// Main-currency amount, in the app's usual format.
+  static func main(_ minor: Int) -> String { minor.currencyString }
+
+  static func shortDate(_ epoch: Int) -> String { ForeignCurrencyService.shortDate(epoch: epoch) }
+
+  static func fullDate(_ date: Date) -> String { DateFormatter.fullDateFormatter.string(from: date) }
+
+  static func categoryName(_ key: String?) -> String? {
+    guard let key else { return nil }
+    return TransactionCategory.allCases.first { $0.key == key }?.description
+  }
+
+  static func categoryIcon(_ key: String?, type: TransactionType) -> UIImage? {
+    let category = TransactionCategory.allCases.first { $0.key == key } ?? .miscellaneous
+    return UIImage(named: category.iconName(for: type))?.withRenderingMode(.alwaysTemplate)
+  }
+}
+
+/// A screen with the app's standard header (glass back button, uppercase title, subtitle) and a
+/// scrolling column of cards.
+class WalletScreenViewController: UIViewController {
+  let titleLabel = UILabel()
+  let subtitleLabel = UILabel()
+  let stack = UIStackView()
+  private let scrollView = UIScrollView()
+  private var observer: NSObjectProtocol?
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = Colors.gray200
+    navigationController?.setNavigationBarHidden(true, animated: false)
+
+    let header = UIView()
+    header.backgroundColor = Colors.gray100
+    header.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(header)
+
+    let glass = UIView()
+    glass.translatesAutoresizingMaskIntoConstraints = false
+    let back = UIButton(type: .system)
+    back.setImage(UIImage(named: "chevronLeft")?.withRenderingMode(.alwaysTemplate), for: .normal)
+    back.tintColor = Colors.gray700
+    back.accessibilityLabel = "wallet.back".localized
+    back.translatesAutoresizingMaskIntoConstraints = false
+    back.addTarget(self, action: #selector(didTapBack), for: .touchUpInside)
+    glass.addSubview(back)
+    header.addSubview(glass)
+    glass.applyClearGlass(cornerRadius: 18)
+    if #unavailable(iOS 26.0) { glass.backgroundColor = Colors.gray100 }
+
+    titleLabel.fontStyle = Fonts.titleSM
+    titleLabel.textColor = Colors.gray700
+    subtitleLabel.font = Fonts.textSM.font
+    subtitleLabel.textColor = Colors.gray500
+    let texts = UIStackView(axis: .vertical, spacing: Metrics.spacing1, arrangedSubviews: [titleLabel, subtitleLabel])
+    texts.translatesAutoresizingMaskIntoConstraints = false
+    header.addSubview(texts)
+
+    scrollView.translatesAutoresizingMaskIntoConstraints = false
+    scrollView.showsVerticalScrollIndicator = false
+    view.addSubview(scrollView)
+    stack.axis = .vertical
+    stack.spacing = Metrics.spacing4
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    scrollView.addSubview(stack)
+
+    NSLayoutConstraint.activate([
+      header.topAnchor.constraint(equalTo: view.topAnchor),
+      header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      glass.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: Metrics.spacing4),
+      glass.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: Metrics.spacing5),
+      glass.widthAnchor.constraint(equalToConstant: 36),
+      glass.heightAnchor.constraint(equalToConstant: 36),
+      back.topAnchor.constraint(equalTo: glass.topAnchor),
+      back.leadingAnchor.constraint(equalTo: glass.leadingAnchor),
+      back.trailingAnchor.constraint(equalTo: glass.trailingAnchor),
+      back.bottomAnchor.constraint(equalTo: glass.bottomAnchor),
+      texts.leadingAnchor.constraint(equalTo: glass.trailingAnchor, constant: Metrics.spacing4),
+      texts.trailingAnchor.constraint(lessThanOrEqualTo: header.trailingAnchor, constant: -Metrics.spacing5),
+      texts.centerYAnchor.constraint(equalTo: glass.centerYAnchor),
+      header.bottomAnchor.constraint(equalTo: glass.bottomAnchor, constant: Metrics.spacing5),
+
+      scrollView.topAnchor.constraint(equalTo: header.bottomAnchor),
+      scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: Metrics.spacing5),
+      stack.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor, constant: Metrics.spacing5),
+      stack.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor, constant: -Metrics.spacing5),
+      stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -Metrics.spacing8),
+    ])
+
+    observer = NotificationCenter.default.addObserver(
+      forName: .walletDataChanged, object: nil, queue: .main) { [weak self] _ in self?.reload() }
+    reload()
+  }
+
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    navigationController?.setNavigationBarHidden(true, animated: animated)
+  }
+
+  deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
+
+  /// Rebuild the cards. Subclasses override.
+  func reload() {}
+
+  func clear() { stack.arrangedSubviews.forEach { $0.removeFromSuperview() } }
+
+  @objc private func didTapBack() { navigationController?.popViewController(animated: true) }
+}
+
+enum WalletViews {
+  static func card(_ views: [UIView], padded: Bool = true, spacing: CGFloat = Metrics.spacing2) -> UIView {
+    let s = UIStackView(axis: .vertical, spacing: spacing, arrangedSubviews: views)
+    s.backgroundColor = Colors.gray100
+    s.layer.cornerRadius = CornerRadius.extraLarge
+    s.layer.borderWidth = 1
+    s.layer.borderColor = Colors.gray300.cgColor
+    s.clipsToBounds = true
+    if padded {
+      s.isLayoutMarginsRelativeArrangement = true
+      s.layoutMargins = UIEdgeInsets(top: Metrics.spacing4, left: Metrics.spacing5, bottom: Metrics.spacing4, right: Metrics.spacing5)
+    }
+    return s
+  }
+
+  /// A card with the app's header strip ("TRANSAÇÕES  48") and rows under it.
+  static func listCard(title: String, count: Int?, rows: [UIView]) -> UIView {
+    let header = CardHeader(headerTitle: title, itemsQuantity: count.map(String.init))
+    header.layer.cornerRadius = 0
+    header.layer.borderWidth = 0
+    var views: [UIView] = [header]
+    for row in rows {
+      views.append(divider())
+      views.append(row)
+    }
+    return card(views, padded: false, spacing: 0)
+  }
+
+  static func caption(_ text: String, color: UIColor = Colors.gray600) -> UILabel {
+    let l = UILabel()
+    l.fontStyle = Fonts.titleXS
+    l.textColor = color
+    l.text = text
+    l.applyStyle()
+    return l
+  }
+
+  static func label(_ text: String?, _ font: Fonts, _ color: UIColor = Colors.gray700, lines: Int = 1) -> UILabel {
+    let l = UILabel()
+    l.font = font.font
+    l.textColor = color
+    l.text = text
+    l.numberOfLines = lines
+    l.adjustsFontSizeToFitWidth = lines == 1
+    l.minimumScaleFactor = 0.7
+    return l
+  }
+
+  static func big(_ text: String, size: CGFloat = 28, color: UIColor = Colors.gray700) -> UILabel {
+    let l = UILabel()
+    l.font = Fonts(size: size, weight: .black).font
+    l.textColor = color
+    l.text = text
+    l.adjustsFontSizeToFitWidth = true
+    l.minimumScaleFactor = 0.6
+    return l
+  }
+
+  static func divider() -> UIView {
+    let v = UIView()
+    v.backgroundColor = Colors.gray300
+    v.heightAnchor.constraint(equalToConstant: 1).isActive = true
+    return v
+  }
+
+  static func icon(_ image: UIImage?, text: String? = nil) -> UIView {
+    let box = UIView()
+    box.backgroundColor = Colors.gray200
+    box.layer.cornerRadius = CornerRadius.large
+    box.layer.borderWidth = 1
+    box.layer.borderColor = Colors.gray300.cgColor
+    box.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([box.widthAnchor.constraint(equalToConstant: 38), box.heightAnchor.constraint(equalToConstant: 38)])
+    if let text {
+      let l = label(text, Fonts(size: 12, weight: .black), Colors.mainMagenta)
+      l.textAlignment = .center
+      l.translatesAutoresizingMaskIntoConstraints = false
+      box.addSubview(l)
+      NSLayoutConstraint.activate([l.centerXAnchor.constraint(equalTo: box.centerXAnchor), l.centerYAnchor.constraint(equalTo: box.centerYAnchor), l.widthAnchor.constraint(lessThanOrEqualTo: box.widthAnchor, constant: -4)])
+    } else {
+      let iv = UIImageView(image: image)
+      iv.tintColor = Colors.mainMagenta
+      iv.contentMode = .scaleAspectFit
+      iv.translatesAutoresizingMaskIntoConstraints = false
+      box.addSubview(iv)
+      NSLayoutConstraint.activate([iv.centerXAnchor.constraint(equalTo: box.centerXAnchor), iv.centerYAnchor.constraint(equalTo: box.centerYAnchor), iv.widthAnchor.constraint(equalToConstant: 18), iv.heightAnchor.constraint(equalToConstant: 18)])
+    }
+    return box
+  }
+
+  /// icon · title / subtitle · amount (· chevron). Tappable when `action` is set.
+  static func row(
+    icon: UIView?, title: String, subtitle: String?, amount: String?, amountColor: UIColor = Colors.gray700,
+    chevron: Bool = false, background: UIColor? = nil, action: (() -> Void)? = nil
+  ) -> UIView {
+    let titleL = label(title, Fonts.textSMBold)
+    titleL.font = Fonts(size: 15, weight: .bold).font
+    var texts: [UIView] = [titleL]
+    if let subtitle { texts.append(label(subtitle, Fonts.textXS, Colors.gray500, lines: 2)) }
+    let textStack = UIStackView(axis: .vertical, spacing: 3, arrangedSubviews: texts)
+    var items: [UIView] = []
+    if let icon { items.append(icon) }
+    items.append(textStack)
+    if let amount {
+      let a = label(amount, Fonts(size: 15, weight: .bold), amountColor)
+      a.textAlignment = .right
+      a.setContentCompressionResistancePriority(.required, for: .horizontal)
+      a.setContentHuggingPriority(.required, for: .horizontal)
+      items.append(a)
+    }
+    if chevron {
+      let c = label("›", Fonts(size: 20), Colors.gray400)
+      c.setContentHuggingPriority(.required, for: .horizontal)
+      items.append(c)
+    }
+    let row = TapRow(axis: .horizontal, spacing: Metrics.spacing3, arrangedSubviews: items)
+    row.alignment = .center
+    row.isLayoutMarginsRelativeArrangement = true
+    row.layoutMargins = UIEdgeInsets(top: 14, left: Metrics.spacing5, bottom: 14, right: Metrics.spacing5)
+    row.backgroundColor = background
+    row.action = action
+    if action != nil {
+      row.isAccessibilityElement = true
+      row.accessibilityTraits = .button
+      row.accessibilityLabel = [title, subtitle, amount].compactMap { $0 }.joined(separator: ", ")
+    }
+    return row
+  }
+
+  /// A full-width text button like "+ Nova carteira".
+  static func ghostButton(_ title: String, target: Any, action: Selector) -> UIButton {
+    let b = UIButton(type: .system)
+    b.setTitle(title, for: .normal)
+    b.titleLabel?.font = Fonts.buttonMD.font
+    b.setTitleColor(Colors.mainMagenta, for: .normal)
+    b.backgroundColor = Colors.lowMagenta
+    b.layer.cornerRadius = CornerRadius.large
+    b.layer.borderWidth = 1
+    b.layer.borderColor = Colors.mainMagenta.withAlphaComponent(0.45).cgColor
+    b.heightAnchor.constraint(equalToConstant: Metrics.buttonHeight).isActive = true
+    b.addTarget(target, action: action, for: .touchUpInside)
+    return b
+  }
+
+  static func progress(used: Int, total: Int) -> UIView {
+    let track = UIView()
+    track.backgroundColor = Colors.gray300
+    track.layer.cornerRadius = 4
+    track.clipsToBounds = true
+    track.heightAnchor.constraint(equalToConstant: 8).isActive = true
+    let fill = UIView()
+    fill.backgroundColor = used > total && total > 0 ? Colors.mainRed : Colors.mainMagenta
+    fill.layer.cornerRadius = 4
+    fill.translatesAutoresizingMaskIntoConstraints = false
+    track.addSubview(fill)
+    let ratio = total > 0 ? min(1, CGFloat(used) / CGFloat(total)) : (used > 0 ? 1 : 0)
+    NSLayoutConstraint.activate([
+      fill.leadingAnchor.constraint(equalTo: track.leadingAnchor),
+      fill.topAnchor.constraint(equalTo: track.topAnchor),
+      fill.bottomAnchor.constraint(equalTo: track.bottomAnchor),
+      fill.widthAnchor.constraint(equalTo: track.widthAnchor, multiplier: max(ratio, 0.0001)),
+    ])
+    return track
+  }
+
+  static func keyValue(_ key: String, _ value: String, valueColor: UIColor = Colors.gray700, bold: Bool = true) -> UIView {
+    let k = label(key, Fonts(size: 14), Colors.gray700)
+    let v = label(value, Fonts(size: 14, weight: bold ? .bold : .regular), valueColor)
+    v.textAlignment = .right
+    v.setContentCompressionResistancePriority(.required, for: .horizontal)
+    return UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [k, v])
+  }
+}
+
+/// A horizontal stack that runs a closure on tap.
+final class TapRow: UIStackView {
+  var action: (() -> Void)? {
+    didSet {
+      gestureRecognizers?.forEach(removeGestureRecognizer)
+      if action != nil { addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped))) }
+    }
+  }
+  @objc private func tapped() { action?() }
+  override func accessibilityActivate() -> Bool { action?(); return action != nil }
+}
+
+/// The dashboard's "SALDOS  R$ 37.358 · US$ 1.240" row (mockup a). Whole units, phone's format.
+final class DashboardBalancesRow: UIView {
+  var onTap: (() -> Void)?
+  private let valueLabel = WalletViews.label(nil, Fonts(size: 16, weight: .bold))
+
+  init() {
+    super.init(frame: .zero)
+    translatesAutoresizingMaskIntoConstraints = false
+    backgroundColor = Colors.gray100
+    layer.cornerRadius = CornerRadius.extraLarge
+    layer.borderWidth = 1
+    layer.borderColor = Colors.gray300.cgColor
+    let icon = WalletViews.icon(UIImage(named: "lucide_arrowRightLeft")?.withRenderingMode(.alwaysTemplate))
+    let caption = WalletViews.caption("wallet.balances.title".localized)
+    let texts = UIStackView(axis: .vertical, spacing: 2, arrangedSubviews: [caption, valueLabel])
+    let chevron = WalletViews.label("›", Fonts(size: 20), Colors.gray400)
+    chevron.setContentHuggingPriority(.required, for: .horizontal)
+    let row = UIStackView(axis: .horizontal, spacing: Metrics.spacing3, arrangedSubviews: [icon, texts, chevron])
+    row.alignment = .center
+    row.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(row)
+    NSLayoutConstraint.activate([
+      row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing4),
+      row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
+      row.centerYAnchor.constraint(equalTo: centerYAnchor),
+    ])
+    addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+    isAccessibilityElement = true
+    accessibilityTraits = .button
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  func refresh() {
+    let service = WalletService.shared
+    var parts = [Self.whole(TransactionLedgerService().balanceAsOf(), service.mainCurrency)]
+    parts += service.balancesByCurrency().map { Self.whole($0.totalMinor, $0.currency) }
+    valueLabel.text = parts.joined(separator: " · ")
+    accessibilityLabel = "wallet.balances.title".localized + ", " + parts.joined(separator: ", ")
+  }
+
+  /// R$ 37.358 / US$ 1.240: whole units in the phone's format (rounded toward zero).
+  static func whole(_ minor: Int, _ currency: String) -> String {
+    let f = NumberFormatter()
+    f.numberStyle = .currency
+    f.locale = .autoupdatingCurrent
+    f.currencyCode = currency
+    f.maximumFractionDigits = 0
+    f.minimumFractionDigits = 0
+    f.roundingMode = .down
+    let digits = CurrencyUtils.fractionDigits(for: currency)
+    let value = NSDecimalNumber(value: minor).dividing(by: NSDecimalNumber(decimal: pow(10, digits)))
+    return f.string(from: value) ?? "\(currency) \(value)"
+  }
+
+  @objc private func tapped() { onTap?() }
+  override func accessibilityActivate() -> Bool { onTap?(); return true }
+}

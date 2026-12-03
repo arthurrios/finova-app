@@ -15,4 +15,5 @@ protocol SettingsViewDelegate: AnyObject {
     func didTapDownloadTranslationLanguages()
     func didTapImportData()
     func didTapGuides()
+    func didTapWallets()
 }
