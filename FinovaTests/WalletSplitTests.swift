@@ -1,0 +1,225 @@
+//
+//  WalletSplitTests.swift
+//  FinovaTests
+//
+//  Split an income across wallets: each part is an ordinary main → wallet transfer at the income's
+//  rate, the income counts once, the legs stay out of spending and count as money out for
+//  "follows income", a failed save writes nothing, and the parts follow the income's rate.
+//
+
+import XCTest
+
+@testable import Finova
+
+final class WalletSplitTests: XCTestCase {
+  private var db: DBHelper!
+  private var dbPath: URL!
+  private var wallets: WalletService!
+  private var txRepo: TransactionRepository!
+  private var defaults: UserDefaults!
+  private var suiteName: String!
+
+  private var current: Int { Date().monthAnchor }
+  private func day(_ d: Int) -> Date {
+    Date.fromMonthAnchor(current).addingTimeInterval(TimeInterval((d - 1) * 86_400 + 43_200))
+  }
+
+  override func setUp() {
+    super.setUp()
+    UIDUserDefaultsManager.shared.currentUserUID = "split_\(UUID().uuidString)"
+    dbPath = FileManager.default.temporaryDirectory
+      .appendingPathComponent("FinovaSplit-\(UUID().uuidString).sqlite")
+    db = DBHelper(path: dbPath)
+    TransactionRepository.invalidateCache()
+    txRepo = TransactionRepository(db: db)
+    suiteName = "split-\(UUID().uuidString)"
+    defaults = UserDefaults(suiteName: suiteName)
+    wallets = WalletService(db: db, mainCurrency: { "BRL" }, defaults: defaults)
+  }
+
+  override func tearDown() {
+    defaults.removePersistentDomain(forName: suiteName)
+    for suffix in ["", "-wal", "-shm"] {
+      try? FileManager.default.removeItem(at: URL(fileURLWithPath: dbPath.path + suffix))
+    }
+    TransactionRepository.invalidateCache()
+    UIDUserDefaultsManager.shared.signOut()
+    super.tearDown()
+  }
+
+  private func mainBalance() -> Int {
+    db.fetchSingleInt("""
+      SELECT COALESCE(SUM(CASE type WHEN 'income' THEN amount ELSE -amount END), 0) FROM Transactions
+       WHERE (is_deleted IS NULL OR is_deleted = 0);
+      """) ?? -1
+  }
+
+  /// A US$ 5.000 salary received in the main account at R$ 5,60 (R$ 28.000).
+  private func addUSDSalary(on date: Date) throws -> Int {
+    try txRepo.insertTransaction(TransactionModel(
+      title: "Salary", category: TransactionCategory.salary.key, amount: 2_800_000, type: "income",
+      dateTimestamp: Int(date.timeIntervalSince1970), budgetMonthDate: date.monthAnchor))
+    let id = try XCTUnwrap(db.fetchSingleInt("SELECT MAX(id) FROM Transactions;"))
+    XCTAssertTrue(db.runStatement("UPDATE Transactions SET fx_currency = 'USD', fx_amount = 500000 WHERE id = ?;", [id]))
+    TransactionRepository.invalidateCache()
+    return id
+  }
+
+  private func legSum() -> Int {
+    db.fetchSingleInt("""
+      SELECT COALESCE(SUM(amount), 0) FROM Transactions
+       WHERE wallet_transfer_uuid IS NOT NULL AND (is_deleted IS NULL OR is_deleted = 0);
+      """) ?? -1
+  }
+
+  func testSameCurrencyPartMovesAtTheIncomeRateWithNoCosts() throws {
+    let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+
+    try wallets.saveSplit(incomeId: income, parts: [IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 200_000)])
+
+    XCTAssertEqual(wallets.balance(walletUuid: usd.uuid), 200_000, "US$ 2.000 arrive whole")
+    XCTAssertEqual(legSum(), 1_120_000, "US$ 2.000 × 5,60 leave the main balance")
+    XCTAssertEqual(mainBalance(), 2_800_000 - 1_120_000, "the main account keeps the rest")
+    XCTAssertEqual(db.fetchSingleInt("SELECT amount FROM Transactions WHERE id = ?;", intBinding: income), 2_800_000,
+                   "the income itself stays whole: it counts once")
+    let entry = try XCTUnwrap(wallets.splitEntries(incomeId: income).first)
+    XCTAssertEqual(entry.splitOfTransactionId, income)
+    XCTAssertNil(entry.costs, "no fee, IOF or spread when nothing is converted")
+    XCTAssertEqual(wallets.splitParts(incomeId: income).first?.sourceMinor, 200_000)
+    XCTAssertEqual(wallets.splitIncomeIds(), [income])
+  }
+
+  func testConvertedPartUsesItsRateAndFee() throws {
+    let eur = try wallets.createWallet(name: "Wise", currency: "EUR", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+    let part = IncomeSplitPart(walletUuid: eur.uuid, sourceMinor: 50_000, rateMicros: 6_000_000, feeMinor: 100)
+
+    try wallets.saveSplit(incomeId: income, parts: [part])
+
+    let expected = WalletCostMath.quote(
+      sentMinor: 280_000, mainToWallet: true, marketRateMicros: 6_000_000,
+      costs: WalletCosts(fixedFeeMinor: 100, fixedFeeCurrency: "EUR"), walletCurrency: "EUR", mainCurrency: "BRL")
+    XCTAssertEqual(legSum(), 280_000, "US$ 500 × 5,60")
+    XCTAssertEqual(wallets.balance(walletUuid: eur.uuid), expected.netReceivedMinor)
+    XCTAssertEqual(wallets.splitParts(incomeId: income).first?.sourceMinor, 50_000, "the part is kept in US$")
+  }
+
+  /// The legs of a split never count as spending, and they count as money out for "follows income".
+  func testSplitLegsAreNotSpendingAndAreOutflowForFollowsIncome() throws {
+    let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+    try txRepo.insertTransaction(TransactionModel(
+      title: "Market", category: TransactionCategory.market.key, amount: 30_000, type: "expense",
+      dateTimestamp: Int(day(3).timeIntervalSince1970), budgetMonthDate: current))
+    try wallets.saveSplit(incomeId: income, parts: [IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 200_000)])
+    TransactionRepository.invalidateCache()
+
+    let used = txRepo.fetchAllTransactions()
+      .excludingStatementPayments(txRepo.statementPaymentDebitIds())
+      .filter { $0.type == .expense && $0.budgetMonthDate == current }
+      .reduce(0) { $0 + $1.amount }
+    XCTAssertEqual(used, 30_000, "only the market expense is spending")
+
+    let follows = BudgetFollowsIncomeService(
+      defaults: defaults, budgetRepo: BudgetRepository(db: db), transactionRepo: txRepo, db: db,
+      userKey: { "test" })
+    XCTAssertEqual(follows.walletTransfersOutByMonth()[current], 1_120_000)
+  }
+
+  /// One part that cannot be priced stops the whole save before anything is written.
+  func testAFailedPartWritesNothing() throws {
+    let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+
+    XCTAssertThrowsError(try wallets.saveSplit(incomeId: income, parts: [
+      IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 200_000),
+      IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 0),
+    ]))
+    XCTAssertEqual(db.fetchSingleInt("SELECT COUNT(*) FROM WalletEntries;"), 0)
+    XCTAssertEqual(legSum(), 0)
+  }
+
+  /// Saving the same parts again keeps the same transfers (nothing is rewritten).
+  func testUnchangedSaveKeepsTheTransfers() throws {
+    let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+    try wallets.saveSplit(incomeId: income, parts: [IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 200_000)])
+    let before = wallets.splitParts(incomeId: income)
+
+    try wallets.saveSplit(incomeId: income, parts: before)
+
+    XCTAssertEqual(wallets.splitParts(incomeId: income).map(\.transferUuid), before.map(\.transferUuid))
+  }
+
+  /// The income's rate locks at a new value: the part's main leg follows it; the wallet side stays.
+  func testResyncFollowsTheIncomeRate() throws {
+    let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+    try wallets.saveSplit(incomeId: income, parts: [IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 200_000)])
+
+    XCTAssertTrue(db.runStatement("UPDATE Transactions SET amount = 2750000 WHERE id = ?;", [income]))  // 5,50
+    wallets.resyncSplits(incomeIds: [income])
+
+    XCTAssertEqual(legSum(), 1_100_000, "US$ 2.000 × 5,50")
+    XCTAssertEqual(wallets.balance(walletUuid: usd.uuid), 200_000)
+    XCTAssertEqual(wallets.splitEntries(incomeId: income).count, 1, "the old part was replaced, not duplicated")
+  }
+
+  /// The income moves to another day: its parts move with it.
+  func testMovedIncomeMovesItsParts() throws {
+    let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+    try wallets.saveSplit(incomeId: income, parts: [IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 200_000)])
+    let oldDate = Int(day(2).timeIntervalSince1970)
+    let newDate = Int(day(5).timeIntervalSince1970)
+    XCTAssertTrue(db.runStatement("UPDATE Transactions SET date = ? WHERE id = ?;", [newDate, income]))
+
+    try wallets.saveSplit(incomeId: income, parts: wallets.splitParts(incomeId: income), previousDate: oldDate)
+
+    let entry = try XCTUnwrap(wallets.splitEntries(incomeId: income).first)
+    XCTAssertEqual(entry.date, newDate)
+    XCTAssertEqual(wallets.splitEntries(incomeId: income).count, 1)
+  }
+
+  func testRemovingAPartDeletesItsTransfer() throws {
+    let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+    try wallets.saveSplit(incomeId: income, parts: [IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 200_000)])
+
+    try wallets.saveSplit(incomeId: income, parts: [])
+
+    XCTAssertEqual(legSum(), 0)
+    XCTAssertEqual(wallets.balance(walletUuid: usd.uuid), 0)
+  }
+
+  func testDeletingTheIncomeWithItsParts() throws {
+    let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+    try wallets.saveSplit(incomeId: income, parts: [IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 200_000)])
+
+    try wallets.releaseSplit(incomeId: income, deleteParts: true)
+
+    XCTAssertEqual(legSum(), 0)
+    XCTAssertEqual(wallets.balance(walletUuid: usd.uuid), 0)
+  }
+
+  func testDeletingOnlyTheIncomeKeepsThePartsAsTransfers() throws {
+    let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+    try wallets.saveSplit(incomeId: income, parts: [IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 200_000)])
+
+    try wallets.releaseSplit(incomeId: income, deleteParts: false)
+
+    XCTAssertEqual(legSum(), 1_120_000, "the transfer stays")
+    XCTAssertEqual(wallets.balance(walletUuid: usd.uuid), 200_000)
+    XCTAssertTrue(wallets.splitEntries(incomeId: income).isEmpty, "no longer linked")
+  }
+
+  /// The migration adds the two split columns to an existing wallet database.
+  func testMigrationAddsTheSplitColumns() {
+    let columns = db.queryRows("PRAGMA table_info(WalletEntries);", []).compactMap { $0["name"] as? String }
+    XCTAssertTrue(columns.contains("split_of_tx_id"))
+    XCTAssertTrue(columns.contains("split_source_minor"))
+  }
+}
