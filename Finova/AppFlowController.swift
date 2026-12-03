@@ -22,7 +22,10 @@ class AppFlowController {
     // MARK: - startFlow
     func startFlow() -> UINavigationController? {
         let viewController = viewControllersFactory.makeSplashViewController(flowDelegate: self)
-        navigationController = AppNavigationController(rootViewController: viewController)
+        let nav = AppNavigationController(rootViewController: viewController)
+        nav.onSelectTab = { [weak self] index in self?.selectTab(index) }
+        nav.onPlus = { [weak self] in self?.openAddTransactionModal() }
+        navigationController = nav
         return navigationController
     }
     
@@ -328,6 +331,28 @@ extension AppFlowController: DashboardFlowDelegate, SettingsFlowDelegate, Profil
         navigationController?.pushViewController(viewController, animated: true)
     }
     
+    /// Bottom menu: 0 Início (the dashboard), 1 Orçamentos, 2 Carteiras (Balances), 3 Perfil. A tab
+    /// screen sits right above the dashboard, so its back button and swipe go to Início.
+    func selectTab(_ index: Int) {
+        guard let nav = navigationController as? AppNavigationController else { return }
+        nav.dismiss(animated: false)
+        guard let dashboardIndex = nav.viewControllers.lastIndex(where: { $0 is DashboardViewController }) else {
+            return
+        }
+        let base = Array(nav.viewControllers[...dashboardIndex])
+        let target: UIViewController
+        switch index {
+        case 1: target = viewControllersFactory.makeBudgetsViewController(flowDelegate: self, date: nil)
+        case 2: target = BalancesViewController()
+        case 3: target = viewControllersFactory.makeProfileViewController(flowDelegate: self)
+        default:
+            nav.setViewControllers(base, animated: false)
+            return
+        }
+        nav.markTabRoot(target, index: index)
+        nav.setViewControllers(base + [target], animated: false)
+    }
+
     func openAddTransactionModal() {
         let viewController = viewControllersFactory.makeAddTransactionModalViewController(
             flowDelegate: self)

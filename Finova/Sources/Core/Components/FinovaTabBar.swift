@@ -2,7 +2,7 @@
 //  FinovaTabBar.swift
 //  Finova
 //
-//  PROTOTYPE (prototype/tab-bar): one bottom menu, with the + in the middle.
+//  The app's bottom menu: four tabs with the + in the middle.
 //
 //  Arthur's idea (v2): the side buttons and the + are ONE menu. The side buttons are smaller and have
 //  no labels. The + is the biggest, and it joins the bar organically - no hard edge where they meet.
@@ -15,6 +15,16 @@ import UIKit
 
 final class FinovaTabBar: UIView {
 
+    /// The four tabs, the same everywhere.
+    static func makeMain() -> FinovaTabBar {
+        FinovaTabBar(items: [
+            .init(symbol: "house", accessibilityLabel: "tab.home".localized),
+            .init(symbol: "chart.bar", accessibilityLabel: "tab.budgets".localized),
+            .init(symbol: "wallet.bifold", accessibilityLabel: "tab.wallets".localized),
+            .init(symbol: "person", accessibilityLabel: "tab.profile".localized),
+        ])
+    }
+
     struct Item {
         let symbol: String
         let accessibilityLabel: String
@@ -26,6 +36,8 @@ final class FinovaTabBar: UIView {
     static let height: CGFloat = plusSize
 
     var onPlus: (() -> Void)?
+    /// A tab was tapped (0 Início, 1 Orçamentos, 2 Carteiras, 3 Perfil).
+    var onSelect: ((Int) -> Void)?
     let plusButton = UIButton(type: .system)
     private var buttons: [UIButton] = []
     private(set) var selectedIndex = 0
@@ -145,7 +157,10 @@ final class FinovaTabBar: UIView {
         return stack
     }
 
-    @objc private func tapped(_ sender: UIButton) { select(sender.tag) }
+    @objc private func tapped(_ sender: UIButton) {
+        select(sender.tag)
+        onSelect?(sender.tag)
+    }
     @objc private func plusTapped() { onPlus?() }
 
     func select(_ index: Int) {

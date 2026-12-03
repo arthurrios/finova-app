@@ -1419,6 +1419,10 @@ extension DashboardViewController: DashboardViewDelegate {
         self.flowDelegate?.navigateToProfile()
     }
 
+    func didSelectTab(_ index: Int) {
+        flowDelegate?.selectTab(index)
+    }
+
     func didTapAddTransaction() {
         // If budget view is showing, open add allocation modal instead
         if let currentCell = currentCell, currentCell.isShowingBudgetView {

@@ -174,13 +174,9 @@ final class DashboardView: UIView {
     return btn
   }()
 
-  // PROTOTYPE (prototype/tab-bar): the tabs do not navigate yet.
-  private let tabBar = FinovaTabBar(items: [
-    .init(symbol: "house", accessibilityLabel: "Início"),
-    .init(symbol: "chart.bar", accessibilityLabel: "Orçamentos"),
-    .init(symbol: "wallet.bifold", accessibilityLabel: "Carteiras"),
-    .init(symbol: "person", accessibilityLabel: "Perfil"),
-  ])
+  /// The bottom menu. Same place and look as the one `AppNavigationController` shows on the other
+  /// tab screens, so switching tabs does not move it.
+  private let tabBar = FinovaTabBar.makeMain()
 
   private lazy var addButtonGlassContainer: UIView = {
     let container = UIView()
@@ -292,6 +288,10 @@ final class DashboardView: UIView {
     // PROTOTYPE: the tab bar draws its own + (merged into the menu's glass); the old one hides.
     addButtonGlassContainer.isHidden = true
     tabBar.onPlus = { [weak self] in self?.handleTapAddButton() }
+    tabBar.onSelect = { [weak self] index in
+      self?.tabBar.select(0)
+      if index != 0 { self?.delegate?.didSelectTab(index) }
+    }
     tabBar.plusButton.accessibilityIdentifier = CoachMarkTarget.dashboardAdd.rawValue
     avatar.accessibilityIdentifier = CoachMarkTarget.dashboardAvatar.rawValue
     notificationButton.accessibilityIdentifier = CoachMarkTarget.dashboardNotifications.rawValue

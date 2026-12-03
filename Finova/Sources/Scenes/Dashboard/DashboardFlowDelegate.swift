@@ -11,6 +11,7 @@ protocol DashboardFlowDelegate: AnyObject {
     func logout()
     func navigateToBudgets(date: Date?)
     func openAddTransactionModal()
+    func selectTab(_ index: Int)
     func openAddAllocationModal(forMonth monthAnchor: Int, preselectedCategory: TransactionCategory?)
     func navigateToProfile()
     func navigateToNotificationHistory()

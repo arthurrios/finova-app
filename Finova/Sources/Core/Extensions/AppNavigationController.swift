@@ -19,7 +19,54 @@
 
 import UIKit
 
-final class AppNavigationController: UINavigationController {
+final class AppNavigationController: UINavigationController, UINavigationControllerDelegate {
+  // MARK: Bottom menu on the tab screens (Orçamentos, Carteiras, Perfil)
+
+  /// The dashboard draws its own copy of the menu (it shares the screen with the month carousel);
+  /// this one shows on the other three tab screens, at the same place.
+  private let tabBar = FinovaTabBar.makeMain()
+  private var tabIndexes: [ObjectIdentifier: Int] = [:]
+  var onSelectTab: ((Int) -> Void)?
+  var onPlus: (() -> Void)?
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    delegate = self
+    tabBar.isHidden = true
+    view.addSubview(tabBar)
+    NSLayoutConstraint.activate([
+      tabBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Metrics.spacing4),
+      tabBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Metrics.spacing4),
+      tabBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+    ])
+    tabBar.onSelect = { [weak self] index in self?.onSelectTab?(index) }
+    tabBar.onPlus = { [weak self] in self?.onPlus?() }
+  }
+
+  /// Marks a screen as the root of a tab: the menu shows on it, and its content gets bottom space
+  /// so nothing hides behind the menu.
+  func markTabRoot(_ viewController: UIViewController, index: Int) {
+    tabIndexes[ObjectIdentifier(viewController)] = index
+    viewController.additionalSafeAreaInsets.bottom = FinovaTabBar.height + Metrics.spacing2
+  }
+
+  func navigationController(
+    _ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool
+  ) {
+    updateTabBar(for: viewController)
+  }
+
+  private func updateTabBar(for viewController: UIViewController) {
+    tabIndexes = tabIndexes.filter { key, _ in viewControllers.contains { ObjectIdentifier($0) == key } }
+    if let index = tabIndexes[ObjectIdentifier(viewController)] {
+      tabBar.select(index)
+      tabBar.isHidden = false
+      view.bringSubviewToFront(tabBar)
+    } else {
+      tabBar.isHidden = true
+    }
+  }
+
   override func viewWillLayoutSubviews() {
     super.viewWillLayoutSubviews()
     moveCornerCapsuleToTheSide()
