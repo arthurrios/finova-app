@@ -1037,9 +1037,7 @@ class MonthCarouselCell: UICollectionViewCell {
     
     func configure(with model: MonthBudgetCardType, transactions: [Transaction]) {
         monthCard.configure(data: model)
-        // A split income shows once, whole; the legs that carry its parts to wallets are not rows.
-        let splitLegs = WalletService.shared.splitLegTransactionIds()
-        self.transactions = splitLegs.isEmpty ? transactions : transactions.filter { !splitLegs.contains($0.id ?? -1) }
+        self.transactions = transactions
         self.currentMonthAnchor = model.date.monthAnchor
         
         // Reset table view to a clean state before reloading

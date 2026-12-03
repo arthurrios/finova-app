@@ -44,7 +44,11 @@ final class DashboardViewController: UIViewController {
         // keep every displayed transaction (installment/recurring parent placeholders are already
         // filtered out upstream by fetchTransactions) and simply append the statement synthetics.
         let statementTxs = viewModel.getStatementTransactions()
-        return transactions + statementTxs
+        // A split income shows once, whole; the legs that carry its parts to wallets are not rows
+        // (they still count in the balance, which is computed from its own fetch).
+        let splitLegs = WalletService.shared.splitLegTransactionIds()
+        let rows = splitLegs.isEmpty ? transactions : transactions.filter { !splitLegs.contains($0.id ?? -1) }
+        return rows + statementTxs
     }
 
     // MARK: - Shimmer State Tracking
