@@ -77,31 +77,88 @@ final class WalletService {
 
   /// A wallet in the main currency is refused: R$ must never have two balances or two budgets.
   @discardableResult
-  func createWallet(name: String, currency: String, openingBalanceMinor: Int, date: Date? = nil) throws -> Wallet {
+  func createWallet(
+    name: String, currency: String, openingBalanceMinor: Int, date: Date? = nil, costs: WalletCosts? = nil
+  ) throws -> Wallet {
     let code = currency.uppercased()
     guard code != mainCurrency.uppercased() else { throw WalletError.sameCurrencyAsMain }
     let wallet = Wallet(
       uuid: UUID().uuidString, name: name.trimmingCharacters(in: .whitespacesAndNewlines),
       currency: code, openingBalanceMinor: openingBalanceMinor,
       openingDate: Int((date ?? now()).timeIntervalSince1970),
-      sortOrder: wallets(includeArchived: true).count, isArchived: false)
+      sortOrder: wallets(includeArchived: true).count, isArchived: false,
+      costs: costs ?? .defaults(for: code))
+    let c = wallet.costs
     let ok = db.runStatement("""
       INSERT INTO Wallets (uuid, name, currency, opening_balance_minor, opening_date, sort_order,
-                           is_archived, user_id, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?);
+                           is_archived, user_id, created_at, updated_at, cost_spread_micros, cost_fee_bps,
+                           cost_iof_bps, cost_fixed_fee_minor, cost_fixed_fee_currency)
+      VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?);
       """, [wallet.uuid, wallet.name, wallet.currency, wallet.openingBalanceMinor, wallet.openingDate,
-            wallet.sortOrder, user, nowEpoch, nowEpoch])
+            wallet.sortOrder, user, nowEpoch, nowEpoch, c.spreadMicros, c.feeBps, c.iofBps,
+            c.fixedFeeMinor, c.fixedFeeCurrency ?? code])
     guard ok else { throw WalletError.writeFailed }
     changed()
     return wallet
   }
 
-  func updateWallet(uuid: String, name: String, openingBalanceMinor: Int) throws {
+  func updateWallet(
+    uuid: String, name: String, openingBalanceMinor: Int, openingDate: Date? = nil, costs: WalletCosts? = nil
+  ) throws {
+    guard let current = wallet(uuid: uuid) else { throw WalletError.notFound }
+    let c = costs ?? current.costs
     let ok = db.runStatement("""
-      UPDATE Wallets SET name = ?, opening_balance_minor = ?, updated_at = ?, sync_status = 'pending'
+      UPDATE Wallets SET name = ?, opening_balance_minor = ?, opening_date = ?, cost_spread_micros = ?,
+             cost_fee_bps = ?, cost_iof_bps = ?, cost_fixed_fee_minor = ?, cost_fixed_fee_currency = ?,
+             updated_at = ?, sync_status = 'pending'
        WHERE uuid = ?;
-      """, [name.trimmingCharacters(in: .whitespacesAndNewlines), openingBalanceMinor, nowEpoch, uuid])
+      """, [name.trimmingCharacters(in: .whitespacesAndNewlines), openingBalanceMinor,
+            openingDate.map { Int($0.timeIntervalSince1970) } ?? current.openingDate,
+            c.spreadMicros, c.feeBps, c.iofBps, c.fixedFeeMinor, c.fixedFeeCurrency ?? current.currency,
+            nowEpoch, uuid])
     guard ok else { throw WalletError.writeFailed }
+    changed()
+  }
+
+  /// Deletes a wallet, its entries and every transfer it took part in (both legs: the reais of a
+  /// transfer go back to the main balance as if it never happened). Soft delete, like the rest.
+  func deleteWallet(uuid: String) throws {
+    let transfers = Set(entries(walletUuid: uuid).compactMap(\.transferUuid))
+    for t in transfers { try deleteTransfer(transferUuid: t) }
+    guard db.runStatement("""
+      UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending'
+       WHERE wallet_uuid = ? AND is_deleted = 0;
+      """, [nowEpoch, uuid]),
+      db.runStatement(
+        "UPDATE Wallets SET is_deleted = 1, updated_at = ?, sync_status = 'pending' WHERE uuid = ?;",
+        [nowEpoch, uuid])
+    else { throw WalletError.writeFailed }
+    changed(mainLedger: !transfers.isEmpty)
+  }
+
+  /// How many entries and transfers a delete would remove (the confirm text).
+  func deleteImpact(walletUuid: String) -> (entries: Int, transfers: Int) {
+    let list = entries(walletUuid: walletUuid)
+    return (list.count, Set(list.compactMap(\.transferUuid)).count)
+  }
+
+  func entry(uuid: String) -> WalletEntry? {
+    db.queryRows("SELECT * FROM WalletEntries WHERE uuid = ? AND is_deleted = 0;", [uuid])
+      .first.flatMap(Self.entry(from:))
+  }
+
+  /// Changes an income or expense made in a wallet. A transfer leg is changed with
+  /// `replaceTransfer`, which changes both legs.
+  func updateEntry(
+    uuid: String, amountMinor: Int, date: Date, title: String?, category: String?
+  ) throws {
+    guard let e = entry(uuid: uuid), e.transferUuid == nil else { throw WalletError.invalidSides }
+    guard e.kind == .adjustment ? amountMinor != 0 : amountMinor > 0 else { throw WalletError.invalidAmount }
+    guard db.runStatement("""
+      UPDATE WalletEntries SET amount_minor = ?, date = ?, title = ?, category = ?, updated_at = ?,
+             sync_status = 'pending' WHERE uuid = ?;
+      """, [amountMinor, Int(date.timeIntervalSince1970), title, category, nowEpoch, uuid])
+    else { throw WalletError.writeFailed }
     changed()
   }
 
@@ -170,12 +227,18 @@ final class WalletService {
       """, uuids).compactMap(Self.entry(from:))
   }
 
+  /// The fixed fee a wallet charges to receive money in its own currency (no conversion, so no
+  /// spread, fee % or IOF). Zero when its fixed fee is in the main currency.
+  static func receiveFee(_ wallet: Wallet) -> Int {
+    (wallet.costs.fixedFeeCurrency ?? wallet.currency) == wallet.currency ? wallet.costs.fixedFeeMinor : 0
+  }
+
   /// An income or expense made directly in the wallet (plan Q1-A, Q2-A). Never touches the main
   /// balance. An income keeps its value in the main currency on the day received, for history only.
   @discardableResult
   func addEntry(
     walletUuid: String, kind: WalletEntryKind, amountMinor: Int, date: Date, title: String?,
-    category: String?, rateMicros: Int? = nil, counterAmountMinor: Int? = nil
+    category: String?, rateMicros: Int? = nil, counterAmountMinor: Int? = nil, costs: WalletCosts? = nil
   ) throws -> WalletEntry {
     guard kind == .income || kind == .expense || kind == .adjustment else { throw WalletError.invalidSides }
     guard kind == .adjustment ? amountMinor != 0 : amountMinor > 0 else { throw WalletError.invalidAmount }
@@ -184,7 +247,7 @@ final class WalletService {
       uuid: UUID().uuidString, walletUuid: walletUuid, kind: kind, amountMinor: amountMinor,
       date: Int(date.timeIntervalSince1970), title: title, category: category, transferUuid: nil,
       rateMicros: rateMicros, counterCurrency: counterAmountMinor == nil ? nil : mainCurrency,
-      counterAmountMinor: counterAmountMinor)
+      counterAmountMinor: counterAmountMinor, costs: costs)
     guard insert(entry) else { throw WalletError.writeFailed }
     changed()
     return entry
@@ -209,7 +272,8 @@ final class WalletService {
   /// `transfer_uuid`, with the real rate implied from the two amounts. All or nothing.
   @discardableResult
   func transfer(
-    from: WalletTransferSide, to: WalletTransferSide, sentMinor: Int, receivedMinor: Int, date: Date
+    from: WalletTransferSide, to: WalletTransferSide, sentMinor: Int, receivedMinor: Int, date: Date,
+    marketRateMicros: Int? = nil, costs: WalletCosts? = nil, breakdown: WalletCostBreakdown? = nil
   ) throws -> String {
     guard sentMinor > 0, receivedMinor > 0 else { throw WalletError.invalidAmount }
     let walletUuid: String
@@ -244,7 +308,9 @@ final class WalletService {
         uuid: UUID().uuidString, walletUuid: walletUuid,
         kind: mainToWallet ? .transferIn : .transferOut, amountMinor: walletMinor, date: epoch,
         title: nil, category: nil, transferUuid: transferUuid, rateMicros: rate,
-        counterCurrency: mainCurrency, counterAmountMinor: mainMinor)
+        counterCurrency: mainCurrency, counterAmountMinor: mainMinor,
+        marketRateMicros: marketRateMicros ?? breakdown?.marketRateMicros, costs: costs,
+        feeMainMinor: breakdown?.feeMainMinor, iofMainMinor: breakdown?.iofMainMinor)
       guard insert(entry) else { throw WalletError.writeFailed }
     }
     changed(mainLedger: true)
@@ -266,6 +332,31 @@ final class WalletService {
     changed(mainLedger: true)
   }
 
+  /// Edits a transfer: both legs change together. The old pair is removed and the new pair written;
+  /// the new one keeps nothing of the old except what the form passes in.
+  @discardableResult
+  func replaceTransfer(
+    transferUuid: String, from: WalletTransferSide, to: WalletTransferSide, sentMinor: Int,
+    receivedMinor: Int, date: Date, marketRateMicros: Int?, costs: WalletCosts?,
+    breakdown: WalletCostBreakdown?
+  ) throws -> String {
+    guard sentMinor > 0, receivedMinor > 0 else { throw WalletError.invalidAmount }
+    try deleteTransfer(transferUuid: transferUuid)
+    return try transfer(
+      from: from, to: to, sentMinor: sentMinor, receivedMinor: receivedMinor, date: date,
+      marketRateMicros: marketRateMicros, costs: costs, breakdown: breakdown)
+  }
+
+  /// The main leg of a transfer (amount in the main currency and its id), for the details screen.
+  func mainLeg(transferUuid: String) -> (id: Int, amount: Int, isIncome: Bool)? {
+    guard let row = db.queryRows("""
+      SELECT id, amount, type FROM Transactions
+       WHERE wallet_transfer_uuid = ? AND (is_deleted IS NULL OR is_deleted = 0) LIMIT 1;
+      """, [transferUuid]).first, let id = row["id"] as? Int, let amount = row["amount"] as? Int
+    else { return nil }
+    return (id, amount, (row["type"] as? String) == "income")
+  }
+
   /// The wallet entry of a transfer, by the main leg's transaction id (for the Details screen).
   func transferEntry(forTransactionId id: Int) -> WalletEntry? {
     guard let uuid = db.fetchSingleString(
@@ -279,10 +370,14 @@ final class WalletService {
   private func insert(_ e: WalletEntry) -> Bool {
     db.runStatement("""
       INSERT INTO WalletEntries (uuid, wallet_uuid, kind, amount_minor, date, title, category,
-        transfer_uuid, rate_micros, counter_currency, counter_amount_minor, user_id, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        transfer_uuid, rate_micros, counter_currency, counter_amount_minor, user_id, created_at, updated_at,
+        market_rate_micros, cost_spread_micros, cost_fee_bps, cost_iof_bps, cost_fixed_fee_minor,
+        cost_fixed_fee_currency, fee_main_minor, iof_main_minor)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
       """, [e.uuid, e.walletUuid, e.kind.rawValue, e.amountMinor, e.date, e.title, e.category,
-            e.transferUuid, e.rateMicros, e.counterCurrency, e.counterAmountMinor, user, nowEpoch, nowEpoch])
+            e.transferUuid, e.rateMicros, e.counterCurrency, e.counterAmountMinor, user, nowEpoch, nowEpoch,
+            e.marketRateMicros, e.costs?.spreadMicros, e.costs?.feeBps, e.costs?.iofBps,
+            e.costs?.fixedFeeMinor, e.costs?.fixedFeeCurrency, e.feeMainMinor, e.iofMainMinor])
   }
 
   static func wallet(from r: [String: Any]) -> Wallet? {
@@ -292,7 +387,11 @@ final class WalletService {
       uuid: uuid, name: name, currency: currency,
       openingBalanceMinor: r["opening_balance_minor"] as? Int ?? 0,
       openingDate: r["opening_date"] as? Int ?? 0, sortOrder: r["sort_order"] as? Int ?? 0,
-      isArchived: (r["is_archived"] as? Int ?? 0) == 1)
+      isArchived: (r["is_archived"] as? Int ?? 0) == 1,
+      costs: WalletCosts(
+        spreadMicros: r["cost_spread_micros"] as? Int ?? 0, feeBps: r["cost_fee_bps"] as? Int ?? 0,
+        iofBps: r["cost_iof_bps"] as? Int, fixedFeeMinor: r["cost_fixed_fee_minor"] as? Int ?? 0,
+        fixedFeeCurrency: r["cost_fixed_fee_currency"] as? String ?? currency))
   }
 
   static func entry(from r: [String: Any]) -> WalletEntry? {
@@ -304,7 +403,15 @@ final class WalletService {
       title: r["title"] as? String, category: r["category"] as? String,
       transferUuid: r["transfer_uuid"] as? String, rateMicros: r["rate_micros"] as? Int,
       counterCurrency: r["counter_currency"] as? String,
-      counterAmountMinor: r["counter_amount_minor"] as? Int)
+      counterAmountMinor: r["counter_amount_minor"] as? Int,
+      marketRateMicros: r["market_rate_micros"] as? Int,
+      costs: r["cost_fee_bps"] == nil && r["cost_spread_micros"] == nil && r["cost_fixed_fee_minor"] == nil
+        ? nil
+        : WalletCosts(
+          spreadMicros: r["cost_spread_micros"] as? Int ?? 0, feeBps: r["cost_fee_bps"] as? Int ?? 0,
+          iofBps: r["cost_iof_bps"] as? Int, fixedFeeMinor: r["cost_fixed_fee_minor"] as? Int ?? 0,
+          fixedFeeCurrency: r["cost_fixed_fee_currency"] as? String),
+      feeMainMinor: r["fee_main_minor"] as? Int, iofMainMinor: r["iof_main_minor"] as? Int)
   }
 }
 

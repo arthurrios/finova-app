@@ -690,11 +690,18 @@ final class AddTransactionModalView: UIView {
     }
     fxCard.isHidden = true
     walletDestinationCard.isHidden = false
-    walletDestinationAmount.text = WalletText.money(moneyTextField.centsValue, wallet.currency) + " → " + wallet.name
+    let fee = WalletService.receiveFee(wallet)
+    let net = max(0, moneyTextField.centsValue - fee)
+    walletDestinationAmount.text = WalletText.money(net, wallet.currency) + " → " + wallet.name
     let day = (DateFormatter.fullDateFormatter.date(from: dateTextField.textField.text ?? "") ?? Date())
-    walletDestinationNote.text = "wallet.receivedInto.note".localized(
+    var note = "wallet.receivedInto.note".localized(
       wallet.currency, ForeignCurrencyService.shortDate(epoch: Int(day.timeIntervalSince1970)),
       ForeignCurrencyService.symbol(for: AppConfig.currencyCode))
+    if fee > 0 {
+      note = "wallet.receivedInto.feeNote".localized(
+        WalletText.money(moneyTextField.centsValue, wallet.currency), WalletText.money(fee, wallet.currency)) + "\n" + note
+    }
+    walletDestinationNote.text = note
     walletDestinationPicker.setTitle("\(wallet.name) (\(wallet.currency))  ▾", for: .normal)
     walletDestinationPicker.menu = UIMenu(children: wallets.map { w in
       UIAction(title: w.name, state: w.uuid == uuid ? .on : .off) { [weak self] _ in
@@ -1170,16 +1177,22 @@ final class AddTransactionModalView: UIView {
       guard amount > 0 else { return }
       let picked = DateFormatter.fullDateFormatter.date(from: date) ?? Date()
       let when = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: picked) ?? picked
+      // The wallet's fixed receiving fee (in its own currency) comes off what arrives.
+      let wallet = WalletService.shared.wallet(uuid: walletUuid)
+      let fee = wallet.map(WalletService.receiveFee) ?? 0
+      let net = max(0, amount - fee)
+      guard net > 0 else { return }
       let rate = currentRateMicros()?.micros
       let counter = rate.map {
-        FxConversion.convert(fxAmount: amount, currency: selectedCurrency, rateMicros: $0, appCurrency: AppConfig.currencyCode)
+        FxConversion.convert(fxAmount: net, currency: selectedCurrency, rateMicros: $0, appCurrency: AppConfig.currencyCode)
       }
       do {
         try WalletService.shared.addEntry(
-          walletUuid: walletUuid, kind: .income, amountMinor: amount, date: when,
+          walletUuid: walletUuid, kind: .income, amountMinor: net, date: when,
           title: title.isEmpty ? nil : title,
           category: categoryKey.isEmpty ? TransactionCategory.salary.key : categoryKey,
-          rateMicros: rate, counterAmountMinor: counter)
+          rateMicros: rate, counterAmountMinor: counter,
+          costs: fee > 0 ? WalletCosts(fixedFeeMinor: fee, fixedFeeCurrency: wallet?.currency) : nil)
         delegate?.closeModal()
       } catch {
         delegate?.handleError(title: "wallet.form.failed".localized, message: "")

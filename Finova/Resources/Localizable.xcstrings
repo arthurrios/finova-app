@@ -20539,6 +20539,294 @@
         }
       }
     },
+    "wallet.costs.body": {
+      "comment": "Wallet form hint.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used to suggest the amount on each transfer. You can still type the real amounts, and change these costs on one transfer only."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usados para sugerir o valor em cada transferência. Você ainda pode digitar os valores reais e mudar estes custos só em uma transferência."
+          }
+        }
+      }
+    },
+    "wallet.costs.fee": {
+      "comment": "Cost row: provider fee percent.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provider fee"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarifa do provedor"
+          }
+        }
+      }
+    },
+    "wallet.costs.feeLine": {
+      "comment": "%@ = 1. Breakdown row: fee percent.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fee (%@%%)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarifa (%@%%)"
+          }
+        }
+      }
+    },
+    "wallet.costs.fixed": {
+      "comment": "Cost row: fixed fee per transfer.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixed fee per transfer"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taxa fixa por transferência"
+          }
+        }
+      }
+    },
+    "wallet.costs.fixedLine": {
+      "comment": "Breakdown row.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixed fee"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taxa fixa"
+          }
+        }
+      }
+    },
+    "wallet.costs.invalid": {
+      "comment": "Error: a percent field is wrong.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type a percent from 0 to 99,99."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Digite uma porcentagem de 0 a 99,99."
+          }
+        }
+      }
+    },
+    "wallet.costs.iof": {
+      "comment": "Cost row: IOF tax percent.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IOF"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IOF"
+          }
+        }
+      }
+    },
+    "wallet.costs.iofHint": {
+      "comment": "Hint under IOF.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave empty if not charged"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deixe vazio se não for cobrado"
+          }
+        }
+      }
+    },
+    "wallet.costs.iofLine": {
+      "comment": "%@ = 1,1. Breakdown row.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IOF (%@%%)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IOF (%@%%)"
+          }
+        }
+      }
+    },
+    "wallet.costs.marketRate": {
+      "comment": "Breakdown row.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Market rate"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cotação de mercado"
+          }
+        }
+      }
+    },
+    "wallet.costs.netEstimate": {
+      "comment": "Breakdown total.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You get (estimate)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você recebe (estimado)"
+          }
+        }
+      }
+    },
+    "wallet.costs.noRate": {
+      "comment": "No cached rate.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No rate yet. Type both amounts."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem cotação ainda. Digite os dois valores."
+          }
+        }
+      }
+    },
+    "wallet.costs.providerRate": {
+      "comment": "Breakdown row.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provider rate"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cotação do provedor"
+          }
+        }
+      }
+    },
+    "wallet.costs.spread": {
+      "comment": "Cost row: provider difference.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provider difference"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diferença do provedor"
+          }
+        }
+      }
+    },
+    "wallet.costs.spreadHint": {
+      "comment": "%@ = US$. Hint under provider difference.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per %@ 1, versus the market rate"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por %@ 1, em relação à cotação de mercado"
+          }
+        }
+      }
+    },
+    "wallet.costs.title": {
+      "comment": "Wallet form section.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Costs of this account"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custos desta conta"
+          }
+        }
+      }
+    },
     "wallet.delete": {
       "comment": "Button.",
       "extractionState": "manual",
@@ -20553,6 +20841,258 @@
           "stringUnit": {
             "state": "translated",
             "value": "Excluir"
+          }
+        }
+      }
+    },
+    "wallet.details.bothLegs": {
+      "comment": "Note.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editing or deleting changes both sides."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar ou excluir muda os dois lados."
+          }
+        }
+      }
+    },
+    "wallet.details.category": {
+      "comment": "Row.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Category"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Categoria"
+          }
+        }
+      }
+    },
+    "wallet.details.costs": {
+      "comment": "Card caption.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rate and costs"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cotação e custos"
+          }
+        }
+      }
+    },
+    "wallet.details.costsNote": {
+      "comment": "Note.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Costs are not budget spending."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custos não contam como gasto no orçamento."
+          }
+        }
+      }
+    },
+    "wallet.details.date": {
+      "comment": "Row.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data"
+          }
+        }
+      }
+    },
+    "wallet.details.delete": {
+      "comment": "Button.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir"
+          }
+        }
+      }
+    },
+    "wallet.details.deleteTransfer": {
+      "comment": "Button.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete transfer"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir transferência"
+          }
+        }
+      }
+    },
+    "wallet.details.edit": {
+      "comment": "Button.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar"
+          }
+        }
+      }
+    },
+    "wallet.details.editTransfer": {
+      "comment": "Button.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit transfer"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar transferência"
+          }
+        }
+      }
+    },
+    "wallet.details.kindExpense": {
+      "comment": "Caption.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expense in the wallet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gasto na carteira"
+          }
+        }
+      }
+    },
+    "wallet.details.kindIncome": {
+      "comment": "Caption.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Income in the wallet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receita na carteira"
+          }
+        }
+      }
+    },
+    "wallet.details.legIn": {
+      "comment": "Leg subtitle.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Money in"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrada"
+          }
+        }
+      }
+    },
+    "wallet.details.legOut": {
+      "comment": "Leg subtitle.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Money out"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saída"
+          }
+        }
+      }
+    },
+    "wallet.details.legs": {
+      "comment": "List title: both sides of a transfer.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Both sides"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os dois lados"
           }
         }
       }
@@ -20575,6 +21115,24 @@
         }
       }
     },
+    "wallet.details.title": {
+      "comment": "Screen title.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entry"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Movimento"
+          }
+        }
+      }
+    },
     "wallet.details.transferNote": {
       "comment": "Details note on a transfer row. %1$@ = wallet name, %2$@ = US$ amount.",
       "extractionState": "manual",
@@ -20589,6 +21147,60 @@
           "stringUnit": {
             "state": "translated",
             "value": "Transferência com a carteira %1$@ (%2$@). Não é gasto. Para mudar, exclua e faça de novo."
+          }
+        }
+      }
+    },
+    "wallet.details.transferTitle": {
+      "comment": "Screen title.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfer"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transferência"
+          }
+        }
+      }
+    },
+    "wallet.details.valueThen": {
+      "comment": "Row: value in main currency on that day.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Value on that day"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valor no dia"
+          }
+        }
+      }
+    },
+    "wallet.details.wallet": {
+      "comment": "Row.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wallet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carteira"
           }
         }
       }
@@ -20661,6 +21273,42 @@
           "stringUnit": {
             "state": "translated",
             "value": "Excluir esta transferência?"
+          }
+        }
+      }
+    },
+    "wallet.entry.editExpense": {
+      "comment": "Sheet title.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit expense"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar gasto"
+          }
+        }
+      }
+    },
+    "wallet.entry.editIncome": {
+      "comment": "Sheet title.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit income"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar receita"
           }
         }
       }
@@ -20845,6 +21493,24 @@
         }
       }
     },
+    "wallet.form.archiveHint": {
+      "comment": "Hint.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An archived wallet leaves the dashboard and the Balances screen. Its entries stay."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma carteira arquivada sai do painel e da tela de Saldos. Os movimentos ficam."
+          }
+        }
+      }
+    },
     "wallet.form.currency": {
       "comment": "Field.",
       "extractionState": "manual",
@@ -20859,6 +21525,60 @@
           "stringUnit": {
             "state": "translated",
             "value": "Moeda"
+          }
+        }
+      }
+    },
+    "wallet.form.delete": {
+      "comment": "Button.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete wallet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir carteira"
+          }
+        }
+      }
+    },
+    "wallet.form.deleteBody": {
+      "comment": "%1$ld entries, %2$ld transfers.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This deletes %1$ld entries. %2$ld transfers are also removed from the main balance, as if they never happened. This cannot be undone."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isso exclui %1$ld movimentos. %2$ld transferências também saem do saldo principal, como se nunca tivessem acontecido. Não dá para desfazer."
+          }
+        }
+      }
+    },
+    "wallet.form.deleteTitle": {
+      "comment": "%@ = wallet name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete %@?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir %@?"
           }
         }
       }
@@ -20989,6 +21709,24 @@
         }
       }
     },
+    "wallet.form.openingDate": {
+      "comment": "Field.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Since"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desde"
+          }
+        }
+      }
+    },
     "wallet.form.openingHint": {
       "comment": "Under the opening balance.",
       "extractionState": "manual",
@@ -21025,6 +21763,222 @@
         }
       }
     },
+    "wallet.form.unarchive": {
+      "comment": "Button.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unarchive wallet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desarquivar carteira"
+          }
+        }
+      }
+    },
+    "wallet.intro.body1": {
+      "comment": "Empty state.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A wallet keeps money you hold in another currency, like dollars in Higlobe or Wise."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma carteira guarda o dinheiro que você tem em outra moeda, como dólares na Higlobe ou na Wise."
+          }
+        }
+      }
+    },
+    "wallet.intro.body2": {
+      "comment": "Empty state.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Its balance stays apart: your main balance in reais does not change."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O saldo dela fica separado: seu saldo principal em reais não muda."
+          }
+        }
+      }
+    },
+    "wallet.intro.body3": {
+      "comment": "Empty state.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move money between them with transfers. Each currency can have its own budget."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mova dinheiro entre eles com transferências. Cada moeda pode ter seu próprio orçamento."
+          }
+        }
+      }
+    },
+    "wallet.intro.title": {
+      "comment": "Empty state title.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Money in another currency"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dinheiro em outra moeda"
+          }
+        }
+      }
+    },
+    "wallet.list.active": {
+      "comment": "List title.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wallets"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carteiras"
+          }
+        }
+      }
+    },
+    "wallet.list.archived": {
+      "comment": "List title.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archived"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivadas"
+          }
+        }
+      }
+    },
+    "wallet.list.archivedTag": {
+      "comment": "Row tag.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "archived"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "arquivada"
+          }
+        }
+      }
+    },
+    "wallet.list.balances": {
+      "comment": "Button.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See balances"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver saldos"
+          }
+        }
+      }
+    },
+    "wallet.list.noActive": {
+      "comment": "Row.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No active wallet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma carteira ativa"
+          }
+        }
+      }
+    },
+    "wallet.list.subtitle": {
+      "comment": "Screen subtitle.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your accounts in other currencies"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suas contas em outras moedas"
+          }
+        }
+      }
+    },
+    "wallet.list.title": {
+      "comment": "Screen title.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wallets"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carteiras"
+          }
+        }
+      }
+    },
     "wallet.receivedInto.caption": {
       "comment": "Card caption.",
       "extractionState": "manual",
@@ -21039,6 +21993,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vai para a carteira"
+          }
+        }
+      }
+    },
+    "wallet.receivedInto.feeNote": {
+      "comment": "%1$@ = US$ 1.000,00, %2$@ = US$ 5,00.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ received, minus the wallet's fee of %2$@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ recebidos, menos a taxa da carteira de %2$@."
           }
         }
       }
@@ -21277,6 +22249,24 @@
         }
       }
     },
+    "wallet.screen.noEntriesBody": {
+      "comment": "Empty wallet hint.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add an expense, an income or a transfer."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicione um gasto, uma receita ou uma transferência."
+          }
+        }
+      }
+    },
     "wallet.screen.notInMain": {
       "comment": "Under the wallet balance.",
       "extractionState": "manual",
@@ -21349,6 +22339,42 @@
         }
       }
     },
+    "wallet.transfer.costsHide": {
+      "comment": "Toggle.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide costs"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocultar custos"
+          }
+        }
+      }
+    },
+    "wallet.transfer.costsShow": {
+      "comment": "Toggle.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change costs for this transfer"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudar custos desta transferência"
+          }
+        }
+      }
+    },
     "wallet.transfer.date": {
       "comment": "Field.",
       "extractionState": "manual",
@@ -21363,6 +22389,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Data"
+          }
+        }
+      }
+    },
+    "wallet.transfer.editTitle": {
+      "comment": "Sheet title.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit transfer"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar transferência"
           }
         }
       }
@@ -21417,6 +22461,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mercado agora: %1$@ (%2$@)."
+          }
+        }
+      }
+    },
+    "wallet.transfer.pickWallet": {
+      "comment": "Menu title: pick one of several wallets.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the wallet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha a carteira"
           }
         }
       }

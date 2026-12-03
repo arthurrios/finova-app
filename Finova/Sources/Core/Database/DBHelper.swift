@@ -6364,6 +6364,21 @@ class DBHelper {
         if sqlite3_exec(db, sql, nil, nil, nil) != SQLITE_OK {
             throw DBError.prepareFailed(message: String(cString: sqlite3_errmsg(db)))
         }
+        // Per-account costs (defaults for each transfer) and the values one transfer used. Units match
+        // the 1.7.0 FX columns: spread in micros per unit (`fx_spread_micros`), fee/IOF in basis points
+        // (`fx_fee_bps`). Additive only: existing rows get 0 / NULL and behave as before.
+        for (column, definition) in [
+            ("cost_spread_micros", "INTEGER NOT NULL DEFAULT 0"), ("cost_fee_bps", "INTEGER NOT NULL DEFAULT 0"),
+            ("cost_iof_bps", "INTEGER"), ("cost_fixed_fee_minor", "INTEGER NOT NULL DEFAULT 0"),
+            ("cost_fixed_fee_currency", "TEXT"),
+        ] {
+            try addColumnIfNotExists(table: "Wallets", column: column, definition: definition)
+        }
+        for column in ["market_rate_micros", "cost_spread_micros", "cost_fee_bps", "cost_iof_bps",
+                       "cost_fixed_fee_minor", "fee_main_minor", "iof_main_minor"] {
+            try addColumnIfNotExists(table: "WalletEntries", column: column, definition: "INTEGER")
+        }
+        try addColumnIfNotExists(table: "WalletEntries", column: "cost_fixed_fee_currency", definition: "TEXT")
         // The main-currency leg of a transfer. Set on that row only; NULL on every other row.
         try addColumnIfNotExists(table: "Transactions", column: "wallet_transfer_uuid", definition: "TEXT")
         sqlite3_exec(db, """

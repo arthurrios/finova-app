@@ -101,6 +101,65 @@ final class WalletTests: XCTestCase {
     XCTAssertTrue(WalletService(db: third, mainCurrency: { "BRL" }, defaults: defaults).wallets().isEmpty)
   }
 
+  /// A database from the first wallet build (no cost columns) keeps its wallets, entries and
+  /// balances; the new cost columns start at 0 / empty. Opening twice changes nothing.
+  func testCostColumnsMigrateAWalletDatabaseWithoutLosingData() throws {
+    let w = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 20_000)
+    try wallets.addEntry(walletUuid: w.uuid, kind: .expense, amountMinor: 2_500, date: day(0), title: "Hotel",
+                         category: nil)
+    try addMain(1_000_000, type: "income", on: day(0, 2))
+    try wallets.transfer(from: .main, to: .wallet(w.uuid), sentMinor: 560_000, receivedMinor: 100_000, date: day(0))
+    let mainBefore = mainBalance(db)
+    let walletBefore = wallets.balance(walletUuid: w.uuid)
+
+    for column in ["cost_spread_micros", "cost_fee_bps", "cost_iof_bps", "cost_fixed_fee_minor",
+                   "cost_fixed_fee_currency"] {
+      XCTAssertTrue(db.runStatement("ALTER TABLE Wallets DROP COLUMN \(column);", []), column)
+    }
+    for column in ["market_rate_micros", "cost_spread_micros", "cost_fee_bps", "cost_iof_bps",
+                   "cost_fixed_fee_minor", "cost_fixed_fee_currency", "fee_main_minor", "iof_main_minor"] {
+      XCTAssertTrue(db.runStatement("ALTER TABLE WalletEntries DROP COLUMN \(column);", []), column)
+    }
+
+    for _ in 0..<2 {
+      let reopened = DBHelper(path: dbPath)
+      let service = WalletService(db: reopened, mainCurrency: { "BRL" }, defaults: defaults)
+      XCTAssertEqual(service.wallets().count, 1)
+      XCTAssertEqual(service.balance(walletUuid: w.uuid), walletBefore)
+      XCTAssertEqual(service.entries(walletUuid: w.uuid).count, 2)
+      XCTAssertEqual(mainBalance(reopened), mainBefore)
+      let costs = try XCTUnwrap(service.wallet(uuid: w.uuid)?.costs)
+      XCTAssertEqual(costs.spreadMicros, 0)
+      XCTAssertEqual(costs.feeBps, 0)
+      XCTAssertNil(costs.iofBps)
+      XCTAssertEqual(costs.fixedFeeMinor, 0)
+    }
+  }
+
+  /// R$ 5.600,00 at market 5,6000 with spread R$ 0,05, fee 1%, IOF 1,1% and a US$ 2,00 fixed fee:
+  /// fee R$ 56,00, IOF R$ 61,60, R$ 5.482,40 converts at 5,6500 = US$ 970,34, minus US$ 2,00.
+  func testCostsQuoteBuyingDollars() {
+    let q = WalletCostMath.quote(
+      sentMinor: 560_000, mainToWallet: true, marketRateMicros: 5_600_000,
+      costs: WalletCosts(spreadMicros: 50_000, feeBps: 100, iofBps: 110, fixedFeeMinor: 200, fixedFeeCurrency: "USD"),
+      walletCurrency: "USD", mainCurrency: "BRL")
+    XCTAssertEqual(q.providerRateMicros, 5_650_000)
+    XCTAssertEqual(q.feeMainMinor, 5_600)
+    XCTAssertEqual(q.iofMainMinor, 6_160)
+    XCTAssertEqual(q.netReceivedMinor, 97_034 - 200)
+  }
+
+  /// US$ 1.000,00 sold at 5,6000 − 0,05 = R$ 5.550,00; fee 0,5% (27,75) and a R$ 10,00 fixed fee.
+  func testCostsQuoteSellingDollars() {
+    let q = WalletCostMath.quote(
+      sentMinor: 100_000, mainToWallet: false, marketRateMicros: 5_600_000,
+      costs: WalletCosts(spreadMicros: 50_000, feeBps: 50, iofBps: nil, fixedFeeMinor: 1_000, fixedFeeCurrency: "BRL"),
+      walletCurrency: "USD", mainCurrency: "BRL")
+    XCTAssertEqual(q.feeMainMinor, 2_775)
+    XCTAssertEqual(q.iofMainMinor, 0)
+    XCTAssertEqual(q.netReceivedMinor, 555_000 - 2_775 - 1_000)
+  }
+
   // MARK: - Wallets and the one balance
 
   func testAWalletInTheMainCurrencyIsRefused() {

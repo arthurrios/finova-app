@@ -98,15 +98,156 @@ class WalletFormViewController: UIViewController {
   @objc func didTapClose() { dismiss(animated: true) }
 }
 
+// MARK: - Costs of one account (spread, fee, IOF, fixed fee)
+
+/// The "Custos desta conta" block, used by the wallet form (the account's defaults) and the transfer
+/// form (this one transfer only). Same inputs and units as the 1.7.0 FX fields.
+final class WalletCostsEditor: UIStackView {
+  private let mainCurrency: String
+  private let walletCurrency: String
+  private let spreadInput = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
+  private let feeInput = WalletCostsEditor.percentInput()
+  private let iofInput = WalletCostsEditor.percentInput()
+  private let fixedInput = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
+  private let fixedCurrencyButton = WalletCostsEditor.menuButton()
+  private var fixedCurrency: String
+  var onChange: (() -> Void)?
+
+  init(walletCurrency: String, mainCurrency: String, costs: WalletCosts) {
+    self.walletCurrency = walletCurrency
+    self.mainCurrency = mainCurrency
+    self.fixedCurrency = costs.fixedFeeCurrency ?? walletCurrency
+    super.init(frame: .zero)
+    axis = .vertical
+    spacing = Metrics.spacing3
+
+    spreadInput.setCurrency(mainCurrency)
+    fixedInput.setCurrency(fixedCurrency)
+    for input in [spreadInput, feeInput, iofInput, fixedInput] {
+      input.addDoneButtonToolbar()
+      input.textField.addTarget(self, action: #selector(changed), for: .editingChanged)
+    }
+    set(costs)
+
+    addArrangedSubview(Self.fieldRow(
+      "wallet.costs.spread".localized,
+      "wallet.costs.spreadHint".localized(ForeignCurrencyService.symbol(for: walletCurrency)), spreadInput))
+    addArrangedSubview(Self.fieldRow("wallet.costs.fee".localized, nil, feeInput))
+    addArrangedSubview(Self.fieldRow("wallet.costs.iof".localized, "wallet.costs.iofHint".localized, iofInput))
+    let fixedRow = UIStackView(axis: .horizontal, spacing: Metrics.spacing3, arrangedSubviews: [fixedCurrencyButton, fixedInput])
+    fixedRow.distribution = .fillEqually
+    addArrangedSubview(UIStackView(axis: .vertical, spacing: Metrics.spacing2, arrangedSubviews: [
+      WalletViews.label("wallet.costs.fixed".localized, Fonts.textSM), fixedRow,
+    ]))
+    updateFixedCurrencyMenu()
+  }
+
+  required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  /// Nil while a percent field holds text that is not a percent from 0 to 99,99.
+  var costs: WalletCosts? {
+    guard let fee = FxMath.feeBps(fromText: feeInput.textField.text ?? ""),
+          let iof = FxMath.feeBps(fromText: iofInput.textField.text ?? "") else { return nil }
+    let iofEmpty = (iofInput.textField.text ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+    return WalletCosts(
+      spreadMicros: spreadInput.centsValue * microsPerMinor, feeBps: fee, iofBps: iofEmpty ? nil : iof,
+      fixedFeeMinor: fixedInput.centsValue, fixedFeeCurrency: fixedCurrency)
+  }
+
+  func set(_ costs: WalletCosts) {
+    spreadInput.setCentsValue(costs.spreadMicros / microsPerMinor)
+    if costs.spreadMicros == 0 { spreadInput.textField.text = nil }
+    feeInput.textField.text = costs.feeBps > 0 ? AddTransactionModalView.feeDisplay(costs.feeBps) : nil
+    iofInput.textField.text = costs.iofBps.map { AddTransactionModalView.feeDisplay($0) }
+    fixedCurrency = costs.fixedFeeCurrency ?? walletCurrency
+    fixedInput.setCurrency(fixedCurrency)
+    fixedInput.setCentsValue(costs.fixedFeeMinor)
+    if costs.fixedFeeMinor == 0 { fixedInput.textField.text = nil }
+    updateFixedCurrencyMenu()
+  }
+
+  /// Marks a percent field red while its text is not a percent.
+  func showErrors() {
+    feeInput.setError(FxMath.feeBps(fromText: feeInput.textField.text ?? "") == nil)
+    iofInput.setError(FxMath.feeBps(fromText: iofInput.textField.text ?? "") == nil)
+  }
+
+  private var microsPerMinor: Int {
+    let digits = CurrencyUtils.fractionDigits(for: mainCurrency)
+    return Int(truncating: NSDecimalNumber(decimal: pow(10, max(0, 6 - digits))))
+  }
+
+  private func updateFixedCurrencyMenu() {
+    fixedCurrencyButton.setTitle("\(fixedCurrency) · \(ForeignCurrencyService.symbol(for: fixedCurrency))  ▾", for: .normal)
+    fixedCurrencyButton.menu = UIMenu(children: [walletCurrency, mainCurrency].map { code in
+      UIAction(title: "\(code) · \(ForeignCurrencyService.symbol(for: code))", state: code == fixedCurrency ? .on : .off) { [weak self] _ in
+        guard let self else { return }
+        self.fixedCurrency = code
+        self.fixedInput.setCurrency(code)
+        self.updateFixedCurrencyMenu()
+        self.changed()
+      }
+    })
+  }
+
+  @objc private func changed() {
+    showErrors()
+    onChange?()
+  }
+
+  static func percentInput() -> Input {
+    let input = Input(type: .normal, placeholder: .zeroAmountPlaceholder())
+    input.textField.keyboardType = .decimalPad
+    let suffix = UILabel()
+    suffix.text = "%"
+    suffix.font = Fonts.input.font
+    suffix.textColor = Colors.gray500
+    suffix.sizeToFit()
+    input.textField.rightView = suffix
+    input.textField.rightViewMode = .always
+    return input
+  }
+
+  /// The app's input look (gray box, border, input font) on a button that opens a menu.
+  static func menuButton() -> UIButton {
+    let b = UIButton(type: .system)
+    b.contentHorizontalAlignment = .leading
+    b.titleLabel?.font = Fonts.input.font
+    b.setTitleColor(Colors.gray700, for: .normal)
+    b.backgroundColor = Colors.gray200
+    b.layer.cornerRadius = CornerRadius.large
+    b.layer.borderWidth = 1
+    b.layer.borderColor = Colors.gray300.cgColor
+    b.contentEdgeInsets = UIEdgeInsets(top: 0, left: Metrics.spacing4, bottom: 0, right: Metrics.spacing4)
+    b.heightAnchor.constraint(equalToConstant: Metrics.inputHeight).isActive = true
+    b.showsMenuAsPrimaryAction = true
+    return b
+  }
+
+  /// Label + hint on the left, the input on the right (the 1.7.0 FX rows).
+  static func fieldRow(_ title: String, _ hint: String?, _ input: Input) -> UIView {
+    var texts: [UIView] = [WalletViews.label(title, Fonts.textSM)]
+    if let hint { texts.append(WalletViews.label(hint, Fonts.textXS, Colors.gray500, lines: 0)) }
+    let left = UIStackView(axis: .vertical, spacing: Metrics.spacing1, arrangedSubviews: texts)
+    input.widthAnchor.constraint(equalToConstant: 128).isActive = true
+    let row = UIStackView(axis: .horizontal, spacing: Metrics.spacing3, arrangedSubviews: [left, input])
+    row.alignment = .center
+    return row
+  }
+}
+
 // MARK: - Create / edit a wallet
 
 final class WalletEditFormViewController: WalletFormViewController {
   private let service = WalletService.shared
   private let wallet: Wallet?
   private let nameInput = Input(placeholder: "wallet.form.namePlaceholder".localized)
-  private let openingInput = Input(type: .currency, placeholder: "0,00")
-  private let currencyButton = UIButton(type: .system)
+  private let openingInput = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
+  private let currencyButton = WalletCostsEditor.menuButton()
+  private lazy var dateField = dateInput()
   private var currency = "USD"
+  private var costsEditor: WalletCostsEditor!
+  private let costsHolder = UIStackView(axis: .vertical, spacing: 0, arrangedSubviews: [])
 
   init(wallet: Wallet?) {
     self.wallet = wallet
@@ -124,42 +265,61 @@ final class WalletEditFormViewController: WalletFormViewController {
     if let wallet {
       currency = wallet.currency
       nameInput.textField.text = wallet.name
+      dateField.textField.text = WalletText.fullDate(Date(timeIntervalSince1970: TimeInterval(wallet.openingDate)))
     } else if currency == service.mainCurrency {
       currency = "EUR"
     }
     openingInput.setCurrency(currency)
+    openingInput.addDoneButtonToolbar()
     if let wallet { openingInput.setCentsValue(wallet.openingBalanceMinor) }
-
-    currencyButton.contentHorizontalAlignment = .leading
-    currencyButton.titleLabel?.font = Fonts.input.font
-    currencyButton.setTitleColor(Colors.gray700, for: .normal)
-    currencyButton.backgroundColor = Colors.gray200
-    currencyButton.layer.cornerRadius = CornerRadius.large
-    currencyButton.layer.borderWidth = 1
-    currencyButton.layer.borderColor = Colors.gray300.cgColor
-    currencyButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: Metrics.spacing4, bottom: 0, right: Metrics.spacing4)
-    currencyButton.heightAnchor.constraint(equalToConstant: Metrics.inputHeight).isActive = true
     currencyButton.isEnabled = wallet == nil
-    currencyButton.showsMenuAsPrimaryAction = true
     updateCurrencyButton()
 
     stack.addArrangedSubview(field("wallet.form.name".localized, nameInput))
     stack.addArrangedSubview(field("wallet.form.currency".localized, currencyButton))
-    stack.addArrangedSubview(field("wallet.form.opening".localized, openingInput))
+    let openingRow = UIStackView(axis: .horizontal, spacing: Metrics.spacing3, arrangedSubviews: [
+      field("wallet.form.opening".localized, openingInput), field("wallet.form.openingDate".localized, dateField),
+    ])
+    openingRow.distribution = .fillEqually
+    stack.addArrangedSubview(openingRow)
     stack.addArrangedSubview(WalletViews.label("wallet.form.openingHint".localized, Fonts.textXS, Colors.gray500, lines: 0))
 
+    stack.addArrangedSubview(WalletViews.caption("wallet.costs.title".localized))
+    stack.addArrangedSubview(WalletViews.label("wallet.costs.body".localized, Fonts.textXS, Colors.gray500, lines: 0))
+    stack.addArrangedSubview(costsHolder)
+    rebuildCosts(wallet?.costs ?? .defaults(for: currency))
+
     if let wallet {
-      let archive = UIButton(type: .system)
-      archive.setTitle("wallet.form.archive".localized, for: .normal)
-      archive.setTitleColor(Colors.mainRed, for: .normal)
-      archive.titleLabel?.font = Fonts.textSMBold.font
-      archive.contentHorizontalAlignment = .leading
+      stack.addArrangedSubview(WalletViews.divider())
+      let archive = textButton(
+        (wallet.isArchived ? "wallet.form.unarchive" : "wallet.form.archive").localized, color: Colors.gray700)
       archive.addAction(UIAction { [weak self] _ in
-        try? self?.service.setArchived(uuid: wallet.uuid, true)
-        self?.dismiss(animated: true)
+        guard let self else { return }
+        try? self.service.setArchived(uuid: wallet.uuid, !wallet.isArchived)
+        self.dismiss(animated: true)
       }, for: .touchUpInside)
       stack.addArrangedSubview(archive)
+      stack.addArrangedSubview(WalletViews.label(
+        "wallet.form.archiveHint".localized, Fonts.textXS, Colors.gray500, lines: 0))
+      let delete = textButton("wallet.form.delete".localized, color: Colors.mainRed)
+      delete.addTarget(self, action: #selector(didTapDelete), for: .touchUpInside)
+      stack.addArrangedSubview(delete)
     }
+  }
+
+  private func textButton(_ title: String, color: UIColor) -> UIButton {
+    let b = UIButton(type: .system)
+    b.setTitle(title, for: .normal)
+    b.setTitleColor(color, for: .normal)
+    b.titleLabel?.font = Fonts.textSMBold.font
+    b.contentHorizontalAlignment = .leading
+    return b
+  }
+
+  private func rebuildCosts(_ costs: WalletCosts) {
+    costsHolder.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    costsEditor = WalletCostsEditor(walletCurrency: currency, mainCurrency: service.mainCurrency, costs: costs)
+    costsHolder.addArrangedSubview(costsEditor)
   }
 
   private func updateCurrencyButton() {
@@ -171,25 +331,58 @@ final class WalletEditFormViewController: WalletFormViewController {
         self.currency = code
         self.openingInput.setCurrency(code)
         self.updateCurrencyButton()
+        // The defaults follow the currency (1.7.0 saves them per currency).
+        self.rebuildCosts(.defaults(for: code))
       }
     }
-    let common = ForeignCurrencyService.commonCurrencies.filter { $0 != main }.map(action)
+    // USD first, then the other common ones, never the main currency.
+    var common = ForeignCurrencyService.commonCurrencies.filter { $0 != main }
+    if let usd = common.firstIndex(of: "USD") { common.insert(common.remove(at: usd), at: 0) }
     let rest = ForeignCurrencyService.allCurrencies
-      .filter { $0 != main && !ForeignCurrencyService.commonCurrencies.contains($0) }.map(action)
+      .filter { $0 != main && !common.contains($0) }.map(action)
     currencyButton.menu = UIMenu(children: [
-      UIMenu(options: .displayInline, children: common),
+      UIMenu(options: .displayInline, children: common.map(action)),
       UIMenu(title: "fx.picker.more".localized, children: rest),
     ])
   }
 
+  @objc private func didTapDelete() {
+    guard let wallet else { return }
+    let impact = service.deleteImpact(walletUuid: wallet.uuid)
+    let alert = UIAlertController(
+      title: "wallet.form.deleteTitle".localized(wallet.name),
+      message: "wallet.form.deleteBody".localized(impact.entries, impact.transfers),
+      preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "wallet.cancel".localized, style: .cancel))
+    alert.addAction(UIAlertAction(title: "wallet.delete".localized, style: .destructive) { [weak self] _ in
+      guard let self else { return }
+      do {
+        try self.service.deleteWallet(uuid: wallet.uuid)
+        self.dismiss(animated: true)
+      } catch {
+        self.showError("wallet.form.failed".localized)
+      }
+    })
+    present(alert, animated: true)
+  }
+
   override func didTapSave() {
+    view.endEditing(true)
     let name = nameInput.textField.text?.trimmingCharacters(in: .whitespaces) ?? ""
     guard !name.isEmpty else { return showError("wallet.form.nameMissing".localized) }
+    guard let costs = costsEditor.costs else {
+      costsEditor.showErrors()
+      return showError("wallet.costs.invalid".localized)
+    }
+    let opening = noon(date(from: dateField))
     do {
       if let wallet {
-        try service.updateWallet(uuid: wallet.uuid, name: name, openingBalanceMinor: openingInput.centsValue)
+        try service.updateWallet(
+          uuid: wallet.uuid, name: name, openingBalanceMinor: openingInput.centsValue, openingDate: opening,
+          costs: costs)
       } else {
-        try service.createWallet(name: name, currency: currency, openingBalanceMinor: openingInput.centsValue)
+        try service.createWallet(
+          name: name, currency: currency, openingBalanceMinor: openingInput.centsValue, date: opening, costs: costs)
       }
       dismiss(animated: true)
     } catch WalletError.sameCurrencyAsMain {
@@ -200,7 +393,7 @@ final class WalletEditFormViewController: WalletFormViewController {
   }
 }
 
-// MARK: - Transfer (mockup d)
+// MARK: - Transfer (mockup d), both directions, with this transfer's costs
 
 final class TransferFormViewController: WalletFormViewController {
   private let service = WalletService.shared
@@ -208,20 +401,34 @@ final class TransferFormViewController: WalletFormViewController {
   private var to: WalletTransferSide
   private let fromBox = UIButton(type: .system)
   private let toBox = UIButton(type: .system)
-  private let sentInput = Input(type: .currency, placeholder: "0,00")
-  private let receivedInput = Input(type: .currency, placeholder: "0,00")
-  private let rateTitle = WalletViews.caption("wallet.transfer.rateUsed".localized)
-  private let rateValue = WalletViews.big("—", size: 18)
-  private let rateNote = WalletViews.label(nil, Fonts.textXS, Colors.gray500, lines: 0)
+  private let sentInput = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
+  private let receivedInput = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
+  private let breakdown = UIStackView(axis: .vertical, spacing: Metrics.spacing2, arrangedSubviews: [])
+  private let costsHolder = UIStackView(axis: .vertical, spacing: 0, arrangedSubviews: [])
+  private var costsEditor: WalletCostsEditor?
+  private let costsToggle = UIButton(type: .system)
   private lazy var dateField = dateInput()
   /// Once the user types the received amount, it is never overwritten by the suggestion.
   private var receivedEdited = false
   private var prefillSent: Int?
+  /// Editing an existing transfer: both legs are replaced on save.
+  private let editingEntry: WalletEntry?
 
   init(from: WalletTransferSide, to: WalletTransferSide, sentMinor: Int? = nil) {
     self.from = from
     self.to = to
     self.prefillSent = sentMinor
+    self.editingEntry = nil
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  /// Edit a transfer from its wallet leg.
+  init(editing entry: WalletEntry) {
+    let toWallet = entry.kind == .transferIn
+    self.from = toWallet ? .main : .wallet(entry.walletUuid)
+    self.to = toWallet ? .wallet(entry.walletUuid) : .main
+    self.prefillSent = nil
+    self.editingEntry = entry
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -229,7 +436,7 @@ final class TransferFormViewController: WalletFormViewController {
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    titleLabel.text = "wallet.transfer.title".localized
+    titleLabel.text = (editingEntry == nil ? "wallet.transfer.title" : "wallet.transfer.editTitle").localized
     titleLabel.applyStyle()
     saveButton.setTitle("wallet.transfer.save".localized, for: .normal)
 
@@ -241,22 +448,21 @@ final class TransferFormViewController: WalletFormViewController {
       box.layer.borderWidth = 1
       box.layer.borderColor = Colors.gray300.cgColor
       box.contentEdgeInsets = UIEdgeInsets(top: Metrics.spacing2, left: Metrics.spacing4, bottom: Metrics.spacing2, right: Metrics.spacing2)
-      box.heightAnchor.constraint(equalToConstant: 58).isActive = true
+      box.heightAnchor.constraint(equalToConstant: Metrics.spacing15).isActive = true
       box.showsMenuAsPrimaryAction = true
     }
     let swap = UIButton(type: .system)
     swap.setImage(UIImage(named: "lucide_arrowRightLeft")?.withRenderingMode(.alwaysTemplate), for: .normal)
     swap.tintColor = Colors.gray700
-    swap.backgroundColor = .white
-    swap.layer.cornerRadius = 18
-    swap.layer.shadowColor = UIColor.black.cgColor
-    swap.layer.shadowOpacity = 0.08
-    swap.layer.shadowRadius = 6
-    swap.layer.shadowOffset = CGSize(width: 0, height: 2)
+    swap.backgroundColor = Colors.gray100
+    swap.layer.cornerRadius = CornerRadius.extraLarge
+    swap.layer.borderWidth = 1
+    swap.layer.borderColor = Colors.gray300.cgColor
     swap.accessibilityLabel = "wallet.transfer.swap".localized
-    swap.widthAnchor.constraint(equalToConstant: 36).isActive = true
-    swap.heightAnchor.constraint(equalToConstant: 36).isActive = true
+    swap.widthAnchor.constraint(equalToConstant: Metrics.spacing9).isActive = true
+    swap.heightAnchor.constraint(equalToConstant: Metrics.spacing9).isActive = true
     swap.addTarget(self, action: #selector(didTapSwap), for: .touchUpInside)
+    swap.isHidden = editingEntry != nil
     let sides = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [fromBox, swap, toBox])
     sides.alignment = .center
     fromBox.widthAnchor.constraint(equalTo: toBox.widthAnchor).isActive = true
@@ -268,18 +474,35 @@ final class TransferFormViewController: WalletFormViewController {
     receivedInput.addDoneButtonToolbar()
     stack.addArrangedSubview(field("wallet.transfer.youSend".localized, sentInput))
     stack.addArrangedSubview(field("wallet.transfer.youGet".localized, receivedInput))
-    stack.addArrangedSubview(WalletViews.card([rateTitle, rateValue, rateNote], spacing: Metrics.spacing2))
+    stack.addArrangedSubview(WalletViews.card([breakdown], spacing: Metrics.spacing2))
+
+    costsToggle.setTitleColor(Colors.mainMagenta, for: .normal)
+    costsToggle.titleLabel?.font = Fonts.textSMBold.font
+    costsToggle.contentHorizontalAlignment = .leading
+    costsToggle.addTarget(self, action: #selector(didTapCosts), for: .touchUpInside)
+    stack.addArrangedSubview(costsToggle)
+    stack.addArrangedSubview(costsHolder)
+    costsHolder.isHidden = true
     stack.addArrangedSubview(field("wallet.transfer.date".localized, dateField))
 
     configureSides()
-    if let prefillSent {
+    if let editingEntry {
+      let sent = editingEntry.kind == .transferIn ? (editingEntry.counterAmountMinor ?? 0) : editingEntry.amountMinor
+      let received = editingEntry.kind == .transferIn ? editingEntry.amountMinor : (editingEntry.counterAmountMinor ?? 0)
+      sentInput.setCentsValue(sent)
+      receivedInput.setCentsValue(received)
+      receivedEdited = true
+      dateField.textField.text = WalletText.fullDate(Date(timeIntervalSince1970: TimeInterval(editingEntry.date)))
+      if let costs = editingEntry.costs { costsEditor?.set(costs) }
+      updateBreakdown()
+    } else if let prefillSent {
       sentInput.setCentsValue(prefillSent)
       sentChanged()
     }
     if let currency = walletCurrency {
       Task { [weak self] in
         _ = await ForeignCurrencyService.shared.latest(for: currency)
-        await MainActor.run { self?.updateRate() }
+        await MainActor.run { self?.sentChanged() }
       }
     }
   }
@@ -290,7 +513,8 @@ final class TransferFormViewController: WalletFormViewController {
     return nil
   }
 
-  private var walletCurrency: String? { walletUuid.flatMap { service.wallet(uuid: $0)?.currency } }
+  private var wallet: Wallet? { walletUuid.flatMap { service.wallet(uuid: $0) } }
+  private var walletCurrency: String? { wallet?.currency }
 
   private func currency(of side: WalletTransferSide) -> String {
     switch side {
@@ -313,22 +537,47 @@ final class TransferFormViewController: WalletFormViewController {
         attributes: [.font: Fonts.textXS.font, .foregroundColor: Colors.gray500])
       text.append(NSAttributedString(
         string: "\(name(of: side)) · \(ForeignCurrencyService.symbol(for: currency(of: side)))",
-        attributes: [.font: Fonts(size: 15, weight: .bold).font, .foregroundColor: Colors.gray700]))
+        attributes: [.font: Fonts.textSMBold.font, .foregroundColor: Colors.gray700]))
       box.setAttributedTitle(text, for: .normal)
     }
-    // The wallet side can be any wallet.
+    // The wallet side can be any wallet (two USD wallets: pick here). Not while editing.
     let wallets = service.wallets()
-    let menu = UIMenu(children: wallets.map { w in
-      UIAction(title: "\(w.name) · \(ForeignCurrencyService.symbol(for: w.currency))") { [weak self] _ in
-        guard let self else { return }
-        if case .wallet = self.from { self.from = .wallet(w.uuid) } else { self.to = .wallet(w.uuid) }
-        self.configureSides()
-      }
-    })
+    let menu = editingEntry != nil || wallets.count < 2 ? nil : UIMenu(
+      title: "wallet.transfer.pickWallet".localized,
+      children: wallets.map { w in
+        UIAction(
+          title: w.name, subtitle: WalletText.money(service.balance(walletUuid: w.uuid), w.currency),
+          state: w.uuid == walletUuid ? .on : .off
+        ) { [weak self] _ in
+          guard let self else { return }
+          if case .wallet = self.from { self.from = .wallet(w.uuid) } else { self.to = .wallet(w.uuid) }
+          self.configureSides()
+          self.sentChanged()
+        }
+      })
     if case .wallet = from { fromBox.menu = menu; toBox.menu = nil } else { toBox.menu = menu; fromBox.menu = nil }
     sentInput.setCurrency(currency(of: from))
     receivedInput.setCurrency(currency(of: to))
-    updateRate()
+    // This transfer's costs start from the wallet's own costs.
+    if let wallet {
+      costsHolder.arrangedSubviews.forEach { $0.removeFromSuperview() }
+      let editor = WalletCostsEditor(walletCurrency: wallet.currency, mainCurrency: service.mainCurrency, costs: wallet.costs)
+      editor.onChange = { [weak self] in self?.sentChanged() }
+      costsEditor = editor
+      costsHolder.addArrangedSubview(editor)
+    }
+    updateCostsToggle()
+    updateBreakdown()
+  }
+
+  private func updateCostsToggle() {
+    costsToggle.setTitle(
+      (costsHolder.isHidden ? "wallet.transfer.costsShow" : "wallet.transfer.costsHide").localized, for: .normal)
+  }
+
+  @objc private func didTapCosts() {
+    costsHolder.isHidden.toggle()
+    updateCostsToggle()
   }
 
   @objc private func didTapSwap() {
@@ -338,69 +587,105 @@ final class TransferFormViewController: WalletFormViewController {
     configureSides()
     sentInput.setCentsValue(received)
     receivedInput.setCentsValue(sent)
-    updateRate()
+    updateBreakdown()
   }
 
   @objc private func sentChanged() {
-    if !receivedEdited, let suggestion = suggestedReceived() { receivedInput.setCentsValue(suggestion) }
-    updateRate()
+    if !receivedEdited, let q = quote() { receivedInput.setCentsValue(q.netReceivedMinor) }
+    updateBreakdown()
   }
 
   @objc private func receivedChanged() {
     receivedEdited = true
-    updateRate()
+    updateBreakdown()
   }
 
-  /// The received amount at today's market rate. Selling dollars also applies the provider
-  /// difference and fee saved for that currency (1.7.0); buying uses the market rate only.
-  private func suggestedReceived() -> Int? {
-    guard let currency = walletCurrency, let quote = ForeignCurrencyService.shared.cachedLatest(for: currency),
+  private var isMainFrom: Bool { if case .main = from { return true } else { return false } }
+
+  /// Today's rate + this transfer's costs applied to what is sent. Nil offline with no cached rate.
+  private func quote() -> WalletCostBreakdown? {
+    guard let currency = walletCurrency, let market = ForeignCurrencyService.shared.cachedLatest(for: currency),
           sentInput.centsValue > 0 else { return nil }
-    if case .wallet = from {
-      return FxConversion.convert(
-        fxAmount: sentInput.centsValue, currency: currency, rateMicros: quote.rateMicros,
-        appCurrency: service.mainCurrency,
-        feeBps: AddTransactionModalView.savedProviderFeeBps(for: currency),
-        spreadMicros: AddTransactionModalView.savedProviderDiffMicros(for: currency))
-    }
-    // Reais → dollars: sent ÷ rate.
-    let mainDigits = CurrencyUtils.fractionDigits(for: service.mainCurrency)
-    let walletDigits = CurrencyUtils.fractionDigits(for: currency)
-    let value = Decimal(sentInput.centsValue) * Decimal(FxMath.microsPerUnit) / Decimal(quote.rateMicros)
-      * pow(10, walletDigits) / pow(10, mainDigits)
-    return FxMath.roundHalfEven(value)
+    return WalletCostMath.quote(
+      sentMinor: sentInput.centsValue, mainToWallet: isMainFrom, marketRateMicros: market.rateMicros,
+      costs: costsEditor?.costs ?? wallet?.costs ?? .none, walletCurrency: currency,
+      mainCurrency: service.mainCurrency)
   }
 
-  private func updateRate() {
+  /// Market rate, provider rate, fee, IOF, fixed fee, net received, and the real rate implied by the
+  /// two amounts as typed (the one that is saved).
+  private func updateBreakdown() {
+    breakdown.arrangedSubviews.forEach { $0.removeFromSuperview() }
     guard let currency = walletCurrency else { return }
+    let main = service.mainCurrency
+    let costs = costsEditor?.costs ?? wallet?.costs ?? .none
+    if let q = quote() {
+      breakdown.addArrangedSubview(WalletViews.keyValue(
+        "wallet.costs.marketRate".localized,
+        ForeignCurrencyService.rateText(rateMicros: q.marketRateMicros, currency: currency, appCurrency: main), bold: false))
+      if costs.spreadMicros > 0 {
+        breakdown.addArrangedSubview(WalletViews.keyValue(
+          "wallet.costs.providerRate".localized,
+          ForeignCurrencyService.rateText(rateMicros: q.providerRateMicros, currency: currency, appCurrency: main), bold: false))
+      }
+      if costs.feeBps > 0 {
+        breakdown.addArrangedSubview(WalletViews.keyValue(
+          "wallet.costs.feeLine".localized(AddTransactionModalView.feeDisplay(costs.feeBps)),
+          "\u{2212}" + WalletText.main(q.feeMainMinor), bold: false))
+      }
+      if let iof = costs.iofBps, iof > 0 {
+        breakdown.addArrangedSubview(WalletViews.keyValue(
+          "wallet.costs.iofLine".localized(AddTransactionModalView.feeDisplay(iof)),
+          "\u{2212}" + WalletText.main(q.iofMainMinor), bold: false))
+      }
+      if q.fixedFeeMinor > 0 {
+        breakdown.addArrangedSubview(WalletViews.keyValue(
+          "wallet.costs.fixedLine".localized,
+          "\u{2212}" + WalletText.money(q.fixedFeeMinor, q.fixedFeeCurrency ?? currency), bold: false))
+      }
+      breakdown.addArrangedSubview(WalletViews.divider())
+      breakdown.addArrangedSubview(WalletViews.keyValue(
+        "wallet.costs.netEstimate".localized,
+        WalletText.money(q.netReceivedMinor, self.currency(of: to))))
+    } else {
+      breakdown.addArrangedSubview(WalletViews.label("wallet.costs.noRate".localized, Fonts.textXS, Colors.gray500, lines: 0))
+    }
     let mainMinor = isMainFrom ? sentInput.centsValue : receivedInput.centsValue
     let walletMinor = isMainFrom ? receivedInput.centsValue : sentInput.centsValue
     if let rate = FxMath.impliedRateMicros(
       typedAmount: mainMinor, fxAmount: walletMinor,
-      fxDigits: CurrencyUtils.fractionDigits(for: currency),
-      baseDigits: CurrencyUtils.fractionDigits(for: service.mainCurrency)) {
-      rateValue.text = ForeignCurrencyService.rateText(rateMicros: rate, currency: currency, appCurrency: service.mainCurrency)
-    } else {
-      rateValue.text = "—"
+      fxDigits: CurrencyUtils.fractionDigits(for: currency), baseDigits: CurrencyUtils.fractionDigits(for: main)) {
+      breakdown.addArrangedSubview(WalletViews.keyValue(
+        "wallet.transfer.rateUsed".localized,
+        ForeignCurrencyService.rateText(rateMicros: rate, currency: currency, appCurrency: main)))
     }
-    var note = "wallet.transfer.rateNote".localized
-    if let quote = ForeignCurrencyService.shared.cachedLatest(for: currency) {
-      note += " " + "wallet.transfer.marketNow".localized(
-        AddTransactionModalView.plainRate(quote.rateMicros), ForeignCurrencyService.sourceText(quote))
-    }
-    rateNote.text = note
+    breakdown.addArrangedSubview(WalletViews.label("wallet.transfer.rateNote".localized, Fonts.textXS, Colors.gray500, lines: 0))
   }
-
-  private var isMainFrom: Bool { if case .main = from { return true } else { return false } }
 
   override func didTapSave() {
     view.endEditing(true)
     guard sentInput.centsValue > 0, receivedInput.centsValue > 0 else {
       return showError("wallet.transfer.amountsMissing".localized)
     }
+    guard let costs = costsEditor?.costs ?? wallet?.costs else {
+      costsEditor?.showErrors()
+      costsHolder.isHidden = false
+      updateCostsToggle()
+      return showError("wallet.costs.invalid".localized)
+    }
+    let q = quote()
+    let when = noon(date(from: dateField))
     do {
-      try service.transfer(from: from, to: to, sentMinor: sentInput.centsValue,
-                           receivedMinor: receivedInput.centsValue, date: noon(date(from: dateField)))
+      if let editingEntry, let transferUuid = editingEntry.transferUuid {
+        try service.replaceTransfer(
+          transferUuid: transferUuid, from: from, to: to, sentMinor: sentInput.centsValue,
+          receivedMinor: receivedInput.centsValue, date: when,
+          marketRateMicros: q?.marketRateMicros ?? editingEntry.marketRateMicros, costs: costs, breakdown: q)
+      } else {
+        try service.transfer(
+          from: from, to: to, sentMinor: sentInput.centsValue, receivedMinor: receivedInput.centsValue, date: when,
+          marketRateMicros: q?.marketRateMicros, costs: costs, breakdown: q)
+      }
       dismiss(animated: true)
     } catch {
       logError("[Wallet] transfer failed: \(error)")
@@ -419,12 +704,21 @@ final class WalletEntryFormViewController: WalletFormViewController {
   private let categoryInput = Input(
     type: .picker(values: TransactionCategory.allCases.filter { ![.creditCard, .transfer].contains($0) }.map(\.key)),
     placeholder: "addTransactionModal.input.category".localized, icon: UIImage(named: "tag"), iconPosition: .left)
-  private let amountInput = Input(type: .currency, placeholder: "0,00")
+  private let amountInput = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
   private lazy var dateField = dateInput()
+  private let editingEntry: WalletEntry?
 
   init(walletUuid: String, kind: WalletEntryKind) {
     self.walletUuid = walletUuid
     self.kind = kind
+    self.editingEntry = nil
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  init(editing entry: WalletEntry) {
+    self.walletUuid = entry.walletUuid
+    self.kind = entry.kind
+    self.editingEntry = entry
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -433,7 +727,9 @@ final class WalletEntryFormViewController: WalletFormViewController {
   override func viewDidLoad() {
     super.viewDidLoad()
     let wallet = service.wallet(uuid: walletUuid)
-    titleLabel.text = (kind == .income ? "wallet.entry.newIncome" : "wallet.entry.newExpense").localized(wallet?.name ?? "")
+    titleLabel.text = editingEntry != nil
+      ? (kind == .income ? "wallet.entry.editIncome" : "wallet.entry.editExpense").localized
+      : (kind == .income ? "wallet.entry.newIncome" : "wallet.entry.newExpense").localized(wallet?.name ?? "")
     titleLabel.applyStyle()
     saveButton.setTitle("wallet.save".localized, for: .normal)
     amountInput.setCurrency(wallet?.currency ?? "USD")
@@ -446,6 +742,12 @@ final class WalletEntryFormViewController: WalletFormViewController {
     stack.addArrangedSubview(WalletViews.label(
       (kind == .income ? "wallet.entry.incomeNote" : "wallet.entry.expenseNote").localized(wallet?.currency ?? ""),
       Fonts.textXS, Colors.gray500, lines: 0))
+    if let editingEntry {
+      titleInput.textField.text = editingEntry.title
+      categoryInput.textField.text = TransactionCategory.allCases.first { $0.key == editingEntry.category }?.description
+      amountInput.setCentsValue(editingEntry.amountMinor)
+      dateField.textField.text = WalletText.fullDate(Date(timeIntervalSince1970: TimeInterval(editingEntry.date)))
+    }
   }
 
   override func didTapSave() {
@@ -454,6 +756,17 @@ final class WalletEntryFormViewController: WalletFormViewController {
     let category = TransactionCategory.allCases.first { $0.description == categoryInput.textField.text }?.key
     let title = titleInput.textField.text?.trimmingCharacters(in: .whitespaces)
     let when = noon(date(from: dateField))
+    if let editingEntry {
+      do {
+        try service.updateEntry(
+          uuid: editingEntry.uuid, amountMinor: amountInput.centsValue, date: when,
+          title: title?.isEmpty == false ? title : nil, category: category ?? editingEntry.category)
+        dismiss(animated: true)
+      } catch {
+        showError("wallet.form.failed".localized)
+      }
+      return
+    }
     // An income keeps its value in reais on the day received (history and the ≈ total only).
     var rate: Int?
     var counter: Int?

@@ -18,6 +18,8 @@ struct Wallet: Equatable {
   var openingDate: Int
   var sortOrder: Int
   var isArchived: Bool
+  /// This account's conversion costs (defaults for its transfers; each transfer can override).
+  var costs: WalletCosts = .none
 }
 
 enum WalletEntryKind: String, CaseIterable {
@@ -55,6 +57,13 @@ struct WalletEntry: Equatable {
   /// (income), frozen at save.
   var counterCurrency: String?
   var counterAmountMinor: Int?
+  /// Transfers only: the market rate on the day and the costs used for this one transfer (copied
+  /// from the wallet or overridden), plus the fee and IOF in the main currency. Display only: the
+  /// real rate stays `rateMicros`, implied from the two typed amounts.
+  var marketRateMicros: Int?
+  var costs: WalletCosts?
+  var feeMainMinor: Int?
+  var iofMainMinor: Int?
 
   var signedAmount: Int { kind == .adjustment ? amountMinor : kind.sign * amountMinor }
   var monthAnchor: Int { Date(timeIntervalSince1970: TimeInterval(date)).monthAnchor }
@@ -64,4 +73,88 @@ struct WalletEntry: Equatable {
 enum WalletTransferSide: Equatable {
   case main
   case wallet(String)
+}
+
+// MARK: - Costs of one account (spread, fee, IOF, fixed fee)
+
+/// What one wallet's provider charges on a conversion. Units match the 1.7.0 FX fields exactly:
+/// `spreadMicros` is app currency per 1 wallet unit × 1,000,000 (R$ 0,05 → 50_000, like
+/// `fx_spread_micros`); `feeBps` and `iofBps` are basis points (0,38% → 38, like `fx_fee_bps`).
+/// `fixedFeeMinor` is in `fixedFeeCurrency` (the wallet's currency or the main one).
+struct WalletCosts: Equatable {
+  var spreadMicros: Int = 0
+  var feeBps: Int = 0
+  /// Empty (nil) until the user sets it. No legal rate is assumed.
+  var iofBps: Int?
+  var fixedFeeMinor: Int = 0
+  var fixedFeeCurrency: String?
+
+  static let none = WalletCosts()
+
+  /// The 1.7.0 defaults saved for this currency (provider difference + fee). IOF stays empty.
+  static func defaults(for currency: String) -> WalletCosts {
+    WalletCosts(
+      spreadMicros: AddTransactionModalView.savedProviderDiffMicros(for: currency),
+      feeBps: AddTransactionModalView.savedProviderFeeBps(for: currency),
+      iofBps: nil, fixedFeeMinor: 0, fixedFeeCurrency: currency)
+  }
+}
+
+/// The result of applying `WalletCosts` to one conversion. Fee and IOF are in the main currency
+/// (they are charged on the reais side); the fixed fee is in its own currency.
+struct WalletCostBreakdown: Equatable {
+  let marketRateMicros: Int
+  /// The rate the provider really uses: market + spread when buying, market − spread when selling.
+  let providerRateMicros: Int
+  let feeMainMinor: Int
+  let iofMainMinor: Int
+  let fixedFeeMinor: Int
+  let fixedFeeCurrency: String?
+  /// What arrives on the receiving side, in its currency.
+  let netReceivedMinor: Int
+}
+
+enum WalletCostMath {
+  /// Main → wallet (buying): fee, IOF and a main-currency fixed fee come off the reais first, the rest
+  /// converts at market + spread, and a wallet-currency fixed fee comes off the result.
+  /// Wallet → main (selling): a wallet-currency fixed fee comes off first, the rest converts at
+  /// market − spread, then fee, IOF and a main-currency fixed fee come off the reais.
+  static func quote(
+    sentMinor: Int, mainToWallet: Bool, marketRateMicros: Int, costs: WalletCosts,
+    walletCurrency: String, mainCurrency: String
+  ) -> WalletCostBreakdown {
+    let mainDigits = CurrencyUtils.fractionDigits(for: mainCurrency)
+    let walletDigits = CurrencyUtils.fractionDigits(for: walletCurrency)
+    let fixedCurrency = costs.fixedFeeCurrency ?? walletCurrency
+    let fixedInMain = fixedCurrency == mainCurrency ? costs.fixedFeeMinor : 0
+    let fixedInWallet = fixedCurrency == mainCurrency ? 0 : costs.fixedFeeMinor
+    let spread = max(0, costs.spreadMicros)
+    func bps(_ amount: Int, _ rate: Int?) -> Int {
+      FxMath.roundHalfEven(Decimal(amount) * Decimal(max(0, rate ?? 0)) / 10_000)
+    }
+    if mainToWallet {
+      let providerRate = marketRateMicros + spread
+      let fee = bps(sentMinor, costs.feeBps)
+      let iof = bps(sentMinor, costs.iofBps)
+      let converting = max(0, sentMinor - fee - iof - fixedInMain)
+      var value = Decimal(converting) * Decimal(FxMath.microsPerUnit) / Decimal(max(providerRate, 1))
+      value *= pow(10, walletDigits)
+      value /= pow(10, mainDigits)
+      let net = max(0, FxMath.roundHalfEven(value) - fixedInWallet)
+      return WalletCostBreakdown(
+        marketRateMicros: marketRateMicros, providerRateMicros: providerRate, feeMainMinor: fee,
+        iofMainMinor: iof, fixedFeeMinor: costs.fixedFeeMinor, fixedFeeCurrency: fixedCurrency,
+        netReceivedMinor: net)
+    }
+    let providerRate = FxMath.effectiveRateMicros(rateMicros: marketRateMicros, spreadMicros: spread)
+    let converting = max(0, sentMinor - fixedInWallet)
+    let gross = FxMath.convert(
+      fxAmount: converting, rateMicros: providerRate, fxDigits: walletDigits, baseDigits: mainDigits)
+    let fee = bps(gross, costs.feeBps)
+    let iof = bps(gross, costs.iofBps)
+    return WalletCostBreakdown(
+      marketRateMicros: marketRateMicros, providerRateMicros: providerRate, feeMainMinor: fee,
+      iofMainMinor: iof, fixedFeeMinor: costs.fixedFeeMinor, fixedFeeCurrency: fixedCurrency,
+      netReceivedMinor: max(0, gross - fee - iof - fixedInMain))
+  }
 }

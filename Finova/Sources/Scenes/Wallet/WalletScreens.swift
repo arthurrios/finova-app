@@ -16,6 +16,14 @@ enum WalletNavigator {
     push(WalletViewController(walletUuid: uuid), from: vc)
   }
 
+  static func showWallets(from vc: UIViewController) {
+    push(WalletsListViewController(), from: vc)
+  }
+
+  static func showEntry(_ uuid: String, from vc: UIViewController) {
+    push(WalletEntryDetailsViewController(entryUuid: uuid), from: vc)
+  }
+
   static func showBudget(currency: String, from vc: UIViewController) {
     push(CurrencyBudgetViewController(currency: currency), from: vc)
   }
@@ -211,7 +219,10 @@ final class WalletViewController: WalletScreenViewController {
     // Entries.
     let entries = service.entries(walletUuid: walletUuid)
     let rows: [UIView] = entries.isEmpty
-      ? [WalletViews.row(icon: nil, title: "wallet.screen.noEntries".localized, subtitle: nil, amount: nil)]
+      ? [WalletViews.row(
+          icon: WalletViews.icon(UIImage(named: "lucide_iconDollar")?.withRenderingMode(.alwaysTemplate)),
+          title: "wallet.screen.noEntries".localized,
+          subtitle: "wallet.screen.noEntriesBody".localized, amount: nil)]
       : entries.map { entryRow($0, wallet: wallet) }
     stack.addArrangedSubview(WalletViews.listCard(
       title: "wallet.screen.entries".localized, count: entries.count, rows: rows))
@@ -248,20 +259,11 @@ final class WalletViewController: WalletScreenViewController {
       : WalletText.signed(signed, wallet.currency)
     return WalletViews.row(
       icon: WalletViews.icon(icon), title: title, subtitle: subtitle, amount: text, amountColor: color,
-      action: { [weak self] in self?.confirmDelete(e) })
-  }
-
-  private func confirmDelete(_ e: WalletEntry) {
-    let isTransfer = e.transferUuid != nil
-    let alert = UIAlertController(
-      title: (isTransfer ? "wallet.entry.deleteTransferTitle" : "wallet.entry.deleteTitle").localized,
-      message: isTransfer ? "wallet.entry.deleteTransferBody".localized : nil, preferredStyle: .actionSheet)
-    alert.addAction(UIAlertAction(title: "wallet.delete".localized, style: .destructive) { [weak self] _ in
-      do { try self?.service.deleteEntry(uuid: e.uuid) } catch { logError("[Wallet] delete failed: \(error)") }
-    })
-    alert.addAction(UIAlertAction(title: "wallet.cancel".localized, style: .cancel))
-    alert.popoverPresentationController?.sourceView = view
-    present(alert, animated: true)
+      chevron: true,
+      action: { [weak self] in
+        guard let self else { return }
+        WalletNavigator.showEntry(e.uuid, from: self)
+      })
   }
 
   private func actionButton(_ title: String, primary: Bool, action: Selector) -> UIButton {
@@ -514,5 +516,235 @@ final class CurrencyBudgetViewController: WalletScreenViewController {
     var frac = parts.count > 1 ? String(parts[1].filter(\.isNumber).prefix(digits)) : ""
     while frac.count < digits { frac += "0" }
     return whole * Int(pow(10, Double(digits))) + (Int(frac) ?? 0)
+  }
+}
+
+// MARK: - Settings → Carteiras: every wallet, archived ones apart
+
+final class WalletsListViewController: WalletScreenViewController {
+  private let service = WalletService.shared
+
+  override func reload() {
+    titleLabel.text = "wallet.list.title".localized
+    titleLabel.applyStyle()
+    subtitleLabel.text = "wallet.list.subtitle".localized
+    clear()
+
+    let all = service.wallets(includeArchived: true)
+    let active = all.filter { !$0.isArchived }
+    let archived = all.filter(\.isArchived)
+
+    if all.isEmpty {
+      // First time: what a wallet is, before anything else.
+      stack.addArrangedSubview(WalletViews.card([
+        WalletViews.icon(UIImage(named: "lucide_arrowRightLeft")?.withRenderingMode(.alwaysTemplate)),
+        WalletViews.label("wallet.intro.title".localized, Fonts.titleMD, Colors.gray700, lines: 0),
+        WalletViews.label("wallet.intro.body1".localized, Fonts.textSM, Colors.gray600, lines: 0),
+        WalletViews.label("wallet.intro.body2".localized, Fonts.textSM, Colors.gray600, lines: 0),
+        WalletViews.label("wallet.intro.body3".localized, Fonts.textSM, Colors.gray600, lines: 0),
+      ], spacing: Metrics.spacing3))
+    } else {
+      stack.addArrangedSubview(WalletViews.listCard(
+        title: "wallet.list.active".localized, count: active.count,
+        rows: active.isEmpty
+          ? [WalletViews.row(icon: nil, title: "wallet.list.noActive".localized, subtitle: nil, amount: nil)]
+          : active.map(row)))
+      if !archived.isEmpty {
+        stack.addArrangedSubview(WalletViews.listCard(
+          title: "wallet.list.archived".localized, count: archived.count, rows: archived.map(row)))
+      }
+      stack.addArrangedSubview(WalletViews.ghostButton(
+        "wallet.list.balances".localized, target: self, action: #selector(showBalances)))
+    }
+    stack.addArrangedSubview(WalletViews.ghostButton(
+      "wallet.balances.newWallet".localized, target: self, action: #selector(newWallet)))
+  }
+
+  private func row(_ w: Wallet) -> UIView {
+    var subtitle = w.currency
+    if w.isArchived { subtitle += " · " + "wallet.list.archivedTag".localized }
+    return WalletViews.row(
+      icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: w.currency)),
+      title: w.name, subtitle: subtitle,
+      amount: WalletText.money(service.balance(walletUuid: w.uuid), w.currency),
+      amountColor: w.isArchived ? Colors.gray500 : Colors.gray700, chevron: true,
+      action: { [weak self] in
+        guard let self else { return }
+        WalletNavigator.showWallet(w.uuid, from: self)
+      })
+  }
+
+  @objc private func newWallet() {
+    WalletNavigator.present(WalletEditFormViewController(wallet: nil), from: self)
+  }
+
+  @objc private func showBalances() {
+    WalletNavigator.showBalances(from: self)
+  }
+}
+
+// MARK: - One wallet entry (details, edit, delete). A transfer shows both legs.
+
+final class WalletEntryDetailsViewController: WalletScreenViewController {
+  private let service = WalletService.shared
+  private let entryUuid: String
+
+  init(entryUuid: String) {
+    self.entryUuid = entryUuid
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override func reload() {
+    guard let e = service.entry(uuid: entryUuid), let wallet = service.wallet(uuid: e.walletUuid) else {
+      navigationController?.popViewController(animated: true)
+      return
+    }
+    let main = service.mainCurrency
+    let isTransfer = e.transferUuid != nil
+    titleLabel.text = (isTransfer ? "wallet.details.transferTitle" : "wallet.details.title").localized
+    titleLabel.applyStyle()
+    subtitleLabel.text = wallet.name
+    clear()
+
+    // Amount card, like Transaction Details.
+    let amountText: String
+    let color: UIColor
+    switch e.kind {
+    case .income: amountText = WalletText.signed(e.amountMinor, wallet.currency); color = Colors.mainGreen
+    case .expense: amountText = WalletText.signed(-e.amountMinor, wallet.currency); color = Colors.mainRed
+    default:
+      amountText = (e.signedAmount < 0 ? "\u{2212}" : "+") + WalletText.money(e.amountMinor, wallet.currency)
+      color = Colors.gray700
+    }
+    var head: [UIView] = [
+      WalletViews.caption(kindName(e)),
+      WalletViews.big(amountText, size: 28, color: color),
+    ]
+    if let title = e.title, !title.isEmpty { head.append(WalletViews.label(title, Fonts.textSMBold)) }
+    stack.addArrangedSubview(WalletViews.card(head, spacing: Metrics.spacing2))
+
+    var info: [UIView] = [WalletViews.keyValue(
+      "wallet.details.date".localized,
+      WalletText.fullDate(Date(timeIntervalSince1970: TimeInterval(e.date))), bold: false)]
+    if !isTransfer, let name = WalletText.categoryName(e.category) {
+      info.append(WalletViews.keyValue("wallet.details.category".localized, name, bold: false))
+    }
+    info.append(WalletViews.keyValue("wallet.details.wallet".localized, "\(wallet.name) · \(wallet.currency)", bold: false))
+    if e.kind == .income, let counter = e.counterAmountMinor {
+      info.append(WalletViews.keyValue("wallet.details.valueThen".localized, "≈ " + WalletText.main(counter), bold: false))
+    }
+    stack.addArrangedSubview(WalletViews.card(info, spacing: Metrics.spacing3))
+
+    if isTransfer, let transfer = e.transferUuid {
+      // Both legs.
+      let leg = service.mainLeg(transferUuid: transfer)
+      let toWallet = e.kind == .transferIn
+      let mainText = WalletText.money(leg?.amount ?? e.counterAmountMinor ?? 0, main)
+      let walletText = WalletText.money(e.amountMinor, wallet.currency)
+      stack.addArrangedSubview(WalletViews.listCard(
+        title: "wallet.details.legs".localized, count: 2,
+        rows: [
+          WalletViews.row(
+            icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: main)),
+            title: "wallet.balances.main".localized,
+            subtitle: (toWallet ? "wallet.details.legOut" : "wallet.details.legIn").localized,
+            amount: (toWallet ? "\u{2212}" : "+") + mainText),
+          WalletViews.row(
+            icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: wallet.currency)),
+            title: wallet.name,
+            subtitle: (toWallet ? "wallet.details.legIn" : "wallet.details.legOut").localized,
+            amount: (toWallet ? "+" : "\u{2212}") + walletText),
+        ]))
+
+      var costs: [UIView] = [WalletViews.caption("wallet.details.costs".localized)]
+      if let rate = e.rateMicros {
+        costs.append(WalletViews.keyValue(
+          "wallet.transfer.rateUsed".localized,
+          ForeignCurrencyService.rateText(rateMicros: rate, currency: wallet.currency, appCurrency: main)))
+      }
+      if let market = e.marketRateMicros {
+        costs.append(WalletViews.keyValue(
+          "wallet.costs.marketRate".localized,
+          ForeignCurrencyService.rateText(rateMicros: market, currency: wallet.currency, appCurrency: main), bold: false))
+      }
+      if let c = e.costs {
+        if c.spreadMicros > 0 {
+          costs.append(WalletViews.keyValue(
+            "wallet.costs.spread".localized,
+            AddTransactionModalView.plainRate(c.spreadMicros) + " " + ForeignCurrencyService.symbol(for: main), bold: false))
+        }
+        if c.feeBps > 0 {
+          costs.append(WalletViews.keyValue(
+            "wallet.costs.feeLine".localized(AddTransactionModalView.feeDisplay(c.feeBps)),
+            e.feeMainMinor.map { WalletText.main($0) } ?? "—", bold: false))
+        }
+        if let iof = c.iofBps, iof > 0 {
+          costs.append(WalletViews.keyValue(
+            "wallet.costs.iofLine".localized(AddTransactionModalView.feeDisplay(iof)),
+            e.iofMainMinor.map { WalletText.main($0) } ?? "—", bold: false))
+        }
+        if c.fixedFeeMinor > 0 {
+          costs.append(WalletViews.keyValue(
+            "wallet.costs.fixedLine".localized, WalletText.money(c.fixedFeeMinor, c.fixedFeeCurrency ?? wallet.currency),
+            bold: false))
+        }
+      }
+      costs.append(WalletViews.label("wallet.details.costsNote".localized, Fonts.textXS, Colors.gray500, lines: 0))
+      stack.addArrangedSubview(WalletViews.card(costs, spacing: Metrics.spacing3))
+      stack.addArrangedSubview(WalletViews.label(
+        "wallet.details.bothLegs".localized, Fonts.textXS, Colors.gray500, lines: 0))
+    }
+
+    if e.kind != .adjustment {
+      stack.addArrangedSubview(WalletViews.ghostButton(
+        (isTransfer ? "wallet.details.editTransfer" : "wallet.details.edit").localized,
+        target: self, action: #selector(didTapEdit)))
+    }
+    let delete = WalletViews.ghostButton(
+      (isTransfer ? "wallet.details.deleteTransfer" : "wallet.details.delete").localized,
+      target: self, action: #selector(didTapDelete))
+    delete.setTitleColor(Colors.mainRed, for: .normal)
+    delete.layer.borderColor = Colors.mainRed.cgColor
+    delete.backgroundColor = .clear
+    stack.addArrangedSubview(delete)
+  }
+
+  private func kindName(_ e: WalletEntry) -> String {
+    switch e.kind {
+    case .income: return "wallet.details.kindIncome".localized
+    case .expense: return "wallet.details.kindExpense".localized
+    case .transferIn: return "wallet.entry.fromMain".localized
+    case .transferOut: return "wallet.entry.toMain".localized
+    case .adjustment: return "wallet.entry.adjustment".localized
+    }
+  }
+
+  @objc private func didTapEdit() {
+    guard let e = service.entry(uuid: entryUuid) else { return }
+    let form: UIViewController = e.transferUuid != nil
+      ? TransferFormViewController(editing: e)
+      : WalletEntryFormViewController(editing: e)
+    WalletNavigator.present(form, from: self)
+  }
+
+  @objc private func didTapDelete() {
+    guard let e = service.entry(uuid: entryUuid) else { return }
+    let isTransfer = e.transferUuid != nil
+    let alert = UIAlertController(
+      title: (isTransfer ? "wallet.entry.deleteTransferTitle" : "wallet.entry.deleteTitle").localized,
+      message: isTransfer ? "wallet.entry.deleteTransferBody".localized : nil, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "wallet.cancel".localized, style: .cancel))
+    alert.addAction(UIAlertAction(title: "wallet.delete".localized, style: .destructive) { [weak self] _ in
+      guard let self else { return }
+      do {
+        try self.service.deleteEntry(uuid: e.uuid)
+        self.navigationController?.popViewController(animated: true)
+      } catch {
+        logError("[Wallet] delete failed: \(error)")
+      }
+    })
+    present(alert, animated: true)
   }
 }

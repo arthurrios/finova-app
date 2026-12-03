@@ -201,7 +201,7 @@ extension SettingsViewController: SettingsViewDelegate {
     }
 
     func didTapWallets() {
-        WalletNavigator.showBalances(from: self)
+        WalletNavigator.showWallets(from: self)
     }
 
     func didTapImportData() {
