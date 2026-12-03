@@ -76,8 +76,8 @@ All `CREATE TABLE IF NOT EXISTS` / `addColumnIfNotExists`: idempotent, additive,
 | date | INTEGER NOT NULL | |
 | title, category | TEXT | optional; category reuses the transaction keys |
 | transfer_uuid | TEXT | set on both legs of a transfer |
-| rate_micros | INTEGER | transfers only: main currency per 1 wallet unit, the **real** rate implied from the two amounts |
-| counter_currency, counter_amount_minor | TEXT, INTEGER | the other leg's money, so the entry reads alone ("R$ 5.600,00 → US$ 1,000.00") |
+| rate_micros | INTEGER | main currency per 1 wallet unit. Transfers: the **real** rate implied from the two amounts. `income` entries: the rate on the day received (market + provider difference/fee defaults), for follows-income (§5). NULL for `expense`/`adjustment` |
+| counter_currency, counter_amount_minor | TEXT, INTEGER | Transfers: the other leg's money, so the entry reads alone ("R$ 5.600,00 → US$ 1,000.00"). `income` entries: the value in the main currency on the day received, frozen at save; this is what follows-income counts |
 | user_id, created_at, updated_at, is_deleted, ck_*, sync_status, rev, rev_device | | as above |
 
 `Transactions`: one new nullable column, `wallet_transfer_uuid TEXT`, set only on the main-side leg of
@@ -148,8 +148,11 @@ excluded from follows-income. So that salary would **never** count as income for
     earlier main→wallet transfer (or he moves the same dollars out, back and out again), which needs
     per-dollar lot tracking.
 
-Only wallet `income` entries count, never wallet `transfer_in` (those reais were already counted when
-they first arrived in Main). Wallet `expense` entries do not touch budgets (Q2-A).
+**Every** wallet `income` entry counts: a salary received through "Received into: USD wallet" (Q1-A)
+and one added with "Add income" on the wallet screen (Q2-A). Income is income, wherever it lands.
+Wallet `transfer_in` never counts (those reais were already counted when they first arrived in Main),
+and neither does a wallet→main transfer. Wallet `expense` entries do not touch budget usage, charts or
+reminders: budgets stay on the main balance.
 
 ## 6. UX
 
@@ -208,6 +211,11 @@ iOS (`FinovaTests`), Android (`app/src/test` + one `androidTest`):
   else.
 - Budgets: a transfer leg is not in category usage, charts or follows-income; wallet→main is not
   counted as income.
+- Follows-income fix (a): a wallet `income` of US$ 1,000 on day D, saved at rate 5,6000, adds
+  exactly R$ 5.600,00 (`counter_amount_minor`) to D's month, also when the rate moves later or the
+  display currency changes. A later wallet→main transfer of those dollars adds nothing, and a
+  main→wallet transfer (wallet `transfer_in`) adds nothing: the salary is counted once. A wallet
+  `expense` changes no budget figure.
 - Balances screen: same-currency wallets summed; the total uses the cached rate; no rate → no total.
 - The same golden numbers on both platforms.
 
@@ -241,8 +249,10 @@ feature, so it ships as a minor version (1.8.0 line) unless Arthur folds it into
   work, and follows-income already counts it.
 
 **Q2. Can he spend dollars directly from the wallet?**
-- A (pick): yes, "Add expense" / "Add income" on the wallet screen. These entries live only in the
-  wallet and never touch the main balance, budgets or reminders.
+- A (pick): yes, "Add expense" / "Add income" on the wallet screen. Both stay out of the main balance
+  and reminders. A wallet expense also stays out of budgets. A wallet income **does** count in
+  budget-follows-income at its value in reais on the day received (§5, fix (a)), the same as a salary
+  received into the wallet. Adds about 0.5–1 d per platform.
 - B: transfers only in v1. Simpler, but a payment in dollars has no place to go.
 
 **Q3. Does a transfer count as spending in the budget?**
