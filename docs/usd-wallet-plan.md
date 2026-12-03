@@ -397,8 +397,8 @@ Each wallet is one account with its own costs. They prefill transfers; each tran
 - "Recebido em: carteira": no conversion, so only a wallet-currency fixed fee applies (net income is saved,
   the fee is stored on the entry).
 
-**Not spending:** fees and IOF show on the entry and the transfer details but never count as budget
-spending (Q3 holds). Arthur is deciding this point; until told, "not spending" stays.
+**Not spending (decided, Arthur 2026-12-02):** fees and IOF stay out of budgets. They are not budget
+spending in any currency. They show only on the wallet entry and the transfer details.
 
 ## 14. Screens and where they are reached from (iOS build)
 
