@@ -176,10 +176,10 @@ final class DashboardView: UIView {
 
   // PROTOTYPE (prototype/tab-bar): the tabs do not navigate yet.
   private let tabBar = FinovaTabBar(items: [
-    .init(title: "Início", symbol: "house"),
-    .init(title: "Orçamentos", symbol: "chart.bar"),
-    .init(title: "Carteiras", symbol: "wallet.bifold"),
-    .init(title: "Perfil", symbol: "person"),
+    .init(symbol: "house", accessibilityLabel: "Início"),
+    .init(symbol: "chart.bar", accessibilityLabel: "Orçamentos"),
+    .init(symbol: "wallet.bifold", accessibilityLabel: "Carteiras"),
+    .init(symbol: "person", accessibilityLabel: "Perfil"),
   ])
 
   private lazy var addButtonGlassContainer: UIView = {
@@ -289,7 +289,10 @@ final class DashboardView: UIView {
       action: #selector(handleTapAddButton),
       for: .touchUpInside)
 
-    addButtonGlassContainer.accessibilityIdentifier = CoachMarkTarget.dashboardAdd.rawValue
+    // PROTOTYPE: the tab bar draws its own + (merged into the menu's glass); the old one hides.
+    addButtonGlassContainer.isHidden = true
+    tabBar.onPlus = { [weak self] in self?.handleTapAddButton() }
+    tabBar.plusButton.accessibilityIdentifier = CoachMarkTarget.dashboardAdd.rawValue
     avatar.accessibilityIdentifier = CoachMarkTarget.dashboardAvatar.rawValue
     notificationButton.accessibilityIdentifier = CoachMarkTarget.dashboardNotifications.rawValue
     monthSelectorView.accessibilityIdentifier = CoachMarkTarget.dashboardMonthSelector.rawValue
@@ -498,7 +501,7 @@ final class DashboardView: UIView {
       tabBar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing4),
       tabBar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
       tabBar.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
-      addButtonGlassContainer.centerYAnchor.constraint(equalTo: tabBar.centerSlot.centerYAnchor),
+      addButtonGlassContainer.centerYAnchor.constraint(equalTo: tabBar.plusButton.centerYAnchor),
       addButtonGlassContainer.heightAnchor.constraint(equalToConstant: FinovaTabBar.plusSize),
       addButtonGlassContainer.widthAnchor.constraint(equalToConstant: FinovaTabBar.plusSize),
 

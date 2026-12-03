@@ -2,11 +2,13 @@
 //  FinovaTabBar.swift
 //  Finova
 //
-//  PROTOTYPE (prototype/tab-bar): a bottom tab bar with the + button in the middle.
+//  PROTOTYPE (prototype/tab-bar): one bottom menu, with the + in the middle.
 //
-//  Arthur's idea: two tabs on each side of the +. The glass behind each side fades out toward the
-//  +, so nothing connects the + to the sides - no edge, no bridge. The + keeps the exact look of
-//  the current dashboard + button (clear Liquid Glass, magenta plus), only bigger.
+//  Arthur's idea (v2): the side buttons and the + are ONE menu. The side buttons are smaller and have
+//  no labels. The + is the biggest, and it joins the bar organically - no hard edge where they meet.
+//  On iOS 26 a `UIGlassContainerEffect` merges the bar's glass and the +'s glass into one liquid
+//  shape, the same way the system merges nearby Liquid Glass. The glass is tinted gray100, the
+//  colour the current dashboard + shows on a phone, and the plus stays magenta.
 //
 
 import UIKit
@@ -14,72 +16,112 @@ import UIKit
 final class FinovaTabBar: UIView {
 
     struct Item {
-        let title: String
         let symbol: String
+        let accessibilityLabel: String
     }
 
-    static let barHeight: CGFloat = 64
-    static let plusSize: CGFloat = 64
+    static let barHeight: CGFloat = 48
+    static let plusSize: CGFloat = 76
+    /// The whole menu's height: the + rises above the bar.
+    static let height: CGFloat = plusSize
 
-    /// The middle slot. The dashboard puts its existing + container here.
-    let centerSlot: UIView = {
-        let view = UIView()
-        view.translatesAutoresizingMaskIntoConstraints = false
-        return view
-    }()
-
-    private let leftGlass = FadingGlassView(fadesTowardTrailing: true)
-    private let rightGlass = FadingGlassView(fadesTowardTrailing: false)
+    var onPlus: (() -> Void)?
+    let plusButton = UIButton(type: .system)
     private var buttons: [UIButton] = []
     private(set) var selectedIndex = 0
 
     init(items: [Item]) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        precondition(items.count == 4, "two tabs on each side of the +")
+        precondition(items.count == 4, "two buttons on each side of the +")
 
-        addSubview(leftGlass)
-        addSubview(rightGlass)
-        addSubview(centerSlot)
+        let barShape = Self.glassView(cornerRadius: Self.barHeight / 2)
+        let plusShape = Self.glassView(cornerRadius: Self.plusSize / 2)
+
+        if #available(iOS 26.0, *) {
+            let container = UIGlassContainerEffect()
+            container.spacing = Metrics.spacing5
+            let merge = UIVisualEffectView(effect: container)
+            merge.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(merge)
+            merge.pinToSuperview()
+            merge.contentView.addSubview(barShape)
+            merge.contentView.addSubview(plusShape)
+        } else {
+            addSubview(barShape)
+            addSubview(plusShape)
+        }
 
         let leftStack = makeStack(items: Array(items[0..<2]), offset: 0)
         let rightStack = makeStack(items: Array(items[2..<4]), offset: 2)
         addSubview(leftStack)
         addSubview(rightStack)
 
+        if let plus = UIImage(named: "plus") {
+            plusButton.setImage(
+                plus.resized(to: CGSize(width: 26, height: 26)).withRenderingMode(.alwaysTemplate),
+                for: .normal)
+        }
+        plusButton.tintColor = Colors.mainMagenta
+        plusButton.translatesAutoresizingMaskIntoConstraints = false
+        plusButton.addTarget(self, action: #selector(plusTapped), for: .touchUpInside)
+        addSubview(plusButton)
+
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: Self.barHeight),
+            heightAnchor.constraint(equalToConstant: Self.height),
 
-            centerSlot.centerXAnchor.constraint(equalTo: centerXAnchor),
-            centerSlot.centerYAnchor.constraint(equalTo: centerYAnchor),
-            centerSlot.widthAnchor.constraint(equalToConstant: Self.plusSize),
-            centerSlot.heightAnchor.constraint(equalToConstant: Self.plusSize),
+            barShape.leadingAnchor.constraint(equalTo: leadingAnchor),
+            barShape.trailingAnchor.constraint(equalTo: trailingAnchor),
+            barShape.bottomAnchor.constraint(equalTo: bottomAnchor),
+            barShape.heightAnchor.constraint(equalToConstant: Self.barHeight),
 
-            // Each side's glass runs from the bar's edge to just past the +'s edge, then fades.
-            leftGlass.leadingAnchor.constraint(equalTo: leadingAnchor),
-            leftGlass.trailingAnchor.constraint(
-                equalTo: centerSlot.leadingAnchor, constant: -Metrics.spacing1),
-            leftGlass.topAnchor.constraint(equalTo: topAnchor),
-            leftGlass.bottomAnchor.constraint(equalTo: bottomAnchor),
+            plusShape.centerXAnchor.constraint(equalTo: centerXAnchor),
+            // The + sits a little above the bar's middle, so most of its swell rises over the bar.
+            plusShape.topAnchor.constraint(equalTo: topAnchor),
+            plusShape.widthAnchor.constraint(equalToConstant: Self.plusSize),
+            plusShape.heightAnchor.constraint(equalToConstant: Self.plusSize),
 
-            rightGlass.leadingAnchor.constraint(
-                equalTo: centerSlot.trailingAnchor, constant: Metrics.spacing1),
-            rightGlass.trailingAnchor.constraint(equalTo: trailingAnchor),
-            rightGlass.topAnchor.constraint(equalTo: topAnchor),
-            rightGlass.bottomAnchor.constraint(equalTo: bottomAnchor),
+            plusButton.topAnchor.constraint(equalTo: plusShape.topAnchor),
+            plusButton.leadingAnchor.constraint(equalTo: plusShape.leadingAnchor),
+            plusButton.trailingAnchor.constraint(equalTo: plusShape.trailingAnchor),
+            plusButton.bottomAnchor.constraint(equalTo: plusShape.bottomAnchor),
 
-            leftStack.leadingAnchor.constraint(equalTo: leftGlass.leadingAnchor, constant: Metrics.spacing2),
-            leftStack.trailingAnchor.constraint(equalTo: leftGlass.trailingAnchor, constant: -Metrics.spacing4),
-            leftStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            leftStack.leadingAnchor.constraint(equalTo: barShape.leadingAnchor, constant: Metrics.spacing2),
+            leftStack.trailingAnchor.constraint(
+                equalTo: plusShape.leadingAnchor, constant: -Metrics.spacing2),
+            leftStack.centerYAnchor.constraint(equalTo: barShape.centerYAnchor),
+            leftStack.heightAnchor.constraint(equalToConstant: Self.barHeight),
 
-            rightStack.leadingAnchor.constraint(equalTo: rightGlass.leadingAnchor, constant: Metrics.spacing4),
-            rightStack.trailingAnchor.constraint(equalTo: rightGlass.trailingAnchor, constant: -Metrics.spacing2),
-            rightStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            rightStack.leadingAnchor.constraint(
+                equalTo: plusShape.trailingAnchor, constant: Metrics.spacing2),
+            rightStack.trailingAnchor.constraint(equalTo: barShape.trailingAnchor, constant: -Metrics.spacing2),
+            rightStack.centerYAnchor.constraint(equalTo: barShape.centerYAnchor),
+            rightStack.heightAnchor.constraint(equalToConstant: Self.barHeight),
         ])
         select(0)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// Liquid Glass tinted to the dashboard +'s gray100 on iOS 26; a gray100 blur before it.
+    private static func glassView(cornerRadius: CGFloat) -> UIVisualEffectView {
+        let view: UIVisualEffectView
+        if #available(iOS 26.0, *) {
+            // Not interactive: an interactive glass claims the touches of the buttons on top of it.
+            let glass = UIGlassEffect(style: .regular)
+            glass.tintColor = Colors.gray100.withAlphaComponent(0.92)
+            view = UIVisualEffectView(effect: glass)
+            view.cornerConfiguration = .capsule()
+        } else {
+            view = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialLight))
+            view.contentView.backgroundColor = Colors.gray100.withAlphaComponent(0.6)
+            view.layer.cornerRadius = cornerRadius
+            view.clipsToBounds = true
+        }
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.isUserInteractionEnabled = false
+        return view
+    }
 
     private func makeStack(items: [Item], offset: Int) -> UIStackView {
         let stack = UIStackView()
@@ -88,17 +130,12 @@ final class FinovaTabBar: UIView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         for (i, item) in items.enumerated() {
             let button = UIButton(type: .system)
-            var config = UIButton.Configuration.plain()
-            config.image = UIImage(
-                systemName: item.symbol,
-                withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium))
-            config.imagePlacement = .top
-            config.imagePadding = Metrics.spacing1
-            var title = AttributedString(item.title)
-            title.font = Fonts.title2XS.font
-            config.attributedTitle = title
-            config.contentInsets = .zero
-            button.configuration = config
+            button.setImage(
+                UIImage(
+                    systemName: item.symbol,
+                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)),
+                for: .normal)
+            button.accessibilityLabel = item.accessibilityLabel
             button.tag = offset + i
             button.addTarget(self, action: #selector(tapped(_:)), for: .touchUpInside)
             buttons.append(button)
@@ -108,6 +145,7 @@ final class FinovaTabBar: UIView {
     }
 
     @objc private func tapped(_ sender: UIButton) { select(sender.tag) }
+    @objc private func plusTapped() { onPlus?() }
 
     func select(_ index: Int) {
         selectedIndex = index
@@ -117,54 +155,8 @@ final class FinovaTabBar: UIView {
     }
 }
 
-/// Clear Liquid Glass (iOS 26+) or a gray100 blur before it, masked so it fades out on one side.
-private final class FadingGlassView: UIView {
-    private let effectView: UIVisualEffectView
-    private let fadeMask = CAGradientLayer()
-    private let fadesTowardTrailing: Bool
-
-    init(fadesTowardTrailing: Bool) {
-        self.fadesTowardTrailing = fadesTowardTrailing
-        // A frosted material, not Liquid Glass: the system draws Liquid Glass in its own layer and
-        // ignores a layer mask, so it cannot fade out. The blur does fade, and a gray100 wash on top
-        // keeps the labels readable over the list.
-        effectView = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialLight))
-        let wash = UIView()
-        wash.backgroundColor = Colors.gray100.withAlphaComponent(0.55)
-        wash.translatesAutoresizingMaskIntoConstraints = false
-        effectView.contentView.addSubview(wash)
-        wash.pinToSuperview()
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-        isUserInteractionEnabled = false
-        addSubview(effectView)
-        effectView.pinToSuperview()
-        effectView.layer.cornerRadius = FinovaTabBar.barHeight / 2
-        effectView.layer.cornerCurve = .continuous
-        effectView.clipsToBounds = true
-        // The rounded outer end stays; the end near the + has square corners, and the mask fades
-        // it to nothing before it gets there.
-        effectView.layer.maskedCorners = fadesTowardTrailing
-            ? [.layerMinXMinYCorner, .layerMinXMaxYCorner]
-            : [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
-
-        let solid = UIColor.black.cgColor
-        let clear = UIColor.clear.cgColor
-        fadeMask.colors = fadesTowardTrailing ? [solid, solid, clear] : [clear, solid, solid]
-        fadeMask.startPoint = CGPoint(x: 0, y: 0.5)
-        fadeMask.endPoint = CGPoint(x: 1, y: 0.5)
-        layer.mask = fadeMask
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        fadeMask.frame = bounds
-        // The last ~28 pt toward the + fade out.
-        let fade = min(0.5, 28 / max(bounds.width, 1))
-        fadeMask.locations = fadesTowardTrailing
-            ? [0, NSNumber(value: Double(1 - fade)), 1]
-            : [0, NSNumber(value: Double(fade)), 1]
+private extension UIImage {
+    func resized(to size: CGSize) -> UIImage {
+        UIGraphicsImageRenderer(size: size).image { _ in draw(in: CGRect(origin: .zero, size: size)) }
     }
 }
