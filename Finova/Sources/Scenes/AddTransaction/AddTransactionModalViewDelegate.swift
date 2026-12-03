@@ -30,6 +30,8 @@ public struct AddTransactionData {
   var splitParts: [IncomeSplitPart]? = nil
   /// Edit: the income's day before the edit, so its parts move with it.
   var splitPreviousDate: Int? = nil
+  /// True when the user changed the parts in this edit (a recurring edit is then "this month only").
+  var splitEdited = false
 
   init(title: String, amount: Int, date: String, category: String, transactionType: String, creditCardId: Int? = nil, businessDayRule: BusinessDayRule = .exact) {
     self.title = title

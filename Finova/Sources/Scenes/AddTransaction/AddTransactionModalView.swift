@@ -612,6 +612,8 @@ final class AddTransactionModalView: UIView {
   private(set) var splitParts: [IncomeSplitPart] = []
   /// True once the parts were loaded or edited: only then the save writes them.
   private var splitTouched = false
+  /// True once the user changed the parts in this form.
+  private var splitEdited = false
 
   private lazy var splitRowContainer: UIStackView = {
     let stack = UIStackView(axis: .vertical, spacing: 0)
@@ -674,6 +676,7 @@ final class AddTransactionModalView: UIView {
   private func openSplit() {
     endEditing(true)
     delegate?.didRequestSplit(income: currentSplitIncome, parts: splitParts) { [weak self] parts in
+      if parts != self?.splitParts { self?.splitEdited = true }
       self?.splitParts = parts
       self?.splitTouched = true
       self?.updateSplitRow()
@@ -1350,6 +1353,7 @@ final class AddTransactionModalView: UIView {
       data.foreignTouched = fx != nil
       data.splitParts = splitToSave
       data.splitPreviousDate = splitPreviousDate
+      data.splitEdited = splitEdited
       return data
     }
 
@@ -2010,7 +2014,7 @@ final class AddTransactionModalView: UIView {
 
       alert.addAction(editAllAction)
       alert.addAction(cancelAction)
-    } else if transactionData.splitParts != nil {
+    } else if transactionData.splitEdited {
       // A split belongs to one month: only "this one" can carry it.
       alert.message = "wallet.split.recurringOnlyThis".localized
       alert.addAction(UIAlertAction(title: "wallet.split.onlyThisMonth".localized, style: .default) { [weak self] _ in

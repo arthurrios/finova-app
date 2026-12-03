@@ -438,6 +438,9 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
         switch result {
         case .success:
           Self.refreshForeignIfNeeded(data)
+          // A series edit updates each month's row in place; a month that was split gets its
+          // parts re-priced if its amount changed.
+          WalletService.shared.resyncSplits(incomeIds: Array(WalletService.shared.splitIncomeIds()))
           self?.dismissModal()
           self?.flowDelegate?.didUpdateTransaction()
         case .failure(let error):
