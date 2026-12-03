@@ -439,9 +439,19 @@ final class ForeignCurrencyService {
   /// "Market rate · 18:59" for a live quote, "ECB, 26/11" for the fallback.
   static func sourceText(_ quote: FxQuote) -> String {
     if quote.source == .market, let at = quote.quotedAt {
-      return "fx.source.market".localized(shortTime(epoch: at))
+      return "fx.source.market".localized(dayAndTime(epoch: at))
     }
     return "fx.hint.ecb".localized(FxDay.epoch(of: quote.date).map { shortDate(epoch: $0) } ?? quote.date)
+  }
+
+  /// "hoje 08:30", "ontem 08:30", or "26/11 08:30" for an older quote.
+  static func dayAndTime(epoch: Int) -> String {
+    let date = Date(timeIntervalSince1970: TimeInterval(epoch))
+    let calendar = Calendar.current
+    let day = calendar.isDateInToday(date) ? "fx.day.today".localized
+      : calendar.isDateInYesterday(date) ? "fx.day.yesterday".localized
+      : shortDate(epoch: epoch)
+    return day + " " + shortTime(epoch: epoch)
   }
 
   static func shortTime(epoch: Int) -> String {

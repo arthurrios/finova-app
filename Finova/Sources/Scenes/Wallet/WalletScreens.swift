@@ -82,7 +82,7 @@ final class BalancesViewController: WalletScreenViewController {
     var rows: [UIView] = [WalletViews.row(
       icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: service.mainCurrency)),
       title: "wallet.balances.main".localized,
-      subtitle: "wallet.balances.mainSubtitle".localized(service.mainCurrency),
+      subtitle: service.mainCurrency,
       amount: WalletText.main(main), chevron: true, action: open(nil))]
     var totalMinor = main
     var rateNote: String?
@@ -774,10 +774,17 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
 
 // MARK: - Wallet account on the dashboard (the main dashboard's card and list, in a wallet currency)
 
-/// The dark month card, laid out like the dashboard's `MonthBudgetCard`: month / year, the balance
-/// with the eye, the day-slider row, then "Usado" and "Limite" over the progress bar. It takes the
-/// main card's height (set by `WalletAccountView`), so switching accounts never moves the screen.
-final class WalletMonthCard: UIView {
+/// The dark month card, laid out like the dashboard's `MonthBudgetCard`: month / year with the gear,
+/// the balance with the eye, the day slider, then "Usado" and "Limite" over the progress bar. It
+/// takes the main card's height (set by `WalletAccountView`), so switching accounts never moves the
+/// screen.
+final class WalletMonthCard: UIView, DaySliderDelegate {
+  /// The day the slider picked; the account view recomputes "Saldo no dia X" for it.
+  var onSelectDay: ((Int) -> Void)?
+  /// The gear: opens this currency's budget and limit.
+  var onTapSettings: (() -> Void)?
+  private let daySlider = DaySlider()
+  private var sliderMonth: Int?
   private let gradient = Colors.gradientBlack
   private let monthLabel = UILabel()
   private let yearLabel = UILabel()
@@ -799,9 +806,19 @@ final class WalletMonthCard: UIView {
     monthLabel.textColor = Colors.gray100
     yearLabel.font = Fonts.titleXS.font
     yearLabel.textColor = Colors.gray400
-    let header = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [monthLabel, yearLabel, UIView()])
-    header.alignment = .firstBaseline
-    header.heightAnchor.constraint(equalToConstant: Metrics.spacing6).isActive = true
+    // The main card's icon row, with only the gear: same size, so the rows below sit at the same Y.
+    let gear = UIButton(type: .system)
+    gear.setImage(UIImage(named: "settingsIcon"), for: .normal)
+    gear.tintColor = Colors.gray100
+    gear.accessibilityLabel = "wallet.card.settings".localized
+    gear.addTarget(self, action: #selector(didTapSettings), for: .touchUpInside)
+    gear.translatesAutoresizingMaskIntoConstraints = false
+    gear.widthAnchor.constraint(equalToConstant: Metrics.spacing6).isActive = true
+    gear.heightAnchor.constraint(equalToConstant: Metrics.spacing6).isActive = true
+    let dateStack = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [monthLabel, yearLabel])
+    dateStack.alignment = .center
+    let header = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [dateStack, UIView(), gear])
+    header.alignment = .center
     let separator = UIView()
     separator.backgroundColor = Colors.gray600
     separator.heightAnchor.constraint(equalToConstant: 1).isActive = true
@@ -836,15 +853,20 @@ final class WalletMonthCard: UIView {
     progress.progressTintColor = Colors.mainMagenta
     progress.translatesAutoresizingMaskIntoConstraints = false
 
-    // The flexible gap stands where the main card has its day slider: the card keeps the main
-    // card's height and the rows keep their places.
-    let sliderSpace = UIView()
-    sliderSpace.setContentHuggingPriority(.defaultLow, for: .vertical)
+    // The main card's day slider, same height.
+    daySlider.delegate = self
+    daySlider.translatesAutoresizingMaskIntoConstraints = false
+    daySlider.heightAnchor.constraint(equalToConstant: 40).isActive = true
+    // Takes any extra height, so the card keeps the main card's height.
+    let filler = UIView()
+    filler.setContentHuggingPriority(.defaultLow, for: .vertical)
     let main = UIStackView(axis: .vertical, spacing: Metrics.spacing3, arrangedSubviews: [
-      header, separator, balanceCaption, balanceRow, sliderSpace, usedLimit,
+      header, separator, balanceCaption, balanceRow, daySlider, filler, usedLimit,
     ])
     main.setCustomSpacing(Metrics.spacing4, after: header)
-    main.setCustomSpacing(Metrics.spacing2, after: balanceCaption)
+    // The main card's balance sits a little lower under its caption.
+    main.setCustomSpacing(Metrics.spacing4, after: balanceCaption)
+    main.setCustomSpacing(0, after: filler)
     main.translatesAutoresizingMaskIntoConstraints = false
     addSubview(main)
     addSubview(progress)
@@ -878,15 +900,32 @@ final class WalletMonthCard: UIView {
     usedValue.text = hidden ? ValueMask.placeholder : WalletText.money(used, currency)
     if let limit, limit > 0 {
       limitValue.text = hidden ? ValueMask.placeholder : WalletText.money(limit, currency)
-      progress.isHidden = false
       progress.progressTintColor = used > limit ? Colors.mainRed : Colors.mainMagenta
       progress.progress = min(1, Float(used) / Float(limit))
     } else {
       // No USD budget yet: no empty track.
+      // No USD budget yet: the empty grey track, like the main card at 0%.
       limitValue.text = "wallet.card.noLimit".localized
-      progress.isHidden = true
+      progress.progress = 0
     }
   }
+
+  /// Sets the slider for this month: today in the current month, the last day otherwise. It keeps
+  /// the user's day while the month stays the same.
+  func configureSlider(month: Int, day: Int) {
+    guard sliderMonth != month else { return }
+    sliderMonth = month
+    let date = Date.fromMonthAnchor(month)
+    let total = Calendar.current.range(of: .day, in: .month, for: date)?.count ?? 31
+    let today = month == Date().monthAnchor ? Calendar.current.component(.day, from: Date()) : 0
+    daySlider.configure(currentDay: day, totalDaysInMonth: total, currentMonthDay: today)
+  }
+
+  func daySlider(_ slider: DaySlider, didSelectDay day: Int) { onSelectDay?(day) }
+  func daySlider(_ slider: DaySlider, didReachCurrentDay day: Int) {}
+  func daySlider(_ slider: DaySlider, didChangeDay day: Int) { onSelectDay?(day) }
+
+  @objc private func didTapSettings() { onTapSettings?() }
 }
 
 /// A wallet currency's card and transaction list, shown in place of the dashboard's month card and
@@ -895,7 +934,10 @@ final class WalletMonthCard: UIView {
 final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegate {
   private let service = WalletService.shared
   private(set) var currency: String
-  var month: Int { didSet { reload() } }
+  var month: Int { didSet { selectedDay = nil; reload() } }
+  /// The slider's day; nil means today in the current month, the last day otherwise.
+  private var selectedDay: Int?
+  private var tableHeight: NSLayoutConstraint!
   /// The screen that presents details, forms and alerts.
   weak var host: UIViewController?
 
@@ -952,6 +994,14 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     addSubview(card)
     cardHeight = card.heightAnchor.constraint(equalToConstant: Metrics.monthCardShimmerHeight)
     cardHeight.isActive = true
+    card.onSelectDay = { [weak self] day in
+      self?.selectedDay = day
+      self?.updateCard()
+    }
+    card.onTapSettings = { [weak self] in
+      guard let self, let host = self.host else { return }
+      WalletNavigator.showBudget(currency: self.currency, from: host)
+    }
 
     searchInput.layer.backgroundColor = Colors.gray100.cgColor
     searchInput.translatesAutoresizingMaskIntoConstraints = false
@@ -1013,6 +1063,10 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     table.separatorInset = .zero
     table.separatorColor = Colors.gray300
     table.contentInset.bottom = FinovaTabBar.height + Metrics.spacing4
+    table.alwaysBounceVertical = false
+    tableHeight = table.heightAnchor.constraint(equalToConstant: 0)
+    tableHeight.priority = .defaultHigh
+    tableHeight.isActive = true
     table.translatesAutoresizingMaskIntoConstraints = false
     addSubview(table)
 
@@ -1059,7 +1113,8 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       table.topAnchor.constraint(equalTo: tableHeader.bottomAnchor),
       table.leadingAnchor.constraint(equalTo: card.leadingAnchor),
       table.trailingAnchor.constraint(equalTo: card.trailingAnchor),
-      table.bottomAnchor.constraint(equalTo: bottomAnchor),
+      // The list hugs its rows like the main list, and stops at the bottom when it is long.
+      table.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
 
       emptyState.topAnchor.constraint(equalTo: tableHeader.bottomAnchor),
       emptyState.leadingAnchor.constraint(equalTo: card.leadingAnchor),
@@ -1094,21 +1149,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   private var wallets: [Wallet] { service.wallets().filter { $0.currency == currency } }
 
   func reload() {
-    let current = Date().monthAnchor
-    let asOf: Date
-    let caption: String
-    if month == current {
-      asOf = Date()
-      caption = "wallet.card.balanceToday".localized(Calendar.current.component(.day, from: Date()))
-    } else {
-      asOf = Date.fromMonthAnchor(BudgetsViewModel.monthAnchor(month, plusMonths: 1)).addingTimeInterval(-1)
-      caption = "wallet.card.balanceEnd".localized
-    }
-    let balance = wallets.reduce(0) { $0 + service.balance(walletUuid: $1.uuid, asOf: asOf) }
-    card.configure(
-      month: month, balanceCaption: caption, balance: balance,
-      used: service.usedTotal(currency: currency, month: month),
-      limit: service.budgetAmount(currency: currency, month: month), currency: currency)
+    updateCard()
 
     let query = (searchInput.textField.text ?? "").trimmingCharacters(in: .whitespaces).lowercased()
     rows = service.entries(currency: currency)
@@ -1119,7 +1160,26 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     countLabel.text = String(rows.count)
     emptyState.isHidden = !rows.isEmpty
     table.isHidden = rows.isEmpty
+    tableHeight.constant = CGFloat(rows.count) * Self.rowHeight
     table.reloadData()
+  }
+
+  /// The card for the slider's day: "Saldo no dia X" is the balance at the end of that day.
+  private func updateCard() {
+    let calendar = Calendar.current
+    let start = Date.fromMonthAnchor(month)
+    let total = calendar.range(of: .day, in: .month, for: start)?.count ?? 31
+    let isCurrent = month == Date().monthAnchor
+    let day = min(total, max(1, selectedDay ?? (isCurrent ? calendar.component(.day, from: Date()) : total)))
+    let dayStart = calendar.date(byAdding: .day, value: day - 1, to: start) ?? start
+    let asOf = (calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart).addingTimeInterval(-1)
+    let caption = String(format: "monthCard.balanceOnDay".localized, day.localizedDayOfMonth)
+    let balance = wallets.reduce(0) { $0 + service.balance(walletUuid: $1.uuid, asOf: asOf) }
+    card.configure(
+      month: month, balanceCaption: caption, balance: balance,
+      used: service.usedTotal(currency: currency, month: month),
+      limit: service.budgetAmount(currency: currency, month: month), currency: currency)
+    card.configureSlider(month: month, day: day)
   }
 
   private func title(of e: WalletEntry) -> String {

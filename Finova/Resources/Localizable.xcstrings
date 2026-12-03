@@ -73,6 +73,42 @@
         }
       }
     },
+    "fx.day.today": {
+      "comment": "Day word before a quote time, e.g. 'today 08:30'",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "today"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hoje"
+          }
+        }
+      }
+    },
+    "fx.day.yesterday": {
+      "comment": "Day word before a quote time, e.g. 'yesterday 08:30'",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yesterday"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ontem"
+          }
+        }
+      }
+    },
     "profile.header.subtitle": {
       "comment": "Profile tab header subtitle.",
       "extractionState": "manual",
@@ -20697,6 +20733,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sem limite"
+          }
+        }
+      }
+    },
+    "wallet.card.settings": {
+      "comment": "Gear on the wallet month card: opens the budget and limit",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Budget and limit"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orçamento e limite"
           }
         }
       }
