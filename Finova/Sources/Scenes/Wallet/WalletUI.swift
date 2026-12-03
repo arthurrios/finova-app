@@ -366,72 +366,105 @@ final class TapRow: UIStackView {
 /// Switches between the main balance and each wallet currency: "R$ 37.909 | US$ 945". The app's
 /// segmented-control look (`InputSegmentedControl`): gray200, magenta selection, input font.
 final class AccountSwitcher: UIView {
-  /// nil = the main balance; otherwise a wallet currency.
+  /// nil = the main balance; otherwise a wallet's uuid.
   var onSelect: ((String?) -> Void)?
-  private let control = UISegmentedControl()
-  private var codes: [String?] = []
-  /// Header size: currency symbols only ("R$ | US$"), as tall as the header's round buttons.
-  private let compact: Bool
+  /// "Gerenciar carteiras": opens the Carteiras tab.
+  var onManage: (() -> Void)?
+  /// One chip in the header: the active account's symbol and a chevron. Tapping opens the account
+  /// menu; press-drag-release selects, with the system's per-row haptic.
+  private let chip = UIButton(type: .system)
+  private var ids: [String?] = []
 
-  init(compact: Bool = false) {
-    self.compact = compact
+  init(compact: Bool = true) {
     super.init(frame: .zero)
     translatesAutoresizingMaskIntoConstraints = false
-    control.translatesAutoresizingMaskIntoConstraints = false
-    control.backgroundColor = Colors.gray200
-    control.selectedSegmentTintColor = Colors.mainMagenta
-    control.layer.borderWidth = 1
-    control.layer.borderColor = Colors.gray300.cgColor
-    control.layer.cornerRadius = CornerRadius.large
-    control.setTitleTextAttributes([.foregroundColor: Colors.gray700, .font: Fonts.textSMBold.font], for: .normal)
-    control.setTitleTextAttributes([.foregroundColor: Colors.gray100, .font: Fonts.textSMBold.font], for: .selected)
-    control.addTarget(self, action: #selector(changed), for: .valueChanged)
-    control.accessibilityLabel = "wallet.switcher.accessibility".localized
-    addSubview(control)
+    var config = UIButton.Configuration.filled()
+    config.baseBackgroundColor = Colors.gray100
+    config.baseForegroundColor = Colors.gray700
+    config.cornerStyle = .capsule
+    config.image = UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold))
+    config.imagePlacement = .trailing
+    config.imagePadding = Metrics.spacing1
+    config.contentInsets = NSDirectionalEdgeInsets(
+      top: 0, leading: Metrics.spacing3, bottom: 0, trailing: Metrics.spacing3)
+    // The chevron is gray500; the title stays gray700.
+    config.imageColorTransformer = UIConfigurationColorTransformer { _ in Colors.gray500 }
+    chip.configuration = config
+    chip.layer.borderWidth = 1
+    chip.layer.borderColor = Colors.gray300.cgColor
+    chip.layer.cornerRadius = Metrics.spacing9 / 2
+    chip.showsMenuAsPrimaryAction = true
+    chip.accessibilityLabel = "wallet.switcher.accessibility".localized
+    chip.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(chip)
     NSLayoutConstraint.activate([
-      control.topAnchor.constraint(equalTo: topAnchor),
-      control.leadingAnchor.constraint(equalTo: leadingAnchor),
-      control.trailingAnchor.constraint(equalTo: trailingAnchor),
-      control.bottomAnchor.constraint(equalTo: bottomAnchor),
-      control.heightAnchor.constraint(equalToConstant: compact ? Metrics.spacing9 : Metrics.inputHeight),
+      chip.topAnchor.constraint(equalTo: topAnchor),
+      chip.leadingAnchor.constraint(equalTo: leadingAnchor),
+      chip.trailingAnchor.constraint(equalTo: trailingAnchor),
+      chip.bottomAnchor.constraint(equalTo: bottomAnchor),
+      chip.heightAnchor.constraint(equalToConstant: Metrics.spacing9),
     ])
-    if compact {
-      control.apportionsSegmentWidthsByContent = true
-      control.setContentHuggingPriority(.required, for: .horizontal)
-      setContentHuggingPriority(.required, for: .horizontal)
-      setContentCompressionResistancePriority(.required, for: .horizontal)
-    }
+    setContentHuggingPriority(.required, for: .horizontal)
+    setContentCompressionResistancePriority(.required, for: .horizontal)
   }
-
-  /// The number of accounts shown (1 = no wallet: the switcher has nothing to switch).
-  var accountCount: Int { codes.count }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  /// One segment for the main balance, then one per wallet currency, each with its balance in
-  /// whole units in the phone's format.
-  func refresh(selected: String?) {
+  /// The number of accounts (1 = no wallet: nothing to switch, the chip is hidden).
+  var accountCount: Int { ids.count }
+
+  /// The accounts in the Carteiras order: the main balance, then each wallet grouped by currency.
+  static func accounts() -> [(id: String?, currency: String, name: String, balance: Int)] {
     let service = WalletService.shared
-    var items: [(String?, String)] = [(nil, Self.whole(TransactionLedgerService().balanceAsOf(), service.mainCurrency))]
-    items += service.balancesByCurrency().map { ($0.currency, Self.whole($0.totalMinor, $0.currency)) }
-    codes = items.map(\.0)
-    control.removeAllSegments()
-    for (i, item) in items.enumerated() {
-      let title = compact || ValueMask.isActive ? Self.symbolOnly(item.0) : item.1
-      control.insertSegment(withTitle: title, at: i, animated: false)
-      if compact { control.setWidth(0, forSegmentAt: i) }
+    var items: [(String?, String, String, Int)] = [
+      (nil, service.mainCurrency, "wallet.balances.main".localized, TransactionLedgerService().balanceAsOf()),
+    ]
+    for group in service.balancesByCurrency() {
+      for w in group.wallets {
+        items.append((w.uuid, w.currency, w.name, service.balance(walletUuid: w.uuid)))
+      }
     }
-    control.selectedSegmentIndex = codes.firstIndex(where: { $0 == selected }) ?? 0
+    return items.map { (id: $0.0, currency: $0.1, name: $0.2, balance: $0.3) }
   }
 
-  @objc private func changed() {
-    let index = control.selectedSegmentIndex
-    guard codes.indices.contains(index) else { return }
-    onSelect?(codes[index])
+  /// The chip label: the currency symbol, plus the wallet's short name when another wallet has the
+  /// same currency ("US$ Wise").
+  static func chipTitle(id: String?, in items: [(id: String?, currency: String, name: String, balance: Int)]) -> String {
+    guard let item = items.first(where: { $0.id == id }) ?? items.first else { return "" }
+    let symbol = ForeignCurrencyService.symbol(for: item.currency)
+    let shared = items.filter { $0.currency == item.currency }.count > 1
+    guard shared else { return symbol }
+    let short = item.name.split(separator: " ").first.map(String.init) ?? item.name
+    return symbol + " " + short
   }
 
-  private static func symbolOnly(_ code: String?) -> String {
-    ForeignCurrencyService.symbol(for: code ?? WalletService.shared.mainCurrency)
+  func refresh(selected: String?) {
+    let items = Self.accounts()
+    ids = items.map(\.id)
+    var title = AttributedString(Self.chipTitle(id: selected, in: items))
+    title.font = Fonts.textSMBold.font
+    title.foregroundColor = Colors.gray700
+    chip.configuration?.attributedTitle = title
+    let actions: [UIMenuElement] = items.map { item in
+      let action = UIAction(
+        title: item.name,
+        subtitle: ValueMask.isActive ? ValueMask.placeholder : WalletText.money(item.balance, item.currency),
+        image: Self.glyph(item.currency),
+        state: item.id == selected ? .on : .off
+      ) { [weak self] _ in self?.onSelect?(item.id) }
+      return action
+    }
+    let manage = UIAction(
+      title: "wallet.switcher.manage".localized, image: UIImage(systemName: "wallet.bifold")
+    ) { [weak self] _ in self?.onManage?() }
+    chip.menu = UIMenu(children: actions + [UIMenu(options: .displayInline, children: [manage])])
+  }
+
+  /// The currency's glyph (R$, $, €, £, ¥), or a banknote.
+  static func glyph(_ currency: String) -> UIImage? {
+    let names = ["BRL": "brazilianrealsign", "USD": "dollarsign", "EUR": "eurosign", "GBP": "sterlingsign",
+                 "JPY": "yensign", "CNY": "yensign", "CHF": "francsign.circle", "INR": "indianrupeesign"]
+    return UIImage(systemName: names[currency] ?? "banknote")
   }
 
   /// R$ 37.358 / US$ 1.240: whole units in the phone's format (rounded toward zero).

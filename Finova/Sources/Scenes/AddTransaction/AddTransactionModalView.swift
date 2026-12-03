@@ -1173,7 +1173,7 @@ final class AddTransactionModalView: UIView {
 
     // The + on a wallet account: an income or expense in that wallet, in its own currency.
     if let currency = lockedWalletCurrency {
-      guard amount > 0, let wallet = WalletService.shared.wallets().first(where: { $0.currency == currency }) else {
+      guard amount > 0, let wallet = lockedWalletUuid.flatMap({ WalletService.shared.wallet(uuid: $0) }) else {
         return
       }
       let isIncome = incomeSelectorButton.variant == .selected
@@ -1433,8 +1433,13 @@ final class AddTransactionModalView: UIView {
   /// Set when the form adds to a wallet: the amount is in that currency (locked), the title shows
   /// it, and saving writes a wallet income or expense (never a main-balance row).
   private(set) var lockedWalletCurrency: String?
+  /// The wallet the form adds to (the account shown when + was tapped).
+  private(set) var lockedWalletUuid: String?
 
-  func lockToWallet(currency: String) {
+  func lockToWallet(walletUuid: String) {
+    guard let wallet = WalletService.shared.wallet(uuid: walletUuid) else { return }
+    lockedWalletUuid = walletUuid
+    let currency = wallet.currency
     lockedWalletCurrency = currency
     headerTitleLabel.text = "wallet.add.title".localized(ForeignCurrencyService.symbol(for: currency))
     headerTitleLabel.applyStyle()

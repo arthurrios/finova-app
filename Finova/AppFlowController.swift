@@ -353,10 +353,10 @@ extension AppFlowController: DashboardFlowDelegate, SettingsFlowDelegate, Profil
         nav.setViewControllers(base + [target], animated: false)
     }
 
-    func openAddWalletTransaction(currency: String) {
+    func openAddWalletTransaction(walletUuid: String) {
         let viewController = viewControllersFactory.makeAddTransactionModalViewController(
             flowDelegate: self)
-        viewController.contentView.lockToWallet(currency: currency)
+        viewController.contentView.lockToWallet(walletUuid: walletUuid)
         viewController.modalPresentationStyle = .overCurrentContext
         viewController.modalTransitionStyle = .crossDissolve
         navigationController?.present(viewController, animated: false) {

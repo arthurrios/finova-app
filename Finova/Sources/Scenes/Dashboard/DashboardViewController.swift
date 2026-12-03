@@ -1428,8 +1428,8 @@ extension DashboardViewController: DashboardViewDelegate {
         flowDelegate?.selectTab(index)
     }
 
-    func didSelectAccount(_ currency: String?) {
-        selectAccount(currency, animated: true)
+    func didSelectAccount(_ walletUuid: String?) {
+        selectAccount(walletUuid, animated: true)
     }
 
     // MARK: - Accounts (main balance / wallet currencies)
@@ -1443,22 +1443,22 @@ extension DashboardViewController: DashboardViewDelegate {
 
     /// Switches the dashboard in place: the header, month selector and tab bar stay; only the card
     /// and the list change (a cross-fade), with a selection haptic.
-    func selectAccount(_ currency: String?, animated: Bool) {
-        if animated { UISelectionFeedbackGenerator().selectionChanged() }
-        let code = currency.flatMap { c in WalletService.shared.walletCurrencies.contains(c) ? c : nil }
-        activeAccount = code
-        contentView.refreshAccountSwitcher(selected: code)
-        guard let code else {
+    /// `walletUuid`: nil = the main balance. An unknown or archived wallet falls back to it.
+    func selectAccount(_ walletUuid: String?, animated: Bool) {
+        let wallet = walletUuid.flatMap { id in WalletService.shared.wallets().first { $0.uuid == id } }
+        activeAccount = wallet?.uuid
+        contentView.refreshAccountSwitcher(selected: wallet?.uuid)
+        guard let wallet else {
             contentView.showAccountView(nil, animated: animated)
             walletAccountView = nil
             return
         }
         if let view = walletAccountView {
-            view.setCurrency(code)
+            view.setWallet(wallet.uuid)
             view.month = selectedMonthAnchor
             if animated { view.crossFade() }
         } else {
-            let view = WalletAccountView(currency: code, month: selectedMonthAnchor)
+            let view = WalletAccountView(walletUuid: wallet.uuid, month: selectedMonthAnchor)
             view.host = self
             walletAccountView = view
             contentView.showAccountView(view, animated: animated)
@@ -1468,7 +1468,7 @@ extension DashboardViewController: DashboardViewDelegate {
 
     func didTapAddTransaction() {
         if let activeAccount {
-            flowDelegate?.openAddWalletTransaction(currency: activeAccount)
+            flowDelegate?.openAddWalletTransaction(walletUuid: activeAccount)
             return
         }
         // If budget view is showing, open add allocation modal instead

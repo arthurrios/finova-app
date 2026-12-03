@@ -22645,6 +22645,24 @@
         }
       }
     },
+    "wallet.switcher.manage": {
+      "comment": "Last row of the account menu on the dashboard: opens the wallets tab",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage wallets"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerenciar carteiras"
+          }
+        }
+      }
+    },
     "wallet.transfer.amountsMissing": {
       "comment": "Error.",
       "extractionState": "manual",

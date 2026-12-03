@@ -12,7 +12,7 @@ protocol DashboardViewDelegate: AnyObject {
   /// A bottom-menu tab other than Início.
   func didSelectTab(_ index: Int)
   /// The header switcher: nil = the main balance, or a wallet currency.
-  func didSelectAccount(_ currency: String?)
+  func didSelectAccount(_ walletUuid: String?)
   func didTapProfile()
   func didTapNotifications()
   func dashboardViewDidRequestRefresh(_ dashboardView: DashboardView)

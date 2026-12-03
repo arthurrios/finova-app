@@ -262,7 +262,8 @@ final class DashboardView: UIView {
     contextTapArea.addSubview(accountContextChevron)
     headerItemsView.addSubview(notificationButton)
     headerItemsView.addSubview(accountSwitcher)
-    accountSwitcher.onSelect = { [weak self] code in self?.delegate?.didSelectAccount(code) }
+    accountSwitcher.onSelect = { [weak self] id in self?.delegate?.didSelectAccount(id) }
+    accountSwitcher.onManage = { [weak self] in self?.delegate?.didSelectTab(2) }
     walletObserver = NotificationCenter.default.addObserver(
       forName: .walletDataChanged, object: nil, queue: .main) { [weak self] _ in
       self?.refreshAccountSwitcher(selected: self?.selectedAccount)
@@ -727,7 +728,7 @@ final class DashboardView: UIView {
     }
   }
 
-  /// The account shown: nil = the main balance, or a wallet currency.
+  /// The account shown: nil = the main balance, or a wallet's uuid.
   private(set) var selectedAccount: String?
   private weak var accountView: UIView?
 

@@ -16,14 +16,14 @@ enum WalletNavigator {
     push(WalletViewController(walletUuid: uuid), from: vc)
   }
 
-  /// Início on an account: the dashboard, switched in place to the main balance (nil) or a wallet
-  /// currency. Used by the Carteiras tab rows.
-  static func showAccount(_ currency: String?, from vc: UIViewController) {
+  /// Início on an account: the dashboard, switched in place to the main balance (nil) or a wallet.
+  /// Used by the Carteiras tab rows.
+  static func showAccount(_ walletUuid: String?, from vc: UIViewController) {
     guard let nav = vc.navigationController,
           let dashboard = nav.viewControllers.last(where: { $0 is DashboardViewController }) as? DashboardViewController
     else { return }
     nav.popToViewController(dashboard, animated: false)
-    dashboard.selectAccount(currency, animated: false)
+    dashboard.selectAccount(walletUuid, animated: false)
   }
 
   static func showWallets(from vc: UIViewController) {
@@ -95,17 +95,13 @@ final class BalancesViewController: WalletScreenViewController {
         subtitle: several
           ? "wallet.balances.walletCount".localized(group.currency, group.wallets.count)
           : group.currency,
-        amount: WalletText.money(group.totalMinor, group.currency), chevron: true, action: open(group.currency)))
+        amount: WalletText.money(group.totalMinor, group.currency), chevron: true, action: open(group.wallets[0].uuid)))
       if several {
         for w in group.wallets {
           rows.append(WalletViews.row(
             icon: nil, title: "    " + w.name, subtitle: nil,
             amount: WalletText.money(service.balance(walletUuid: w.uuid), w.currency),
-            chevron: true, background: Colors.gray200,
-            action: { [weak self] in
-              guard let self else { return }
-              WalletNavigator.showWallet(w.uuid, from: self)
-            }))
+            chevron: true, background: Colors.gray200, action: open(w.uuid)))
         }
       }
       if let quote = ForeignCurrencyService.shared.cachedLatest(for: group.currency) {
@@ -936,7 +932,8 @@ final class WalletMonthCard: UIView, DaySliderDelegate {
 /// bar are the dashboard's own and never move.
 final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegate {
   private let service = WalletService.shared
-  private(set) var currency: String
+  private(set) var walletUuid: String
+  private var currency: String
   var month: Int { didSet { selectedDay = nil; reload() } }
   /// The slider's day; nil means today in the current month, the last day otherwise.
   private var selectedDay: Int?
@@ -962,8 +959,9 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   private var visibility: ValueVisibilityObservation?
   private static let rowHeight: CGFloat = 67
 
-  init(currency: String, month: Int) {
-    self.currency = currency
+  init(walletUuid: String, month: Int) {
+    self.walletUuid = walletUuid
+    self.currency = WalletService.shared.wallet(uuid: walletUuid)?.currency ?? WalletService.shared.mainCurrency
     self.month = month
     super.init(frame: .zero)
     translatesAutoresizingMaskIntoConstraints = false
@@ -980,8 +978,9 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
 
   deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 
-  func setCurrency(_ code: String) {
-    currency = code
+  func setWallet(_ uuid: String) {
+    walletUuid = uuid
+    currency = service.wallet(uuid: uuid)?.currency ?? service.mainCurrency
     kindFilter = nil
     searchInput.textField.text = nil
     reload()
@@ -1149,13 +1148,13 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     filterButton.tintColor = kindFilter == nil ? Colors.gray600 : Colors.mainMagenta
   }
 
-  private var wallets: [Wallet] { service.wallets().filter { $0.currency == currency } }
+  private var wallets: [Wallet] { service.wallets().filter { $0.uuid == walletUuid } }
 
   func reload() {
     updateCard()
 
     let query = (searchInput.textField.text ?? "").trimmingCharacters(in: .whitespaces).lowercased()
-    rows = service.entries(currency: currency)
+    rows = service.entries(walletUuid: walletUuid)
       .filter { $0.monthAnchor == month }
       .filter { kindFilter == nil || (kindFilter == .income) == ($0.signedAmount >= 0) }
       .filter { query.isEmpty || title(of: $0).lowercased().contains(query) }
