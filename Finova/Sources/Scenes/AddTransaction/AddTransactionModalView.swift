@@ -1998,6 +1998,9 @@ final class AddTransactionModalView: UIView {
       : "editTransaction.alert.installments.message".localized
 
     let alert = UIAlertController(title: alertTitle, message: alertMessage, preferredStyle: .alert)
+    if mode == .recurring, transactionData.splitEdited {
+      alert.message = "wallet.split.recurringScope".localized
+    }
 
     if mode == .installments {
       // For installments, only allow editing all (no single edit option)
@@ -2014,15 +2017,6 @@ final class AddTransactionModalView: UIView {
 
       alert.addAction(editAllAction)
       alert.addAction(cancelAction)
-    } else if transactionData.splitEdited {
-      // A split belongs to one month: only "this one" can carry it.
-      alert.message = "wallet.split.recurringOnlyThis".localized
-      alert.addAction(UIAlertAction(title: "wallet.split.onlyThisMonth".localized, style: .default) { [weak self] _ in
-        self?.performSingleEdit(
-          transactionId: transactionId, transactionData: transactionData,
-          installmentData: installmentData, mode: mode)
-      })
-      alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
     } else {
       // For recurring transactions, allow three options
       // Edit only this transaction

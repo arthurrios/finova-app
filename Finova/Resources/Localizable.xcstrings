@@ -23023,6 +23023,24 @@
         }
       }
     },
+    "wallet.split.recurringScope": {
+      "comment": "Edit alert of a recurring income whose split changed: the user picks which months get the split",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which months get this split?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quais meses recebem esta divisão?"
+          }
+        }
+      }
+    },
     "wallet.split.removeFromWalletBody": {
       "comment": "Alert message: the part goes back to the account the income was added to",
       "extractionState": "manual",

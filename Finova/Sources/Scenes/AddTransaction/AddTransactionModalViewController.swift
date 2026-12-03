@@ -438,6 +438,16 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
         switch result {
         case .success:
           Self.refreshForeignIfNeeded(data)
+          // A split set in this edit goes to every month in the chosen scope.
+          if let parts = data.splitParts, data.splitEdited, editOption != .currentSelection {
+            do {
+              try WalletService.shared.applySplitToSeries(
+                editedIncomeId: id, parts: parts, futureOnly: editOption == .futureOnly,
+                previousDate: data.splitPreviousDate)
+            } catch {
+              logError("Series split not saved: \(error)")
+            }
+          }
           // A series edit updates each month's row in place; a month that was split gets its
           // parts re-priced if its amount changed.
           WalletService.shared.resyncSplits(incomeIds: Array(WalletService.shared.splitIncomeIds()))

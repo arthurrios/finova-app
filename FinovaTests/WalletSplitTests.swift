@@ -216,6 +216,34 @@ final class WalletSplitTests: XCTestCase {
     XCTAssertTrue(wallets.splitEntries(incomeId: income).isEmpty, "no longer linked")
   }
 
+  /// A recurring salary split for "this and future": the edited month and every later month get
+  /// the same parts; earlier months and the series placeholder get none.
+  func testSeriesSplitCopiesThePartsToLaterMonths() throws {
+    let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let parent = try addUSDSalary(on: day(2))
+    let march = try addUSDSalary(on: day(3))
+    let april = try addUSDSalary(on: day(4))
+    let may = try addUSDSalary(on: day(5))
+    for (row, period) in [(march, 3), (april, 4), (may, 5)] {
+      XCTAssertTrue(db.runStatement(
+        "UPDATE Transactions SET parent_transaction_id = ?, series_period = ? WHERE id = ?;", [parent, period, row]))
+    }
+
+    try wallets.applySplitToSeries(
+      editedIncomeId: april, parts: [IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 100_000)], futureOnly: true)
+
+    XCTAssertTrue(wallets.splitEntries(incomeId: march).isEmpty, "an earlier month is not touched")
+    XCTAssertEqual(wallets.splitEntries(incomeId: april).count, 1)
+    XCTAssertEqual(wallets.splitEntries(incomeId: may).count, 1)
+    XCTAssertTrue(wallets.splitEntries(incomeId: parent).isEmpty, "the series placeholder never gets parts")
+    XCTAssertEqual(wallets.balance(walletUuid: usd.uuid), 200_000, "US$ 1.000 in April and in May")
+
+    try wallets.applySplitToSeries(
+      editedIncomeId: april, parts: wallets.splitParts(incomeId: april), futureOnly: false)
+    XCTAssertEqual(wallets.splitEntries(incomeId: march).count, 1, "all months now")
+    XCTAssertEqual(wallets.splitEntries(incomeId: may).count, 1, "May was replaced, not doubled")
+  }
+
   /// The migration adds the two split columns to an existing wallet database.
   func testMigrationAddsTheSplitColumns() {
     let columns = db.queryRows("PRAGMA table_info(WalletEntries);", []).compactMap { $0["name"] as? String }

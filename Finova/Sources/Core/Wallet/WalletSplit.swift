@@ -166,6 +166,39 @@ extension WalletService {
     notifyChanged(mainLedger: true)
   }
 
+  /// A recurring income split for "this and future" (`futureOnly`) or "all": the edited month keeps
+  /// `parts` as they are; every other month of the series that exists (generation runs 36 months
+  /// ahead) gets the same parts, in the income's currency. A converted part uses that month's
+  /// closing rate when cached, else the edited month's rate (re-priced when that month locks). The
+  /// series parent is a placeholder outside the ledger, so it never gets parts.
+  func applySplitToSeries(editedIncomeId: Int, parts: [IncomeSplitPart], futureOnly: Bool, previousDate: Int? = nil) throws {
+    guard let row = db.queryRows("""
+      SELECT parent_transaction_id AS parent, COALESCE(series_period, budget_month_date) AS period
+        FROM Transactions WHERE id = ?;
+      """, [editedIncomeId]).first else { throw WalletError.notFound }
+    let parent = row["parent"] as? Int ?? editedIncomeId
+    let period = row["period"] as? Int ?? 0
+    let months = db.queryRows("""
+      SELECT id, date, COALESCE(series_period, budget_month_date) AS period FROM Transactions
+       WHERE parent_transaction_id = ? AND type = 'income' AND (is_deleted IS NULL OR is_deleted = 0);
+      """, [parent])
+    try saveSplit(incomeId: editedIncomeId, parts: parts, previousDate: previousDate)
+    for month in months {
+      guard let id = month["id"] as? Int, id != editedIncomeId else { continue }
+      if futureOnly, (month["period"] as? Int ?? 0) < period { continue }
+      let day = Date(timeIntervalSince1970: TimeInterval(month["date"] as? Int ?? 0))
+      let template = parts.map { part -> IncomeSplitPart in
+        var copy = part
+        copy.transferUuid = nil
+        if let wallet = wallet(uuid: part.walletUuid), let rate = dayRate(wallet.currency, on: day) {
+          copy.rateMicros = rate
+        }
+        return copy
+      }
+      try saveSplit(incomeId: id, parts: template)
+    }
+  }
+
   /// The closing rate of `date` for `currency`, when it is cached (main per 1 unit × 1,000,000).
   func dayRate(_ currency: String, on date: Date) -> Int? {
     db.cachedFxRate(base: currency, quote: mainCurrency, requested: "close:" + FxDay.string(from: date))?.quote.rateMicros
