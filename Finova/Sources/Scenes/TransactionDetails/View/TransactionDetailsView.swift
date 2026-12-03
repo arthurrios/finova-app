@@ -1407,7 +1407,9 @@ extension TransactionDetailsView {
     }
     walletTransferNote.isHidden = true
     editButton.isHidden = false
-    let canSend = transaction.type == .income && transaction.creditCardId == nil && WalletService.shared.hasWallets
+    // A split income is divided in its edit form, not sent as a transfer.
+    let isSplit = transaction.id.map { !WalletService.shared.splitEntries(incomeId: $0).isEmpty } ?? false
+    let canSend = transaction.type == .income && transaction.creditCardId == nil && WalletService.shared.hasWallets && !isSplit
     sendToWalletRow.container.isHidden = !canSend
     sendToWalletRow.label.text = "wallet.details.sendToWallet".localized
     sendToWalletRow.value.text = nil
