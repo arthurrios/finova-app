@@ -153,10 +153,11 @@ currencies balances"**. Interpretation (coordinator's reading, kept here):
     each month to pay his bills in reais, the main follows-income stays at about zero, so the main
     budget cannot follow his income. That is why Q4 exists.
 
-**Q4 (open, with Arthur). Does converted money count in the R$ "budget follows income"?**
+**Q4. Does converted money count in the R$ "budget follows income"?** Decided: **(b)** (Arthur,
+2026-12-02: "B, but separate budgets for each real money currency").
 - (a) No. A wallet→Main transfer never counts as income. His R$ budget does not follow a salary he
   receives in dollars; he sets the R$ budget by hand.
-- **(b) (pick, coordinator's): yes. A wallet→Main transfer counts as R$ income for follows-income
+- **(b) (decided): yes. A wallet→Main transfer counts as R$ income for follows-income
   only, at the reais actually received.** Never as spending, and never as income anywhere else
   (balances, charts, reports, import).
   - **What (b) also needs so no money counts twice** (added by me, not in the coordinator's
@@ -301,9 +302,20 @@ balances"**. So:
 - Wallet income counts on arrival, **in its own currency's budget**, not in the main one (§5).
   This replaces the earlier fix (a).
 - Budgets per currency are in v1 (§5, §9 step 9). Wallets of one currency share one budget.
-- **Open: Q4** (§5): what a currency's follows-income follows. Pick (b): a wallet→Main transfer counts as
-  R$ income for follows-income only, with the matching minus on the USD side and a carried minus;
-  buying dollars lowers the R$ budget.
+- **Q4 = (b), decided 2026-12-02** ("B, but separate budgets for each real money currency"). Each
+  currency's follows-income = income from outside + transfers in − transfers out, for follows-income
+  only (never spending or income anywhere else):
+  - a transfer **out** lowers the sending currency's follows-income by the money sent;
+  - a transfer **in** raises the receiving currency's follows-income by the money actually received;
+  - a month that ends below 0 shows 0 and carries the minus into that currency's next month(s).
+  Buying dollars therefore lowers the R$ budget.
+- **Each currency that holds real money has its own budget: confirmed, already in the plan.** The
+  main balance's currency (R$) keeps today's budget (`Budgets` / `BudgetAllocations`, untouched),
+  and each wallet currency gets one budget in that currency (`CurrencyBudgets` /
+  `CurrencyBudgetAllocations`, §5). Wallets of one currency share that currency's budget, matching
+  the Balances screen. A wallet in the main currency is not allowed in v1, so R$ never has two
+  budgets. "Real money" is read as the currencies he actually holds (main + wallets); the ≈ total on
+  the Balances screen is only an estimate and has no budget.
 
 The options below are kept for the record.
 
