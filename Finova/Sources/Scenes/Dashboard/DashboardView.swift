@@ -174,6 +174,10 @@ final class DashboardView: UIView {
     return btn
   }()
 
+  /// Main balance ↔ wallet currencies ("R$ | US$"), left of the bell. Hidden with no wallet.
+  let accountSwitcher = AccountSwitcher(compact: true)
+  private var walletObserver: NSObjectProtocol?
+
   /// The bottom menu. Same place and look as the one `AppNavigationController` shows on the other
   /// tab screens, so switching tabs does not move it.
   private let tabBar = FinovaTabBar.makeMain()
@@ -257,6 +261,14 @@ final class DashboardView: UIView {
     contextTapArea.addSubview(accountContextLabel)
     contextTapArea.addSubview(accountContextChevron)
     headerItemsView.addSubview(notificationButton)
+    headerItemsView.addSubview(accountSwitcher)
+    accountSwitcher.onSelect = { [weak self] code in
+      guard let self else { return }
+      self.refreshAccountSwitcher()  // The dashboard is always the main balance.
+      if let code { self.delegate?.didSelectAccount(code) }
+    }
+    walletObserver = NotificationCenter.default.addObserver(
+      forName: .walletDataChanged, object: nil, queue: .main) { [weak self] _ in self?.refreshAccountSwitcher() }
     headerItemsView.addSubview(notificationBadge)
     notificationBadge.addSubview(notificationBadgeLabel)
     headerItemsView.addSubview(profileTapButton)
@@ -412,6 +424,9 @@ final class DashboardView: UIView {
       profileTapArea.leadingAnchor.constraint(equalTo: headerItemsView.layoutMarginsGuide.leadingAnchor),
       profileTapArea.topAnchor.constraint(equalTo: headerItemsView.layoutMarginsGuide.topAnchor),
       profileTapArea.trailingAnchor.constraint(lessThanOrEqualTo: notificationButton.leadingAnchor, constant: -Metrics.spacing3),
+      profileTapArea.trailingAnchor.constraint(lessThanOrEqualTo: accountSwitcher.leadingAnchor, constant: -Metrics.spacing3),
+      accountSwitcher.centerYAnchor.constraint(equalTo: notificationButton.centerYAnchor),
+      accountSwitcher.trailingAnchor.constraint(equalTo: notificationButton.leadingAnchor, constant: -Metrics.spacing3),
 
       avatar.leadingAnchor.constraint(equalTo: profileTapArea.leadingAnchor),
       avatar.topAnchor.constraint(equalTo: profileTapArea.topAnchor),
@@ -712,6 +727,12 @@ final class DashboardView: UIView {
       addButtonTrailing.isActive = false
       addButtonCentered.isActive = true
     }
+  }
+
+  /// Shows the switcher only when a wallet exists, with fresh balances.
+  func refreshAccountSwitcher() {
+    accountSwitcher.refresh(selected: nil)
+    accountSwitcher.isHidden = accountSwitcher.accountCount < 2
   }
 
   @objc

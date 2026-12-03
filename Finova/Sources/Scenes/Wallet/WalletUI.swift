@@ -72,6 +72,8 @@ class WalletScreenViewController: UIViewController {
   let stack = UIStackView()
   private let scrollView = UIScrollView()
   private var observer: NSObjectProtocol?
+  private weak var backGlass: UIView?
+  private weak var headerTexts: UIView?
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -84,6 +86,7 @@ class WalletScreenViewController: UIViewController {
     view.addSubview(header)
 
     let glass = UIView()
+    backGlass = glass
     glass.translatesAutoresizingMaskIntoConstraints = false
     let back = UIButton(type: .system)
     back.setImage(UIImage(named: "chevronLeft")?.withRenderingMode(.alwaysTemplate), for: .normal)
@@ -101,6 +104,7 @@ class WalletScreenViewController: UIViewController {
     subtitleLabel.font = Fonts.textSM.font
     subtitleLabel.textColor = Colors.gray500
     let texts = UIStackView(axis: .vertical, spacing: Metrics.spacing1, arrangedSubviews: [titleLabel, subtitleLabel])
+    headerTexts = texts
     texts.translatesAutoresizingMaskIntoConstraints = false
     header.addSubview(texts)
 
@@ -366,8 +370,11 @@ final class AccountSwitcher: UIView {
   var onSelect: ((String?) -> Void)?
   private let control = UISegmentedControl()
   private var codes: [String?] = []
+  /// Header size: currency symbols only ("R$ | US$"), as tall as the header's round buttons.
+  private let compact: Bool
 
-  init() {
+  init(compact: Bool = false) {
+    self.compact = compact
     super.init(frame: .zero)
     translatesAutoresizingMaskIntoConstraints = false
     control.translatesAutoresizingMaskIntoConstraints = false
@@ -386,9 +393,18 @@ final class AccountSwitcher: UIView {
       control.leadingAnchor.constraint(equalTo: leadingAnchor),
       control.trailingAnchor.constraint(equalTo: trailingAnchor),
       control.bottomAnchor.constraint(equalTo: bottomAnchor),
-      control.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
+      control.heightAnchor.constraint(equalToConstant: compact ? Metrics.spacing9 : Metrics.inputHeight),
     ])
+    if compact {
+      control.apportionsSegmentWidthsByContent = true
+      control.setContentHuggingPriority(.required, for: .horizontal)
+      setContentHuggingPriority(.required, for: .horizontal)
+      setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
   }
+
+  /// The number of accounts shown (1 = no wallet: the switcher has nothing to switch).
+  var accountCount: Int { codes.count }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -401,7 +417,9 @@ final class AccountSwitcher: UIView {
     codes = items.map(\.0)
     control.removeAllSegments()
     for (i, item) in items.enumerated() {
-      control.insertSegment(withTitle: ValueMask.isActive ? Self.symbolOnly(item.0) : item.1, at: i, animated: false)
+      let title = compact || ValueMask.isActive ? Self.symbolOnly(item.0) : item.1
+      control.insertSegment(withTitle: title, at: i, animated: false)
+      if compact { control.setWidth(0, forSegmentAt: i) }
     }
     control.selectedSegmentIndex = codes.firstIndex(where: { $0 == selected }) ?? 0
   }
@@ -431,31 +449,9 @@ final class AccountSwitcher: UIView {
   }
 }
 
-/// The dashboard's account switcher, shown only when a wallet exists (mockup a, now a switcher).
-final class DashboardBalancesRow: UIView {
-  var onSelectCurrency: ((String) -> Void)?
-  private let switcher = AccountSwitcher()
 
-  init() {
-    super.init(frame: .zero)
-    translatesAutoresizingMaskIntoConstraints = false
-    addSubview(switcher)
-    NSLayoutConstraint.activate([
-      switcher.topAnchor.constraint(equalTo: topAnchor),
-      switcher.leadingAnchor.constraint(equalTo: leadingAnchor),
-      switcher.trailingAnchor.constraint(equalTo: trailingAnchor),
-      switcher.bottomAnchor.constraint(equalTo: bottomAnchor),
-    ])
-    switcher.onSelect = { [weak self] code in
-      guard let self else { return }
-      self.switcher.refresh(selected: nil)  // The dashboard is always "Principal".
-      if let code { self.onSelectCurrency?(code) }
-    }
+extension WalletScreenViewController: TabRootScreen {
+  func hideBackButtonForTabRoot() {
+    if let backGlass, let headerTexts { backGlass.collapseHeaderButton(followedBy: headerTexts) }
   }
-
-  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-  func refresh() { switcher.refresh(selected: nil) }
-
-  static func whole(_ minor: Int, _ currency: String) -> String { AccountSwitcher.whole(minor, currency) }
 }

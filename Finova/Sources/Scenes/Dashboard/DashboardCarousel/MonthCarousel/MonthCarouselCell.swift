@@ -316,32 +316,6 @@ class MonthCarouselCell: UICollectionViewCell {
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
     }()
-
-    /// "SALDOS  R$ 37.358 · US$ 1.240" above the search bar, only when the user has a wallet
-    /// (docs/usd-wallet-plan.md §6, mockup a). It lives inside the search container so the page's
-    /// hand-computed heights stay right: the container just grows by the row.
-    private let balancesRow = DashboardBalancesRow()
-    private static let balancesRowBlock: CGFloat = Metrics.inputHeight + Metrics.spacing3
-    private var searchContainerHeightConstraint: NSLayoutConstraint?
-    private var searchInputTopConstraint: NSLayoutConstraint?
-    private var walletObserver: NSObjectProtocol?
-    private var showsBalancesRow = false
-    private var searchBlockHeight: CGFloat {
-        Metrics.inputHeight + (showsBalancesRow ? Self.balancesRowBlock : 0)
-    }
-
-    /// Shows or hides the balances row and resizes the search block. The dashboard calls this when it
-    /// hands out the cell; `.walletDataChanged` calls it after any wallet change.
-    func refreshBalancesRow() {
-        let show = WalletService.shared.hasWallets
-        if show { balancesRow.refresh() }
-        guard show != showsBalancesRow || searchContainerHeightConstraint?.constant != searchBlockHeight else { return }
-        showsBalancesRow = show
-        balancesRow.isHidden = !show
-        searchContainerHeightConstraint?.constant = searchBlockHeight
-        searchInputTopConstraint?.constant = show ? Self.balancesRowBlock : 0
-        setNeedsLayout()
-    }
     
     private lazy var clearButton: UIButton = {
         let button = UIButton(type: .system)
@@ -650,7 +624,6 @@ class MonthCarouselCell: UICollectionViewCell {
 
     deinit {
         NotificationCenter.default.removeObserver(self)
-        if let walletObserver { NotificationCenter.default.removeObserver(walletObserver) }
     }
 
     private func setupNotificationObservers() {
@@ -883,15 +856,6 @@ class MonthCarouselCell: UICollectionViewCell {
         contentView.addSubview(searchContainerView)
         searchContainerView.addSubview(searchInput)
         searchContainerView.addSubview(filterButton)
-        searchContainerView.addSubview(balancesRow)
-        balancesRow.isHidden = true
-        balancesRow.onSelectCurrency = { [weak self] code in
-            var responder: UIResponder? = self
-            while let r = responder, !(r is UIViewController) { responder = r.next }
-            if let vc = responder as? UIViewController { WalletNavigator.showCurrencyDashboard(code, from: vc) }
-        }
-        walletObserver = NotificationCenter.default.addObserver(
-            forName: .walletDataChanged, object: nil, queue: .main) { [weak self] _ in self?.refreshBalancesRow() }
         contentView.addSubview(transactionTableView)
         
         contentView.addSubview(tableHeaderView)
@@ -988,28 +952,15 @@ class MonthCarouselCell: UICollectionViewCell {
         NSLayoutConstraint.activate([
             searchContainerView.leadingAnchor.constraint(equalTo: listColumnGuide.leadingAnchor),
             searchContainerView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor),
-            {
-                let c = searchContainerView.heightAnchor.constraint(equalToConstant: Metrics.inputHeight)
-                searchContainerHeightConstraint = c
-                return c
-            }(),
-
-            balancesRow.topAnchor.constraint(equalTo: searchContainerView.topAnchor),
-            balancesRow.leadingAnchor.constraint(equalTo: searchContainerView.leadingAnchor),
-            balancesRow.trailingAnchor.constraint(equalTo: searchContainerView.trailingAnchor),
-            balancesRow.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
-
-            {
-                let c = searchInput.topAnchor.constraint(equalTo: searchContainerView.topAnchor)
-                searchInputTopConstraint = c
-                return c
-            }(),
+            searchContainerView.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
+            
+            searchInput.topAnchor.constraint(equalTo: searchContainerView.topAnchor),
             searchInput.leadingAnchor.constraint(equalTo: searchContainerView.leadingAnchor),
             searchInput.bottomAnchor.constraint(equalTo: searchContainerView.bottomAnchor),
             searchInput.trailingAnchor.constraint(
                 equalTo: filterButton.leadingAnchor, constant: -Metrics.spacing2),
             
-            filterButton.centerYAnchor.constraint(equalTo: searchInput.centerYAnchor),
+            filterButton.centerYAnchor.constraint(equalTo: searchContainerView.centerYAnchor),
             filterButton.trailingAnchor.constraint(equalTo: searchContainerView.trailingAnchor),
             filterButton.widthAnchor.constraint(equalToConstant: Metrics.inputHeight),
             filterButton.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
@@ -1085,7 +1036,6 @@ class MonthCarouselCell: UICollectionViewCell {
     }
     
     func configure(with model: MonthBudgetCardType, transactions: [Transaction]) {
-        refreshBalancesRow()
         monthCard.configure(data: model)
         self.transactions = transactions
         self.currentMonthAnchor = model.date.monthAnchor
@@ -1266,7 +1216,7 @@ class MonthCarouselCell: UICollectionViewCell {
             return Metrics.transactionsTableHeight
         }
         let spacingAfterCard = Metrics.spacing4
-        let searchContainerHeight = searchBlockHeight
+        let searchContainerHeight = Metrics.inputHeight
         let spacingAfterSearch = Metrics.spacing3
         let tableHeaderHeight = Metrics.spacing11
         let bottomPadding = Metrics.spacing4

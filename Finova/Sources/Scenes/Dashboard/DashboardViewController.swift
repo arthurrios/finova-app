@@ -130,6 +130,7 @@ final class DashboardViewController: UIViewController {
 
         // Update notification badge count
         updateNotificationBadge()
+        contentView.refreshAccountSwitcher()
 
         // Refresh avatar in case it was changed in Profile screen (async to avoid blocking main thread)
         DispatchQueue.global(qos: .userInitiated).async {
@@ -1423,6 +1424,10 @@ extension DashboardViewController: DashboardViewDelegate {
         flowDelegate?.selectTab(index)
     }
 
+    func didSelectAccount(_ currency: String) {
+        WalletNavigator.showCurrencyDashboard(currency, from: self)
+    }
+
     func didTapAddTransaction() {
         // If budget view is showing, open add allocation modal instead
         if let currentCell = currentCell, currentCell.isShowingBudgetView {
@@ -1517,7 +1522,6 @@ extension DashboardViewController: UICollectionViewDataSource {
             
             cell.monthCard.delegate = self
             cell.searchDelegate = self
-            cell.refreshBalancesRow()
             cell.onAllocationTapped = { [weak self] allocation in
                 self?.flowDelegate?.navigateToAllocationDetails(allocation: allocation)
             }

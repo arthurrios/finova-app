@@ -179,6 +179,33 @@ final class WalletTests: XCTestCase {
     XCTAssertEqual(clean(WalletText.perUnit(3_500_000, "JPY", locale: br)), "JP¥ 3,5")
   }
 
+  // MARK: - Currency-aware formatters (wallet dashboard rows)
+
+  func testLocalizedStringWithoutACodeStillUsesTheAppCurrency() {
+    let br = Locale(identifier: "pt_BR")
+    let app = AppConfig.currencyCode
+    XCTAssertEqual(
+      CurrencyUtils.localizedString(amountMinor: 123_456, locale: br),
+      CurrencyUtils.localizedString(amountMinor: 123_456, locale: br, currencyCode: app))
+  }
+
+  func testLocalizedStringFormatsAWalletCurrencyInThePhoneLocale() {
+    let text = CurrencyUtils.localizedString(
+      amountMinor: 123_456, locale: Locale(identifier: "pt_BR"), currencyCode: "USD")
+    XCTAssertEqual(text.replacingOccurrences(of: "\u{00A0}", with: " "), "US$ 1.234,56")
+  }
+
+  func testMaskedAttributedStringUsesTheGivenCurrencyAndStillMasks() {
+    let shown = 4_290.maskedCurrencyAttributedString(hidden: false, currencyCode: "USD").string
+    XCTAssertTrue(shown.contains("$"), shown)  // "US$" in pt_BR, "$" in en_US.
+    XCTAssertFalse(shown.contains("R$"), shown)
+    XCTAssertEqual(4_290.maskedCurrencyAttributedString(hidden: true, currencyCode: "USD").string, ValueMask.placeholder)
+    // No code: exactly the old behaviour.
+    XCTAssertEqual(
+      4_290.maskedCurrencyAttributedString(hidden: false).string,
+      4_290.currencyAttributedString().string)
+  }
+
   // MARK: - Wallets and the one balance
 
   func testAWalletInTheMainCurrencyIsRefused() {

@@ -66,6 +66,11 @@ final class BudgetsView: UIView {
         return button
     }()
 
+    /// As a bottom-menu tab root there is no back button.
+    func hideBackButtonForTabRoot() {
+        backButtonGlassContainer.collapseHeaderButton(followedBy: headerTextStackView)
+    }
+
     private lazy var backButtonGlassContainer: UIView = {
         let container = UIView()
         container.translatesAutoresizingMaskIntoConstraints = false

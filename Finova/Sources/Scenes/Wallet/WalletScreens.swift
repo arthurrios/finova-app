@@ -884,7 +884,9 @@ final class WalletDashboardViewController: UIViewController, MonthSelectorDelega
   private let currency: String
   private let scroll = UIScrollView()
   private let stack = UIStackView()
-  private let switcher = AccountSwitcher()
+  private let switcher = AccountSwitcher(compact: true)
+  private let headerTitle = UILabel()
+  private let headerSubtitle = UILabel()
   private let monthSelector = MonthSelectorView()
   private let card = WalletMonthCard()
   private let searchInput = Input(
@@ -914,6 +916,33 @@ final class WalletDashboardViewController: UIViewController, MonthSelectorDelega
     view.backgroundColor = Colors.gray100
     navigationController?.setNavigationBarHidden(true, animated: false)
 
+    // Header like the dashboard's: a title on the left, the account switcher at the same place
+    // (left of where the dashboard has its bell), on the same gray100 band.
+    let header = UIView()
+    header.backgroundColor = Colors.gray100
+    header.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(header)
+    headerTitle.fontStyle = Fonts.titleSM
+    headerTitle.textColor = Colors.gray700
+    headerSubtitle.font = Fonts.textSM.font
+    headerSubtitle.textColor = Colors.gray500
+    let titles = UIStackView(axis: .vertical, spacing: Metrics.spacing1, arrangedSubviews: [headerTitle, headerSubtitle])
+    let headerRow = UIStackView(axis: .horizontal, spacing: Metrics.spacing3, arrangedSubviews: [titles, switcher])
+    headerRow.alignment = .center
+    headerRow.translatesAutoresizingMaskIntoConstraints = false
+    header.addSubview(headerRow)
+    NSLayoutConstraint.activate([
+      header.topAnchor.constraint(equalTo: view.topAnchor),
+      header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      headerRow.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: Metrics.spacing3),
+      headerRow.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: Metrics.spacing5),
+      // The dashboard's bell sits here; the switcher keeps the same distance from the edge.
+      headerRow.trailingAnchor.constraint(
+        equalTo: header.trailingAnchor, constant: -(Metrics.spacing5 + Metrics.logoutButtonSize + Metrics.spacing3)),
+      headerRow.bottomAnchor.constraint(equalTo: header.bottomAnchor, constant: -Metrics.spacing6),
+    ])
+
     scroll.translatesAutoresizingMaskIntoConstraints = false
     scroll.keyboardDismissMode = .onDrag
     view.addSubview(scroll)
@@ -922,7 +951,7 @@ final class WalletDashboardViewController: UIViewController, MonthSelectorDelega
     stack.translatesAutoresizingMaskIntoConstraints = false
     scroll.addSubview(stack)
     NSLayoutConstraint.activate([
-      scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+      scroll.topAnchor.constraint(equalTo: header.bottomAnchor),
       scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -976,10 +1005,9 @@ final class WalletDashboardViewController: UIViewController, MonthSelectorDelega
     emptyWrap.layoutMargins = UIEdgeInsets(top: Metrics.spacing4, left: Metrics.spacing5, bottom: Metrics.spacing4, right: Metrics.spacing5)
     let list = WalletViews.card([listHeader, WalletViews.divider(), table, emptyWrap], padded: false, spacing: 0)
 
-    // Same order as the dashboard: month selector, card, then the switcher where the main one has it.
-    for v in [monthSelector, card, switcher, actions, searchInput, list] as [UIView] { stack.addArrangedSubview(v) }
-    stack.setCustomSpacing(Metrics.spacing4, after: card)
-    stack.setCustomSpacing(Metrics.spacing3, after: switcher)
+    // Same order as the dashboard: month selector, card, then the list area.
+    for v in [monthSelector, card, actions, searchInput, list] as [UIView] { stack.addArrangedSubview(v) }
+    stack.setCustomSpacing(Metrics.spacing3, after: card)
 
     let current = Date().monthAnchor
     months = (-12...2).map { BudgetsViewModel.monthAnchor(current, plusMonths: $0) }
@@ -1026,6 +1054,9 @@ final class WalletDashboardViewController: UIViewController, MonthSelectorDelega
       return
     }
     switcher.refresh(selected: currency)
+    headerTitle.text = "wallet.screen.subtitle".localized(currency).uppercased()
+    headerTitle.applyStyle()
+    headerSubtitle.text = wallets.map(\.name).joined(separator: " · ")
 
     // The balance at the end of the month (today for the current month), like the dashboard card.
     let current = Date().monthAnchor

@@ -131,3 +131,7 @@ extension ProfileViewController: UIImagePickerControllerDelegate, UINavigationCo
         dismiss(animated: true)
     }
 }
+
+extension ProfileViewController: TabRootScreen {
+    func hideBackButtonForTabRoot() { contentView.hideBackButtonForTabRoot() }
+}

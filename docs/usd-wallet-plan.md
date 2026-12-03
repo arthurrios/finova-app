@@ -400,19 +400,21 @@ Each wallet is one account with its own costs. They prefill transfers; each tran
 **Not spending (decided, Arthur 2026-12-02):** fees and IOF stay out of budgets. They are not budget
 spending in any currency. They show only on the wallet entry and the transfer details.
 
-## 14. Screens and where they are reached from (iOS build)
+## 14. Screens and where they are reached from (iOS build, 2026-12-03)
+
+Bottom menu (all tabs): Início · Orçamentos · + · Carteiras · Perfil. A tab root has no back button.
+The dashboard has no row under the month card (Arthur: it took space from the transactions list).
 
 ```
-Dashboard ─ "SALDOS" row ─────────────► Balances (b) ─► wallet (c)
+Início (dashboard) ─ header switcher "R$ | US$" (left of the bell; only with a wallet)
+   └─ US$ ─► USD dashboard (same layout: header switcher, month selector, dark month card,
+             Transferir / + Gasto / + Receita, search, the same transaction rows) ─ R$ ─► back
+   USD dashboard ─ card ─► Currency budget (f/j)    ─ row ─► Entry details (l) ─ Editar / Excluir
+Carteiras tab ─► Balances (b) ─ wallet row ─► Wallet (c) ─ Editar carteira ─► Edit wallet (i)
+                              ─ "+ Nova carteira" ─► Create wallet (h)
 Settings ─ CARTEIRAS ─ "Minhas carteiras" ─► Wallets list (g; first-time explainer when empty)
-   Wallets list ─ row ─► wallet (c)       ─ "+ Nova carteira" ─► Create wallet (h)
-   Wallets list ─ "Ver saldos" ─► Balances (b)
-Wallet (c) ─ Transferir ─► Transfer form (d/m; wallet picker when 2+ wallets; "Mudar custos desta transferência")
-          ─ + Gasto / + Receita ─► Entry form (k)
-          ─ budget card ─► Currency budget (f/j: amount, follows income + %, categories)
-          ─ entry row ─► Entry details (l: both legs + costs for a transfer) ─ Editar / Excluir
-          ─ Editar carteira ─► Edit wallet (i: rename, opening balance + date, costs, archive/unarchive, delete)
-          ─ empty: "Nenhum movimento ainda" (o)
+Wallet (c) ─ Transferir ─► Transfer form (d/m; wallet picker with 2+ wallets; per-transfer costs)
+          ─ + Gasto / + Receita ─► Entry form (k)   ─ empty: "Nenhum movimento ainda" (o)
 Add transaction (foreign income) ─ "Recebido em: Carteira" (e)
 Transaction details (income) ─ "Enviar parte para uma carteira" ─► Transfer form (n)
 ```

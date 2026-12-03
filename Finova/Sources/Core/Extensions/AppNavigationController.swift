@@ -47,6 +47,10 @@ final class AppNavigationController: UINavigationController, UINavigationControl
   /// so nothing hides behind the menu.
   func markTabRoot(_ viewController: UIViewController, index: Int) {
     tabIndexes[ObjectIdentifier(viewController)] = index
+    if let screen = viewController as? TabRootScreen {
+      viewController.loadViewIfNeeded()
+      screen.hideBackButtonForTabRoot()
+    }
     viewController.additionalSafeAreaInsets.bottom = FinovaTabBar.height + Metrics.spacing2
   }
 
@@ -123,5 +127,22 @@ extension UIView {
     if directionalLayoutMargins.trailing != trailing {
       directionalLayoutMargins.trailing = trailing
     }
+  }
+}
+
+/// A screen that can be the root of a bottom-menu tab. As a tab root it has no back button: the menu
+/// is the navigation.
+protocol TabRootScreen: AnyObject {
+  func hideBackButtonForTabRoot()
+}
+
+extension UIView {
+  /// Hides this header button and closes its gap, so `next` (the title) moves to where it was.
+  func collapseHeaderButton(followedBy next: UIView) {
+    isHidden = true
+    constraints.filter { $0.firstAttribute == .width && $0.secondItem == nil }.forEach { $0.constant = 0 }
+    superview?.constraints
+      .filter { ($0.firstItem as? UIView) === next && $0.firstAttribute == .leading && ($0.secondItem as? UIView) === self }
+      .forEach { $0.constant = 0 }
   }
 }

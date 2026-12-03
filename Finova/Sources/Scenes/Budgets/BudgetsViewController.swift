@@ -398,3 +398,7 @@ extension BudgetsViewController: UITableViewDataSource, UITableViewDelegate, Bud
     
     func tableView(_ tv: UITableView, heightForRowAt ip: IndexPath) -> CGFloat { 52 }
 }
+
+extension BudgetsViewController: TabRootScreen {
+    func hideBackButtonForTabRoot() { contentView.hideBackButtonForTabRoot() }
+}

@@ -44,6 +44,11 @@ final class ProfileView: UIView {
         return button
     }()
 
+    /// As a bottom-menu tab root there is no back button.
+    func hideBackButtonForTabRoot() {
+        backButtonGlassContainer.collapseHeaderButton(followedBy: headerTitleLabel)
+    }
+
     private lazy var backButtonGlassContainer: UIView = {
         let container = UIView()
         container.translatesAutoresizingMaskIntoConstraints = false
