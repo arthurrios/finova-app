@@ -368,3 +368,51 @@ Where the iOS build differs from the plan above. Android must copy the build, no
   reminder itself. Whether a later app-wide reminder pass picks up a future-dated leg was not checked.
 - **Dashboard row:** the dashboard never calls `MonthCarouselCell.configure`; the row refreshes when the
   dashboard hands out the cell and on `.walletDataChanged`.
+
+## 13. Per-wallet costs (Arthur, 2026-12-02; units corrected the same day)
+
+Each wallet is one account with its own costs. They prefill transfers; each transfer can override them.
+
+**Units match 1.7.0 exactly** (checked on 3d76ae82):
+- Provider difference: app currency per 1 wallet unit × 1,000,000 (R$ 0,05 → 50000), like `fx_spread_micros`.
+- Provider fee and IOF: basis points (1,1% → 110), like `fx_fee_bps`. IOF is empty (NULL) by default; no
+  legal rate is ever assumed.
+- Fixed fee: minor units in its own currency, the wallet's (default) or the main one.
+
+**Defaults** on a new wallet: the saved 1.7.0 defaults for that wallet's currency
+(`fxProviderDiffMicros.<CUR>`, `fxProviderFeeBps.<CUR>`); IOF empty; fixed fee 0.
+
+**Data model (additive):**
+- `Wallets`: `cost_spread_micros` (0), `cost_fee_bps` (0), `cost_iof_bps` (NULL), `cost_fixed_fee_minor` (0),
+  `cost_fixed_fee_currency`.
+- `WalletEntries` (transfer legs and incomes): `market_rate_micros`, `cost_spread_micros`, `cost_fee_bps`,
+  `cost_iof_bps`, `cost_fixed_fee_minor`, `cost_fixed_fee_currency`, `fee_main_minor`, `iof_main_minor`. All
+  NULL on old rows. Display only: the saved rate is still `rate_micros`, implied from the two real amounts.
+
+**Math** (`WalletCostMath.quote`):
+- Main → wallet: fee and IOF are taken from the reais sent (and a main-currency fixed fee); the rest converts at
+  market + difference; a wallet-currency fixed fee comes off the dollars.
+- Wallet → main: a wallet-currency fixed fee comes off the dollars first; the rest converts at market −
+  difference; then fee, IOF and a main-currency fixed fee come off the reais.
+- "Recebido em: carteira": no conversion, so only a wallet-currency fixed fee applies (net income is saved,
+  the fee is stored on the entry).
+
+**Not spending:** fees and IOF show on the entry and the transfer details but never count as budget
+spending (Q3 holds). Arthur is deciding this point; until told, "not spending" stays.
+
+## 14. Screens and where they are reached from (iOS build)
+
+```
+Dashboard ─ "SALDOS" row ─────────────► Balances (b) ─► wallet (c)
+Settings ─ CARTEIRAS ─ "Minhas carteiras" ─► Wallets list (g; first-time explainer when empty)
+   Wallets list ─ row ─► wallet (c)       ─ "+ Nova carteira" ─► Create wallet (h)
+   Wallets list ─ "Ver saldos" ─► Balances (b)
+Wallet (c) ─ Transferir ─► Transfer form (d/m; wallet picker when 2+ wallets; "Mudar custos desta transferência")
+          ─ + Gasto / + Receita ─► Entry form (k)
+          ─ budget card ─► Currency budget (f/j: amount, follows income + %, categories)
+          ─ entry row ─► Entry details (l: both legs + costs for a transfer) ─ Editar / Excluir
+          ─ Editar carteira ─► Edit wallet (i: rename, opening balance + date, costs, archive/unarchive, delete)
+          ─ empty: "Nenhum movimento ainda" (o)
+Add transaction (foreign income) ─ "Recebido em: Carteira" (e)
+Transaction details (income) ─ "Enviar parte para uma carteira" ─► Transfer form (n)
+```
