@@ -132,7 +132,7 @@ With both picks, a dollar salary received into the wallet is a wallet `income` e
 budget-follows-income never reads (it reads `Transactions`), and the later wallet→main transfer is
 excluded from follows-income. So that salary would **never** count as income for budgets. Two fixes:
 
-- **(a) (pick)** Follows-income also reads wallet `income` entries, at their value in the main
+- **(a) Planned behaviour (coordinator's pick, Arthur to confirm).** Follows-income also reads wallet `income` entries, at their value in the main
   currency **on the day received**: the entry saves `rate_micros` (the same market rate + provider
   difference/fee defaults as a foreign income in 1.7.0) and `counter_amount_minor` (the converted
   value). Wallet→main transfers stay excluded.
@@ -237,9 +237,13 @@ platform, coding and tests only**. This is a rough size, **not a date**: it does
 for Arthur's answers, review, or QA on both platforms. iOS first, then Android, as with the FX work. It is a new
 feature, so it ships as a minor version (1.8.0 line) unless Arthur folds it into 1.7.x.
 
-## 10. Open questions for Arthur (max 3)
+## 10. Decisions (2026-12-02)
 
-**Q1. Can a foreign salary land straight in the wallet?**
+Arthur decided **Q1 = A, Q2 = A, Q3 = A** on 2026-12-02. The income gap that Q1-A + Q3-A open is
+closed by fix (a) in §5, which is the planned behaviour: **coordinator's pick, Arthur to confirm**.
+The options below are kept for the record.
+
+**Q1. Can a foreign salary land straight in the wallet?** Decided: **A**.
 - A (pick): yes. A foreign income gets "Received into: Main / USD wallet". "USD wallet" writes a wallet
   `income` entry in dollars only; the main balance does not see it until he transfers. Budgets still
   count it as income, at its value in reais on the day received (§5, fix (a)); without that fix,
@@ -248,14 +252,14 @@ feature, so it ships as a minor version (1.8.0 line) unless Arthur folds it into
 - B: no. Income always lands in the main balance; he then transfers part to the wallet. No extra
   work, and follows-income already counts it.
 
-**Q2. Can he spend dollars directly from the wallet?**
+**Q2. Can he spend dollars directly from the wallet?** Decided: **A**.
 - A (pick): yes, "Add expense" / "Add income" on the wallet screen. Both stay out of the main balance
   and reminders. A wallet expense also stays out of budgets. A wallet income **does** count in
   budget-follows-income at its value in reais on the day received (§5, fix (a)), the same as a salary
   received into the wallet. Adds about 0.5–1 d per platform.
 - B: transfers only in v1. Simpler, but a payment in dollars has no place to go.
 
-**Q3. Does a transfer count as spending in the budget?**
+**Q3. Does a transfer count as spending in the budget?** Decided: **A**.
 - A (pick): no. Moving money between his own balances is not spending; transfer legs are skipped in
   budget usage, category charts and follows-income (§5). The main balance still drops. With Q1-A, a
   dollar salary still counts as income through fix (a) in §5, so excluding the transfer never loses
