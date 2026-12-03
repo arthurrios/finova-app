@@ -359,45 +359,61 @@ final class TapRow: UIStackView {
   override func accessibilityActivate() -> Bool { action?(); return action != nil }
 }
 
-/// The dashboard's "SALDOS  R$ 37.358 · US$ 1.240" row (mockup a). Whole units, phone's format.
-final class DashboardBalancesRow: UIView {
-  var onTap: (() -> Void)?
-  private let valueLabel = WalletViews.label(nil, Fonts.titleMD)
+/// Switches between the main balance and each wallet currency: "R$ 37.909 | US$ 945". The app's
+/// segmented-control look (`InputSegmentedControl`): gray200, magenta selection, input font.
+final class AccountSwitcher: UIView {
+  /// nil = the main balance; otherwise a wallet currency.
+  var onSelect: ((String?) -> Void)?
+  private let control = UISegmentedControl()
+  private var codes: [String?] = []
 
   init() {
     super.init(frame: .zero)
     translatesAutoresizingMaskIntoConstraints = false
-    backgroundColor = Colors.gray100
-    layer.cornerRadius = CornerRadius.extraLarge
-    layer.borderWidth = 1
-    layer.borderColor = Colors.gray300.cgColor
-    let icon = WalletViews.icon(UIImage(named: "lucide_arrowRightLeft")?.withRenderingMode(.alwaysTemplate))
-    let caption = WalletViews.caption("wallet.balances.title".localized)
-    let texts = UIStackView(axis: .vertical, spacing: Metrics.spacing1, arrangedSubviews: [caption, valueLabel])
-    let chevron = WalletViews.chevron()
-    chevron.setContentHuggingPriority(.required, for: .horizontal)
-    let row = UIStackView(axis: .horizontal, spacing: Metrics.spacing3, arrangedSubviews: [icon, texts, chevron])
-    row.alignment = .center
-    row.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(row)
+    control.translatesAutoresizingMaskIntoConstraints = false
+    control.backgroundColor = Colors.gray200
+    control.selectedSegmentTintColor = Colors.mainMagenta
+    control.layer.borderWidth = 1
+    control.layer.borderColor = Colors.gray300.cgColor
+    control.layer.cornerRadius = CornerRadius.large
+    control.setTitleTextAttributes([.foregroundColor: Colors.gray700, .font: Fonts.textSMBold.font], for: .normal)
+    control.setTitleTextAttributes([.foregroundColor: Colors.gray100, .font: Fonts.textSMBold.font], for: .selected)
+    control.addTarget(self, action: #selector(changed), for: .valueChanged)
+    control.accessibilityLabel = "wallet.switcher.accessibility".localized
+    addSubview(control)
     NSLayoutConstraint.activate([
-      row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing4),
-      row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
-      row.centerYAnchor.constraint(equalTo: centerYAnchor),
+      control.topAnchor.constraint(equalTo: topAnchor),
+      control.leadingAnchor.constraint(equalTo: leadingAnchor),
+      control.trailingAnchor.constraint(equalTo: trailingAnchor),
+      control.bottomAnchor.constraint(equalTo: bottomAnchor),
+      control.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
     ])
-    addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
-    isAccessibilityElement = true
-    accessibilityTraits = .button
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  func refresh() {
+  /// One segment for the main balance, then one per wallet currency, each with its balance in
+  /// whole units in the phone's format.
+  func refresh(selected: String?) {
     let service = WalletService.shared
-    var parts = [Self.whole(TransactionLedgerService().balanceAsOf(), service.mainCurrency)]
-    parts += service.balancesByCurrency().map { Self.whole($0.totalMinor, $0.currency) }
-    valueLabel.text = parts.joined(separator: " · ")
-    accessibilityLabel = "wallet.balances.title".localized + ", " + parts.joined(separator: ", ")
+    var items: [(String?, String)] = [(nil, Self.whole(TransactionLedgerService().balanceAsOf(), service.mainCurrency))]
+    items += service.balancesByCurrency().map { ($0.currency, Self.whole($0.totalMinor, $0.currency)) }
+    codes = items.map(\.0)
+    control.removeAllSegments()
+    for (i, item) in items.enumerated() {
+      control.insertSegment(withTitle: ValueMask.isActive ? Self.symbolOnly(item.0) : item.1, at: i, animated: false)
+    }
+    control.selectedSegmentIndex = codes.firstIndex(where: { $0 == selected }) ?? 0
+  }
+
+  @objc private func changed() {
+    let index = control.selectedSegmentIndex
+    guard codes.indices.contains(index) else { return }
+    onSelect?(codes[index])
+  }
+
+  private static func symbolOnly(_ code: String?) -> String {
+    ForeignCurrencyService.symbol(for: code ?? WalletService.shared.mainCurrency)
   }
 
   /// R$ 37.358 / US$ 1.240: whole units in the phone's format (rounded toward zero).
@@ -413,7 +429,33 @@ final class DashboardBalancesRow: UIView {
     let value = NSDecimalNumber(value: minor).dividing(by: NSDecimalNumber(decimal: pow(10, digits)))
     return f.string(from: value) ?? "\(currency) \(value)"
   }
+}
 
-  @objc private func tapped() { onTap?() }
-  override func accessibilityActivate() -> Bool { onTap?(); return true }
+/// The dashboard's account switcher, shown only when a wallet exists (mockup a, now a switcher).
+final class DashboardBalancesRow: UIView {
+  var onSelectCurrency: ((String) -> Void)?
+  private let switcher = AccountSwitcher()
+
+  init() {
+    super.init(frame: .zero)
+    translatesAutoresizingMaskIntoConstraints = false
+    addSubview(switcher)
+    NSLayoutConstraint.activate([
+      switcher.topAnchor.constraint(equalTo: topAnchor),
+      switcher.leadingAnchor.constraint(equalTo: leadingAnchor),
+      switcher.trailingAnchor.constraint(equalTo: trailingAnchor),
+      switcher.bottomAnchor.constraint(equalTo: bottomAnchor),
+    ])
+    switcher.onSelect = { [weak self] code in
+      guard let self else { return }
+      self.switcher.refresh(selected: nil)  // The dashboard is always "Principal".
+      if let code { self.onSelectCurrency?(code) }
+    }
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  func refresh() { switcher.refresh(selected: nil) }
+
+  static func whole(_ minor: Int, _ currency: String) -> String { AccountSwitcher.whole(minor, currency) }
 }

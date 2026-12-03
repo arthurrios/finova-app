@@ -321,7 +321,7 @@ class MonthCarouselCell: UICollectionViewCell {
     /// (docs/usd-wallet-plan.md §6, mockup a). It lives inside the search container so the page's
     /// hand-computed heights stay right: the container just grows by the row.
     private let balancesRow = DashboardBalancesRow()
-    private static let balancesRowBlock: CGFloat = 64 + Metrics.spacing3
+    private static let balancesRowBlock: CGFloat = Metrics.inputHeight + Metrics.spacing3
     private var searchContainerHeightConstraint: NSLayoutConstraint?
     private var searchInputTopConstraint: NSLayoutConstraint?
     private var walletObserver: NSObjectProtocol?
@@ -885,10 +885,10 @@ class MonthCarouselCell: UICollectionViewCell {
         searchContainerView.addSubview(filterButton)
         searchContainerView.addSubview(balancesRow)
         balancesRow.isHidden = true
-        balancesRow.onTap = { [weak self] in
+        balancesRow.onSelectCurrency = { [weak self] code in
             var responder: UIResponder? = self
             while let r = responder, !(r is UIViewController) { responder = r.next }
-            if let vc = responder as? UIViewController { WalletNavigator.showBalances(from: vc) }
+            if let vc = responder as? UIViewController { WalletNavigator.showCurrencyDashboard(code, from: vc) }
         }
         walletObserver = NotificationCenter.default.addObserver(
             forName: .walletDataChanged, object: nil, queue: .main) { [weak self] _ in self?.refreshBalancesRow() }
@@ -997,7 +997,7 @@ class MonthCarouselCell: UICollectionViewCell {
             balancesRow.topAnchor.constraint(equalTo: searchContainerView.topAnchor),
             balancesRow.leadingAnchor.constraint(equalTo: searchContainerView.leadingAnchor),
             balancesRow.trailingAnchor.constraint(equalTo: searchContainerView.trailingAnchor),
-            balancesRow.heightAnchor.constraint(equalToConstant: 64),
+            balancesRow.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
 
             {
                 let c = searchInput.topAnchor.constraint(equalTo: searchContainerView.topAnchor)

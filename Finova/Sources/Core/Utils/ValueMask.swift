@@ -72,10 +72,11 @@ extension Int {
     func maskedCurrencyAttributedString(
         symbolFont: UIFont? = nil,
         font: Fonts? = nil,
-        hidden: Bool = ValueMask.isActive
+        hidden: Bool = ValueMask.isActive,
+        currencyCode: String? = nil
     ) -> NSAttributedString {
         guard hidden else {
-            return currencyAttributedString(symbolFont: symbolFont, font: font)
+            return currencyAttributedString(symbolFont: symbolFont, font: font, currencyCode: currencyCode)
         }
         let bodyFont = font?.font ?? UIFont.preferredFont(forTextStyle: .body)
         return NSAttributedString(

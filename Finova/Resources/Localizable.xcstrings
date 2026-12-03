@@ -20593,6 +20593,78 @@
         }
       }
     },
+    "wallet.card.balanceEnd": {
+      "comment": "Wallet card label for a past or future month.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balance at the end of the month"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saldo no fim do mês"
+          }
+        }
+      }
+    },
+    "wallet.card.balanceToday": {
+      "comment": "%ld = day of month.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balance on the %ld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saldo no dia %ld"
+          }
+        }
+      }
+    },
+    "wallet.card.limit": {
+      "comment": "Wallet card label.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limit"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite"
+          }
+        }
+      }
+    },
+    "wallet.card.used": {
+      "comment": "Wallet card label.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usado"
+          }
+        }
+      }
+    },
     "wallet.close": {
       "comment": "Close a form.",
       "extractionState": "manual",
@@ -22389,6 +22461,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "⇄ Transferir"
+          }
+        }
+      }
+    },
+    "wallet.switcher.accessibility": {
+      "comment": "Account switcher: main balance or a wallet currency.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conta"
           }
         }
       }

@@ -32,6 +32,8 @@ struct TransactionCellConfiguration {
   /// The dashboard shows the month and year above the list, so its rows show only the day.
   /// Other lists keep the full date, because a statement or an allocation can cross months.
   var showsFullDate: Bool = true
+  /// The amount's currency when it is not the app currency (a wallet's rows). Nil: app currency.
+  var currencyCode: String? = nil
 }
 
 public final class TransactionCell: UITableViewCell {
@@ -405,12 +407,13 @@ public final class TransactionCell: UITableViewCell {
     let symbolFont = Fonts.textXS.font
     let isValueHidden = ValueMask.isActive
     self.valueLabel.attributedText = configuration.value.maskedCurrencyAttributedString(
-      symbolFont: symbolFont, font: Fonts.titleMD, hidden: isValueHidden)
+      symbolFont: symbolFont, font: Fonts.titleMD, hidden: isValueHidden,
+      currencyCode: configuration.currencyCode)
     // Spoken, not bulleted: VoiceOver reading the real amount would defeat the feature, and reading
     // six bullets aloud says nothing.
     self.valueLabel.accessibilityLabel = isValueHidden
       ? ValueMask.accessibilityLabel
-      : configuration.value.currencyString
+      : CurrencyUtils.localizedString(amountMinor: configuration.value, currencyCode: configuration.currencyCode)
 
     // Credit card statement uses special icon and compact title
     if configuration.isCreditCardStatement {

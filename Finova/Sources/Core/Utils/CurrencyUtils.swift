@@ -23,9 +23,10 @@ public struct CurrencyUtils {
     return defaultFractionDigits[currencyCode] ?? 2
   }
 
-  public static func localizedString(amountMinor: Int, locale: Locale = .autoupdatingCurrent)
-    -> String {
-    let code = AppConfig.currencyCode
+  public static func localizedString(
+    amountMinor: Int, locale: Locale = .autoupdatingCurrent, currencyCode: String? = nil
+  ) -> String {
+    let code = currencyCode ?? AppConfig.currencyCode
     let frac = fractionDigits(for: code)
     let divisor = NSDecimalNumber(decimal: pow(10, frac) as Decimal)
     let amountDecimal = NSDecimalNumber(value: amountMinor).dividing(by: divisor)
@@ -44,9 +45,10 @@ public struct CurrencyUtils {
     amountMinor: Int,
     symbolFont: UIFont? = nil,
     font: Fonts? = nil,
-    locale: Locale = .autoupdatingCurrent
+    locale: Locale = .autoupdatingCurrent,
+    currencyCode: String? = nil
   ) -> NSAttributedString {
-    let code = AppConfig.currencyCode
+    let code = currencyCode ?? AppConfig.currencyCode
     let frac = fractionDigits(for: code)
     let divisor = NSDecimalNumber(decimal: pow(10, frac) as Decimal)
     let amountDecimal = NSDecimalNumber(value: amountMinor).dividing(by: divisor)
@@ -94,9 +96,10 @@ extension Int {
     CurrencyUtils.localizedString(amountMinor: self)
   }
 
-  public func currencyAttributedString(symbolFont: UIFont? = nil, font: Fonts? = nil)
+  public func currencyAttributedString(symbolFont: UIFont? = nil, font: Fonts? = nil, currencyCode: String? = nil)
     -> NSAttributedString {
-    CurrencyUtils.localizedAttributedString(amountMinor: self, symbolFont: symbolFont, font: font)
+    CurrencyUtils.localizedAttributedString(
+      amountMinor: self, symbolFont: symbolFont, font: font, currencyCode: currencyCode)
   }
 
   /// Returns a compact currency string for large amounts (e.g., "R$ 1.5k", "$2.3M")
