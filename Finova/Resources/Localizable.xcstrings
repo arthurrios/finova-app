@@ -16779,19 +16779,19 @@
       }
     },
     "settings.wallets.title": {
-      "comment": "Settings row: opens the Balances screen.",
+      "comment": "Settings row: opens the wallets list.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Balances and wallets"
+            "value": "Wallets"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Saldos e carteiras"
+            "value": "Minhas carteiras"
           }
         }
       }

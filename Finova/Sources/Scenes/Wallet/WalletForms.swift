@@ -66,6 +66,29 @@ class WalletFormViewController: UIViewController {
       saveButton.heightAnchor.constraint(equalToConstant: Metrics.buttonHeight),
       saveButton.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -Metrics.spacing4),
     ])
+    // The fields shrink to the space above the keyboard: keep the one being typed in visible.
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(keyboardDidShow), name: UIResponder.keyboardDidShowNotification, object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(keyboardDidShow), name: UITextField.textDidBeginEditingNotification, object: nil)
+  }
+
+  @objc private func keyboardDidShow() {
+    // After the keyboard and the sheet have settled, or the frames are still the old ones.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.revealFirstResponder() }
+  }
+
+  private func revealFirstResponder() {
+    guard let field = Self.firstResponder(in: stack) else { return }
+    view.layoutIfNeeded()
+    let rect = field.convert(field.bounds, to: scroll).insetBy(dx: 0, dy: -Metrics.spacing4)
+    scroll.scrollRectToVisible(rect, animated: true)
+  }
+
+  private static func firstResponder(in view: UIView) -> UIView? {
+    if view.isFirstResponder { return view }
+    for sub in view.subviews { if let found = firstResponder(in: sub) { return found } }
+    return nil
   }
 
   func field(_ label: String, _ view: UIView) -> UIView {
