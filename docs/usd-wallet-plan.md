@@ -17,7 +17,7 @@ in the display currency at today's rate. The design works for any currency; v1 o
 | One balance, no account/wallet/transfer entity. `transfer` and `investments` are plain categories. | iOS `TransactionModel.swift:342,352`; Android `domain/model/Enums.kt:45,55` |
 | Investment/savings funding debits the balance like any spend. | iOS `AllocationBalanceProjection.swift:94-95,170-171` |
 | iOS balance figures all go through `TransactionLedgerService` (`fetchAllTransactionsIncludingStatements` :43, `cashTransactionsForBalance` :68). `AllocationBalanceProjection` gets its base from the ledger (`BudgetCard.swift:667`); it computes no balance of its own. `DashboardViewModel.calculateCurrentBalance` (:191) has no callers. | iOS `Sources/Core/Services/TransactionLedgerService.swift` |
-| But **32 iOS files** call `TransactionRepository.fetchAllTransactions()` (budgets, follows-income, charts, notifications, import, coach marks…). | `TransactionRepository.swift:226` |
+| But **34 non-test iOS files** call `TransactionRepository.fetchAllTransactions()` (budgets, follows-income, charts, notifications, import, coach marks…); `git grep -l "fetchAllTransactions()" 3d76ae82 -- '*.swift' \| grep -vi test`. | `TransactionRepository.swift:226` |
 | Android: one funnel, `FinanceRepository.transactions` (:52); math in `LedgerCalculator.kt`. | `data/repo/FinanceRepository.kt`, `domain/ledger/LedgerCalculator.kt` |
 | iOS migrations: `initializeDatabase()` try-chain (`DBHelper.swift:70-112`), additive `addColumnIfNotExists` (:6299); the last one is `migrateForeignCurrencyColumns()` (:100, :6110). | `DBHelper.swift` |
 | Android Room: version 5, `exportSchema = true`, AutoMigrations 1→5 only, schemas in `android/app/schemas/.../1..5.json`. Android already has all `fx_*` columns. | `data/db/FinovaDatabase.kt:20-35` |
@@ -28,7 +28,7 @@ in the display currency at today's rate. The design works for any currency; v1 o
 
 ## 2. The key design choice: wallet money lives in its own tables
 
-**Wallet entries do NOT go into `Transactions`.** If they did, all 32 iOS readers of
+**Wallet entries do NOT go into `Transactions`.** If they did, all 34 iOS readers of
 `fetchAllTransactions()` (and the Android funnel) would need a `wallet IS NULL` filter, and one missed
 reader would leak dollars into the reais balance, a budget or a notification. That is the "drifting
 balance" trap the code already warns about.
@@ -126,6 +126,31 @@ row, and no existing number moves. The dashboard looks the same until a wallet e
 Balances, forecasts, the negative-balance alert and the dashboard total need **no** change: the reais
 really left (or arrived), so they must count.
 
+### Salary into the wallet must still count as income (Q1-A + Q3-A)
+
+With both picks, a dollar salary received into the wallet is a wallet `income` entry, which
+budget-follows-income never reads (it reads `Transactions`), and the later wallet→main transfer is
+excluded from follows-income. So that salary would **never** count as income for budgets. Two fixes:
+
+- **(a) (pick)** Follows-income also reads wallet `income` entries, at their value in the main
+  currency **on the day received**: the entry saves `rate_micros` (the same market rate + provider
+  difference/fee defaults as a foreign income in 1.7.0) and `counter_amount_minor` (the converted
+  value). Wallet→main transfers stay excluded.
+  - Month attribution: right. The salary counts in the month it arrived, like a foreign income landing
+    in Main does today.
+  - Double counting: none. The income is counted once (the wallet entry); the transfer is a move.
+  - Cost: one extra source in `BudgetFollowsIncomeService.countedIncome` (iOS) and
+    `BudgetFollowsIncome.incomeByMonth` (Android), plus a test. About 0.5 d per platform.
+- **(b)** A wallet→main transfer counts as income when its dollars came from wallet income.
+  - Month attribution: wrong. The salary counts in the month he moves it, which can be months later,
+    or never if he keeps it in dollars.
+  - Double counting: risky. It needs to track which dollars came from income and which came from an
+    earlier main→wallet transfer (or he moves the same dollars out, back and out again), which needs
+    per-dollar lot tracking.
+
+Only wallet `income` entries count, never wallet `transfer_in` (those reais were already counted when
+they first arrived in Main). Wallet `expense` entries do not touch budgets (Q2-A).
+
 ## 6. UX
 
 ### Entry points
@@ -199,16 +224,21 @@ iOS (`FinovaTests`), Android (`app/src/test` + one `androidTest`):
 | 7 | "Send part to a wallet" from income Details | S (0.5 d) | S (0.5 d) |
 | 8 | Q1/Q2 extras (income and expense directly in the wallet) | S–M | S–M |
 
-About **6–7 working days per platform**. iOS first, then Android, as with the FX work. It is a new
+With **all A picks** (Q1-A, Q2-A, Q3-A and fix (a) above), steps 1–8 come to **about 6–8 days per
+platform, coding and tests only**. This is a rough size, **not a date**: it does not include waiting
+for Arthur's answers, review, or QA on both platforms. iOS first, then Android, as with the FX work. It is a new
 feature, so it ships as a minor version (1.8.0 line) unless Arthur folds it into 1.7.x.
 
 ## 10. Open questions for Arthur (max 3)
 
 **Q1. Can a foreign salary land straight in the wallet?**
 - A (pick): yes. A foreign income gets "Received into: Main / USD wallet". "USD wallet" writes a wallet
-  `income` entry in dollars only; the main balance and budgets do not see it until he transfers.
-  This fits a provider that holds his dollars (Higlobe).
-- B: no. Income always lands in the main balance; he then transfers part to the wallet.
+  `income` entry in dollars only; the main balance does not see it until he transfers. Budgets still
+  count it as income, at its value in reais on the day received (§5, fix (a)); without that fix,
+  Q1-A + Q3-A would lose the salary from budget-follows-income. This fits a provider that holds his
+  dollars (Higlobe). Adds about 1 d per platform (the "Received into" choice + fix (a)).
+- B: no. Income always lands in the main balance; he then transfers part to the wallet. No extra
+  work, and follows-income already counts it.
 
 **Q2. Can he spend dollars directly from the wallet?**
 - A (pick): yes, "Add expense" / "Add income" on the wallet screen. These entries live only in the
@@ -217,6 +247,8 @@ feature, so it ships as a minor version (1.8.0 line) unless Arthur folds it into
 
 **Q3. Does a transfer count as spending in the budget?**
 - A (pick): no. Moving money between his own balances is not spending; transfer legs are skipped in
-  budget usage, category charts and follows-income (§5). The main balance still drops.
+  budget usage, category charts and follows-income (§5). The main balance still drops. With Q1-A, a
+  dollar salary still counts as income through fix (a) in §5, so excluding the transfer never loses
+  it and never counts it twice. About 0.5 d per platform (already inside step 3).
 - B: yes, like the Investments category today. No reader changes, but buying dollars looks like a
-  R$ 5.600 expense in his budget.
+  R$ 5.600 expense in his budget, and moving dollars back looks like new income.
