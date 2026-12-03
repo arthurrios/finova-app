@@ -353,6 +353,8 @@ final class ForeignCurrencyService {
     }
     guard !written.isEmpty else { return }
     TransactionRepository.invalidateCache()
+    // A split income's parts follow its new rate.
+    WalletService.shared.resyncSplits(incomeIds: written)
     reconcileNotifications(for: written)
     NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
 
@@ -388,6 +390,7 @@ final class ForeignCurrencyService {
   func save(_ result: FxEditPlanner.Result, transactionId: Int) {
     db.updateForeign(transactionId: transactionId, foreign: result.foreign, amount: result.amount)
     TransactionRepository.invalidateCache()
+    WalletService.shared.resyncSplits(incomeIds: [transactionId])
     reconcileNotifications(for: [transactionId])
     NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
   }

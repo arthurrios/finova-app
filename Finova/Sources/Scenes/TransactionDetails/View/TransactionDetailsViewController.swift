@@ -63,6 +63,10 @@ final class TransactionDetailsViewController: UIViewController {
 
   private func setupDelegates() {
     contentView.delegate = self
+    contentView.onOpenSplitPart = { [weak self] uuid in
+      guard let self else { return }
+      WalletNavigator.showEntry(uuid, from: self)
+    }
   }
 }
 
@@ -76,6 +80,11 @@ extension TransactionDetailsViewController: TransactionDetailsViewDelegate {
     let transactionType = viewModel.getTransactionType(for: viewModel.transaction)
 
     if transactionType == .simple {
+      // A split income asks what to do with its parts instead.
+      if SplitDeleteAlert.askIfSplit(
+        incomeId: viewModel.transaction.id, from: self, proceed: { [weak self] in self?.deleteTransaction() }) {
+        return
+      }
       // Handle simple transactions with basic confirmation
       showConfirmation(
         title: "transactionDetails.delete.title".localized,

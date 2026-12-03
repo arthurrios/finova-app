@@ -477,6 +477,67 @@ final class TransactionDetailsView: UIView {
     return label
   }()
 
+  // MARK: - Split across wallets
+
+  /// Opens one part (its wallet entry).
+  var onOpenSplitPart: ((String) -> Void)?
+  private let splitHeaderView = CardHeader(headerTitle: "wallet.split.detailsHeader".localized)
+  private lazy var splitCard: UIStackView = {
+    let stack = UIStackView(axis: .vertical, spacing: 0)
+    stack.backgroundColor = Colors.gray100
+    stack.layer.borderWidth = 1
+    stack.layer.borderColor = Colors.gray300.cgColor
+    stack.layer.cornerRadius = CornerRadius.extraLarge
+    stack.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+    stack.clipsToBounds = true
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    return stack
+  }()
+
+  /// "Dividido": one line per part (wallet, amount → what arrived, rate, fee) and what stayed here.
+  private func configureSplit(for transaction: Transaction) {
+    let service = WalletService.shared
+    guard transaction.type == .income, let id = transaction.id,
+          let info = service.splitIncome(transactionId: id) else {
+      splitHeaderView.isHidden = true
+      splitCard.isHidden = true
+      return
+    }
+    let entries = service.splitEntries(incomeId: id)
+    splitHeaderView.isHidden = entries.isEmpty
+    splitCard.isHidden = entries.isEmpty
+    splitCard.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    guard !entries.isEmpty else { return }
+    let income = info.income
+    var sent = 0
+    for e in entries {
+      guard let wallet = service.wallet(uuid: e.walletUuid) else { continue }
+      let source = service.splitSource(of: e, income: income)
+      sent += source
+      var details = ["→ " + WalletText.money(e.amountMinor, wallet.currency)]
+      if wallet.currency != income.currency, let rate = e.rateMicros {
+        details.append(ForeignCurrencyService.rateText(rateMicros: rate, currency: wallet.currency, appCurrency: service.mainCurrency))
+      }
+      if let fee = e.costs?.fixedFeeMinor, fee > 0 {
+        details.append("wallet.split.feeLine".localized(WalletText.money(fee, wallet.currency)))
+      }
+      let uuid = e.uuid
+      splitCard.addArrangedSubview(WalletViews.row(
+        icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: wallet.currency)),
+        title: wallet.name, subtitle: details.joined(separator: " · "),
+        amount: WalletText.money(source, income.currency), chevron: true,
+        action: { [weak self] in self?.onOpenSplitPart?(uuid) }))
+      splitCard.addArrangedSubview(WalletViews.divider())
+    }
+    let stays = WalletViews.keyValue(
+      "wallet.split.stays".localized(ForeignCurrencyService.symbol(for: income.currency)),
+      WalletText.money(income.sourceMinor - sent, income.currency))
+    let pad = UIStackView(axis: .vertical, spacing: 0, arrangedSubviews: [stays])
+    pad.isLayoutMarginsRelativeArrangement = true
+    pad.layoutMargins = UIEdgeInsets(top: Metrics.spacing4, left: Metrics.spacing5, bottom: Metrics.spacing4, right: Metrics.spacing5)
+    splitCard.addArrangedSubview(pad)
+  }
+
   // MARK: - Refunded Installments (for cancellation credits)
   private let refundedInstallmentsHeaderView = CardHeader(
     headerTitle: "cancellation.details.refunded.header".localized)
@@ -621,6 +682,11 @@ final class TransactionDetailsView: UIView {
       UITapGestureRecognizer(target: self, action: #selector(didTapSendToWallet)))
     tailStackView.addArrangedSubview(sendToWalletRow.container)
     tailStackView.addArrangedSubview(walletTransferNote)
+    splitHeaderView.isHidden = true
+    splitCard.isHidden = true
+    tailStackView.addArrangedSubview(splitHeaderView)
+    tailStackView.addArrangedSubview(splitCard)
+    tailStackView.setCustomSpacing(0, after: splitHeaderView)
 
     payEarlyRow.container.isHidden = true
     payEarlyRow.container.addGestureRecognizer(
@@ -1323,6 +1389,7 @@ extension TransactionDetailsView {
   /// Wallet actions: an income can send part to a wallet; a transfer's main row shows where the
   /// money went and cannot be edited here (both legs must stay in step).
   private func configureWalletActions(for transaction: Transaction) {
+    configureSplit(for: transaction)
     let leg = transaction.id.flatMap { WalletService.shared.transferEntry(forTransactionId: $0) }
     if let leg, let wallet = WalletService.shared.wallet(uuid: leg.walletUuid) {
       walletTransferNote.isHidden = false

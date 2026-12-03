@@ -656,6 +656,17 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
     }
     stack.addArrangedSubview(WalletViews.card(info, spacing: Metrics.spacing3))
 
+    // A part of a split income: "Parte de <título> (<total>)", linked to the income.
+    if let incomeId = e.splitOfTransactionId, let parent = service.splitIncome(transactionId: incomeId) {
+      let total = WalletText.money(parent.income.sourceMinor, parent.income.currency)
+      stack.addArrangedSubview(WalletViews.card([WalletViews.row(
+        icon: WalletViews.icon(UIImage(systemName: "arrow.triangle.branch")),
+        title: "wallet.split.partOf".localized(parent.title, total), subtitle: nil, amount: nil, chevron: true,
+        action: {
+          NotificationCenter.default.post(name: .openTransactionDetails, object: nil, userInfo: ["transactionId": incomeId])
+        })], padded: false))
+    }
+
     if isTransfer, let transfer = e.transferUuid {
       // Both legs.
       let leg = service.mainLeg(transferUuid: transfer)
@@ -1185,6 +1196,8 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   }
 
   private func title(of e: WalletEntry) -> String {
+    // A part of a split income: "Do <título>".
+    if e.transferUuid != nil, let t = e.title, !t.isEmpty { return t }
     switch e.kind {
     case .transferIn: return "wallet.entry.fromMain".localized
     case .transferOut: return "wallet.entry.toMain".localized

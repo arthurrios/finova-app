@@ -50,6 +50,9 @@ final class WalletService {
   private var nowEpoch: Int { Int(now().timeIntervalSince1970) }
   var nowEpochValue: Int { nowEpoch }
 
+  /// For the split-income extension (another file).
+  func notifyChanged(mainLedger: Bool = false) { changed(mainLedger: mainLedger) }
+
   private func changed(mainLedger: Bool = false) {
     if mainLedger {
       TransactionRepository.invalidateCache()
@@ -341,10 +344,21 @@ final class WalletService {
     breakdown: WalletCostBreakdown?
   ) throws -> String {
     guard sentMinor > 0, receivedMinor > 0 else { throw WalletError.invalidAmount }
+    // A part of a split income stays linked to its income (and keeps its "Do <título>" title).
+    let old = db.queryRows(
+      "SELECT title, split_of_tx_id, split_source_minor FROM WalletEntries WHERE transfer_uuid = ? AND is_deleted = 0 LIMIT 1;",
+      [transferUuid]).first
     try deleteTransfer(transferUuid: transferUuid)
-    return try transfer(
+    let newUuid = try transfer(
       from: from, to: to, sentMinor: sentMinor, receivedMinor: receivedMinor, date: date,
       marketRateMicros: marketRateMicros, costs: costs, breakdown: breakdown)
+    if let old, let income = old["split_of_tx_id"] as? Int {
+      _ = db.runStatement(
+        "UPDATE WalletEntries SET split_of_tx_id = ?, split_source_minor = ?, title = ? WHERE transfer_uuid = ?;",
+        [income, old["split_source_minor"] as? Int, old["title"] as? String, newUuid])
+      changed(mainLedger: true)
+    }
+    return newUuid
   }
 
   /// The main leg of a transfer (amount in the main currency and its id), for the details screen.
@@ -411,7 +425,8 @@ final class WalletService {
           spreadMicros: r["cost_spread_micros"] as? Int ?? 0, feeBps: r["cost_fee_bps"] as? Int ?? 0,
           iofBps: r["cost_iof_bps"] as? Int, fixedFeeMinor: r["cost_fixed_fee_minor"] as? Int ?? 0,
           fixedFeeCurrency: r["cost_fixed_fee_currency"] as? String),
-      feeMainMinor: r["fee_main_minor"] as? Int, iofMainMinor: r["iof_main_minor"] as? Int)
+      feeMainMinor: r["fee_main_minor"] as? Int, iofMainMinor: r["iof_main_minor"] as? Int,
+      splitOfTransactionId: r["split_of_tx_id"] as? Int, splitSourceMinor: r["split_source_minor"] as? Int)
   }
 }
 

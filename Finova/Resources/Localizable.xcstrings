@@ -22627,6 +22627,492 @@
         }
       }
     },
+    "wallet.split.addFee": {
+      "comment": "Button that shows the fee field of one part",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ Add fee"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ Adicionar taxa"
+          }
+        }
+      }
+    },
+    "wallet.split.addPart": {
+      "comment": "Button: add one part to a split income",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ Add part"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ Adicionar parte"
+          }
+        }
+      }
+    },
+    "wallet.split.amount": {
+      "comment": "Label of a part's amount; %@ is the income's currency symbol",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Amount in %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valor em %@"
+          }
+        }
+      }
+    },
+    "wallet.split.deleteAll": {
+      "comment": "Delete the income and its parts",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete income and parts"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir lançamento e partes"
+          }
+        }
+      }
+    },
+    "wallet.split.deleteIncomeOnly": {
+      "comment": "Delete only the income; parts stay as transfers",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete only the income"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir só o lançamento"
+          }
+        }
+      }
+    },
+    "wallet.split.deleteMessage": {
+      "comment": "Message of the alert when deleting a split income",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This income was split across wallets. Delete the parts too?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este lançamento foi dividido entre carteiras. Excluir também as partes?"
+          }
+        }
+      }
+    },
+    "wallet.split.deleteTitle": {
+      "comment": "Title of the alert when deleting a split income",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete split income?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir lançamento dividido?"
+          }
+        }
+      }
+    },
+    "wallet.split.destination": {
+      "comment": "Label of the wallet that receives a part",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destination wallet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carteira de destino"
+          }
+        }
+      }
+    },
+    "wallet.split.detailsHeader": {
+      "comment": "Header of the parts section in an income's details",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SPLIT"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DIVIDIDO"
+          }
+        }
+      }
+    },
+    "wallet.split.done": {
+      "comment": "Button that closes the split sheet and keeps the parts",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Concluir"
+          }
+        }
+      }
+    },
+    "wallet.split.editPart": {
+      "comment": "Title of the form of an existing part",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EDIT PART"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EDITAR PARTE"
+          }
+        }
+      }
+    },
+    "wallet.split.fee": {
+      "comment": "Label of the optional fee of one part",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fee (optional)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taxa (opcional)"
+          }
+        }
+      }
+    },
+    "wallet.split.feeLine": {
+      "comment": "Fee of one part in the income's details; %@ is the fee",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fee %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "taxa %@"
+          }
+        }
+      }
+    },
+    "wallet.split.fromTitle": {
+      "comment": "Title of a part on the wallet side; %@ is the income's title",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Do %@"
+          }
+        }
+      }
+    },
+    "wallet.split.needRate": {
+      "comment": "Hint when a part has no rate yet",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type the rate to see what arrives."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Digite a cotação para ver quanto chega."
+          }
+        }
+      }
+    },
+    "wallet.split.newPart": {
+      "comment": "Title of the form of a new part",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NEW PART"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NOVA PARTE"
+          }
+        }
+      }
+    },
+    "wallet.split.overTotal": {
+      "comment": "Error: the parts add up to more than the income",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The parts add up to more than the total."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As partes passam do total."
+          }
+        }
+      }
+    },
+    "wallet.split.partOf": {
+      "comment": "Link on a part of a split income; %1$@ income title, %2$@ its total",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Part of %1$@ (%2$@)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte de %1$@ (%2$@)"
+          }
+        }
+      }
+    },
+    "wallet.split.parts": {
+      "comment": "Header of the list of parts of a split income",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PARTS"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PARTES"
+          }
+        }
+      }
+    },
+    "wallet.split.rate": {
+      "comment": "Label of a part's rate; %1$@ main symbol, %2$@ destination symbol",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rate · %1$@ per %2$@ 1"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cotação · %1$@ por %2$@ 1"
+          }
+        }
+      }
+    },
+    "wallet.split.removePart": {
+      "comment": "Button that removes one part",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove part"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover parte"
+          }
+        }
+      }
+    },
+    "wallet.split.rest": {
+      "comment": "Subtitle of the first part: the account the income was added to keeps what is left",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the rest"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "o restante"
+          }
+        }
+      }
+    },
+    "wallet.split.row": {
+      "comment": "Row in the add form that opens the split sheet",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Split across wallets"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dividir entre carteiras"
+          }
+        }
+      }
+    },
+    "wallet.split.savePart": {
+      "comment": "Button that saves one part",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save part"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar parte"
+          }
+        }
+      }
+    },
+    "wallet.split.stays": {
+      "comment": "What stays in the account; %@ is the currency symbol",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stays in %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fica em %@"
+          }
+        }
+      }
+    },
+    "wallet.split.summary": {
+      "comment": "Subtitle of the split row; %@ is what stays in this account",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stays here: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fica aqui: %@"
+          }
+        }
+      }
+    },
+    "wallet.split.title": {
+      "comment": "Title of the sheet that splits an income across wallets",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SPLIT ACROSS WALLETS"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DIVIDIR ENTRE CARTEIRAS"
+          }
+        }
+      }
+    },
     "wallet.switcher.accessibility": {
       "comment": "Account switcher: main balance or a wallet currency.",
       "extractionState": "manual",

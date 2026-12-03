@@ -287,6 +287,7 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
         foreign: data.foreign)
     }) { [weak self] in
       Self.refreshForeignIfNeeded(data)
+      self?.saveSplitIfNeeded(data, incomeId: nil)
       self?.dismissModal()
       self?.flowDelegate?.didAddTransaction()
     }
@@ -355,6 +356,7 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
       return result
     }) { [weak self] in
       Self.refreshForeignIfNeeded(data)
+      self?.saveSplitIfNeeded(data, incomeId: id)
       self?.dismissModal()
       self?.flowDelegate?.didUpdateTransaction()
     }
@@ -529,6 +531,37 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
   private static func refreshForeignIfNeeded(_ data: AddTransactionData) {
     guard data.foreign != nil else { return }
     Task { await ForeignCurrencyService.shared.refresh() }
+  }
+
+  /// Opens "Dividir entre carteiras" over the form.
+  func didRequestSplit(income: SplitIncome, parts: [IncomeSplitPart], completion: @escaping ([IncomeSplitPart]) -> Void) {
+    let sheet = SplitIncomeViewController(income: income, parts: parts, onDone: completion)
+    let nav = UINavigationController(rootViewController: sheet)
+    nav.setNavigationBarHidden(true, animated: false)
+    nav.modalPresentationStyle = .pageSheet
+    if let presentation = nav.sheetPresentationController {
+      presentation.detents = [.large()]
+      presentation.preferredCornerRadius = CornerRadius.bottomSheet
+    }
+    present(nav, animated: true)
+  }
+
+  /// Writes the parts of a split income after the income itself is saved. A new income is found by
+  /// its title (the newest income with it, just written).
+  private func saveSplitIfNeeded(_ data: AddTransactionData, incomeId: Int?) {
+    guard let parts = data.splitParts, data.transactionType == String(describing: TransactionType.income) else { return }
+    let id = incomeId ?? DBHelper.shared.fetchSingleInt(
+      "SELECT MAX(id) FROM Transactions WHERE type = 'income' AND title = ? AND (is_deleted IS NULL OR is_deleted = 0);",
+      textBinding: data.title)
+    guard let id else { return }
+    if parts.isEmpty && WalletService.shared.splitEntries(incomeId: id).isEmpty { return }
+    do {
+      // An edit may change the income's amount or rate: every part is written again at the new rate.
+      try WalletService.shared.saveSplit(
+        incomeId: id, parts: parts, previousDate: incomeId == nil ? nil : data.splitPreviousDate, force: incomeId != nil)
+    } catch {
+      logError("Split parts not saved: \(error)")
+    }
   }
 
   func didRequestManualRate(currency: String, completion: @escaping (Int?) -> Void) {

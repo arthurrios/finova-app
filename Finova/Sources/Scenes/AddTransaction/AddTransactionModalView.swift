@@ -604,7 +604,85 @@ final class AddTransactionModalView: UIView {
   /// The amount + date row, then the FX card under it at full width.
   private lazy var moneyAndFxStack = UIStackView(
     axis: .vertical, spacing: Metrics.spacing3,
-    arrangedSubviews: [horizontalInputsStackView, receivedIntoStack, fxCard, walletDestinationCard])
+    arrangedSubviews: [horizontalInputsStackView, receivedIntoStack, fxCard, walletDestinationCard, splitRowContainer])
+
+  // MARK: Split across wallets
+
+  /// The parts of this income ("Dividir entre carteiras"), in the income's currency.
+  private(set) var splitParts: [IncomeSplitPart] = []
+  /// True once the parts were loaded or edited: only then the save writes them.
+  private var splitTouched = false
+
+  private lazy var splitRowContainer: UIStackView = {
+    let stack = UIStackView(axis: .vertical, spacing: 0)
+    stack.backgroundColor = Colors.gray100
+    stack.layer.cornerRadius = CornerRadius.large
+    stack.layer.borderWidth = 1
+    stack.layer.borderColor = Colors.gray300.cgColor
+    stack.clipsToBounds = true
+    stack.isHidden = true
+    return stack
+  }()
+
+  /// The income as the split sees it now: its currency, the typed amount and the rate in use.
+  private var currentSplitIncome: SplitIncome {
+    let app = AppConfig.currencyCode
+    guard selectedCurrency != app else {
+      return SplitIncome(currency: app, sourceMinor: moneyTextField.centsValue, rateMicros: nil)
+    }
+    let locked = editingTransaction?.foreign.flatMap { $0.currency == selectedCurrency ? $0.rateMicros : nil }
+    return SplitIncome(
+      currency: selectedCurrency, sourceMinor: moneyTextField.centsValue,
+      rateMicros: locked ?? currentRateMicros()?.micros)
+  }
+
+  private var splitAvailable: Bool {
+    guard lockedWalletCurrency == nil, receiveWalletUuid == nil,
+          incomeSelectorButton.variant == .selected, !WalletService.shared.wallets().isEmpty else { return false }
+    let mode = isEditMode ? (editingTransaction?.mode ?? .normal) : transactionModelControl.getSelectedMode()
+    return mode == .normal
+  }
+
+  private var splitRemainder: Int {
+    SplitIncomeViewController.remainder(of: currentSplitIncome, parts: splitParts)
+  }
+
+  /// The row under amount/date: "Dividir entre carteiras ›" and, with parts, what stays here.
+  private func updateSplitRow() {
+    let show = splitAvailable
+    splitRowContainer.isHidden = !show
+    splitRowContainer.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    let invalid = show && !splitParts.isEmpty && splitRemainder < 0
+    saveButton.isEnabled = !invalid
+    saveButton.alpha = invalid ? 0.5 : 1
+    guard show else { return }
+    let income = currentSplitIncome
+    let subtitle: String? = splitParts.isEmpty ? nil : "wallet.split.summary".localized(
+      WalletText.money(splitRemainder, income.currency))
+    let row = WalletViews.row(
+      icon: nil, title: "wallet.split.row".localized, subtitle: subtitle, amount: nil, chevron: true,
+      action: { [weak self] in self?.openSplit() })
+    if invalid, let texts = (row as? UIStackView)?.arrangedSubviews.first as? UIStackView,
+       let sub = texts.arrangedSubviews.last as? UILabel {
+      sub.textColor = Colors.mainRed
+    }
+    splitRowContainer.addArrangedSubview(row)
+  }
+
+  private func openSplit() {
+    endEditing(true)
+    delegate?.didRequestSplit(income: currentSplitIncome, parts: splitParts) { [weak self] parts in
+      self?.splitParts = parts
+      self?.splitTouched = true
+      self?.updateSplitRow()
+    }
+  }
+
+  /// Edit: the saved parts of this income.
+  private func loadSplitParts(incomeId: Int) {
+    splitParts = WalletService.shared.splitParts(incomeId: incomeId)
+    splitTouched = !splitParts.isEmpty
+  }
 
   // MARK: Received into a wallet (docs/usd-wallet-plan.md Q1-A, mockup e)
 
@@ -1260,10 +1338,16 @@ final class AddTransactionModalView: UIView {
       fx = nil
     }
     let amountToSave = fx?.amount ?? amount
+    // Parts larger than the income: the row shows the remainder in red and nothing is saved.
+    if splitAvailable, !splitParts.isEmpty, splitRemainder < 0 { return }
+    let splitToSave = splitAvailable && splitTouched ? splitParts : nil
+    let splitPreviousDate = editingTransaction?.dateTimestamp
     func withForeign(_ data: AddTransactionData) -> AddTransactionData {
       var data = data
       data.foreign = fx?.foreign
       data.foreignTouched = fx != nil
+      data.splitParts = splitToSave
+      data.splitPreviousDate = splitPreviousDate
       return data
     }
 
@@ -1480,6 +1564,7 @@ final class AddTransactionModalView: UIView {
 
   /// Fills the FX card. Locked rows show their locked rate; the provider difference still applies.
   func updateFxHint() {
+    defer { updateSplitRow() }
     if lockedWalletCurrency != nil {
       // No conversion and no "Recebido em": the money is already in the wallet's currency.
       fxCard.isHidden = true
@@ -1803,6 +1888,7 @@ final class AddTransactionModalView: UIView {
   }
 
   private func populateFields(with transaction: Transaction) {
+    if transaction.type == .income, let id = transaction.id { loadSplitParts(incomeId: id) }
     // Populate title
     transactionTitleTextField.text = transaction.title
 

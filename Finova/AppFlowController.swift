@@ -46,6 +46,12 @@ class AppFlowController {
             name: .navigateToTransactionDetails,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleOpenTransactionDetails(_:)),
+            name: .openTransactionDetails,
+            object: nil
+        )
 
         NotificationCenter.default.addObserver(
             self,
@@ -55,6 +61,16 @@ class AppFlowController {
         )
     }
     
+    /// A split part's "Parte de …" link: the income's details, pushed on the current stack.
+    @objc private func handleOpenTransactionDetails(_ notification: Notification) {
+        guard let id = notification.userInfo?["transactionId"] as? Int,
+              let transaction = TransactionRepository().fetchAllTransactions().first(where: { $0.id == id })
+        else { return }
+        let viewController = viewControllersFactory.makeTransactionDetailsViewController(
+            flowDelegate: self, transaction: transaction)
+        navigationController?.pushViewController(viewController, animated: true)
+    }
+
     /// Handles navigation to transaction details from notification tap
     @objc private func handleNavigateToTransactionDetails(_ notification: Notification) {
         guard let transactionId = notification.userInfo?["transactionId"] as? Int else {

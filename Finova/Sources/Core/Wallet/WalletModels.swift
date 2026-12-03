@@ -64,6 +64,10 @@ struct WalletEntry: Equatable {
   var costs: WalletCosts?
   var feeMainMinor: Int?
   var iofMainMinor: Int?
+  /// A part of a split income: the income's `Transactions.id` and the part in the income's
+  /// currency (what the user typed). Nil on every other entry.
+  var splitOfTransactionId: Int? = nil
+  var splitSourceMinor: Int? = nil
 
   var signedAmount: Int { kind == .adjustment ? amountMinor : kind.sign * amountMinor }
   var monthAnchor: Int { Date(timeIntervalSince1970: TimeInterval(date)).monthAnchor }

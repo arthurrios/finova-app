@@ -34,6 +34,8 @@ struct TransactionCellConfiguration {
   var showsFullDate: Bool = true
   /// The amount's currency when it is not the app currency (a wallet's rows). Nil: app currency.
   var currencyCode: String? = nil
+  /// An income split across wallets: a small split icon after the date.
+  var isSplit: Bool = false
 }
 
 public final class TransactionCell: UITableViewCell {
@@ -129,6 +131,17 @@ public final class TransactionCell: UITableViewCell {
     imageView.translatesAutoresizingMaskIntoConstraints = false
     imageView.heightAnchor.constraint(equalToConstant: 16).isActive = true
     imageView.widthAnchor.constraint(equalToConstant: 16).isActive = true
+    return imageView
+  }()
+
+  private let splitIndicator: UIImageView = {
+    let imageView = UIImageView(image: UIImage(systemName: "arrow.triangle.branch"))
+    imageView.contentMode = .scaleAspectFit
+    imageView.tintColor = Colors.gray500
+    imageView.isHidden = true
+    imageView.translatesAutoresizingMaskIntoConstraints = false
+    imageView.heightAnchor.constraint(equalToConstant: 14).isActive = true
+    imageView.widthAnchor.constraint(equalToConstant: 14).isActive = true
     return imageView
   }()
 
@@ -273,6 +286,7 @@ public final class TransactionCell: UITableViewCell {
     dateStackView.addArrangedSubview(dateLabel)
     dateStackView.addArrangedSubview(fxAmountLabel)
     dateStackView.addArrangedSubview(creditCardIndicator)
+    dateStackView.addArrangedSubview(splitIndicator)
     titleStackView.addArrangedSubview(dateStackView)
     contentView.addSubview(valueRowStackView)
     valueRowStackView.addArrangedSubview(recurringIcon)
@@ -397,6 +411,7 @@ public final class TransactionCell: UITableViewCell {
     // Dimmed, and reset explicitly on the other branch — cells are reused, so a settled row would
     // otherwise leave the next transaction that lands in this cell looking settled too.
     self.contentView.alpha = configuration.isSettledEarly ? 0.45 : 1.0
+    splitIndicator.isHidden = !configuration.isSplit
     self.accessibilityLabel = configuration.isSettledEarly
       ? "\(configuration.title), \("earlyPayment.badge.settled".localized)"
       : nil

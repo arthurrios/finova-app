@@ -2113,7 +2113,8 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
             // carousel's data plumbing — and it cannot go stale between a reload and a scroll.
             isSettledEarly: tx.id.map { DBHelper.shared.settledByTransactionId(transactionId: $0) != nil } ?? false,
             foreign: tx.foreign,
-            showsFullDate: false
+            showsFullDate: false,
+            isSplit: tx.type == .income && tx.id.map { !WalletService.shared.splitEntries(incomeId: $0).isEmpty } ?? false
         )
         cell.configure(with: configuration)
 
@@ -2130,6 +2131,20 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
             let transactionType = self.viewModel.getTransactionType(id: tx.id!)
             
             if transactionType == .simple {
+                // A split income asks what to do with its parts instead.
+                if SplitDeleteAlert.askIfSplit(incomeId: tx.id, from: self, proceed: {
+                    self.showShimmerOnCurrentCard()
+                    switch self.viewModel.deleteTransaction(id: tx.id!) {
+                    case .success:
+                        self.handleTransactionDeletionSuccess(at: indexPath, transactionId: tx.id!)
+                        completion(true)
+                    case .failure:
+                        self.hideShimmerOnAllCards()
+                        completion(false)
+                    }
+                }, cancel: { completion(false) }) {
+                    return
+                }
                 // Handle simple transactions with basic confirmation
                 showConfirmation(
                     title: "transaction.delete.title".localized,

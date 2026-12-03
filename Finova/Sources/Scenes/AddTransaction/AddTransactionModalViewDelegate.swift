@@ -26,6 +26,10 @@ public struct AddTransactionData {
   /// True when the save must write the foreign columns: the row is foreign now, or was before
   /// (set back to the app currency clears them).
   var foreignTouched = false
+  /// "Dividir entre carteiras": the parts to save with this income (nil = untouched).
+  var splitParts: [IncomeSplitPart]? = nil
+  /// Edit: the income's day before the edit, so its parts move with it.
+  var splitPreviousDate: Int? = nil
 
   init(title: String, amount: Int, date: String, category: String, transactionType: String, creditCardId: Int? = nil, businessDayRule: BusinessDayRule = .exact) {
     self.title = title
@@ -80,4 +84,6 @@ protocol AddTransactionModalViewDelegate: AnyObject {
   /// No rate is cached for `currency` (offline, first use). Asks the user to type one; the
   /// completion gets the rate in micros, or nil when cancelled.
   func didRequestManualRate(currency: String, completion: @escaping (Int?) -> Void)
+  /// Opens the "Dividir entre carteiras" sheet; the completion gets the edited parts.
+  func didRequestSplit(income: SplitIncome, parts: [IncomeSplitPart], completion: @escaping ([IncomeSplitPart]) -> Void)
 }

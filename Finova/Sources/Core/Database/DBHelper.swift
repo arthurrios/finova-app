@@ -6379,6 +6379,9 @@ class DBHelper {
             try addColumnIfNotExists(table: "WalletEntries", column: column, definition: "INTEGER")
         }
         try addColumnIfNotExists(table: "WalletEntries", column: "cost_fixed_fee_currency", definition: "TEXT")
+        // A part of a split income: the income's Transactions.id and the part in its currency.
+        try addColumnIfNotExists(table: "WalletEntries", column: "split_of_tx_id", definition: "INTEGER")
+        try addColumnIfNotExists(table: "WalletEntries", column: "split_source_minor", definition: "INTEGER")
         // The main-currency leg of a transfer. Set on that row only; NULL on every other row.
         try addColumnIfNotExists(table: "Transactions", column: "wallet_transfer_uuid", definition: "TEXT")
         sqlite3_exec(db, """

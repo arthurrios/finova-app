@@ -11,6 +11,8 @@ extension Notification.Name {
   static let transactionDataChanged = Notification.Name("transactionDataChanged")
   static let appDidEnterForeground = Notification.Name("appDidEnterForeground")
   static let navigateToTransactionDetails = Notification.Name("navigateToTransactionDetails")
+  /// Pushes a transaction's details on the current stack (userInfo["transactionId"]: Int).
+  static let openTransactionDetails = Notification.Name("openTransactionDetails")
   static let currencyDidChange = Notification.Name("currencyDidChange")
   static let navigateToStatementDetails = Notification.Name("navigateToStatementDetails")
   static let budgetDataChanged = Notification.Name("budgetDataChanged")
