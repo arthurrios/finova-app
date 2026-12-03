@@ -174,6 +174,14 @@ final class DashboardView: UIView {
     return btn
   }()
 
+  // PROTOTYPE (prototype/tab-bar): the tabs do not navigate yet.
+  private let tabBar = FinovaTabBar(items: [
+    .init(title: "Início", symbol: "house"),
+    .init(title: "Orçamentos", symbol: "chart.bar"),
+    .init(title: "Carteiras", symbol: "wallet.bifold"),
+    .init(title: "Perfil", symbol: "person"),
+  ])
+
   private lazy var addButtonGlassContainer: UIView = {
     let container = UIView()
     container.translatesAutoresizingMaskIntoConstraints = false
@@ -264,6 +272,7 @@ final class DashboardView: UIView {
     addSubview(monthSelectorView)
     addSubview(monthCarousel)
 
+    addSubview(tabBar)
     addSubview(addButtonGlassContainer)
     addButtonGlassContainer.addSubview(addTransactionButton)
     setupAddButtonGlassEffect()
@@ -485,9 +494,13 @@ final class DashboardView: UIView {
         equalTo: bottomAnchor, constant: -Metrics.spacing4),
 
       addButtonCentered,
-      addButtonGlassContainer.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
-      addButtonGlassContainer.heightAnchor.constraint(equalToConstant: Metrics.addButtonSize),
-      addButtonGlassContainer.widthAnchor.constraint(equalToConstant: Metrics.addButtonSize),
+      // PROTOTYPE: the + sits in the tab bar's middle slot, bigger, same look.
+      tabBar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing4),
+      tabBar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
+      tabBar.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
+      addButtonGlassContainer.centerYAnchor.constraint(equalTo: tabBar.centerSlot.centerYAnchor),
+      addButtonGlassContainer.heightAnchor.constraint(equalToConstant: FinovaTabBar.plusSize),
+      addButtonGlassContainer.widthAnchor.constraint(equalToConstant: FinovaTabBar.plusSize),
 
       addTransactionButton.topAnchor.constraint(equalTo: addButtonGlassContainer.topAnchor),
       addTransactionButton.leadingAnchor.constraint(equalTo: addButtonGlassContainer.leadingAnchor),
