@@ -23,6 +23,8 @@ protocol TransactionDetailsViewDelegate: AnyObject {
   func didTapUndoCancellation()
   /// Type the amount actually received for a locked foreign-currency income.
   func didTapEnterAmountReceived()
+  /// Move part of a received income to a wallet (docs/usd-wallet-plan.md §6).
+  func didTapSendToWallet()
 }
 
 final class TransactionDetailsView: UIView {
@@ -464,6 +466,16 @@ final class TransactionDetailsView: UIView {
   }()
 
   private lazy var enterReceivedRow = Self.makeActionRow(systemIcon: "pencil.and.list.clipboard")
+  private lazy var sendToWalletRow = Self.makeActionRow(systemIcon: "arrow.left.arrow.right")
+  /// "Transfer to a wallet" note on the main leg of a transfer; such a row is not edited here.
+  private let walletTransferNote: UILabel = {
+    let label = UILabel()
+    label.font = Fonts.textSM.font
+    label.textColor = Colors.gray500
+    label.numberOfLines = 0
+    label.isHidden = true
+    return label
+  }()
 
   // MARK: - Refunded Installments (for cancellation credits)
   private let refundedInstallmentsHeaderView = CardHeader(
@@ -604,6 +616,11 @@ final class TransactionDetailsView: UIView {
     enterReceivedRow.container.addGestureRecognizer(
       UITapGestureRecognizer(target: self, action: #selector(didTapEnterAmountReceived)))
     tailStackView.addArrangedSubview(enterReceivedRow.container)
+    sendToWalletRow.container.isHidden = true
+    sendToWalletRow.container.addGestureRecognizer(
+      UITapGestureRecognizer(target: self, action: #selector(didTapSendToWallet)))
+    tailStackView.addArrangedSubview(sendToWalletRow.container)
+    tailStackView.addArrangedSubview(walletTransferNote)
 
     payEarlyRow.container.isHidden = true
     payEarlyRow.container.addGestureRecognizer(
@@ -1012,6 +1029,7 @@ final class TransactionDetailsView: UIView {
     // The cards' heights change with the data, so the column split is weighed again.
     defer { setNeedsLayout() }
     currentViewModel = viewModel
+    configureWalletActions(for: viewModel.transaction)
     if visibilityObservation == nil {
       visibilityObservation = ValueVisibilityStore.shared.observe { [weak self] _ in
         guard let self, let viewModel = self.currentViewModel else { return }
@@ -1298,6 +1316,30 @@ final class TransactionDetailsView: UIView {
 // MARK: - Foreign-currency income
 
 extension TransactionDetailsView {
+  @objc fileprivate func didTapSendToWallet() {
+    delegate?.didTapSendToWallet()
+  }
+
+  /// Wallet actions: an income can send part to a wallet; a transfer's main row shows where the
+  /// money went and cannot be edited here (both legs must stay in step).
+  private func configureWalletActions(for transaction: Transaction) {
+    let leg = transaction.id.flatMap { WalletService.shared.transferEntry(forTransactionId: $0) }
+    if let leg, let wallet = WalletService.shared.wallet(uuid: leg.walletUuid) {
+      walletTransferNote.isHidden = false
+      walletTransferNote.text = "wallet.details.transferNote".localized(
+        wallet.name, WalletText.money(leg.amountMinor, wallet.currency))
+      editButton.isHidden = true
+      sendToWalletRow.container.isHidden = true
+      return
+    }
+    walletTransferNote.isHidden = true
+    editButton.isHidden = false
+    let canSend = transaction.type == .income && transaction.creditCardId == nil && WalletService.shared.hasWallets
+    sendToWalletRow.container.isHidden = !canSend
+    sendToWalletRow.label.text = "wallet.details.sendToWallet".localized
+    sendToWalletRow.value.text = nil
+  }
+
   @objc fileprivate func didTapEnterAmountReceived() {
     delegate?.didTapEnterAmountReceived()
   }

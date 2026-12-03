@@ -318,6 +318,13 @@ private struct DeletionPromptContent {
 extension TransactionDetailsViewController {
   /// "Enter amount received": only after the lock. Saves the typed R$ as `amount`, keeps the foreign
   /// amount and stores the implied rate, so the badge then includes spread, IOF and fees.
+  func didTapSendToWallet() {
+    guard let wallet = WalletService.shared.wallets().first else { return }
+    WalletNavigator.present(
+      TransferFormViewController(from: .main, to: .wallet(wallet.uuid), sentMinor: viewModel.transaction.amount),
+      from: self)
+  }
+
   func didTapEnterAmountReceived() {
     guard let id = viewModel.transaction.id, let fx = viewModel.transaction.foreign, fx.isLocked
     else { return }

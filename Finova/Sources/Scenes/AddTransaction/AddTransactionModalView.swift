@@ -603,7 +603,106 @@ final class AddTransactionModalView: UIView {
 
   /// The amount + date row, then the FX card under it at full width.
   private lazy var moneyAndFxStack = UIStackView(
-    axis: .vertical, spacing: Metrics.spacing3, arrangedSubviews: [horizontalInputsStackView, fxCard])
+    axis: .vertical, spacing: Metrics.spacing3,
+    arrangedSubviews: [horizontalInputsStackView, receivedIntoStack, fxCard, walletDestinationCard])
+
+  // MARK: Received into a wallet (docs/usd-wallet-plan.md Q1-A, mockup e)
+
+  /// The wallet a new foreign income goes to, when the user picks "Carteira". Nil = main balance.
+  private var receiveWalletUuid: String?
+
+  private lazy var receivedIntoControl: UISegmentedControl = {
+    let control = UISegmentedControl(items: ["", ""])
+    control.selectedSegmentIndex = 0
+    control.backgroundColor = Colors.gray200
+    control.selectedSegmentTintColor = Colors.mainMagenta
+    control.layer.borderWidth = 1
+    control.layer.borderColor = Colors.gray300.cgColor
+    control.setTitleTextAttributes([.foregroundColor: Colors.gray700, .font: Fonts.input.font], for: .normal)
+    control.setTitleTextAttributes([.foregroundColor: Colors.gray100, .font: Fonts.input.font], for: .selected)
+    control.heightAnchor.constraint(equalToConstant: Metrics.inputHeight).isActive = true
+    control.addTarget(self, action: #selector(receivedIntoChanged), for: .valueChanged)
+    return control
+  }()
+
+  private lazy var receivedIntoStack: UIStackView = {
+    let label = UILabel()
+    label.font = Fonts.textSMBold.font
+    label.textColor = Colors.gray600
+    label.text = "wallet.receivedInto.title".localized
+    let stack = UIStackView(axis: .vertical, spacing: Metrics.spacing2, arrangedSubviews: [label, receivedIntoControl])
+    stack.isHidden = true
+    return stack
+  }()
+
+  private let walletDestinationAmount = WalletViews.big("", size: 22)
+  private let walletDestinationNote = WalletViews.label(nil, Fonts.textSM, Colors.gray500, lines: 0)
+  private lazy var walletDestinationPicker: UIButton = {
+    let b = UIButton(type: .system)
+    b.contentHorizontalAlignment = .leading
+    b.titleLabel?.font = Fonts(size: 15, weight: .bold).font
+    b.setTitleColor(Colors.gray700, for: .normal)
+    b.showsMenuAsPrimaryAction = true
+    return b
+  }()
+
+  private lazy var walletDestinationCard: UIView = {
+    let card = WalletViews.card([
+      WalletViews.caption("wallet.receivedInto.caption".localized),
+      walletDestinationAmount, walletDestinationNote, WalletViews.divider(),
+      WalletViews.label("wallet.receivedInto.wallet".localized, Fonts.textSM, Colors.gray500),
+      walletDestinationPicker,
+    ], spacing: Metrics.spacing2)
+    card.isHidden = true
+    return card
+  }()
+
+  /// Wallets that can receive this income: same currency as the one picked, new normal incomes only.
+  private var receivingWallets: [Wallet] {
+    let isIncome = incomeSelectorButton.variant == .selected
+    let mode = isEditMode ? (editingTransaction?.mode ?? .normal) : transactionModelControl.getSelectedMode()
+    guard isIncome, !isEditMode, mode == .normal, selectedCurrency != AppConfig.currencyCode else { return [] }
+    return WalletService.shared.wallets().filter { $0.currency == selectedCurrency }
+  }
+
+  @objc private func receivedIntoChanged() {
+    receiveWalletUuid = receivedIntoControl.selectedSegmentIndex == 1 ? receivingWallets.first?.uuid : nil
+    updateFxHint()
+  }
+
+  /// Shows "Recebido em" when a wallet of this currency exists, and swaps the FX card for the
+  /// wallet card when "Carteira" is picked.
+  private func updateReceivedInto() {
+    let wallets = receivingWallets
+    receivedIntoStack.isHidden = wallets.isEmpty
+    if wallets.isEmpty {
+      receiveWalletUuid = nil
+      receivedIntoControl.selectedSegmentIndex = 0
+    } else if let uuid = receiveWalletUuid, !wallets.contains(where: { $0.uuid == uuid }) {
+      receiveWalletUuid = wallets.first?.uuid
+    }
+    receivedIntoControl.setTitle(
+      "wallet.receivedInto.main".localized(ForeignCurrencyService.symbol(for: AppConfig.currencyCode)), forSegmentAt: 0)
+    receivedIntoControl.setTitle("wallet.receivedInto.walletSegment".localized(selectedCurrency), forSegmentAt: 1)
+    guard let uuid = receiveWalletUuid, let wallet = wallets.first(where: { $0.uuid == uuid }) else {
+      walletDestinationCard.isHidden = true
+      return
+    }
+    fxCard.isHidden = true
+    walletDestinationCard.isHidden = false
+    walletDestinationAmount.text = WalletText.money(moneyTextField.centsValue, wallet.currency) + " → " + wallet.name
+    let day = (DateFormatter.fullDateFormatter.date(from: dateTextField.textField.text ?? "") ?? Date())
+    walletDestinationNote.text = "wallet.receivedInto.note".localized(
+      wallet.currency, ForeignCurrencyService.shortDate(epoch: Int(day.timeIntervalSince1970)),
+      ForeignCurrencyService.symbol(for: AppConfig.currencyCode))
+    walletDestinationPicker.setTitle("\(wallet.name) (\(wallet.currency))  ▾", for: .normal)
+    walletDestinationPicker.menu = UIMenu(children: wallets.map { w in
+      UIAction(title: w.name, state: w.uuid == uuid ? .on : .off) { [weak self] _ in
+        self?.receiveWalletUuid = w.uuid
+        self?.updateFxHint()
+      }
+    })
+  }
 
   /// False when the fee box holds text that is not a percent from 0 to 99,99 ("100", "1,2,3").
   private var feeTextIsValid: Bool { FxMath.feeBps(fromText: fxFeeField.textField.text ?? "") != nil }
@@ -1065,6 +1164,29 @@ final class AddTransactionModalView: UIView {
       date = dateTextField.textField.text ?? ""
     }
 
+    // Received straight into a wallet (Q1-A): a wallet income entry in its own currency. The main
+    // balance and the main budget never see it; it counts in that currency's budget on arrival.
+    if let walletUuid = receiveWalletUuid, receivingWallets.contains(where: { $0.uuid == walletUuid }) {
+      guard amount > 0 else { return }
+      let picked = DateFormatter.fullDateFormatter.date(from: date) ?? Date()
+      let when = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: picked) ?? picked
+      let rate = currentRateMicros()?.micros
+      let counter = rate.map {
+        FxConversion.convert(fxAmount: amount, currency: selectedCurrency, rateMicros: $0, appCurrency: AppConfig.currencyCode)
+      }
+      do {
+        try WalletService.shared.addEntry(
+          walletUuid: walletUuid, kind: .income, amountMinor: amount, date: when,
+          title: title.isEmpty ? nil : title,
+          category: categoryKey.isEmpty ? TransactionCategory.salary.key : categoryKey,
+          rateMicros: rate, counterAmountMinor: counter)
+        delegate?.closeModal()
+      } catch {
+        delegate?.handleError(title: "wallet.form.failed".localized, message: "")
+      }
+      return
+    }
+
     // Foreign-currency income: convert now, so `amount` is in the app currency everywhere below.
     let fx: FxEditPlanner.Result?
     let fxTouched = selectedCurrency != AppConfig.currencyCode || editingTransaction?.foreign != nil
@@ -1283,6 +1405,7 @@ final class AddTransactionModalView: UIView {
   /// Fills the FX card. Locked rows show their locked rate; the provider difference still applies.
   func updateFxHint() {
     let app = AppConfig.currencyCode
+    defer { updateReceivedInto() }
     guard selectedCurrency != app else {
       fxCard.isHidden = true
       return

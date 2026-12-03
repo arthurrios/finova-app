@@ -20557,6 +20557,42 @@
         }
       }
     },
+    "wallet.details.sendToWallet": {
+      "comment": "Details action on an income.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send part to a wallet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar parte para uma carteira"
+          }
+        }
+      }
+    },
+    "wallet.details.transferNote": {
+      "comment": "Details note on a transfer row. %1$@ = wallet name, %2$@ = US$ amount.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfer with the %1$@ wallet (%2$@). It is not spending. To change it, delete it and make it again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transferência com a carteira %1$@ (%2$@). Não é gasto. Para mudar, exclua e faça de novo."
+          }
+        }
+      }
+    },
     "wallet.entry.adjustment": {
       "comment": "Entry title.",
       "extractionState": "manual",
@@ -20985,6 +21021,114 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seu saldo principal já usa esta moeda. Escolha outra."
+          }
+        }
+      }
+    },
+    "wallet.receivedInto.caption": {
+      "comment": "Card caption.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goes to the wallet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai para a carteira"
+          }
+        }
+      }
+    },
+    "wallet.receivedInto.main": {
+      "comment": "Segment. %@ = R$.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Main (%@)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Principal (%@)"
+          }
+        }
+      }
+    },
+    "wallet.receivedInto.note": {
+      "comment": "%1$@ = USD, %2$@ = day, %3$@ = R$.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No conversion: the money stays in %1$@.\nCounts as income in the %1$@ budget on %2$@.\nYour %3$@ balance does not change."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem conversão: o dinheiro fica em %1$@.\nConta como renda no orçamento em %1$@ no dia %2$@.\nSeu saldo em %3$@ não muda."
+          }
+        }
+      }
+    },
+    "wallet.receivedInto.title": {
+      "comment": "Label above the choice.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Received into"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recebido em"
+          }
+        }
+      }
+    },
+    "wallet.receivedInto.wallet": {
+      "comment": "Label above the wallet name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wallet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carteira"
+          }
+        }
+      }
+    },
+    "wallet.receivedInto.walletSegment": {
+      "comment": "Segment. %@ = USD.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ wallet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carteira %@"
           }
         }
       }
