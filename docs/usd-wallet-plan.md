@@ -343,6 +343,5 @@ back button), pt-BR, phone size. They are pictures of the plan, not app code. PN
 sources are kept in the coordinator's notes folder, `usd-wallet-mockups/`:
 (a) dashboard "Saldos" row, (b) Saldos screen by currency with the ≈ total, (c) USD wallet with its
 balance, USD budget and entries, (d) transfer R$ → US$ with the rate used, (e) foreign income with
-"Recebido em: Principal / Carteira USD", (f) USD budget screen. Screen (f) shows the decided Q4 = (b) rule
-and is labelled "Q4 · decidido".
+"Recebido em: Principal / Carteira USD", (f) USD budget screen. Screen (f) shows the decided Q4 = (b) rule.
 
