@@ -1,0 +1,120 @@
+//
+//  WalletBudgets.swift
+//  Finova
+//
+//  One budget per wallet currency (docs/usd-wallet-plan.md §5, Arthur 2026-12-02). Wallets of one
+//  currency share it. The main currency keeps today's Budgets / BudgetAllocations, untouched; these
+//  tables only ever hold wallet currencies. Spending is the wallet `expense` entries.
+//
+
+import Foundation
+
+extension WalletService {
+  // MARK: - Follows-income settings (per currency)
+
+  struct FollowSettings: Equatable {
+    var isEnabled = false
+    var percent = 100
+    var startMonth = 0
+  }
+
+  private func followKey(_ currency: String, _ field: String) -> String {
+    "walletFollowsIncome.\(currency).\(field).\(UIDUserDefaultsManager.shared.currentUserUID ?? "local")"
+  }
+
+  func followSettings(currency: String) -> FollowSettings {
+    var s = FollowSettings()
+    s.isEnabled = defaults.bool(forKey: followKey(currency, "enabled"))
+    let percent = defaults.integer(forKey: followKey(currency, "percent"))
+    s.percent = BudgetFollowsIncomeService.percentRange.contains(percent) ? percent : 100
+    s.startMonth = defaults.integer(forKey: followKey(currency, "startMonth"))
+    return s
+  }
+
+  func setFollowSettings(_ s: FollowSettings, currency: String) {
+    defaults.set(s.isEnabled, forKey: followKey(currency, "enabled"))
+    defaults.set(s.percent, forKey: followKey(currency, "percent"))
+    defaults.set(s.startMonth, forKey: followKey(currency, "startMonth"))
+    NotificationCenter.default.post(name: .walletDataChanged, object: nil)
+  }
+
+  // MARK: - Budget amount
+
+  /// The month's budget: `percent × money available` when follows-income is on for that month,
+  /// otherwise the amount set for that month or, if none, the last amount set before it.
+  func budgetAmount(currency: String, month: Int) -> Int? {
+    let s = followSettings(currency: currency)
+    if s.isEnabled, month >= s.startMonth {
+      let available = availableByMonth(currency: currency)[month] ?? 0
+      return BudgetFollowsIncomeService.budget(income: available, percent: s.percent)
+    }
+    return db.queryRows("""
+      SELECT amount FROM CurrencyBudgets
+       WHERE currency = ? AND month_date <= ? AND is_deleted = 0 AND user_id IS ?
+       ORDER BY month_date DESC LIMIT 1;
+      """, [currency, month, user]).first?["amount"] as? Int
+  }
+
+  /// Sets the budget from `month` on (later months keep it until another amount is set).
+  func setBudget(currency: String, month: Int, amount: Int) throws {
+    let ok = db.runStatement("""
+      INSERT INTO CurrencyBudgets (uuid, currency, month_date, amount, user_id, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(currency, month_date) WHERE is_deleted = 0
+      DO UPDATE SET amount = excluded.amount, updated_at = excluded.updated_at, sync_status = 'pending';
+      """, [UUID().uuidString, currency, month, amount, user, nowEpochValue, nowEpochValue])
+    guard ok else { throw WalletError.writeFailed }
+    NotificationCenter.default.post(name: .walletDataChanged, object: nil)
+  }
+
+  // MARK: - Allocations per category
+
+  struct CategoryLine: Equatable {
+    let categoryKey: String
+    let allocated: Int
+    let used: Int
+  }
+
+  /// Allocations that apply to `month`: for each category, the row of that month or the latest
+  /// recurring row before it. Plus every category with spending but no allocation (allocated 0).
+  func categoryLines(currency: String, month: Int) -> [CategoryLine] {
+    let rows = db.queryRows("""
+      SELECT category_key, allocated_amount, month_date, is_recurring FROM CurrencyBudgetAllocations
+       WHERE currency = ? AND month_date <= ? AND is_deleted = 0 AND user_id IS ?
+       ORDER BY month_date DESC, id DESC;
+      """, [currency, month, user])
+    var allocated: [String: Int] = [:]
+    for r in rows {
+      guard let key = r["category_key"] as? String, allocated[key] == nil else { continue }
+      let isThisMonth = (r["month_date"] as? Int) == month
+      if isThisMonth || (r["is_recurring"] as? Int ?? 1) == 1 {
+        allocated[key] = r["allocated_amount"] as? Int ?? 0
+      }
+    }
+    let used = usage(currency: currency, month: month)
+    let keys = Set(allocated.filter { $0.value > 0 }.keys).union(used.keys)
+    return keys.map { CategoryLine(categoryKey: $0, allocated: allocated[$0] ?? 0, used: used[$0] ?? 0) }
+      .sorted { ($0.allocated, $0.used) > ($1.allocated, $1.used) }
+  }
+
+  /// Sets a category's allocation from `month` on. Amount 0 removes it from that month on.
+  func setAllocation(currency: String, month: Int, categoryKey: String, amount: Int) throws {
+    let ok = db.runStatement("""
+      INSERT INTO CurrencyBudgetAllocations
+        (uuid, currency, month_date, category_key, allocated_amount, is_recurring, user_id, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?);
+      """, [UUID().uuidString, currency, month, categoryKey, amount, user, nowEpochValue, nowEpochValue])
+    guard ok else { throw WalletError.writeFailed }
+    NotificationCenter.default.post(name: .walletDataChanged, object: nil)
+  }
+
+  /// Wallet expenses of a currency in a month, by category key ("other" when none).
+  func usage(currency: String, month: Int) -> [String: Int] {
+    entries(currency: currency).filter { $0.kind == .expense && $0.monthAnchor == month }
+      .reduce(into: [:]) { $0[$1.category ?? TransactionCategory.miscellaneous.key, default: 0] += $1.amountMinor }
+  }
+
+  func usedTotal(currency: String, month: Int) -> Int {
+    usage(currency: currency, month: month).values.reduce(0, +)
+  }
+}

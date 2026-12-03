@@ -19837,6 +19837,42 @@
         }
       }
     },
+    "wallet.transfer.fromTitle": {
+      "comment": "Main-balance row of a transfer from a wallet. %@ = wallet name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De %@"
+          }
+        }
+      }
+    },
+    "wallet.transfer.toTitle": {
+      "comment": "Main-balance row of a transfer to a wallet. %@ = wallet name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para %@"
+          }
+        }
+      }
+    },
     "yes": {
       "extractionState": "manual",
       "localizations": {

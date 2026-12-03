@@ -98,6 +98,7 @@ class DBHelper {
             try migrateBusinessDayColumns()
             try migrateImportColumns()
             try migrateForeignCurrencyColumns()
+            try migrateWalletTables()
             createMissingIndexes()
             isInitialized = true
             performUuidBackfillV1()
@@ -6294,6 +6295,151 @@ class DBHelper {
             sqlite3_bind_null(statement, 8)
         }
         sqlite3_step(statement)
+    }
+
+    // MARK: - Wallets (separate balances in another currency; docs/usd-wallet-plan.md §3)
+
+    /// Additive and idempotent. Existing users see nothing until they create a wallet: the tables
+    /// start empty and the new Transactions column is NULL on every row. Sync-shaped (uuid, ck_*,
+    /// rev, sync_status) so the sync branch can add record types later without a rebuild.
+    private func migrateWalletTables() throws {
+        let sync = """
+            user_id TEXT, created_at INTEGER, updated_at INTEGER, is_deleted INTEGER NOT NULL DEFAULT 0,
+            ck_record_id TEXT, ck_modified_at INTEGER, ck_system_fields BLOB,
+            sync_status TEXT DEFAULT 'pending', rev INTEGER NOT NULL DEFAULT 0, rev_device TEXT
+            """
+        let sql = """
+            CREATE TABLE IF NOT EXISTS Wallets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                uuid TEXT UNIQUE NOT NULL,
+                name TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                opening_balance_minor INTEGER NOT NULL DEFAULT 0,
+                opening_date INTEGER NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                is_archived INTEGER NOT NULL DEFAULT 0,
+                \(sync)
+            );
+            CREATE TABLE IF NOT EXISTS WalletEntries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                uuid TEXT UNIQUE NOT NULL,
+                wallet_uuid TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                amount_minor INTEGER NOT NULL,
+                date INTEGER NOT NULL,
+                title TEXT,
+                category TEXT,
+                transfer_uuid TEXT,
+                rate_micros INTEGER,
+                counter_currency TEXT,
+                counter_amount_minor INTEGER,
+                \(sync)
+            );
+            CREATE INDEX IF NOT EXISTS idx_wallet_entries_wallet ON WalletEntries(wallet_uuid, date);
+            CREATE INDEX IF NOT EXISTS idx_wallet_entries_transfer
+                ON WalletEntries(transfer_uuid) WHERE transfer_uuid IS NOT NULL;
+            CREATE TABLE IF NOT EXISTS CurrencyBudgets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                uuid TEXT UNIQUE NOT NULL,
+                currency TEXT NOT NULL,
+                month_date INTEGER NOT NULL,
+                amount INTEGER NOT NULL,
+                \(sync)
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_currency_budgets_month
+                ON CurrencyBudgets(currency, month_date) WHERE is_deleted = 0;
+            CREATE TABLE IF NOT EXISTS CurrencyBudgetAllocations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                uuid TEXT UNIQUE NOT NULL,
+                currency TEXT NOT NULL,
+                month_date INTEGER NOT NULL,
+                category_key TEXT NOT NULL,
+                allocated_amount INTEGER NOT NULL,
+                is_recurring INTEGER NOT NULL DEFAULT 1,
+                \(sync)
+            );
+            CREATE INDEX IF NOT EXISTS idx_currency_alloc_month
+                ON CurrencyBudgetAllocations(currency, month_date);
+            """
+        if sqlite3_exec(db, sql, nil, nil, nil) != SQLITE_OK {
+            throw DBError.prepareFailed(message: String(cString: sqlite3_errmsg(db)))
+        }
+        // The main-currency leg of a transfer. Set on that row only; NULL on every other row.
+        try addColumnIfNotExists(table: "Transactions", column: "wallet_transfer_uuid", definition: "TEXT")
+        sqlite3_exec(db, """
+            CREATE INDEX IF NOT EXISTS idx_tx_wallet_transfer
+                ON Transactions(wallet_transfer_uuid) WHERE wallet_transfer_uuid IS NOT NULL;
+            """, nil, nil, nil)
+    }
+
+    /// Ids of the main-currency legs of wallet transfers. They move money between the user's own
+    /// balances, so they count in the balance but never as spending (see
+    /// `TransactionRepository.statementPaymentDebitIds`).
+    func walletTransferLegIds() -> Set<Int> {
+        guard isInitialized else { return [] }
+        let rows = queryRows("""
+            SELECT id FROM Transactions
+             WHERE wallet_transfer_uuid IS NOT NULL AND (is_deleted IS NULL OR is_deleted = 0);
+            """, [])
+        return Set(rows.compactMap { $0["id"] as? Int })
+    }
+
+    /// Runs one write statement with ordered bindings (Int, Int64, Double, Bool, String, Data, nil).
+    @discardableResult
+    func runStatement(_ sql: String, _ bindings: [Any?]) -> Bool {
+        guard isInitialized else { return false }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+            logError("[DB] prepare failed: \(String(cString: sqlite3_errmsg(db)))")
+            return false
+        }
+        defer { sqlite3_finalize(statement) }
+        bind(bindings, to: statement)
+        let ok = sqlite3_step(statement) == SQLITE_DONE
+        if !ok { logError("[DB] step failed: \(String(cString: sqlite3_errmsg(db)))") }
+        return ok
+    }
+
+    /// Runs one read query; each row is a column-name dictionary (INTEGER → Int, REAL → Double,
+    /// TEXT → String; NULL columns are left out).
+    func queryRows(_ sql: String, _ bindings: [Any?]) -> [[String: Any]] {
+        guard isInitialized else { return [] }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+            logError("[DB] prepare failed: \(String(cString: sqlite3_errmsg(db)))")
+            return []
+        }
+        defer { sqlite3_finalize(statement) }
+        bind(bindings, to: statement)
+        var rows: [[String: Any]] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            var row: [String: Any] = [:]
+            for i in 0..<sqlite3_column_count(statement) {
+                let name = String(cString: sqlite3_column_name(statement, i))
+                switch sqlite3_column_type(statement, i) {
+                case SQLITE_INTEGER: row[name] = Int(sqlite3_column_int64(statement, i))
+                case SQLITE_FLOAT: row[name] = sqlite3_column_double(statement, i)
+                case SQLITE_TEXT: row[name] = String(cString: sqlite3_column_text(statement, i))
+                default: break
+                }
+            }
+            rows.append(row)
+        }
+        return rows
+    }
+
+    private func bind(_ bindings: [Any?], to statement: OpaquePointer?) {
+        for (index, value) in bindings.enumerated() {
+            let col = Int32(index + 1)
+            switch value {
+            case let v as Int: sqlite3_bind_int64(statement, col, Int64(v))
+            case let v as Int64: sqlite3_bind_int64(statement, col, v)
+            case let v as Bool: sqlite3_bind_int64(statement, col, v ? 1 : 0)
+            case let v as Double: sqlite3_bind_double(statement, col, v)
+            case let v as String: sqlite3_bind_text(statement, col, v, -1, SQLITE_TRANSIENT)
+            default: sqlite3_bind_null(statement, col)
+            }
+        }
     }
 
     private func addColumnIfNotExists(table: String, column: String, definition: String) throws {

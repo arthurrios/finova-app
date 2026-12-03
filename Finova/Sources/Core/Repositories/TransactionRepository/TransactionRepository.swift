@@ -25,8 +25,12 @@ final class TransactionRepository: TransactionRepositoryProtocol {
 
   /// The debits that paid a statement, in this repository's database. See
   /// `excludingStatementPayments`.
+  /// Rows that move money between the user's own places and so are never spending: statement
+  /// payments, and the main-currency legs of wallet transfers. They still count in the balance;
+  /// every "used" / budget-usage / spend-history reader removes them with
+  /// `excludingStatementPayments`.
   func statementPaymentDebitIds() -> Set<Int> {
-    db.statementPaymentDebitIds()
+    db.statementPaymentDebitIds().union(db.walletTransferLegIds())
   }
 
   func fetchTransactions() -> [Transaction] {

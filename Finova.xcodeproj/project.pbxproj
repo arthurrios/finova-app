@@ -8,11 +8,15 @@
 
 /* Begin PBXBuildFile section */
 		25DA072F8ABE7A92867D08F4 /* Pods_Finova.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4C1213A9FB6A1739B3AE0F31 /* Pods_Finova.framework */; };
+		2746A2C9A11B7AF8115ADCF4 /* WalletBudgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4877EBCCDDE9D6D608AFE81C /* WalletBudgets.swift */; };
+		3C0223149A9424762821563D /* WalletModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B99E2477C7C8C8CAF34B8F49 /* WalletModels.swift */; };
 		53BFFF0951D0D04B6EC82067 /* ForeignCurrencyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F972D02DD9FC1F81259B07EE /* ForeignCurrencyService.swift */; };
 		73D78B56DD4BAFB8DF6A4C1F /* ForeignAmount.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAF044CAE359F4FEA020087B /* ForeignAmount.swift */; };
 		8FAE205B38ADF97E127A6C1A /* Pods_FinovaTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 368924A4C493636AE9030A68 /* Pods_FinovaTests.framework */; };
 		C6D36C652DCCFCE700A9AB2E /* SwiftEmailValidator in Frameworks */ = {isa = PBXBuildFile; productRef = C6D36C642DCCFCE700A9AB2E /* SwiftEmailValidator */; };
 		D424FF60D0FAB38A53F61EC3 /* FxRateProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85D628B9216318D0A18B43B2 /* FxRateProvider.swift */; };
+		DB32E8E67DB3E741BCAC51CD /* WalletTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D4F960AA32D9931B1AB7220 /* WalletTests.swift */; };
+		F7EAC37C1C98866273847620 /* WalletService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E29D4F007427D10A2C748DE9 /* WalletService.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -29,18 +33,22 @@
 		142A5A4F50FBB26CAD8D0112 /* Pods-Finova.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Finova.release.xcconfig"; path = "Target Support Files/Pods-Finova/Pods-Finova.release.xcconfig"; sourceTree = "<group>"; };
 		368924A4C493636AE9030A68 /* Pods_FinovaTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_FinovaTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		428564A5355B5A4031117B24 /* Pods-FinovaTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FinovaTests.debug.xcconfig"; path = "Target Support Files/Pods-FinovaTests/Pods-FinovaTests.debug.xcconfig"; sourceTree = "<group>"; };
+		4877EBCCDDE9D6D608AFE81C /* WalletBudgets.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WalletBudgets.swift; sourceTree = "<group>"; };
 		4BC265732368314ECCB7ED77 /* Pods-FinovaTests.demo.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FinovaTests.demo.xcconfig"; path = "Target Support Files/Pods-FinovaTests/Pods-FinovaTests.demo.xcconfig"; sourceTree = "<group>"; };
 		4C1213A9FB6A1739B3AE0F31 /* Pods_Finova.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Finova.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		66D82F0427A82D78DFC8E245 /* Pods-FinanceAppTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FinanceAppTests.release.xcconfig"; path = "Target Support Files/Pods-FinanceAppTests/Pods-FinanceAppTests.release.xcconfig"; sourceTree = "<group>"; };
 		85D628B9216318D0A18B43B2 /* FxRateProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FxRateProvider.swift; sourceTree = "<group>"; };
 		861F0E47F80E55F2555B81A9 /* Pods-FinanceApp.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FinanceApp.debug.xcconfig"; path = "Target Support Files/Pods-FinanceApp/Pods-FinanceApp.debug.xcconfig"; sourceTree = "<group>"; };
+		8D4F960AA32D9931B1AB7220 /* WalletTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WalletTests.swift; sourceTree = "<group>"; };
 		AE5010FD60FF3E18931A3CCF /* Pods-FinovaTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FinovaTests.release.xcconfig"; path = "Target Support Files/Pods-FinovaTests/Pods-FinovaTests.release.xcconfig"; sourceTree = "<group>"; };
+		B99E2477C7C8C8CAF34B8F49 /* WalletModels.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WalletModels.swift; sourceTree = "<group>"; };
 		C667CFAC2DFC7D0500B864E8 /* FinovaTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FinovaTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C6D36BDA2DCB81B700A9AB2E /* Finova.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Finova.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D38E272691170F3575D37E35 /* Pods-FinanceAppTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FinanceAppTests.debug.xcconfig"; path = "Target Support Files/Pods-FinanceAppTests/Pods-FinanceAppTests.debug.xcconfig"; sourceTree = "<group>"; };
 		DAF044CAE359F4FEA020087B /* ForeignAmount.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ForeignAmount.swift; sourceTree = "<group>"; };
 		DE2275E28ECACAB848FAEB8E /* Pods-Finova.demo.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Finova.demo.xcconfig"; path = "Target Support Files/Pods-Finova/Pods-Finova.demo.xcconfig"; sourceTree = "<group>"; };
 		E06A0D849F7051DD83F9FED9 /* Pods-Finova.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Finova.debug.xcconfig"; path = "Target Support Files/Pods-Finova/Pods-Finova.debug.xcconfig"; sourceTree = "<group>"; };
+		E29D4F007427D10A2C748DE9 /* WalletService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WalletService.swift; sourceTree = "<group>"; };
 		F972D02DD9FC1F81259B07EE /* ForeignCurrencyService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ForeignCurrencyService.swift; sourceTree = "<group>"; };
 		FDA435C47F3140359216EC08 /* Pods-FinanceApp.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FinanceApp.release.xcconfig"; path = "Target Support Files/Pods-FinanceApp/Pods-FinanceApp.release.xcconfig"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -98,9 +106,19 @@
 			isa = PBXGroup;
 			children = (
 				7802D9C5FFC4BB8896478321 /* ForeignCurrency */,
+				4750F1D0E117841E04236518 /* Wallet */,
 			);
 			name = Core;
 			path = Core;
+			sourceTree = "<group>";
+		};
+		274750A922CAF0A67452D701 /* FinovaTests */ = {
+			isa = PBXGroup;
+			children = (
+				8D4F960AA32D9931B1AB7220 /* WalletTests.swift */,
+			);
+			name = FinovaTests;
+			path = FinovaTests;
 			sourceTree = "<group>";
 		};
 		3C7D365F56378FE2A0877202 /* Frameworks */ = {
@@ -110,6 +128,17 @@
 				368924A4C493636AE9030A68 /* Pods_FinovaTests.framework */,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		4750F1D0E117841E04236518 /* Wallet */ = {
+			isa = PBXGroup;
+			children = (
+				B99E2477C7C8C8CAF34B8F49 /* WalletModels.swift */,
+				E29D4F007427D10A2C748DE9 /* WalletService.swift */,
+				4877EBCCDDE9D6D608AFE81C /* WalletBudgets.swift */,
+			);
+			name = Wallet;
+			path = Wallet;
 			sourceTree = "<group>";
 		};
 		5A853876C9D032AA4BD919A8 /* Finova */ = {
@@ -166,6 +195,7 @@
 				B6EF22C3E549CEB7DB518A3F /* Pods */,
 				3C7D365F56378FE2A0877202 /* Frameworks */,
 				5A853876C9D032AA4BD919A8 /* Finova */,
+				274750A922CAF0A67452D701 /* FinovaTests */,
 			);
 			sourceTree = "<group>";
 		};
@@ -398,6 +428,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DB32E8E67DB3E741BCAC51CD /* WalletTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -408,6 +439,9 @@
 				73D78B56DD4BAFB8DF6A4C1F /* ForeignAmount.swift in Sources */,
 				D424FF60D0FAB38A53F61EC3 /* FxRateProvider.swift in Sources */,
 				53BFFF0951D0D04B6EC82067 /* ForeignCurrencyService.swift in Sources */,
+				3C0223149A9424762821563D /* WalletModels.swift in Sources */,
+				F7EAC37C1C98866273847620 /* WalletService.swift in Sources */,
+				2746A2C9A11B7AF8115ADCF4 /* WalletBudgets.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -434,12 +468,12 @@
 				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = AVJYPRL2JA;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Finova/Info.plist;
 				/* Ads: Google test ids, always, in Demo builds. */
 				FINOVA_ADMOB_APP_ID = "ca-app-pub-3940256099942544~1458002511";
 				FINOVA_AD_UNIT_DASHBOARD = "ca-app-pub-3940256099942544/3986624511";
 				FINOVA_AD_UNIT_SETTINGS = "ca-app-pub-3940256099942544/3986624511";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Finova/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Finova Demo";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "We need permission to use FaceID for authentication";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -577,12 +611,12 @@
 				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = AVJYPRL2JA;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Finova/Info.plist;
 				/* Ads: Google test ids, always, in Debug builds. */
 				FINOVA_ADMOB_APP_ID = "ca-app-pub-3940256099942544~1458002511";
 				FINOVA_AD_UNIT_DASHBOARD = "ca-app-pub-3940256099942544/3986624511";
 				FINOVA_AD_UNIT_SETTINGS = "ca-app-pub-3940256099942544/3986624511";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Finova/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Finova;
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "We need permission to use FaceID for authentication";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -617,12 +651,12 @@
 				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = AVJYPRL2JA;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Finova/Info.plist;
 				/* TODO(ads): paste the real AdMob ids here. The "Check AdMob ids" build phase fails a Release build that still has test ids. */
 				FINOVA_ADMOB_APP_ID = "ca-app-pub-8125336490526964~3714695246";
 				FINOVA_AD_UNIT_DASHBOARD = "ca-app-pub-8125336490526964/5346275450";
 				FINOVA_AD_UNIT_SETTINGS = "ca-app-pub-8125336490526964/2720112118";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Finova/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Finova;
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "We need permission to use FaceID for authentication";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;

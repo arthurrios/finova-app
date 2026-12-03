@@ -191,11 +191,13 @@ final class BudgetFollowsIncomeService {
         // The repository caches rows across the process; read what was just written.
         TransactionRepository.invalidateCache()
         let income = countedIncome()
-        lastIncomeByMonth = Self.incomeByMonth(income)
+        let outflow = walletTransfersOutByMonth()
+        lastIncomeByMonth = WalletService.netAvailable(inflow: Self.incomeByMonth(income), outflow: outflow)
         let existing = Dictionary(
             budgetRepo.fetchBudgets().map { ($0.monthDate, $0.amount) }, uniquingKeysWith: { a, _ in a })
         let targets = Self.targets(
-            income: income, settings: s, existing: existing, currentMonth: today.monthAnchor)
+            income: income, settings: s, existing: existing, currentMonth: today.monthAnchor,
+            outflowsByMonth: outflow)
         guard !targets.isEmpty else { return [] }
 
         do {
@@ -238,11 +240,16 @@ final class BudgetFollowsIncomeService {
     /// Covers every month from the start through the later of this month and the last month with
     /// income. A current or future month with no income gets 0; a PAST month with no income is
     /// left as it is (its old budget stays, or it stays empty).
+    ///
+    /// `outflowsByMonth`: reais sent to wallets (Q4 = (b), docs/usd-wallet-plan.md §5). They lower
+    /// the money available that month; a negative month carries into the next. Reais received from
+    /// a wallet are already in `rows` (an income row). Empty for users with no wallet: no change.
     static func targets(
-        income rows: [Transaction], settings s: Settings, existing: [Int: Int], currentMonth: Int
+        income rows: [Transaction], settings s: Settings, existing: [Int: Int], currentMonth: Int,
+        outflowsByMonth: [Int: Int] = [:]
     ) -> [Int: Int] {
         guard s.isEnabled else { return [:] }
-        let byMonth = incomeByMonth(rows)
+        let byMonth = WalletService.netAvailable(inflow: incomeByMonth(rows), outflow: outflowsByMonth)
         let lastMonth = max(currentMonth, byMonth.keys.max() ?? currentMonth)
         let start = s.startMonth > 0 ? s.startMonth : currentMonth
         var out: [Int: Int] = [:]
@@ -265,6 +272,18 @@ final class BudgetFollowsIncomeService {
         return transactionRepo.fetchAllTransactions()
             .excludingEarlyPaidInstallments(settled: db.settledInstallmentIds())
             .filter { Self.isCountedIncome($0, excludedIds: excluded) }
+    }
+
+    /// Reais sent to wallets per budget month (the main legs of main→wallet transfers).
+    func walletTransfersOutByMonth() -> [Int: Int] {
+        db.queryRows("""
+            SELECT budget_month_date AS month, SUM(amount) AS total FROM Transactions
+             WHERE wallet_transfer_uuid IS NOT NULL AND type = 'expense'
+               AND (is_deleted IS NULL OR is_deleted = 0)
+             GROUP BY budget_month_date;
+            """, []).reduce(into: [:]) { out, row in
+            if let m = row["month"] as? Int, let t = row["total"] as? Int { out[m] = t }
+        }
     }
 
     /// Ids of rows that only balance another row. Read with `GROUP_CONCAT` so no new DBHelper
