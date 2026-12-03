@@ -1,6 +1,7 @@
 # USD wallet: plan (iOS + Android)
 
-Status: plan only. Branch `plan/usd-wallet` from `origin/release/v1.7.0` (3d76ae82). No feature code.
+Status: plan only. Numbers in this document's prose use en-US style (US$ 1,000 = one thousand
+dollars); the app itself shows every full amount in the phone's format (§6, "Money format"). Branch `plan/usd-wallet` from `origin/release/v1.7.0` (3d76ae82). No feature code.
 
 ## 0. The idea in one paragraph
 
@@ -145,11 +146,12 @@ currencies balances"**. Interpretation (coordinator's reading, kept here):
 - US$ 1,000 salary into the wallet on 5 March → counted once, in March, in the USD follows-income.
   The main budget never sees it. Not lost, not doubled.
 - He moves US$ 500 to Main in March (R$ 2.800 arrive).
-  - USD budget: sized on US$ 1,000 although only US$ 500 stays in dollars.
-  - Main budget: sees **no** income from it (a transfer is not income).
-  - **Conflict found.** If he lives on the dollar salary and converts some each month to pay his bills
-    in reais, the main follows-income stays at about zero, so the main budget cannot follow his
-    income. See Q4.
+  - Under Q4-(b) (pick): the USD budget follows US$ 500 (1,000 − 500) and the main budget follows its
+    own income + R$ 2.800. Not lost, not doubled.
+  - Under Q4-(a): the USD budget is sized on US$ 1,000 although only US$ 500 stays in dollars, and
+    the main budget sees **no** income from it. If he lives on the dollar salary and converts some
+    each month to pay his bills in reais, the main follows-income stays at about zero, so the main
+    budget cannot follow his income. That is why Q4 exists.
 
 **Q4 (open, with Arthur). Does converted money count in the R$ "budget follows income"?**
 - (a) No. A wallet→Main transfer never counts as income. His R$ budget does not follow a salary he
@@ -199,9 +201,8 @@ A wallet in the app currency itself is **not allowed** in v1, so there are never
 ### Money format (all wallet screens)
 Full money amounts follow the **phone's locale, whatever the currency**: on pt-BR "US$ 1.240,00" and
 "R$ 37.358,58"; on en-US "US$ 1,240.00". Only compact amounts use a point ("R$28.3k", "US$1.2k"), as
-everywhere in the app. Note: 1.7.0 shows a foreign income's own amount in US style
-(`ForeignCurrencyService.format`, "US$ 5,000.00" on the row and in Details); that must change to this
-rule too, or the wallet and the income row will disagree.
+everywhere in the app. This is what 1.7.0 already does for foreign amounts on iOS (31ca0a6c) and
+Android (bf752791), so the wallet only reuses it.
 
 ### Balances screen
 - One row per currency: **Main · R$ 37.358,58**, **USD · US$ 1.240,00** (pt-BR). Wallets of the same currency
