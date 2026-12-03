@@ -21,7 +21,7 @@ final class FinovaTabBar: UIView {
     }
 
     static let barHeight: CGFloat = 48
-    static let plusSize: CGFloat = 76
+    static let plusSize: CGFloat = 66
     /// The whole menu's height: the + rises above the bar.
     static let height: CGFloat = plusSize
 
@@ -72,12 +72,13 @@ final class FinovaTabBar: UIView {
 
             barShape.leadingAnchor.constraint(equalTo: leadingAnchor),
             barShape.trailingAnchor.constraint(equalTo: trailingAnchor),
-            barShape.bottomAnchor.constraint(equalTo: bottomAnchor),
+            barShape.centerYAnchor.constraint(equalTo: centerYAnchor),
             barShape.heightAnchor.constraint(equalToConstant: Self.barHeight),
 
             plusShape.centerXAnchor.constraint(equalTo: centerXAnchor),
-            // The + sits a little above the bar's middle, so most of its swell rises over the bar.
-            plusShape.topAnchor.constraint(equalTo: topAnchor),
+            // The + is centred on the bar, level with the side buttons, and swells evenly above
+            // and below it.
+            plusShape.centerYAnchor.constraint(equalTo: barShape.centerYAnchor),
             plusShape.widthAnchor.constraint(equalToConstant: Self.plusSize),
             plusShape.heightAnchor.constraint(equalToConstant: Self.plusSize),
 
