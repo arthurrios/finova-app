@@ -109,4 +109,47 @@ final class WalletSeriesSplitFlowTests: XCTestCase {
     XCTAssertEqual(wallets.balance(walletUuid: a.uuid), 120_000 * split.count)
     XCTAssertEqual(wallets.balance(walletUuid: b.uuid), 50_000 * split.count)
   }
+
+  /// Deleting months of a split series takes their parts with them: "this and future" only the
+  /// parts of those months, "all" every part. A part left behind kept draining the main balance.
+  func testDeletingSplitMonthsDeletesTheirParts() throws {
+    let a = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let start = Calendar.current.date(byAdding: .month, value: -1, to: Date())!
+    let foreign = ForeignAmount(currency: "USD", amount: 500_000, rateMicros: 5_600_000, lockedAt: 1)
+    let result = addViewModel.addTransaction(
+      title: "Salary", amount: 2_800_000, dateString: DateFormatter.fullDateFormatter.string(from: start),
+      categoryKey: TransactionCategory.salary.key, typeRaw: "income", isRecurring: true, foreign: foreign)
+    guard case .success = result else { return XCTFail("series not created: \(result)") }
+    let months = incomeRows("Salary").filter { $0.foreign != nil }.sorted { $0.dateTimestamp < $1.dateTimestamp }
+    let first = try XCTUnwrap(months.first?.id)
+    try wallets.applySplitToSeries(
+      editedIncomeId: first, parts: [IncomeSplitPart(walletUuid: a.uuid, sourceMinor: 100_000)], futureOnly: false)
+    let splitBefore = wallets.splitIncomeIds()
+    XCTAssertGreaterThan(splitBefore.count, 3)
+
+    // "This and future" from the third month.
+    let third = try XCTUnwrap(months.dropFirst(2).first?.id)
+    try transactionRepo.deleteTransactionWithOption(id: third, option: .futureOnly)
+    let remaining = Set(incomeRows("Salary").compactMap(\.id))
+    let splitAfter = wallets.splitIncomeIds()
+    XCTAssertEqual(splitAfter, splitBefore.intersection(remaining), "only the deleted months lost their parts")
+    XCTAssertFalse(splitAfter.isEmpty, "earlier months keep their parts")
+    XCTAssertEqual(wallets.balance(walletUuid: a.uuid), 100_000 * splitAfter.count)
+    XCTAssertEqual(orphanLegs(), 0)
+
+    // "All".
+    try transactionRepo.deleteTransactionWithOption(id: first, option: .all)
+    XCTAssertTrue(wallets.splitIncomeIds().isEmpty)
+    XCTAssertEqual(wallets.balance(walletUuid: a.uuid), 0)
+    XCTAssertEqual(DBHelper.shared.fetchSingleInt("""
+      SELECT COUNT(*) FROM Transactions WHERE wallet_transfer_uuid IS NOT NULL AND (is_deleted IS NULL OR is_deleted = 0);
+      """), 0, "no leg is left in the main balance")
+  }
+
+  private func orphanLegs() -> Int {
+    DBHelper.shared.fetchSingleInt("""
+      SELECT COUNT(*) FROM WalletEntries e JOIN Transactions i ON i.id = e.split_of_tx_id
+       WHERE e.is_deleted = 0 AND i.is_deleted = 1;
+      """) ?? -1
+  }
 }

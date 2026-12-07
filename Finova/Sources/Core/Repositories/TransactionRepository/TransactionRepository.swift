@@ -146,9 +146,15 @@ final class TransactionRepository: TransactionRepositoryProtocol {
   /// `SyncChangeTracker` and wakes the sync engine on another thread mid-transaction, so an outer
   /// BEGIN/COMMIT around them is not currently safe. Losing a delete is far worse than not having
   /// atomicity here, so this stays a plain loop until that interaction is untangled.
-  func deleteBatch(ids: [Int]) throws {
-    guard !ids.isEmpty else { return }
+  func deleteBatch(ids requested: [Int]) throws {
+    guard !requested.isEmpty else { return }
     Self.invalidateCache()
+
+    // An income split across wallets takes its parts with it: a part left behind would keep taking
+    // money out of the main balance for an income that no longer exists. A series delete ("this and
+    // future", "all") reaches here with exactly the months it removes, so only their parts go. A
+    // single delete that keeps the parts unlinks them first (`WalletService.releaseSplit`).
+    let ids = requested + splitPartLegIds(ofIncomeIds: requested).filter { !requested.contains($0) }
 
     // Statement links have to be read before the rows go.
     let doomed = Set(ids)
@@ -192,6 +198,15 @@ final class TransactionRepository: TransactionRepositoryProtocol {
     }
 
     NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
+  }
+
+  /// Main-ledger legs of the split parts of these incomes (parts still linked to them).
+  private func splitPartLegIds(ofIncomeIds incomeIds: [Int]) -> [Int] {
+    let marks = Array(repeating: "?", count: incomeIds.count).joined(separator: ",")
+    return db.queryRows("""
+      SELECT t.id AS id FROM Transactions t JOIN WalletEntries e ON e.transfer_uuid = t.wallet_transfer_uuid
+       WHERE e.split_of_tx_id IN (\(marks)) AND e.is_deleted = 0 AND (t.is_deleted IS NULL OR t.is_deleted = 0);
+      """, incomeIds).compactMap { $0["id"] as? Int }
   }
 
   /// Removes one row and the bookkeeping that belongs to it alone. Callers are responsible for the
