@@ -54,9 +54,13 @@ final class BudgetsViewModel {
 
     func suggestedBudget(monthYearDate: String) -> Int {
         guard let date = DateFormatter.monthYearFormatter.date(from: monthYearDate) else { return 0 }
-        return Self.monthlyIncome(
+        let anchor = date.monthAnchor
+        let income = Self.monthlyIncome(
             of: TransactionRepository().fetchAllTransactions().excludingEarlyPaidInstallments(),
-            monthAnchor: date.monthAnchor)
+            monthAnchor: anchor)
+        // Money sent to wallets (a split income's parts included) is not the main account's to
+        // spend, as for "follows income".
+        return max(0, income - (followIncome.walletTransfersOutByMonth()[anchor] ?? 0))
     }
 
     func loadMonthTableViewData() -> [DisplayBudgetModel] {

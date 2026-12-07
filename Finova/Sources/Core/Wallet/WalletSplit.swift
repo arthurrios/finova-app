@@ -293,6 +293,22 @@ extension WalletService {
       """, []).compactMap { $0["id"] as? Int })
   }
 
+  /// What each split income sent to wallets: the sum of its main legs (main currency) and of its
+  /// parts in the income's currency, by income id. The main list shows the income minus these, so
+  /// the main account counts only the part that stayed.
+  func splitTotals() -> [Int: (mainMinor: Int, sourceMinor: Int)] {
+    db.queryRows("""
+      SELECT e.split_of_tx_id AS income, COALESCE(SUM(t.amount), 0) AS main,
+             COALESCE(SUM(e.split_source_minor), 0) AS source
+        FROM WalletEntries e JOIN Transactions t ON t.wallet_transfer_uuid = e.transfer_uuid
+       WHERE e.split_of_tx_id IS NOT NULL AND e.is_deleted = 0 AND (t.is_deleted IS NULL OR t.is_deleted = 0)
+       GROUP BY e.split_of_tx_id;
+      """, []).reduce(into: [:]) { acc, row in
+      guard let id = row["income"] as? Int else { return }
+      acc[id] = (row["main"] as? Int ?? 0, row["source"] as? Int ?? 0)
+    }
+  }
+
   /// The income id of the transfer whose main leg is `transactionId`, if that transfer is a part.
   func splitParentId(ofLegTransactionId transactionId: Int) -> Int? {
     transferEntry(forTransactionId: transactionId)?.splitOfTransactionId

@@ -255,6 +255,29 @@ extension Transaction {
     }
 }
 
+extension Transaction {
+    /// A split income as the main list shows it: only the part that stayed in the main account
+    /// (`mainMinor` and `sourceMinor` went to wallets). Display only; never written back.
+    func keepingSplitRest(mainMinor: Int, sourceMinor: Int) -> Transaction {
+        let d = data
+        var foreign = d.foreign
+        if var fx = foreign {
+            fx.amount = max(0, fx.amount - sourceMinor)
+            foreign = fx
+        }
+        let copy = UITransactionData(
+            id: d.id, title: d.title, amount: max(0, d.amount - mainMinor), dateTimestamp: d.dateTimestamp,
+            budgetMonthDate: d.budgetMonthDate, isRecurring: d.isRecurring, hasInstallments: d.hasInstallments,
+            parentTransactionId: d.parentTransactionId, installmentNumber: d.installmentNumber,
+            totalInstallments: d.totalInstallments, originalAmount: d.originalAmount,
+            creditCardId: d.creditCardId, statementId: d.statementId,
+            isCreditCardStatement: d.isCreditCardStatement, updatedAt: d.updatedAt, createdByUid: d.createdByUid,
+            businessDayRule: d.businessDayRule, unadjustedDateTimestamp: d.unadjustedDateTimestamp,
+            seriesPeriod: d.seriesPeriod, foreign: foreign, category: d.category, type: d.type)
+        return Transaction(data: copy)
+    }
+}
+
 extension UITransactionData {
     init(from db: DBTransactionData) throws {
         var cat: TransactionCategory?

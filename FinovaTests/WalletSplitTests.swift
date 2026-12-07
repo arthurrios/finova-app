@@ -283,6 +283,28 @@ final class WalletSplitTests: XCTestCase {
     XCTAssertEqual(legSum(), 0)
   }
 
+  /// The main list shows a split income at the part that stayed, in reais and in its currency, so
+  /// sums of listed rows agree with the balance. The stored row stays whole.
+  func testMainListShowsOnlyThePartThatStayed() throws {
+    let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+    try wallets.saveSplit(incomeId: income, parts: [IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 200_000)])
+
+    let totals = wallets.splitTotals()
+    XCTAssertEqual(totals[income]?.mainMinor, 1_120_000)
+    XCTAssertEqual(totals[income]?.sourceMinor, 200_000)
+
+    TransactionRepository.invalidateCache()
+    let stored = try XCTUnwrap(txRepo.fetchAllTransactions().first { $0.id == income })
+      .withForeign(ForeignAmount(currency: "USD", amount: 500_000, rateMicros: 5_600_000, lockedAt: 1))
+    XCTAssertEqual(stored.foreign?.amount, 500_000, "fixture: the stored income is US$ 5.000")
+    let listed = stored.keepingSplitRest(mainMinor: 1_120_000, sourceMinor: 200_000)
+    XCTAssertEqual(listed.amount, 1_680_000, "R$ 28.000 − R$ 11.200")
+    XCTAssertEqual(listed.foreign?.amount, 300_000, "US$ 5.000 − US$ 2.000")
+    XCTAssertEqual(listed.amount, mainBalance(), "the listed income equals what the main account kept")
+    XCTAssertEqual(stored.amount, 2_800_000, "the stored row is not changed")
+  }
+
   /// The migration adds the two split columns to an existing wallet database.
   func testMigrationAddsTheSplitColumns() {
     let columns = db.queryRows("PRAGMA table_info(WalletEntries);", []).compactMap { $0["name"] as? String }

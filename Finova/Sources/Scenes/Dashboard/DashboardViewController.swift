@@ -36,19 +36,37 @@ final class DashboardViewController: UIViewController {
     weak var flowDelegate: DashboardFlowDelegate?
 
     private func mergeWithStatementTransactions(_ transactions: [Transaction]) -> [Transaction] {
-        // Credit-card purchases ARE listed in the main transaction list (for visibility and so
-        // the "Credit Card" search filter works), but they must NOT count toward the balance —
-        // only their synthetic statement row carries the debt. That separation is enforced in
-        // TransactionLedgerService, which computes the balance from its own fetch and excludes
-        // `creditCardId != nil` while counting `isCreditCardStatement == true` rows. So here we
-        // keep every displayed transaction (installment/recurring parent placeholders are already
-        // filtered out upstream by fetchTransactions) and simply append the statement synthetics.
+        // Credit-card purchases stay in this set (the "Credit Card" filter lists them), but the month
+        // list hides them: `MonthCarouselCell.transactions` drops them, so they show only inside the
+        // card statement. They never count toward the balance — only their synthetic statement row
+        // carries the debt; TransactionLedgerService computes the balance from its own fetch. So
+        // here we keep every transaction (installment/recurring parent placeholders are already
+        // filtered out upstream by fetchTransactions) and append the statement synthetics.
         let statementTxs = viewModel.getStatementTransactions()
         // A split income shows once, whole; the legs that carry its parts to wallets are not rows
         // (they still count in the balance, which is computed from its own fetch).
         let splitLegs = WalletService.shared.splitLegTransactionIds()
-        let rows = splitLegs.isEmpty ? transactions : transactions.filter { !splitLegs.contains($0.id ?? -1) }
+        var rows = splitLegs.isEmpty ? transactions : transactions.filter { !splitLegs.contains($0.id ?? -1) }
+        // The main account keeps only what stayed of a split income: the row shows that part, so the
+        // list and every sum of listed rows (search, filters) count the same as the balance. Taps and
+        // edits use the stored row (`storedTransaction`), which keeps the whole income.
+        let totals = WalletService.shared.splitTotals()
+        splitOriginals = [:]
+        if !totals.isEmpty {
+            rows = rows.map { tx in
+                guard tx.type == .income, let id = tx.id, let sent = totals[id] else { return tx }
+                splitOriginals[id] = tx
+                return tx.keepingSplitRest(mainMinor: sent.mainMinor, sourceMinor: sent.sourceMinor)
+            }
+        }
         return rows + statementTxs
+    }
+
+    /// Split incomes as stored (whole), by id; the list shows them reduced. See `mergeWithStatementTransactions`.
+    private var splitOriginals: [Int: Transaction] = [:]
+
+    private func storedTransaction(_ tx: Transaction) -> Transaction {
+        tx.id.flatMap { splitOriginals[$0] } ?? tx
     }
 
     // MARK: - Shimmer State Tracking
@@ -2118,7 +2136,7 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
             isSettledEarly: tx.id.map { DBHelper.shared.settledByTransactionId(transactionId: $0) != nil } ?? false,
             foreign: tx.foreign,
             showsFullDate: false,
-            isSplit: tx.type == .income && tx.id.map { !WalletService.shared.splitEntries(incomeId: $0).isEmpty } ?? false
+            isSplit: tx.id.map { splitOriginals[$0] != nil } ?? false
         )
         cell.configure(with: configuration)
 
@@ -2224,7 +2242,7 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
             }
         }
 
-        flowDelegate?.navigateToTransactionDetails(transaction: selectedTransaction)
+        flowDelegate?.navigateToTransactionDetails(transaction: storedTransaction(selectedTransaction))
     }
 }
 
