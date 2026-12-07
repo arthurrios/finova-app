@@ -232,7 +232,8 @@ final class WalletService {
   }
 
   /// One row per wallet currency; wallets of one currency are summed (the Balances screen).
-  func balancesByCurrency() -> [CurrencyBalance] {
+  /// `asOf` nil counts every entry, future ones included.
+  func balancesByCurrency(asOf: Date? = nil) -> [CurrencyBalance] {
     var order: [String] = []
     var groups: [String: [Wallet]] = [:]
     for w in wallets() {
@@ -242,7 +243,7 @@ final class WalletService {
     return order.map { code in
       let list = groups[code] ?? []
       return CurrencyBalance(
-        currency: code, totalMinor: list.reduce(0) { $0 + balance(walletUuid: $1.uuid) }, wallets: list)
+        currency: code, totalMinor: list.reduce(0) { $0 + balance(walletUuid: $1.uuid, asOf: asOf) }, wallets: list)
     }
   }
 

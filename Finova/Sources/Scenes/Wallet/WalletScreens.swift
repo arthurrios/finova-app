@@ -69,6 +69,78 @@ enum WalletNavigator {
 
 final class BalancesViewController: WalletScreenViewController {
   private let service = WalletService.shared
+  private let defaults: UserDefaults
+
+  init(defaults: UserDefaults = .standard) {
+    self.defaults = defaults
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  /// The date the balances are read at. Nil (the default) is today. A number N is the end of the
+  /// month N months ahead (0 = the end of this month), so a projection stays N months ahead.
+  /// Remembered like the savings start of the budget history.
+  static let projectionKey = "wallet.balances.projectionMonths"
+  static let projectionChoices = [0, 1, 2, 3, 6, 12]
+
+  private var projectionMonths: Int? {
+    get { defaults.object(forKey: Self.projectionKey) as? Int }
+    set {
+      if let newValue { defaults.set(newValue, forKey: Self.projectionKey) } else { defaults.removeObject(forKey: Self.projectionKey) }
+    }
+  }
+
+  /// The end of the day the balances are read at.
+  static func readDate(projectionMonths: Int?, now: Date = Date(), calendar: Calendar = .current) -> Date {
+    let day: Date
+    if let months = projectionMonths,
+       let month = calendar.date(byAdding: .month, value: months, to: now),
+       let interval = calendar.dateInterval(of: .month, for: month) {
+      day = interval.end.addingTimeInterval(-1)
+    } else {
+      day = now
+    }
+    let start = calendar.startOfDay(for: day)
+    return calendar.date(byAdding: DateComponents(day: 1, second: -1), to: start) ?? day
+  }
+
+  private static func dateTitle(projectionMonths: Int?) -> String {
+    guard let months = projectionMonths else { return "wallet.balances.asOfToday".localized }
+    let f = DateFormatter()
+    f.locale = Locale.current
+    f.setLocalizedDateFormatFromTemplate("dMMMyyyy")
+    return "wallet.balances.asOfDate".localized(f.string(from: readDate(projectionMonths: months)))
+  }
+
+  private func dateMenuButton() -> UIView {
+    var config = UIButton.Configuration.plain()
+    config.title = Self.dateTitle(projectionMonths: projectionMonths)
+    config.image = UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
+    config.imagePlacement = .trailing
+    config.imagePadding = Metrics.spacing1
+    config.contentInsets = .zero
+    config.baseForegroundColor = Colors.mainMagenta
+    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+      var a = $0; a.font = Fonts.textSMBold.font; return a
+    }
+    let button = UIButton(configuration: config)
+    button.accessibilityIdentifier = "balancesDateMenu"
+    let current = projectionMonths
+    let today = UIAction(title: "wallet.balances.asOfToday".localized, state: current == nil ? .on : .off) { [weak self] _ in
+      self?.projectionMonths = nil
+      self?.reload()
+    }
+    let ahead = Self.projectionChoices.map { months in
+      UIAction(title: Self.dateTitle(projectionMonths: months), state: current == months ? .on : .off) { [weak self] _ in
+        self?.projectionMonths = months
+        self?.reload()
+      }
+    }
+    button.menu = UIMenu(children: [today, UIMenu(title: "wallet.balances.projectTo".localized, options: .displayInline, children: ahead)])
+    button.showsMenuAsPrimaryAction = true
+    return WalletViews.leading(button)
+  }
 
   override func reload() {
     titleLabel.text = "wallet.list.title".localized
@@ -83,7 +155,9 @@ final class BalancesViewController: WalletScreenViewController {
         WalletNavigator.showAccount(code, from: self)
       }
     }
-    let main = TransactionLedgerService().balanceAsOf()
+    // Today by default: a split part or a transfer dated next month is not money held yet.
+    let asOf = Self.readDate(projectionMonths: projectionMonths)
+    let main = TransactionLedgerService().balanceAsOf(asOf)
     var rows: [UIView] = [WalletViews.row(
       icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: service.mainCurrency)),
       title: "wallet.balances.main".localized,
@@ -92,7 +166,7 @@ final class BalancesViewController: WalletScreenViewController {
     var totalMinor = main
     var rateNote: String?
     var missingRate = false
-    for group in service.balancesByCurrency() {
+    for group in service.balancesByCurrency(asOf: asOf) {
       let several = group.wallets.count > 1
       rows.append(WalletViews.row(
         icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: group.currency)),
@@ -105,7 +179,7 @@ final class BalancesViewController: WalletScreenViewController {
         for w in group.wallets {
           rows.append(WalletViews.row(
             icon: nil, title: "    " + w.name, subtitle: nil,
-            amount: WalletText.money(service.balance(walletUuid: w.uuid), w.currency),
+            amount: WalletText.money(service.balance(walletUuid: w.uuid, asOf: asOf), w.currency),
             chevron: true, background: Colors.gray200, action: open(w.uuid)))
         }
       }
@@ -126,7 +200,7 @@ final class BalancesViewController: WalletScreenViewController {
       title: "wallet.balances.byCurrency".localized, count: nil, rows: rows))
 
     if service.hasWallets {
-      var views: [UIView] = [WalletViews.caption("wallet.balances.totalTitle".localized)]
+      var views: [UIView] = [WalletViews.caption("wallet.balances.totalTitle".localized), dateMenuButton()]
       if missingRate {
         views.append(WalletViews.label("wallet.balances.noRate".localized, Fonts.textSM, Colors.gray500, lines: 0))
       } else {
@@ -590,7 +664,7 @@ final class WalletsListViewController: WalletScreenViewController {
     return WalletViews.row(
       icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: w.currency)),
       title: w.name, subtitle: subtitle,
-      amount: WalletText.money(service.balance(walletUuid: w.uuid), w.currency),
+      amount: WalletText.money(service.balance(walletUuid: w.uuid, asOf: BalancesViewController.readDate(projectionMonths: nil)), w.currency),
       amountColor: w.isArchived ? Colors.gray500 : Colors.gray700, chevron: true,
       action: { [weak self] in
         guard let self else { return }

@@ -26551,6 +26551,60 @@
           }
         }
       }
+    },
+    "wallet.balances.asOfToday": {
+      "comment": "Balances screen: read the balances today (default).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoje"
+          }
+        }
+      }
+    },
+    "wallet.balances.asOfDate": {
+      "comment": "Balances screen: read the balances on a date ahead.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em %@"
+          }
+        }
+      }
+    },
+    "wallet.balances.projectTo": {
+      "comment": "Balances screen: menu section of dates ahead.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project to"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projetar para"
+          }
+        }
+      }
     }
   },
   "version": "1.1"
