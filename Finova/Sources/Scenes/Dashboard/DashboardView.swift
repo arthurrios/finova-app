@@ -334,9 +334,36 @@ final class DashboardView: UIView {
   private lazy var pullToRefreshControl: UIRefreshControl = {
     let refreshControl = UIRefreshControl()
     refreshControl.addTarget(self, action: #selector(handleRefresh), for: .valueChanged)
-    refreshControl.tintColor = Colors.mainMagenta
+    // Its own spinner would show under the month bar, over the card: it is hidden, and
+    // `refreshSpinner` shows above the month bar instead (Arthur, P4b).
+    refreshControl.tintColor = .clear
     return refreshControl
   }()
+
+  /// The pull-to-refresh spinner, above the month bar. The month bar moves down with the pull, so
+  /// the spinner shows in the gap it opens under the header.
+  private lazy var refreshSpinner: UIActivityIndicatorView = {
+    let spinner = UIActivityIndicatorView(style: .medium)
+    spinner.color = Colors.mainMagenta
+    spinner.hidesWhenStopped = false
+    spinner.alpha = 0
+    spinner.translatesAutoresizingMaskIntoConstraints = false
+    return spinner
+  }()
+
+  /// How far the month pages are pulled down past their top (0 when not pulled).
+  private var monthPull: CGFloat {
+    max(0, -(monthCarousel.contentOffset.y + monthCarousel.adjustedContentInset.top))
+  }
+
+  private func followPullToRefresh() {
+    let pull = monthPull
+    monthSelectorView.transform = pull > 0 ? CGAffineTransform(translationX: 0, y: pull) : .identity
+    let shown = pullToRefreshControl.isRefreshing || pull > 4
+    refreshSpinner.alpha = pullToRefreshControl.isRefreshing ? 1 : min(1, pull / 60)
+    if shown, !refreshSpinner.isAnimating { refreshSpinner.startAnimating() }
+    if !shown, refreshSpinner.isAnimating { refreshSpinner.stopAnimating() }
+  }
   private var monthPageObservation: NSKeyValueObservation?
 
   private let pageFoldGestureDelegate = SimultaneousGestureDelegate()
@@ -373,8 +400,14 @@ final class DashboardView: UIView {
   private func setupRefreshControl() {
     setupPageFoldDrag()
     monthCarousel.refreshControl = pullToRefreshControl
+    insertSubview(refreshSpinner, belowSubview: monthSelectorView)
+    NSLayoutConstraint.activate([
+      refreshSpinner.centerXAnchor.constraint(equalTo: monthSelectorView.centerXAnchor),
+      refreshSpinner.topAnchor.constraint(equalTo: headerContainerView.bottomAnchor, constant: Metrics.spacing3),
+    ])
     // A new month page can show a folded or an open card, so look again when the page moves.
     monthPageObservation = monthCarousel.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
+      self?.followPullToRefresh()
       DispatchQueue.main.async { self?.updatePullToRefreshAvailability() }
     }
   }
@@ -406,6 +439,7 @@ final class DashboardView: UIView {
 
   func endRefreshing() {
     pullToRefreshControl.endRefreshing()
+    followPullToRefresh()
   }
 
   private func setupLayout() {

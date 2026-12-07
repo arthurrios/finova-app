@@ -1676,12 +1676,31 @@ class MonthCarouselCell: UICollectionViewCell {
     }
 
     private func applyAddButtonClearance(to table: UITableView, contentHeight: CGFloat, height: CGFloat) {
-        let clearance = listRunsUnderAddButton ? Metrics.addButtonSize + Metrics.spacing6 : 0
+        let addButton = listRunsUnderAddButton ? Metrics.addButtonSize + Metrics.spacing6 : 0
+        // The floating tab bar covers the end of the page: the list gets that much room at its end,
+        // so its last row scrolls up above the bar.
+        let overlap = tabBarOverlap()
+        let tabBar = overlap > 0 ? overlap + Metrics.spacing4 : 0
+        let clearance = max(addButton, tabBar)
         let scrolls = contentHeight + clearance > height
         table.isScrollEnabled = scrolls
         let bottom = scrolls ? clearance : 0
         if table === transactionTableView { transactionsRestingBottomInset = bottom }
         if table.contentInset.bottom != bottom { table.contentInset.bottom = bottom }
+    }
+
+    /// How far the floating tab bar reaches up over this page, in points (0 where there is none).
+    private func tabBarOverlap() -> CGFloat {
+        guard let window, let bar = Self.findTabBar(in: window), !bar.isHidden, bar.alpha > 0 else { return 0 }
+        let barTop = bar.convert(bar.bounds, to: window).minY
+        let pageBottom = contentView.convert(contentView.bounds, to: window).maxY
+        return max(0, pageBottom - barTop)
+    }
+
+    private static func findTabBar(in view: UIView) -> FinovaTabBar? {
+        if let bar = view as? FinovaTabBar { return bar }
+        for sub in view.subviews { if let bar = findTabBar(in: sub) { return bar } }
+        return nil
     }
 
     private func calculateAvailableHeightForAllocationsTable() -> CGFloat {
