@@ -1243,8 +1243,9 @@ class MonthCarouselCell: UICollectionViewCell {
         topPadding + cardBlockHeight + searchContainerHeight + spacingAfterSearch
         + tableHeaderHeight + bottomPadding
         
-        // Available height for table is total height minus fixed components
-        let availableHeight = cellHeight - fixedComponentsHeight
+        // Available height for table is total height minus fixed components, and minus the part the
+        // floating tab bar covers: the list card ends above the bar, its bottom edge in view (Arthur).
+        let availableHeight = cellHeight - fixedComponentsHeight - tabBarReserve()
         if isWideLayout { return wideListHeights().transactions }
         
         // Return the available height, but ensure it's at least 0 and not more than the default max
@@ -1676,17 +1677,21 @@ class MonthCarouselCell: UICollectionViewCell {
     }
 
     private func applyAddButtonClearance(to table: UITableView, contentHeight: CGFloat, height: CGFloat) {
-        let addButton = listRunsUnderAddButton ? Metrics.addButtonSize + Metrics.spacing6 : 0
-        // The floating tab bar covers the end of the page: the list gets that much room at its end,
-        // so its last row scrolls up above the bar.
-        let overlap = tabBarOverlap()
-        let tabBar = overlap > 0 ? overlap + Metrics.spacing4 : 0
-        let clearance = max(addButton, tabBar)
+        // The list already ends above the floating tab bar (see `tabBarReserve`). Only the + button
+        // can still sit over its end.
+        let clearance = listRunsUnderAddButton && tabBarReserve() == 0 ? Metrics.addButtonSize + Metrics.spacing6 : 0
         let scrolls = contentHeight + clearance > height
         table.isScrollEnabled = scrolls
         let bottom = scrolls ? clearance : 0
         if table === transactionTableView { transactionsRestingBottomInset = bottom }
         if table.contentInset.bottom != bottom { table.contentInset.bottom = bottom }
+    }
+
+    /// The height a list leaves free at the page's end, so it stops above the floating tab bar.
+    private func tabBarReserve() -> CGFloat {
+        guard !isWideLayout else { return 0 }
+        let overlap = tabBarOverlap()
+        return overlap > 0 ? overlap + Metrics.spacing2 : 0
     }
 
     /// How far the floating tab bar reaches up over this page, in points (0 where there is none).
@@ -1724,7 +1729,7 @@ class MonthCarouselCell: UICollectionViewCell {
             isWideLayout ? 0 : (isCardCollapsed ? Self.collapsedBarHeight : budgetCardHeight) + spacingAfterCard
         let fixedComponentsHeight = topPadding + cardBlockHeight + tableHeaderHeight + bottomPadding
 
-        let availableHeight = cellHeight - fixedComponentsHeight
+        let availableHeight = cellHeight - fixedComponentsHeight - tabBarReserve()
         if isWideLayout { return wideListHeights().allocations }
         if isCardCollapsed || fillsListToBottom { return max(100, availableHeight - 10) }
 
