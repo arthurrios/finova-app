@@ -260,7 +260,10 @@ final class BudgetAllocationDetailsView: UIView {
         tableView.separatorInset = UIEdgeInsets.zero
         tableView.clipsToBounds = true
         tableView.separatorColor = Colors.gray300
-        tableView.isScrollEnabled = true  // Enable scrolling to allow swipe-to-delete
+        // One scroll on this screen: the page. A table capped at a height and scrolling inside the
+        // page scroll fought it, so a drag on the list sometimes moved neither. Swipe-to-delete is
+        // the cell's own pan gesture and does not need the table to scroll.
+        tableView.isScrollEnabled = false
         tableView.translatesAutoresizingMaskIntoConstraints = false
         tableView.register(TransactionCell.self, forCellReuseIdentifier: TransactionCell.reuseID)
         tableView.dataSource = self
@@ -275,7 +278,6 @@ final class BudgetAllocationDetailsView: UIView {
     private var warningBannerBottomConstraint: NSLayoutConstraint?
 
     /// Maximum height for transactions table to ensure it doesn't overlap with footer
-    private let maxTransactionsTableHeight: CGFloat = 300
 
     private lazy var emptyStateView: UIView = {
         let view = UIView()
@@ -776,15 +778,7 @@ final class BudgetAllocationDetailsView: UIView {
             transactionsTableView.isHidden = false
             emptyStateView.isHidden = true
 
-            // Calculate table height (capped at max height)
-            let cellHeight: CGFloat = 67
-            let separatorHeight = CGFloat(max(0, transactions.count - 1)) * 1.0
-            let contentHeight = CGFloat(transactions.count) * cellHeight + separatorHeight
-            let finalHeight = min(contentHeight, maxTransactionsTableHeight)
-            transactionsTableHeightConstraint?.constant = finalHeight
-
-            // Enable scrolling only if content exceeds max height
-            transactionsTableView.isScrollEnabled = contentHeight > maxTransactionsTableHeight
+            sizeTransactionsTableToFit()
 
             transactionsTableView.reloadData()
         }
@@ -904,6 +898,14 @@ final class BudgetAllocationDetailsView: UIView {
         super.layoutSubviews()
     }
 
+    /// The table is as tall as all its rows; the page scrolls them.
+    private func sizeTransactionsTableToFit() {
+        let cellHeight: CGFloat = 67
+        let separatorHeight = CGFloat(max(0, transactions.count - 1)) * 1.0
+        transactionsTableHeightConstraint?.constant = CGFloat(transactions.count) * cellHeight + separatorHeight
+        transactionsTableView.isScrollEnabled = false
+    }
+
     func refreshTransactions(with viewModel: BudgetAllocationDetailsViewModel) {
         self.currentViewModel = viewModel
 
@@ -930,15 +932,7 @@ final class BudgetAllocationDetailsView: UIView {
             transactionsTableView.isHidden = false
             emptyStateView.isHidden = true
 
-            // Calculate table height (capped at max height)
-            let cellHeight: CGFloat = 67
-            let separatorHeight = CGFloat(max(0, transactions.count - 1)) * 1.0
-            let contentHeight = CGFloat(transactions.count) * cellHeight + separatorHeight
-            let finalHeight = min(contentHeight, maxTransactionsTableHeight)
-            transactionsTableHeightConstraint?.constant = finalHeight
-
-            // Enable scrolling only if content exceeds max height
-            transactionsTableView.isScrollEnabled = contentHeight > maxTransactionsTableHeight
+            sizeTransactionsTableToFit()
 
             transactionsTableView.reloadData()
         }
