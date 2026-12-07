@@ -54,11 +54,48 @@ final class WalletService {
   func notifyChanged(mainLedger: Bool = false) { changed(mainLedger: mainLedger) }
 
   private func changed(mainLedger: Bool = false) {
-    if mainLedger {
-      TransactionRepository.invalidateCache()
-      NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
+    if mainLedger { TransactionRepository.invalidateCache() }
+    batchLock.lock()
+    if batchDepth > 0 {
+      batchPending = true
+      batchPendingMain = batchPendingMain || mainLedger
+      batchLock.unlock()
+      return
     }
+    batchLock.unlock()
+    post(mainLedger: mainLedger)
+  }
+
+  private func post(mainLedger: Bool) {
+    if mainLedger { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }
     NotificationCenter.default.post(name: .walletDataChanged, object: nil)
+  }
+
+  // MARK: - Batched change notices
+
+  private let batchLock = NSLock()
+  private var batchDepth = 0
+  private var batchPending = false
+  private var batchPendingMain = false
+
+  /// Runs `work` with change notices held back, then sends one notice for the lot. Every notice
+  /// makes the dashboard, the budget services and the wallet screens read the whole ledger again on
+  /// the main thread; a recurring split writes hundreds of rows, and one notice per row froze the
+  /// app long enough for it to be killed halfway through the series.
+  func batchingChanges<T>(_ work: () throws -> T) rethrows -> T {
+    batchLock.lock()
+    batchDepth += 1
+    batchLock.unlock()
+    defer {
+      batchLock.lock()
+      batchDepth -= 1
+      let flush = batchDepth == 0 && batchPending
+      let main = batchPendingMain
+      if batchDepth == 0 { batchPending = false; batchPendingMain = false }
+      batchLock.unlock()
+      if flush { post(mainLedger: main) }
+    }
+    return try work()
   }
 
   // MARK: - Wallets
@@ -276,7 +313,8 @@ final class WalletService {
   @discardableResult
   func transfer(
     from: WalletTransferSide, to: WalletTransferSide, sentMinor: Int, receivedMinor: Int, date: Date,
-    marketRateMicros: Int? = nil, costs: WalletCosts? = nil, breakdown: WalletCostBreakdown? = nil
+    marketRateMicros: Int? = nil, costs: WalletCosts? = nil, breakdown: WalletCostBreakdown? = nil,
+    splitOf split: SplitLink? = nil
   ) throws -> String {
     guard sentMinor > 0, receivedMinor > 0 else { throw WalletError.invalidAmount }
     let walletUuid: String
@@ -315,6 +353,14 @@ final class WalletService {
         marketRateMicros: marketRateMicros ?? breakdown?.marketRateMicros, costs: costs,
         feeMainMinor: breakdown?.feeMainMinor, iofMainMinor: breakdown?.iofMainMinor)
       guard insert(entry) else { throw WalletError.writeFailed }
+      // A part of a split income is linked in the same DB transaction, so a stop between the two
+      // writes can never leave a part that does not know its income.
+      if let split {
+        guard db.runStatement(
+          "UPDATE WalletEntries SET split_of_tx_id = ?, split_source_minor = ?, title = ? WHERE transfer_uuid = ?;",
+          [split.incomeId, split.sourceMinor, split.title, transferUuid])
+        else { throw WalletError.writeFailed }
+      }
     }
     changed(mainLedger: true)
     return transferUuid

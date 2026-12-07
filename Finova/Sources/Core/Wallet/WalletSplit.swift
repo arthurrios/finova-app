@@ -23,6 +23,13 @@ struct IncomeSplitPart: Equatable {
   var transferUuid: String? = nil
 }
 
+/// Written with a part's transfer, in the same DB transaction: the income it belongs to.
+struct SplitLink: Equatable {
+  var incomeId: Int
+  var sourceMinor: Int
+  var title: String
+}
+
 /// The income a split belongs to: its currency and its rate (main per 1 unit), implied from the two
 /// amounts the row stores (the locked rate or the amount received of 1.7.0).
 struct SplitIncome: Equatable {
@@ -116,6 +123,16 @@ extension WalletService {
   /// locked or the amount was edited). A rewritten part gets its new transfer before the old one is
   /// removed, and removed parts go last, so a failed write leaves an extra row, never a lost one.
   func saveSplit(incomeId: Int, parts: [IncomeSplitPart], previousDate: Int? = nil) throws {
+    try batchingChanges {
+      let old = try writeSplit(incomeId: incomeId, parts: parts, previousDate: previousDate)
+      try deleteTransfers(transferUuids: old)
+    }
+  }
+
+  /// Writes the new and changed parts of one income and returns the transfers to remove (the old
+  /// copies of rewritten parts and the parts the user took out). The caller removes them, after
+  /// every new transfer is written.
+  private func writeSplit(incomeId: Int, parts: [IncomeSplitPart], previousDate: Int?) throws -> [String] {
     guard let info = splitIncome(transactionId: incomeId) else { throw WalletError.notFound }
     let date = Date(timeIntervalSince1970: TimeInterval(info.date))
     let moved = previousDate != nil && previousDate != info.date
@@ -144,25 +161,40 @@ extension WalletService {
       plan.append((part, q.mainMinor, q.receivedMinor, q.breakdown, rewrite))
     }
 
-    // 2. Write new and changed parts.
+    // 2. Write new and changed parts. Each is linked to the income in its own DB transaction.
+    var doomed: [String] = []
     for item in plan where item.rewrite {
       let part = item.part
-      let transferUuid = try transfer(
+      _ = try transfer(
         from: .main, to: .wallet(part.walletUuid), sentMinor: item.mainMinor, receivedMinor: item.receivedMinor,
         date: date, marketRateMicros: item.breakdown?.marketRateMicros,
         costs: item.breakdown == nil ? nil : WalletCosts(fixedFeeMinor: part.feeMinor, fixedFeeCurrency: wallet(uuid: part.walletUuid)?.currency),
-        breakdown: item.breakdown)
-      _ = db.runStatement(
-        "UPDATE WalletEntries SET split_of_tx_id = ?, split_source_minor = ?, title = ? WHERE transfer_uuid = ?;",
-        [incomeId, part.sourceMinor, info.title, transferUuid])
-      if let old = part.transferUuid { try deleteTransfer(transferUuid: old) }
+        breakdown: item.breakdown,
+        splitOf: SplitLink(incomeId: incomeId, sourceMinor: part.sourceMinor, title: info.title))
+      if let old = part.transferUuid { doomed.append(old) }
     }
 
-    // 3. Remove the parts the user took out.
+    // 3. The parts the user took out.
     let keep = Set(parts.compactMap(\.transferUuid))
     for old in savedParts where !keep.contains(old.transferUuid ?? "") {
-      if let uuid = old.transferUuid { try deleteTransfer(transferUuid: uuid) }
+      if let uuid = old.transferUuid { doomed.append(uuid) }
     }
+    return doomed
+  }
+
+  /// Removes several transfers (both legs) with one ledger delete: one notification cancel, one
+  /// ledger read and one change notice for the lot.
+  func deleteTransfers(transferUuids: [String]) throws {
+    guard !transferUuids.isEmpty else { return }
+    let marks = Array(repeating: "?", count: transferUuids.count).joined(separator: ",")
+    let ids = db.queryRows(
+      "SELECT id FROM Transactions WHERE wallet_transfer_uuid IN (\(marks)) AND (is_deleted IS NULL OR is_deleted = 0);",
+      transferUuids).compactMap { $0["id"] as? Int }
+    if !ids.isEmpty { try TransactionRepository(db: db).deleteBatch(ids: ids) }
+    guard db.runStatement("""
+      UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending'
+       WHERE transfer_uuid IN (\(marks)) AND is_deleted = 0;
+      """, [nowEpochValue] + transferUuids) else { throw WalletError.writeFailed }
     notifyChanged(mainLedger: true)
   }
 
@@ -210,9 +242,14 @@ extension WalletService {
       }
     }
 
-    // 2. Write.
-    for item in plan {
-      try saveSplit(incomeId: item.id, parts: item.parts, previousDate: item.id == editedIncomeId ? previousDate : nil)
+    // 2. Write every month, then remove the old transfers in one delete, with one change notice.
+    try batchingChanges {
+      var doomed: [String] = []
+      for item in plan {
+        doomed += try writeSplit(
+          incomeId: item.id, parts: item.parts, previousDate: item.id == editedIncomeId ? previousDate : nil)
+      }
+      try deleteTransfers(transferUuids: doomed)
     }
   }
 
@@ -224,10 +261,12 @@ extension WalletService {
   /// The income's rate changed (locked on its day, or edited): parts whose legs no longer match the
   /// new rate are written again, so the main legs always add up to what the income really brought.
   func resyncSplits(incomeIds: [Int]) {
-    for id in incomeIds {
-      let parts = splitParts(incomeId: id)
-      guard !parts.isEmpty else { continue }
-      do { try saveSplit(incomeId: id, parts: parts) } catch { logError("Split resync failed: \(error)") }
+    batchingChanges {
+      for id in incomeIds {
+        let parts = splitParts(incomeId: id)
+        guard !parts.isEmpty else { continue }
+        do { try saveSplit(incomeId: id, parts: parts) } catch { logError("Split resync failed: \(error)") }
+      }
     }
   }
 
@@ -237,7 +276,7 @@ extension WalletService {
     let entries = splitEntries(incomeId: incomeId)
     guard !entries.isEmpty else { return }
     if deleteParts {
-      for e in entries { if let uuid = e.transferUuid { try deleteTransfer(transferUuid: uuid) } }
+      try deleteTransfers(transferUuids: entries.compactMap(\.transferUuid))
     } else {
       _ = db.runStatement(
         "UPDATE WalletEntries SET split_of_tx_id = NULL WHERE split_of_tx_id = ?;", [incomeId])
