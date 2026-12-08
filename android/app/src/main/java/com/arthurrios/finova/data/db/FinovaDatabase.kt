@@ -15,7 +15,8 @@ import java.security.MessageDigest
  * Nothing is released yet, but a debug build may already hold data, so every schema change is a
  * real migration: version 2 adds the card tables, version 3 the budget allocations, version 4 the
  * statement import records (1.6.0), version 5 the foreign-currency
- * columns on transactions (1.7.0, nullable, no backfill).
+ * columns on transactions (1.7.0, nullable, no backfill), version 6 the user's categories
+ * (2.0; a new table, seeded by `CategoryRepository.ensureBuiltIns`).
  */
 @Database(
     entities = [
@@ -28,10 +29,11 @@ import java.security.MessageDigest
         BudgetAllocationEntity::class,
         ImportBatchEntity::class,
         ImportBatchRowEntity::class,
+        CategoryEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6)],
 )
 @TypeConverters(Converters::class)
 abstract class FinovaDatabase : RoomDatabase() {
@@ -43,6 +45,7 @@ abstract class FinovaDatabase : RoomDatabase() {
     abstract fun statements(): StatementDao
     abstract fun allocations(): AllocationDao
     abstract fun imports(): ImportDao
+    abstract fun categories(): CategoryDao
 
     companion object {
         fun open(context: Context, uid: String): FinovaDatabase =

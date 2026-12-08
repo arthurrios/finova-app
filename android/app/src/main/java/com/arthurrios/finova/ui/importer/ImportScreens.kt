@@ -77,7 +77,7 @@ import com.arthurrios.finova.ui.components.FinovaAccentOutlinedButton
 import com.arthurrios.finova.ui.components.FinovaButton
 import com.arthurrios.finova.ui.components.ScreenHeader
 import com.arthurrios.finova.ui.dashboard.icon
-import com.arthurrios.finova.ui.dashboard.label
+import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.format.Money
 import com.arthurrios.finova.ui.theme.CornerRadius
 import com.arthurrios.finova.ui.theme.FinovaColors
@@ -640,7 +640,7 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
     }
     categoryFor?.let { row ->
         val current = state.category(row)
-        val names = TransactionCategory.entries.map { it to stringResource(it.label) }.sortedBy { it.second }
+        val names = TransactionCategory.entries.map { it to it.displayName() }.sortedBy { it.second }
         OptionSheet(
             title = stringResource(R.string.import_review_category_title),
             options = names.map { (category, name) -> name to { viewModel.setCategory(row, category) } },
@@ -716,7 +716,7 @@ private fun ReviewRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    painterResource(category.icon(type)), contentDescription = stringResource(category.label),
+                    painterResource(category.icon(type)), contentDescription = category.displayName(),
                     tint = if (included) FinovaColors.MainMagenta else FinovaColors.Gray400,
                     modifier = Modifier.size(20.dp).clickable(enabled = !failed, onClick = onCategory),
                 )
@@ -736,7 +736,7 @@ private fun ReviewRow(
                 }
             }
             Text(
-                if (parsed != null) "${parsed.date.format(DayMonthYear)} · ${stringResource(category.label)}" else row.rawCells.joinToString(" · "),
+                if (parsed != null) "${parsed.date.format(DayMonthYear)} · ${category.displayName()}" else row.rawCells.joinToString(" · "),
                 style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             badge(row)?.let { Text(it, style = FinovaType.TextXS, color = if (failed) FinovaColors.MainRed else FinovaColors.Gray500, maxLines = 2) }

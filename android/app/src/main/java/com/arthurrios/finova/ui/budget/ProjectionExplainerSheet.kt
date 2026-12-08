@@ -26,7 +26,7 @@ import com.arthurrios.finova.R
 import com.arthurrios.finova.domain.allocation.AllocationBalanceProjection
 import com.arthurrios.finova.domain.allocation.BudgetAllocation
 import com.arthurrios.finova.domain.allocation.CategorySpendHistory
-import com.arthurrios.finova.ui.dashboard.label
+import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.format.Money
 import com.arthurrios.finova.ui.format.localizedDayOfMonth
 import com.arthurrios.finova.ui.theme.FinovaColors
@@ -142,7 +142,7 @@ private fun HistoryRow(category: TransactionCategory, history: CategorySpendHist
         is CategorySpendHistory.Verdict.Varied -> range to stringResource(R.string.projection_history_varied)
     }
     Row(verticalAlignment = Alignment.Top) {
-        Text(stringResource(category.label), style = FinovaType.TextSM, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
+        Text(category.displayName(), style = FinovaType.TextSM, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(Spacing.S3))
         Column(horizontalAlignment = Alignment.End) {
             shown?.let { Text(it, style = FinovaType.TextSMBold, color = FinovaColors.Gray700) }

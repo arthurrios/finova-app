@@ -13,11 +13,11 @@ import com.arthurrios.finova.domain.model.Budget
 import com.arthurrios.finova.domain.model.CreditCardStatement
 import com.arthurrios.finova.domain.model.Transaction
 import com.arthurrios.finova.domain.model.TransactionCategory
-import com.arthurrios.finova.domain.model.TransactionCategory.Groceries
-import com.arthurrios.finova.domain.model.TransactionCategory.Market
-import com.arthurrios.finova.domain.model.TransactionCategory.Meals
-import com.arthurrios.finova.domain.model.TransactionCategory.Salary
-import com.arthurrios.finova.domain.model.TransactionCategory.Taxes
+import com.arthurrios.finova.domain.model.TransactionCategory.Companion.Groceries
+import com.arthurrios.finova.domain.model.TransactionCategory.Companion.Market
+import com.arthurrios.finova.domain.model.TransactionCategory.Companion.Meals
+import com.arthurrios.finova.domain.model.TransactionCategory.Companion.Salary
+import com.arthurrios.finova.domain.model.TransactionCategory.Companion.Taxes
 import com.arthurrios.finova.domain.model.TransactionType
 import com.arthurrios.finova.ui.budget.projection
 import com.arthurrios.finova.ui.dashboard.MonthPageUi

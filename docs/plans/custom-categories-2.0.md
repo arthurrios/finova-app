@@ -448,8 +448,34 @@ later. Not needed for 2.0: the user's own history already maps merchants to thei
   "Translate names" (same key, same setting).
 - **Demo seed.** "Pet" (pt-BR ledger) / "Pets" (US ledger), fixed key `custom_demo_pets`, with a monthly
   food row and a yearly vet row. Paw icon when the Lucide asset exists, else the heart.
-- **Not done yet:** the 24 extra Lucide icons (download needs Arthur's OK; missing names are skipped),
-  and Android A1–A8.
+- **Form check.** The add/edit transaction view model checks the key with `lookup` (known keys only),
+  so a made-up key is still refused (`testInvalidCategory`).
+- **Not done yet:** the 24 extra Lucide icons (download needs Arthur's OK; missing names are skipped).
+
+## 4b. Android as built (2026-12-08)
+
+- **A1.** Same shape as iOS: `BuiltInCategory` is the old enum; `TransactionCategory` is a class that
+  holds the key, with a companion member per built-in (`TransactionCategory.Market`). `fromKey` keeps
+  any key; `lookup` returns only built-ins and live catalog keys. `TransactionCategory.entries` now
+  means "shown categories, in the user's order"; `builtIns` is the fixed 27. Tests import
+  `TransactionCategory.Companion.X` (a star import from a companion is not allowed).
+- **A2–A3.** `CategoryEntity` (all §2.1 columns), `CategoryDao`, Room v6 with AutoMigration 5→6 and
+  `6.json` committed. `CategoryRepository` seeds the 27 with `INSERT OR IGNORE` and publishes the
+  table to `CategoryCatalog` (a `StateFlow`). Until a database publishes, the catalog holds the
+  defaults, so pure domain tests behave as before. Icons are stored with the iOS asset name
+  (`lucide_iconMarket`) so a synced row means the same icon on both; `CategoryIconLibrary` maps it to
+  the drawable. `displayName()` (Compose) recomposes on renames.
+- **A4.** One `CategoryPickerField` + `CategoryPickerSheet` (New category…, Your categories, Default
+  categories, search) replaces the dropdowns in add transaction and new allocation. Tag links to
+  `custom_` keys survive `sanitized()`. Merchant rules use `lookup`.
+- **A5–A6.** Settings → Categories (`CategoriesScreen`): yours, defaults, hidden. Tap edits
+  (`CategoryEditSheet`: name, icon grid, colour). The row menu moves up/down, hides, shows, deletes;
+  a used category offers Hide instead (Q2). Material has no labelled swipe actions, so the menu stands
+  in for the iOS swipe and Edit mode.
+- **A7.** `DebugSeeder` adds "Pets" (`custom_demo_pets`, heart icon, colour 2) with a monthly row.
+- **A8 not done.** Android has no name translation at all yet (not for tags either). The resolver hook
+  is in place (`CategoryNameResolver.resolve`), identity for now. Porting needs ML Kit Translate and
+  Language ID: a new dependency and model downloads.
 
 ## 5. Decisions (Arthur, 2026-12-08)
 

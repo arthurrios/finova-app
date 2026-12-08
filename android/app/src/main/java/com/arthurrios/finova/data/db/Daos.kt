@@ -2,6 +2,7 @@ package com.arthurrios.finova.data.db
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import androidx.room.Upsert
@@ -175,4 +176,33 @@ interface AllocationDao {
 
     @Query("DELETE FROM budget_allocations WHERE id IN (:ids)")
     suspend fun delete(ids: List<Long>)
+}
+
+@Dao
+interface CategoryDao {
+    @Query("SELECT * FROM categories ORDER BY sort_order, `key`")
+    fun observeAll(): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories ORDER BY sort_order, `key`")
+    suspend fun getAll(): List<CategoryEntity>
+
+    /** The seed: never overwrites a row that is already there (a rename, a hide, a new order). */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfMissing(rows: List<CategoryEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(row: CategoryEntity)
+
+    @Update
+    suspend fun update(row: CategoryEntity)
+
+    @Update
+    suspend fun updateAll(rows: List<CategoryEntity>)
+
+    /** Live rows that point at a key, across every table that stores one. */
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM transactions WHERE category = :key) + " +
+            "(SELECT COUNT(*) FROM budget_allocations WHERE category = :key)"
+    )
+    suspend fun usageCount(key: String): Int
 }

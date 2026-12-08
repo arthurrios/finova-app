@@ -12,10 +12,10 @@ import com.arthurrios.finova.domain.model.CreditCard
 import com.arthurrios.finova.domain.model.CreditCardStatement
 import com.arthurrios.finova.domain.model.Transaction
 import com.arthurrios.finova.domain.model.TransactionCategory
-import com.arthurrios.finova.domain.model.TransactionCategory.CreditCard as CreditCardCategory
-import com.arthurrios.finova.domain.model.TransactionCategory.Market
-import com.arthurrios.finova.domain.model.TransactionCategory.Meals
-import com.arthurrios.finova.domain.model.TransactionCategory.Salary
+import com.arthurrios.finova.domain.model.TransactionCategory.Companion.CreditCard as CreditCardCategory
+import com.arthurrios.finova.domain.model.TransactionCategory.Companion.Market
+import com.arthurrios.finova.domain.model.TransactionCategory.Companion.Meals
+import com.arthurrios.finova.domain.model.TransactionCategory.Companion.Salary
 import com.arthurrios.finova.domain.model.TransactionType
 import com.arthurrios.finova.ui.budget.projection
 import com.arthurrios.finova.ui.dashboard.MonthPageUi

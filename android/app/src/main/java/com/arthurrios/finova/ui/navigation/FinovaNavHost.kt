@@ -40,7 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.arthurrios.finova.R
-import com.arthurrios.finova.ui.dashboard.label
+import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.auth.AuthRepository
 import com.arthurrios.finova.data.UserSettingsStore
 import com.arthurrios.finova.security.Biometrics
@@ -73,6 +73,7 @@ object Routes {
     const val CARDS = "cards"
     const val PROFILE = "profile"
     const val SETTINGS = "settings"
+    const val CATEGORIES = "categories"
     const val GUIDES = "settings/guides"
     const val NOTIFICATION_SETTINGS = "settings/notifications"
     const val NOTIFICATIONS = "notifications"
@@ -211,6 +212,8 @@ fun FinovaNavHost(
                 factory = viewModelFactory {
                     initializer {
                         val container = appContext.appContainer
+                        // Seeds the categories and starts the catalog for this account.
+                        container.categoryRepository()
                         DashboardViewModel(container.financeRepository(), container.settings, container.cardRepository(), container.allocationRepository(), container.tagRepository(), fx = container.fx, followIncome = container.followIncome)
                     }
                 }
@@ -261,6 +264,9 @@ fun FinovaNavHost(
             com.arthurrios.finova.ui.fx.FxRateHintHost(viewModel.rateHints, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
             }
         }
+        composable(Routes.CATEGORIES) {
+            com.arthurrios.finova.ui.categories.CategoriesScreen(onBack = { navController.popBackStack() })
+        }
         composable(Routes.TAGS) {
             com.arthurrios.finova.ui.tags.AllocationTagsScreen(
                 tagsViewModel(),
@@ -290,8 +296,8 @@ fun FinovaNavHost(
         ) { entry ->
             val key = entry.arguments?.getString("category").orEmpty()
             val packed = entry.arguments?.getInt("month") ?: 0
-            val category = com.arthurrios.finova.domain.model.TransactionCategory.entries.firstOrNull { it.key == key }
-                ?: com.arthurrios.finova.domain.model.TransactionCategory.entries.first()
+            // fromKey keeps a hidden or custom category the screen was opened for.
+            val category = com.arthurrios.finova.domain.model.TransactionCategory.fromKey(key)
             val month = java.time.YearMonth.of(packed / 100, (packed % 100).coerceIn(1, 12))
             val viewModel: com.arthurrios.finova.ui.allocation.AllocationDetailsViewModel = viewModel(
                 factory = viewModelFactory {
@@ -319,7 +325,7 @@ fun FinovaNavHost(
         ) { entry ->
             val key = entry.arguments?.getString("category").orEmpty()
             val packed = entry.arguments?.getInt("month") ?: 0
-            val category = com.arthurrios.finova.domain.model.TransactionCategory.entries.firstOrNull { it.key == key }
+            val category = key.takeIf { it.isNotEmpty() }?.let { com.arthurrios.finova.domain.model.TransactionCategory.fromKey(it) }
             val month = packed.takeIf { it > 0 }?.let { java.time.YearMonth.of(it / 100, (it % 100).coerceIn(1, 12)) }
             val viewModel: com.arthurrios.finova.ui.history.BudgetHistoryViewModel = viewModel(
                 factory = viewModelFactory {
@@ -462,6 +468,7 @@ fun FinovaNavHost(
                 },
                 onImport = { navController.navigate(Routes.IMPORT) },
                 onGuides = { navController.navigate(Routes.GUIDES) },
+                onCategories = { navController.navigate(Routes.CATEGORIES) },
             )
         }
         composable(Routes.GUIDES) {
@@ -569,7 +576,7 @@ private fun com.arthurrios.finova.domain.notifications.NotificationTarget.route(
 @Composable
 private fun importViewModel(owner: androidx.navigation.NavBackStackEntry, appContext: android.content.Context): com.arthurrios.finova.ui.importer.ImportViewModel {
     val names = com.arthurrios.finova.domain.model.TransactionCategory.entries.associateWith {
-        androidx.compose.ui.res.stringResource(it.label)
+        it.displayName()
     }
     val untitled = androidx.compose.ui.res.stringResource(R.string.import_untitled)
     return viewModel(

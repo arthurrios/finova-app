@@ -26,7 +26,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         if (isDebuggable() && savedInstanceState == null) DebugEntry.applyLaunchExtras(intent, appContainer)
         if (isDebuggable() && intent.getBooleanExtra("finova.debug.seed", false)) {
-            lifecycleScope.launch { DebugSeeder.seedIfEmpty(appContainer.financeRepository(), appContainer.allocationRepository(), fx = appContainer.fx) }
+            lifecycleScope.launch { DebugSeeder.seedIfEmpty(appContainer.financeRepository(), appContainer.allocationRepository(), fx = appContainer.fx, categories = appContainer.categoryRepository()) }
         }
         // `--ez finova.debug.notify true` runs the morning reminder job now (debug builds).
         if (isDebuggable() && intent.getBooleanExtra("finova.debug.notify", false)) {

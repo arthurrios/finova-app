@@ -59,7 +59,7 @@ import com.arthurrios.finova.ui.components.RoundIconButton
 import com.arthurrios.finova.ui.components.ScreenHeader
 import com.arthurrios.finova.ui.dashboard.DeleteTransactionDialog
 import com.arthurrios.finova.ui.dashboard.icon
-import com.arthurrios.finova.ui.dashboard.label
+import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.format.Money
 import com.arthurrios.finova.ui.format.HiddenValue
 import com.arthurrios.finova.ui.fx.FxBadge
@@ -329,7 +329,7 @@ private fun InfoCard(row: Transaction, state: TransactionDetailsUiState) {
                 Icon(painterResource(row.category.icon(row.type)), null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(Spacing.S5))
             }
             Spacer(Modifier.width(Spacing.S4))
-            Text(stringResource(row.category.label), style = FinovaType.TextSMBold, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
+            Text(row.category.displayName(), style = FinovaType.TextSMBold, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.End) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(Money.annotated(row.amount, state.currencyCode, FinovaType.TextXS, state.valuesHidden), style = FinovaType.TitleMD, color = FinovaColors.Gray700)

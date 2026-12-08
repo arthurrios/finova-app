@@ -88,7 +88,7 @@ import com.arthurrios.finova.ui.components.FinovaTextField
 import com.arthurrios.finova.ui.components.OptionTile
 import com.arthurrios.finova.ui.components.TransactionTypeSelector
 import com.arthurrios.finova.ui.dashboard.icon
-import com.arthurrios.finova.ui.dashboard.label
+import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaType
 import com.arthurrios.finova.ui.theme.Spacing
@@ -549,41 +549,16 @@ private fun ModeSelector(mode: AddMode, onSelect: (AddMode) -> Unit, enabled: Bo
     }
 }
 
-/** The category wheel on iOS; a dropdown on Android. Credit card is left out, as on iOS. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The category input: opens the category sheet (New category, yours, defaults). Credit card is left out, as on iOS. */
 @Composable
 private fun CategoryField(selected: TransactionCategory?, isError: Boolean, onSelect: (TransactionCategory) -> Unit, modifier: Modifier = Modifier) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
-        FinovaTextField(
-            value = selected?.let { stringResource(it.label) }.orEmpty(),
-            onValueChange = {},
-            placeholder = stringResource(R.string.add_transaction_input_category),
-            isError = isError,
-            leadingIcon = R.drawable.ic_tag,
-            onClick = { expanded = true },
-            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            containerColor = FinovaColors.Gray100,
-        ) {
-            TransactionCategory.entries.filter { it != TransactionCategory.CreditCard }.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(option.label), style = FinovaType.Input) },
-                    leadingIcon = {
-                        Icon(painterResource(option.icon(TransactionType.Expense)), contentDescription = null,
-                            tint = FinovaColors.MainMagenta, modifier = Modifier.size(20.dp))
-                    },
-                    onClick = {
-                        onSelect(option)
-                        expanded = false
-                    },
-                )
-            }
-        }
-    }
+    com.arthurrios.finova.ui.categories.CategoryPickerField(
+        selected = selected,
+        placeholder = R.string.add_transaction_input_category,
+        isError = isError,
+        onSelect = onSelect,
+        modifier = modifier,
+    )
 }
 
 /** "Exact date ▾" under the date, opening a menu of the three rules (a UIMenu on iOS). */

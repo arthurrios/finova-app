@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Info
@@ -88,6 +89,7 @@ fun SettingsScreen(
     onSignedOut: () -> Unit,
     onImport: () -> Unit = {},
     onGuides: () -> Unit = {},
+    onCategories: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val activity = androidx.activity.compose.LocalActivity.current as? FragmentActivity
@@ -131,6 +133,7 @@ fun SettingsScreen(
                     Spacer(Modifier.width(Spacing.S2))
                     Chevron()
                 }
+                Row(Icons.Outlined.Category, stringResource(R.string.settings_categories), onClick = onCategories) { Chevron() }
                 if (STATEMENT_IMPORT_ENABLED) {
                     Section(stringResource(R.string.settings_section_data))
                     Row(Icons.Outlined.FileDownload, stringResource(R.string.settings_import_title), onClick = onImport) { Chevron() }

@@ -5,10 +5,10 @@ import com.arthurrios.finova.domain.history.BudgetHistoryMonth.Status
 import com.arthurrios.finova.domain.model.Budget
 import com.arthurrios.finova.domain.model.Transaction
 import com.arthurrios.finova.domain.model.TransactionCategory
-import com.arthurrios.finova.domain.model.TransactionCategory.Gifts
-import com.arthurrios.finova.domain.model.TransactionCategory.Groceries
-import com.arthurrios.finova.domain.model.TransactionCategory.Meals
-import com.arthurrios.finova.domain.model.TransactionCategory.Travel
+import com.arthurrios.finova.domain.model.TransactionCategory.Companion.Gifts
+import com.arthurrios.finova.domain.model.TransactionCategory.Companion.Groceries
+import com.arthurrios.finova.domain.model.TransactionCategory.Companion.Meals
+import com.arthurrios.finova.domain.model.TransactionCategory.Companion.Travel
 import com.arthurrios.finova.domain.model.TransactionType
 import com.arthurrios.finova.ui.history.BudgetHistoryUiState
 import com.arthurrios.finova.ui.history.SavingsScope

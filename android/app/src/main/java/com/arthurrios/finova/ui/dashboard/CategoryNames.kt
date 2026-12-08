@@ -1,13 +1,21 @@
 package com.arthurrios.finova.ui.dashboard
 
+import android.content.Context
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import com.arthurrios.finova.R
+import com.arthurrios.finova.domain.model.BuiltInCategory
+import com.arthurrios.finova.domain.model.BuiltInCategory.*
+import com.arthurrios.finova.domain.model.CategoryCatalog
+import com.arthurrios.finova.domain.model.CategoryEntry
 import com.arthurrios.finova.domain.model.TransactionCategory
-import com.arthurrios.finova.domain.model.TransactionCategory.*
 
-/** The display name, from the iOS "category.<key>" strings. */
+/** A built-in's shipped name, from the iOS "category.<key>" strings. */
 @get:StringRes
-val TransactionCategory.label: Int
+val BuiltInCategory.label: Int
     get() = when (this) {
     Market -> R.string.category_market
     Meals -> R.string.category_meals
@@ -37,3 +45,35 @@ val TransactionCategory.label: Int
     BankSlip -> R.string.category_bank_slip
     CreditCard -> R.string.category_credit_card
     }
+
+/**
+ * Turns the untranslated name into the one shown in the phone's language (a machine translation or
+ * the user's own fix). Identity until name translation is installed.
+ */
+object CategoryNameResolver {
+    @Volatile
+    var resolve: (entry: CategoryEntry, text: String) -> String = { _, text -> text }
+}
+
+/** The untranslated text a category shows: a rename or custom name, else the shipped name. */
+fun CategoryEntry.sourceText(context: Context): String? =
+    customName?.takeIf { it.isNotBlank() } ?: builtIn?.let { context.getString(it.label) }
+
+/** The name to show for [category], given its catalog row (null = not known yet). */
+fun categoryName(category: TransactionCategory, entry: CategoryEntry?, context: Context): String {
+    if (entry == null || entry.isDeleted) {
+        return category.builtIn?.let { context.getString(it.label) } ?: context.getString(R.string.categories_unknown)
+    }
+    val text = entry.sourceText(context) ?: return context.getString(R.string.categories_unknown)
+    return CategoryNameResolver.resolve(entry, text)
+}
+
+/** The name to show, outside Compose. */
+fun TransactionCategory.displayName(context: Context): String = categoryName(this, CategoryCatalog.entry(this), context)
+
+/** The name to show; recomposes when the user renames or adds a category. */
+@Composable
+fun TransactionCategory.displayName(): String {
+    val rows by CategoryCatalog.flow.collectAsState()
+    return categoryName(this, rows.firstOrNull { it.category == this }, LocalContext.current)
+}
