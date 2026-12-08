@@ -1138,7 +1138,7 @@ class MonthCarouselCell: UICollectionViewCell {
             + Metrics.spacing4  // gap between the lists
             + Metrics.spacing11 + (tagStripHeightConstraint?.constant ?? 0)  // categories header + chips
             + Metrics.spacing4 + 10  // bottom padding
-            + Metrics.addButtonSize + Metrics.spacing6  // the floating + button
+            + (plusInRail ? 0 : Metrics.addButtonSize + Metrics.spacing6)  // the floating + button
         let shared = max(200, cellHeight - fixed)
         var half = max(100, (shared / 2).rounded(.down))
         // When the left column ends lower than the lists (the open iPhone Duo: month card and budget
@@ -1626,6 +1626,11 @@ class MonthCarouselCell: UICollectionViewCell {
     /// Where a list runs down behind the floating + button (the iPhone Duo, closed or open), it gets
     /// room at its end, so its last row can scroll up above the +. An iPhone's list ends above the +,
     /// and an iPad's + sits below its lists, so they keep no extra room.
+    /// With the side rail (iPad, open Duo) the + stands in the rail, beside the lists, never over them.
+    private var plusInRail: Bool {
+        FinovaTabBar.usesRail(windowWidth: window?.bounds.width ?? 0)
+    }
+
     private var listRunsUnderAddButton: Bool {
         collapsesCardOnScroll || usesOneCard || fillsListToBottom
     }
@@ -1634,6 +1639,7 @@ class MonthCarouselCell: UICollectionViewCell {
     private func addButtonClearance() -> CGFloat {
         // The list already ends above the floating tab bar (see `tabBarReserve`). Only the + button
         // can still sit over its end.
+        if plusInRail { return Metrics.spacing4 }
         let underTabs = !isWideLayout && tabBarOverlap() > 0
         return underTabs
             ? Self.tabBarTuckInset
@@ -1797,7 +1803,7 @@ class MonthCarouselCell: UICollectionViewCell {
     /// clear footer lets the last row scroll up above the button. The iPad's lists already end above
     /// the button, and a phone's list does not reach it, so they get no footer.
     private func keepLastRowsClearOfAddButton() {
-        let height: CGFloat = usesOneCard ? Metrics.addButtonSize + Metrics.spacing4 : 0
+        let height: CGFloat = usesOneCard && !plusInRail ? Metrics.addButtonSize + Metrics.spacing4 : 0
         for table in [transactionTableView, allocationsTableView] {
             if height == 0 {
                 if table.tableFooterView?.tag == Self.addButtonFooterTag { table.tableFooterView = nil }
@@ -1959,6 +1965,9 @@ class MonthCarouselCell: UICollectionViewCell {
 
     override func layoutSubviews() {
         applyLayoutMode(forWidth: contentView.bounds.width)
+        // The rail can come or go without a layout-mode change (the cell joins a window, the window
+        // width changes): the list footer for the + follows it.
+        if isWideLayout { keepLastRowsClearOfAddButton() }
         // Only the closed Duo folds the card. A card folded there (by a scroll, or by the search
         // keyboard) stayed folded when the Duo opened: the slim bar and its page-coloured cover sat
         // over the left column, which looked empty. On any screen that does not fold, open it.

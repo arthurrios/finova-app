@@ -688,7 +688,7 @@ final class DashboardView: UIView {
   /// left of it (see `AppNavigationController`). On an iPhone the insets are 0: the margins stay 20.
   private func applyHeaderMargins() {
     let leading = Metrics.spacing5 + safeAreaInsets.left
-    let trailing = Metrics.spacing5 + safeAreaInsets.right + (window?.cornerCapsuleWidth ?? 0)
+    let trailing = Metrics.spacing5 + safeAreaInsets.right + cornerCapsuleOverlap
     let margins = headerItemsView.directionalLayoutMargins
     if margins.leading != leading || margins.trailing != trailing {
       headerItemsView.directionalLayoutMargins = NSDirectionalEdgeInsets(
@@ -698,6 +698,9 @@ final class DashboardView: UIView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
+    // P10: on a wide window the app's side rail is the menu, so this bottom copy hides.
+    let onRail = FinovaTabBar.usesRail(windowWidth: window?.bounds.width ?? bounds.width)
+    if tabBar.isHidden != onRail { tabBar.isHidden = onRail }
     applyHeaderMargins()
     keepCarouselOnPage()
     placeAddButton()
