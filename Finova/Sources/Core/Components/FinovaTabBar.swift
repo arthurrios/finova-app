@@ -35,12 +35,35 @@ final class FinovaTabBar: UIView {
     /// The whole menu's height: the + rises above the bar.
     static let height: CGFloat = plusSize
 
+    // MARK: Side rail (P10, option B)
+    // On a wide window (iPad, open iPhone Duo) the same menu stands on the left edge: the four tabs
+    // run top to bottom with the + in the middle, one glass shape as on the phone.
+
+    /// One tab's height in the rail.
+    static let railButtonLength: CGFloat = 52
+    /// The rail's height: four tabs, the +, and the gaps.
+    static let railLength: CGFloat = railButtonLength * 4 + plusSize + Metrics.spacing2 * 4
+    /// The room the rail takes from the page's leading edge: margin, rail, gap.
+    static let railInset: CGFloat = Metrics.spacing4 + plusSize + Metrics.spacing2
+
+    /// True when the window is wide enough for the rail AND, with the rail, its page still gets the
+    /// wide (two-column) layout. Phones and narrow iPad windows keep the bottom menu.
+    static func usesRail(windowWidth: CGFloat) -> Bool {
+        LayoutMetrics.isWide(windowWidth - railInset)
+    }
+
     var onPlus: (() -> Void)?
     /// A tab was tapped (0 Início, 1 Orçamentos, 2 Carteiras, 3 Perfil).
     var onSelect: ((Int) -> Void)?
     let plusButton = UIButton(type: .system)
     private var buttons: [UIButton] = []
     private(set) var selectedIndex = 0
+    private var leftStack = UIStackView()
+    private var rightStack = UIStackView()
+    private var barConstraints: [NSLayoutConstraint] = []
+    private var railConstraints: [NSLayoutConstraint] = []
+    /// True while the menu stands as a side rail.
+    private(set) var isRail = false
 
     init(items: [Item]) {
         super.init(frame: .zero)
@@ -64,8 +87,8 @@ final class FinovaTabBar: UIView {
             addSubview(plusShape)
         }
 
-        let leftStack = makeStack(items: Array(items[0..<2]), offset: 0)
-        let rightStack = makeStack(items: Array(items[2..<4]), offset: 2)
+        leftStack = makeStack(items: Array(items[0..<2]), offset: 0)
+        rightStack = makeStack(items: Array(items[2..<4]), offset: 2)
         addSubview(leftStack)
         addSubview(rightStack)
 
@@ -80,13 +103,6 @@ final class FinovaTabBar: UIView {
         addSubview(plusButton)
 
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: Self.height),
-
-            barShape.leadingAnchor.constraint(equalTo: leadingAnchor),
-            barShape.trailingAnchor.constraint(equalTo: trailingAnchor),
-            barShape.centerYAnchor.constraint(equalTo: centerYAnchor),
-            barShape.heightAnchor.constraint(equalToConstant: Self.barHeight),
-
             plusShape.centerXAnchor.constraint(equalTo: centerXAnchor),
             // The + is centred on the bar, level with the side buttons, and swells evenly above
             // and below it.
@@ -98,6 +114,14 @@ final class FinovaTabBar: UIView {
             plusButton.leadingAnchor.constraint(equalTo: plusShape.leadingAnchor),
             plusButton.trailingAnchor.constraint(equalTo: plusShape.trailingAnchor),
             plusButton.bottomAnchor.constraint(equalTo: plusShape.bottomAnchor),
+        ])
+        barConstraints = [
+            heightAnchor.constraint(equalToConstant: Self.height),
+
+            barShape.leadingAnchor.constraint(equalTo: leadingAnchor),
+            barShape.trailingAnchor.constraint(equalTo: trailingAnchor),
+            barShape.centerYAnchor.constraint(equalTo: centerYAnchor),
+            barShape.heightAnchor.constraint(equalToConstant: Self.barHeight),
 
             leftStack.leadingAnchor.constraint(equalTo: barShape.leadingAnchor, constant: Metrics.spacing2),
             leftStack.trailingAnchor.constraint(
@@ -110,11 +134,47 @@ final class FinovaTabBar: UIView {
             rightStack.trailingAnchor.constraint(equalTo: barShape.trailingAnchor, constant: -Metrics.spacing2),
             rightStack.centerYAnchor.constraint(equalTo: barShape.centerYAnchor),
             rightStack.heightAnchor.constraint(equalToConstant: Self.barHeight),
-        ])
+        ]
+        railConstraints = [
+            widthAnchor.constraint(equalToConstant: Self.plusSize),
+            heightAnchor.constraint(equalToConstant: Self.railLength),
+
+            barShape.topAnchor.constraint(equalTo: topAnchor),
+            barShape.bottomAnchor.constraint(equalTo: bottomAnchor),
+            barShape.centerXAnchor.constraint(equalTo: centerXAnchor),
+            barShape.widthAnchor.constraint(equalToConstant: Self.barHeight),
+
+            leftStack.topAnchor.constraint(equalTo: barShape.topAnchor, constant: Metrics.spacing2),
+            leftStack.bottomAnchor.constraint(equalTo: plusShape.topAnchor, constant: -Metrics.spacing2),
+            leftStack.centerXAnchor.constraint(equalTo: barShape.centerXAnchor),
+            leftStack.widthAnchor.constraint(equalToConstant: Self.barHeight),
+
+            rightStack.topAnchor.constraint(equalTo: plusShape.bottomAnchor, constant: Metrics.spacing2),
+            rightStack.bottomAnchor.constraint(equalTo: barShape.bottomAnchor, constant: -Metrics.spacing2),
+            rightStack.centerXAnchor.constraint(equalTo: barShape.centerXAnchor),
+            rightStack.widthAnchor.constraint(equalToConstant: Self.barHeight),
+        ]
+        NSLayoutConstraint.activate(barConstraints)
         select(0)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// Stands the menu on its side (rail) or lays it flat (bottom bar). The caller places it.
+    func setRail(_ rail: Bool) {
+        guard rail != isRail else { return }
+        isRail = rail
+        let axis: NSLayoutConstraint.Axis = rail ? .vertical : .horizontal
+        leftStack.axis = axis
+        rightStack.axis = axis
+        if rail {
+            NSLayoutConstraint.deactivate(barConstraints)
+            NSLayoutConstraint.activate(railConstraints)
+        } else {
+            NSLayoutConstraint.deactivate(railConstraints)
+            NSLayoutConstraint.activate(barConstraints)
+        }
+    }
 
     /// Liquid Glass tinted to the dashboard +'s gray100 on iOS 26; a gray100 blur before it.
     private static func glassView(cornerRadius: CGFloat) -> UIVisualEffectView {
