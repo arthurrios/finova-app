@@ -62,8 +62,14 @@ final class FinovaTabBar: UIView {
     private var rightStack = UIStackView()
     private var barConstraints: [NSLayoutConstraint] = []
     private var railConstraints: [NSLayoutConstraint] = []
+    /// The rail with the + at its bottom end (iPad: thumb reach).
+    private var railPlusLastConstraints: [NSLayoutConstraint] = []
+    /// The + sits in the middle of the bar (phone bar, Duo rail).
+    private var plusCentred: NSLayoutConstraint!
     /// True while the menu stands as a side rail.
     private(set) var isRail = false
+    /// True while the rail has the + at its bottom end.
+    private(set) var isPlusLast = false
 
     init(items: [Item]) {
         super.init(frame: .zero)
@@ -106,7 +112,6 @@ final class FinovaTabBar: UIView {
             plusShape.centerXAnchor.constraint(equalTo: centerXAnchor),
             // The + is centred on the bar, level with the side buttons, and swells evenly above
             // and below it.
-            plusShape.centerYAnchor.constraint(equalTo: barShape.centerYAnchor),
             plusShape.widthAnchor.constraint(equalToConstant: Self.plusSize),
             plusShape.heightAnchor.constraint(equalToConstant: Self.plusSize),
 
@@ -115,6 +120,8 @@ final class FinovaTabBar: UIView {
             plusButton.trailingAnchor.constraint(equalTo: plusShape.trailingAnchor),
             plusButton.bottomAnchor.constraint(equalTo: plusShape.bottomAnchor),
         ])
+        plusCentred = plusShape.centerYAnchor.constraint(equalTo: barShape.centerYAnchor)
+        plusCentred.isActive = true
         barConstraints = [
             heightAnchor.constraint(equalToConstant: Self.height),
 
@@ -154,25 +161,50 @@ final class FinovaTabBar: UIView {
             rightStack.centerXAnchor.constraint(equalTo: barShape.centerXAnchor),
             rightStack.widthAnchor.constraint(equalToConstant: Self.barHeight),
         ]
+        // iPad (Arthur): the four tabs run top to bottom and the + closes the bar at its bottom end.
+        // The glass bar runs into the middle of the +, so the two shapes merge as one.
+        railPlusLastConstraints = [
+            widthAnchor.constraint(equalToConstant: Self.plusSize),
+            heightAnchor.constraint(equalToConstant: Self.railLength),
+
+            plusShape.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            barShape.topAnchor.constraint(equalTo: topAnchor),
+            barShape.bottomAnchor.constraint(equalTo: plusShape.centerYAnchor),
+            barShape.centerXAnchor.constraint(equalTo: centerXAnchor),
+            barShape.widthAnchor.constraint(equalToConstant: Self.barHeight),
+
+            leftStack.topAnchor.constraint(equalTo: barShape.topAnchor, constant: Metrics.spacing2),
+            leftStack.centerXAnchor.constraint(equalTo: barShape.centerXAnchor),
+            leftStack.widthAnchor.constraint(equalToConstant: Self.barHeight),
+
+            rightStack.topAnchor.constraint(equalTo: leftStack.bottomAnchor),
+            rightStack.bottomAnchor.constraint(equalTo: plusShape.topAnchor, constant: -Metrics.spacing2),
+            rightStack.heightAnchor.constraint(equalTo: leftStack.heightAnchor),
+            rightStack.centerXAnchor.constraint(equalTo: barShape.centerXAnchor),
+            rightStack.widthAnchor.constraint(equalToConstant: Self.barHeight),
+        ]
         NSLayoutConstraint.activate(barConstraints)
         select(0)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// Stands the menu on its side (rail) or lays it flat (bottom bar). The caller places it.
-    func setRail(_ rail: Bool) {
-        guard rail != isRail else { return }
+    /// Stands the menu on its side (rail) or lays it flat (bottom bar). `plusLast` puts the + at the
+    /// rail's bottom end instead of its middle (iPad). The caller places it.
+    func setRail(_ rail: Bool, plusLast: Bool = false) {
+        let last = rail && plusLast
+        guard rail != isRail || last != isPlusLast else { return }
         isRail = rail
+        isPlusLast = last
         let axis: NSLayoutConstraint.Axis = rail ? .vertical : .horizontal
         leftStack.axis = axis
         rightStack.axis = axis
-        if rail {
-            NSLayoutConstraint.deactivate(barConstraints)
-            NSLayoutConstraint.activate(railConstraints)
+        NSLayoutConstraint.deactivate(barConstraints + railConstraints + railPlusLastConstraints + [plusCentred])
+        if last {
+            NSLayoutConstraint.activate(railPlusLastConstraints)
         } else {
-            NSLayoutConstraint.deactivate(railConstraints)
-            NSLayoutConstraint.activate(barConstraints)
+            NSLayoutConstraint.activate((rail ? railConstraints : barConstraints) + [plusCentred])
         }
     }
 

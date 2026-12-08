@@ -35,12 +35,16 @@ final class AppNavigationController: UINavigationController, UINavigationControl
     tabBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Metrics.spacing4),
     tabBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
   ]
-  /// Side rail placement (P10: iPad, open iPhone Duo): on the RIGHT edge, centred top to bottom.
-  /// The dashboard's header and month row run to the right edge, and only the content below them
-  /// leaves `railRoom` for the rail (Arthur); see `movePagesBesideRail` for the other tab pages.
-  private lazy var railConstraints: [NSLayoutConstraint] = [
-    tabBar.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
-  ]
+  /// Side rail placement (P10: iPad, open iPhone Duo): on the RIGHT edge. The dashboard's header and
+  /// month row run to the right edge, and only the content below them leaves `railRoom` for the
+  /// rail (Arthur); see `movePagesBesideRail` for the other tab pages.
+  /// Open Duo: the rail is centred top to bottom, under the status column.
+  private lazy var railCentred = tabBar.centerYAnchor.constraint(
+    equalTo: view.safeAreaLayoutGuide.centerYAnchor)
+  /// iPad: the rail stands at the bottom of the right edge (thumb reach), the same margin up from
+  /// the safe area's bottom (home indicator) as in from the right edge (Arthur).
+  private lazy var railAtBottom = tabBar.bottomAnchor.constraint(
+    equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -Metrics.spacing4)
   /// iPad: the rail stands a margin in from the right edge.
   private lazy var railAtEdge = tabBar.trailingAnchor.constraint(
     equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4)
@@ -162,11 +166,10 @@ final class AppNavigationController: UINavigationController, UINavigationControl
     guard rail != usesRail else { return }
     usesRail = rail
     if rail {
+      // `placeRail` picks the rail's spot (Duo status column or iPad bottom edge) and its shape.
       NSLayoutConstraint.deactivate(barConstraints)
-      tabBar.setRail(true)
-      NSLayoutConstraint.activate(railConstraints)
     } else {
-      NSLayoutConstraint.deactivate(railConstraints + [railAtEdge, railInStatusColumn])
+      NSLayoutConstraint.deactivate([railCentred, railAtBottom, railAtEdge, railInStatusColumn])
       tabBar.setRail(false)
       NSLayoutConstraint.activate(barConstraints)
     }
@@ -185,13 +188,15 @@ final class AppNavigationController: UINavigationController, UINavigationControl
     if usesRail {
       let inColumn = side >= FinovaTabBar.plusSize
       if inColumn {
-        railAtEdge.isActive = false
+        NSLayoutConstraint.deactivate([railAtEdge, railAtBottom])
+        tabBar.setRail(true, plusLast: false)
         railInStatusColumn.constant = -(side / 2 + Self.statusColumnShift)
-        railInStatusColumn.isActive = true
+        NSLayoutConstraint.activate([railInStatusColumn, railCentred])
         room = side + Metrics.spacing2
       } else {
-        railInStatusColumn.isActive = false
-        railAtEdge.isActive = true
+        NSLayoutConstraint.deactivate([railInStatusColumn, railCentred])
+        tabBar.setRail(true, plusLast: true)
+        NSLayoutConstraint.activate([railAtEdge, railAtBottom])
         room = FinovaTabBar.railInset + side
       }
     }
