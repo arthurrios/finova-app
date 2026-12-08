@@ -17,10 +17,15 @@ final class TransactionRepository: TransactionRepositoryProtocol {
   // MARK: - In-Memory Cache
   private static var cachedTransactions: [Transaction]?
   private static var cacheUserUID: String?
+  /// The database the cached rows came from. The cache is static, so without this a repository on
+  /// one database could return rows read from another (for the same uid). Production has only
+  /// `.shared`; tests use their own files while app-host observers read `.shared` in the background.
+  private static weak var cacheDB: DBHelper?
 
   static func invalidateCache() {
     cachedTransactions = nil
     cacheUserUID = nil
+    cacheDB = nil
   }
 
   /// The debits that paid a statement, in this repository's database. See
@@ -279,7 +284,7 @@ final class TransactionRepository: TransactionRepositoryProtocol {
   func fetchAllTransactions() -> [Transaction] {
     let currentUID = UIDUserDefaultsManager.shared.currentUserUID
 
-    if let cached = Self.cachedTransactions, Self.cacheUserUID == currentUID {
+    if let cached = Self.cachedTransactions, Self.cacheUserUID == currentUID, Self.cacheDB === db {
       return cached
     }
 
@@ -292,6 +297,7 @@ final class TransactionRepository: TransactionRepositoryProtocol {
 
     Self.cachedTransactions = transactions
     Self.cacheUserUID = currentUID
+    Self.cacheDB = db
     return transactions
   }
 
