@@ -16,6 +16,7 @@ import UIKit
 /// something out of sight in the other.
 struct BudgetHistoryContentView: View {
     @ObservedObject var viewModel: BudgetHistoryViewModel
+    private var code: String? { viewModel.currencyCode }
 
     @State private var isPickerPresented = false
     private let selectionFeedback = UISelectionFeedbackGenerator()
@@ -74,7 +75,9 @@ struct BudgetHistoryContentView: View {
                     isPickerPresented = false
                     withAnimation(.snappy(duration: 0.3)) { viewModel.choose(filter: filter) }
                 }
+                .environment(\.budgetCurrencyCode, code)
             }
+            .environment(\.budgetCurrencyCode, code)
         }
     }
 
@@ -209,6 +212,7 @@ struct BudgetHistoryContentView: View {
                     forecast: viewModel.forecastMonths,
                     selectedAnchor: viewModel.displayedAnchor,
                     isValuesHidden: hidden,
+                    currencyCode: code,
                     onSelect: select(month:)
                 )
                 .frame(height: 210)
@@ -274,7 +278,7 @@ struct BudgetHistoryContentView: View {
                 .foregroundStyle(Color(Colors.gray500))
                 .padding(.top, Metrics.spacing1)
             HStack(alignment: .firstTextBaseline) {
-                Text(month.spent.maskedCurrencyString(hidden: hidden))
+                Text(month.spent.maskedCurrencyString(hidden: hidden, in: code))
                     .font(.custom(Fonts.titleLG.font.fontName, size: 24))
                     .foregroundStyle(Color(Colors.gray700))
                     .lineLimit(1)
@@ -318,7 +322,7 @@ struct BudgetHistoryContentView: View {
                 .foregroundStyle(Color(Colors.gray500))
                 .padding(.top, Metrics.spacing1)
             HStack(alignment: .firstTextBaseline) {
-                Text((balance ?? month.expected).maskedSignedCurrencyString(hidden: hidden))
+                Text((balance ?? month.expected).maskedSignedCurrencyString(hidden: hidden, in: code))
                     .font(.custom(Fonts.titleLG.font.fontName, size: 24))
                     .foregroundStyle(Color(Colors.gray500))
                     .lineLimit(1)
@@ -336,7 +340,8 @@ struct BudgetHistoryContentView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(BudgetHistoryViewModel.longMonth(month.monthAnchor))
         .accessibilityValue(
-            BudgetHistoryViewModel.forecastAccessibilityValue(for: month, hidden: hidden, balance: balance))
+            BudgetHistoryViewModel.forecastAccessibilityValue(
+                for: month, hidden: hidden, balance: balance, in: code))
     }
 
     private var expectedLabel: String {
@@ -355,12 +360,12 @@ struct BudgetHistoryContentView: View {
         if underBalance {
             return String(
                 format: "budgetHistory.forecast.a11y.expectedOf.format".localized,
-                month.expected.maskedCurrencyString(hidden: hidden),
-                month.planned.maskedCurrencyString(hidden: hidden))
+                month.expected.maskedCurrencyString(hidden: hidden, in: code),
+                month.planned.maskedCurrencyString(hidden: hidden, in: code))
         }
         var line = String(
             format: "budgetHistory.hero.of.format".localized,
-            month.planned.maskedCurrencyString(hidden: hidden))
+            month.planned.maskedCurrencyString(hidden: hidden, in: code))
         if !hidden, let percent = month.percentExpected {
             line += " · " + String(format: "budgetHistory.percent.format".localized, percent)
         }
@@ -406,14 +411,14 @@ struct BudgetHistoryContentView: View {
                 if split.budget == 0 { return "budgetHistory.readout.noBudget".localized }
                 let over = split.inCategories - split.budget
                 return over > 0 && !hidden
-                    ? String(format: "budgetHistory.readout.categoriesOver.format".localized, over.currencyString)
+                    ? String(format: "budgetHistory.readout.categoriesOver.format".localized, over.currencyString(in: code))
                     : "budgetHistory.readout.categoriesFull".localized
             }
             return "budgetHistory.hero.noPlan".localized
         }
         var line = String(
             format: "budgetHistory.hero.of.format".localized,
-            month.planned.maskedCurrencyString(hidden: hidden))
+            month.planned.maskedCurrencyString(hidden: hidden, in: code))
         if let percent = month.percentUsed {
             line += " · " + String(format: "budgetHistory.percent.format".localized, percent)
         }
@@ -502,11 +507,11 @@ struct BudgetHistoryContentView: View {
                             if detail.month.statementsDue > 0 {
                                 detailLine(
                                     "budgetHistory.forecast.statements".localized,
-                                    (-detail.month.statementsDue).maskedSignedCurrencyString(hidden: hidden))
+                                    (-detail.month.statementsDue).maskedSignedCurrencyString(hidden: hidden, in: code))
                             }
                             detailLine(
                                 "budgetHistory.forecast.balance".localized,
-                                projection.projected.maskedSignedCurrencyString(hidden: hidden),
+                                projection.projected.maskedSignedCurrencyString(hidden: hidden, in: code),
                                 bold: true)
                             note("budgetHistory.forecast.balance.note".localized)
                             if detail.month.statementsDue > 0 {
@@ -542,33 +547,33 @@ struct BudgetHistoryContentView: View {
                 planLine(figures)
                 detailLine(
                     "budgetHistory.forecast.line.inside".localized,
-                    (-figures.inside).maskedSignedCurrencyString(hidden: hidden))
+                    (-figures.inside).maskedSignedCurrencyString(hidden: hidden, in: code))
                 detailLine(
                     "budgetHistory.forecast.line.outside".localized,
-                    (-figures.outside).maskedSignedCurrencyString(hidden: hidden))
+                    (-figures.outside).maskedSignedCurrencyString(hidden: hidden, in: code))
             case .category:
                 planLine(figures)
                 detailLine(
                     "budgetHistory.forecast.line.scheduled".localized,
-                    (-figures.expected).maskedSignedCurrencyString(hidden: hidden))
+                    (-figures.expected).maskedSignedCurrencyString(hidden: hidden, in: code))
             case .outsideAllocations:
                 if detail.month.budget > 0 {
                     detailLine(
                         "budgetHistory.explain.plan.wholeMonth".localized,
-                        detail.month.budget.maskedCurrencyString(hidden: hidden))
+                        detail.month.budget.maskedCurrencyString(hidden: hidden, in: code))
                     detailLine(
                         "budgetHistory.explain.inCategories".localized,
-                        (-detail.month.allocated).maskedSignedCurrencyString(hidden: hidden))
+                        (-detail.month.allocated).maskedSignedCurrencyString(hidden: hidden, in: code))
                 }
                 planLine(figures)
                 detailLine(
                     "budgetHistory.forecast.line.outside".localized,
-                    (-figures.outside).maskedSignedCurrencyString(hidden: hidden))
+                    (-figures.outside).maskedSignedCurrencyString(hidden: hidden, in: code))
             }
             if figures.hasPlan {
                 detailLine(
                     (figures.difference < 0 ? "budgetHistory.forecast.short" : "budgetHistory.forecast.left").localized,
-                    abs(figures.difference).maskedCurrencyString(hidden: hidden),
+                    abs(figures.difference).maskedCurrencyString(hidden: hidden, in: code),
                     tint: hidden || figures.difference >= 0 ? nil : Colors.warningAmber,
                     bold: true)
             }
@@ -581,7 +586,7 @@ struct BudgetHistoryContentView: View {
         detailLine(
             planLabel,
             figures.hasPlan
-                ? figures.planned.maskedCurrencyString(hidden: hidden)
+                ? figures.planned.maskedCurrencyString(hidden: hidden, in: code)
                 : BudgetHistoryViewModel.noPlanText(for: figures.filter))
     }
 
@@ -619,7 +624,7 @@ struct BudgetHistoryContentView: View {
                     .font(Font(Fonts.textSM.font))
                     .foregroundStyle(Color(Colors.gray500))
             } else {
-                Text(savings.net.maskedSignedCurrencyString(hidden: hidden))
+                Text(savings.net.maskedSignedCurrencyString(hidden: hidden, in: code))
                     .font(.custom(Fonts.titleLG.font.fontName, size: 24))
                     .foregroundStyle(Color(amountTint(savings.net)))
                     .lineLimit(1)
@@ -657,7 +662,7 @@ struct BudgetHistoryContentView: View {
         return String(
             format: (viewModel.isSoFar
                 ? "budgetHistory.savings.soFarDetail.format" : "budgetHistory.savings.detail.format").localized,
-            savings.saved.currencyString, savings.overspent.currencyString)
+            savings.saved.currencyString(in: code), savings.overspent.currencyString(in: code))
     }
 
     /// "Up to Sep | Only Sep": the running total, or the selected month on its own. Named after the
@@ -783,7 +788,7 @@ struct BudgetHistoryContentView: View {
                 title: hidden
                     ? "budgetHistory.explain.header.hidden".localized
                     : String(format: "budgetHistory.explain.header.format".localized,
-                        contributors.total.maskedSignedCurrencyString(hidden: false))
+                        contributors.total.maskedSignedCurrencyString(hidden: false, in: code))
             ) {
                 VStack(alignment: .leading, spacing: 0) {
                     if !contributors.savers.isEmpty {
@@ -810,7 +815,7 @@ struct BudgetHistoryContentView: View {
                             icon: Image(systemName: "ellipsis"),
                             title: String(format: "budgetHistory.contrib.others.format".localized,
                                 contributors.othersCount),
-                            amount: contributors.others.maskedSignedCurrencyString(hidden: hidden),
+                            amount: contributors.others.maskedSignedCurrencyString(hidden: hidden, in: code),
                             // Coloured by direction like every named line, so it is clear which way
                             // the remainder moved Saved.
                             tint: amountTint(contributors.others),
@@ -830,7 +835,7 @@ struct BudgetHistoryContentView: View {
                         caption: contributors.firstMonth.flatMap { first in
                             contributors.lastMonth.map { BudgetHistoryViewModel.periodTitle(first, $0) }
                         },
-                        value: contributors.total.maskedSignedCurrencyString(hidden: hidden),
+                        value: contributors.total.maskedSignedCurrencyString(hidden: hidden, in: code),
                         tint: hidden ? nil : amountTint(contributors.total))
                 }
             }
@@ -846,7 +851,7 @@ struct BudgetHistoryContentView: View {
     @ViewBuilder
     private func contributorRow(_ item: SavingsContributors.Item) -> some View {
         let tint = amountTint(item.net)
-        let amount = item.net.maskedSignedCurrencyString(hidden: hidden)
+        let amount = item.net.maskedSignedCurrencyString(hidden: hidden, in: code)
         switch item.part {
         case .category(let category):
             ContributorRow(icon: FilterIcon(filter: .category(category)),
@@ -906,22 +911,22 @@ struct BudgetHistoryContentView: View {
                     if let split = detail.budgetSplit {
                         detailLine(
                             "budgetHistory.explain.plan.wholeMonth".localized,
-                            split.budget.maskedCurrencyString(hidden: hidden))
+                            split.budget.maskedCurrencyString(hidden: hidden, in: code))
                         detailLine(
                             "budgetHistory.explain.inCategories".localized,
-                            (-split.inCategories).maskedSignedCurrencyString(hidden: hidden))
+                            (-split.inCategories).maskedSignedCurrencyString(hidden: hidden, in: code))
                         detailLine(
-                            "= " + planLabel, detail.month.planned.maskedCurrencyString(hidden: hidden),
+                            "= " + planLabel, detail.month.planned.maskedCurrencyString(hidden: hidden, in: code),
                             bold: true)
                     } else {
-                        detailLine(planLabel, detail.month.planned.maskedCurrencyString(hidden: hidden))
+                        detailLine(planLabel, detail.month.planned.maskedCurrencyString(hidden: hidden, in: code))
                     }
                     detailLine(
                         String(format: "budgetHistory.explain.spent.format".localized, detail.expenseCount),
-                        (-detail.month.spent).maskedSignedCurrencyString(hidden: hidden))
+                        (-detail.month.spent).maskedSignedCurrencyString(hidden: hidden, in: code))
                     detailLine(
                         "= " + BudgetHistoryViewModel.longMonth(anchor),
-                        detail.month.difference.maskedSignedCurrencyString(hidden: hidden),
+                        detail.month.difference.maskedSignedCurrencyString(hidden: hidden, in: code),
                         tint: hidden ? nil : amountTint(detail.month.difference),
                         bold: true)
                     if detail.budgetSplit != nil && detail.month.difference > 0 {
@@ -957,10 +962,10 @@ struct BudgetHistoryContentView: View {
                         let split = viewModel.budgetSplit(anchor)
                         detailLine(BudgetHistoryViewModel.longMonth(anchor), "", bold: true)
                         detailLine("budgetHistory.explain.plan.wholeMonth".localized,
-                            split.budget.maskedCurrencyString(hidden: hidden))
+                            split.budget.maskedCurrencyString(hidden: hidden, in: code))
                         detailLine("budgetHistory.explain.inCategories".localized,
-                            (-split.inCategories).maskedSignedCurrencyString(hidden: hidden))
-                        detailLine("=", (split.budget - split.inCategories).maskedSignedCurrencyString(hidden: hidden),
+                            (-split.inCategories).maskedSignedCurrencyString(hidden: hidden, in: code))
+                        detailLine("=", (split.budget - split.inCategories).maskedSignedCurrencyString(hidden: hidden, in: code),
                             tint: hidden ? nil : Colors.mainRed, bold: true)
                     }
                     note("budgetHistory.diff.note.aboveBudget".localized)
@@ -1026,6 +1031,18 @@ struct BudgetHistoryContentView: View {
                 .font(Font(Fonts.textSM.font))
                 .foregroundStyle(Color(Colors.gray500))
                 .multilineTextAlignment(.center)
+            if let onSetBudget = viewModel.onSetBudget {
+                SwiftUI.Button(action: onSetBudget) {
+                    Text("budgetsTab.setBudget".localized)
+                        .font(Font(Fonts.textSMBold.font))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, Metrics.spacing5)
+                        .frame(height: 40)
+                        .background(Capsule().fill(Color(Colors.mainMagenta)))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, Metrics.spacing2)
+            }
         }
         .padding(Metrics.spacing8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1036,6 +1053,7 @@ struct BudgetHistoryContentView: View {
 
 /// The amount left or over, coloured by outcome. Words instead of amounts while values are hidden.
 private struct StatusPill: View {
+    @Environment(\.budgetCurrencyCode) private var code
     let month: BudgetHistoryMonth
     let hidden: Bool
 
@@ -1059,7 +1077,7 @@ private struct StatusPill: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: icon).font(.system(size: 9, weight: .bold))
-            Text(BudgetHistoryViewModel.statusText(for: month, hidden: hidden))
+            Text(BudgetHistoryViewModel.statusText(for: month, hidden: hidden, in: code))
                 .font(.system(size: 11, weight: .semibold))
                 .lineLimit(1)
         }
@@ -1074,6 +1092,7 @@ private struct StatusPill: View {
 /// What a projected month has left or is short. Grey and amber, never the green and red of a result,
 /// and no check mark: nothing here has happened yet.
 private struct ForecastStatusPill: View {
+    @Environment(\.budgetCurrencyCode) private var code
     let month: BudgetForecastFigures
     let hidden: Bool
 
@@ -1092,7 +1111,7 @@ private struct ForecastStatusPill: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: icon).font(.system(size: 9, weight: .bold))
-            Text(BudgetHistoryViewModel.forecastStatusText(for: month, hidden: hidden))
+            Text(BudgetHistoryViewModel.forecastStatusText(for: month, hidden: hidden, in: code))
                 .font(.system(size: 11, weight: .semibold))
                 .lineLimit(1)
         }
@@ -1325,6 +1344,7 @@ private struct DetailBand: ViewModifier {
 /// One expense in the transaction cell's style: category icon box, bold title, date and category,
 /// bold amount. A tap opens its details.
 private struct ExpenseRow: View {
+    @Environment(\.budgetCurrencyCode) private var code
     let transaction: Transaction
     let hidden: Bool
     let onTap: () -> Void
@@ -1350,7 +1370,7 @@ private struct ExpenseRow: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: Metrics.spacing2)
-                Text((-transaction.amount).maskedSignedCurrencyString(hidden: hidden))
+                Text((-transaction.amount).maskedSignedCurrencyString(hidden: hidden, in: code))
                     .font(Font(Fonts.textSMBold.font))
                     .foregroundStyle(Color(Colors.gray700))
                     .lineLimit(1)
@@ -1446,6 +1466,7 @@ private struct FilterIcon: View {
 /// Every filter in one vertical list, each with what it saved since the chosen start month - so the
 /// list that picks a category also compares them.
 private struct FilterPickerSheet: View {
+    @Environment(\.budgetCurrencyCode) private var code
     @ObservedObject var viewModel: BudgetHistoryViewModel
     let onPick: (BudgetHistoryFilter) -> Void
 
@@ -1513,7 +1534,7 @@ private struct FilterPickerSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: Metrics.spacing2)
-                Text(amount.maskedSignedCurrencyString(hidden: hidden))
+                Text(amount.maskedSignedCurrencyString(hidden: hidden, in: code))
                     .font(Font(Fonts.textSMBold.font))
                     .foregroundStyle(
                         hidden ? Color(Colors.gray500)
@@ -1551,7 +1572,7 @@ private struct FilterPickerSheet: View {
                 Spacer(minLength: Metrics.spacing2)
                 Text(savings.months == 0
                     ? "budgetHistory.insight.none".localized
-                    : savings.net.maskedSignedCurrencyString(hidden: hidden))
+                    : savings.net.maskedSignedCurrencyString(hidden: hidden, in: code))
                     .font(Font(Fonts.textSMBold.font))
                     .foregroundStyle(
                         savings.months == 0 || hidden ? Color(Colors.gray500)
@@ -1616,5 +1637,17 @@ private extension View {
         } else {
             self
         }
+    }
+}
+
+/// The currency every amount of the budget history is written in. Nil is the main currency.
+private struct BudgetCurrencyCodeKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    var budgetCurrencyCode: String? {
+        get { self[BudgetCurrencyCodeKey.self] }
+        set { self[BudgetCurrencyCodeKey.self] = newValue }
     }
 }

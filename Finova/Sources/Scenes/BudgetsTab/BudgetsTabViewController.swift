@@ -1,0 +1,424 @@
+//
+//  BudgetsTabViewController.swift
+//  Finova
+//
+//  The 2nd tab, "Budgets", for every wallet (docs/plans/all-wallets-budget-tab-2.0.md §2a, §7).
+//
+//  Header: ORÇAMENTOS and the picked item's name on the left; on the right the header account switch
+//  (in its Budgets mode: "Todas as carteiras", then one row per currency), the eye and the gear. No
+//  other control: the currency is picked in the header (Arthur, 2026-12-08).
+//
+//  Content: one child, swapped with a cross-fade - "All" shows every currency stacked in the main
+//  currency; a currency shows its budget history, the same screen the month card used to open. Each
+//  child is kept while the tab lives, so its month and range survive a switch.
+//
+
+import SwiftUI
+import UIKit
+
+protocol BudgetsTabFlowDelegate: AnyObject {
+    /// The main currency's budget settings (the Budgets screen), pushed over the tab.
+    func openMainBudgetSettings()
+    /// "Gerenciar carteiras": the Carteiras tab.
+    func openWalletsTab()
+    /// A main transaction from the history lists.
+    func navigateToTransactionDetails(transaction: Transaction)
+}
+
+final class BudgetsTabViewController: UIViewController {
+
+    typealias Item = AccountSwitcher.BudgetItem
+
+    weak var flowDelegate: BudgetsTabFlowDelegate?
+
+    private let wallets: WalletService
+    private let defaults: UserDefaults
+    private let loader: AllCurrenciesBudgetLoader
+    private(set) var selected: Item = .all
+    private(set) var items: [Item] = []
+
+    private lazy var allViewModel: AllCurrenciesBudgetViewModel = {
+        let viewModel = AllCurrenciesBudgetViewModel(loader: loader)
+        viewModel.onOpenCurrency = { [weak self] code, month in self?.show(.currency(code), month: month) }
+        return viewModel
+    }()
+    private lazy var allController = UIHostingController(rootView: AllCurrenciesBudgetContentView(viewModel: allViewModel))
+    private var historyControllers: [String: BudgetHistoryViewController] = [:]
+    private weak var currentChild: UIViewController?
+    private var observers: [NSObjectProtocol] = []
+    private var hasAppeared = false
+
+    init(wallets: WalletService = .shared, defaults: UserDefaults = .standard) {
+        self.wallets = wallets
+        self.defaults = defaults
+        self.loader = AllCurrenciesBudgetLoader(wallets: wallets)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+
+    // MARK: - Header
+
+    private let headerContainerView: UIView = {
+        let view = UIView()
+        view.backgroundColor = Colors.gray100
+        view.translatesAutoresizingMaskIntoConstraints = false
+        return view
+    }()
+
+    private let headerItemsView: UIView = {
+        let view = UIView()
+        view.directionalLayoutMargins = NSDirectionalEdgeInsets(
+            top: Metrics.spacing4, leading: Metrics.spacing5, bottom: Metrics.spacing5, trailing: Metrics.spacing5)
+        view.translatesAutoresizingMaskIntoConstraints = false
+        return view
+    }()
+
+    private let headerBorderView: UIView = {
+        let view = UIView()
+        view.backgroundColor = Colors.gray300
+        view.translatesAutoresizingMaskIntoConstraints = false
+        return view
+    }()
+
+    private let titleLabel: UILabel = {
+        let label = UILabel()
+        label.fontStyle = Fonts.titleSM
+        label.textColor = Colors.gray700
+        label.text = "budgetsTab.title".localized
+        label.applyStyle()
+        return label
+    }()
+
+    private let subtitleLabel: UILabel = {
+        let label = UILabel()
+        label.font = Fonts.textSM.font
+        label.adjustsFontForContentSizeCategory = true
+        label.textColor = Colors.gray500
+        label.lineBreakMode = .byTruncatingTail
+        return label
+    }()
+
+    let accountSwitcher = AccountSwitcher(compact: true)
+    private let hideValuesButton = HideValuesButton(style: .onHeader)
+    let gearButton = HeaderGlassIconButton(
+        image: UIImage(systemName: "gearshape.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)),
+        accessibilityLabel: "budgetsTab.a11y.settings".localized)
+
+    private let contentContainer: UIView = {
+        let view = UIView()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        return view
+    }()
+
+    // MARK: - Lifecycle
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationController?.setNavigationBarHidden(true, animated: false)
+        view.backgroundColor = Colors.gray200
+        setupHeader()
+        accountSwitcher.onManage = { [weak self] in self?.flowDelegate?.openWalletsTab() }
+        gearButton.addTarget(self, action: #selector(didTapGear), for: .touchUpInside)
+
+        let center = NotificationCenter.default
+        for name in [Notification.Name.walletDataChanged, .transactionDataChanged, .fxRateUpdated] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                guard let self, self.viewIfLoaded?.window != nil else { return }
+                self.reload()
+            })
+        }
+        reload()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.setNavigationBarHidden(true, animated: false)
+        // viewDidLoad already read everything for the first appearance.
+        if hasAppeared { reload() }
+        hasAppeared = true
+    }
+
+    // MARK: - Items
+
+    private var selectionKey: String {
+        "budgetsTab.selected." + (UIDUserDefaultsManager.shared.currentUserUID ?? "local")
+    }
+
+    private var mainCurrency: String { wallets.mainCurrency }
+
+    /// Reads the items again, keeps the picked one if it still exists (else "All", or the main
+    /// currency alone), and reloads what is on screen.
+    func reload() {
+        let currencies = loader.currencies()
+        items = AccountSwitcher.budgetItems(mainCurrency: mainCurrency, walletCurrencies: Array(currencies.dropFirst()))
+        let saved = defaults.string(forKey: selectionKey).map(Item.init(storageValue:)) ?? .all
+        let target = items.contains(saved) ? saved : (items.first ?? .currency(mainCurrency))
+        // Read every currency once: "All" shows it, and the switcher's rows say each month's figures.
+        allViewModel.load()
+        display(target, month: nil, animated: false)
+        refreshSwitcher()
+    }
+
+    /// Opens an item, optionally on a month. Saved as the last item used.
+    func show(_ item: Item, month: Int?) {
+        guard items.contains(item) else { return }
+        defaults.set(item.storageValue, forKey: selectionKey)
+        display(item, month: month, animated: true)
+        refreshSwitcher()
+    }
+
+    private func display(_ item: Item, month: Int?, animated: Bool) {
+        let changed = item != selected || currentChild == nil
+        selected = item
+        subtitleLabel.text = Self.subtitle(for: item, mainCurrency: mainCurrency)
+
+        let child: UIViewController
+        switch item {
+        case .all:
+            child = allController
+            if let month { allViewModel.select(month: month) }
+        case .currency(let code):
+            let history = historyController(for: code)
+            child = history
+            if history.isViewLoaded { history.viewModel.load() }
+            if let month {
+                if !history.isViewLoaded { history.viewModel.load() }
+                history.viewModel.select(month: month)
+            }
+        }
+        if changed { swap(to: child, animated: animated) }
+    }
+
+    private func historyController(for code: String) -> BudgetHistoryViewController {
+        if let existing = historyControllers[code] { return existing }
+        let controller = ViewControllersFactory.makeEmbeddedBudgetHistoryViewController(
+            currency: code, mainCurrency: mainCurrency)
+        controller.flowDelegate = self
+        controller.viewModel.onSetBudget = { [weak self] in self?.openSettings(for: code) }
+        historyControllers[code] = controller
+        return controller
+    }
+
+    private func swap(to child: UIViewController, animated: Bool) {
+        let old = currentChild
+        guard old !== child else { return }
+        addChild(child)
+        child.view.translatesAutoresizingMaskIntoConstraints = false
+        child.view.backgroundColor = .clear
+        contentContainer.addSubview(child.view)
+        NSLayoutConstraint.activate([
+            child.view.topAnchor.constraint(equalTo: contentContainer.topAnchor),
+            child.view.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
+            child.view.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
+            child.view.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor),
+        ])
+        child.didMove(toParent: self)
+        currentChild = child
+
+        let finish = {
+            old?.willMove(toParent: nil)
+            old?.view.removeFromSuperview()
+            old?.removeFromParent()
+        }
+        guard animated, let old else { return finish() }
+        child.view.alpha = 0
+        UIView.animate(withDuration: 0.2, animations: {
+            child.view.alpha = 1
+            old.view.alpha = 0
+        }, completion: { _ in
+            old.view.alpha = 1
+            finish()
+        })
+    }
+
+    private func refreshSwitcher() {
+        let rows = items.map { item in
+            AccountSwitcher.BudgetRow(item: item, title: Self.title(for: item, mainCurrency: mainCurrency),
+                                      subtitle: monthLine(for: item))
+        }
+        accountSwitcher.refreshBudgets(selected: selected, rows: rows) { [weak self] item in
+            self?.show(item, month: nil)
+        }
+        accountSwitcher.isHidden = items.count < 2
+    }
+
+    /// "R$ 12.480 de R$ 14.000": the open month's spending of its plan, from the All summary.
+    private func monthLine(for item: Item) -> String? {
+        if ValueMask.isActive { return ValueMask.placeholder }
+        guard let month = allViewModel.summary.month(allViewModel.summary.currentAnchor) else { return nil }
+        switch item {
+        case .all:
+            guard month.hasPlan || month.totalUsed > 0 else { return nil }
+            let prefix = month.isApproximate ? "≈ " : ""
+            return String(
+                format: "budgetsTab.all.ofPlain".localized,
+                prefix + AccountSwitcher.whole(month.totalUsed, mainCurrency),
+                prefix + AccountSwitcher.whole(month.totalBudget, mainCurrency))
+        case .currency(let code):
+            guard let segment = month.segment(code) else { return nil }
+            return String(
+                format: "budgetsTab.all.ofPlain".localized,
+                AccountSwitcher.whole(segment.usedOriginal, code), AccountSwitcher.whole(segment.budgetOriginal, code))
+        }
+    }
+
+    // MARK: - Texts
+
+    /// The menu row: "Todas as carteiras", "Conta principal", "Dólar americano".
+    static func title(for item: Item, mainCurrency: String) -> String {
+        switch item {
+        case .all: return "budgetsTab.all".localized
+        case .currency(let code) where code == mainCurrency: return "wallet.balances.main".localized
+        case .currency(let code): return currencyName(code)
+        }
+    }
+
+    /// Under ORÇAMENTOS: "Todas as carteiras", "Conta principal · R$", "Dólar americano · US$".
+    static func subtitle(for item: Item, mainCurrency: String) -> String {
+        switch item {
+        case .all: return "budgetsTab.all".localized
+        case .currency(let code):
+            return title(for: item, mainCurrency: mainCurrency) + " · " + ForeignCurrencyService.symbol(for: code)
+        }
+    }
+
+    static func currencyName(_ code: String) -> String {
+        let name = Locale.autoupdatingCurrent.localizedString(forCurrencyCode: code) ?? code
+        return name.prefix(1).uppercased() + name.dropFirst()
+    }
+
+    // MARK: - Gear (Q4 = A)
+
+    @objc private func didTapGear() {
+        switch selected {
+        case .currency(let code):
+            openSettings(for: code)
+        case .all:
+            let sheet = UIAlertController(
+                title: "budgetsTab.settings.pick".localized, message: nil, preferredStyle: .actionSheet)
+            for case .currency(let code) in items {
+                sheet.addAction(UIAlertAction(
+                    title: Self.subtitle(for: .currency(code), mainCurrency: mainCurrency), style: .default
+                ) { [weak self] _ in self?.openSettings(for: code) })
+            }
+            sheet.addAction(UIAlertAction(title: "common.cancel".localized, style: .cancel))
+            sheet.popoverPresentationController?.sourceView = gearButton
+            sheet.popoverPresentationController?.sourceRect = gearButton.bounds
+            present(sheet, animated: true)
+        }
+    }
+
+    func openSettings(for code: String) {
+        if code == mainCurrency {
+            flowDelegate?.openMainBudgetSettings()
+        } else {
+            WalletNavigator.showBudget(currency: code, from: self)
+        }
+    }
+
+    // MARK: - Layout
+
+    private func setupHeader() {
+        let textStack = UIStackView(
+            axis: .vertical, spacing: Metrics.spacing1, arrangedSubviews: [titleLabel, subtitleLabel])
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+        let buttons = UIStackView(
+            axis: .horizontal, spacing: Metrics.spacing3, arrangedSubviews: [accountSwitcher, hideValuesButton, gearButton])
+        buttons.alignment = .center
+        buttons.translatesAutoresizingMaskIntoConstraints = false
+
+        view.addSubview(contentContainer)
+        view.addSubview(headerContainerView)
+        headerContainerView.setHeaderHeight()
+        headerContainerView.addSubview(headerItemsView)
+        headerContainerView.addSubview(headerBorderView)
+        headerItemsView.addSubview(textStack)
+        headerItemsView.addSubview(buttons)
+        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        NSLayoutConstraint.activate([
+            headerContainerView.topAnchor.constraint(equalTo: view.topAnchor),
+            headerContainerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            headerContainerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+
+            headerItemsView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            headerItemsView.leadingAnchor.constraint(equalTo: headerContainerView.leadingAnchor),
+            headerItemsView.trailingAnchor.constraint(equalTo: headerContainerView.trailingAnchor),
+            headerItemsView.bottomAnchor.constraint(equalTo: headerContainerView.bottomAnchor),
+
+            headerBorderView.leadingAnchor.constraint(equalTo: headerContainerView.leadingAnchor),
+            headerBorderView.trailingAnchor.constraint(equalTo: headerContainerView.trailingAnchor),
+            headerBorderView.bottomAnchor.constraint(equalTo: headerContainerView.bottomAnchor),
+            headerBorderView.heightAnchor.constraint(equalToConstant: 1),
+
+            textStack.leadingAnchor.constraint(equalTo: headerItemsView.layoutMarginsGuide.leadingAnchor),
+            textStack.topAnchor.constraint(equalTo: headerItemsView.layoutMarginsGuide.topAnchor),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: buttons.leadingAnchor, constant: -Metrics.spacing3),
+
+            buttons.trailingAnchor.constraint(equalTo: headerItemsView.layoutMarginsGuide.trailingAnchor),
+            buttons.centerYAnchor.constraint(equalTo: textStack.centerYAnchor),
+
+            contentContainer.topAnchor.constraint(equalTo: headerContainerView.bottomAnchor),
+            contentContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            contentContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            contentContainer.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+    }
+}
+
+extension BudgetsTabViewController: BudgetHistoryFlowDelegate {
+    func dismissBudgetHistory() {}
+
+    func navigateToTransactionDetails(transaction: Transaction) {
+        flowDelegate?.navigateToTransactionDetails(transaction: transaction)
+    }
+}
+
+/// A tab root has no back button.
+extension BudgetsTabViewController: TabRootScreen {
+    func hideBackButtonForTabRoot() {}
+}
+
+/// A round glass icon button for the light headers, the same size and look as `HideValuesButton`'s
+/// `.onHeader` style.
+final class HeaderGlassIconButton: UIControl {
+    private let iconView = UIImageView()
+
+    init(image: UIImage?, accessibilityLabel: String) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        self.accessibilityLabel = accessibilityLabel
+        accessibilityTraits = .button
+        iconView.image = image?.withRenderingMode(.alwaysTemplate)
+        iconView.contentMode = .scaleAspectFit
+        iconView.isUserInteractionEnabled = false
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        applyClearGlass(cornerRadius: Metrics.hideValuesButtonSize / 2)
+        if #available(iOS 26.0, *) {
+            iconView.tintColor = Colors.gray700
+        } else {
+            iconView.tintColor = Colors.gray500
+        }
+        addSubview(iconView)
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: Metrics.hideValuesButtonSize),
+            heightAnchor.constraint(equalToConstant: Metrics.hideValuesButtonSize),
+            iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: Metrics.hideValuesIconSize),
+            iconView.heightAnchor.constraint(equalToConstant: Metrics.hideValuesIconSize),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// An interactive glass effect wins the hit test against the control it decorates; claiming every
+    /// touch inside the bounds is the fix (see `HideValuesButton`).
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard isUserInteractionEnabled, !isHidden, alpha > 0.01 else { return nil }
+        return bounds.contains(point) ? self : nil
+    }
+}

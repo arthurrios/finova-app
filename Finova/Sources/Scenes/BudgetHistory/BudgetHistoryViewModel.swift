@@ -33,6 +33,8 @@ final class BudgetHistoryViewModel: ObservableObject {
     @Published private(set) var forecast: BudgetForecast = .empty
     /// Opens a transaction's details. Set by the view controller, which owns navigation.
     var onOpenTransaction: ((Transaction) -> Void)?
+    /// Shown as a button on the empty state: opens this currency's budget settings. Nil hides it.
+    var onSetBudget: (() -> Void)?
     @Published var filter: BudgetHistoryFilter
     @Published var range: Span = .sixMonths
     @Published var selectedAnchor: Int
@@ -55,6 +57,9 @@ final class BudgetHistoryViewModel: ObservableObject {
     @Published private(set) var isValuesHidden: Bool = ValueMask.isActive
 
     let ledgerScope: LedgerScope
+    /// The money every amount on the screen is in. Nil is the main currency; a wallet currency
+    /// ("USD") shows that currency's own budget history, never converted.
+    let currencyCode: String?
     private let service: BudgetHistoryReading
     private let reference: () -> Date
     private var visibilityObservation: ValueVisibilityObservation?
@@ -64,6 +69,7 @@ final class BudgetHistoryViewModel: ObservableObject {
     /// Personal is keyed by the signed-in user, so two accounts on one phone keep their own.
     private var savingsStartKey: String {
         "budgetHistory.savingsStart." + (ledgerScope.groupId ?? "personal.\(ledgerScope.localUid ?? "")")
+            + (currencyCode.map { "." + $0 } ?? "")
     }
 
     /// - Parameters:
@@ -76,9 +82,11 @@ final class BudgetHistoryViewModel: ObservableObject {
         monthAnchor: Int? = nil,
         service: BudgetHistoryReading = BudgetHistoryService(),
         reference: @escaping () -> Date = Date.init,
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        currencyCode: String? = nil
     ) {
         self.ledgerScope = ledgerScope
+        self.currencyCode = currencyCode
         self.filter = filter
         self.service = service
         self.reference = reference
@@ -454,7 +462,7 @@ extension BudgetHistoryViewModel {
     }
 
     /// The short status line a month carries: an amount when values are visible, a word when not.
-    static func statusText(for month: BudgetHistoryMonth, hidden: Bool) -> String {
+    static func statusText(for month: BudgetHistoryMonth, hidden: Bool, in code: String? = nil) -> String {
         switch month.status {
         case .within, .inProgress:
             // Hidden, an open month still reads "On plan" so far: the readout already carries an
@@ -463,13 +471,13 @@ extension BudgetHistoryViewModel {
                 ? "budgetHistory.status.within".localized
                 : String(
                     format: "budgetHistory.status.left.format".localized,
-                    month.difference.currencyString)
+                    month.difference.currencyString(in: code))
         case .over:
             return hidden
                 ? "budgetHistory.status.overPlain".localized
                 : String(
                     format: "budgetHistory.status.over.format".localized,
-                    abs(month.difference).currencyString)
+                    abs(month.difference).currencyString(in: code))
         case .noPlan:
             return "budgetHistory.status.noPlan".localized
         case .empty:
@@ -478,20 +486,20 @@ extension BudgetHistoryViewModel {
     }
 
     /// What VoiceOver reads for a month, on the chart and in the list.
-    static func accessibilityValue(for month: BudgetHistoryMonth, hidden: Bool) -> String {
+    static func accessibilityValue(for month: BudgetHistoryMonth, hidden: Bool, in code: String? = nil) -> String {
         var parts: [String] = []
         if !hidden {
             parts.append(
                 month.hasPlan
                     ? String(
                         format: "budgetHistory.a11y.spentOf.format".localized,
-                        month.spent.currencyString, month.planned.currencyString)
-                    : month.spent.currencyString)
+                        month.spent.currencyString(in: code), month.planned.currencyString(in: code))
+                    : month.spent.currencyString(in: code))
         }
         if let percent = month.percentUsed {
             parts.append(String(format: "budgetHistory.percent.format".localized, percent))
         }
-        parts.append(statusText(for: month, hidden: hidden))
+        parts.append(statusText(for: month, hidden: hidden, in: code))
         if month.isCurrent {
             parts.append("budgetHistory.status.inProgress".localized)
         }
@@ -500,18 +508,18 @@ extension BudgetHistoryViewModel {
 
     /// The status a projected month carries: an amount when values are visible, a word when not.
     /// The words never say "saved" or "on plan": nothing here has happened yet.
-    static func forecastStatusText(for month: BudgetForecastFigures, hidden: Bool) -> String {
+    static func forecastStatusText(for month: BudgetForecastFigures, hidden: Bool, in code: String? = nil) -> String {
         switch month.status {
         case .fits:
             return hidden
                 ? "budgetHistory.forecast.status.fits".localized
-                : String(format: "budgetHistory.status.left.format".localized, month.difference.currencyString)
+                : String(format: "budgetHistory.status.left.format".localized, month.difference.currencyString(in: code))
         case .short:
             return hidden
                 ? "budgetHistory.forecast.status.short".localized
                 : String(
                     format: "budgetHistory.forecast.status.short.format".localized,
-                    abs(month.difference).currencyString)
+                    abs(month.difference).currencyString(in: code))
         case .noPlan, .empty:
             return noPlanText(for: month.filter)
         }
@@ -530,7 +538,7 @@ extension BudgetHistoryViewModel {
     ///
     /// - Parameter balance: the balance the readout leads with, read first when there is one.
     static func forecastAccessibilityValue(
-        for month: BudgetForecastFigures, hidden: Bool, balance: Int? = nil
+        for month: BudgetForecastFigures, hidden: Bool, balance: Int? = nil, in code: String? = nil
     ) -> String {
         var parts = ["budgetHistory.forecast.badge".localized]
         if let balance {
@@ -539,19 +547,19 @@ extension BudgetHistoryViewModel {
                     ? "budgetHistory.forecast.readout.balance".localized
                     : String(
                         format: "budgetHistory.forecast.a11y.balance.format".localized,
-                        balance.maskedSignedCurrencyString(hidden: false)))
+                        balance.maskedSignedCurrencyString(hidden: false, in: code)))
         }
         if !hidden {
             parts.append(
                 month.hasPlan
                     ? String(
                         format: "budgetHistory.forecast.a11y.expectedOf.format".localized,
-                        month.expected.currencyString, month.planned.currencyString)
+                        month.expected.currencyString(in: code), month.planned.currencyString(in: code))
                     : String(
                         format: "budgetHistory.forecast.a11y.expected.format".localized,
-                        month.expected.currencyString))
+                        month.expected.currencyString(in: code)))
         }
-        parts.append(forecastStatusText(for: month, hidden: hidden))
+        parts.append(forecastStatusText(for: month, hidden: hidden, in: code))
         return parts.joined(separator: ", ")
     }
 }

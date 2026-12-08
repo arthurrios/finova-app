@@ -358,7 +358,10 @@ extension AppFlowController: DashboardFlowDelegate, SettingsFlowDelegate, Profil
         let base = Array(nav.viewControllers[...dashboardIndex])
         let target: UIViewController
         switch index {
-        case 1: target = viewControllersFactory.makeBudgetsViewController(flowDelegate: self, date: nil)
+        case 1:
+            let budgets = BudgetsTabViewController()
+            budgets.flowDelegate = self
+            target = budgets
         case 2: target = BalancesViewController()
         case 3: target = viewControllersFactory.makeProfileViewController(flowDelegate: self)
         default:
@@ -1051,5 +1054,22 @@ extension AppFlowController: ImportFlowDelegate {
 
     func dismissImport() {
         navigationController?.popViewController(animated: true)
+    }
+}
+
+extension AppFlowController: BudgetsTabFlowDelegate {
+    func openMainBudgetSettings() {
+        navigateToBudgets(date: nil)
+    }
+
+    func openWalletsTab() {
+        selectTab(2)
+    }
+
+    func openBudgetsTab(monthAnchor: Int?) {
+        selectTab(1)
+        guard let tab = navigationController?.topViewController as? BudgetsTabViewController else { return }
+        tab.loadViewIfNeeded()
+        tab.show(.currency(WalletService.shared.mainCurrency), month: monthAnchor)
     }
 }

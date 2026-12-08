@@ -220,6 +220,11 @@ final class ForeignCurrencyService {
     db.cachedFxRate(base: currency, quote: appCurrency, requested: "latest")?.quote
   }
 
+  /// A past day's closing rate, if `historical(for:day:)` already saved it. Never the network.
+  func cachedClose(for currency: String, day: String) -> FxQuote? {
+    db.cachedFxRate(base: currency, quote: appCurrency, requested: "close:" + day)?.quote
+  }
+
   // MARK: Network
 
   /// Newest rate for `currency` → app currency. Uses the cache unless it is older than

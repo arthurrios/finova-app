@@ -259,6 +259,28 @@ final class ViewControllersFactory: ViewControllersFactoryProtocol {
         return BudgetHistoryViewController(viewModel: viewModel, subtitle: contextName)
     }
 
+    /// The budget history of one currency, for the Budgets tab. The main currency reads the main
+    /// ledger; a wallet currency reads its wallets, and a row opens the wallet entry.
+    static func makeEmbeddedBudgetHistoryViewController(
+        currency: String, mainCurrency: String = AppConfig.currencyCode, monthAnchor: Int? = nil
+    ) -> BudgetHistoryViewController {
+        guard currency != mainCurrency else {
+            let viewModel = BudgetHistoryViewModel(
+                ledgerScope: .personal, filter: .wholeMonth, monthAnchor: monthAnchor)
+            return BudgetHistoryViewController(viewModel: viewModel, subtitle: "", embedded: true)
+        }
+        let service = WalletBudgetHistoryService(currency: currency)
+        let viewModel = BudgetHistoryViewModel(
+            ledgerScope: .personal, filter: .wholeMonth, monthAnchor: monthAnchor, service: service,
+            currencyCode: currency)
+        return BudgetHistoryViewController(
+            viewModel: viewModel, subtitle: "", embedded: true,
+            openTransaction: { transaction, from in
+                guard let uuid = service.entryUuid(for: transaction) else { return }
+                WalletNavigator.showEntry(uuid, from: from)
+            })
+    }
+
     // MARK: - Projection Explainer
 
     /// Takes the projection rather than the inputs to build one: the card has already computed it, and

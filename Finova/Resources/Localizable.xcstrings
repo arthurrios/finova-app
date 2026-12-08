@@ -26623,6 +26623,420 @@
           }
         }
       }
+    },
+    "budgetsTab.all.chartTitle": {
+      "comment": "Budgets tab, All wallets: chart card title; %@ is the main currency symbol",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spending per month · in %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gastos por mês · em %@"
+          }
+        }
+      }
+    },
+    "budgetsTab.all.spent": {
+      "comment": "Budgets tab, All wallets: label over the selected month's total",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spent this month, all wallets"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gasto no mês, todas as carteiras"
+          }
+        }
+      }
+    },
+    "budgetsTab.all.expected": {
+      "comment": "Budgets tab, All wallets: label over a projected month's total",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expected this month, all wallets"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previsto no mês, todas as carteiras"
+          }
+        }
+      }
+    },
+    "budgetsTab.all.legend.converted": {
+      "comment": "Chart legend: a foreign currency shown converted, e.g. 'US$ in R$'",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ in %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ em %2$@"
+          }
+        }
+      }
+    },
+    "budgetsTab.all.legend.plan": {
+      "comment": "Chart legend: the tick that marks every currency's budget added up",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total plan"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plano total"
+          }
+        }
+      }
+    },
+    "budgetsTab.all.rates.today": {
+      "comment": "Rate note under the All wallets chart; %1$@ is the current month name, %2$@ the rate(s)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projection and %1$@ at today's rate: %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projeção e %1$@ na cotação de hoje: %2$@"
+          }
+        }
+      }
+    },
+    "budgetsTab.all.rates.past": {
+      "comment": "Rate note under the All wallets chart",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Past months: each month's closing rate."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meses passados: cotação de fechamento de cada mês."
+          }
+        }
+      }
+    },
+    "budgetsTab.all.rates.approx": {
+      "comment": "Rate note: past months still waiting for their closing rate",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "≈ Some past months use today's rate until their closing rate is downloaded."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "≈ Alguns meses passados usam a cotação de hoje até baixar a de fechamento."
+          }
+        }
+      }
+    },
+    "budgetsTab.all.byCurrency": {
+      "comment": "Title of the card that breaks the selected month down per currency; %@ is the month",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ by currency"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ por moeda"
+          }
+        }
+      }
+    },
+    "budgetsTab.all.total": {
+      "comment": "Last row of the per-currency card",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total"
+          }
+        }
+      }
+    },
+    "budgetsTab.all.of": {
+      "comment": "After a spent amount: 'of R$ 14.000,00' (the plan)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "of %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "de %@"
+          }
+        }
+      }
+    },
+    "budgetsTab.all.ofPlain": {
+      "comment": "Spent of planned: 'R$ 1.614,62 of R$ 5.420,00'",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ of %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ de %2$@"
+          }
+        }
+      }
+    },
+    "budgetsTab.all.tapHint": {
+      "comment": "Footer of the per-currency card",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap a currency to see its history."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque numa moeda para ver o histórico dela."
+          }
+        }
+      }
+    },
+    "budgetsTab.all.noRate": {
+      "comment": "Banner: a currency is left out of All wallets because no exchange rate was ever downloaded",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No %@ rate yet. Connect to update."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem cotação de %@ ainda. Conecte-se para atualizar."
+          }
+        }
+      }
+    },
+    "budgetsTab.all.noRateRow": {
+      "comment": "Per-currency row of a currency with no exchange rate",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No rate yet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem cotação ainda"
+          }
+        }
+      }
+    },
+    "budgetsTab.all.empty.title": {
+      "comment": "All wallets with no budget or spending in any currency",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No budget yet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum orçamento ainda"
+          }
+        }
+      }
+    },
+    "budgetsTab.all.empty.message": {
+      "comment": "All wallets empty state message",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set a budget in any currency with the gear."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Defina um orçamento em qualquer moeda pela engrenagem."
+          }
+        }
+      }
+    },
+    "budgetsTab.title": {
+      "comment": "Title of the Budgets tab header",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Budgets"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orçamentos"
+          }
+        }
+      }
+    },
+    "budgetsTab.all": {
+      "comment": "Budgets tab switcher row: every currency together",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All wallets"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas as carteiras"
+          }
+        }
+      }
+    },
+    "budgetsTab.all.short": {
+      "comment": "Budgets tab switcher chip: every currency together",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas"
+          }
+        }
+      }
+    },
+    "budgetsTab.a11y.settings": {
+      "comment": "Accessibility label of the gear button in the Budgets tab",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Budget settings"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes do orçamento"
+          }
+        }
+      }
+    },
+    "budgetsTab.settings.pick": {
+      "comment": "Action sheet title: pick a currency's budget settings",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which budget do you want to set?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qual orçamento você quer ajustar?"
+          }
+        }
+      }
+    },
+    "budgetsTab.setBudget": {
+      "comment": "Button on the empty budget history: opens the budget settings",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set a budget"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Definir orçamento"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

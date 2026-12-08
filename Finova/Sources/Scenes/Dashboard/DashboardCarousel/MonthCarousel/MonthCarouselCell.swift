@@ -1921,14 +1921,11 @@ class MonthCarouselCell: UICollectionViewCell {
     }
 
     /// The preview shows on a wide screen when it has a series. The left column scrolls, so there is
-    /// no space check. While the preview shows, it is the way into the history, so the month card's
-    /// history icon hides (the budget card's header is already collapsed on a wide screen). With no
-    /// preview - a future month, nothing to chart, or a phone - the icon shows, so there is always a
-    /// way in.
+    /// no space check. The Budgets tab is the way into the history everywhere; on a wide screen this
+    /// card is a second one, opening that tab on the card's month.
     private func updateHistoryPreviewFit() {
         let showsPreview = isWideLayout && !usesOneCard && historyPreviewHasData
         historyPreview.isHidden = !showsPreview
-        monthCard.setHistoryButtonHidden(showsPreview)
     }
 
 
@@ -2197,10 +2194,6 @@ extension MonthCarouselCell: MonthCardFlipDelegate {
 
     func didTapBudgetsConfig(forMonth monthAnchor: Int) {
         onBudgetsConfigTapped?(monthAnchor)
-    }
-
-    func didTapBudgetHistory(forMonth monthAnchor: Int) {
-        onBudgetHistoryTapped?(monthAnchor)
     }
 
     func didTapDefineBudget(forMonth monthAnchor: Int) {

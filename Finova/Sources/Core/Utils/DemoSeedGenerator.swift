@@ -39,7 +39,7 @@ struct DemoSeedGenerator {
     /// 6: a € salary for the American ledger too, and both rates frozen for the store captures.
     /// 7: made-up merchants and banks, no English in the Portuguese ledger, seeded tags, and budgets
     /// that fit the current month and the months ahead.
-    private static let seedVersion = 7
+    private static let seedVersion = 9
     private static let seedQueue = DispatchQueue(label: "com.finova.demoseed", qos: .userInitiated)
     private static let lock = NSLock()
     private static var _isSeeding = false
@@ -167,6 +167,7 @@ struct DemoSeedGenerator {
         for table in [
             "Transactions", "Budgets", "BudgetAllocations", "CreditCardStatements", "CreditCards",
             "GroupMembers", "GroupInvitations", "BudgetGroups", "ImportBatchRows", "ImportBatches",
+            "WalletEntries", "Wallets", "CurrencyBudgetAllocations", "CurrencyBudgets",
         ] {
             db.executeSyncUpdate("DELETE FROM \(table);")
         }
@@ -209,6 +210,36 @@ private struct Writer {
         insertForeignSalary(viewModel: viewModel)
         insertAllocationsAndBudgets()
         insertTags()
+        insertForeignWallet()
+    }
+
+    /// One foreign wallet with a budget, so the Budgets tab has "All wallets" and a second currency:
+    /// US$ next to a BRL ledger, € next to a USD one. Four months of spending and one month ahead.
+    private func insertForeignWallet() {
+        let currency = dataset.currency == "BRL" ? "USD" : "EUR"
+        let wallets = WalletService.shared
+        do {
+            let wallet = try wallets.createWallet(
+                name: "Wise", currency: currency, openingBalanceMinor: 300_000, date: date(day: 1, monthOffset: -4))
+            let start = BudgetsViewModel.monthAnchor(Date().monthAnchor, plusMonths: -3)
+            try wallets.setBudget(currency: currency, month: start, amount: 100_000)
+            try wallets.setAllocation(
+                currency: currency, month: start, categoryKey: TransactionCategory.travel.key, amount: 40_000)
+            let spending: [(Int, Int, Int, String, TransactionCategory)] = [
+                (-3, 6, 25_000, "Hotel", .travel), (-3, 18, 15_000, "Restaurant", .meals),
+                (-2, 4, 38_000, "Flights", .travel), (-2, 20, 27_000, "Groceries", .groceries),
+                (-1, 9, 45_000, "Airbnb", .travel), (-1, 22, 35_000, "Dinner", .meals),
+                (0, 3, 18_000, "Museum", .travel), (0, 5, 11_790, "Coffee", .meals),
+                (1, 12, 42_000, "Flights", .travel),
+            ]
+            for (offset, day, amount, title, category) in spending {
+                _ = try wallets.addEntry(
+                    walletUuid: wallet.uuid, kind: .expense, amountMinor: amount,
+                    date: date(day: day, monthOffset: offset), title: title, category: category.key)
+            }
+        } catch {
+            print("Demo seed: foreign wallet failed: \(error)")
+        }
     }
 
     /// Replaces the tag book with the dataset's tags. A reseed would otherwise keep tags typed for
@@ -517,6 +548,7 @@ private struct Writer {
         let allocated = BudgetAllocationService(transactionRepo: txRepo)
         let rows = txRepo.fetchAllTransactions().filter { $0.type == .expense }
         let budgetRepo = BudgetRepository()
+        var lastAmount = budget
         for offset in seededOffsets {
             let anchor = date(day: 1, monthOffset: offset).monthAnchor
             var amount = budget
@@ -548,6 +580,13 @@ private struct Writer {
                 }
             }
             try? budgetRepo.insert(budget: BudgetModel(monthDate: anchor, amount: amount))
+            lastAmount = amount
+        }
+        // The Budgets tab projects six months ahead, one past the seeded rows. That month keeps the
+        // last plan, or "All wallets" would count only the foreign wallet's budget there.
+        if let last = seededOffsets.last {
+            let anchor = date(day: 1, monthOffset: last + 1).monthAnchor
+            try? budgetRepo.insert(budget: BudgetModel(monthDate: anchor, amount: lastAmount))
         }
     }
 
