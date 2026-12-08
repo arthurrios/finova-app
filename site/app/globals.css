@@ -205,7 +205,8 @@ button { font: inherit; color: inherit; }
 
 /* ---------- Installments strip ---------- */
 .inst { padding: 120px 0; }
-.inst-row { display: grid; grid-template-columns: 1fr; gap: 32px; align-items: end; }
+.inst-spacer { height: 65vh; }
+.inst-row { position: sticky; top: max(96px, calc(50vh - 160px)); display: grid; grid-template-columns: 1fr; gap: 32px; align-items: end; }
 @media (min-width: 980px) { .inst-row { grid-template-columns: 0.9fr 1.1fr; gap: 64px; } }
 .inst-card { background: #fff; border: 1px solid var(--line); border-radius: var(--r-xl); padding: 24px; }
 .inst-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }

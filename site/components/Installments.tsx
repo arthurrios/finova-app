@@ -19,22 +19,24 @@ function Pip({ p, i, now }: { p: MotionValue<number>; i: number; now: boolean })
 
 /** One purchase in 12 installments: the twelve months fill one by one as the section scrolls past. */
 export function Installments({ d }: { d: Dict }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
-  const { scrollYProgress } = useScroll({ target: ref, offset: ['start 95%', 'end 35%'] });
-  // A long scroll range plus a soft spring, so the months fill slowly, one by one.
-  const smooth = useSpring(scrollYProgress, { stiffness: 60, damping: 20, restDelta: 0.001 });
+  const { scrollYProgress } = useScroll({ target: track, offset: ['start 90%', 'end 70%'] });
+  // The card pins in the middle of the screen for a while (the spacer below it), so the months fill
+  // slowly, one by one. A soft spring smooths the fill.
+  const smooth = useSpring(scrollYProgress, { stiffness: 140, damping: 30, restDelta: 0.001 });
   const full = useTransform(smooth, (v) => (reduce ? 1 : v));
   const months = d.lang === 'pt' ? PT : EN;
   const total = d.installments.amount * 12;
 
   return (
     <section className="inst">
+      <div className="inst-track" ref={track}>
       <div className="wrap inst-row">
         <div>
           <h2 className="h2">{d.installments.caption}</h2>
         </div>
-        <div className="inst-card" ref={ref}>
+        <div className="inst-card">
           <div className="inst-head">
             <div>
               <div className="inst-title">{d.installments.title}</div>
@@ -57,6 +59,8 @@ export function Installments({ d }: { d: Dict }) {
             ))}
           </div>
         </div>
+      </div>
+      <div className="inst-spacer" aria-hidden="true" />
       </div>
     </section>
   );
