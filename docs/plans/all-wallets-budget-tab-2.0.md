@@ -1,6 +1,6 @@
 # Plan: the all-wallets "Budgets" tab (Finova 2.0)
 
-Status: PLAN ONLY. No app code changes. Written 2026-12-08 on `claude/budget-tab-plan-a076ad`
+Status: PLAN ONLY. No app code changes. Arthur answered Q1-Q5 on 2026-12-08: all picks (Q1 B, Q2 B, Q3 A, Q4 A, Q5 A). Written 2026-12-08 on `claude/budget-tab-plan-a076ad`
 (its base already contains `feature/usd-wallet` at `6623e6e3`). Another session builds it.
 
 Decision source: Arthur, option A, 2026-12-08 (see "What Arthur asked" below).
@@ -131,7 +131,7 @@ output: [AllMonth]         // anchor, isForecast, segments [(currency, usedMain,
 - **Future months**: today's rate (`cachedLatest`, refreshed with `latest()` on open). UI line under
   the chart: "Projection in R$ at today's rate: US$ 1 = R$ 5,50 · 14:02" (`rateText` + `sourceText`).
 - **Current month**: today's rate.
-- **Past months**: open question Q1. Default in code behind one enum `PastMonthRate`.
+- **Past months**: each month's closing rate: the last day of the month, via `historical(for:day:)`, saved forever (Q1 = B, decided). Before the first download it uses today's rate and shows "≈".
 - No rate at all (offline, never fetched): that currency is left out of the All bar; a small banner
   says "No US$ rate yet. Connect to update." Its chip still works (no conversion there).
 - `RateBook` is a value type filled before the summary is built, so the summary stays pure and
@@ -164,14 +164,15 @@ output: [AllMonth]         // anchor, isForecast, segments [(currency, usedMain,
 
 - New `BudgetsTabViewController` (`Scenes/BudgetsTab/`). It is a container:
   - Header: title "Budgets", eye button, gear button.
-  - Chip row (horizontal scroll, `All` first, then main currency, then the others A→Z).
+  - Chip row (horizontal scroll, `All` first, then main currency, then the others A→Z). Opens on
+    the last chip used, `All` the first time (Q2 = B); saved per user.
   - Content: one child view controller, swapped with a cross-fade:
     - `All` → `AllCurrenciesBudgetViewController` (hosts the SwiftUI chart + breakdown).
     - a chip → `BudgetHistoryViewController` embedded as a child. Add an `embedded: Bool` init flag
       that hides its back button and its own title (the tab header shows them). One VM per currency,
       kept while the tab lives, so the selected month and range survive a chip switch.
 - Gear: on a currency chip, opens that currency's settings (main → `makeBudgetsViewController`;
-  wallet → `WalletNavigator.showBudget(currency:)`), pushed on the tab's own stack. On `All`: see Q4.
+  wallet → `WalletNavigator.showBudget(currency:)`), pushed on the tab's own stack. On `All`: a short list of currencies; the pick opens that currency's settings (Q4 = A).
 - `AppFlowController.selectTab` `case 1` → `BudgetsTabViewController` (or its `UITab` root once the
   tab-bar session lands).
 - `navigateToBudgetHistory(ledgerScope:filter:monthAnchor:)` from the dashboard (wide
@@ -216,7 +217,7 @@ iOS:
    Test: VM loads with the wallet service (reuse `BudgetHistoryViewModelTests` fakes).
 4. `feat(ios): all-currencies budget summary` — `RateBook`, `AllCurrenciesBudgetSummary`, loader.
    Tests: rounding (segments add up), missing rate, union of windows, today's rate for forecast,
-   past-month rule per Q1, sums equal per-currency totals.
+   past months at each month's closing rate (Q1 = B), sums equal per-currency totals.
 5. `refactor(ios): shared budget chart style` — move axis/hatch/selection helpers. No visual change.
 6. `feat(ios): all-currencies chart and month breakdown` — chart + breakdown view. Snapshot test
    (light, dark, values hidden, forecast month selected).
@@ -236,14 +237,17 @@ Android (after the Android wallet port and the tab layout land):
 A1. `WalletBudgetHistoryReader` next to `BudgetHistoryReader.kt`, same output types. Tests in
     `domain/history/`.
 A2. `AllCurrenciesBudgetSummary` + `RateBook` in `domain/history/` (port the iOS tests 1:1).
-    Make `ForeignCurrencyService.historical` callable (today `private`) if Q1 = B.
+    Make `ForeignCurrencyService.historical` callable (today `private`): Q1 = B needs it.
 A3. `BudgetHistoryChart.kt`: currency parameter; new `AllCurrenciesBudgetChart` sharing the Canvas
     helpers (dashed forecast).
 A4. `BudgetsTabScreen` (chips + content + gear) as a nav destination; route the 2nd tab to it.
 A5. Remove `onHistory` from the month card (`DashboardScreen.kt` L358, L448) and its route wiring;
     coach mark guide update. Emulator screenshots per screen (Arthur's rule).
 
-## 10. Open questions for Arthur (max 5)
+## 10. Questions for Arthur — ANSWERED 2026-12-08: all picks
+
+Decided: Q1 = B (each month's closing rate), Q2 = B (last chip used), Q3 = A (spent stacked + budget tick),
+Q4 = A (gear on All opens a currency list), Q5 = A (All is whole month only in v1).
 
 **Q1. Past months in "All": which rate?**
 - A: Today's rate for every month. Simple, works offline. But old bars change a little every day.
