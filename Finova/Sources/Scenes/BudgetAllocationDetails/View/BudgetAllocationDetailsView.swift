@@ -900,9 +900,10 @@ final class BudgetAllocationDetailsView: UIView {
 
     /// The table is as tall as all its rows; the page scrolls them.
     private func sizeTransactionsTableToFit() {
+        // A row is 67 pt with its separator inside it: adding 1 pt per separator left a gap at the
+        // end that grew with the list.
         let cellHeight: CGFloat = 67
-        let separatorHeight = CGFloat(max(0, transactions.count - 1)) * 1.0
-        transactionsTableHeightConstraint?.constant = CGFloat(transactions.count) * cellHeight + separatorHeight
+        transactionsTableHeightConstraint?.constant = CGFloat(transactions.count) * cellHeight
         transactionsTableView.isScrollEnabled = false
     }
 
