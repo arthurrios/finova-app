@@ -900,6 +900,8 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   private let service = WalletService.shared
   private(set) var walletUuid: String
   private var currency: String
+  var currencyCode: String { currency }
+  var isShowingBudget: Bool { showingBudget }
   var month: Int {
     willSet {
       // The old page stays on screen as a picture while the new one slides in beside it.
@@ -928,6 +930,8 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   private let allocTable = UITableView()
   private let allocList = WalletAllocationsList()
   private var allocHeight: NSLayoutConstraint!
+  /// The main account's empty allocations list, same look and text.
+  private let allocEmpty = UIView()
   private var showingBudget = false
   private let searchInput = Input(
     type: .normal, placeholder: "transactions.search.placeholder".localized,
@@ -1218,6 +1222,38 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     allocTable.translatesAutoresizingMaskIntoConstraints = false
     addSubview(allocTable)
     allocList.onTap = { [weak self] in self?.didTapConfigButton() }
+    allocEmpty.backgroundColor = Colors.gray100
+    allocEmpty.layer.borderWidth = 1
+    allocEmpty.layer.borderColor = Colors.gray300.cgColor
+    allocEmpty.layer.cornerRadius = CornerRadius.extraLarge
+    allocEmpty.isHidden = true
+    allocEmpty.translatesAutoresizingMaskIntoConstraints = false
+    let emptyIcon = UIImageView(image: UIImage(named: "iconBankSlip"))
+    emptyIcon.tintColor = Colors.gray400
+    emptyIcon.contentMode = .scaleAspectFit
+    emptyIcon.translatesAutoresizingMaskIntoConstraints = false
+    let emptyText = UILabel()
+    emptyText.font = Fonts.textXS.font
+    emptyText.textColor = Colors.gray500
+    emptyText.numberOfLines = 0
+    emptyText.text = "budget.allocations.emptyState.description".localized
+    emptyText.translatesAutoresizingMaskIntoConstraints = false
+    allocEmpty.addSubview(emptyIcon)
+    allocEmpty.addSubview(emptyText)
+    addSubview(allocEmpty)
+    NSLayoutConstraint.activate([
+      allocEmpty.topAnchor.constraint(equalTo: budgetCard.bottomAnchor, constant: Metrics.spacing4),
+      allocEmpty.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      allocEmpty.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
+      allocEmpty.heightAnchor.constraint(equalToConstant: Metrics.tableEmptyViewHeight),
+      emptyIcon.leadingAnchor.constraint(equalTo: allocEmpty.leadingAnchor, constant: Metrics.spacing5),
+      emptyIcon.centerYAnchor.constraint(equalTo: allocEmpty.centerYAnchor),
+      emptyIcon.widthAnchor.constraint(equalToConstant: Metrics.spacing8),
+      emptyIcon.heightAnchor.constraint(equalToConstant: Metrics.spacing8),
+      emptyText.leadingAnchor.constraint(equalTo: emptyIcon.trailingAnchor, constant: Metrics.spacing5),
+      emptyText.trailingAnchor.constraint(equalTo: allocEmpty.trailingAnchor, constant: -Metrics.spacing4),
+      emptyText.centerYAnchor.constraint(equalTo: allocEmpty.centerYAnchor),
+    ])
     allocHeight = allocTable.heightAnchor.constraint(equalToConstant: 0)
     allocHeight.priority = .defaultHigh
 
@@ -1262,6 +1298,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     let count = allocations.count + spending.count
     allocHeight.constant = CGFloat(count) * WalletAllocationsList.rowHeight
     allocTable.isHidden = !showingBudget || count == 0
+    allocEmpty.isHidden = !showingBudget || count != 0
   }
 
   /// Flips between the month card with its list and the budget face, like the main card.
@@ -1278,6 +1315,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       self.searchRow.isHidden = budget || !self.isSearchOpen
       self.foldBar.isHidden = budget
       self.budgetCard.isHidden = !budget
+      if !budget { self.allocEmpty.isHidden = true }
       if budget {
         self.table.isHidden = true
         self.emptyState.isHidden = true
@@ -1518,7 +1556,7 @@ struct WalletBalanceSource: MonthBalanceSource {
 extension WalletAccountView {
   /// Everything that moves with the month: the card, search row and list.
   private var pageViews: [UIView] {
-    [card, foldBar, searchRow, tableHeader, table, emptyState, budgetCard, allocTable]
+    [card, foldBar, searchRow, tableHeader, table, emptyState, budgetCard, allocTable, allocEmpty]
   }
 
   private func setPageOffset(_ x: CGFloat) {

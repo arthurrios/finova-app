@@ -21,6 +21,8 @@ final class AddAllocationModalViewController: UIViewController {
     private let monthAnchor: Int
     private let allocationToEdit: BudgetAllocation?
     private let preselectedCategory: TransactionCategory?
+    /// Set for a wallet's budget (US$, €): the allocation goes to that currency's budget.
+    private let walletCurrency: String?
     weak var flowDelegate: AddAllocationModalFlowDelegate?
 
     private var isEditMode: Bool {
@@ -33,8 +35,10 @@ final class AddAllocationModalViewController: UIViewController {
         monthAnchor: Int,
         allocationToEdit: BudgetAllocation? = nil,
         preselectedCategory: TransactionCategory? = nil,
+        walletCurrency: String? = nil,
         allocationService: BudgetAllocationService = BudgetAllocationService()
     ) {
+        self.walletCurrency = walletCurrency
         self.monthAnchor = monthAnchor
         self.allocationToEdit = allocationToEdit
         self.preselectedCategory = preselectedCategory
@@ -56,6 +60,7 @@ final class AddAllocationModalViewController: UIViewController {
         setupView()
         // Duration presets ("6 months") resolve relative to the month being allocated.
         contentView.setBaseMonth(monthAnchor)
+        if let walletCurrency { contentView.setWalletCurrency(walletCurrency) }
 
         if let allocation = allocationToEdit {
             contentView.configureForEdit(allocation: allocation)
@@ -120,6 +125,14 @@ final class AddAllocationModalViewController: UIViewController {
     }
 
     private func configureAvailableCategories() {
+        if let walletCurrency {
+            let allocated = Set(WalletService.shared.categoryLines(currency: walletCurrency, month: monthAnchor)
+                .filter { $0.allocated > 0 }.map(\.categoryKey))
+            contentView.configure(
+                availableCategories: TransactionCategory.allCases.filter { !allocated.contains($0.key) },
+                preselectedCategory: preselectedCategory)
+            return
+        }
         let availableCategories = allocationService.getAvailableCategoriesForAllocation(monthAnchor: monthAnchor)
         contentView.configure(availableCategories: availableCategories, preselectedCategory: preselectedCategory)
     }
@@ -140,6 +153,16 @@ extension AddAllocationModalViewController: AddAllocationModalViewDelegate {
     func didTapSave(
         category: TransactionCategory, amount: Int, isRecurring: Bool, recurrenceEndMonth: Int?
     ) {
+        if let walletCurrency {
+            do {
+                try WalletService.shared.setAllocation(
+                    currency: walletCurrency, month: monthAnchor, categoryKey: category.key, amount: amount)
+                flowDelegate?.didSaveAllocation()
+            } catch {
+                handleError(title: "allocation.add.error.save.title".localized, message: error.localizedDescription)
+            }
+            return
+        }
         if let allocation = allocationToEdit, let allocationId = allocation.dbId {
             // Edit mode - check if recurring to show options. Uses the service check so a BOUNDED
             // series (parent already stopped recurring, but still owns children) still prompts.

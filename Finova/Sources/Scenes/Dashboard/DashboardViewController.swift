@@ -1499,7 +1499,12 @@ extension DashboardViewController: DashboardViewDelegate {
 
     func didTapAddTransaction() {
         if let activeAccount {
-            flowDelegate?.openAddWalletTransaction(walletUuid: activeAccount)
+            // Like the main card: on the budget side the + adds an allocation, in the wallet's currency.
+            if let walletView = walletAccountView, walletView.isShowingBudget {
+                flowDelegate?.openAddWalletAllocationModal(forMonth: walletView.month, currency: walletView.currencyCode)
+            } else {
+                flowDelegate?.openAddWalletTransaction(walletUuid: activeAccount)
+            }
             return
         }
         // If budget view is showing, open add allocation modal instead

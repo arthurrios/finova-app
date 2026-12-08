@@ -179,6 +179,13 @@ final class AddAllocationModalView: UIView {
     private var baseMonthAnchor: Int = Date().monthAnchor
 
     /// Sets the starting month so "6 months" resolves to the right end month.
+    /// A wallet's allocation: the amount types in the wallet's currency. A wallet allocation always
+    /// runs on to the next months (until another amount is set), so the repeat option is hidden.
+    func setWalletCurrency(_ code: String) {
+        amountTextField.setCurrency(code)
+        recurringSectionStackView.isHidden = true
+    }
+
     func setBaseMonth(_ anchor: Int) {
         baseMonthAnchor = anchor
         rebuildDurationMenu()

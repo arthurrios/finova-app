@@ -409,6 +409,14 @@ extension AppFlowController: DashboardFlowDelegate, SettingsFlowDelegate, Profil
         navigationController?.present(viewController, animated: true)
     }
 
+    func openAddWalletAllocationModal(forMonth monthAnchor: Int, currency: String) {
+        let viewController = AddAllocationModalViewController(monthAnchor: monthAnchor, walletCurrency: currency)
+        viewController.flowDelegate = self
+        viewController.modalPresentationStyle = .overCurrentContext
+        viewController.modalTransitionStyle = .crossDissolve
+        navigationController?.present(viewController, animated: true)
+    }
+
     func navigateToBudgets(date: Date?) {
         navigationController?.dismiss(animated: false)
         let budgetsViewController = viewControllersFactory.makeBudgetsViewController(
