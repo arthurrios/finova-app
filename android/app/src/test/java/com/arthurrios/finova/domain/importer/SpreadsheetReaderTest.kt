@@ -135,10 +135,10 @@ class SpreadsheetReaderTest {
     }
 
     /** iOS checks the message contains "PDF"; Android carries the detected format itself. */
-    @Test fun aPDFIsNamedRatherThanParsed() {
+    /** A PDF now goes to the PDF reader (step 2); one that does not open is a file it cannot read. */
+    @Test fun aPDFGoesToThePdfReader() {
         val error = assertThrows(ImportError::class.java) { plan("%PDF-1.7\nstream nonsense".toByteArray(Charsets.UTF_8), "extrato.pdf") }
-        assertTrue("expected WrongFileFormat, got $error", error is ImportError.WrongFileFormat)
-        assertEquals(DetectedFileFormat.Pdf, (error as ImportError.WrongFileFormat).detected)
+        assertEquals(ImportError.CannotReadFile, error)
     }
 
     // ---- The SST continuation bug ----

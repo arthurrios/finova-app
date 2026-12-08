@@ -25,8 +25,17 @@ class ImportPlanner(
     /**
      * @param columnCount the table's width: a row of another width is a failed [RowError.ShortRow]
      *   (an unquoted delimiter, a cut line), shown rather than dropped. Null skips the check.
+     * @param fingerprintOf a row's identity when it is not the file-hash one: a PDF row is keyed by
+     *   its content, since a statement downloaded again has other bytes.
      */
-    fun plan(rows: List<SourceRow>, schema: ResolvedSchema, confidence: InferenceConfidence, source: ImportSource, columnCount: Int? = null): ImportPlan {
+    fun plan(
+        rows: List<SourceRow>,
+        schema: ResolvedSchema,
+        confidence: InferenceConfidence,
+        source: ImportSource,
+        columnCount: Int? = null,
+        fingerprintOf: ((SourceRow) -> String)? = null,
+    ): ImportPlan {
         // The first of identical rows wins the slot; the rest are flagged but still imported.
         val seenInFile = HashMap<DuplicateIndex.Key, Int>()
         // How many ledger rows of each key earlier file rows have already matched.
@@ -36,7 +45,7 @@ class ImportPlanner(
         val dateUnproven = confidence.dateFormat.score < 0.6
 
         val planned = rows.map { row ->
-            val fingerprint = fingerprint(source.sha256, row.line, row.cells)
+            val fingerprint = fingerprintOf?.invoke(row) ?: fingerprint(source.sha256, row.line, row.cells)
             val warnings = mutableListOf<RowWarning>()
             if (columnCount != null && row.cells.size != columnCount) {
                 return@map ImportRow(row.line, row.cells, fingerprint, null, Disposition.Failed(RowError.ShortRow(columnCount, row.cells.size)), null, warnings)

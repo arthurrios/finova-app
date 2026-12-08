@@ -37,6 +37,9 @@ sealed class ImportError : Exception() {
 
     /** A locked PDF, and the password given does not open it. */
     data object PdfPasswordWrong : ImportError()
+
+    /** A PDF that opened but held no line the statement parser could read as a transaction. */
+    data object PdfNoTransactions : ImportError()
 }
 
 /**

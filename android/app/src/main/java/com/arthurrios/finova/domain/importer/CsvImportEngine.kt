@@ -28,6 +28,10 @@ object CsvImportEngine {
     private class Table(val rows: List<SourceRow>, val dialect: CsvDialect, val encoding: String, val wasLossy: Boolean, val decodedText: String?, val isWorkbook: Boolean)
 
     fun makePlan(input: Input): ImportPlan {
+        // A PDF statement has its own reader. No password here, so a locked one asks for it.
+        if (input.data.isNotEmpty() && FileFormatSniffer.detect(input.data) == DetectedFileFormat.Pdf) {
+            return com.arthurrios.finova.domain.importer.pdf.PdfImportEngine.makePlan(input)
+        }
         val table = readTable(input.data)
         // A file that IS a table but whose columns could not be identified comes back with an unusable
         // schema and zero confidence: a file the user maps by hand, not an error.
@@ -68,6 +72,8 @@ object CsvImportEngine {
      * here too (iOS re-decodes the bytes as CSV text, which a workbook is not).
      */
     fun replan(input: Input, schema: ResolvedSchema, previous: ImportPlan, confirmed: Set<MappingAspect> = MappingAspect.entries.toSet()): ImportPlan {
+        // A PDF plan has a fixed schema: there is nothing to map again.
+        if (previous.document != null) return previous
         val table = readTable(input.data)
         // A workbook whose amounts are text was read with its number cells re-rendered; again here.
         val source = if (table.isWorkbook) SpreadsheetCell.renderNumbers(table.rows, schema.numberFormat) else table.rows

@@ -710,6 +710,7 @@
     <string name="import_error_title">Não foi possível importar</string>
     <string name="import_error_pdf_password_required">Este PDF é protegido por senha.</string>
     <string name="import_error_pdf_password_wrong">Essa senha não abre este PDF.</string>
+    <string name="import_error_pdf_no_transactions">Não encontramos transações neste PDF.</string>
     <string name="import_error_too_large">Esse arquivo tem %1$d MB. O limite é %2$d MB.</string>
     <string name="import_error_too_many_rows">Esse arquivo tem %1$d linhas. O limite é %2$d.</string>
     <string name="import_error_unterminated_quote">A linha %d tem uma aspa que nunca é fechada.</string>

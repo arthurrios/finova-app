@@ -328,6 +328,7 @@ private fun errorText(error: ImportError): String = when (error) {
     ImportError.Cancelled -> stringResource(R.string.import_error_cannot_read)
     ImportError.PdfPasswordRequired -> stringResource(R.string.import_error_pdf_password_required)
     ImportError.PdfPasswordWrong -> stringResource(R.string.import_error_pdf_password_wrong)
+    ImportError.PdfNoTransactions -> stringResource(R.string.import_error_pdf_no_transactions)
 }
 
 @Composable
