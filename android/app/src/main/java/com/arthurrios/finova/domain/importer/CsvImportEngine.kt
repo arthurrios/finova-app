@@ -67,7 +67,7 @@ object CsvImportEngine {
      * fingerprint, not by position. Reads the rows the same way [makePlan] did, so a workbook works
      * here too (iOS re-decodes the bytes as CSV text, which a workbook is not).
      */
-    fun replan(input: Input, schema: ResolvedSchema, previous: ImportPlan): ImportPlan {
+    fun replan(input: Input, schema: ResolvedSchema, previous: ImportPlan, confirmed: Set<MappingAspect> = MappingAspect.entries.toSet()): ImportPlan {
         val table = readTable(input.data)
         // A workbook whose amounts are text was read with its number cells re-rendered; again here.
         val source = if (table.isWorkbook) SpreadsheetCell.renderNumbers(table.rows, schema.numberFormat) else table.rows
@@ -75,7 +75,7 @@ object CsvImportEngine {
         val layout = SchemaInferencer.split(source, width, schema.preambleRows, schema.hasHeaderRow)
         val rows = (layout.dataRows + layout.malformedRows).sortedBy { it.line }
         // The user settled whatever inference was unsure about.
-        return planner(input).plan(rows, schema, previous.confidence.confirmedByUser(), previous.source, width)
+        return planner(input).plan(rows, schema, previous.confidence.confirmedByUser(confirmed), previous.source, width)
     }
 
     /**

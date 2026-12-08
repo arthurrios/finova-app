@@ -747,6 +747,7 @@
     <string name="import_mapping_field_date_column">Coluna da data</string>
     <string name="import_mapping_field_date_format">Formato da data</string>
     <string name="import_mapping_field_description_column">Coluna da descrição</string>
+    <string name="import_mapping_field_number_format">Formato dos números</string>
     <string name="import_mapping_field_sign">Sentido do dinheiro</string>
     <string name="import_mapping_footer">Não conseguimos deduzir tudo sozinhos. Corrija o que estiver errado e continue.</string>
     <string name="import_mapping_header">Como este arquivo foi lido</string>

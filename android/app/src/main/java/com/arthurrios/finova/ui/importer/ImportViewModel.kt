@@ -15,6 +15,8 @@ import com.arthurrios.finova.domain.importer.ImportPlan
 import com.arthurrios.finova.domain.importer.ImportRollbackReport
 import com.arthurrios.finova.domain.importer.ImportRow
 import com.arthurrios.finova.domain.importer.InferenceConfidence
+import com.arthurrios.finova.domain.importer.MappingAspect
+import com.arthurrios.finova.domain.importer.NumberFormatSpec
 import com.arthurrios.finova.domain.importer.ResolvedSchema
 import com.arthurrios.finova.domain.importer.SignConvention
 import com.arthurrios.finova.domain.model.TransactionCategory
@@ -56,6 +58,8 @@ data class ImportUiState(
     /** The schema being corrected on the mapping screen. */
     val schema: ResolvedSchema? = null,
     val overrides: ImportOverrides = ImportOverrides(),
+    /** What the user picked on the mapping screen; only these count as confirmed by the replan. */
+    val confirmed: Set<com.arthurrios.finova.domain.importer.MappingAspect> = emptySet(),
     val priorImport: ImportBatch? = null,
     /** Rows written so far and the total, while an apply runs. */
     val applying: Pair<Int, Int>? = null,
@@ -162,11 +166,20 @@ class ImportViewModel(
 
     // ---- Mapping -------------------------------------------------------------------------------
 
-    fun setDateFormat(spec: DateFormatSpec) = _state.update { it.copy(schema = it.schema?.copy(dateFormat = spec)) }
+    fun setDateFormat(spec: DateFormatSpec) =
+        _state.update { it.copy(schema = it.schema?.copy(dateFormat = spec), confirmed = it.confirmed + MappingAspect.DateFormat) }
 
-    fun setSignConvention(convention: SignConvention) = _state.update { it.copy(schema = it.schema?.copy(signConvention = convention)) }
+    fun setNumberFormat(format: NumberFormatSpec) =
+        _state.update { it.copy(schema = it.schema?.copy(numberFormat = format), confirmed = it.confirmed + MappingAspect.NumberFormat) }
 
-    fun setColumn(index: Int, role: ColumnRole) = _state.update { it.copy(schema = it.schema?.withColumn(index, role)) }
+    fun setSignConvention(convention: SignConvention) =
+        _state.update { it.copy(schema = it.schema?.copy(signConvention = convention), confirmed = it.confirmed + MappingAspect.Sign) }
+
+    /** Picking a debit, credit or D/C column states the direction too. */
+    fun setColumn(index: Int, role: ColumnRole) = _state.update {
+        val statesSign = role == ColumnRole.Debit || role == ColumnRole.Credit || role == ColumnRole.DirectionFlag
+        it.copy(schema = it.schema?.withColumn(index, role), confirmed = if (statesSign) it.confirmed + MappingAspect.Sign else it.confirmed)
+    }
 
     fun clearRole(role: ColumnRole) = _state.update { it.copy(schema = it.schema?.withoutRole(role)) }
 
@@ -185,7 +198,7 @@ class ImportViewModel(
         }
         _state.update { it.copy(parsing = true) }
         viewModelScope.launch {
-            val result = withContext(Dispatchers.Default) { runCatching { CsvImportEngine.replan(input(file), schema, plan) } }
+            val result = withContext(Dispatchers.Default) { runCatching { CsvImportEngine.replan(input(file), schema, plan, current.confirmed) } }
             _state.update { it.copy(parsing = false) }
             result.onSuccess { replanned ->
                 _state.update { it.copy(plan = replanned, schema = replanned.schema) }

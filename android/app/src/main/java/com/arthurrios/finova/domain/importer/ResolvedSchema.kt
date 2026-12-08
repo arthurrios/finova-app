@@ -63,13 +63,33 @@ data class InferenceConfidence(
             else -> Band.Low
         }
 
-    /** The user settled every aspect on the mapping screen, so none can be in doubt any more. */
-    fun confirmedByUser() = copy(
-        dateFormat = SubConfidence.proof("confirmed by the user"),
-        signConvention = SubConfidence.proof("confirmed by the user"),
-        numberFormat = SubConfidence.proof("confirmed by the user"),
+    /**
+     * After the mapping screen. The column list is confirmed by pressing Continue; the date format,
+     * the number format and the sign are proven ONLY when the user picked them ([confirmed]). An
+     * untouched weak aspect stays weak, so the review still asks (needs-decision rows, the sign
+     * prompt, the ambiguous-number badge) instead of trusting a guess nobody looked at.
+     */
+    fun confirmedByUser(confirmed: Set<MappingAspect> = MappingAspect.entries.toSet()) = copy(
+        dateFormat = if (MappingAspect.DateFormat in confirmed) SubConfidence.proof("confirmed by the user") else dateFormat,
+        signConvention = if (MappingAspect.Sign in confirmed) SubConfidence.proof("confirmed by the user") else signConvention,
+        numberFormat = if (MappingAspect.NumberFormat in confirmed) SubConfidence.proof("confirmed by the user") else numberFormat,
         columnRoles = SubConfidence.proof("confirmed by the user"),
     )
+}
+
+/** What the user settled on the mapping screen by picking it. */
+enum class MappingAspect { DateFormat, NumberFormat, Sign }
+
+/** The first few amounts of a file read under a number format: the live preview on the mapping screen. */
+object NumberFormatPreview {
+    fun amounts(rows: List<List<String>>, schema: ResolvedSchema, format: NumberFormatSpec, count: Int = 3): List<Long> {
+        val columns = listOfNotNull(schema.column(ColumnRole.Amount), schema.column(ColumnRole.Debit), schema.column(ColumnRole.Credit))
+        return rows.asSequence()
+            .flatMap { cells -> columns.mapNotNull { cells.getOrNull(it)?.takeIf { cell -> cell.isNotBlank() } } }
+            .mapNotNull { AmountParser.parseOrNull(it, format)?.cents }
+            .take(count)
+            .toList()
+    }
 }
 
 /** A D/C marker read accent- and case-folded: "DÉBITO", "Débito" and "DEBITO" are one value. */

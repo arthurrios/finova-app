@@ -302,4 +302,38 @@ class Step0PlanningTest {
         assertEquals(SignConvention.IndicatorColumn, result.schema.signConvention)
         assertEquals(listOf(-1_000L, 50_000L, -3_000L, 8_000L), result.rows.map { it.parsed?.signedCents })
     }
+
+    // ---- B11 ----
+
+    private val ambiguousAmounts = """
+        Data;Descrição;Valor
+        13/07/2026;MERCADO FAKE;-12.5
+        14/07/2026;PADARIA FAKE;-23
+        15/07/2026;LOJA FAKE;-1.500
+    """.trimIndent()
+
+    @Test fun b11_untouchedNumberFormatStaysUnproven() {
+        val input = CsvImportEngine.Input("extrato.csv", ambiguousAmounts.toByteArray(Charsets.UTF_8), emptySet(), emptyList())
+        val first = CsvImportEngine.makePlan(input)
+        assertTrue(first.confidence.numberFormat.score < 0.9)
+
+        val untouched = CsvImportEngine.replan(input, first.schema, first, confirmed = emptySet())
+        assertTrue(untouched.confidence.numberFormat.score < 0.9)
+        assertTrue(untouched.rows.all { RowWarning.AmbiguousNumberFormat in it.warnings })
+        // The sign was not picked either, so the review still asks.
+        assertTrue(untouched.undecidedRows.isNotEmpty())
+
+        val picked = CsvImportEngine.replan(input, first.schema.copy(numberFormat = NumberFormatSpec.EnUS), first, confirmed = setOf(MappingAspect.NumberFormat, MappingAspect.Sign))
+        assertEquals(1.0, picked.confidence.numberFormat.score, 0.0)
+        assertTrue(picked.rows.none { RowWarning.AmbiguousNumberFormat in it.warnings })
+        assertEquals(listOf(-1_250L, -2_300L, -150L), picked.rows.map { it.parsed?.signedCents })
+        assertTrue(picked.undecidedRows.isEmpty())
+    }
+
+    @Test fun b11_previewShowsTheFirstThreeAmountsUnderEachFormat() {
+        val rows = listOf(listOf("x", "y", "-12.5"), listOf("x", "y", "1.500"), listOf("x", "y", ""), listOf("x", "y", "23"), listOf("x", "y", "9"))
+        val schema = ResolvedSchema(mapOf(0 to ColumnRole.Date, 2 to ColumnRole.Amount), false, 0, DateFormatSpec.DayFirst, NumberFormatSpec.PtBR, SignConvention.NegativeIsExpense)
+        assertEquals(listOf(-12_500L, 150_000L, 2_300L), NumberFormatPreview.amounts(rows, schema, NumberFormatSpec.PtBR))
+        assertEquals(listOf(-1_250L, 150L, 2_300L), NumberFormatPreview.amounts(rows, schema, NumberFormatSpec.EnUS))
+    }
 }

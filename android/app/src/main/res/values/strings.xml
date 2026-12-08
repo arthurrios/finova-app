@@ -752,6 +752,7 @@
     <string name="import_mapping_field_date_column">Date column</string>
     <string name="import_mapping_field_date_format">Date format</string>
     <string name="import_mapping_field_description_column">Description column</string>
+    <string name="import_mapping_field_number_format">Number format</string>
     <string name="import_mapping_field_sign">Money direction</string>
     <string name="import_mapping_footer">We could not work all of this out on our own. Correct anything that looks wrong, then continue.</string>
     <string name="import_mapping_header">How this file was read</string>

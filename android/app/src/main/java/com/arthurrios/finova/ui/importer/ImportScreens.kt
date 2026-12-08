@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -67,6 +69,8 @@ import com.arthurrios.finova.domain.importer.ImportBatch
 import com.arthurrios.finova.domain.importer.ImportBatchStatus
 import com.arthurrios.finova.domain.importer.ImportError
 import com.arthurrios.finova.domain.importer.ImportRow
+import com.arthurrios.finova.domain.importer.NumberFormatPreview
+import com.arthurrios.finova.domain.importer.NumberFormatSpec
 import com.arthurrios.finova.domain.importer.RowDecision
 import com.arthurrios.finova.domain.importer.RowError
 import com.arthurrios.finova.domain.importer.RowWarning
@@ -340,6 +344,7 @@ private fun formatName(error: ImportError.WrongFileFormat): String = stringResou
 
 private enum class MappingField(val title: Int, val role: ColumnRole? = null, val optional: Boolean = false) {
     DateFormat(R.string.import_mapping_field_date_format),
+    NumberFormat(R.string.import_mapping_field_number_format),
     Sign(R.string.import_mapping_field_sign),
     DateColumn(R.string.import_mapping_field_date_column, ColumnRole.Date),
     DescriptionColumn(R.string.import_mapping_field_description_column, ColumnRole.Description, optional = true),
@@ -368,11 +373,16 @@ fun ImportMappingScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
     val confidence = plan.confidence
     val weak = buildSet {
         if (confidence.dateFormat.score < 0.6) add(MappingField.DateFormat)
+        if (confidence.numberFormat.score < 0.9) add(MappingField.NumberFormat)
         if (confidence.signConvention.score < 0.6) add(MappingField.Sign)
         if (confidence.columnRoles.score < 0.6) addAll(listOf(MappingField.DateColumn, MappingField.DescriptionColumn, MappingField.AmountColumn))
         if (schema.signConvention !in schema.supportedSignConventions) add(MappingField.Sign)
     }
     val columnCount = plan.rows.firstOrNull()?.rawCells?.size ?: schema.roles.size
+    fun preview(format: NumberFormatSpec): String =
+        NumberFormatPreview.amounts(plan.rows.map { it.rawCells }, schema, format)
+            .joinToString("  ") { (if (it < 0) "-" else "") + Money.format(kotlin.math.abs(it), state.currencyCode) }
+            .ifEmpty { "—" }
     fun sample(index: Int, limit: Int = 3) = plan.rows.take(limit).mapNotNull { it.rawCells.getOrNull(index) }.filter { it.isNotEmpty() }.joinToString(" · ")
     @Composable
     fun columnLabel(index: Int?): String = when {
@@ -385,7 +395,7 @@ fun ImportMappingScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
         ScreenHeader(title = stringResource(R.string.import_mapping_title), subtitle = state.file?.displayName, onBack = onBack)
         Column(
             verticalArrangement = Arrangement.spacedBy(Spacing.S2),
-            modifier = Modifier.weight(1f).padding(Spacing.S4),
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Spacing.S4),
         ) {
             Text(stringResource(R.string.import_mapping_header).uppercase(), style = FinovaType.TextXS, color = FinovaColors.Gray500, modifier = Modifier.padding(start = Spacing.S2))
             Column(Modifier.clip(CardShape).background(FinovaColors.Gray100)) {
@@ -393,6 +403,7 @@ fun ImportMappingScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
                     if (index > 0) HorizontalDivider(color = FinovaColors.Gray300, modifier = Modifier.padding(start = Spacing.S4))
                     val value = when (field) {
                         MappingField.DateFormat -> schema.dateFormat.pattern
+                        MappingField.NumberFormat -> numberFormatLabel(schema.numberFormat) + "  ·  " + preview(schema.numberFormat)
                         MappingField.Sign -> stringResource(signLabel(schema.signConvention))
                         else -> columnLabel(schema.column(field.role!!))
                     }
@@ -427,6 +438,10 @@ fun ImportMappingScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
     picking?.let { field ->
         val options: List<Pair<String, () -> Unit>> = when (field) {
             MappingField.DateFormat -> DateFormatSpec.Candidates.map { spec -> spec.pattern to { viewModel.setDateFormat(spec) } }
+            // Each choice shows what this file's first amounts become under it.
+            MappingField.NumberFormat -> listOf(NumberFormatSpec.PtBR, NumberFormatSpec.EnUS).map { format ->
+                "${numberFormatLabel(format)}  →  ${preview(format)}" to { viewModel.setNumberFormat(format) }
+            }
             // Only the options the mapped columns can carry.
             MappingField.Sign -> schema.supportedSignConventions.map { convention -> stringResource(signLabel(convention)) to { viewModel.setSignConvention(convention) } }
             else -> {
@@ -438,11 +453,14 @@ fun ImportMappingScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
                 }
             }
         }
-        val title = if (field == MappingField.DateFormat || field == MappingField.Sign) stringResource(field.title) else stringResource(R.string.import_mapping_column_pick)
+        val title = if (field.role == null) stringResource(field.title) else stringResource(R.string.import_mapping_column_pick)
         OptionSheet(title, options) { picking = null }
     }
     message?.let { MessageDialog(it) { message = null } }
 }
+
+/** The format by an example, which reads the same in any language. */
+private fun numberFormatLabel(format: NumberFormatSpec) = if (format.decimalSeparator == ',') "1.234,56" else "1,234.56"
 
 private fun signLabel(convention: SignConvention) = when (convention) {
     SignConvention.NegativeIsExpense -> R.string.import_mapping_sign_negative_is_expense
