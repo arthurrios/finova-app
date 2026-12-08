@@ -779,6 +779,9 @@ final class DashboardView: UIView {
   /// A wallet account's card and list, laid exactly over the month carousel (the header, month
   /// selector and tab bar stay). nil removes it.
   func showAccountView(_ view: UIView?, animated: Bool) {
+    // The wallet view is see-through (so its card flip turns over the page colour, like the main
+    // card's). The main pages under it hide while it shows, and come back before it fades out.
+    if view == nil { monthCarousel.isHidden = false }
     if let old = accountView, old !== view {
       if animated {
         UIView.animate(withDuration: 0.2, animations: { old.alpha = 0 }) { _ in old.removeFromSuperview() }
@@ -797,7 +800,12 @@ final class DashboardView: UIView {
     accountView = view
     if animated {
       view.alpha = 0
-      UIView.animate(withDuration: 0.2) { view.alpha = 1 }
+      UIView.animate(withDuration: 0.2, animations: { view.alpha = 1 }) { [weak self, weak view] _ in
+        guard let self, let view, self.accountView === view else { return }
+        self.monthCarousel.isHidden = true
+      }
+    } else {
+      monthCarousel.isHidden = true
     }
   }
 

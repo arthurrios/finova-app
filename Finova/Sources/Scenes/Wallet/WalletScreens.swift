@@ -971,7 +971,9 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     self.month = month
     super.init(frame: .zero)
     translatesAutoresizingMaskIntoConstraints = false
-    backgroundColor = Colors.gray200
+    // See-through: the dashboard's page colour is behind it (the main pages hide while it shows).
+    // So the card flip turns only the card and its list, like the main card's flip.
+    backgroundColor = .clear
     build()
     clipsToBounds = true
     let pan = UIPanGestureRecognizer(target: self, action: #selector(handleMonthPan(_:)))
@@ -1335,7 +1337,8 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     }
     guard animated, window != nil else { return apply() }
     UIView.transition(
-      with: self, duration: 0.5, options: [budget ? .transitionFlipFromRight : .transitionFlipFromLeft],
+      with: self, duration: 0.5,
+      options: [budget ? .transitionFlipFromRight : .transitionFlipFromLeft, .showHideTransitionViews],
       animations: apply)
   }
 
