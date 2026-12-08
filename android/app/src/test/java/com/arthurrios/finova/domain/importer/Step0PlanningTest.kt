@@ -190,4 +190,46 @@ class Step0PlanningTest {
         assertEquals(TransactionType.Income, written.type)
         assertEquals(3_000L, written.amount)
     }
+
+    // ---- B5 ----
+
+    /** Planned with every aspect proven, so only dedupe decides. Columns: date, description, amount. */
+    private fun planDirect(lines: List<String>, existing: List<Transaction> = emptyList()): ImportPlan {
+        val schema = ResolvedSchema(
+            roles = mapOf(0 to ColumnRole.Date, 1 to ColumnRole.Description, 2 to ColumnRole.Amount),
+            hasHeaderRow = false, preambleRows = 0, dateFormat = DateFormatSpec.DayFirst,
+            numberFormat = NumberFormatSpec.PtBR, signConvention = SignConvention.NegativeIsExpense,
+        )
+        val proof = SubConfidence.proof("test")
+        val confidence = InferenceConfidence(proof, proof, proof, proof, proof, proof)
+        val source = ImportSource("extrato.csv", 0, "hash", "utf-8", CsvDialect.Semicolon, false)
+        val rows = lines.mapIndexed { i, line -> SourceRow(i + 1, line.split(';')) }
+        return ImportPlanner(existing).plan(rows, schema, confidence, source)
+    }
+
+    private fun coffeeFile(count: Int) = List(count) { "15/07/2026;CAFE FAKE;-8,00" }
+
+    private val twoCoffeesInLedger = listOf(
+        ledger(1, "Cafe Fake", -800, LocalDate.of(2026, 7, 15)),
+        ledger(2, "Cafe Fake", -800, LocalDate.of(2026, 7, 15)),
+    )
+
+    @Test fun b5_twinsAlreadyInTheLedgerAreNotImportedAgain() {
+        val result = planDirect(coffeeFile(2), twoCoffeesInLedger)
+        val coffeeRows = result.rows.filter { it.parsed?.title?.title == "Cafe Fake" }
+        assertEquals(listOf(Disposition.DuplicateExact(1), Disposition.DuplicateExact(2)), coffeeRows.map { it.disposition })
+    }
+
+    @Test fun b5_onlyTwinsBeyondTheLedgerCountAreNew() {
+        val result = planDirect(coffeeFile(3), twoCoffeesInLedger)
+        val coffeeRows = result.rows.filter { it.parsed?.title?.title == "Cafe Fake" }
+        assertEquals(1, coffeeRows.count { it.disposition.isIncludedByDefault })
+        assertEquals(2, coffeeRows.count { it.disposition is Disposition.DuplicateExact })
+    }
+
+    @Test fun b5_twinsWithNoLedgerMatchAreBothKept() {
+        val result = planDirect(coffeeFile(2))
+        val coffeeRows = result.rows.filter { it.parsed?.title?.title == "Cafe Fake" }
+        assertTrue(coffeeRows.all { it.disposition.isIncludedByDefault })
+    }
 }

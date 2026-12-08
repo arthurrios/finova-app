@@ -195,19 +195,23 @@ class DuplicateIndex(existing: List<Transaction>) {
 
     private class Candidate(val id: Long, val day: LocalDate, val title: String, val tokens: Set<String>)
 
-    private val exact = HashMap<Key, Long>()
+    /** Every ledger row per key, in id order: two identical coffees are two rows, not one. */
+    private val exact = HashMap<Key, MutableList<Long>>()
     private val byAmount = HashMap<Long, MutableList<Candidate>>()
 
     init {
         for (transaction in existing) {
             val signed = signedCents(transaction.amount, transaction.type)
-            exact[Key(transaction.date, signed, transaction.title.normalizedForSearch())] = transaction.id
+            exact.getOrPut(Key(transaction.date, signed, transaction.title.normalizedForSearch())) { mutableListOf() }.add(transaction.id)
             byAmount.getOrPut(signed) { mutableListOf() }
                 .add(Candidate(transaction.id, transaction.date, transaction.title, TitleSimilarity.tokens(transaction.title)))
         }
     }
 
-    fun exactMatch(key: Key): Long? = exact[key]
+    fun exactMatch(key: Key): Long? = exact[key]?.firstOrNull()
+
+    /** All ledger rows with this key, so each file row can use up one of them. */
+    fun exactMatches(key: Key): List<Long> = exact[key].orEmpty()
 
     /**
      * The same amount to the cent, within [FUZZY_DAY_WINDOW] days, and a similar title. The amount

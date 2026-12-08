@@ -29,6 +29,8 @@ class ImportPlanner(
     fun plan(rows: List<SourceRow>, schema: ResolvedSchema, confidence: InferenceConfidence, source: ImportSource, columnCount: Int? = null): ImportPlan {
         // The first of identical rows wins the slot; the rest are flagged but still imported.
         val seenInFile = HashMap<DuplicateIndex.Key, Int>()
+        // How many ledger rows of each key earlier file rows have already matched.
+        val consumed = HashMap<DuplicateIndex.Key, Int>()
         val numberUnproven = confidence.numberFormat.score < 0.9
         val signUnproven = confidence.signConvention.score < 0.6
         val dateUnproven = confidence.dateFormat.score < 0.6
@@ -46,7 +48,7 @@ class ImportPlanner(
             if (parsed.title.installmentHint != null) warnings += RowWarning.InstallmentHintIgnored
             val type = if (parsed.signedCents > 0) TransactionType.Income else TransactionType.Expense
             val suggestion = categorizer.categorize(parsed.title, type, parsed.bankCategory)
-            val disposition = classify(parsed, fingerprint, row.line, seenInFile, signUnproven, dateUnproven, debitAndCreditBothSet(row, schema))
+            val disposition = classify(parsed, fingerprint, row.line, seenInFile, consumed, signUnproven, dateUnproven, debitAndCreditBothSet(row, schema))
             ImportRow(row.line, row.cells, fingerprint, parsed, disposition, suggestion, warnings)
         }
         return ImportPlan(source, schema, confidence, planned)
@@ -149,6 +151,7 @@ class ImportPlanner(
         fingerprint: String,
         line: Int,
         seenInFile: HashMap<DuplicateIndex.Key, Int>,
+        consumed: HashMap<DuplicateIndex.Key, Int>,
         signUnproven: Boolean,
         dateUnproven: Boolean,
         bothSet: Boolean = false,
@@ -162,11 +165,24 @@ class ImportPlanner(
         if (signUnproven) return Disposition.NeedsDecision(RowDecision.AmbiguousSign)
 
         val key = DuplicateIndex.Key(parsed.date, parsed.signedCents, parsed.title.title.normalizedForSearch())
+        // Tier 1: an exact match in the ledger, COUNT-aware and BEFORE the in-file twin check. Each
+        // file row uses up one matching ledger row: two coffees in the ledger and the same two in
+        // a new export are both duplicates, and only a third is new.
+        val ledgerMatches = duplicates.exactMatches(key)
+        val used = consumed[key] ?: 0
+        if (used < ledgerMatches.size) {
+            consumed[key] = used + 1
+            return Disposition.DuplicateExact(ledgerMatches[used])
+        }
+        // Past the ledger's count: a real new row, so the fuzzy pass (which would find the same
+        // ledger twins) is skipped.
+        if (ledgerMatches.isNotEmpty()) {
+            seenInFile.putIfAbsent(key, line)
+            return Disposition.Insert
+        }
         // Tier 3: a twin earlier in the file.
         seenInFile[key]?.let { return Disposition.DuplicateInFile(it) }
         seenInFile[key] = line
-        // Tier 1: an exact match in the ledger.
-        duplicates.exactMatch(key)?.let { return Disposition.DuplicateExact(it) }
         // Tier 2: same amount, a few days apart, similar title.
         duplicates.fuzzyMatch(parsed.date, parsed.signedCents, parsed.title.title)?.let { return Disposition.DuplicateLikely(it.first, it.second) }
         return Disposition.Insert
