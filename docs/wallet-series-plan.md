@@ -121,6 +121,24 @@ the same two column names, so the wallet copies that shape.
    **Pick separate** (the main buckets already overwrite each other between series; not making
    that worse).
 
+## 6a. Answers (Arthur, 2026-12-08, via the coordinator: "1A 2A")
+
+- Q1 = 4A: a card can have its own currency (nullable `CreditCards.currency`, NULL = app currency).
+  Guard: existing R$ cards must give exactly the same statement totals. Tests that lock today's
+  R$ statement totals land BEFORE any change to the statement code.
+- Q2 = yes: a split part repeats with its recurring income.
+- Q3–Q5: no answer yet; the picks above stand until told otherwise.
+
+What Q2 already has, and what is left (checked in code at a0b48124):
+- Done: editing a recurring income's split for "this and next" / "all" writes the parts into every
+  month that exists (`WalletService.applySplitToSeries`, tests in `WalletSeriesSplitFlowTests`).
+- Left 1: the add sheet offers a split only for a one-off new income (`splitAvailable` in
+  `AddTransactionModalView`). To match Q2, offer it on a new recurring income and write the parts
+  into every generated month.
+- Left 2: months made later by the rolling top-up (`materializeMissingOccurrences` in
+  `RecurringTransactionManager`) get no parts; nothing there calls the split code. Each new month
+  must copy the parts of the month it is copied from.
+
 ## 7. Order of work
 
 1. Migration + model fields + read/write in `WalletService` (tests: old rows unchanged, new columns
@@ -130,5 +148,11 @@ the same two column names, so the wallet copies that shape.
    `WalletSeries`; edit opens the scope alert.
 4. Details: series info rows ("Parcela 3/10", repeat icon) come from the projected `Transaction`.
 5. Notifications.
-6. Card (after Q1): card currency, wallet statements, wallet "Fatura" row, payment.
-7. Split follow-through (after Q2).
+6. Card (Q1 = 4A): first tests that lock today's R$ statement totals; then card currency, wallet
+   statements, wallet "Fatura" row, payment.
+7. Split follow-through (Q2 = yes): split on a new recurring income, and parts copied into months
+   made by the top-up; tests for both.
+
+Note for step 2: `WalletService.balance(walletUuid:asOf:)` with `asOf` nil counts EVERY entry. Once
+future repeat months exist as rows, callers that mean "today" must pass today, or the balance
+would include months that have not happened.
