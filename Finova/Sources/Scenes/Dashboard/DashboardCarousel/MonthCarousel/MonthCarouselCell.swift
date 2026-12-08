@@ -377,15 +377,42 @@ class MonthCarouselCell: UICollectionViewCell {
         let image = UIImage(named: "filter")?.withRenderingMode(.alwaysTemplate)
         button.setImage(image, for: .normal)
         button.tintColor = Colors.gray600
-        button.backgroundColor = Colors.gray100
-        button.layer.cornerRadius = Metrics.inputHeight / 2
-        button.layer.borderWidth = 1
-        button.layer.borderColor = Colors.gray300.cgColor
+        // P9: a small icon in the list header, next to the magnifier. Filled magenta while a filter is on.
+        button.layer.cornerRadius = Metrics.spacing9 / 2
+        button.accessibilityLabel = "filter.title".localized
         button.addTarget(self, action: #selector(filterButtonTapped), for: .touchUpInside)
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
     }()
     
+    /// P9 (Arthur): the search field hides behind this magnifier in the list header.
+    private lazy var searchButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.setImage(UIImage(named: "search")?.withRenderingMode(.alwaysTemplate), for: .normal)
+        button.tintColor = Colors.gray600
+        button.accessibilityLabel = "transactions.search.placeholder".localized
+        button.addTarget(self, action: #selector(searchButtonTapped), for: .touchUpInside)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        return button
+    }()
+
+    private lazy var cancelSearchButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.setTitle("wallet.cancel".localized, for: .normal)
+        button.titleLabel?.font = Fonts.buttonSM.font
+        button.tintColor = Colors.mainMagenta
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        button.addTarget(self, action: #selector(cancelSearchTapped), for: .touchUpInside)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        return button
+    }()
+
+    /// Open while the search field shows.
+    private(set) var isSearchOpen = false
+    private var searchContainerHeight: NSLayoutConstraint?
+    private var tableHeaderTopToSearch: NSLayoutConstraint?
+
     private let emptyStateView: UIView = {
         let view = UIView()
         view.backgroundColor = Colors.gray100
@@ -869,12 +896,22 @@ class MonthCarouselCell: UICollectionViewCell {
         contentView.addSubview(budgetCard)
         contentView.addSubview(searchContainerView)
         searchContainerView.addSubview(searchInput)
-        searchContainerView.addSubview(filterButton)
+        searchContainerView.addSubview(cancelSearchButton)
+        searchContainerView.clipsToBounds = true
+        searchContainerView.isHidden = true
         contentView.addSubview(transactionTableView)
         
         contentView.addSubview(tableHeaderView)
-        tableHeaderView.addArrangedSubview(tableHeaderTitleLabel)
-        tableHeaderView.addArrangedSubview(transactionsNumberContainerView)
+        let headerTitleGroup = UIStackView(arrangedSubviews: [tableHeaderTitleLabel, transactionsNumberContainerView])
+        headerTitleGroup.axis = .horizontal
+        headerTitleGroup.alignment = .center
+        headerTitleGroup.spacing = Metrics.spacing2
+        let headerButtons = UIStackView(arrangedSubviews: [searchButton, filterButton])
+        headerButtons.axis = .horizontal
+        headerButtons.spacing = Metrics.spacing1
+        tableHeaderView.addArrangedSubview(headerTitleGroup)
+        tableHeaderView.addArrangedSubview(headerButtons)
+        tableHeaderView.layoutMargins.right = Metrics.spacing2
         transactionsNumberContainerView.addArrangedSubview(transactionNumberLabel)
         contentView.addSubview(emptyStateView)
         emptyStateView.addSubview(emptyStateIconImageView)
@@ -963,26 +1000,33 @@ class MonthCarouselCell: UICollectionViewCell {
         ]
         NSLayoutConstraint.activate(compactConstraints)
 
+        // P9: closed, the search row has no height and the list header sits where it was.
+        let searchHeight = searchContainerView.heightAnchor.constraint(equalToConstant: 0)
+        searchContainerHeight = searchHeight
+        let headerTop = tableHeaderView.topAnchor.constraint(equalTo: searchContainerView.bottomAnchor, constant: 0)
+        tableHeaderTopToSearch = headerTop
         NSLayoutConstraint.activate([
             searchContainerView.leadingAnchor.constraint(equalTo: listColumnGuide.leadingAnchor),
             searchContainerView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor),
-            searchContainerView.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
-            
+            searchHeight,
+
             searchInput.topAnchor.constraint(equalTo: searchContainerView.topAnchor),
             searchInput.leadingAnchor.constraint(equalTo: searchContainerView.leadingAnchor),
-            searchInput.bottomAnchor.constraint(equalTo: searchContainerView.bottomAnchor),
+            searchInput.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
             searchInput.trailingAnchor.constraint(
-                equalTo: filterButton.leadingAnchor, constant: -Metrics.spacing2),
-            
-            filterButton.centerYAnchor.constraint(equalTo: searchContainerView.centerYAnchor),
-            filterButton.trailingAnchor.constraint(equalTo: searchContainerView.trailingAnchor),
-            filterButton.widthAnchor.constraint(equalToConstant: Metrics.inputHeight),
-            filterButton.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
+                equalTo: cancelSearchButton.leadingAnchor, constant: -Metrics.spacing3),
+
+            cancelSearchButton.centerYAnchor.constraint(equalTo: searchInput.centerYAnchor),
+            cancelSearchButton.trailingAnchor.constraint(equalTo: searchContainerView.trailingAnchor),
+
+            searchButton.widthAnchor.constraint(equalToConstant: Metrics.spacing9),
+            searchButton.heightAnchor.constraint(equalToConstant: Metrics.spacing9),
+            filterButton.widthAnchor.constraint(equalToConstant: Metrics.spacing9),
+            filterButton.heightAnchor.constraint(equalToConstant: Metrics.spacing9),
         ])
         
         NSLayoutConstraint.activate([
-            tableHeaderView.topAnchor.constraint(
-                equalTo: searchContainerView.bottomAnchor, constant: Metrics.spacing3),
+            headerTop,
             tableHeaderView.leadingAnchor.constraint(equalTo: listColumnGuide.leadingAnchor),
             tableHeaderView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor),
             
@@ -1232,8 +1276,8 @@ class MonthCarouselCell: UICollectionViewCell {
             return Metrics.transactionsTableHeight
         }
         let spacingAfterCard = Metrics.spacing4
-        let searchContainerHeight = Metrics.inputHeight
-        let spacingAfterSearch = Metrics.spacing3
+        let searchContainerHeight = isSearchOpen ? Metrics.inputHeight : 0
+        let spacingAfterSearch = isSearchOpen ? Metrics.spacing3 : 0
         let tableHeaderHeight = Metrics.spacing11
         let bottomPadding = Metrics.spacing4
         
@@ -1451,15 +1495,12 @@ class MonthCarouselCell: UICollectionViewCell {
     private func updateFilterButtonAppearance() {
         if currentFilters.isEmpty {
             // Inactive state - gray background with border
-            filterButton.backgroundColor = Colors.gray100
+            filterButton.backgroundColor = .clear
             filterButton.tintColor = Colors.gray600
-            filterButton.layer.borderWidth = 1
-            filterButton.layer.borderColor = Colors.gray300.cgColor
         } else {
             // Active state - magenta filled with white icon
             filterButton.backgroundColor = Colors.mainMagenta
             filterButton.tintColor = Colors.gray100
-            filterButton.layer.borderWidth = 0
         }
     }
     
@@ -2138,6 +2179,7 @@ class MonthCarouselCell: UICollectionViewCell {
         filteredTransactions = []
         isSearchActive = false
         searchInput.text = ""
+        if isSearchOpen { closeSearch(animated: false) }
         updateFilterButtonAppearance()
 
         // Reset user interaction state - transaction view is default, so enable its table
@@ -2404,9 +2446,13 @@ extension MonthCarouselCell {
             reopenedAtTopThisScroll = false
             return
         }
+        // P9: an empty search closes when the list scrolls.
+        if isSearchOpen, table.isTracking, (searchInput.text ?? "").isEmpty {
+            closeSearch(animated: true)
+        }
         if !isCardCollapsed, y > 24, !reopenedAtTopThisScroll {
             setCardCollapsed(true, animated: true)
-        } else if isCardCollapsed, y <= 0 {
+        } else if isCardCollapsed, y <= 0, !isSearchOpen {
             // Arthur: back at the top, the card opens again. A fling that reached the top kept
             // running after the card opened; the open card changed the list's size, the fling carried
             // the list past the fold line, and the same fling folded the card again. So the fling
@@ -2595,4 +2641,58 @@ final class SimultaneousGestureDelegate: NSObject, UIGestureRecognizerDelegate {
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
     ) -> Bool { true }
+}
+
+// MARK: - P9: search behind a magnifier
+
+extension MonthCarouselCell {
+    @objc fileprivate func searchButtonTapped() {
+        isSearchOpen ? closeSearch(animated: true) : openSearch()
+    }
+
+    @objc fileprivate func cancelSearchTapped() { closeSearch(animated: true) }
+
+    /// Opens the field above the list header with the keyboard. On a phone the card folds, so the
+    /// field and the results sit near the top, above the keyboard.
+    func openSearch() {
+        guard !isSearchOpen else { return }
+        isSearchOpen = true
+        searchButton.tintColor = Colors.mainMagenta
+        searchContainerView.isHidden = false
+        searchContainerHeight?.constant = Metrics.inputHeight
+        tableHeaderTopToSearch?.constant = Metrics.spacing3
+        setCardCollapsed(true, animated: true)
+        let txCount = isSearchActive ? filteredTransactions.count : transactions.count
+        updateTableHeight(txsCount: txCount)
+        UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
+            self.contentView.layoutIfNeeded()
+        }
+        searchInput.textField.becomeFirstResponder()
+    }
+
+    /// Closes the field and clears its text. Filters stay on.
+    func closeSearch(animated: Bool) {
+        guard isSearchOpen else { return }
+        isSearchOpen = false
+        searchButton.tintColor = Colors.gray600
+        let hadText = !(searchInput.text ?? "").isEmpty
+        searchInput.text = ""
+        searchInput.textField.resignFirstResponder()
+        updateClearButtonVisibility()
+        if hadText { searchTextChanged() }
+        searchContainerHeight?.constant = 0
+        tableHeaderTopToSearch?.constant = 0
+        let atTop = transactionTableView.contentOffset.y + transactionTableView.adjustedContentInset.top <= 0
+        if atTop { setCardCollapsed(false, animated: animated) }
+        let txCount = isSearchActive ? filteredTransactions.count : transactions.count
+        updateTableHeight(txsCount: txCount)
+        let done: (Bool) -> Void = { _ in if !self.isSearchOpen { self.searchContainerView.isHidden = true } }
+        if animated, window != nil {
+            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState],
+                           animations: { self.contentView.layoutIfNeeded() }, completion: done)
+        } else {
+            contentView.layoutIfNeeded()
+            done(true)
+        }
+    }
 }
