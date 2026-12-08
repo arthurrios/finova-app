@@ -8,7 +8,6 @@ import java.time.LocalDate
 import java.util.zip.ZipInputStream
 import javax.xml.parsers.SAXParserFactory
 import kotlin.math.floor
-import kotlin.math.roundToInt
 
 sealed class SpreadsheetError : Exception() {
     data object NotAWorkbook : SpreadsheetError()
@@ -44,13 +43,14 @@ internal object SpreadsheetCell {
         return LocalDate.of(1899, 12, 31).plusDays(floor(corrected).toLong())
     }
 
-    /** `dd/MM/yyyy`, a shape the date detection can prove, plus the time when the serial has one. */
-    fun displayDate(serial: Double, includesTime: Boolean): String? {
+    /**
+     * `dd/MM/yyyy`, a shape the date detection can prove. Date only, never the time: a column mixing
+     * midnight values (no time) with timed ones fits no single format, and a time like 23:59:45
+     * can round to `24:00`, which never parses. The importer keeps only the day anyway.
+     */
+    fun displayDate(serial: Double): String? {
         val date = date(serial) ?: return null
-        val day = "%02d/%02d/%04d".format(date.dayOfMonth, date.monthValue, date.year)
-        if (!includesTime) return day
-        val minutes = ((serial - floor(serial)) * 24 * 60).roundToInt()
-        return "%s %02d:%02d".format(day, minutes / 60, minutes % 60)
+        return "%02d/%02d/%04d".format(date.dayOfMonth, date.monthValue, date.year)
     }
 
     /** A POSIX decimal point and no grouping, so the importer reads it as en-US and gets it right. */
@@ -231,7 +231,7 @@ internal object XlsxReader {
                 if (type == "b") return if (raw == "1") "TRUE" else "FALSE"
                 val number = raw.toDoubleOrNull() ?: return raw
                 // A number whose style says "date" is a serial, not a quantity.
-                if (style in dateStyles) SpreadsheetCell.displayDate(number, number != floor(number))?.let { return it }
+                if (style in dateStyles) SpreadsheetCell.displayDate(number)?.let { return it }
                 return SpreadsheetCell.displayNumber(number)
             }
         })
@@ -384,7 +384,7 @@ internal object Biff {
         fun render(value: Double, xf: Int): String {
             val format = xfFormats.getOrElse(xf) { 0 }
             if (format in SpreadsheetCell.BuiltInDateFormats || format in customDates) {
-                SpreadsheetCell.displayDate(value, value != floor(value))?.let { return it }
+                SpreadsheetCell.displayDate(value)?.let { return it }
             }
             return SpreadsheetCell.displayNumber(value)
         }

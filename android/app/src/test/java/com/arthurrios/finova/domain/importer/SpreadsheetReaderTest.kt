@@ -92,10 +92,10 @@ class SpreadsheetReaderTest {
 
     /** Serial 46218 must land on 15 July 2026: the 1900-leap-year correction is off-by-one bait. */
     @Test fun excelSerialDatesConvertCorrectly() {
-        assertEquals("15/07/2026", SpreadsheetCell.displayDate(46218.0, includesTime = false))
+        assertEquals("15/07/2026", SpreadsheetCell.displayDate(46218.0))
         // Serial 59 and 61 straddle Excel's phantom 29 Feb 1900.
-        assertEquals("28/02/1900", SpreadsheetCell.displayDate(59.0, includesTime = false))
-        assertEquals("01/03/1900", SpreadsheetCell.displayDate(61.0, includesTime = false))
+        assertEquals("28/02/1900", SpreadsheetCell.displayDate(59.0))
+        assertEquals("01/03/1900", SpreadsheetCell.displayDate(61.0))
     }
 
     // ---- End to end, through the ordinary pipeline ----
