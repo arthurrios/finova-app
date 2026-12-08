@@ -17,6 +17,18 @@ final class TransactionDetailsViewModel {
     self.transaction = transaction
   }
 
+  // MARK: - Wallet mode
+
+  /// Set when this screen shows an income or expense of a wallet (the same screen as the main
+  /// account, read through `WalletTransactionRepository`). Every amount is then in this currency.
+  var walletCurrency: String? { (transactionRepository as? WalletTransactionRepository)?.currency }
+
+  /// The wallet entry behind the transaction, in wallet mode.
+  var walletEntry: WalletEntry? {
+    guard walletCurrency != nil, let id = transaction.id, let uuid = WalletLedger.entryUuid(forId: id) else { return nil }
+    return WalletService.shared.entry(uuid: uuid)
+  }
+
   func deleteTransaction() -> Result<Void, Error> {
     guard let transactionId = transaction.id else {
       return .failure(
@@ -80,7 +92,7 @@ final class TransactionDetailsViewModel {
   }
 
   func getFormattedAmount() -> String {
-    return transaction.amount.currencyString
+    return transaction.amount.currencyString(in: walletCurrency)
   }
 
   func getFormattedDate() -> String {

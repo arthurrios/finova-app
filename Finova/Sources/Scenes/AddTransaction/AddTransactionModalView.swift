@@ -1150,6 +1150,12 @@ final class AddTransactionModalView: UIView {
   /// Keeps the selector title and the "effective date" hint in step with the rule, the picked date
   /// and the payment method.
   func updateBusinessDayUI() {
+    // A wallet entry keeps one exact date: wallets have no business-day rule (v1).
+    if lockedWalletCurrency != nil {
+      businessDayRuleButton.isHidden = true
+      effectiveDateHintLabel.isHidden = true
+      return
+    }
     // A card purchase's effective date is the statement due date, which the card owns — so the rule
     // has nothing to act on and the selector would be misleading.
     let isCreditCard = getSelectedCreditCardId() != nil
@@ -1267,6 +1273,23 @@ final class AddTransactionModalView: UIView {
       let isIncome = incomeSelectorButton.variant == .selected
       let picked = DateFormatter.fullDateFormatter.date(from: date) ?? Date()
       let when = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: picked) ?? picked
+      // Editing: the amount is what the entry holds (the receiving fee came off when it was added).
+      if let uuid = editingWalletEntryUuid {
+        // Entrada / Saída may be switched while editing, as on a main-account row.
+        let type: TransactionType = isIncome ? .income : .expense
+        // An entry with no title shows its category name; keep it untitled when that is unchanged.
+        let untitled = WalletService.shared.entry(uuid: uuid)?.title?.isEmpty != false && title == editingTransaction?.title
+        do {
+          try WalletService.shared.updateEntry(
+            uuid: uuid, amountMinor: amount, date: when, title: title.isEmpty || untitled ? nil : title,
+            category: categoryKey.isEmpty ? WalletLedger.category(nil, type: type).key : categoryKey,
+            kind: type == .income ? .income : .expense)
+          delegate?.closeModal()
+        } catch {
+          delegate?.handleError(title: "wallet.form.failed".localized, message: "")
+        }
+        return
+      }
       let fee = isIncome ? WalletService.receiveFee(wallet) : 0
       let net = max(0, amount - fee)
       guard net > 0 else { return }
@@ -1531,18 +1554,30 @@ final class AddTransactionModalView: UIView {
   /// The wallet the form adds to (the account shown when + was tapped).
   private(set) var lockedWalletUuid: String?
 
-  func lockToWallet(walletUuid: String) {
+  /// The wallet entry being changed, when the sheet edits a wallet income or expense (opened from
+  /// the main Transaction Details screen in wallet mode). Saving then changes that entry.
+  private(set) var editingWalletEntryUuid: String?
+
+  func lockToWallet(walletUuid: String, editingEntryUuid: String? = nil) {
     guard let wallet = WalletService.shared.wallet(uuid: walletUuid) else { return }
     lockedWalletUuid = walletUuid
+    editingWalletEntryUuid = editingEntryUuid
     let currency = wallet.currency
     lockedWalletCurrency = currency
-    headerTitleLabel.text = "wallet.add.title".localized(ForeignCurrencyService.symbol(for: currency))
-    headerTitleLabel.applyStyle()
+    if editingEntryUuid == nil {
+      headerTitleLabel.text = "wallet.add.title".localized(ForeignCurrencyService.symbol(for: currency))
+      headerTitleLabel.applyStyle()
+    } else {
+      // A wallet has no credit cards (v1): the edit layout shows no payment method.
+      paymentMethodSection.isHidden = true
+      paymentMethodSection.removeFromSuperview()
+    }
     transactionModelControl.isHidden = true
     selectedCurrency = currency
     moneyTextField.setCurrency(currency)
     moneyTextField.setCurrencyMenu(nil)
     updateFxHint()
+    updateBusinessDayUI()
   }
 
   private func selectCurrency(_ code: String) {

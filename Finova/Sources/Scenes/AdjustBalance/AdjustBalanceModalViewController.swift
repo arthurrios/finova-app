@@ -20,11 +20,15 @@ final class AdjustBalanceModalViewController: UIViewController {
     private let currentCalculatedBalance: Int
     private var bottomConstraint: NSLayoutConstraint?
     weak var flowDelegate: AdjustBalanceModalFlowDelegate?
+    /// Set when the sheet adjusts a wallet: the difference is saved as that wallet's adjustment
+    /// entry, in its currency, instead of the main balance offset.
+    private let walletUuid: String?
 
     // MARK: - Initialization
 
-    init(currentBalance: Int) {
+    init(currentBalance: Int, walletUuid: String? = nil) {
         self.currentCalculatedBalance = currentBalance
+        self.walletUuid = walletUuid
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -39,7 +43,9 @@ final class AdjustBalanceModalViewController: UIViewController {
 
         contentView.delegate = self
         setupView()
-        contentView.configure(currentBalance: currentCalculatedBalance)
+        contentView.configure(
+            currentBalance: currentCalculatedBalance,
+            currencyCode: walletUuid.flatMap { WalletService.shared.wallet(uuid: $0)?.currency })
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -145,6 +151,20 @@ extension AdjustBalanceModalViewController: AdjustBalanceModalViewDelegate {
     }
 
     func didTapConfirm(realBalanceCents: Int) {
+        if let walletUuid {
+            let difference = realBalanceCents - currentCalculatedBalance
+            if difference != 0 {
+                do {
+                    try WalletService.shared.addEntry(
+                        walletUuid: walletUuid, kind: .adjustment, amountMinor: difference, date: Date(),
+                        title: nil, category: nil)
+                } catch {
+                    logError("[Wallet] adjustment failed: \(error)")
+                }
+            }
+            flowDelegate?.didAdjustBalance()
+            return
+        }
         let oldOffset = UIDUserDefaultsManager.shared.getCurrentUserBalanceOffset()
         let newOffset = realBalanceCents - currentCalculatedBalance + oldOffset
         UIDUserDefaultsManager.shared.setCurrentUserBalanceOffset(newOffset)

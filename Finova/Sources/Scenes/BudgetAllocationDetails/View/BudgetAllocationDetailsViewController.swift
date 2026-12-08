@@ -30,6 +30,12 @@ final class BudgetAllocationDetailsViewController: UIViewController {
         super.init(nibName: nil, bundle: nil)
     }
 
+    /// Any prepared view model; a wallet currency passes one built on `WalletTransactionRepository`.
+    init(viewModel: BudgetAllocationDetailsViewModel) {
+        self.viewModel = viewModel
+        super.init(nibName: nil, bundle: nil)
+    }
+
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }

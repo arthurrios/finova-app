@@ -189,15 +189,20 @@ final class WalletService {
 
   /// Changes an income or expense made in a wallet. A transfer leg is changed with
   /// `replaceTransfer`, which changes both legs.
+  /// `kind` may switch an income to an expense or back (never to or from a transfer or adjustment).
   func updateEntry(
-    uuid: String, amountMinor: Int, date: Date, title: String?, category: String?
+    uuid: String, amountMinor: Int, date: Date, title: String?, category: String?, kind: WalletEntryKind? = nil
   ) throws {
     guard let e = entry(uuid: uuid), e.transferUuid == nil else { throw WalletError.invalidSides }
     guard e.kind == .adjustment ? amountMinor != 0 : amountMinor > 0 else { throw WalletError.invalidAmount }
+    let newKind = kind ?? e.kind
+    guard newKind == e.kind || ([e.kind, newKind].allSatisfy { $0 == .income || $0 == .expense }) else {
+      throw WalletError.invalidSides
+    }
     guard db.runStatement("""
-      UPDATE WalletEntries SET amount_minor = ?, date = ?, title = ?, category = ?, updated_at = ?,
+      UPDATE WalletEntries SET amount_minor = ?, date = ?, title = ?, category = ?, kind = ?, updated_at = ?,
              sync_status = 'pending' WHERE uuid = ?;
-      """, [amountMinor, Int(date.timeIntervalSince1970), title, category, nowEpoch, uuid])
+      """, [amountMinor, Int(date.timeIntervalSince1970), title, category, newKind.rawValue, nowEpoch, uuid])
     else { throw WalletError.writeFailed }
     changed()
   }

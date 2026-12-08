@@ -144,8 +144,10 @@ final class AdjustBalanceModalView: UIView {
 
     // MARK: - Configuration
 
-    func configure(currentBalance: Int) {
-        currentBalanceValueLabel.text = currentBalance.currencyString
+    /// `currencyCode` is set for a wallet (US$, €): both amounts are in that currency.
+    func configure(currentBalance: Int, currencyCode: String? = nil) {
+        currentBalanceValueLabel.text = currentBalance.currencyString(in: currencyCode)
+        if let currencyCode { realBalanceInput.setCurrency(currencyCode) }
     }
 
     // MARK: - Actions

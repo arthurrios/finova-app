@@ -1094,6 +1094,17 @@ final class TransactionDetailsView: UIView {
           title: "transactionDetails.label.lastInstallmentDate".localized, value: "",
           isLastInstallmentDate: true))
     }
+
+    // A wallet's income or expense: which wallet, and an income's value in the main currency then.
+    if let entry = viewModel.walletEntry, let wallet = WalletService.shared.wallet(uuid: entry.walletUuid) {
+      transactionDetailsContentView.addArrangedSubview(
+        row("wallet.details.wallet".localized, "\(wallet.name) · \(wallet.currency)"))
+      if entry.kind == .income, let counter = entry.counterAmountMinor {
+        transactionDetailsContentView.addArrangedSubview(row(
+          "wallet.details.valueThen".localized,
+          ValueMask.isActive ? ValueMask.placeholder : "≈ " + WalletText.main(counter)))
+      }
+    }
   }
 
   // MARK: - Configuration
@@ -1101,7 +1112,7 @@ final class TransactionDetailsView: UIView {
     // The cards' heights change with the data, so the column split is weighed again.
     defer { setNeedsLayout() }
     currentViewModel = viewModel
-    configureWalletActions(for: viewModel.transaction)
+    configureWalletActions(for: viewModel.transaction, walletMode: viewModel.walletCurrency != nil)
     if visibilityObservation == nil {
       visibilityObservation = ValueVisibilityStore.shared.observe { [weak self] _ in
         guard let self, let viewModel = self.currentViewModel else { return }
@@ -1125,7 +1136,7 @@ final class TransactionDetailsView: UIView {
     let symbolFont = Fonts.textXS.font
     let isValueHidden = ValueMask.isActive
     amountLabel.attributedText = viewModel.transaction.amount.maskedCurrencyAttributedString(
-      symbolFont: symbolFont, font: Fonts.titleMD, hidden: isValueHidden)
+      symbolFont: symbolFont, font: Fonts.titleMD, hidden: isValueHidden, currencyCode: viewModel.walletCurrency)
     amountLabel.accessibilityLabel = isValueHidden
       ? ValueMask.accessibilityLabel
       : viewModel.getFormattedAmount()
@@ -1395,8 +1406,15 @@ extension TransactionDetailsView {
 
   /// Wallet actions: an income can send part to a wallet; a transfer's main row shows where the
   /// money went and cannot be edited here (both legs must stay in step).
-  private func configureWalletActions(for transaction: Transaction) {
+  private func configureWalletActions(for transaction: Transaction, walletMode: Bool = false) {
     configureSplit(for: transaction)
+    // Inside a wallet: no transfer note and no "send to wallet" (the money is already there).
+    if walletMode {
+      walletTransferNote.isHidden = true
+      editButton.isHidden = false
+      sendToWalletRow.container.isHidden = true
+      return
+    }
     let leg = transaction.id.flatMap { WalletService.shared.transferEntry(forTransactionId: $0) }
     if let leg, let wallet = WalletService.shared.wallet(uuid: leg.walletUuid) {
       walletTransferNote.isHidden = false

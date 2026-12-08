@@ -55,6 +55,18 @@ final class TransactionDetailsViewController: UIViewController {
     buildHierarchy()
     setupDelegates()
     contentView.configure(with: viewModel)
+    // A wallet's income or expense is changed by the wallet service, not the main repository.
+    if viewModel.walletCurrency != nil {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(walletDataChanged), name: .walletDataChanged, object: nil)
+    }
+  }
+
+  @objc private func walletDataChanged() {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.viewModel.walletEntry != nil else { return }
+      self.refreshTransactionData()
+    }
   }
 
   private func buildHierarchy() {

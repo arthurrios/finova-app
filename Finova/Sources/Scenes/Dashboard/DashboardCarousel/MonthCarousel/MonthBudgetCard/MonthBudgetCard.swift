@@ -36,7 +36,7 @@ class MonthBudgetCard: UIView {
     var balanceSource: MonthBalanceSource?
     /// A wallet's currency. Nil means the main currency.
     var currencyCode: String?
-    /// The pencil and its long press. A wallet has no balance adjustment.
+    /// The pencil and its long press (main account and wallets; a wallet adjusts in its currency).
     var showsAdjustBalance = true {
         didSet { applyAdjustAffordanceVisibility() }
     }
