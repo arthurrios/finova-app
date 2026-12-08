@@ -713,6 +713,8 @@
     <string name="import_error_not_tabular">This file didn\'t resolve into columns. It may be a spreadsheet or PDF saved with a .csv name, or use a separator we don\'t recognise.\n\nWhat we read:\n%s</string>
     <string name="import_error_not_textual">That does not look like a text or CSV file.</string>
     <string name="import_error_title">Could not import</string>
+    <string name="import_error_pdf_password_required">This PDF is protected by a password.</string>
+    <string name="import_error_pdf_password_wrong">That password does not open this PDF.</string>
     <string name="import_error_too_large">That file is %1$d MB. The limit is %2$d MB.</string>
     <string name="import_error_too_many_rows">That file has %1$d rows. The limit is %2$d.</string>
     <string name="import_error_unterminated_quote">Line %d has a quote that is never closed.</string>

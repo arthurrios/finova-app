@@ -326,6 +326,8 @@ private fun errorText(error: ImportError): String = when (error) {
     is ImportError.NotTabular -> stringResource(R.string.import_error_not_tabular, error.details)
     ImportError.InconsistentDateFormat -> stringResource(R.string.import_error_inconsistent_dates)
     ImportError.Cancelled -> stringResource(R.string.import_error_cannot_read)
+    ImportError.PdfPasswordRequired -> stringResource(R.string.import_error_pdf_password_required)
+    ImportError.PdfPasswordWrong -> stringResource(R.string.import_error_pdf_password_wrong)
 }
 
 @Composable
