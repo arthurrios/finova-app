@@ -1,5 +1,6 @@
 import type { Dict } from '@/lib/content';
-import { Bank, Phone, X } from './icons';
+import { Bank, X } from './icons';
+import { Logo, Mark } from './Logo';
 
 export function Privacy({ d }: { d: Dict }) {
   const pt = d.lang === 'pt';
@@ -15,7 +16,7 @@ export function Privacy({ d }: { d: Dict }) {
         <div className="device-diagram" aria-hidden="true">
           <div className="dd-node"><div className="dd-box"><Bank size={24} /></div>{pt ? 'Seu banco' : 'Your bank'}</div>
           <X size={20} className="dd-cross" />
-          <div className="dd-node"><div className="dd-box on"><Phone size={24} /></div>{pt ? 'Seu telefone' : 'Your phone'}</div>
+          <div className="dd-node"><div className="dd-box on"><Mark size={32} tone="dark" /></div>{pt ? 'Seu telefone' : 'Your phone'}</div>
         </div>
       </div>
     </section>
@@ -26,7 +27,7 @@ export function Footer({ d }: { d: Dict }) {
   return (
     <footer className="footer">
       <div className="wrap footer-inner">
-        <span className="wordmark">Nituva</span>
+        <span className="wordmark"><Logo tone="dark" /></span>
         <nav className="footer-links" aria-label="Footer">
           <a href="/privacidade">{d.footer.privacy}</a>
           <a href="/delete-account">{d.footer.deleteAccount}</a>

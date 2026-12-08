@@ -32,6 +32,7 @@ export function Download({ d }: { d: Dict }) {
             progress={scrollYProgress}
             pose={(p) => ({ rx: 0.35 - p * 0.5, ry: 0.9 - p * 1.6, rz: -0.12 + p * 0.2, x: 0, y: 0.1 - p * 0.2, s: 1.05 })}
             tint="#F08BF2"
+            logo={{ position: [0.62, -0.3, -2.2], scale: 0.42 }}
           />
         </div>
       </div>

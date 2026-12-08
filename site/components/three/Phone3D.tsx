@@ -94,15 +94,53 @@ function Studio({ tint = '#DA4BDD' }: { tint?: string }) {
   );
 }
 
-export function PhoneCanvas({ children, shadow = false, tint, className, fov = 22, ...phone }: PhonePose & { children?: ReactNode; shadow?: boolean; tint?: string; className?: string; fov?: number }) {
+export function PhoneCanvas({ children, shadow = false, tint, className, fov = 22, logo, ...phone }: PhonePose & { children?: ReactNode; shadow?: boolean; tint?: string; className?: string; fov?: number; logo?: { position: [number, number, number]; scale: number } }) {
   return (
     <Canvas className={className} dpr={[1, 1.75]} camera={{ position: [0, 0, 5], fov }} gl={{ antialias: true, alpha: true }} style={{ pointerEvents: 'none' }} eventSource={typeof document !== 'undefined' ? document.body : undefined} eventPrefix="client">
       <Suspense fallback={null}>
         <Studio tint={tint} />
         <PhoneModel {...phone} />
+        {logo && <LogoMark progress={phone.progress} position={logo.position} scale={logo.scale} />}
         {shadow && <ContactShadows position={[0, -1.05, 0]} opacity={0.35} scale={4} blur={2.6} far={2} />}
         {children}
       </Suspense>
     </Canvas>
+  );
+}
+
+useGLTF.preload('/models/logo.glb');
+
+/** The app mark as two glossy slabs. It turns slowly with scroll; the cards drift apart a little. */
+export function LogoMark({ progress, position = [0, 0, -1.5], scale = 1.4, spread = 0.35 }: { progress?: MotionValue<number>; position?: [number, number, number]; scale?: number; spread?: number }) {
+  const { scene } = useGLTF('/models/logo.glb');
+  const model = useMemo(() => scene.clone(true), [scene]);
+  const ref = useRef<THREE.Group>(null);
+  const parts = useRef<{ back?: THREE.Object3D; front?: THREE.Object3D }>({});
+  useEffect(() => {
+    model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const front = m.name.startsWith('Front');
+      m.material = new THREE.MeshPhysicalMaterial({ color: front ? '#DA4BDD' : '#7A2F7C', roughness: front ? 0.22 : 0.35, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.15, sheen: 0.6, sheenColor: new THREE.Color('#F08BF2') });
+      if (front) parts.current.front = m; else parts.current.back = m;
+    });
+  }, [model]);
+  const reduce = typeof window !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  useFrame((state, dt) => {
+    const g = ref.current; if (!g) return;
+    const p = progress?.get() ?? 0;
+    const t = reduce ? 0 : state.clock.elapsedTime;
+    const k = 1 - Math.pow(0.002, dt);
+    g.rotation.y = ease(g.rotation.y, -0.5 + p * 1.2 + Math.sin(t * 0.3) * 0.12, k);
+    g.rotation.x = ease(g.rotation.x, 0.25 - p * 0.4, k);
+    g.rotation.z = ease(g.rotation.z, Math.sin(t * 0.2) * 0.05, k);
+    const s = spread * (0.4 + p);
+    if (parts.current.front) parts.current.front.position.z = ease(parts.current.front.position.z, s, k);
+    if (parts.current.back) parts.current.back.position.z = ease(parts.current.back.position.z, -s, k);
+  });
+  return (
+    <group ref={ref} position={position} scale={scale}>
+      <primitive object={model} />
+    </group>
   );
 }

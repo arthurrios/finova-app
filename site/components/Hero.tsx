@@ -81,6 +81,7 @@ export function Hero({ d }: { d: Dict }) {
             progress={progress}
             pose={(p) => ({ rx: 0.1 - p * 0.5, ry: -0.42 + p * 0.9, rz: 0.06 - p * 0.1, x: 0, y: -0.02 + p * 0.5, s: 1 - p * 0.12 })}
             tint="#DA4BDD"
+            logo={{ position: [0.62, 0.5, -2.4], scale: 0.42 }}
           />
           <Float className="f-inst" depth={1.2} scroll={scrollYProgress} mx={mx} my={my} delay={0.7}>
             <span className="f-icon"><Phone size={18} /></span>

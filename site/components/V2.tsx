@@ -1,178 +1,169 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { motion, useInView, useReducedMotion } from 'motion/react';
+import { motion, useInView, useReducedMotion, useScroll, useTransform } from 'motion/react';
 import type { Dict } from '@/lib/content';
 import { Amount } from './Hide';
 import { AnimatedAmount } from './AnimatedAmount';
-import { Arrow, Check, File } from './icons';
+import { Check, File } from './icons';
+import { Mark } from './Logo';
 import { MeshGradient, PALETTES } from './MeshGradient';
 
 const ease = [0.22, 1, 0.36, 1] as const;
 const fmt = (v: number, locale: string, currency: string) =>
   new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: 2 }).format(v);
 
-function Wallets({ d }: { d: Dict }) {
+/* ---------- Wallets: two money cards that fan out, and a transfer that moves between them ---------- */
+function WalletsArt({ d }: { d: Dict }) {
   const ref = useRef<HTMLDivElement>(null);
-  const seen = useInView(ref, { once: true, amount: 0.5 });
   const reduce = useReducedMotion();
+  const seen = useInView(ref, { once: true, amount: 0.5 });
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start end', 'end start'] });
+  const rBack = useTransform(scrollYProgress, [0.1, 0.5], reduce ? [-10, -10] : [0, -10]);
+  const yBack = useTransform(scrollYProgress, [0.1, 0.5], reduce ? [-56, -56] : [0, -56]);
+  const xBack = useTransform(scrollYProgress, [0.1, 0.5], reduce ? [-36, -36] : [0, -36]);
+  const rFront = useTransform(scrollYProgress, [0.1, 0.5], reduce ? [6, 6] : [0, 6]);
+  const yFront = useTransform(scrollYProgress, [0.1, 0.5], reduce ? [40, 40] : [0, 40]);
+  const xFront = useTransform(scrollYProgress, [0.1, 0.5], reduce ? [36, 36] : [0, 36]);
   const pt = d.lang === 'pt';
-  const main = pt ? 37909.15 : 19309.62;
   const walletCur = pt ? 'USD' : 'EUR';
-  const walletAmt = 1945;
-  const rate = pt ? 5.765 : 1.081;
-  const t = d.v2.wallets;
-  // After the transfer lands, the wallet holds 1,000 more and the main balance has paid for it.
   const [moved, setMoved] = useState(false);
   useEffect(() => {
     if (!seen) return;
-    const id = setTimeout(() => setMoved(true), reduce ? 0 : 900);
+    const id = setTimeout(() => setMoved(true), reduce ? 0 : 1400);
     return () => clearTimeout(id);
   }, [seen, reduce]);
+  const main = pt ? 37909.15 : 19309.62;
   const cost = pt ? 5600 : 1081;
-  const mainNow = moved ? main - cost : main;
-  const walletNow = moved ? walletAmt + 1000 : walletAmt;
 
   return (
-    <div className="tile">
-      <div className="tile-copy">
-        <h3 className="h3">{t.title}</h3>
-        <p className="body">{t.body}</p>
-      </div>
-      <div className="wm" ref={ref}>
-        <div className="wm-head">{t.header.toUpperCase()}</div>
-        <div className="wm-row">
-          <span className="wm-badge">{pt ? 'R$' : '$'}</span>
-          <div>
-            <div className="wm-name">{t.main}</div>
-            <div className="wm-sub">{pt ? 'BRL' : 'USD'}</div>
-          </div>
-          <div className="wm-amt"><AnimatedAmount value={mainNow} d={d} from={main} duration={0.8} /></div>
+    <div className="art art-wallets" ref={ref}>
+      <motion.div className="money-card mc-main" style={{ rotate: rBack, y: yBack, x: xBack }}>
+        <div className="mc-top"><span>{d.v2.wallets.main}</span><Mark size={28} tone="dark" /></div>
+        <div className="mc-chip" />
+        <div className="mc-bottom">
+          <span className="mc-cur">{pt ? 'Real · BRL' : 'Dollar · USD'}</span>
+          <b className="mc-amt"><AnimatedAmount value={moved ? main - cost : main} d={d} from={main} duration={0.9} /></b>
         </div>
-        <div className="wm-row">
-          <span className="wm-badge">{pt ? 'US$' : '€'}</span>
-          <div>
-            <div className="wm-name">{t.wallet}</div>
-            <div className="wm-sub">
-              ≈ <Amount text={fmt(walletNow * rate, d.locale, d.currency)} />
-            </div>
-          </div>
-          <motion.div className="wm-amt" key={walletNow} initial={reduce ? false : { opacity: 0.4, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease }}>
-            <Amount text={fmt(walletNow, d.locale, walletCur)} />
-          </motion.div>
+      </motion.div>
+      <motion.div className="money-card mc-wallet" style={{ rotate: rFront, y: yFront, x: xFront }}>
+        <div className="mc-top"><span>{d.v2.wallets.wallet}</span><Mark size={28} /></div>
+        <div className="mc-chip" />
+        <div className="mc-bottom">
+          <span className="mc-cur">{pt ? 'Dólar · USD' : 'Euro · EUR'}</span>
+          <b className="mc-amt"><Amount text={fmt(moved ? 2945 : 1945, d.locale, walletCur)} /></b>
         </div>
-        <motion.div className="wm-transfer" initial={reduce ? false : { opacity: 0, y: 8 }} animate={seen ? { opacity: 1, y: 0 } : {}} transition={{ duration: 0.5, delay: 0.3, ease }}>
-          <div>
-            <small>{t.transfer}</small>
-            <Amount text={fmt(cost, d.locale, d.currency)} />
-          </div>
-          <Arrow size={18} className="wm-arrow" />
-          <div style={{ textAlign: 'right' }}>
-            <small>{t.rate} · {pt ? 'US$ 1 = R$ 5,60' : '€1 = $1.081'}</small>
-            <Amount text={fmt(1000, d.locale, walletCur)} />
-          </div>
-        </motion.div>
-        <div className="wm-total">
-          <span className="wm-sub">{t.total}</span>
-          <b>≈ <Amount text={fmt(mainNow + walletNow * rate, d.locale, d.currency)} /></b>
-        </div>
-      </div>
+      </motion.div>
+      <motion.div className="transfer-pill" initial={reduce ? false : { opacity: 0, scale: 0.9 }} animate={seen ? { opacity: 1, scale: 1 } : {}} transition={{ duration: 0.5, delay: 0.6, ease }}>
+        <Amount text={fmt(cost, d.locale, d.currency)} />
+        <span className="tp-track"><motion.i initial={{ left: '0%' }} animate={seen && !reduce ? { left: ['0%', '100%'] } : {}} transition={{ duration: 0.9, delay: 0.9, ease }} /></span>
+        <Amount text={fmt(1000, d.locale, walletCur)} />
+      </motion.div>
     </div>
   );
 }
 
-function Pdf({ d }: { d: Dict }) {
+/* ---------- PDF: a paper statement; each row lights up on the page and lands in the app list ---------- */
+function PdfArt({ d }: { d: Dict }) {
   const ref = useRef<HTMLDivElement>(null);
   const seen = useInView(ref, { once: true, amount: 0.4 });
   const reduce = useReducedMotion();
   const t = d.v2.pdf;
   const total = t.rows.reduce((a, r) => a + r[1], 0);
-  const per = 0.22;
-  const done = t.rows.length * per + 0.3;
+  const per = 0.32;
+  const [lit, setLit] = useState(reduce ? t.rows.length : -1);
+  useEffect(() => {
+    if (!seen || reduce) return;
+    let i = -1;
+    const id = setInterval(() => { i += 1; setLit(i); if (i >= t.rows.length) clearInterval(id); }, per * 1000);
+    return () => clearInterval(id);
+  }, [seen, reduce, t.rows.length]);
 
   return (
-    <div className="tile v2-pdf">
-      <div className="tile-copy">
-        <h3 className="h3">{t.title}</h3>
-        <p className="body">{t.body}</p>
-      </div>
-      <div className="pdf" ref={ref}>
-        <div className="pdf-page" aria-hidden="true">
-          <div className="pdf-file"><File size={14} /> {t.file}</div>
-          {Array.from({ length: 16 }).map((_, i) => (
-            <div key={i} className={`pdf-line ${i % 4 === 3 ? 'short' : ''}`} style={{ width: i % 4 === 3 ? undefined : `${70 + ((i * 37) % 30)}%` }} />
-          ))}
-          {!reduce && (
-            <motion.div className="pdf-scan" initial={{ top: '-40px', opacity: 0 }} animate={seen ? { top: ['-40px', '100%'], opacity: [1, 1, 0] } : {}} transition={{ duration: done, ease: 'linear' }} />
-          )}
-        </div>
-        <div>
-          <div className="pdf-rows">
-            {t.rows.map(([name, v], i) => (
-              <motion.div
-                key={name}
-                className="pdf-row"
-                initial={reduce ? false : { opacity: 0, x: -8 }}
-                animate={seen ? { opacity: 1, x: 0 } : {}}
-                transition={{ duration: 0.35, delay: 0.2 + i * per, ease }}
-              >
-                <span>{name}</span>
-                <b><Amount value={v} d={d} /></b>
-              </motion.div>
-            ))}
-            <div className="pdf-total">
-              <span>{t.total}</span>
-              <span>{seen ? <AnimatedAmount value={total} d={d} duration={done} /> : <Amount value={0} d={d} />}</span>
-            </div>
+    <div className="art art-pdf" ref={ref}>
+      <div className="paper">
+        <div className="paper-head"><File size={14} /> {t.file}</div>
+        <div className="paper-title">{d.lang === 'pt' ? 'Fatura · Banco Horizonte Black' : 'Statement · Northwind Gold'}</div>
+        {t.rows.map(([name, v], i) => (
+          <div key={name} className={`paper-row ${i === lit ? 'lit' : ''} ${i < lit ? 'done' : ''}`}>
+            <span>{name}</span>
+            <span className="num">{fmt(v, d.locale, d.currency)}</span>
           </div>
-          <motion.p className="pdf-check" initial={reduce ? false : { opacity: 0 }} animate={seen ? { opacity: 1 } : {}} transition={{ duration: 0.4, delay: done + 0.1 }}>
-            <Check size={16} /> {t.check}
-          </motion.p>
-        </div>
+        ))}
+        <div className="paper-total"><span>{t.total}</span><span className="num">{fmt(total, d.locale, d.currency)}</span></div>
+      </div>
+      <div className="import-list">
+        {t.rows.map(([name, v], i) => (
+          <motion.div key={name} className="il-row" initial={reduce ? false : { opacity: 0, x: -24, scale: 0.96 }} animate={i < lit || reduce ? { opacity: 1, x: 0, scale: 1 } : {}} transition={{ duration: 0.4, ease }}>
+            <span className="il-name">{name}</span>
+            <b><Amount value={v} d={d} /></b>
+          </motion.div>
+        ))}
+        <motion.div className="il-check" initial={reduce ? false : { opacity: 0, y: 6 }} animate={lit >= t.rows.length ? { opacity: 1, y: 0 } : {}} transition={{ duration: 0.4, ease }}>
+          <span className="f-check"><Check size={14} /></span>
+          <span>{t.check}</span>
+          <b className="num"><Amount value={total} d={d} /></b>
+        </motion.div>
       </div>
     </div>
   );
 }
 
-const DOTS = ['#DA4BDD', '#34D399', '#F59E0B', '#60A5FA', '#F87171', '#A1A2A1'];
+/* ---------- Categories: key tiles with the app's own icons; a new one is made and moved up ---------- */
+const ICONS = ['HomeMaintenance', 'Groceries', 'Meals', 'Travel', 'Fitness', 'Gifts', 'Healthcare', 'Education'];
+const NAMES = {
+  pt: ['Casa', 'Mercado', 'Restaurantes', 'Viagem', 'Academia', 'Presentes', 'Saúde', 'Educação'],
+  en: ['Home', 'Groceries', 'Eating out', 'Travel', 'Gym', 'Gifts', 'Health', 'Education'],
+};
 
-function Categories({ d }: { d: Dict }) {
+function CategoriesArt({ d }: { d: Dict }) {
   const ref = useRef<HTMLDivElement>(null);
-  const seen = useInView(ref, { once: true, amount: 0.6 });
+  const seen = useInView(ref, { once: true, amount: 0.5 });
   const reduce = useReducedMotion();
-  const t = d.v2.categories;
-  const base = t.items.filter((x) => x !== t.added);
-  // Step 0: the list without the new one. Step 1: it is created at the end. Step 2: it is moved up.
+  const names = NAMES[d.lang];
+  const pet = d.lang === 'pt' ? 'Pet' : 'Pet';
   const [stage, setStage] = useState(0);
   useEffect(() => {
     if (!seen) return;
     if (reduce) return setStage(2);
-    const a = setTimeout(() => setStage(1), 500);
-    const b = setTimeout(() => setStage(2), 1500);
+    const a = setTimeout(() => setStage(1), 600);
+    const b = setTimeout(() => setStage(2), 1700);
     return () => { clearTimeout(a); clearTimeout(b); };
   }, [seen, reduce]);
-  const list = stage === 0 ? base : stage === 1 ? [...base, t.added] : [base[0], t.added, ...base.slice(1)];
+  const base = ICONS.map((icon, i) => ({ icon, name: names[i], hidden: i === 7 && stage >= 1 }));
+  const newOne = { icon: 'Pet', name: pet, hidden: false };
+  const list = stage === 0 ? base : stage === 1 ? [...base, newOne] : [base[0], newOne, ...base.slice(1)];
 
   return (
-    <div className="tile">
-      <div className="tile-copy">
-        <h3 className="h3">{t.title}</h3>
-        <p className="body">{t.body}</p>
-      </div>
-      <div className="cats" ref={ref}>
-        {list.map((name, i) => (
-          <motion.span
+    <div className="art art-cats" ref={ref}>
+      <div className="keys">
+        {list.map((c) => (
+          <motion.div
             layout={!reduce}
-            key={name}
-            className={`cat ${name === t.added ? 'new' : ''}`}
-            initial={name === t.added && !reduce ? { opacity: 0, scale: 0.9 } : false}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.45, ease }}
+            key={c.name}
+            className={`key ${c.name === pet ? 'key-new' : ''} ${c.hidden ? 'key-hidden' : ''}`}
+            initial={c.name === pet && !reduce ? { opacity: 0, y: -40, rotateX: 40 } : false}
+            animate={{ opacity: c.hidden ? 0.35 : 1, y: 0, rotateX: 0 }}
+            transition={{ duration: 0.55, ease }}
           >
-            {name !== t.added && <span className="cat-dot" style={{ background: DOTS[i % DOTS.length] }} />}
-            {name}
-          </motion.span>
+            <span className="key-icon" style={{ WebkitMaskImage: `url(/icons/${c.icon}.svg)`, maskImage: `url(/icons/${c.icon}.svg)` }} />
+            <span className="key-name">{c.name}</span>
+          </motion.div>
         ))}
       </div>
+    </div>
+  );
+}
+
+function Row({ title, body, art, flip, index }: { title: string; body: string; art: React.ReactNode; flip?: boolean; index: string }) {
+  const reduce = useReducedMotion();
+  return (
+    <div className={`feature-row ${flip ? 'flip' : ''}`}>
+      <motion.div className="feature-copy" initial={reduce ? false : { opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.6 }} transition={{ duration: 0.6, ease }}>
+        <span className="feature-index num">{index}</span>
+        <h3 className="h2 feature-title">{title}</h3>
+        <p className="lead">{body}</p>
+      </motion.div>
+      <div className="feature-stage">{art}</div>
     </div>
   );
 }
@@ -183,15 +174,13 @@ export function V2({ d }: { d: Dict }) {
       <MeshGradient {...PALETTES.night} speed={0.7} />
       <div className="wrap">
         <div className="v2-head">
-          <p className="kicker">{d.v2.kicker}</p>
+          <p className="kicker"><Mark size={18} /> {d.v2.kicker}</p>
           <h2 className="h2">{d.v2.title}</h2>
           <p className="lead">{d.v2.body}</p>
         </div>
-        <div className="v2-grid">
-          <Wallets d={d} />
-          <Pdf d={d} />
-          <Categories d={d} />
-        </div>
+        <Row index="01" title={d.v2.wallets.title} body={d.v2.wallets.body} art={<WalletsArt d={d} />} />
+        <Row index="02" title={d.v2.pdf.title} body={d.v2.pdf.body} art={<PdfArt d={d} />} flip />
+        <Row index="03" title={d.v2.categories.title} body={d.v2.categories.body} art={<CategoriesArt d={d} />} />
       </div>
     </section>
   );

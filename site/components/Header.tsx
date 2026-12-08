@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { Dict } from '@/lib/content';
 import { APP_STORE_URL } from '@/lib/content';
+import { Logo } from './Logo';
 
 export function Header({ d }: { d: Dict }) {
   const [scrolled, setScrolled] = useState(false);
@@ -14,7 +15,7 @@ export function Header({ d }: { d: Dict }) {
   return (
     <header className="header" data-scrolled={scrolled}>
       <div className="wrap header-inner">
-        <a className="wordmark" href={`/${d.lang}`}>Nituva</a>
+        <a className="wordmark" href={`/${d.lang}`} aria-label="Nituva"><Logo tone={scrolled ? 'light' : 'dark'} /></a>
         <nav className="nav" aria-label="Main">
           <a href="#how">{d.nav.how}</a>
           <a href="#novo">{d.nav.new}</a>
