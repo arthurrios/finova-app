@@ -1144,7 +1144,9 @@ class MonthCarouselCell: UICollectionViewCell {
         let contentHeight = CGFloat(txsCount) * rowHeight + separatorHeight
         
         // Calculate available space dynamically based on the cell's height
-        let availableHeight = calculateAvailableHeightForTable()
+        let availableHeight = isWideLayout
+            ? calculateAvailableHeightForTable()
+            : roomAboveTabBar(for: transactionTableView) ?? calculateAvailableHeightForTable()
         let maxTableHeight = max(0, availableHeight)  // Ensure non-negative
         let finalHeight = min(contentHeight, maxTableHeight)
         
@@ -1305,7 +1307,9 @@ class MonthCarouselCell: UICollectionViewCell {
         let separatorHeight = CGFloat(max(0, txCount - 1)) * 1.0
         let contentHeight = CGFloat(txCount) * rowHeight + separatorHeight
 
-        let availableHeight = calculateAvailableHeightForTable()
+        let availableHeight = isWideLayout
+            ? calculateAvailableHeightForTable()
+            : roomAboveTabBar(for: transactionTableView) ?? calculateAvailableHeightForTable()
         let maxTableHeight = max(0, availableHeight)
 
         // Update height constraint
@@ -1652,7 +1656,9 @@ class MonthCarouselCell: UICollectionViewCell {
         let separatorHeight = CGFloat(max(0, count - 1)) * 1.0
         let contentHeight = CGFloat(count) * rowHeight + separatorHeight
 
-        let availableHeight = calculateAvailableHeightForAllocationsTable()
+        let availableHeight = isWideLayout
+            ? calculateAvailableHeightForAllocationsTable()
+            : roomAboveTabBar(for: allocationsTableView) ?? calculateAvailableHeightForAllocationsTable()
         let maxTableHeight = max(0, availableHeight)
         let finalHeight = min(contentHeight, maxTableHeight)
 
@@ -1679,7 +1685,7 @@ class MonthCarouselCell: UICollectionViewCell {
     private func applyAddButtonClearance(to table: UITableView, contentHeight: CGFloat, height: CGFloat) {
         // The list already ends above the floating tab bar (see `tabBarReserve`). Only the + button
         // can still sit over its end.
-        let clearance = listRunsUnderAddButton && tabBarReserve() == 0 ? Metrics.addButtonSize + Metrics.spacing6 : 0
+        let clearance = listRunsUnderAddButton && (isWideLayout || tabBarOverlap() == 0) ? Metrics.addButtonSize + Metrics.spacing6 : 0
         let scrolls = contentHeight + clearance > height
         table.isScrollEnabled = scrolls
         let bottom = scrolls ? clearance : 0
@@ -1687,11 +1693,26 @@ class MonthCarouselCell: UICollectionViewCell {
         if table.contentInset.bottom != bottom { table.contentInset.bottom = bottom }
     }
 
-    /// The height a list leaves free at the page's end, so it stops above the floating tab bar.
+    /// The height a list leaves free at the page's end, so it stops just above the floating tab bar.
+    /// The bar's top edge is the top of the +. The page already keeps `Metrics.spacing4` free below
+    /// the list, so that part is taken back: the list ends `Metrics.spacing1` above the + (Arthur:
+    /// "almost touching the plus").
     private func tabBarReserve() -> CGFloat {
         guard !isWideLayout else { return 0 }
         let overlap = tabBarOverlap()
-        return overlap > 0 ? overlap + Metrics.spacing2 : 0
+        return overlap > 0 ? max(0, overlap + Metrics.spacing1 - Metrics.spacing4) : 0
+    }
+
+    /// The room a list has from its real top edge down to `Metrics.spacing1` above the + (the tab
+    /// bar's top edge), read from the laid-out frames. Arthur: the list ends "almost touching the
+    /// plus". The height sums above only guess the layout and missed by about 10 pt, so they are the
+    /// fallback before the first layout. nil where there is no floating tab bar (wide layout).
+    private func roomAboveTabBar(for table: UITableView) -> CGFloat? {
+        guard !isWideLayout, let window, table.window != nil,
+              let bar = Self.findTabBar(in: window), !bar.isHidden, bar.alpha > 0 else { return nil }
+        let barTop = bar.convert(bar.bounds, to: window).minY
+        let listTop = table.convert(table.bounds, to: window).minY
+        return max(0, barTop - Metrics.spacing1 - listTop)
     }
 
     /// How far the floating tab bar reaches up over this page, in points (0 where there is none).
