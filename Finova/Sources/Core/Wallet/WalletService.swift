@@ -438,12 +438,17 @@ final class WalletService {
       INSERT INTO WalletEntries (uuid, wallet_uuid, kind, amount_minor, date, title, category,
         transfer_uuid, rate_micros, counter_currency, counter_amount_minor, user_id, created_at, updated_at,
         market_rate_micros, cost_spread_micros, cost_fee_bps, cost_iof_bps, cost_fixed_fee_minor,
-        cost_fixed_fee_currency, fee_main_minor, iof_main_minor)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        cost_fixed_fee_currency, fee_main_minor, iof_main_minor,
+        series_uuid, series_kind, series_period, installment_number, total_installments, original_amount_minor,
+        business_day_rule, unadjusted_date, credit_card_uuid, statement_uuid)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
       """, [e.uuid, e.walletUuid, e.kind.rawValue, e.amountMinor, e.date, e.title, e.category,
             e.transferUuid, e.rateMicros, e.counterCurrency, e.counterAmountMinor, user, nowEpoch, nowEpoch,
             e.marketRateMicros, e.costs?.spreadMicros, e.costs?.feeBps, e.costs?.iofBps,
-            e.costs?.fixedFeeMinor, e.costs?.fixedFeeCurrency, e.feeMainMinor, e.iofMainMinor])
+            e.costs?.fixedFeeMinor, e.costs?.fixedFeeCurrency, e.feeMainMinor, e.iofMainMinor,
+            e.series?.uuid, e.series?.kind.rawValue, e.series?.period, e.series?.installmentNumber,
+            e.series?.totalInstallments, e.series?.originalAmountMinor,
+            e.businessDayRule?.rawValue, e.unadjustedDate, e.creditCardUuid, e.statementUuid])
   }
 
   static func wallet(from r: [String: Any]) -> Wallet? {
@@ -478,7 +483,22 @@ final class WalletService {
           iofBps: r["cost_iof_bps"] as? Int, fixedFeeMinor: r["cost_fixed_fee_minor"] as? Int ?? 0,
           fixedFeeCurrency: r["cost_fixed_fee_currency"] as? String),
       feeMainMinor: r["fee_main_minor"] as? Int, iofMainMinor: r["iof_main_minor"] as? Int,
-      splitOfTransactionId: r["split_of_tx_id"] as? Int, splitSourceMinor: r["split_source_minor"] as? Int)
+      splitOfTransactionId: r["split_of_tx_id"] as? Int, splitSourceMinor: r["split_source_minor"] as? Int,
+      series: seriesInfo(from: r),
+      businessDayRule: (r["business_day_rule"] as? String).flatMap(BusinessDayRule.init(rawValue:)),
+      unadjustedDate: r["unadjusted_date"] as? Int,
+      creditCardUuid: r["credit_card_uuid"] as? String, statementUuid: r["statement_uuid"] as? String)
+  }
+
+  /// Nil unless the row names its series, its kind and its month (a half-written row reads as a
+  /// one-off rather than as a broken series).
+  static func seriesInfo(from r: [String: Any]) -> WalletSeriesInfo? {
+    guard let uuid = r["series_uuid"] as? String,
+          let kind = (r["series_kind"] as? String).flatMap(WalletSeriesKind.init(rawValue:)),
+          let period = r["series_period"] as? Int else { return nil }
+    return WalletSeriesInfo(
+      uuid: uuid, kind: kind, period: period, installmentNumber: r["installment_number"] as? Int,
+      totalInstallments: r["total_installments"] as? Int, originalAmountMinor: r["original_amount_minor"] as? Int)
   }
 }
 

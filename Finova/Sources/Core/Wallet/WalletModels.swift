@@ -68,9 +68,35 @@ struct WalletEntry: Equatable {
   /// currency (what the user typed). Nil on every other entry.
   var splitOfTransactionId: Int? = nil
   var splitSourceMinor: Int? = nil
+  /// Repeat or installments (docs/wallet-series-plan.md §2). Nil on a one-off entry.
+  var series: WalletSeriesInfo? = nil
+  /// The rule that moved `date` off a weekend, and the date the user picked. Nil = exact date.
+  var businessDayRule: BusinessDayRule? = nil
+  var unadjustedDate: Int? = nil
+  /// Paid by a card in the wallet's currency (Q1 = 4A). Nil = paid from the wallet itself.
+  var creditCardUuid: String? = nil
+  var statementUuid: String? = nil
 
   var signedAmount: Int { kind == .adjustment ? amountMinor : kind.sign * amountMinor }
   var monthAnchor: Int { Date(timeIntervalSince1970: TimeInterval(date)).monthAnchor }
+}
+
+enum WalletSeriesKind: String {
+  case recurring
+  case installments
+}
+
+/// Where one entry sits in a repeat or installment series.
+struct WalletSeriesInfo: Equatable {
+  /// The uuid of the series' first entry.
+  let uuid: String
+  let kind: WalletSeriesKind
+  /// The month this row was scheduled for: its identity inside the series.
+  let period: Int
+  var installmentNumber: Int? = nil
+  var totalInstallments: Int? = nil
+  /// Installments: the full purchase amount.
+  var originalAmountMinor: Int? = nil
 }
 
 /// One side of a transfer: the main balance or a wallet.
