@@ -57,8 +57,8 @@ export function HowItWorks({ d }: { d: Dict }) {
           <h2 className="h2">{d.how.title}</h2>
         </div>
         <PillReveal>{(open) => <BudgetRing open={open} hidden={hidden} {...(d.lang === 'pt'
-          ? { total: 'R$23.0k', used: { share: 0.675, text: 'R$15.5k' }, unallocated: 'R$10.4k', labels: { total: 'Orçamento total', used: 'Usado', unallocated: 'Não alocado' } }
-          : { total: '$11.0k', used: { share: 0.695, text: '$7.6k' }, unallocated: '$3.4k', labels: { total: 'Total budget', used: 'Used', unallocated: 'Unallocated' } })} />}</PillReveal>
+          ? { total: 'R$23.0k', used: { share: 15522.22 / 23000, text: 'R$15.5k' }, unallocated: 'R$10.4k', allocated: 1 - 10396 / 23000, labels: { total: 'Orçamento total', used: 'Usado', unallocated: 'Não alocado' } }
+          : { total: '$11.0k', used: { share: 7643.21 / 11000, text: '$7.6k' }, unallocated: '$3.4k', allocated: 1 - 3361 / 11000, labels: { total: 'Total budget', used: 'Used', unallocated: 'Unallocated' } })} />}</PillReveal>
       </div>
       <div className="how-track" ref={ref} style={{ height: `${n * 90}vh` }}>
         <div className="how-sticky wrap">

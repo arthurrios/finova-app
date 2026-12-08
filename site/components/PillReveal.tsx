@@ -87,8 +87,8 @@ const arc = (r: number, a0: number, a1: number) => {
 };
 
 /** Allocations around the outside, money used on the inside, the total in the middle. */
-export function BudgetRing({ open, total, used, unallocated, labels, hidden }: {
-  open: boolean; total: string; used: { share: number; text: string }; unallocated: string;
+export function BudgetRing({ open, total, used, unallocated, allocated, labels, hidden }: {
+  open: boolean; total: string; used: { share: number; text: string }; unallocated: string; allocated: number;
   labels: { total: string; used: string; unallocated: string }; hidden: boolean;
 }) {
   const reduce = useReducedMotion();
@@ -97,7 +97,10 @@ export function BudgetRing({ open, total, used, unallocated, labels, hidden }: {
   const turn = useTransform(scrollYProgress, [0, 1], reduce ? [0, 0] : [-18, 18]);
   const START = -150, SWEEP = 300, GAP = 2.2;
   // Category allocations (share of the budget), biggest first; the rest is not allocated yet.
-  const shares = [0.17, 0.08, 0.07, 0.06, 0.05, 0.045, 0.04, 0.035, 0.03, 0.025];
+  // Scaled so the grey rest is exactly the unallocated share printed beside the ring.
+  const base = [0.17, 0.08, 0.07, 0.06, 0.05, 0.045, 0.04, 0.035, 0.03, 0.025];
+  const sum = base.reduce((a, b) => a + b, 0);
+  const shares = base.map((s) => (s * allocated) / sum);
   const tones = ['#DA4BDD', '#B23BB5', '#A0369F', '#93318F', '#862D84', '#7A2A79', '#6E266D', '#632262', '#581E57', '#4D1A4C'];
   let at = START;
   const segs = shares.map((s, i) => { const a0 = at, a1 = at + s * SWEEP - GAP; at += s * SWEEP; return { d: arc(38, a0, a1), c: tones[i], i }; });
