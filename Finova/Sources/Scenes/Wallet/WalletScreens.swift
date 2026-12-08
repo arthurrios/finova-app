@@ -1115,7 +1115,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   /// Fills the back of the card from this currency's budget and categories.
   private func updateBudgetFace(model: MonthBudgetCardType) {
     let lines = service.categoryLines(currency: currency, month: month)
-    func category(_ key: String) -> TransactionCategory? { TransactionCategory.allCases.first { $0.key == key } }
+    func category(_ key: String) -> TransactionCategory? { TransactionCategory.stored(key)}
     let allocations = lines.filter { $0.allocated > 0 }.compactMap { line in
       category(line.categoryKey).map {
         BudgetAllocation(monthDate: month, category: $0, allocatedAmount: line.allocated, usedAmount: line.used)
@@ -1315,7 +1315,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     let categoryKey = splitRow?.category ?? e.category
     let category: TransactionCategory = e.transferUuid != nil && splitRow == nil
       ? .transfer
-      : (TransactionCategory.allCases.first { $0.key == categoryKey } ?? (incoming ? .salary : .miscellaneous))
+      : (TransactionCategory.stored(categoryKey) ?? (incoming ? .salary : .miscellaneous))
     cell.configure(with: TransactionCellConfiguration(
       category: category, title: title(of: e), date: Date(timeIntervalSince1970: TimeInterval(e.date)),
       value: abs(e.signedAmount), transactionType: incoming ? .income : .expense, transactionMode: .normal,

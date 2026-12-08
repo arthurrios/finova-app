@@ -107,14 +107,14 @@ final class MerchantRuleSet {
         for token in tokens {
             guard let bucket = byLeadingToken[String(token)] else { continue }
             for rule in bucket where rule.matches(normalizedTitle, type: type) {
-                if let category = TransactionCategory.allCases.first(where: { $0.key == rule.category }) {
+                if let category = TransactionCategory.lookup(rule.category) {
                     return category
                 }
             }
         }
 
         for rule in unbucketable where rule.matches(normalizedTitle, type: type) {
-            if let category = TransactionCategory.allCases.first(where: { $0.key == rule.category }) {
+            if let category = TransactionCategory.lookup(rule.category) {
                 return category
             }
         }

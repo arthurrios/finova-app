@@ -431,7 +431,7 @@ final class BudgetAllocationService {
             guard !allocatedCategoryKeys.contains(categoryKey), amount > 0 else { continue }
 
             // Find the category enum
-            if let category = TransactionCategory.allCases.first(where: { $0.key == categoryKey }) {
+            if let category = TransactionCategory.stored(categoryKey) {
                 unallocatedSpending.append(UnallocatedCategorySpending(
                     category: category,
                     spentAmount: amount,

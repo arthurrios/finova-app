@@ -122,9 +122,7 @@ final class FoundationModelsCategorizer: TransactionCategorizing {
                     let title = chunk[item.id]
                     // Defence in depth: guided generation should make this impossible, but an
                     // unresolvable key is dropped rather than guessed at.
-                    guard let category = TransactionCategory.allCases.first(where: {
-                        $0.key == item.category.rawValue
-                    }) else { continue }
+                    guard let category = TransactionCategory.lookup(item.category.rawValue) else { continue }
                     for rowId in byTitle[title] ?? [] { resolved[rowId] = category }
                 }
             } catch {

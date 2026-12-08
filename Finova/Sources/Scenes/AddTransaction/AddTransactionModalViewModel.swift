@@ -51,8 +51,7 @@ final class AddTransactionModalViewModel {
     let timestamp = Int(effectiveDate.timeIntervalSince1970)
 
     guard
-      let category = TransactionCategory.allCases
-        .first(where: { $0.key == categoryKey })
+      let category = TransactionCategory.stored(categoryKey)
     else {
       return .failure(TransactionError.invalidCategory)
     }
@@ -200,8 +199,7 @@ final class AddTransactionModalViewModel {
     }
 
     guard
-      let category = TransactionCategory.allCases
-        .first(where: { $0.key == categoryKey })
+      let category = TransactionCategory.stored(categoryKey)
     else {
       completion(.failure(TransactionError.invalidCategory))
       return
@@ -334,8 +332,7 @@ final class AddTransactionModalViewModel {
     }
 
     guard
-      let category = TransactionCategory.allCases
-        .first(where: { $0.key == data.category })
+      let category = TransactionCategory.stored(data.category)
     else {
       return .failure(TransactionError.invalidCategory)
     }
@@ -486,8 +483,7 @@ final class AddTransactionModalViewModel {
     }
 
     guard
-      let category = TransactionCategory.allCases
-        .first(where: { $0.key == data.category })
+      let category = TransactionCategory.stored(data.category)
     else {
       completion(.failure(TransactionError.invalidCategory))
       return
@@ -644,7 +640,7 @@ final class AddTransactionModalViewModel {
   ) -> Result<Void, Error> {
 
     guard
-      let transactionCategory = TransactionCategory.allCases.first(where: { $0.key == categoryKey })
+      let transactionCategory = TransactionCategory.stored(categoryKey)
     else {
       return .failure(TransactionError.invalidCategory)
     }
@@ -767,9 +763,7 @@ final class AddTransactionModalViewModel {
     Void, Error
   > {
     guard
-      let transactionCategory = TransactionCategory.allCases.first(where: {
-        $0.key == data.category
-      })
+      let transactionCategory = TransactionCategory.stored(data.category)
     else {
       return .failure(TransactionError.invalidCategory)
     }
@@ -1023,7 +1017,7 @@ final class AddTransactionModalViewModel {
   ) -> Result<Void, Error> {
 
     guard
-      let transactionCategory = TransactionCategory.allCases.first(where: { $0.key == categoryKey })
+      let transactionCategory = TransactionCategory.stored(categoryKey)
     else {
       return .failure(TransactionError.invalidCategory)
     }
@@ -1122,9 +1116,7 @@ final class AddTransactionModalViewModel {
     -> Result<Void, Error>
   {
     guard
-      let transactionCategory = TransactionCategory.allCases.first(where: {
-        $0.key == data.category
-      })
+      let transactionCategory = TransactionCategory.stored(data.category)
     else {
       return .failure(TransactionError.invalidCategory)
     }
@@ -1195,7 +1187,7 @@ final class AddTransactionModalViewModel {
   ) -> Result<Void, Error> {
 
     guard
-      let transactionCategory = TransactionCategory.allCases.first(where: { $0.key == categoryKey })
+      let transactionCategory = TransactionCategory.stored(categoryKey)
     else {
       return .failure(TransactionError.invalidCategory)
     }
@@ -1292,7 +1284,7 @@ final class AddTransactionModalViewModel {
     completion: @escaping (Result<Void, Error>) -> Void
   ) {
     guard
-      let transactionCategory = TransactionCategory.allCases.first(where: { $0.key == categoryKey })
+      let transactionCategory = TransactionCategory.stored(categoryKey)
     else {
       completion(.failure(TransactionError.invalidCategory))
       return

@@ -252,7 +252,7 @@ extension ImportPlan {
 
     private func resolveCategory(row: ImportRow, override: RowOverride?) -> TransactionCategory {
         if let key = override?.categoryKey,
-           let category = TransactionCategory.allCases.first(where: { $0.key == key }) {
+           let category = TransactionCategory.lookup(key) {
             return category
         }
         return row.categorySuggestion?.category ?? .miscellaneous

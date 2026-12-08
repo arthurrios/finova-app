@@ -55,11 +55,11 @@ enum WalletText {
 
   static func categoryName(_ key: String?) -> String? {
     guard let key else { return nil }
-    return TransactionCategory.allCases.first { $0.key == key }?.description
+    return TransactionCategory.stored(key)?.description
   }
 
   static func categoryIcon(_ key: String?, type: TransactionType) -> UIImage? {
-    let category = TransactionCategory.allCases.first { $0.key == key } ?? .miscellaneous
+    let category = TransactionCategory.stored(key) ?? .miscellaneous
     return UIImage(named: category.iconName(for: type))?.withRenderingMode(.alwaysTemplate)
   }
 }

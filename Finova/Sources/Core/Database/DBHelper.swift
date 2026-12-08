@@ -99,6 +99,7 @@ class DBHelper {
             try migrateImportColumns()
             try migrateForeignCurrencyColumns()
             try migrateWalletTables()
+            try migrateCategoriesTable()
             createMissingIndexes()
             isInitialized = true
             performUuidBackfillV1()
@@ -6388,6 +6389,36 @@ class DBHelper {
             CREATE INDEX IF NOT EXISTS idx_tx_wallet_transfer
                 ON Transactions(wallet_transfer_uuid) WHERE wallet_transfer_uuid IS NOT NULL;
             """, nil, nil, nil)
+    }
+
+    /// User categories (2.0). One row per category per user; `key` is what `Transactions.category`
+    /// and every `category_key` column already store, so the 27 defaults are seeded (per user, by
+    /// `CategoryRepository.ensureBuiltIns`) with today's keys and no existing row changes. Rows are
+    /// never hard-deleted (`is_deleted`), so a future sync has its tombstone.
+    private func migrateCategoriesTable() throws {
+        let sql = """
+            CREATE TABLE IF NOT EXISTS Categories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                key TEXT NOT NULL,
+                uuid TEXT NOT NULL,
+                is_builtin INTEGER NOT NULL DEFAULT 0,
+                name TEXT,
+                name_language TEXT,
+                icon_asset TEXT,
+                color_index INTEGER,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                is_hidden INTEGER NOT NULL DEFAULT 0,
+                user_id TEXT, created_at INTEGER, updated_at INTEGER, is_deleted INTEGER NOT NULL DEFAULT 0,
+                ck_record_id TEXT, ck_modified_at INTEGER, ck_system_fields BLOB,
+                sync_status TEXT DEFAULT 'pending', rev INTEGER NOT NULL DEFAULT 0, rev_device TEXT
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_user_key
+                ON Categories(IFNULL(user_id, ''), key);
+            CREATE INDEX IF NOT EXISTS idx_alloc_category ON BudgetAllocations(category_key);
+            """
+        if sqlite3_exec(db, sql, nil, nil, nil) != SQLITE_OK {
+            throw DBError.prepareFailed(message: String(cString: sqlite3_errmsg(db)))
+        }
     }
 
     /// Ids of the main-currency legs of wallet transfers. They move money between the user's own

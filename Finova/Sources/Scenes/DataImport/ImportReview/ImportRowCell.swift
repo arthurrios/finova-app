@@ -136,7 +136,10 @@ final class ImportRowCell: UITableViewCell {
     ) {
         titleLabel.text = title
         categoryIconView.image = UIImage(systemName: category.iconName)
-        categoryIconView.tintColor = isIncluded ? category.color : Colors.gray400
+        categoryIconView.tintColor = isIncluded
+            ? (CategoryCatalog.shared.hasCustomColor(category) ? category.color
+               : (category.builtIn?.legacyColor ?? category.color))
+            : Colors.gray400
 
         includeButton.setImage(
             UIImage(systemName: isIncluded ? "checkmark.circle.fill" : "circle"), for: .normal)

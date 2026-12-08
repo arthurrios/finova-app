@@ -140,7 +140,7 @@ final class ImportReviewViewModel {
 
     func category(for row: ImportRow) -> TransactionCategory {
         if let key = overrides.override(for: row.fingerprint)?.categoryKey,
-           let category = TransactionCategory.allCases.first(where: { $0.key == key }) {
+           let category = TransactionCategory.lookup(key) {
             return category
         }
         return row.categorySuggestion?.category ?? .miscellaneous

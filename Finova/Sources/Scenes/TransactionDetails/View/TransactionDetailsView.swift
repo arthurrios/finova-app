@@ -1116,7 +1116,8 @@ final class TransactionDetailsView: UIView {
 
     // Configure main info with transaction table cell styling
     let iconName = viewModel.transaction.category.iconName(for: viewModel.transaction.type)
-    categoryIconView.image = UIImage(named: iconName)
+    categoryIconView.image = UIImage(named: iconName)?.withRenderingMode(.alwaysTemplate)
+    categoryIconView.tintColor = viewModel.transaction.category.color
 
     categoryLabel.text = viewModel.getCategoryDisplayName()
 

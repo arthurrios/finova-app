@@ -88,7 +88,7 @@ final class TransactionDetailsViewModel {
   }
 
   func getCategoryDisplayName() -> String {
-    return transaction.category.rawValue.localized
+    return transaction.category.displayName
   }
 
   func getTransactionTypeColor() -> UIColor {

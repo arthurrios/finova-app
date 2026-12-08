@@ -1337,6 +1337,7 @@ private struct ExpenseRow: View {
                 IconBox {
                     if let icon = UIImage(named: transaction.category.iconName(for: transaction.type)) {
                         Image(uiImage: icon).resizable().renderingMode(.template).scaledToFit()
+                            .foregroundStyle(Color(transaction.category.color))
                     }
                 }
                 VStack(alignment: .leading, spacing: Metrics.spacing1) {
@@ -1438,6 +1439,7 @@ private struct FilterIcon: View {
         case .category(let category):
             if let icon = UIImage(named: category.iconName) {
                 Image(uiImage: icon).resizable().renderingMode(.template).scaledToFit()
+                    .foregroundStyle(Color(category.color))
             }
         }
     }

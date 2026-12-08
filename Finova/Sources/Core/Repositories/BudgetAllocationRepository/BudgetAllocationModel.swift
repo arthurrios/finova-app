@@ -132,9 +132,7 @@ struct BudgetAllocation: Identifiable {
     init(from model: BudgetAllocationModel) {
         self.dbId = model.id
         self.monthDate = model.monthDate
-        self.category = TransactionCategory.allCases.first {
-            $0.key == model.categoryKey
-        } ?? .miscellaneous
+        self.category = TransactionCategory.stored(model.categoryKey) ?? .miscellaneous
         self.allocatedAmount = model.allocatedAmount
         self.isRecurring = model.isRecurring
         self.parentAllocationId = model.parentAllocationId
