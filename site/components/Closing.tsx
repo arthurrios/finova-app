@@ -27,7 +27,7 @@ export function Footer({ d }: { d: Dict }) {
   return (
     <footer className="footer">
       <div className="wrap footer-inner">
-        <span className="wordmark"><Logo tone="dark" /></span>
+        <span className="wordmark"><Logo tile /></span>
         <nav className="footer-links" aria-label="Footer">
           <a href="/privacidade">{d.footer.privacy}</a>
           <a href="/delete-account">{d.footer.deleteAccount}</a>

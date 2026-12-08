@@ -22,11 +22,12 @@ function screenGeo(w: number, h: number, r: number) {
   return g;
 }
 
+const btnMat = new THREE.MeshStandardMaterial({ color: '#2a2a2e', metalness: 0.7, roughness: 0.3 });
 const body = new THREE.MeshPhysicalMaterial({ color: '#1d1d20', metalness: 0.65, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.2 });
 const ease = (a: number, b: number, k: number) => a + (b - a) * k;
 
-/** A slab device (iPad or iPhone): body, screen, and an island on the phone. */
-function Slab({ tex, w, h, d, r, bezel, island }: { tex: THREE.Texture; w: number; h: number; d: number; r: number; bezel: number; island?: boolean }) {
+/** A slab device (iPad or iPhone): body and screen; the phone also gets its island and side buttons. */
+function Slab({ tex, w, h, d, r, bezel, island, buttons }: { tex: THREE.Texture; w: number; h: number; d: number; r: number; bezel: number; island?: boolean; buttons?: boolean }) {
   const geo = useMemo(() => screenGeo(w - bezel * 2, h - bezel * 2, Math.max(0.01, r - bezel * 0.6)), [w, h, r, bezel]);
   const mat = useMemo(() => new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }), [tex]);
   return (
@@ -34,57 +35,119 @@ function Slab({ tex, w, h, d, r, bezel, island }: { tex: THREE.Texture; w: numbe
       <RoundedBox args={[w, h, d]} radius={r} smoothness={5} material={body} />
       <mesh geometry={geo} material={mat} position={[0, 0, d / 2 + 0.002]} />
       {island && (
-        <mesh position={[0, h / 2 - bezel - 0.05, d / 2 + 0.004]}>
-          <planeGeometry args={[w * 0.3, 0.055]} />
+        <mesh position={[0, h / 2 - bezel - 0.055, d / 2 + 0.004]} rotation={[0, 0, Math.PI / 2]} scale={[1, 1, 0.1]}>
+          <capsuleGeometry args={[0.03, (w - bezel * 2) * 0.31 - 0.06, 8, 16]} />
           <meshBasicMaterial color="#000" />
         </mesh>
+      )}
+      {buttons && (
+        <>
+          <mesh material={btnMat} position={[-w / 2 - 0.004, h * 0.27, 0]}><boxGeometry args={[0.012, 0.07, d * 0.5]} /></mesh>
+          <mesh material={btnMat} position={[-w / 2 - 0.004, h * 0.15, 0]}><boxGeometry args={[0.012, 0.13, d * 0.5]} /></mesh>
+          <mesh material={btnMat} position={[-w / 2 - 0.004, h * 0.04, 0]}><boxGeometry args={[0.012, 0.13, d * 0.5]} /></mesh>
+          <mesh material={btnMat} position={[w / 2 + 0.004, h * 0.12, 0]}><boxGeometry args={[0.012, 0.2, d * 0.5]} /></mesh>
+        </>
       )}
     </group>
   );
 }
 
+/** A rectangle with round corners on the left (rl) and on the right (rr), centred on 0. */
+function sideShape(w: number, h: number, rl: number, rr: number) {
+  const s = new THREE.Shape();
+  const x = -w / 2, y = -h / 2;
+  s.moveTo(x + rl, y); s.lineTo(x + w - rr, y);
+  if (rr) s.quadraticCurveTo(x + w, y, x + w, y + rr);
+  s.lineTo(x + w, y + h - rr);
+  if (rr) s.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  s.lineTo(x + rl, y + h);
+  if (rl) s.quadraticCurveTo(x, y + h, x, y + h - rl);
+  s.lineTo(x, y + rl);
+  if (rl) s.quadraticCurveTo(x, y, x + rl, y);
+  return s;
+}
+
+/** The same shape as a flat screen, with UVs from 0 to 1. */
+function sideScreen(w: number, h: number, rl: number, rr: number) {
+  const g = new THREE.ShapeGeometry(sideShape(w, h, rl, rr), 12);
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) { uv[i * 2] = (pos.getX(i) + w / 2) / w; uv[i * 2 + 1] = (pos.getY(i) + h / 2) / h; }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+
+/** A device half: flat body, round corners only away from the hinge. Front face at z = 0. */
+function sideBody(w: number, h: number, d: number, rl: number, rr: number) {
+  const bev = 0.008;
+  const g = new THREE.ExtrudeGeometry(sideShape(w - bev * 2, h - bev * 2, Math.max(0, rl - bev), Math.max(0, rr - bev)), {
+    depth: d - bev * 2, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 3, curveSegments: 16,
+  });
+  g.translate(0, 0, -d + bev);
+  return g;
+}
+
 /**
- * The iPhone Duo: two halves on a vertical hinge. Closed, the right half lies over the left one and
- * shows the outer screen. Open, both halves lie flat and share the inner screen.
+ * The iPhone Duo, shaped from Xcode's own Duo simulator (outer screen 466 x 678 pt, inner 1780 x 1252).
+ * It opens like a book. Closed, the left half lies on the right half: its back shows the outer screen,
+ * and the hinge spine is on the left. Open, the two halves make one wide screen with a thin crease.
  */
 function Duo({ inner, outer, fold }: { inner: THREE.Texture; outer: THREE.Texture; fold: React.MutableRefObject<number> }) {
-  const W = 1.06, H = 1.5, D = 0.045, R = 0.09, B = 0.03;
+  const W = 1.07, H = 1.5, D = 0.04, R = 0.17, B = 0.03;
+  const SW = W - B, SH = H - B * 2; // a screen half: bezel on the outer edge only, none at the hinge
   const hinge = useRef<THREE.Group>(null);
   const root = useRef<THREE.Group>(null);
+  const spine = useRef<THREE.Mesh>(null);
   const [left, right] = useMemo(() => {
     const a = inner.clone(), b = inner.clone();
     a.repeat.set(0.5, 1); a.offset.set(0, 0); b.repeat.set(0.5, 1); b.offset.set(0.5, 0);
     a.needsUpdate = b.needsUpdate = true;
     return [a, b];
   }, [inner]);
-  const half = useMemo(() => screenGeo(W - B * 2, H - B * 2, 0.06), []);
+  const geo = useMemo(() => ({
+    bodyL: sideBody(W, H, D, R, 0),
+    bodyR: sideBody(W, H, D, 0, R),
+    scrL: sideScreen(SW, SH, R - B, 0),
+    scrR: sideScreen(SW, SH, 0, R - B),
+    // Seen from the back the halves swap sides, so the outer screen's round corners are on its right.
+    out: sideScreen(W - B * 2.6, SH, 0, R - B),
+  }), [SW, SH]);
   const mats = useMemo(() => [left, right, outer].map((t) => new THREE.MeshBasicMaterial({ map: t, toneMapped: false })), [left, right, outer]);
+  const btn = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a2a2e', metalness: 0.7, roughness: 0.3 }), []);
 
   useFrame(() => {
     const open = fold.current; // 0 closed .. 1 open
-    if (hinge.current) hinge.current.rotation.y = -Math.PI * (1 - open);
-    if (root.current) root.current.position.x = (W / 2) * (1 - open);
+    if (hinge.current) hinge.current.rotation.y = Math.PI * (1 - open);
+    if (root.current) root.current.position.x = -(W / 2) * (1 - open);
+    if (spine.current) { const c = 1 - open; spine.current.scale.set(c, 1, c); spine.current.visible = c > 0.02; }
   });
 
   return (
     <group ref={root}>
-      {/* left half */}
-      <group position={[-W / 2, 0, 0]}>
-        <RoundedBox args={[W, H, D]} radius={R} smoothness={5} material={body} />
-        <mesh geometry={half} material={mats[0]} position={[0, 0, D / 2 + 0.002]} />
+      {/* right half stays still; the buttons sit on it, as in the simulator's frame */}
+      <group position={[W / 2, 0, 0]}>
+        <mesh geometry={geo.bodyR} material={body} />
+        <mesh geometry={geo.scrR} material={mats[1]} position={[-B / 2, 0, 0.002]} />
+        <mesh material={btn} position={[-W / 2 + W * 0.43, H / 2 + 0.006, -D / 2]}><boxGeometry args={[W * 0.12, 0.014, D * 0.55]} /></mesh>
+        <mesh material={btn} position={[-W / 2 + W * 0.6, H / 2 + 0.006, -D / 2]}><boxGeometry args={[W * 0.12, 0.014, D * 0.55]} /></mesh>
+        <mesh material={btn} position={[W / 2 + 0.006, H / 2 - H * 0.32, -D / 2]}><boxGeometry args={[0.014, H * 0.14, D * 0.55]} /></mesh>
       </group>
-      {/* right half turns on the hinge at the front edge */}
-      <group ref={hinge} position={[0, 0, D / 2]}>
-        <group position={[W / 2, 0, -D / 2]}>
-          <RoundedBox args={[W, H, D]} radius={R} smoothness={5} material={body} />
-          <mesh geometry={half} material={mats[1]} position={[0, 0, D / 2 + 0.002]} />
-          <mesh geometry={half} material={mats[2]} position={[0, 0, -D / 2 - 0.002]} rotation={[0, Math.PI, 0]} />
+      {/* left half turns on the hinge at the screen's edge and closes over the right half */}
+      <group ref={hinge}>
+        <group position={[-W / 2, 0, 0]}>
+          <mesh geometry={geo.bodyL} material={body} />
+          <mesh geometry={geo.scrL} material={mats[0]} position={[B / 2, 0, 0.002]} />
+          <mesh geometry={geo.out} material={mats[2]} position={[-B * 0.3, 0, -D - 0.002]} rotation={[0, Math.PI, 0]} />
         </group>
       </group>
+      {/* the hinge spine, seen only when closed */}
+      <mesh ref={spine} material={body} rotation={[0, 0, 0]}>
+        <cylinderGeometry args={[D, D, H - 0.06, 24, 1, false, Math.PI, Math.PI]} />
+      </mesh>
       {/* the crease */}
-      <mesh position={[0, 0, D / 2 + 0.003]}>
-        <planeGeometry args={[0.012, H - B * 2]} />
-        <meshBasicMaterial color="#000" transparent opacity={0.18} />
+      <mesh position={[0, 0, 0.004]}>
+        <planeGeometry args={[0.02, SH]} />
+        <meshBasicMaterial color="#000" transparent opacity={0.08} />
       </mesh>
     </group>
   );
@@ -154,7 +217,7 @@ function Scene({ screens, progress, onFold }: { screens: { ipad: string; phone: 
         <Slab tex={ipad} w={1.98} h={2.58} d={0.05} r={0.11} bezel={0.06} />
       </group>
       <group ref={phoneRef} position={layout.phone}>
-        <Slab tex={phone} w={0.72} h={1.5} d={0.06} r={0.11} bezel={0.03} />
+        <Slab tex={phone} w={0.72} h={1.5} d={0.06} r={0.11} bezel={0.03} island buttons />
       </group>
       <group ref={duoRef} position={layout.duo}>
         <Duo inner={duoOpen} outer={duoClosed} fold={fold} />

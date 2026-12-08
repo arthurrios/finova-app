@@ -348,13 +348,50 @@ html, body { overflow-x: clip; }
 
 /* Header sits on the dark hero first, then turns light once you scroll. */
 .header { position: fixed; left: 0; right: 0; background: transparent; color: #fff; transition: background-color 220ms var(--ease), color 220ms var(--ease), border-color 220ms var(--ease); }
-.header .nav a, .header .lang-link { color: rgba(255, 255, 255, 0.72); }
-.header .nav a:hover, .header .lang-link:hover { color: #fff; }
-.header .btn-dark { background: #fff; color: var(--gray700); box-shadow: none; }
 .header[data-scrolled='true'] { background: rgba(249, 251, 249, 0.82); color: var(--gray700); }
-.header[data-scrolled='true'] .nav a, .header[data-scrolled='true'] .lang-link { color: var(--gray500); }
-.header[data-scrolled='true'] .nav a:hover, .header[data-scrolled='true'] .lang-link:hover { color: var(--gray700); }
+
+/* The logo tile: the app icon's dark squircle, so the pink mark reads on the pink hero. */
+.logo-tile { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none;
+  background: linear-gradient(180deg, #2a2a2c, #121213);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 4px 12px rgba(0, 0, 0, 0.28); }
+.logo-tile svg { transition: transform 300ms var(--ease); }
+.wordmark:hover .logo-tile svg { transform: translateY(-1px) rotate(-4deg); }
+
+/* Links live in one pill; a marker slides to the link under the mouse or the section on screen. */
+.header .nav { position: relative; gap: 0; padding: 4px; border-radius: 999px; margin-left: auto; margin-right: auto;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); transition: background-color 220ms var(--ease), border-color 220ms var(--ease); }
+.header .nav a { position: relative; z-index: 1; padding: 6px 14px; border-radius: 999px; font-size: 14px; line-height: 20px; color: rgba(255, 255, 255, 0.72); transition: color 200ms var(--ease); }
+.header .nav a[data-on='true'], .header .nav a:hover { color: #fff; }
+.nav-mark { position: absolute; top: 4px; bottom: 4px; left: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.16);
+  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1), width 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms var(--ease); }
+.header[data-scrolled='true'] .nav { background: rgba(23, 23, 23, 0.04); border-color: var(--line); }
+.header[data-scrolled='true'] .nav a { color: var(--gray500); }
+.header[data-scrolled='true'] .nav a[data-on='true'], .header[data-scrolled='true'] .nav a:hover { color: var(--gray700); }
+.header[data-scrolled='true'] .nav-mark { background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(23, 23, 23, 0.04); }
+
+/* PT / EN switch */
+.lang-switch { display: inline-flex; align-items: center; padding: 3px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.16); font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: 0.04em; }
+.lang-switch > * { padding: 4px 9px; border-radius: 999px; text-decoration: none; }
+.lang-on { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.lang-switch a { color: rgba(255, 255, 255, 0.6); transition: color 150ms var(--ease); }
+.lang-switch a:hover { color: #fff; }
+.header[data-scrolled='true'] .lang-switch { border-color: var(--line); }
+.header[data-scrolled='true'] .lang-on { background: var(--gray700); color: #fff; }
+.header[data-scrolled='true'] .lang-switch a { color: var(--gray500); }
+.header[data-scrolled='true'] .lang-switch a:hover { color: var(--gray700); }
+
+.header .btn-get { gap: 8px; border-radius: 999px; padding: 0 14px 0 18px; }
+.header .btn-get svg { transition: transform 250ms var(--ease); }
+.header .btn-get:hover svg { transform: translateY(-2px) rotate(-8deg); }
+.header .btn-dark { background: #fff; color: var(--gray700); box-shadow: none; }
 .header[data-scrolled='true'] .btn-dark { background: var(--gray700); color: #fff; }
+
+/* The page's line, in small: fills as you scroll, shown once the header turns light. */
+.header-progress { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--magenta); transform-origin: 0 50%; opacity: 0; transition: opacity 220ms var(--ease); }
+.header[data-scrolled='true'] .header-progress { opacity: 1; }
+@media (max-width: 860px) { .header .nav { display: none; } }
+@media (prefers-reduced-motion: reduce) { .nav-mark, .logo-tile svg, .header .btn-get svg { transition: none; } }
 
 /* Hero */
 .hero { background: var(--gray700); color: #fff; padding: 0; min-height: 100svh; display: flex; align-items: center; }
@@ -551,13 +588,13 @@ main { position: relative; }
 }
 @media (max-width: 979px) { .pill-reveal { width: calc(100% - 16px); } }
 
-.hbars { position: absolute; inset: 16% 21% 12%; display: grid; grid-template-columns: repeat(12, 1fr); gap: 6%; }
-.hbar { display: grid; grid-template-rows: 1fr auto; gap: 6px; min-width: 0; }
+.hbars { position: absolute; inset: 16% 21% 12%; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 2.5%; }
+.hbar { display: grid; grid-template-rows: 1fr auto; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 .hbar-track { position: relative; border-radius: 4px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
 .hbar-plan { position: absolute; left: 0; right: 0; top: 14%; height: 2px; background: rgba(255, 255, 255, 0.55); z-index: 1; }
 .hbar-track i { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 4px; background: var(--magenta); transform-origin: bottom; }
 .hbar.now .hbar-track i { background: #F08BF2; opacity: 0.7; }
-.hbar-m { font-size: 10px; line-height: 12px; color: rgba(255, 255, 255, 0.5); text-align: center; }
+.hbar-m { font-size: 10px; line-height: 12px; color: rgba(255, 255, 255, 0.5); text-align: center; white-space: nowrap; display: flex; justify-content: center; }
 .hbar.now .hbar-m { color: #F08BF2; font-weight: 700; }
 
 .fart-dev .duo-closed { position: absolute; width: 22%; left: 53%; top: 5%; border-radius: 16px; padding: 4px; background: #1b1b1d; box-shadow: 0 20px 36px rgba(0, 0, 0, 0.5); }
@@ -567,7 +604,7 @@ main { position: relative; }
 .duo-crease { position: absolute; top: 5px; bottom: 5px; left: 50%; width: 10px; margin-left: -5px; background: linear-gradient(90deg, transparent, rgba(0, 0, 0, 0.1) 45%, rgba(255, 255, 255, 0.25) 50%, rgba(0, 0, 0, 0.1) 55%, transparent); pointer-events: none; }
 
 .hbar-short { display: none; }
-@media (max-width: 700px) { .hbar-full { display: none; } .hbar-short { display: inline; } .hbars { gap: 4%; } }
+@media (max-width: 700px) { .hbar-full { display: none; } .hbar-short { display: inline; } .hbars { column-gap: 3%; } }
 
 .bring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .bring path { fill: none; }

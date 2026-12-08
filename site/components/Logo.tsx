@@ -13,10 +13,11 @@ export function Mark({ size = 24, tone = 'light', className }: { size?: number; 
   );
 }
 
-export function Logo({ tone = 'light', size = 26 }: { tone?: 'light' | 'dark'; size?: number }) {
+/** The wordmark. With `tile`, the mark sits on a dark tile like the app icon, so it reads on any background. */
+export function Logo({ tone = 'light', size = 26, tile }: { tone?: 'light' | 'dark'; size?: number; tile?: boolean }) {
   return (
     <span className="logo">
-      <Mark size={size} tone={tone} />
+      {tile ? <span className="logo-tile"><Mark size={22} tone="dark" /></span> : <Mark size={size} tone={tone} />}
       <span className="logo-word">Nituva</span>
     </span>
   );
