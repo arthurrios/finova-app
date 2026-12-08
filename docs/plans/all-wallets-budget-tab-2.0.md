@@ -1,6 +1,6 @@
 # Plan: the all-wallets "Budgets" tab (Finova 2.0)
 
-Status: PLAN ONLY. No app code changes. Arthur answered Q1-Q5 on 2026-12-08: all picks (Q1 B, Q2 B, Q3 A, Q4 A, Q5 A). Written 2026-12-08 on `claude/budget-tab-plan-a076ad`
+Status: PLAN ONLY. No app code changes. Arthur answered Q1-Q7 on 2026-12-08: all picks (Q1 B, Q2 B, Q3 A, Q4 A, Q5 A, Q6 A, Q7 A). No question is open. Written 2026-12-08 on `claude/budget-tab-plan-a076ad`
 (its base already contains `feature/usd-wallet` at `6623e6e3`). Another session builds it.
 
 Decision source: Arthur, option A, 2026-12-08 (see "What Arthur asked" below).
@@ -51,7 +51,7 @@ Smallest change (one component, no new view):
 - `onSelect` gets a small enum (`.all` / `.currency(String)`) instead of `String?` in `.budgets` mode.
 - The "Gerenciar carteiras" row stays (same action: Carteiras tab).
 - Hidden when there is only one currency (same rule as today, counted per currency).
-This is flagged as **Q6** and **Q7** below.
+Arthur approved this on 2026-12-08 (Q6 = A, Q7 = A).
 
 In the Budgets tab header: `ORÇAMENTOS` + subtitle (the picked item's name) on the left; on the right
 the switch, the eye, the gear. Same place as on the dashboard.
@@ -323,7 +323,10 @@ Q4 = A (gear on All opens a currency list), Q5 = A (All is whole month only in v
   to one `case 1` line so the merge is trivial.
 - Loading N currency histories plus rates: run off the main thread, once per open; never per frame.
 
-## 12. New questions after the previews (2026-12-08)
+## 12. Questions after the previews — ANSWERED 2026-12-08
+
+Decided: Q6 = A (one row per currency in the Budgets tab switch), Q7 = A ("Todas as carteiras" is the
+first row, only in the Budgets tab; the dashboard menu does not change). No question is open.
 
 **Q6. The header switch in the Budgets tab: one row per currency, or one row per wallet?**
 - A: One row per currency (`R$`, `US$`, `€`). Matches the budgets: two USD wallets share one budget.
