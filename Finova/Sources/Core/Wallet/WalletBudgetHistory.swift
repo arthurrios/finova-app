@@ -153,3 +153,109 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
         ).month ?? 0
     }
 }
+
+// MARK: - Which currencies have a budget
+
+extension WalletService {
+    /// The wallet currencies the Budgets tab lists, A→Z: every live wallet's currency, plus an
+    /// archived wallet's currency that still has a budget, or spending since `since` (plan §8).
+    func budgetCurrencies(since: Int) -> [String] {
+        var codes = Set(wallets().map(\.currency))
+        for code in Set(wallets(includeArchived: true).map(\.currency)).subtracting(codes) {
+            let hasBudget = !budgetRows(currency: code).filter { $0.amount > 0 }.isEmpty
+            let hasSpending = entries(currency: code).contains { $0.kind == .expense && $0.monthAnchor >= since }
+            if hasBudget || hasSpending { codes.insert(code) }
+        }
+        codes.remove(mainCurrency)
+        return codes.sorted()
+    }
+}
+
+// MARK: - Loading "All wallets"
+
+/// Reads every currency's history and the rates for the "All wallets" chart (plan §4.2). Reads the
+/// database once per screen load, on the caller's thread, like the history screen does; the rate
+/// downloads are async.
+final class AllCurrenciesBudgetLoader {
+
+    private let wallets: WalletService
+    private let fx: ForeignCurrencyService
+    private let makeMainReader: () -> BudgetHistoryReading
+    private let reference: () -> Date
+
+    init(
+        wallets: WalletService = .shared,
+        fx: ForeignCurrencyService = .shared,
+        makeMainReader: @escaping () -> BudgetHistoryReading = { BudgetHistoryService() },
+        reference: @escaping () -> Date = Date.init
+    ) {
+        self.wallets = wallets
+        self.fx = fx
+        self.makeMainReader = makeMainReader
+        self.reference = reference
+    }
+
+    var mainCurrency: String { wallets.mainCurrency }
+
+    /// Main first, then the wallet currencies A→Z.
+    func currencies() -> [String] {
+        let since = reference().monthAnchor(offsetByMonths: -(BudgetHistory.minimumWindowMonths - 1))
+        return [mainCurrency] + wallets.budgetCurrencies(since: since)
+    }
+
+    func reader(for currency: String) -> BudgetHistoryReading {
+        currency == mainCurrency ? makeMainReader() : WalletBudgetHistoryService(currency: currency, wallets: wallets)
+    }
+
+    func histories() -> [CurrencyBudgetHistory] {
+        let now = reference()
+        return currencies().map { code in
+            let reader = reader(for: code)
+            return CurrencyBudgetHistory(
+                currency: code,
+                history: reader.history(in: .personal, includeWholeMonth: true, asOf: now),
+                forecast: reader.forecast(in: .personal, asOf: now))
+        }
+    }
+
+    /// The rates already saved on the phone. Never the network.
+    func cachedRates(for histories: [CurrencyBudgetHistory]) -> RateBook {
+        var book = RateBook(mainCurrency: mainCurrency, currentAnchor: reference().monthAnchor)
+        for item in histories where item.currency != mainCurrency {
+            if let quote = fx.cachedLatest(for: item.currency) { book.today[item.currency] = quote.rateMicros }
+            for month in pastMonthsWithFigures(item) {
+                if let close = fx.cachedClose(for: item.currency, day: RateBook.closeDay(of: month)) {
+                    book.closes[item.currency, default: [:]][month] = close.rateMicros
+                }
+            }
+        }
+        return book
+    }
+
+    /// Downloads today's rate and every missing month close, then returns the full book. Offline it
+    /// returns what it has.
+    func refreshedRates(for histories: [CurrencyBudgetHistory], from book: RateBook) async -> RateBook {
+        var book = book
+        for item in histories where item.currency != mainCurrency {
+            if let quote = await fx.latest(for: item.currency) { book.today[item.currency] = quote.rateMicros }
+            for month in pastMonthsWithFigures(item) where book.closes[item.currency]?[month] == nil {
+                if let close = await fx.historical(for: item.currency, day: RateBook.closeDay(of: month)) {
+                    book.closes[item.currency, default: [:]][month] = close.rateMicros
+                }
+            }
+        }
+        return book
+    }
+
+    /// The newest saved quote of a currency, for the rate line under the chart.
+    func todayQuote(for currency: String) -> FxQuote? { fx.cachedLatest(for: currency) }
+
+    /// Past months (before the open one) where the currency has a budget or spending: the ones whose
+    /// close is needed.
+    private func pastMonthsWithFigures(_ item: CurrencyBudgetHistory) -> [Int] {
+        let current = reference().monthAnchor
+        return item.history.wholeMonth.months
+            .filter { $0.monthAnchor < current && ($0.planned > 0 || $0.spent > 0) }
+            .map(\.monthAnchor)
+    }
+}

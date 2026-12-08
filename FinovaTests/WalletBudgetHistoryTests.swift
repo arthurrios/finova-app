@@ -179,4 +179,26 @@ final class WalletBudgetHistoryTests: XCTestCase {
     viewModel.onOpenTransaction?(hotel)
     XCTAssertEqual(opened.flatMap { wallets.entry(uuid: $0) }?.title, "Hotel")
   }
+
+  // MARK: - Step 4: which currencies "All" reads
+
+  func testBudgetCurrenciesAreLiveWalletsPlusArchivedWithFigures() throws {
+    _ = try wallets.createWallet(name: "Wise", currency: "USD", openingBalanceMinor: 0)
+    let eur = try wallets.createWallet(name: "Revolut", currency: "EUR", openingBalanceMinor: 0)
+    try wallets.setBudget(currency: "EUR", month: month(-1), amount: 10_000)
+    try wallets.setArchived(uuid: eur.uuid, true)
+    let gbp = try wallets.createWallet(name: "Monzo", currency: "GBP", openingBalanceMinor: 0)
+    try wallets.setArchived(uuid: gbp.uuid, true)
+
+    XCTAssertEqual(wallets.budgetCurrencies(since: month(-12)), ["EUR", "USD"], "archived GBP has nothing")
+
+    final class Empty: BudgetHistoryReading {
+      func history(in scope: LedgerScope, includeWholeMonth: Bool, asOf reference: Date) -> BudgetHistory { .empty }
+      func expenses(in scope: LedgerScope) -> [Transaction] { [] }
+    }
+    let loader = AllCurrenciesBudgetLoader(wallets: wallets, makeMainReader: { Empty() })
+    XCTAssertEqual(loader.currencies(), ["BRL", "EUR", "USD"], "main first")
+    XCTAssertTrue(loader.reader(for: "USD") is WalletBudgetHistoryService)
+    XCTAssertTrue(loader.reader(for: "BRL") is Empty)
+  }
 }
