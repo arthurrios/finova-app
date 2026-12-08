@@ -90,7 +90,8 @@ category; "Special" = they test for one named default.
 Colour today: `TransactionCategory.color` exists but the UI shows it **only** in the import review row.
 Every other category surface is magenta (`Colors.mainMagenta`, the donut ramp). Tags own colour
 (`Core/Models/AllocationTagPalette.swift`, 8 fixed entries, comment explains the magenta-vs-tag rule).
-This matters for Q1.
+This shapes how colour ships (§3.3, Q1): colour is in scope (Arthur's decision), shown as the icon
+tint, never on the donut ring.
 
 ### 1.4 Android counterparts (43 main files)
 
@@ -118,6 +119,10 @@ Sync lives on `release/v1.6.0-sync-family` (`Finova/Sources/Core/CloudKit/*`: `S
 `ConflictResolver.swift`, `Models/CK*Adapter.swift`, `AllocationTagBookSync.swift`). Nothing here
 merges into it. §2.6 lists what it will need.
 
+Firestore / Cloud Functions: checked. `firestore.rules`, `firestore.indexes.json`, `firebase.json`
+and `functions/` (`index.js`, `src/index.ts`) contain no category data, and no iOS Swift file uses
+Firestore for categories. Categories live only on the device (and in CloudKit once sync ships).
+
 ---
 
 ## 2. Data model
@@ -138,7 +143,7 @@ New migration `migrateCategoriesTable()` in `DBHelper.initializeDatabase()` righ
 | is_builtin | INTEGER NOT NULL DEFAULT 0 | |
 | name | TEXT | `NULL` = use the localized default name. Set = user's name (built-in rename or custom). |
 | icon_asset | TEXT | `NULL` = built-in default icon. Else an asset name from the icon library (§3.3). |
-| color_index | INTEGER | `NULL` today (see Q1). Index into `AllocationTagPalette.entries` if colour ships. |
+| color_index | INTEGER | Index into `AllocationTagPalette.entries` (8 colours). `NULL` = magenta, today's look. Built-ins seed `NULL`, so nobody's screen changes until they pick a colour. |
 | sort_order | INTEGER NOT NULL | seeded 0…26 in today's enum order |
 | is_hidden | INTEGER NOT NULL DEFAULT 0 | |
 | + the wallet tables' sync block | | `user_id, created_at, updated_at, is_deleted, ck_record_id, ck_modified_at, ck_system_fields, sync_status, rev, rev_device` (copy the `sync` string from `migrateWalletTables`, `DBHelper.swift:6306-6310`) |
@@ -291,7 +296,11 @@ Copy of `AllocationTagEditView` layout (header, name field, icon grid, optional 
   (Android). It replaces the `allCases.map(\.iconName)` list at `AllocationTagEditView.swift:17`, so the
   tag icon list stops depending on the category list. Built-in edit has "Reset to default" for name and
   icon.
-- **Colour**: see Q1.
+- **Colour** (in scope, Arthur's decision): a row of 9 swatches: "Magenta (default)" + the 8
+  `AllocationTagPalette` colours, same control as the tag edit screen. Shown as the icon tint (the
+  `ink` tone on light surfaces) in the transaction list, pickers, Categories list, allocation rows and
+  filter chips. The donut keeps its magenta ramp and the tag ring keeps tag colours (Q1). The import
+  row keeps using `BuiltInCategory.color` for defaults with no colour set.
 - Built-in rows: rename + icon + reset. No delete.
 - Max 100 custom categories (keeps pickers usable; error text if reached).
 
@@ -332,7 +341,7 @@ visible behaviour.
 | 3 | `CategoryCatalog` (cache + `.categoriesDidChange`) and switch all **lookups** (key → name/icon) to it: `TransactionCell`, donut, budget card, history, explainer, import row, wallet UI. | Snapshot tests for budget card / donut unchanged (`BudgetCardSnapshotTests`, `AllocationTagStripSnapshotTests`). | Medium. Snapshot diffs show any drift. Watch performance: lookup is on cell layout path, so the catalog must be a dictionary read, no DB hit. |
 | 4 | Switch all **lists** to the catalog: add-transaction picker (`AddTransactionModalView`, `Input.swift`), add-allocation, wallet forms (also fix the match-by-localized-name at `WalletForms.swift:772,781` to match by key), filters, tag-assign list, import review picker. `TransactionFilters.categories` → `Set<CategoryKey>`. | Existing filter, allocation and import tests; new test that `pickable` drops creditCard/transfer as today. | Medium. Many screens; behaviour must be identical. |
 | 5 | `CategoryIconLibrary` static list; tag edit screen uses it. | `AllocationTagScenesSnapshotTests` unchanged. | Low. |
-| 6 | Settings → Categories list: rename, icon, hide/show, reorder for **built-ins only** (no create yet). | VM tests: reorder writes `sort_order`; hide removes from `pickable` but not from totals (budget + history with a hidden category). Snapshot of the list. | Medium. First visible change. Hidden-still-counts test is the key one. |
+| 6 | Settings → Categories list: rename, icon, hide/show, reorder, colour for **built-ins only** (no create yet). | VM tests: reorder writes `sort_order`; hide removes from `pickable` but not from totals (budget + history with a hidden category). Snapshot of the list. | Medium. First visible change. Hidden-still-counts test is the key one. |
 | 7 | Create custom category (Settings + "New category…" in pickers), name rules, duplicates, limit. Delete when unused; hide-only when used. | VM tests for every rule in §3.3/§3.4; end-to-end: create → add transaction → allocation → tag → donut segment → filter → history. | Medium. |
 | 8 | Import: rails and merchant rules stay on built-ins; history matcher (`FoundationModelsCategorizer.swift:200`) and deterministic history already return keys, so custom categories learned from past choices flow through. `GenerableCategory` stays built-in only (see note below). | `ImportPlanningTests` with a custom-category history row. | Low (import is hidden in 1.6.0; tell the PDF-import session). |
 | 9 | Demo seed: one custom category ("Pets", paw icon) for store screenshots. | Demo build seeds and shows it. | Low. |
@@ -367,13 +376,12 @@ later. Not needed for 2.0: the user's own history already maps merchants to thei
 
 ## 5. Open questions for Arthur
 
-**Q1. Category colour.** Today the app shows no colour per category: icons and the donut are magenta,
-and colour belongs to tags.
-- A) Ship name + icon only. Keep a `color_index` column (empty) so colour can come later. **My pick:** it
-  keeps the "magenta = category, colour = tag" rule and avoids two colour systems fighting on the
-  budget ring.
-- B) Let users pick one of the 8 tag colours; show it as the icon tint in lists and pickers (not on
-  the donut).
+**Q1. Where a category colour shows.** Colour is in scope (your decision). Today every category icon
+and the donut are magenta, and the tag ring uses tag colours.
+- A) Icon tint only: transaction list, pickers, Categories list, allocation rows, filter chips. The donut
+  stays magenta. **My pick:** the budget ring already has tag colours on it; category colours there too
+  would make two colour systems fight on one ring.
+- B) Also colour each category's donut segment.
 
 **Q2. Deleting a category that has transactions.**
 - A) Not allowed; offer Hide. **My pick:** safe, small, no money rows move.
