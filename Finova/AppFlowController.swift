@@ -358,7 +358,10 @@ extension AppFlowController: DashboardFlowDelegate, SettingsFlowDelegate, Profil
         let base = Array(nav.viewControllers[...dashboardIndex])
         let target: UIViewController
         switch index {
-        case 1: target = viewControllersFactory.makeBudgetsViewController(flowDelegate: self, date: nil)
+        case 1:
+            let budgets = BudgetsTabViewController()
+            budgets.flowDelegate = self
+            target = budgets
         case 2: target = BalancesViewController()
         case 3: target = viewControllersFactory.makeProfileViewController(flowDelegate: self)
         default:
