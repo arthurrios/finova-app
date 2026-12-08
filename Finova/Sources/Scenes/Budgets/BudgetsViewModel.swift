@@ -8,7 +8,7 @@
 import Foundation
 
 final class BudgetsViewModel {
-    let budgetRepo: BudgetRepository
+    let budgetRepo: BudgetsStoring
     let selectedDate: Date?
     
     enum BudgetError: Error {
@@ -16,11 +16,13 @@ final class BudgetsViewModel {
         case budgetAlreadyExists
     }
     
-    let followIncome: BudgetFollowsIncomeService
+    let followIncome: FollowIncomeControlling
+    /// Nil is the main account; otherwise the wallet currency this screen edits.
+    var currencyCode: String? { budgetRepo.currencyCode }
 
     init(
-        budgetRepo: BudgetRepository = BudgetRepository(), initialDate: Date? = nil,
-        followIncome: BudgetFollowsIncomeService = .shared
+        budgetRepo: BudgetsStoring = BudgetRepository(), initialDate: Date? = nil,
+        followIncome: FollowIncomeControlling = BudgetFollowsIncomeService.shared
     ) {
         self.budgetRepo = budgetRepo
         selectedDate = initialDate
@@ -55,12 +57,13 @@ final class BudgetsViewModel {
     func suggestedBudget(monthYearDate: String) -> Int {
         guard let date = DateFormatter.monthYearFormatter.date(from: monthYearDate) else { return 0 }
         let anchor = date.monthAnchor
+        if let walletIncome = budgetRepo.suggestedIncome(month: anchor) { return walletIncome }
         let income = Self.monthlyIncome(
             of: TransactionRepository().fetchAllTransactions().excludingEarlyPaidInstallments(),
             monthAnchor: anchor)
         // Money sent to wallets (a split income's parts included) is not the main account's to
         // spend, as for "follows income".
-        return max(0, income - (followIncome.walletTransfersOutByMonth()[anchor] ?? 0))
+        return max(0, income - (BudgetFollowsIncomeService.shared.walletTransfersOutByMonth()[anchor] ?? 0))
     }
 
     func loadMonthTableViewData() -> [DisplayBudgetModel] {
@@ -132,7 +135,7 @@ final class BudgetsViewModel {
         }
         let months = Self.monthAnchors(from: date.monthAnchor, through: endMonth)
         do {
-            let written = try budgetRepo.upsertBudgets(
+            let written = try budgetRepo.saveBudgets(
                 monthDates: months, amount: amount, replaceExisting: replaceExisting)
             return .success(written)
         } catch {

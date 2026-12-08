@@ -36,6 +36,7 @@ final class BudgetsViewController: UIViewController {
         keyboardAvoider = KeyboardScrollAvoider(root: view)
         hideKeyboardWhenTappedAround()
         contentView.delegate = self
+        if let code = viewModel.currencyCode { contentView.setCurrency(code) }
         contentView.suggestedAmount = { [weak self] in self?.viewModel.suggestedBudget(monthYearDate: $0) ?? 0 }
         setup()
     }
@@ -381,7 +382,8 @@ extension BudgetsViewController: UITableViewDataSource, UITableViewDelegate, Bud
         let budgetModel = budgetsData[ip.row]
         cell.configure(
             date: budgetModel.date, value: budgetModel.amount,
-            note: viewModel.note(forMonth: budgetModel.date.monthAnchor, amount: budgetModel.amount))
+            note: viewModel.note(forMonth: budgetModel.date.monthAnchor, amount: budgetModel.amount),
+            currencyCode: viewModel.currencyCode)
         cell.selectionStyle = .none
         
         return cell

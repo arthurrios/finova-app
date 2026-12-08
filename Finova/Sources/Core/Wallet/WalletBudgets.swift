@@ -16,6 +16,8 @@ extension WalletService {
     var isEnabled = false
     var percent = 100
     var startMonth = 0
+    /// Months that keep a fixed budget while the switch is on (typed by hand, or deleted).
+    var optedOutMonths: Set<Int> = []
   }
 
   private func followKey(_ currency: String, _ field: String) -> String {
@@ -28,6 +30,7 @@ extension WalletService {
     let percent = defaults.integer(forKey: followKey(currency, "percent"))
     s.percent = BudgetFollowsIncomeService.percentRange.contains(percent) ? percent : 100
     s.startMonth = defaults.integer(forKey: followKey(currency, "startMonth"))
+    s.optedOutMonths = Set(defaults.array(forKey: followKey(currency, "optedOut")) as? [Int] ?? [])
     return s
   }
 
@@ -35,6 +38,7 @@ extension WalletService {
     defaults.set(s.isEnabled, forKey: followKey(currency, "enabled"))
     defaults.set(s.percent, forKey: followKey(currency, "percent"))
     defaults.set(s.startMonth, forKey: followKey(currency, "startMonth"))
+    defaults.set(s.optedOutMonths.sorted(), forKey: followKey(currency, "optedOut"))
     NotificationCenter.default.post(name: .walletDataChanged, object: nil)
   }
 
@@ -44,7 +48,7 @@ extension WalletService {
   /// otherwise the amount set for that month or, if none, the last amount set before it.
   func budgetAmount(currency: String, month: Int) -> Int? {
     let s = followSettings(currency: currency)
-    if s.isEnabled, month >= s.startMonth {
+    if s.isEnabled, month >= s.startMonth, !s.optedOutMonths.contains(month) {
       let available = availableByMonth(currency: currency)[month] ?? 0
       return BudgetFollowsIncomeService.budget(income: available, percent: s.percent)
     }
@@ -53,6 +57,28 @@ extension WalletService {
        WHERE currency = ? AND month_date <= ? AND is_deleted = 0 AND user_id IS ?
        ORDER BY month_date DESC LIMIT 1;
       """, [currency, month, user]).first?["amount"] as? Int
+  }
+
+  /// The months with a budget set, newest first (the Budgets screen's list).
+  func budgetRows(currency: String) -> [(month: Int, amount: Int)] {
+    db.queryRows("""
+      SELECT month_date, amount FROM CurrencyBudgets
+       WHERE currency = ? AND is_deleted = 0 AND user_id IS ?
+       ORDER BY month_date DESC;
+      """, [currency, user]).compactMap { r in
+        guard let month = r["month_date"] as? Int, let amount = r["amount"] as? Int else { return nil }
+        return (month, amount)
+      }
+  }
+
+  /// Removes the month's own budget. The month then uses the last amount set before it.
+  func deleteBudget(currency: String, month: Int) throws {
+    let ok = db.runStatement("""
+      UPDATE CurrencyBudgets SET is_deleted = 1, updated_at = ?, sync_status = 'pending'
+       WHERE currency = ? AND month_date = ? AND is_deleted = 0 AND user_id IS ?;
+      """, [nowEpochValue, currency, month, user])
+    guard ok else { throw WalletError.writeFailed }
+    NotificationCenter.default.post(name: .walletDataChanged, object: nil)
   }
 
   /// Sets the budget from `month` on (later months keep it until another amount is set).

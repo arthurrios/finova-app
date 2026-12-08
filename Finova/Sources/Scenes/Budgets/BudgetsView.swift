@@ -67,6 +67,19 @@ final class BudgetsView: UIView {
     }()
 
     /// As a bottom-menu tab root there is no back button.
+    /// A wallet currency's budgets: amounts in that currency, and the currency in the subtitle.
+    private(set) var currencyCode: String?
+
+    func setCurrency(_ code: String) {
+        currencyCode = code
+        budgetValueInput.setCurrency(code)
+        // The currency goes in the title: the subtitle is already one full line.
+        headerTitleLabel.text = "budgets.header.title".localized + " · " + ForeignCurrencyService.symbol(for: code)
+        headerTitleLabel.applyStyle()
+        headerTitleLabel.textColor = Colors.gray700
+        refreshSuggestion()
+    }
+
     func hideBackButtonForTabRoot() {
         backButtonGlassContainer.collapseHeaderButton(followedBy: headerTextStackView)
     }
@@ -678,7 +691,7 @@ final class BudgetsView: UIView {
         suggestionButton.setTitle(
             String(
                 format: "budgets.suggestion.income".localized,
-                suggestedCents.maskedCurrencyString()),
+                suggestedCents.maskedCurrencyString(in: currencyCode)),
             for: .normal)
         refreshRepeatRow()
     }

@@ -204,7 +204,7 @@ public class BudgetsCell: UITableViewCell {
     actionContainerWidthConstraint.isActive = true
   }
 
-  func configure(date: Date, value: Int, note: String? = nil) {
+  func configure(date: Date, value: Int, note: String? = nil, currencyCode: String? = nil) {
     noteLabel.text = note
     noteLabel.isHidden = note == nil
     titleCenterYConstraint.constant = note == nil ? 0 : -8
@@ -218,10 +218,10 @@ public class BudgetsCell: UITableViewCell {
     let symbolFont = Fonts.textXS.font
     let isValueHidden = ValueMask.isActive
     self.valueLabel.attributedText = value.maskedCurrencyAttributedString(
-      symbolFont: symbolFont, font: Fonts.titleMD, hidden: isValueHidden)
+      symbolFont: symbolFont, font: Fonts.titleMD, hidden: isValueHidden, currencyCode: currencyCode)
     self.valueLabel.accessibilityLabel = isValueHidden
       ? ValueMask.accessibilityLabel
-      : value.currencyString
+      : value.currencyString(in: currencyCode)
 
     isPreviousMonth = DateUtils.isPastMonth(date: date)
     applyStyleForDate(isPreviousMonth: isPreviousMonth)
