@@ -6,3 +6,7 @@
 -keep class androidx.credentials.playservices.** {
   *;
 }
+
+# PDF import (pdfbox-android): the JPEG 2000 decoder is an optional dependency it never needs for text.
+-dontwarn com.gemalto.jp2.JP2Decoder
+-dontwarn com.gemalto.jp2.JP2Encoder
