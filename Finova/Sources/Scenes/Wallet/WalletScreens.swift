@@ -82,10 +82,8 @@ final class BalancesViewController: WalletScreenViewController {
   /// today; N is the end of the month N months ahead. Set by the slider under the total.
   private var aheadMonths = 0
   static let maxAheadMonths = 12
-  /// The big total and its month label, updated in place while the slider moves.
-  private weak var totalLabel: UILabel?
-  private weak var aheadLabel: UILabel?
-  private weak var todayButton: UIButton?
+  /// The total card. Kept across reloads, so its number rolls from the old total to the new one.
+  private var totalCard: BalancesTotalCard?
 
   private var projectionMonths: Int? { aheadMonths == 0 ? nil : aheadMonths }
 
@@ -125,47 +123,34 @@ final class BalancesViewController: WalletScreenViewController {
     return total
   }
 
-  /// The month slider under the total, with the day slider's look: "Hoje" at the left end, then
-  /// one step per month up to 12 months ahead. The total follows the thumb while it moves.
-  private func aheadSlider() -> UIView {
-    let slider = DaySlider()
-    slider.snapsToMarkers = false
-    slider.showsTooltip = false
-    slider.applyLightStyle()
-    slider.delegate = self
-    slider.accessibilityIdentifier = "balancesMonthSlider"
-    slider.translatesAutoresizingMaskIntoConstraints = false
-    slider.heightAnchor.constraint(equalToConstant: 44).isActive = true
-    slider.configure(currentDay: aheadMonths + 1, totalDaysInMonth: Self.maxAheadMonths + 1, currentMonthDay: 1)
-
-    let today = UIButton(type: .system)
-    today.setTitle("wallet.balances.asOfToday".localized, for: .normal)
-    today.titleLabel?.font = Fonts.textSMBold.font
-    today.addTarget(self, action: #selector(backToToday), for: .touchUpInside)
-    today.accessibilityIdentifier = "balancesTodayButton"
-    todayButton = today
-    let ahead = UILabel()
-    ahead.font = Fonts.textSMBold.font
-    ahead.textColor = Colors.mainMagenta
-    ahead.textAlignment = .right
-    aheadLabel = ahead
-    let row = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [today, UIView(), ahead])
-    let column = UIStackView(axis: .vertical, spacing: 0, arrangedSubviews: [slider, row])
-    updateAheadLabels(months: aheadMonths)
-    return column
+  /// "mar/27" for the bubble over the slider's thumb; "Hoje" at the left end.
+  static func bubbleTitle(months: Int, now: Date = Date()) -> String {
+    guard months > 0 else { return "wallet.balances.asOfToday".localized }
+    let f = DateFormatter()
+    f.locale = Locale.current
+    f.dateFormat = "MMM/yy"
+    return f.string(from: readDate(projectionMonths: months, now: now))
+      .replacingOccurrences(of: ".", with: "").lowercased()
   }
 
-  private func updateAheadLabels(months: Int) {
-    aheadLabel?.text = months == 0 ? nil : Self.aheadTitle(months: months)
-    // "Hoje" is a plain label at today and a magenta button back to today otherwise.
-    todayButton?.tintColor = months == 0 ? Colors.gray500 : Colors.mainMagenta
-    todayButton?.isEnabled = months != 0
-  }
-
-  @objc private func backToToday() {
-    UISelectionFeedbackGenerator().selectionChanged()
-    aheadMonths = 0
-    reload()
+  private func makeTotalCard() -> BalancesTotalCard {
+    if let totalCard { return totalCard }
+    let card = BalancesTotalCard(
+      caption: "wallet.balances.totalTitle".localized, noRateText: "wallet.balances.noRate".localized,
+      maxMonths: Self.maxAheadMonths,
+      monthTitle: { Self.aheadTitle(months: $0) }, bubbleTitle: { Self.bubbleTitle(months: $0) })
+    // On release the rows above follow too.
+    card.onSelect = { [weak self] months in
+      guard let self, months != self.aheadMonths else { return }
+      self.aheadMonths = months
+      self.reload()
+    }
+    card.onToday = { [weak self] in
+      self?.aheadMonths = 0
+      self?.reload()
+    }
+    totalCard = card
+    return card
   }
 
   override func reload() {
@@ -189,7 +174,6 @@ final class BalancesViewController: WalletScreenViewController {
       title: "wallet.balances.main".localized,
       subtitle: service.mainCurrency,
       amount: WalletText.main(main), chevron: true, action: open(nil))]
-    var totalMinor = main
     var rateNote: String?
     var missingRate = false
     for group in service.balancesByCurrency(asOf: asOf) {
@@ -210,9 +194,6 @@ final class BalancesViewController: WalletScreenViewController {
         }
       }
       if let quote = ForeignCurrencyService.shared.cachedLatest(for: group.currency) {
-        totalMinor += FxConversion.convert(
-          fxAmount: group.totalMinor, currency: group.currency, rateMicros: quote.rateMicros,
-          appCurrency: service.mainCurrency)
         let line = ForeignCurrencyService.rateText(
           rateMicros: quote.rateMicros, currency: group.currency, appCurrency: service.mainCurrency)
           + " · " + ForeignCurrencyService.sourceText(quote)
@@ -226,19 +207,18 @@ final class BalancesViewController: WalletScreenViewController {
       title: "wallet.balances.byCurrency".localized, count: nil, rows: rows))
 
     if service.hasWallets {
-      var views: [UIView] = [WalletViews.caption("wallet.balances.totalTitle".localized)]
-      if missingRate {
-        views.append(WalletViews.label("wallet.balances.noRate".localized, Fonts.textSM, Colors.gray500, lines: 0))
-        views.append(aheadSlider())
-      } else {
-        let big = WalletViews.big("≈ " + WalletText.main(totalMinor))
-        totalLabel = big
-        views.append(big)
-        views.append(aheadSlider())
-        if let rateNote { views.append(WalletViews.label(rateNote, Fonts.textXS, Colors.gray500, lines: 0)) }
-      }
-      views.append(WalletViews.label("wallet.balances.estimateNote".localized, Fonts.textXS, Colors.gray500, lines: 0))
-      stack.addArrangedSubview(WalletViews.card(views))
+      // Today and the end of each month ahead, for the line and the rolling number.
+      let totals: [Int]? = missingRate ? nil : {
+        let all = (0...Self.maxAheadMonths).map {
+          totalInMain(asOf: Self.readDate(projectionMonths: $0 == 0 ? nil : $0))
+        }
+        return all.contains(where: { $0 == nil }) ? nil : all.compactMap { $0 }
+      }()
+      let card = makeTotalCard()
+      card.update(
+        totals: totals, months: aheadMonths,
+        notes: [rateNote, "wallet.balances.estimateNote".localized].compactMap { $0 })
+      stack.addArrangedSubview(card)
       let buttons = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [
         WalletViews.ghostButton("wallet.screen.transfer".localized, target: self, action: #selector(transfer)),
         WalletViews.ghostButton("wallet.balances.newWallet".localized, target: self, action: #selector(newWallet)),
@@ -1744,26 +1724,6 @@ extension WalletAccountView {
     }
     return true
   }
-}
-
-extension BalancesViewController: DaySliderDelegate {
-  /// Live while the thumb moves: only the total and the month label change.
-  func daySlider(_ slider: DaySlider, didChangeDay day: Int) {
-    let months = day - 1
-    updateAheadLabels(months: months)
-    if let total = totalInMain(asOf: Self.readDate(projectionMonths: months == 0 ? nil : months)) {
-      totalLabel?.text = "≈ " + WalletText.main(total)
-    }
-  }
-
-  /// On release the rows above follow too.
-  func daySlider(_ slider: DaySlider, didSelectDay day: Int) {
-    guard day - 1 != aheadMonths else { return updateAheadLabels(months: aheadMonths) }
-    aheadMonths = day - 1
-    reload()
-  }
-
-  func daySlider(_ slider: DaySlider, didReachCurrentDay day: Int) {}
 }
 
 // MARK: - P8 folding card, P9 magnifier search

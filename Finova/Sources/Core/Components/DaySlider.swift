@@ -22,6 +22,8 @@ class DaySlider: UIView {
   var snapsToMarkers = true
   /// The day bubble over the thumb. Off when the screen shows its own label.
   var showsTooltip = true
+  /// The bubble's text for a step. Nil shows the day number (the month card).
+  var tooltipText: ((Int) -> String)?
 
   private var currentDay: Int = 1
   private var totalDaysInMonth: Int = 31
@@ -297,7 +299,7 @@ class DaySlider: UIView {
   }
 
   private func updateTooltip() {
-    tooltipView.updateDay(currentDay)
+    if let tooltipText { tooltipView.updateText(tooltipText(currentDay)) } else { tooltipView.updateDay(currentDay) }
   }
 
   private func setupDayIndicators() {

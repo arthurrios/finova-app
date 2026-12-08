@@ -15,9 +15,11 @@ struct AnimatedNumberLabel: View {
     var currencyCode: String = AppConfig.currencyCode
     /// A wallet's currency. Nil formats in the main currency.
     var foreignCurrency: String? = nil
+    /// Text before the amount, e.g. "≈ " for an estimate.
+    var prefix: String = ""
 
     var body: some View {
-        Text(foreignCurrency.map { WalletText.money(value, $0) } ?? value.currencyString)
+        Text(prefix + (foreignCurrency.map { WalletText.money(value, $0) } ?? value.currencyString))
             .font(Font(font))
             .foregroundColor(Color(color))
             .if(iOS17OrLater) { view in
