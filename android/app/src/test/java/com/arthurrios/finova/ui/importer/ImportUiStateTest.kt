@@ -40,4 +40,16 @@ class ImportUiStateTest {
         assertFalse(ImportUiState(plan = plan).hasNothingToShow)
         assertFalse(ImportUiState(applying = 3 to 10).hasNothingToShow)
     }
+
+    // ---- B21 ----
+
+    @Test fun b21_reviewRowShowsTheChosenType() {
+        val expense = plan.rows.first { (it.parsed?.signedCents ?: 0) < 0 }
+        val state = ImportUiState(plan = plan)
+        assertEquals(TransactionType.Expense, state.type(expense))
+        val flipped = state.copy(overrides = ImportOverrides().update(expense.fingerprint) { it.copy(type = TransactionType.Income) })
+        assertEquals(TransactionType.Income, flipped.type(expense))
+        // The written row and the shown row agree.
+        assertEquals(TransactionType.Income, flipped.resolved!!.rows.first { it.fingerprint == expense.fingerprint }.transaction.type)
+    }
 }

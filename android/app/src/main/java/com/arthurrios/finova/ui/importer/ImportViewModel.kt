@@ -72,6 +72,11 @@ data class ImportUiState(
     fun category(row: ImportRow): TransactionCategory =
         overrides.byFingerprint[row.fingerprint]?.category ?: row.categorySuggestion?.category ?: TransactionCategory.Miscellaneous
 
+    /** The direction the row will be written with: the user's choice, else the file's sign. */
+    fun type(row: ImportRow): TransactionType =
+        overrides.byFingerprint[row.fingerprint]?.type
+            ?: if ((row.parsed?.signedCents ?: 0) > 0) TransactionType.Income else TransactionType.Expense
+
     fun title(row: ImportRow): String =
         overrides.byFingerprint[row.fingerprint]?.title ?: row.parsed?.title?.title ?: row.rawCells.firstOrNull().orEmpty()
 

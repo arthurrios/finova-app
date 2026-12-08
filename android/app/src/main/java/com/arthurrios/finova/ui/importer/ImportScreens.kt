@@ -541,6 +541,7 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
                                 row = row,
                                 title = state.title(row),
                                 category = state.category(row),
+                                type = state.type(row),
                                 included = state.isIncluded(row),
                                 currencyCode = code,
                                 onToggle = { viewModel.toggle(row) },
@@ -714,6 +715,7 @@ private fun ReviewRow(
     row: ImportRow,
     title: String,
     category: TransactionCategory,
+    type: TransactionType,
     included: Boolean,
     currencyCode: String,
     onToggle: () -> Unit,
@@ -722,8 +724,8 @@ private fun ReviewRow(
 ) {
     val failed = row.disposition.isFailure
     val parsed = row.parsed
-    val isIncome = (parsed?.signedCents ?: 0) > 0
-    val type = if (isIncome) TransactionType.Income else TransactionType.Expense
+    // The resolved direction: after the user flips a row, its sign and colour follow.
+    val isIncome = type == TransactionType.Income
     Row(
         verticalAlignment = Alignment.Top,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onTap).padding(horizontal = Spacing.S4, vertical = Spacing.S3)
