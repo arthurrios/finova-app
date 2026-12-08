@@ -79,8 +79,13 @@ final class AllCurrenciesBudgetSnapshotTests: XCTestCase {
         window.rootViewController = host
         host.view.backgroundColor = Colors.gray200
         window.isHidden = false
+        // Two layout passes draw SwiftUI and the chart. No run-loop spin: spinning lets the host app's
+        // own launch (the splash picking the signed-in user) run in the middle of the suite and
+        // change the current user under the tests that follow.
         window.layoutIfNeeded()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        host.view.setNeedsLayout()
+        window.layoutIfNeeded()
+        defer { window.isHidden = true }
 
         let image = UIGraphicsImageRenderer(size: window.bounds.size).image { context in
             window.layer.render(in: context.cgContext)
