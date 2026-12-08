@@ -54,7 +54,7 @@ export function HowItWorks({ d }: { d: Dict }) {
           <p className="kicker">{d.how.kicker}</p>
           <h2 className="h2">{d.how.title}</h2>
         </div>
-        <PillReveal src={`/screens/${d.lang}-ipad-dashboard.webp`} alt={d.lang === 'pt' ? 'O app no iPad: saldo do mês e orçamento' : 'The app on iPad: month balance and budget'} crop={{ x: 14, y: 404, w: 364, h: 160, iw: 900, ih: 1172 }} />
+        <PillReveal src={`/screens/${d.lang}-pill-budget.webp`} alt={d.lang === 'pt' ? 'O app no iPad: saldo do mês e orçamento' : 'The app on iPad: month balance and budget'} />
       </div>
       <div className="how-track" ref={ref} style={{ height: `${n * 90}vh` }}>
         <div className="how-sticky wrap">

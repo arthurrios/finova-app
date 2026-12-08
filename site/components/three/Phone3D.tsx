@@ -27,8 +27,20 @@ function PhoneModel({ progress, pose, screen, screens, tilt = true, idle = true 
   const textures = useTexture(screens);
   const group = useRef<THREE.Group>(null);
   const spin = useRef({ shown: screen, target: screen, angle: 0 });
-  const { pointer } = useThree();
+  const { camera, gl } = useThree();
   const reduce = typeof window !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Mouse in page pixels (null when it leaves the window or on touch).
+  const mouse = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const move = (e: PointerEvent) => { mouse.current = e.pointerType === 'touch' ? null : { x: e.clientX, y: e.clientY }; };
+    const out = (e: MouseEvent) => { if (!e.relatedTarget) mouse.current = null; };
+    window.addEventListener('pointermove', move, { passive: true });
+    document.addEventListener('mouseout', out);
+    return () => { window.removeEventListener('pointermove', move); document.removeEventListener('mouseout', out); };
+  }, []);
+  // Half the phone's size at scale 1, to know where its edges are on screen.
+  const half = useMemo(() => { const s = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()); return { w: s.x / 2, h: s.y / 2 }; }, [model]);
+  const tmp = useMemo(() => new THREE.Vector3(), []);
 
   const screenMat = useMemo(() => new THREE.MeshBasicMaterial({ toneMapped: false }), []);
   useEffect(() => {
@@ -58,8 +70,28 @@ function PhoneModel({ progress, pose, screen, screens, tilt = true, idle = true 
     const p = progress?.get() ?? 0;
     const t = pose ? pose(p) : { rx: 0, ry: 0, x: 0, y: 0 };
     const k = 1 - Math.pow(0.001, dt);
-    const tx = tilt && !reduce ? pointer.y * -0.12 : 0;
-    const ty = tilt && !reduce ? pointer.x * 0.22 : 0;
+    // Tilt toward the mouse. Zero at the phone's centre, strongest a little past its edges,
+    // then it fades as the mouse moves away, so the phone only reacts when the mouse is near it.
+    let tx = 0, ty = 0;
+    const m = mouse.current;
+    if (tilt && !reduce && m) {
+      const rect = gl.domElement.getBoundingClientRect();
+      tmp.setFromMatrixPosition(g.matrixWorld).project(camera);
+      const cx = rect.left + ((tmp.x + 1) / 2) * rect.width;
+      const cy = rect.top + ((1 - tmp.y) / 2) * rect.height;
+      const cam = camera as THREE.PerspectiveCamera;
+      const dist = cam.position.distanceTo(g.getWorldPosition(new THREE.Vector3()));
+      const pxPerUnit = rect.height / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * dist);
+      const dx = (m.x - cx) / (half.w * g.scale.x * pxPerUnit);
+      const dy = (m.y - cy) / (half.h * g.scale.y * pxPerUnit);
+      const r = Math.hypot(dx, dy);
+      if (r > 1e-3) {
+        const edge = 1.25;
+        const s = r <= edge ? r / edge : Math.exp(-(r - edge) * 0.9);
+        ty = (dx / r) * s * 0.34;
+        tx = (dy / r) * s * 0.2;
+      }
+    }
     const bob = idle && !reduce ? Math.sin(state.clock.elapsedTime * 0.8) * 0.03 : 0;
     g.rotation.x = ease(g.rotation.x, t.rx + tx, k);
     g.rotation.y = ease(g.rotation.y, t.ry + ty, k) ;

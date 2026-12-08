@@ -6,7 +6,7 @@ import { useHide } from './Hide';
 import { AnimatedAmount } from './AnimatedAmount';
 import { Eye, EyeOff } from './icons';
 import { Mark } from './Logo';
-import { PillReveal } from './PillReveal';
+import { PillReveal, HistoryBars } from './PillReveal';
 
 const ease = [0.22, 1, 0.36, 1] as const;
 
@@ -68,6 +68,13 @@ function DevicesArt({ d }: { d: Dict }) {
       <motion.div className="iphone" initial={reduce ? false : { y: 40, opacity: 0 }} animate={seen ? { y: 0, opacity: 1 } : {}} transition={{ duration: 0.9, delay: 0.15, ease }}>
         <img src={`/screens/${d.lang}-dashboard.webp`} alt={d.lang === 'pt' ? 'O app no iPhone' : 'The app on iPhone'} width={640} height={1391} />
       </motion.div>
+      <motion.div className="duo-closed" initial={reduce ? false : { y: 40, opacity: 0 }} animate={seen ? { y: 0, opacity: 1 } : {}} transition={{ duration: 0.9, delay: 0.3, ease }}>
+        <img src={`/screens/${d.lang}-duo-closed.webp`} alt={d.lang === 'pt' ? 'O app no iPhone Duo fechado' : 'The app on iPhone Duo, closed'} width={520} height={757} />
+      </motion.div>
+      <motion.div className="duo-open" initial={reduce ? false : { y: 50, rotateX: 20, opacity: 0 }} animate={seen ? { y: 0, rotateX: 6, opacity: 1 } : {}} transition={{ duration: 1, delay: 0.45, ease }}>
+        <img src={`/screens/${d.lang}-duo-open.webp`} alt={d.lang === 'pt' ? 'O app no iPhone Duo aberto' : 'The app on iPhone Duo, open'} width={1100} height={774} />
+        <span className="duo-crease" aria-hidden="true" />
+      </motion.div>
     </div>
   );
 }
@@ -82,7 +89,7 @@ export function Features({ d }: { d: Dict }) {
             <Mark size={28} />
             <h2 className="h2">{t.title}</h2>
           </div>
-          <PillReveal src={`/screens/${d.lang}-ipad-dashboard.webp`} alt={d.lang === 'pt' ? 'Histórico de gastos no iPad' : 'Spending history on iPad'} crop={{ x: 22, y: 652, w: 348, h: 148, iw: 900, ih: 1172 }} />
+          <PillReveal>{(open) => <HistoryBars open={open} months={d.lang === 'pt' ? ['Dez', 'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov'] : ['Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov']} label={d.lang === 'pt' ? 'Histórico: gastos de 12 meses comparados ao plano' : 'History: 12 months of spending against the plan'} />}</PillReveal>
         </div>
         <div className="feats-grid">
           <div className="feat">

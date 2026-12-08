@@ -120,7 +120,7 @@ const pt = {
       title: 'Fatura em PDF',
       body: 'Escolha o PDF da fatura do cartão. O aparelho lê as linhas, confere com o total da fatura e você revisa antes de salvar.',
       file: 'fatura-dezembro.pdf',
-      check: 'Soma das linhas igual ao total da fatura',
+      check: 'Bate com o total da fatura',
       rows: [
         ['Mercado do bairro', 312.48],
         ['Posto Serra Azul', 186.9],
@@ -149,7 +149,7 @@ const pt = {
       you: 'Você recebe',
       rateLabel: 'Mercado 5,7651',
     },
-    devices: { title: 'iPhone e iPad', body: 'O mesmo app no telefone e no tablet, com a tela organizada para cada tamanho. Android em breve.' },
+    devices: { title: 'iPhone, iPad e iPhone Duo', body: 'O mesmo app no telefone, no tablet e no Duo, aberto ou fechado, com a tela organizada para cada tamanho. Android em breve.' },
   },
   privacy: {
     kicker: 'Privacidade',
@@ -275,7 +275,7 @@ const en: Dict = {
       title: 'Statements from PDF',
       body: 'Pick the PDF of your card statement. Your phone reads the rows, checks them against the statement total, and you review before saving.',
       file: 'statement-december.pdf',
-      check: 'Rows add up to the statement total',
+      check: 'Matches the statement total',
       rows: [
         ['Corner grocery', 64.12],
         ['Gas station', 41.3],
@@ -304,7 +304,7 @@ const en: Dict = {
       you: 'You receive',
       rateLabel: 'Market 1.0810',
     },
-    devices: { title: 'iPhone and iPad', body: 'The same app on your phone and tablet, laid out for each size. Android is coming soon.' },
+    devices: { title: 'iPhone, iPad and iPhone Duo', body: 'The same app on your phone, your tablet and the Duo, open or closed, laid out for each size. Android is coming soon.' },
   },
   privacy: {
     kicker: 'Privacy',
