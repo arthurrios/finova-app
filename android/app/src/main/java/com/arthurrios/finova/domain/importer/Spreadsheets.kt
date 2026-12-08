@@ -76,6 +76,18 @@ internal object SpreadsheetCell {
         }
     }
 
+    /**
+     * Number cells rewritten as text in [format] (`-50.5` → `-50,5` under pt-BR), for a workbook whose
+     * amounts are TEXT in the bank's own format: one column must be read under one convention.
+     */
+    fun renderNumbers(rows: List<SourceRow>, format: NumberFormatSpec): List<SourceRow> {
+        if (format.decimalSeparator == '.') return rows
+        return rows.map { row ->
+            if (row.numberCells.isEmpty()) row
+            else row.copy(cells = row.cells.mapIndexed { i, cell -> if (i in row.numberCells) cell.replace('.', format.decimalSeparator) else cell })
+        }
+    }
+
     /** Built-in number formats 14-22 and 45-47 are dates and times; custom ones (164+) are read by code. */
     val BuiltInDateFormats = (14..22).toSet() + (45..47).toSet()
 
@@ -224,10 +236,12 @@ internal object XlsxReader {
             val buffer = StringBuilder()
             var capturing = false
             var inInline = false
+            /** Columns of this row stored as NUMBER cells (not text, not dates). */
+            val numbers = mutableSetOf<Int>()
 
             override fun startElement(uri: String?, localName: String?, qName: String, attributes: Attributes) {
                 when (qName) {
-                    "row" -> { cells.clear(); line++ }
+                    "row" -> { cells.clear(); numbers.clear(); line++ }
                     "c" -> {
                         column = attributes.getValue("r")?.let(::columnIndex) ?: ((cells.keys.maxOrNull() ?: -1) + 1)
                         type = attributes.getValue("t")
@@ -246,13 +260,16 @@ internal object XlsxReader {
                 when (qName) {
                     "v", "t" -> {
                         capturing = false
-                        if (buffer.isNotEmpty() || column !in cells) cells[column] = resolve(buffer.toString())
+                        if (buffer.isNotEmpty() || column !in cells) {
+                            numbers.remove(column)
+                            cells[column] = resolve(buffer.toString())
+                        }
                     }
                     "is" -> inInline = false
                     "row" -> {
                         // An empty row still takes a line, so preamble detection sees the real shape.
                         val highest = cells.keys.maxOrNull()
-                        rows += SourceRow(line, if (highest == null) emptyList() else (0..highest).map { cells[it] ?: "" })
+                        rows += SourceRow(line, if (highest == null) emptyList() else (0..highest).map { cells[it] ?: "" }, numbers.toSet())
                     }
                 }
             }
@@ -264,6 +281,7 @@ internal object XlsxReader {
                 val number = raw.toDoubleOrNull() ?: return raw
                 // A number whose style says "date" is a serial, not a quantity.
                 if (style in dateStyles) SpreadsheetCell.displayDate(number, date1904)?.let { return it }
+                numbers += column
                 return SpreadsheetCell.displayNumber(number)
             }
         })
@@ -413,21 +431,23 @@ internal object Biff {
         val customDates = mutableSetOf<Int>()
         var date1904 = false
         // row → column → display string, for the sheet being read.
-        var cells = sortedMapOf<Int, MutableMap<Int, String>>()
+        // row → column → (display string, stored as a number).
+        var cells = sortedMapOf<Int, MutableMap<Int, Pair<String, Boolean>>>()
         // A sheet with a single row (a cover note) is skipped like XLSX does, but kept as a fallback.
-        var fallback: Map<Int, Map<Int, String>>? = null
+        var fallback: Map<Int, Map<Int, Pair<String, Boolean>>>? = null
         // A FORMULA whose cached result is text: the text follows in the next STRING record.
         var pendingString: Pair<Int, Int>? = null
         var offset = 0
 
-        fun render(value: Double, xf: Int): String {
+        fun render(value: Double, xf: Int): Pair<String, Boolean> {
             val format = xfFormats.getOrElse(xf) { 0 }
             if (format in SpreadsheetCell.BuiltInDateFormats || format in customDates) {
-                SpreadsheetCell.displayDate(value, date1904)?.let { return it }
+                SpreadsheetCell.displayDate(value, date1904)?.let { return it to false }
             }
-            return SpreadsheetCell.displayNumber(value)
+            return SpreadsheetCell.displayNumber(value) to true
         }
-        fun put(row: Int, column: Int, value: String) { cells.getOrPut(row) { mutableMapOf() }[column] = value }
+        fun put(row: Int, column: Int, value: String) { cells.getOrPut(row) { mutableMapOf() }[column] = value to false }
+        fun put(row: Int, column: Int, value: Pair<String, Boolean>) { cells.getOrPut(row) { mutableMapOf() }[column] = value }
 
         while (offset + 4 <= stream.size) {
             val type = stream.u16(offset)
@@ -496,11 +516,11 @@ internal object Biff {
         throw SpreadsheetError.EmptyWorkbook
     }
 
-    private fun assemble(cells: Map<Int, Map<Int, String>>): List<SourceRow> = SpreadsheetCell.padded(
+    private fun assemble(cells: Map<Int, Map<Int, Pair<String, Boolean>>>): List<SourceRow> = SpreadsheetCell.padded(
         cells.mapNotNull { (row, columns) ->
             val highest = columns.keys.maxOrNull() ?: return@mapNotNull null
             // BIFF rows are 0-based; +1 is the line the user sees.
-            SourceRow(row + 1, (0..highest).map { columns[it] ?: "" })
+            SourceRow(row + 1, (0..highest).map { columns[it]?.first ?: "" }, columns.filterValues { it.second }.keys)
         },
     )
 

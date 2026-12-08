@@ -122,3 +122,50 @@ class Biff8 {
 
     fun bytes(): ByteArray = out.toByteArray()
 }
+
+/** A minimal OLE2 compound file holding one stream (padded to 4096 bytes, so no mini stream). */
+object Ole2Writer {
+    private const val END = 0xFFFFFFFEL
+    private const val FREE = 0xFFFFFFFFL
+
+    fun single(name: String, content: ByteArray): ByteArray {
+        val stream = if (content.size >= 4096) content else content.copyOf(4096)
+        val streamSectors = (stream.size + 511) / 512
+        val total = 512 * (1 + 2 + streamSectors)
+        val out = ByteArray(total)
+        fun put32(offset: Int, value: Long) { for (i in 0 until 4) out[offset + i] = ((value ushr (8 * i)) and 0xFF).toByte() }
+        fun put16(offset: Int, value: Int) { out[offset] = (value and 0xFF).toByte(); out[offset + 1] = ((value shr 8) and 0xFF).toByte() }
+
+        byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte(), 0xA1.toByte(), 0xB1.toByte(), 0x1A, 0xE1.toByte()).copyInto(out)
+        put16(24, 0x3E); put16(26, 3); put16(28, 0xFFFE); put16(30, 9); put16(32, 6)
+        put32(44, 1) // one FAT sector
+        put32(48, 1) // directory at sector 1
+        put32(56, 4096)
+        put32(60, END); put32(64, 0); put32(68, END); put32(72, 0)
+        put32(76, 0) // FAT at sector 0
+        for (i in 1 until 109) put32(76 + i * 4, FREE)
+
+        // Sector n lives at 512 * (n + 1).
+        val fat = 512
+        for (i in 0 until 128) put32(fat + i * 4, FREE)
+        put32(fat, 0xFFFFFFFDL)
+        put32(fat + 4, END)
+        for (s in 0 until streamSectors) put32(fat + (2 + s) * 4, if (s == streamSectors - 1) END else (3 + s).toLong())
+
+        val dir = 512 * 2
+        fun entry(index: Int, entryName: String, type: Int, start: Long, size: Int) {
+            val base = dir + index * 128
+            val utf16 = (entryName + "\u0000").toByteArray(Charsets.UTF_16LE)
+            utf16.copyInto(out, base)
+            put16(base + 64, utf16.size)
+            out[base + 66] = type.toByte()
+            put32(base + 68, FREE); put32(base + 72, FREE); put32(base + 76, if (index == 0) 1 else FREE)
+            put32(base + 116, start)
+            put32(base + 120, size.toLong())
+        }
+        entry(0, "Root Entry", 5, END, 0)
+        entry(1, name, 2, 2, stream.size)
+        stream.copyInto(out, 512 * 3)
+        return out
+    }
+}

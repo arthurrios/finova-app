@@ -101,4 +101,47 @@ class Step0WorkbookTest {
         assertEquals(SignConvention.SeparateDebitCredit, result.schema.signConvention)
         assertEquals(listOf(-1_000L, -2_000L, 50_000L, -3_000L, -4_000L, 1_500L), result.rows.map { it.parsed?.signedCents })
     }
+
+    // ---- B1 ----
+
+    private fun statement(amounts: List<Cell>) = listOf(listOf(t("Data"), t("Descrição"), t("Valor"))) +
+        amounts.mapIndexed { i, amount -> listOf(t("%02d/07/2026".format(i + 1)), t("LOJA FAKE ${i + 1}"), amount) }
+
+    @Test fun b1_xlsxTextAmountsAreReadInTheBanksFormat() {
+        val result = plan(Xlsx.build(statement(listOf(t("-120,50"), t("1.234,56"), t("-7,00")))))
+        assertEquals(listOf(-12_050L, 123_456L, -700L), result.rows.map { it.parsed?.signedCents })
+        assertEquals(NumberFormatSpec.PtBR, result.schema.numberFormat)
+    }
+
+    @Test fun b1_xlsxNumberAmountsStayEnUS() {
+        val result = plan(Xlsx.build(statement(listOf(n(-50.5), n(-12.5), n(5000.0)))))
+        assertEquals(listOf(-5_050L, -1_250L, 500_000L), result.rows.map { it.parsed?.signedCents })
+        assertEquals(NumberFormatSpec.EnUS, result.schema.numberFormat)
+    }
+
+    @Test fun b1_xlsxMixedColumnRendersNumbersInTheTextFormat() {
+        val result = plan(Xlsx.build(statement(listOf(t("-120,50"), n(-50.5), t("1.234,56"), n(80.0)))))
+        assertEquals(listOf(-12_050L, -5_050L, 123_456L, 8_000L), result.rows.map { it.parsed?.signedCents })
+    }
+
+    @Test fun b1_xlsTextAndMixedAmounts() {
+        fun xls(build: Biff8.() -> Unit): ByteArray {
+            val b = Biff8().bof().xfs().label(0, 0, "Data").label(0, 1, "Descrição").label(0, 2, "Valor")
+            b.build()
+            return b.eof().bytes()
+        }
+        val text = xls {
+            label(1, 0, "01/07/2026"); label(1, 1, "LOJA FAKE A"); label(1, 2, "-120,50")
+            label(2, 0, "02/07/2026"); label(2, 1, "LOJA FAKE B"); label(2, 2, "1.234,56")
+            label(3, 0, "03/07/2026"); label(3, 1, "LOJA FAKE C"); number(3, 2, -50.5)
+        }
+        val rows = Biff.rows(text)
+        assertEquals(setOf(2), rows[3].numberCells)
+        assertTrue(rows[1].numberCells.isEmpty())
+        val result = CsvImportEngine.makePlan(CsvImportEngine.Input("extrato.xls", wrapInOle2(text), emptySet(), emptyList()))
+        assertEquals(listOf(-12_050L, 123_456L, -5_050L), result.rows.map { it.parsed?.signedCents })
+    }
+
+    /** The XLS fixture's compound document with its Workbook stream swapped for [stream]. */
+    private fun wrapInOle2(stream: ByteArray): ByteArray = Ole2Writer.single("Workbook", stream)
 }
