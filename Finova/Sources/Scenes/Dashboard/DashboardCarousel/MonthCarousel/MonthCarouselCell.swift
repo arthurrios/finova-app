@@ -182,6 +182,7 @@ class MonthCarouselCell: UICollectionViewCell {
     /// True while a finger that went down on a folded page is still down. The drag that opens the
     /// card must not also pull the dashboard's refresh.
     var foldDragStartedFolded = false
+    private var shortListCheckPending = false
     /// The transactions list's bottom room when no keyboard shows (the + button's clearance on the
     /// iPhone Duo, 0 elsewhere). A hiding keyboard returns the list to this, not to 0: a turn of the
     /// open Duo sends a keyboard-hide, and a 0 put the last row back under the +.
@@ -1101,6 +1102,17 @@ class MonthCarouselCell: UICollectionViewCell {
         transactionTableView.showsVerticalScrollIndicator = false
         
         layoutIfNeeded()
+        scheduleShortListCheck()
+    }
+
+    /// After the list or the layout changed: open a folded card if the list is now short.
+    private func scheduleShortListCheck() {
+        guard isCardCollapsed, !shortListCheckPending else { return }
+        shortListCheckPending = true
+        DispatchQueue.main.async { [weak self] in
+            self?.shortListCheckPending = false
+            self?.unfoldIfListFits()
+        }
     }
     
     /// Wide layout: the right column holds both lists, transactions on top and budget categories
@@ -1608,6 +1620,7 @@ class MonthCarouselCell: UICollectionViewCell {
 
         applyAddButtonClearance(to: allocationsTableView, contentHeight: contentHeight, height: maxTableHeight)
         allocationsTableView.showsVerticalScrollIndicator = false
+        scheduleShortListCheck()
     }
 
     /// Where a list runs down behind the floating + button (the iPhone Duo, closed or open), it gets
@@ -1617,13 +1630,18 @@ class MonthCarouselCell: UICollectionViewCell {
         collapsesCardOnScroll || usesOneCard || fillsListToBottom
     }
 
-    private func applyAddButtonClearance(to table: UITableView, contentHeight: CGFloat, height: CGFloat) {
+    /// Room at a long list's end so its last row can scroll clear of the + (see below).
+    private func addButtonClearance() -> CGFloat {
         // The list already ends above the floating tab bar (see `tabBarReserve`). Only the + button
         // can still sit over its end.
         let underTabs = !isWideLayout && tabBarOverlap() > 0
-        let clearance = underTabs
+        return underTabs
             ? Self.tabBarTuckInset
             : (listRunsUnderAddButton ? Metrics.addButtonSize + Metrics.spacing6 : 0)
+    }
+
+    private func applyAddButtonClearance(to table: UITableView, contentHeight: CGFloat, height: CGFloat) {
+        let clearance = addButtonClearance()
         let scrolls = contentHeight + clearance > height
         table.isScrollEnabled = scrolls
         let bottom = scrolls ? clearance : 0
@@ -1948,6 +1966,8 @@ class MonthCarouselCell: UICollectionViewCell {
             setCardCollapsed(false, animated: false)
         }
         super.layoutSubviews()
+        // A list that became short (filter, delete, a turn, the Duo opening) opens a folded card.
+        scheduleShortListCheck()
         updateHistoryPreviewFit()
         keepCardButtonsInSafeArea()
 
@@ -2289,6 +2309,38 @@ extension MonthCarouselCell {
         traitCollection.userInterfaceIdiom == .phone && !isWideLayout && window != nil
     }
 
+    /// Arthur: a short list needs no more room. True when the shown list's rows all fit under the
+    /// full (open) card. Then a drag or a scroll does not fold the card.
+    var listFitsUnderFullCard: Bool {
+        let budget = isShowingBudgetView
+        let active = budget ? allocationsTableView : transactionTableView
+        guard !active.isHidden, active.window != nil else { return true }
+        let content: CGFloat
+        if budget {
+            content = active.contentSize.height
+        } else {
+            let count = isSearchActive ? filteredTransactions.count : transactions.count
+            content = CGFloat(count) * 67 + CGFloat(max(0, count - 1))
+        }
+        guard let room = roomAboveTabBar(for: active) else { return false }
+        // A folded card moves the list up by the card's height less the bar's.
+        let card: UIView = budget ? budgetCard : monthCard
+        let shift = isCardCollapsed ? max(0, card.bounds.height - Self.collapsedBarHeight) : 0
+        return content + addButtonClearance() <= room - shift
+    }
+
+    /// True when a drag or a scroll may fold the card now.
+    var canFoldCard: Bool { foldsCardOnScroll && !listFitsUnderFullCard }
+
+    /// A card folded over a list that has become short (a search filter, a delete, a turn) opens.
+    /// An open search keeps its fold: the field and the results sit above the keyboard.
+    func unfoldIfListFits() {
+        guard isCardCollapsed, !isSearchOpen, listFitsUnderFullCard else { return }
+        let active = isShowingBudgetView ? allocationsTableView : transactionTableView
+        active.setContentOffset(CGPoint(x: 0, y: -active.adjustedContentInset.top), animated: false)
+        setCardCollapsed(false, animated: window != nil)
+    }
+
     func setupCollapsingCard() {
         collapsedBar.translatesAutoresizingMaskIntoConstraints = false
         collapseBackdrop.translatesAutoresizingMaskIntoConstraints = false
@@ -2344,7 +2396,7 @@ extension MonthCarouselCell {
         if isSearchOpen, table.isTracking, (searchInput.text ?? "").isEmpty {
             closeSearch(animated: true)
         }
-        if !isCardCollapsed, y > 24, !reopenedAtTopThisScroll {
+        if !isCardCollapsed, y > 24, !reopenedAtTopThisScroll, !listFitsUnderFullCard {
             setCardCollapsed(true, animated: true)
         } else if isCardCollapsed, y <= 0, !isSearchOpen {
             // Arthur: back at the top, the card opens again. A fling that reached the top kept
@@ -2385,7 +2437,7 @@ extension MonthCarouselCell {
         guard foldsCardOnScroll, pan.state == .ended || pan.state == .changed else { return }
         let move = pan.translation(in: contentView)
         guard abs(move.y) > 40, abs(move.y) > abs(move.x) * 1.5 else { return }
-        if move.y < 0, !isCardCollapsed {
+        if move.y < 0, !isCardCollapsed, !listFitsUnderFullCard {
             setCardCollapsed(true, animated: true)
         } else if move.y > 0, isCardCollapsed {
             // Down on the list only opens the card once the list is back at its top.

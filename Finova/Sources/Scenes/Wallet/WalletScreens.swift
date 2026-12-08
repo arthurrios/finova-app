@@ -739,6 +739,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   private var tagBreakdown: AllocationTagBreakdown = .empty
   private var selectedTagId: String?
   private var showingBudget = false
+  private var shortListCheckPending = false
   private let searchInput = Input(
     type: .normal, placeholder: "transactions.search.placeholder".localized,
     icon: UIImage(named: "search")?.withRenderingMode(.alwaysTemplate), iconPosition: .left)
@@ -823,6 +824,13 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     let inset = traitCollection.userInterfaceIdiom == .phone ? max(0, rightInset - Metrics.spacing4) : 0
     if cardTrailing.constant != -(Metrics.spacing4 + inset) { cardTrailing.constant = -(Metrics.spacing4 + inset) }
     super.layoutSubviews()
+    // The list's size or the room for it may have changed (rotation, the Duo opening): look again.
+    guard !shortListCheckPending else { return }
+    shortListCheckPending = true
+    DispatchQueue.main.async { [weak self] in
+      self?.shortListCheckPending = false
+      self?.updateShortList()
+    }
   }
 
   private func build() {
@@ -1253,6 +1261,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     table.isHidden = showingBudget || rows.isEmpty
     tableHeight.constant = CGFloat(rows.count) * Self.rowHeight
     table.reloadData()
+    updateShortList()
   }
 
   /// The card reads like the main one: "Saldo no dia X" is this wallet's balance at the end of
@@ -1541,6 +1550,28 @@ extension WalletAccountView: UITextFieldDelegate {
   /// Every iPhone folds the card, like the main account (the Duo pattern). The budget face does not.
   private var canFold: Bool { traitCollection.userInterfaceIdiom == .phone && !showingBudget }
 
+  /// Arthur: a short list needs no more room. True when all its rows fit under the full card, above
+  /// the bottom menu. Then the card does not fold and the list does not scroll.
+  var listFitsUnderFullCard: Bool {
+    guard bounds.height > 0 else { return true }
+    // A folded card moves the list up by the card's height less the bar's.
+    let shift = isFolded ? max(0, card.frame.maxY - foldBar.frame.maxY) : 0
+    let room = bounds.height - (table.frame.minY + shift)
+    let content = CGFloat(rows.count) * Self.rowHeight + FinovaTabBar.height + Metrics.spacing4
+    return content <= room
+  }
+
+  /// A short list does not scroll, and a card folded over it opens. A search keeps its fold: the
+  /// field and the results sit above the keyboard.
+  fileprivate func updateShortList() {
+    let fits = listFitsUnderFullCard
+    let scrolls = !fits || isSearchOpen
+    if table.isScrollEnabled != scrolls { table.isScrollEnabled = scrolls }
+    guard fits, isFolded, !isSearchOpen else { return }
+    table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
+    setFolded(false, animated: window != nil)
+  }
+
   fileprivate func setupFolding() {
     foldPan = UIPanGestureRecognizer(target: self, action: #selector(pageDragged(_:)))
     foldPan.delegate = foldPanDelegate
@@ -1593,7 +1624,7 @@ extension WalletAccountView: UITextFieldDelegate {
     if isSearchOpen, table.isTracking, (searchInput.textField.text ?? "").isEmpty {
       closeSearch(animated: true)
     }
-    if !isFolded, y > 24, !reopenedAtTopThisScroll {
+    if !isFolded, y > 24, !reopenedAtTopThisScroll, !listFitsUnderFullCard {
       setFolded(true, animated: true)
     } else if isFolded, y <= 0, !isSearchOpen {
       // Back at the top the card opens. The fling stops there, so it cannot fold the card again.
@@ -1608,7 +1639,7 @@ extension WalletAccountView: UITextFieldDelegate {
     guard canFold, pan.state == .changed || pan.state == .ended else { return }
     let move = pan.translation(in: self)
     guard abs(move.y) > 40, abs(move.y) > abs(move.x) * 1.5 else { return }
-    if move.y < 0, !isFolded {
+    if move.y < 0, !isFolded, !listFitsUnderFullCard {
       setFolded(true, animated: true)
     } else if move.y > 0, isFolded, !isSearchOpen {
       let atTop = table.contentOffset.y + table.adjustedContentInset.top <= 0
@@ -1662,6 +1693,7 @@ extension WalletAccountView: UITextFieldDelegate {
       changes(); done(true)
     }
     if atTop { setFolded(false, animated: animated) }
+    updateShortList()
   }
 
   func textFieldShouldReturn(_ textField: UITextField) -> Bool {

@@ -392,7 +392,7 @@ final class DashboardView: UIView {
     guard let cell = monthCarousel.visibleCells
       .compactMap({ $0 as? MonthCarouselCell })
       .first(where: { $0.frame.minX <= middleX && middleX < $0.frame.maxX }),
-      cell.foldsCardOnScroll, !cell.isCardCollapsed
+      cell.canFoldCard, !cell.isCardCollapsed
     else { return }
     cell.setCardCollapsed(true, animated: true)
   }
