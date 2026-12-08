@@ -68,68 +68,17 @@ enum CategoryNameTranslation {
             cache.override(forTagId: id, language: language.minimalIdentifier) == nil {
             return text
         }
+        // A machine translation comes back cased like the default names (`machineDisplayName`).
         if ignoringOverride {
             guard isEnabled else { return text }
-            return capitalizedIfMachine(
-                AllocationTag.machineDisplayName(id: id, name: text, in: language, cache: cache),
-                id: id, text: text, in: language, cache: cache, checkOverride: false)
+            return AllocationTag.machineDisplayName(id: id, name: text, in: language, cache: cache)
         }
-        let shown: String
-        if cache === TagTranslationCache.shared {
-            shown = TagDisplayNameResolver.shared.displayName(
-                id: id, name: text, in: language, cache: cache, isEnabled: isEnabled)
-        } else {
-            shown = AllocationTag.resolveDisplayName(id: id, name: text, in: language, cache: cache, isEnabled: isEnabled)
+        guard cache === TagTranslationCache.shared else {
+            return AllocationTag.resolveDisplayName(id: id, name: text, in: language, cache: cache, isEnabled: isEnabled)
         }
-        return capitalizedIfMachine(shown, id: id, text: text, in: language, cache: cache, checkOverride: true)
+        return TagDisplayNameResolver.shared.displayName(
+            id: id, name: text, in: language, cache: cache, isEnabled: isEnabled)
     }
-
-    /// Apple's translator often returns a lower-case name ("pets"); our code sends and stores the
-    /// text unchanged. So a machine translation is cased like the app's own default names in that
-    /// language (see `casedLikeDefaultNames`). The user's typed name and their own "Name in
-    /// <language>" fix are shown exactly as written.
-    private static func capitalizedIfMachine(
-        _ shown: String, id: String, text: String, in language: Locale.Language,
-        cache: TagTranslationCache, checkOverride: Bool
-    ) -> String {
-        guard shown != text,
-              let machine = AllocationTag.cachedTranslation(id: id, name: text, in: language, cache: cache),
-              shown == machine else { return shown }
-        if checkOverride {
-            let code = language.languageCode?.identifier
-            let override = cache.override(forTagId: id, language: language.minimalIdentifier)
-                ?? code.flatMap { cache.override(forTagId: id, language: $0) }
-            guard override == nil else { return shown }
-        }
-        return casedLikeDefaultNames(shown, in: language)
-    }
-
-    /// English default names are Title Case ("Home Maintenance"), so English gets Title Case: each
-    /// word's first letter is raised, except small words ("and", "of") after the first word. Every
-    /// other language (Portuguese "Manutenção da casa") gets a capital first letter only. Letters
-    /// are only ever raised, never lowered, with the language's own rules (Turkish "i" → "İ").
-    static func casedLikeDefaultNames(_ text: String, in language: Locale.Language) -> String {
-        let locale = Locale(identifier: language.minimalIdentifier)
-        func raised(_ word: Substring) -> String {
-            guard let first = word.first else { return String(word) }
-            return String(first).uppercased(with: locale) + word.dropFirst()
-        }
-        guard language.languageCode == .english else {
-            guard !text.isEmpty else { return text }
-            return raised(text[...])
-        }
-        var seenWord = false
-        return text.split(separator: " ", omittingEmptySubsequences: false).map { word -> String in
-            guard !word.isEmpty else { return "" }
-            defer { seenWord = true }
-            if seenWord, englishSmallWords.contains(word.lowercased()) { return String(word) }
-            return raised(word)
-        }.joined(separator: " ")
-    }
-
-    private static let englishSmallWords: Set<String> = [
-        "a", "an", "and", "as", "at", "but", "by", "for", "in", "nor", "of", "on", "or", "the", "to", "with",
-    ]
 
     /// True when the edit screen should offer the "Name in <language>" fix: the switch is on, the
     /// device can translate, and the name is not already in the phone's language.

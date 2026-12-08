@@ -110,9 +110,39 @@ extension AllocationTag {
             return name
         }
         // 2. A cached machine translation, or failing that the authored name - never a placeholder,
-        //    never a spinner.
-        return cachedTranslation(id: id, name: name, in: language, cache: cache) ?? name
+        //    never a spinner. Apple's translator often answers in lower case ("pets"); our code sends
+        //    and stores the text unchanged, so the casing is fixed here, on the machine text only.
+        guard let machine = cachedTranslation(id: id, name: name, in: language, cache: cache) else { return name }
+        return casedLikeDefaultNames(machine, in: language)
     }
+
+    /// English default names are Title Case ("Home Maintenance"), so English gets Title Case: each
+    /// word's first letter is raised, except small words ("and", "of") after the first word. Every
+    /// other language (Portuguese "Manutenção da casa") gets a capital first letter only. Letters
+    /// are only ever raised, never lowered, with the language's own rules (Turkish "i" → "İ").
+    static func casedLikeDefaultNames(_ text: String, in language: Locale.Language) -> String {
+        let locale = Locale(identifier: language.minimalIdentifier)
+        func raised(_ word: Substring) -> String {
+            guard let first = word.first else { return String(word) }
+            return String(first).uppercased(with: locale) + word.dropFirst()
+        }
+        guard language.languageCode == .english else {
+            guard !text.isEmpty else { return text }
+            return raised(text[...])
+        }
+        var seenWord = false
+        return text.split(separator: " ", omittingEmptySubsequences: false).map { word -> String in
+            guard !word.isEmpty else { return "" }
+            defer { seenWord = true }
+            if seenWord, englishSmallWords.contains(word.lowercased()) { return String(word) }
+            return raised(word)
+        }.joined(separator: " ")
+    }
+
+    private static let englishSmallWords: Set<String> = [
+        "a", "an", "and", "as", "at", "but", "by", "for", "in", "nor", "of", "on", "or", "the", "to", "with",
+    ]
+
 
     static func cachedTranslation(
         id: String, name: String, in language: Locale.Language, cache: TagTranslationCache
