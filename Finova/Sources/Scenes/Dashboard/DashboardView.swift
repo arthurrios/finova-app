@@ -698,9 +698,6 @@ final class DashboardView: UIView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    // P10: on a wide window the app's side rail is the menu, so this bottom copy hides.
-    let onRail = FinovaTabBar.usesRail(windowWidth: window?.bounds.width ?? bounds.width)
-    if tabBar.isHidden != onRail { tabBar.isHidden = onRail }
     applyHeaderMargins()
     keepCarouselOnPage()
     placeAddButton()

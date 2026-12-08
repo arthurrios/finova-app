@@ -29,39 +29,18 @@ final class AppNavigationController: UINavigationController, UINavigationControl
   var onSelectTab: ((Int) -> Void)?
   var onPlus: (() -> Void)?
 
-  /// Bottom bar placement (phones, narrow windows).
-  private lazy var barConstraints: [NSLayoutConstraint] = [
-    tabBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Metrics.spacing4),
-    tabBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Metrics.spacing4),
-    tabBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-  ]
-  /// Side rail placement (P10 option B: iPad, open iPhone Duo): on the leading edge, centred top to
-  /// bottom. Every page of the stack moves right by `FinovaTabBar.railInset`.
-  private lazy var railConstraints: [NSLayoutConstraint] = [
-    tabBar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: Metrics.spacing4),
-    tabBar.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
-  ]
-  /// True while the menu is a side rail. It switches live when the Duo opens or closes, or the iPad
-  /// window changes size.
-  private(set) var usesRail = false
-
   override func viewDidLoad() {
     super.viewDidLoad()
     delegate = self
-    // The strip behind the side rail shows this view: the pages' own colour.
-    view.backgroundColor = Colors.gray200
     tabBar.isHidden = true
     view.addSubview(tabBar)
-    NSLayoutConstraint.activate(barConstraints)
+    NSLayoutConstraint.activate([
+      tabBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Metrics.spacing4),
+      tabBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Metrics.spacing4),
+      tabBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+    ])
     tabBar.onSelect = { [weak self] index in self?.onSelectTab?(index) }
-    tabBar.onPlus = { [weak self] in
-      // On the dashboard the + follows the account shown (a wallet's + adds to that wallet).
-      if let dashboard = self?.topViewController as? DashboardViewController {
-        dashboard.didTapAddTransaction()
-      } else {
-        self?.onPlus?()
-      }
-    }
+    tabBar.onPlus = { [weak self] in self?.onPlus?() }
   }
 
   /// Marks a screen as the root of a tab: the menu shows on it, and its content gets bottom space
@@ -72,7 +51,7 @@ final class AppNavigationController: UINavigationController, UINavigationControl
       viewController.loadViewIfNeeded()
       screen.hideBackButtonForTabRoot()
     }
-    viewController.additionalSafeAreaInsets.bottom = usesRail ? 0 : FinovaTabBar.height + Metrics.spacing2
+    viewController.additionalSafeAreaInsets.bottom = FinovaTabBar.height + Metrics.spacing2
   }
 
   func navigationController(
@@ -83,69 +62,18 @@ final class AppNavigationController: UINavigationController, UINavigationControl
 
   private func updateTabBar(for viewController: UIViewController) {
     tabIndexes = tabIndexes.filter { key, _ in viewControllers.contains { ObjectIdentifier($0) == key } }
-    if usesRail {
-      // Same rule as the bottom bar: the rail shows on the dashboard and the tab screens only. A
-      // pushed screen (details, settings, history) gets the full width and its own back button.
-      let onDashboard = viewController is DashboardViewController
-      let tab = tabIndexes[ObjectIdentifier(viewController)]
-      let shows = onDashboard || tab != nil
-      tabBar.select(tab ?? 0)
-      // The coach mark for the dashboard + finds this copy while the dashboard's own bar is hidden.
-      tabBar.plusButton.accessibilityIdentifier = onDashboard ? CoachMarkTarget.dashboardAdd.rawValue : nil
-      if tabBar.isHidden == shows { view.setNeedsLayout() }
-      tabBar.isHidden = !shows
-      view.bringSubviewToFront(tabBar)
-    } else if let index = tabIndexes[ObjectIdentifier(viewController)] {
+    if let index = tabIndexes[ObjectIdentifier(viewController)] {
       tabBar.select(index)
       tabBar.isHidden = false
       view.bringSubviewToFront(tabBar)
     } else {
       tabBar.isHidden = true
     }
-    if !usesRail { tabBar.plusButton.accessibilityIdentifier = nil }
   }
 
   override func viewWillLayoutSubviews() {
     super.viewWillLayoutSubviews()
     moveCornerCapsuleToTheSide()
-    switchRailIfNeeded()
-  }
-
-  override func viewDidLayoutSubviews() {
-    super.viewDidLayoutSubviews()
-    movePagesBesideRail()
-  }
-
-  /// Bottom bar or side rail, from the window's width.
-  private func switchRailIfNeeded() {
-    let width = view.window?.bounds.width ?? view.bounds.width
-    let rail = FinovaTabBar.usesRail(windowWidth: width)
-    guard rail != usesRail else { return }
-    usesRail = rail
-    if rail {
-      NSLayoutConstraint.deactivate(barConstraints)
-      tabBar.setRail(true)
-      NSLayoutConstraint.activate(railConstraints)
-    } else {
-      NSLayoutConstraint.deactivate(railConstraints)
-      tabBar.setRail(false)
-      NSLayoutConstraint.activate(barConstraints)
-    }
-    for viewController in viewControllers where tabIndexes[ObjectIdentifier(viewController)] != nil {
-      viewController.additionalSafeAreaInsets.bottom = rail ? 0 : FinovaTabBar.height + Metrics.spacing2
-    }
-    if let top = topViewController { updateTabBar(for: top) }
-    NotificationCenter.default.post(name: .tabRailDidChange, object: nil)
-  }
-
-  /// In rail mode the pages (and the navigation bar, when shown) start right of the rail. The
-  /// navigation controller lays its own views out first; this runs after it, on every pass.
-  private func movePagesBesideRail() {
-    let inset = usesRail && !tabBar.isHidden ? FinovaTabBar.railInset + view.safeAreaInsets.left : 0
-    let wanted = CGRect(x: inset, y: 0, width: view.bounds.width - inset, height: view.bounds.height)
-    for sub in view.subviews where sub !== tabBar && !(sub is UINavigationBar) {
-      if sub.frame != wanted { sub.frame = wanted }
-    }
   }
 
   private func moveCornerCapsuleToTheSide() {
@@ -171,8 +99,6 @@ final class AppNavigationController: UINavigationController, UINavigationControl
 extension Notification.Name {
   /// The open Duo's portrait status capsule appeared or went away (see `AppNavigationController`).
   static let cornerCapsuleDidChange = Notification.Name("cornerCapsuleDidChange")
-  /// The menu switched between the bottom bar and the side rail (see `AppNavigationController`).
-  static let tabRailDidChange = Notification.Name("tabRailDidChange")
 }
 
 extension UIWindow {
