@@ -1549,8 +1549,9 @@ class MonthBudgetCard: UIView {
                 }
             }
         ) { _ in
-            // Update only the animated value without overriding the text label
-            self.updateAnimatedValue(targetValue)
+            // Update only the animated value without overriding the text label. A filter that
+            // came on meanwhile owns the number: the balance must not replace its sum.
+            if !self.isFilterActive { self.updateAnimatedValue(targetValue) }
             
             // Scale back to normal
             UIView.animate(withDuration: 0.2) {

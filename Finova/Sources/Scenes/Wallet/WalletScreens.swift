@@ -1064,7 +1064,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       UIAction(title: title, state: kindFilter == type ? .on : .off) { [weak self] _ in
         self?.kindFilter = type
         self?.updateFilterMenu()
-        self?.reload()
+        self?.reloadList()
       }
     }
     filterButton.menu = UIMenu(children: [
@@ -1079,13 +1079,23 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
 
   func reload() {
     updateCard()
+    reloadList()
+  }
 
+  /// The list, its count and the card's filtered sum. A search or filter change needs only this.
+  private func reloadList() {
     let query = (searchInput.textField.text ?? "").trimmingCharacters(in: .whitespaces).lowercased()
     rows = service.entries(walletUuid: walletUuid)
       .filter { $0.monthAnchor == month }
       .filter { kindFilter == nil || (kindFilter == .income) == ($0.signedAmount >= 0) }
       .filter { query.isEmpty || title(of: $0).lowercased().contains(query) }
       .sorted { ($0.date, $0.uuid) > ($1.date, $1.uuid) }
+    // Like the main card: while a search or filter is on, the card shows the listed rows' sum.
+    if query.isEmpty && kindFilter == nil {
+      card.clearFilteredState()
+    } else {
+      card.updateFilteredState(isActive: true, sum: rows.reduce(0) { $0 + $1.signedAmount })
+    }
     countLabel.text = String(rows.count)
     emptyState.isHidden = !rows.isEmpty
     table.isHidden = rows.isEmpty
@@ -1187,7 +1197,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     host?.present(alert, animated: true)
   }
 
-  @objc private func searchChanged() { reload() }
+  @objc private func searchChanged() { reloadList() }
 
   /// The card amounts and the list cross-fade when the account changes.
   func crossFade() {
