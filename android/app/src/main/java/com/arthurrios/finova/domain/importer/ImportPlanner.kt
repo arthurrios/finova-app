@@ -59,7 +59,7 @@ class ImportPlanner(
         // A fused column carries the date and the description; the date is consumed, the rest kept.
         var fusedRemainder: String? = null
         val date = if (schema.dateColumnCarriesDescription) {
-            val leading = DateFieldParser.parseLeadingDate(rawDate) ?: return null
+            val leading = DateFieldParser.parseLeadingDate(rawDate, schema.dateFormat) ?: return null
             fusedRemainder = leading.remainder
             leading.date
         } else {
@@ -85,7 +85,7 @@ class ImportPlanner(
         val description = cell(row, schema, ColumnRole.Description)
         if (description != null) return saysBalance(description)
         if (schema.dateColumnCarriesDescription) {
-            return saysBalance(cell(row, schema, ColumnRole.Date)?.let { DateFieldParser.parseLeadingDate(it)?.remainder })
+            return saysBalance(cell(row, schema, ColumnRole.Date)?.let { DateFieldParser.parseLeadingDate(it, schema.dateFormat)?.remainder })
         }
         return row.cells.any { saysBalance(it) }
     }
@@ -117,7 +117,7 @@ class ImportPlanner(
 
     private fun failureReason(row: SourceRow, schema: ResolvedSchema): RowError {
         val rawDate = cell(row, schema, ColumnRole.Date) ?: return RowError.MissingField(ColumnRole.Date)
-        val dateReads = if (schema.dateColumnCarriesDescription) DateFieldParser.parseLeadingDate(rawDate) != null
+        val dateReads = if (schema.dateColumnCarriesDescription) DateFieldParser.parseLeadingDate(rawDate, schema.dateFormat) != null
             else DateFieldParser.parse(rawDate, schema.dateFormat) != null
         if (!dateReads) return RowError.UnparseableDate(rawDate)
         // The amount cell this row was read from, whichever shape the file has.

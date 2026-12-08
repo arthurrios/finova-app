@@ -133,4 +133,33 @@ class Step0PlanningTest {
         assertEquals(3, resolved.skippedCount)
         assertEquals(3, resolved.rows.size)
     }
+
+    // ---- B12 ----
+
+    /** An MM/dd file with the date fused into the description: 07/05 is 5 July, not 7 May. */
+    @Test fun b12_fusedDateUsesTheFilesFormat() {
+        val result = plan(
+            """
+            Lançamento;Valor
+            07/05/2026 MERCADO FAKE;-10,00
+            07/15/2026 PADARIA FAKE;-20,00
+            07/20/2026 LOJA FAKE;-30,00
+            """.trimIndent(),
+        )
+        assertTrue(result.schema.dateColumnCarriesDescription)
+        assertEquals("MM/dd/yyyy", result.schema.dateFormat.pattern)
+        assertEquals(
+            listOf(LocalDate.of(2026, 7, 5), LocalDate.of(2026, 7, 15), LocalDate.of(2026, 7, 20)),
+            result.rows.map { it.parsed?.date },
+        )
+    }
+
+    /** The user's choice on the mapping screen now applies to a fused column too. */
+    @Test fun b12_fusedDateFollowsTheChosenFormat() {
+        val text = "Lançamento;Valor\n03/04/2026 MERCADO FAKE;-10,00\n05/06/2026 PADARIA FAKE;-20,00\n"
+        val input = CsvImportEngine.Input("extrato.csv", text.toByteArray(Charsets.UTF_8), emptySet(), emptyList())
+        val first = CsvImportEngine.makePlan(input)
+        val replanned = CsvImportEngine.replan(input, first.schema.copy(dateFormat = DateFormatSpec.MonthFirst), first)
+        assertEquals(listOf(LocalDate.of(2026, 3, 4), LocalDate.of(2026, 5, 6)), replanned.rows.map { it.parsed?.date })
+    }
 }
