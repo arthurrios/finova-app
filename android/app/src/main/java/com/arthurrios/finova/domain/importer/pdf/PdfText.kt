@@ -58,6 +58,8 @@ object PdfTextExtractor {
      * pdfbox hands over runs of characters with their positions. A new word starts at whitespace (or
      * where pdfbox itself puts a word separator), when the gap from the previous character's right
      * edge is > max(1.0, 0.3 × character height), or when the vertical centres differ by > 0.5 × height.
+     * A gap that far BACKWARDS also starts a word: pdfbox hands characters over in content-stream
+     * order, and a statement may draw the amount column before the column to its left.
      */
     private class WordCollector : PDFTextStripper() {
         val words = mutableListOf<PdfWord>()
@@ -88,7 +90,7 @@ object PdfTextExtractor {
             if (text.isNotEmpty()) {
                 val gap = x - lastRight
                 val reference = max(height, lastHeight)
-                if (gap > max(1.0, 0.3 * reference) || abs(center - lastCenter) > 0.5 * reference) flush()
+                if (abs(gap) > max(1.0, 0.3 * reference) || abs(center - lastCenter) > 0.5 * reference) flush()
             }
             if (text.isEmpty()) {
                 left = x; top = y; right = x + width; bottom = y + height
