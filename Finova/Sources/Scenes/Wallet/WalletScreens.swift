@@ -864,11 +864,23 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
 /// A wallet currency's card and transaction list, shown in place of the dashboard's month card and
 /// list (same size and place) while that account is selected. The header, month selector and tab
 /// bar are the dashboard's own and never move.
-final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegate, MonthBudgetCardDelegate {
+final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegate, MonthBudgetCardDelegate,
+  UIGestureRecognizerDelegate
+{
   private let service = WalletService.shared
   private(set) var walletUuid: String
   private var currency: String
-  var month: Int { didSet { reload() } }
+  var month: Int {
+    didSet {
+      reload()
+      // A new month slides in from its side, like the main account's pages.
+      if month != oldValue { slideIn(from: month > oldValue ? 1 : -1) }
+    }
+  }
+  /// Moves the dashboard to the next (+1) or previous (-1) month. False at the ends.
+  var canChangeMonth: ((Int) -> Bool)?
+  var changeMonth: ((Int) -> Void)?
+  private var isSliding = false
   private var tableHeight: NSLayoutConstraint!
   /// The screen that presents details, forms and alerts.
   weak var host: UIViewController?
@@ -899,6 +911,10 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     translatesAutoresizingMaskIntoConstraints = false
     backgroundColor = Colors.gray200
     build()
+    clipsToBounds = true
+    let pan = UIPanGestureRecognizer(target: self, action: #selector(handleMonthPan(_:)))
+    pan.delegate = self
+    addGestureRecognizer(pan)
     observers.append(NotificationCenter.default.addObserver(forName: .walletDataChanged, object: nil, queue: .main) {
       [weak self] _ in self?.reload()
     })
@@ -1234,5 +1250,73 @@ struct WalletBalanceSource: MonthBalanceSource {
 
   func dailyBalances(monthAnchor: Int, days: Int) -> [Int] {
     (1...max(1, days)).map { balance(day: $0, monthAnchor: monthAnchor) }
+  }
+}
+
+// MARK: - Month swipe
+
+extension WalletAccountView {
+  /// Everything that moves with the month: the card, search row and list.
+  private var pageViews: [UIView] { [card, searchInput, filterButton, tableHeader, table, emptyState] }
+
+  private func setPageOffset(_ x: CGFloat) {
+    pageViews.forEach { $0.transform = x == 0 ? .identity : CGAffineTransform(translationX: x, y: 0) }
+  }
+
+  fileprivate func slideIn(from side: CGFloat) {
+    guard window != nil else { return }
+    setPageOffset(side * bounds.width)
+    UIView.animate(
+      withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0,
+      options: [.allowUserInteraction, .beginFromCurrentState]
+    ) { self.setPageOffset(0) }
+  }
+
+  @objc fileprivate func handleMonthPan(_ pan: UIPanGestureRecognizer) {
+    let x = pan.translation(in: self).x
+    switch pan.state {
+    case .changed:
+      // Resists at the first and last month, like a scroll view at its end.
+      let direction = x < 0 ? 1 : -1
+      let allowed = canChangeMonth?(direction) ?? false
+      setPageOffset(allowed ? x : x / 3)
+    case .ended, .cancelled:
+      let velocity = pan.velocity(in: self).x
+      let direction = x < 0 ? 1 : -1
+      let far = abs(x) > bounds.width * 0.25 || abs(velocity) > 600
+      guard pan.state == .ended, far, canChangeMonth?(direction) == true else {
+        UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0) {
+          self.setPageOffset(0)
+        }
+        return
+      }
+      UISelectionFeedbackGenerator().selectionChanged()
+      UIView.animate(withDuration: 0.18, delay: 0, options: .curveEaseIn) {
+        self.setPageOffset(CGFloat(-direction) * self.bounds.width)
+      } completion: { _ in
+        // The dashboard moves its month selector; that sets `month`, which slides the new page in.
+        self.changeMonth?(direction)
+      }
+    default:
+      break
+    }
+  }
+
+  override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    guard let pan = gestureRecognizer as? UIPanGestureRecognizer, pan.view === self else {
+      return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+    let v = pan.velocity(in: self)
+    return abs(v.x) > abs(v.y)
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    // The day slider and the chart take horizontal drags for themselves.
+    var view = touch.view
+    while let v = view, v !== self {
+      if v is DaySlider || v is DailyBalanceChartView || v is UIControl { return false }
+      view = v.superview
+    }
+    return true
   }
 }

@@ -1482,6 +1482,15 @@ extension DashboardViewController: DashboardViewDelegate {
         } else {
             let view = WalletAccountView(walletUuid: wallet.uuid, month: selectedMonthAnchor)
             view.host = self
+            // The wallet page swipes between months like the main carousel.
+            view.canChangeMonth = { [weak self] delta in
+                guard let self else { return false }
+                return self.syncedViewModel.monthData.indices.contains(self.syncedViewModel.selectedIndex + delta)
+            }
+            view.changeMonth = { [weak self] delta in
+                guard let self else { return }
+                self.syncedViewModel.selectMonth(at: self.syncedViewModel.selectedIndex + delta)
+            }
             walletAccountView = view
             contentView.showAccountView(view, animated: animated)
         }
