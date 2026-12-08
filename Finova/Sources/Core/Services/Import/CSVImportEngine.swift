@@ -56,6 +56,9 @@ enum CSVImportEngine {
             // Checked before decoding: a PDF run through a text decoder yields line noise, and every
             // error after that point describes a symptom rather than the cause.
             let format = FileFormatSniffer.detect(input.data)
+            // A PDF statement has its own reader. With no password, a locked PDF throws
+            // `pdfPasswordRequired` and the screen asks for it.
+            if format == .pdf { return try PDFImportEngine.makePlan(input) }
             if let name = format.displayName {
                 throw ImportError.wrongFileFormat(detected: name)
             }

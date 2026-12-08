@@ -13,6 +13,8 @@ final class ImportHistoryViewModel {
     var onError: ((String) -> Void)?
     var onParsed: ((LoadedFile, ImportPlan) -> Void)?
     var onParsing: ((Bool) -> Void)?
+    /// A locked PDF. `wrong` is true after a password that did not open it.
+    var onPasswordNeeded: ((LoadedFile, _ wrong: Bool) -> Void)?
 
     private(set) var batches: [ImportBatch] = []
 
@@ -59,7 +61,8 @@ final class ImportHistoryViewModel {
     // MARK: - Reading a file
 
     /// Parses a picked file off the main thread and hands back the plan.
-    func parse(file: LoadedFile) {
+    /// `password` is for a locked PDF. It lives only in this call: never stored or logged.
+    func parse(file: LoadedFile, password: String? = nil) {
         onParsing?(true)
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -68,12 +71,25 @@ final class ImportHistoryViewModel {
             let alreadyImported = self.batchRepo.importedRowFingerprints()
 
             do {
-                let plan = try CSVImportEngine.makePlan(CSVImportEngine.Input(
+                let input = CSVImportEngine.Input(
                     filename: file.displayName, data: file.data,
-                    alreadyImported: alreadyImported, existing: existing))
+                    alreadyImported: alreadyImported, existing: existing)
+                let plan = password == nil
+                    ? try CSVImportEngine.makePlan(input)
+                    : try PDFImportEngine.makePlan(input, password: password)
                 DispatchQueue.main.async {
                     self.onParsing?(false)
                     self.onParsed?(file, plan)
+                }
+            } catch ImportError.pdfPasswordRequired {
+                DispatchQueue.main.async {
+                    self.onParsing?(false)
+                    self.onPasswordNeeded?(file, false)
+                }
+            } catch ImportError.pdfPasswordWrong {
+                DispatchQueue.main.async {
+                    self.onParsing?(false)
+                    self.onPasswordNeeded?(file, true)
                 }
             } catch {
                 DispatchQueue.main.async {

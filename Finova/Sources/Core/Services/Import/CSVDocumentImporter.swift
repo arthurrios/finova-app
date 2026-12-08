@@ -22,7 +22,7 @@ final class CSVDocumentImporter: NSObject {
     /// be unselectable. The cost is that a PDF can be picked; validation is by CONTENT, never by
     /// declared type, so that lands as a clear "this isn't text" rather than as garbage rows.
     static let acceptedTypes: [UTType] = [
-        .commaSeparatedText, .tabSeparatedText, .plainText, .text, .data,
+        .commaSeparatedText, .tabSeparatedText, .plainText, .text, .pdf, .data,
     ]
 
     private var completion: ((Result<LoadedFile, ImportError>) -> Void)?

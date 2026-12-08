@@ -32,7 +32,8 @@ struct ImportPlanner {
         rows: [CSVTokenizer.Row],
         schema: ResolvedSchema,
         confidence: InferenceConfidence,
-        source: ImportSource
+        source: ImportSource,
+        fingerprint customFingerprint: ((CSVTokenizer.Row) -> String)? = nil
     ) -> ImportPlan {
         var planned: [ImportRow] = []
         /// Intra-file duplicates: the first row wins the slot, the rest are flagged — but all of them
@@ -47,7 +48,9 @@ struct ImportPlanner {
         let dateUnproven = confidence.dateFormat.score < 0.6
 
         for row in rows {
-            let fingerprint = Self.fingerprint(fileHash: source.sha256, line: row.line, cells: row.cells)
+            // PDF rows bring a content fingerprint (no file hash); CSV rows keep the file-based one.
+            let fingerprint = customFingerprint?(row)
+                ?? Self.fingerprint(fileHash: source.sha256, line: row.line, cells: row.cells)
             var warnings: [RowWarning] = []
 
             // B2: a row of another width than the table cannot be read column by column — an

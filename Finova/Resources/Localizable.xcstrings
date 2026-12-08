@@ -28297,6 +28297,42 @@
           }
         }
       }
+    },
+    "import.pdf.password.title": {
+      "comment": "Import (PDF steps 1-2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Password needed"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senha necessária"
+          }
+        }
+      }
+    },
+    "import.pdf.password.open": {
+      "comment": "Import (PDF steps 1-2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

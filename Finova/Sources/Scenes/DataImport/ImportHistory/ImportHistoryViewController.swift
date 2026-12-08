@@ -80,6 +80,32 @@ final class ImportHistoryViewController: UIViewController {
         viewModel.onError = { [weak self] message in
             self?.showErrorAlert(message: message)
         }
+
+        viewModel.onPasswordNeeded = { [weak self] file, wrong in
+            self?.askForPassword(file: file, wrong: wrong)
+        }
+    }
+
+    /// The password goes straight from the field to one parse call. Nothing keeps it.
+    private func askForPassword(file: LoadedFile, wrong: Bool) {
+        let alert = UIAlertController(
+            title: "import.pdf.password.title".localized,
+            message: wrong ? ImportError.pdfPasswordWrong.userMessage
+                           : ImportError.pdfPasswordRequired.userMessage,
+            preferredStyle: .alert)
+        alert.addTextField { field in
+            field.isSecureTextEntry = true
+            field.textContentType = .password
+            field.autocorrectionType = .no
+        }
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: "import.pdf.password.open".localized, style: .default) {
+            [weak self, weak alert] _ in
+            let password = alert?.textFields?.first?.text ?? ""
+            alert?.textFields?.first?.text = nil
+            self?.viewModel.parse(file: file, password: password)
+        })
+        present(alert, animated: true)
     }
 
     private func showErrorAlert(message: String) {

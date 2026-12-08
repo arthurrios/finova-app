@@ -1,0 +1,119 @@
+//
+//  PDFImportEngine.swift
+//  Finova
+//
+//  PDF import, step 2: the glue. PDF → words → lines → header + rows → the SAME `ImportPlan` the
+//  CSV path produces, so review, duplicate checks, apply and undo are reused untouched (plan §3).
+//
+//  Each row becomes a fixed five-cell row `[dd/MM/yyyy, description, amount, balance, raw]` read
+//  by a fixed schema. Row identity is a CONTENT fingerprint (bank, account, day, amount, title, n),
+//  not the file hash: a PDF downloaded again has other bytes, and two extratos can overlap.
+//
+
+import Foundation
+
+enum PDFImportEngine {
+
+    /// The fixed schema every PDF row is read with.
+    static func schema(for kind: StatementKind) -> ResolvedSchema {
+        ResolvedSchema(
+            roles: [0: .date, 1: .description, 2: .amount, 3: .balance, 4: .ignored],
+            hasHeaderRow: false,
+            preambleRows: 0,
+            dateFormat: DateFormatSpec(pattern: "dd/MM/yyyy"),
+            numberFormat: .ptBR,
+            signConvention: kind == .fatura ? .positiveIsExpense : .negativeIsExpense,
+            columnCount: 5)
+    }
+
+    static let confidence = InferenceConfidence(
+        header: .proof("pdf: fixed layout"),
+        dateFormat: .proof("pdf: dates read by the statement parser"),
+        numberFormat: .proof("pdf: pt-BR amounts"),
+        amountShape: .proof("pdf: one signed amount"),
+        signConvention: .proof("pdf: sign set by the statement parser"),
+        columnRoles: .proof("pdf: fixed columns"))
+
+    /// Throws `pdfPasswordRequired` / `pdfPasswordWrong` for a locked PDF. The password is used for
+    /// the unlock only.
+    static func makePlan(_ input: CSVImportEngine.Input, password: String? = nil) throws -> ImportPlan {
+        let document = try PDFTextExtractor.extract(data: input.data, password: password)
+        let lines = StatementLineBuilder.build(document)
+        var info = StatementHeaderReader.read(lines)
+        let parsed = StatementLineParser.parse(lines, info: info)
+        info.unreadLines = parsed.unreadLines
+        guard !parsed.rows.isEmpty else { throw ImportError.pdfNoTransactions }
+
+        let rows = tableRows(parsed.rows, kind: info.kind)
+        let fingerprints = contentFingerprints(parsed.rows, info: info)
+
+        let source = ImportSource(
+            filename: input.filename,
+            byteCount: input.data.count,
+            sha256: CSVImportEngine.sha256(of: input.data),
+            encoding: "pdf-text",
+            dialect: CSVDialect(delimiter: "\t"),
+            wasLossy: false)
+
+        let planner = ImportPlanner(existing: input.existing, alreadyImported: input.alreadyImported)
+        var plan = planner.plan(
+            rows: rows, schema: schema(for: info.kind), confidence: confidence, source: source,
+            fingerprint: { fingerprints[$0.line - 1] })
+        plan.document = info
+        return plan
+    }
+
+    // MARK: - Rows
+
+    static func tableRows(_ rows: [StatementRow], kind: StatementKind) -> [CSVTokenizer.Row] {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "dd/MM/yyyy"
+        return rows.enumerated().map { index, row in
+            // The schema's sign: an extrato reads negative as money out, a fatura positive.
+            let cellCents = kind == .fatura ? -row.signedCents : row.signedCents
+            return CSVTokenizer.Row(line: index + 1, cells: [
+                formatter.string(from: row.date),
+                row.description,
+                ptBR(cellCents),
+                row.balanceCents.map(ptBR) ?? "",
+                row.raw,
+            ])
+        }
+    }
+
+    /// `-1.234,56`.
+    static func ptBR(_ cents: Int) -> String {
+        let magnitude = abs(cents)
+        var units = String(magnitude / 100)
+        var grouped = ""
+        while units.count > 3 {
+            grouped = "." + units.suffix(3) + grouped
+            units = String(units.dropLast(3))
+        }
+        return (cents < 0 ? "-" : "") + units + grouped + "," + String(format: "%02d", magnitude % 100)
+    }
+
+    // MARK: - Identity
+
+    /// v5 over `pdfimport|bank|last4|day|signed cents|normalized title|n`. `n` counts repeats of the
+    /// same (day, amount, title) in this statement, so two R$ 8,00 coffees on one day stay two rows
+    /// and still match themselves in a second download.
+    static func contentFingerprints(_ rows: [StatementRow], info: StatementDocumentInfo) -> [String] {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyy-MM-dd"
+
+        var seen: [String: Int] = [:]
+        return rows.map { row in
+            let title = StatementTokens.fold(TitleCleaner.clean(row.description).title)
+            let key = "\(formatter.string(from: row.date))|\(row.signedCents)|\(title)"
+            let n = (seen[key] ?? 0) + 1
+            seen[key] = n
+            return DeterministicIdentity.v5(
+                "pdfimport|\(info.bank)|\(info.accountLast4 ?? "")|\(key)|\(n)")
+        }
+    }
+}

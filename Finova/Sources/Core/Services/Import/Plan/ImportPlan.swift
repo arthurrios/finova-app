@@ -120,6 +120,8 @@ struct ImportPlan {
     let rows: [ImportRow]
     /// The rows as the engine first read them, kept so a re-plan never re-reads the bytes (B7).
     var table: ImportTable? = nil
+    /// PDF only: what the statement says about itself (kind, bank, period, printed totals).
+    var document: StatementDocumentInfo? = nil
 
     var insertableRows: [ImportRow] { rows.filter { $0.disposition.isIncludedByDefault } }
     var failedRows: [ImportRow] { rows.filter { $0.disposition.isFailure } }
