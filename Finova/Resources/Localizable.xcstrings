@@ -28243,6 +28243,60 @@
           }
         }
       }
+    },
+    "import.error.pdfPasswordRequired": {
+      "comment": "Import (PDF steps 1-2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This PDF has a password. Type it to open the file. Inter uses the first 6 digits of your CPF."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este PDF tem senha. Digite a senha para abrir o arquivo. O Inter usa os 6 primeiros dígitos do seu CPF."
+          }
+        }
+      }
+    },
+    "import.error.pdfPasswordWrong": {
+      "comment": "Import (PDF steps 1-2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This password did not open the PDF. Try again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essa senha não abriu o PDF. Tente de novo."
+          }
+        }
+      }
+    },
+    "import.error.pdfNoTransactions": {
+      "comment": "Import (PDF steps 1-2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We could not find transactions in this PDF."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não encontramos transações neste PDF."
+          }
+        }
+      }
     }
   },
   "version": "1.1"
