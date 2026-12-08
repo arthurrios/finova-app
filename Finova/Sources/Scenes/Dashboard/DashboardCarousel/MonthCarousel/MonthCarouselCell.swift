@@ -1710,6 +1710,9 @@ class MonthCarouselCell: UICollectionViewCell {
     private func roomAboveTabBar(for table: UITableView) -> CGFloat? {
         guard !isWideLayout, let window, table.window != nil,
               let bar = Self.findTabBar(in: window), !bar.isHidden, bar.alpha > 0 else { return nil }
+        // A card height changed in this pass (the budget card is taller than the balance card) moves
+        // the list down only at the next layout: lay the page out first, so the list's top is current.
+        contentView.layoutIfNeeded()
         let barTop = bar.convert(bar.bounds, to: window).minY
         let listTop = table.convert(table.bounds, to: window).minY
         return max(0, barTop - Metrics.spacing1 - listTop)
