@@ -5,6 +5,7 @@ import type { Dict } from '@/lib/content';
 import { MonthStrip } from './MonthStrip';
 import dynamic from 'next/dynamic';
 import { MeshGradient, PALETTES } from './MeshGradient';
+import { PillReveal } from './PillReveal';
 
 const PhoneCanvas = dynamic(() => import('./three/Phone3D').then((m) => m.PhoneCanvas), { ssr: false });
 
@@ -49,8 +50,11 @@ export function HowItWorks({ d }: { d: Dict }) {
     <section className="how" id="how">
       <MeshGradient {...PALETTES.dawn} speed={0.6} />
       <div className="wrap how-intro">
-        <p className="kicker">{d.how.kicker}</p>
-        <h2 className="h2">{d.how.title}</h2>
+        <div className="how-intro-copy">
+          <p className="kicker">{d.how.kicker}</p>
+          <h2 className="h2">{d.how.title}</h2>
+        </div>
+        <PillReveal src={`/screens/${d.lang}-ipad-dashboard.webp`} alt={d.lang === 'pt' ? 'O app no iPad: saldo do mês e orçamento' : 'The app on iPad: month balance and budget'} crop={{ x: 14, y: 404, w: 364, h: 160, iw: 900, ih: 1172 }} />
       </div>
       <div className="how-track" ref={ref} style={{ height: `${n * 90}vh` }}>
         <div className="how-sticky wrap">

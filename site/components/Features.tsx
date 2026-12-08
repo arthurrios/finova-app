@@ -6,6 +6,7 @@ import { useHide } from './Hide';
 import { AnimatedAmount } from './AnimatedAmount';
 import { Eye, EyeOff } from './icons';
 import { Mark } from './Logo';
+import { PillReveal } from './PillReveal';
 
 const ease = [0.22, 1, 0.36, 1] as const;
 
@@ -76,9 +77,12 @@ export function Features({ d }: { d: Dict }) {
   return (
     <section className="feats">
       <div className="wrap">
-        <div className="feats-head">
-          <Mark size={28} />
-          <h2 className="h2">{t.title}</h2>
+        <div className="feats-top">
+          <div className="feats-head">
+            <Mark size={28} />
+            <h2 className="h2">{t.title}</h2>
+          </div>
+          <PillReveal src={`/screens/${d.lang}-ipad-dashboard.webp`} alt={d.lang === 'pt' ? 'Histórico de gastos no iPad' : 'Spending history on iPad'} crop={{ x: 22, y: 652, w: 348, h: 148, iw: 900, ih: 1172 }} />
         </div>
         <div className="feats-grid">
           <div className="feat">

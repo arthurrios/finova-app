@@ -534,3 +534,19 @@ main { position: relative; }
 .feature-stage > .stage-orbit { inset: 8% -4% 8% -4%; }
 .feature-stage > .stage-orbit.is-flip { inset: 8% -4% 8% -4%; }
 .feature-stage > :not(.orbit) { position: relative; z-index: 1; }
+
+/* ---------- Pill photos (Mastercard-style reveal) ---------- */
+.pill-reveal { position: relative; width: 100%; }
+.pill-frame { position: absolute; inset: 0; border-radius: 999px; overflow: hidden; background: var(--gray200); box-shadow: 0 24px 48px rgba(15, 15, 15, 0.12); }
+.pill-frame img { display: block; max-width: none; height: auto; }
+.pill-outline { position: absolute; inset: 0; border: 1px solid rgba(218, 75, 221, 0.55); border-radius: 999px; transform-origin: 50% 50%; top: 16px; bottom: -16px; left: 16px; right: -16px; }
+.pill-dark .pill-outline { border-color: rgba(240, 139, 242, 0.5); }
+.how-intro { display: grid; gap: 40px; }
+.how-intro > * { max-width: none; }
+.how-intro-copy { max-width: 40rem; }
+.feats-top { display: grid; gap: 40px; }
+@media (min-width: 980px) {
+  .how-intro { grid-template-columns: 1fr 1fr; align-items: end; gap: 64px; }
+  .feats-top { grid-template-columns: 1fr 1fr; align-items: end; gap: 64px; }
+}
+@media (max-width: 979px) { .pill-reveal { width: calc(100% - 16px); } }
