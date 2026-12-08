@@ -460,6 +460,74 @@ final class AccountSwitcher: UIView {
     chip.menu = UIMenu(children: actions + [UIMenu(options: .displayInline, children: [manage])])
   }
 
+  // MARK: - Budgets tab mode (docs/plans/all-wallets-budget-tab-2.0.md §2a, Q6 = A, Q7 = A)
+
+  /// What a row of the switcher in the Budgets tab opens: every wallet together, or one currency's
+  /// budget. Budgets are per currency, so two USD wallets give one row.
+  enum BudgetItem: Equatable, Hashable {
+    case all
+    case currency(String)
+
+    /// Saved as the last item used (Q2 = B).
+    var storageValue: String {
+      switch self {
+      case .all: return "all"
+      case .currency(let code): return code
+      }
+    }
+
+    init(storageValue: String) {
+      self = storageValue == "all" ? .all : .currency(storageValue)
+    }
+  }
+
+  struct BudgetRow: Equatable {
+    let item: BudgetItem
+    let title: String
+    /// The month's spending of its plan, already masked when values are hidden.
+    let subtitle: String?
+  }
+
+  /// The rows of the Budgets tab switcher: "All wallets" first, then the main currency, then each
+  /// wallet currency A→Z. With no wallet currency there is nothing to switch: the main one alone.
+  static func budgetItems(mainCurrency: String, walletCurrencies: [String]) -> [BudgetItem] {
+    let others = Array(Set(walletCurrencies)).filter { $0 != mainCurrency }.sorted()
+    guard !others.isEmpty else { return [.currency(mainCurrency)] }
+    return [.all, .currency(mainCurrency)] + others.map(BudgetItem.currency)
+  }
+
+  /// The chip: "Todas", or the currency's symbol.
+  static func budgetChipTitle(_ item: BudgetItem) -> String {
+    switch item {
+    case .all: return "budgetsTab.all.short".localized
+    case .currency(let code): return ForeignCurrencyService.symbol(for: code)
+    }
+  }
+
+  /// The Budgets tab's menu: one row per item, then "Gerenciar carteiras". The dashboard's menu
+  /// (`refresh(selected:)`) is untouched.
+  func refreshBudgets(selected: BudgetItem, rows: [BudgetRow], onSelect: @escaping (BudgetItem) -> Void) {
+    ids = rows.map { $0.item.storageValue }
+    var title = AttributedString(Self.budgetChipTitle(selected))
+    title.font = Fonts.textSMBold.font
+    title.foregroundColor = Colors.gray700
+    chip.configuration?.attributedTitle = title
+    let actions: [UIMenuElement] = rows.map { row in
+      let image: UIImage?
+      switch row.item {
+      case .all: image = UIImage(systemName: "square.stack")
+      case .currency(let code): image = Self.glyph(code)
+      }
+      return UIAction(
+        title: row.title, subtitle: row.subtitle, image: image, state: row.item == selected ? .on : .off
+      ) { _ in onSelect(row.item) }
+    }
+    let manage = UIAction(
+      title: "wallet.switcher.manage".localized, image: UIImage(systemName: "wallet.bifold")
+    ) { [weak self] _ in self?.onManage?() }
+    chip.menu = UIMenu(children: actions + [UIMenu(options: .displayInline, children: [manage])])
+  }
+
   /// The currency's glyph (R$, $, €, £, ¥), or a banknote.
   static func glyph(_ currency: String) -> UIImage? {
     let names = ["BRL": "brazilianrealsign", "USD": "dollarsign", "EUR": "eurosign", "GBP": "sterlingsign",

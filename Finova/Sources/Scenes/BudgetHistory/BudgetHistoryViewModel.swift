@@ -33,6 +33,8 @@ final class BudgetHistoryViewModel: ObservableObject {
     @Published private(set) var forecast: BudgetForecast = .empty
     /// Opens a transaction's details. Set by the view controller, which owns navigation.
     var onOpenTransaction: ((Transaction) -> Void)?
+    /// Shown as a button on the empty state: opens this currency's budget settings. Nil hides it.
+    var onSetBudget: (() -> Void)?
     @Published var filter: BudgetHistoryFilter
     @Published var range: Span = .sixMonths
     @Published var selectedAnchor: Int

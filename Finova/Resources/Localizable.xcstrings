@@ -26929,6 +26929,114 @@
           }
         }
       }
+    },
+    "budgetsTab.title": {
+      "comment": "Title of the Budgets tab header",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Budgets"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orçamentos"
+          }
+        }
+      }
+    },
+    "budgetsTab.all": {
+      "comment": "Budgets tab switcher row: every currency together",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All wallets"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas as carteiras"
+          }
+        }
+      }
+    },
+    "budgetsTab.all.short": {
+      "comment": "Budgets tab switcher chip: every currency together",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas"
+          }
+        }
+      }
+    },
+    "budgetsTab.a11y.settings": {
+      "comment": "Accessibility label of the gear button in the Budgets tab",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Budget settings"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes do orçamento"
+          }
+        }
+      }
+    },
+    "budgetsTab.settings.pick": {
+      "comment": "Action sheet title: pick a currency's budget settings",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which budget do you want to set?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qual orçamento você quer ajustar?"
+          }
+        }
+      }
+    },
+    "budgetsTab.setBudget": {
+      "comment": "Button on the empty budget history: opens the budget settings",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set a budget"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Definir orçamento"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

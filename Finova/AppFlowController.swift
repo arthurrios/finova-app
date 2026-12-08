@@ -1053,3 +1053,13 @@ extension AppFlowController: ImportFlowDelegate {
         navigationController?.popViewController(animated: true)
     }
 }
+
+extension AppFlowController: BudgetsTabFlowDelegate {
+    func openMainBudgetSettings() {
+        navigateToBudgets(date: nil)
+    }
+
+    func openWalletsTab() {
+        selectTab(2)
+    }
+}

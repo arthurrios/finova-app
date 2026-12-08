@@ -1031,6 +1031,18 @@ struct BudgetHistoryContentView: View {
                 .font(Font(Fonts.textSM.font))
                 .foregroundStyle(Color(Colors.gray500))
                 .multilineTextAlignment(.center)
+            if let onSetBudget = viewModel.onSetBudget {
+                SwiftUI.Button(action: onSetBudget) {
+                    Text("budgetsTab.setBudget".localized)
+                        .font(Font(Fonts.textSMBold.font))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, Metrics.spacing5)
+                        .frame(height: 40)
+                        .background(Capsule().fill(Color(Colors.mainMagenta)))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, Metrics.spacing2)
+            }
         }
         .padding(Metrics.spacing8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
