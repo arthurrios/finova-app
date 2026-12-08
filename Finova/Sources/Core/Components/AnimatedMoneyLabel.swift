@@ -13,9 +13,11 @@ struct AnimatedNumberLabel: View {
     let color: UIColor
     /// Currency code to trigger re-render when currency changes
     var currencyCode: String = AppConfig.currencyCode
+    /// A wallet's currency. Nil formats in the main currency.
+    var foreignCurrency: String? = nil
 
     var body: some View {
-        Text(value.currencyString)
+        Text(foreignCurrency.map { WalletText.money(value, $0) } ?? value.currencyString)
             .font(Font(font))
             .foregroundColor(Color(color))
             .if(iOS17OrLater) { view in

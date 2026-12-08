@@ -9,6 +9,14 @@ import Foundation
 import SwiftUI
 import UIKit
 
+/// Where a card that is not the main account reads its balances (a wallet).
+protocol MonthBalanceSource {
+    /// The balance at the end of each day of the month, day 1 first.
+    func dailyBalances(monthAnchor: Int, days: Int) -> [Int]
+    /// The balance at the end of one day of the month.
+    func balance(day: Int, monthAnchor: Int) -> Int
+}
+
 enum BalanceDisplayMode: Equatable {
     case final  // Final balance (available value)
     case current  // Current balance (budget limit - used)
@@ -24,6 +32,14 @@ class MonthBudgetCard: UIView {
     weak var delegate: MonthBudgetCardDelegate?
     weak var flipDelegate: MonthCardFlipDelegate?
     var ledgerService: TransactionLedgerService?
+    /// A wallet's card reads its day balances here instead of the main ledger.
+    var balanceSource: MonthBalanceSource?
+    /// A wallet's currency. Nil means the main currency.
+    var currencyCode: String?
+    /// The pencil and its long press. A wallet has no balance adjustment.
+    var showsAdjustBalance = true {
+        didSet { applyAdjustAffordanceVisibility() }
+    }
     private var budgetDate: Date?
     
     private var displayMode: BalanceDisplayMode = .final
@@ -441,7 +457,7 @@ class MonthBudgetCard: UIView {
         // this card's data.
         applyToggleVisibility()
 
-        usedBudgetValueLabel.text = data.usedValue.maskedCurrencyString()
+        usedBudgetValueLabel.text = money(data.usedValue)
 
         // Setup day slider only if budget is set
         if data.budgetLimit != nil && data.budgetLimit! > 0 {
@@ -508,7 +524,7 @@ class MonthBudgetCard: UIView {
             return
         }
         
-        limitBudgetValueLabel.text = budgetLimit.maskedCurrencyString()
+        limitBudgetValueLabel.text = money(budgetLimit)
         limitBudgetValueLabel.isHidden = false
         infinitySymbol.isHidden = true
         progressBar.isHidden = false
@@ -723,7 +739,7 @@ class MonthBudgetCard: UIView {
                 value: self.currentDisplayValue,
                 font: currentFont,
                 color: currentColor,
-                currencyCode: AppConfig.currencyCode
+                currencyCode: currencyCode ?? AppConfig.currencyCode, foreignCurrency: currencyCode
             )
         }
     }
@@ -774,7 +790,7 @@ class MonthBudgetCard: UIView {
         let currentColor = availableBudgetValueLabel.textColor ?? Colors.gray100
         
         if animatedNumberHost == nil {
-            let swiftUIView = AnimatedNumberLabel(value: value, font: currentFont, color: currentColor, currencyCode: AppConfig.currencyCode)
+            let swiftUIView = AnimatedNumberLabel(value: value, font: currentFont, color: currentColor, currencyCode: currencyCode ?? AppConfig.currencyCode, foreignCurrency: currencyCode)
             let hostController = UIHostingController(rootView: swiftUIView)
             hostController.view.backgroundColor = .clear
             hostController.view.setContentHuggingPriority(.required, for: .horizontal)
@@ -790,7 +806,7 @@ class MonthBudgetCard: UIView {
                 hostController.view.heightAnchor.constraint(equalTo: container.heightAnchor),
             ])
         } else {
-            let swiftUIView = AnimatedNumberLabel(value: value, font: currentFont, color: currentColor, currencyCode: AppConfig.currencyCode)
+            let swiftUIView = AnimatedNumberLabel(value: value, font: currentFont, color: currentColor, currencyCode: currencyCode ?? AppConfig.currencyCode, foreignCurrency: currencyCode)
             animatedNumberHost?.rootView = swiftUIView
         }
     }
@@ -827,7 +843,7 @@ class MonthBudgetCard: UIView {
 
     @objc
     private func handleBalanceLongPress(_ gesture: UILongPressGestureRecognizer) {
-        guard gesture.state == .began else { return }
+        guard gesture.state == .began, showsAdjustBalance else { return }
 
         // A press that starts on the pencil belongs to the button: it opens the menu on its own,
         // and without this the same press would also fire the modal behind it.
@@ -959,10 +975,15 @@ class MonthBudgetCard: UIView {
         let days = calendar.range(of: .day, in: .month, for: data.date)?.count ?? 31
         let isCurrent = isCurrentMonth()
         let today = isCurrent ? calendar.component(.day, from: Date()) : 0
-        let ledger = ledgerService ?? TransactionLedgerService()
-        var balances = ledger.dailyBalances(
-            monthAnchor: data.date.monthAnchor, previousMonthBalance: data.previousBalance ?? 0,
-            days: days)
+        var balances: [Int]
+        if let balanceSource {
+            balances = balanceSource.dailyBalances(monthAnchor: data.date.monthAnchor, days: days)
+        } else {
+            let ledger = ledgerService ?? TransactionLedgerService()
+            balances = ledger.dailyBalances(
+                monthAnchor: data.date.monthAnchor, previousMonthBalance: data.previousBalance ?? 0,
+                days: days)
+        }
         guard token == chartLoadToken, !balances.isEmpty else { return }
         if isCurrent, today >= 1, today <= days, let current = data.currentBalance {
             balances[today - 1] = current
@@ -1017,6 +1038,12 @@ class MonthBudgetCard: UIView {
      }
      */
     
+    /// The amount in this card's currency, or the mask while values are hidden.
+    private func money(_ value: Int) -> String {
+        guard let currencyCode else { return value.maskedCurrencyString() }
+        return ValueMask.isActive ? ValueMask.placeholder : WalletText.money(value, currencyCode)
+    }
+
     // MARK: - Value Visibility
 
     /// Which of the two eye buttons is on screen.
@@ -1044,7 +1071,7 @@ class MonthBudgetCard: UIView {
     /// a nonsense offset.
     private func applyAdjustAffordanceVisibility() {
         let hasBudget = (currentMonthData?.budgetLimit ?? 0) > 0
-        let shows = hasBudget && !isFilterActive
+        let shows = hasBudget && !isFilterActive && showsAdjustBalance
 
         adjustBalanceButton.isHidden = !shows
         adjustBalanceButtonWidth?.constant = shows ? Metrics.hideValuesButtonSize : 0
@@ -1059,7 +1086,7 @@ class MonthBudgetCard: UIView {
 
         guard let data = currentMonthData else { return }
 
-        usedBudgetValueLabel.text = data.usedValue.maskedCurrencyString()
+        usedBudgetValueLabel.text = money(data.usedValue)
         updateLimitSection(with: data)
         updateAvailableBudgetDisplayWithVisibility()
     }
@@ -1374,6 +1401,9 @@ class MonthBudgetCard: UIView {
             }
         }
 
+        if let balanceSource {
+            return balanceSource.balance(day: day, monthAnchor: data.date.monthAnchor)
+        }
         let ledgerService = self.ledgerService ?? TransactionLedgerService()
         let monthAnchor = data.date.monthAnchor
         let previousBalance = data.previousBalance ?? 0
@@ -1415,7 +1445,7 @@ class MonthBudgetCard: UIView {
         
         UIView.transition(with: usedBudgetValueLabel, duration: 0.3, options: .transitionCrossDissolve)
         {
-            self.usedBudgetValueLabel.text = data.usedValue.maskedCurrencyString()
+            self.usedBudgetValueLabel.text = money(data.usedValue)
         }
         
         // Store the current display mode before any changes
@@ -1583,7 +1613,7 @@ class MonthBudgetCard: UIView {
                     value: value,
                     font: currentFont,
                     color: currentColor,
-                    currencyCode: AppConfig.currencyCode
+                    currencyCode: currencyCode ?? AppConfig.currencyCode, foreignCurrency: currencyCode
                 )
             }
         }
