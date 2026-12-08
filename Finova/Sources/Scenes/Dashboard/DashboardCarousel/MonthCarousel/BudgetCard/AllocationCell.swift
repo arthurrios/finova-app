@@ -223,8 +223,11 @@ final class AllocationCell: UITableViewCell {
 
     // MARK: - Helpers
 
+    /// A foreign wallet's currency. Nil = the main currency.
+    var currencyCode: String?
+
     private func compactCurrency(_ amount: Int) -> String {
-        return amount.maskedCompactCurrencyString()
+        return amount.maskedCompactCurrencyString(in: currencyCode)
     }
 
     func setTapAction(_ action: @escaping () -> Void) {

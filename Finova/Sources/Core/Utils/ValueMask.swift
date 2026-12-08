@@ -36,12 +36,12 @@ enum ValueMask {
 extension Int {
     /// The `hidden` parameter defaults to the live store; it is explicit so tests and snapshots
     /// can render the masked branch without mutating global state.
-    func maskedCurrencyString(hidden: Bool = ValueMask.isActive) -> String {
-        hidden ? ValueMask.placeholder : currencyString
+    func maskedCurrencyString(hidden: Bool = ValueMask.isActive, in code: String? = nil) -> String {
+        hidden ? ValueMask.placeholder : currencyString(in: code)
     }
 
-    func maskedCompactCurrencyString(hidden: Bool = ValueMask.isActive) -> String {
-        hidden ? ValueMask.placeholder : compactCurrencyString
+    func maskedCompactCurrencyString(hidden: Bool = ValueMask.isActive, in code: String? = nil) -> String {
+        hidden ? ValueMask.placeholder : compactCurrencyString(in: code)
     }
 
     /// Compact, negatives carrying an explicit `-`. Replaces `BudgetCard.signedCompactString`;
@@ -49,9 +49,9 @@ extension Int {
     ///
     /// When masked the sign goes with the digits: a red `-••••••` would leak that the user is
     /// over budget, which is part of what they asked to hide.
-    func maskedSignedCompactString(hidden: Bool = ValueMask.isActive) -> String {
+    func maskedSignedCompactString(hidden: Bool = ValueMask.isActive, in code: String? = nil) -> String {
         if hidden { return ValueMask.placeholder }
-        return self < 0 ? "-" + abs(self).compactCurrencyString : compactCurrencyString
+        return self < 0 ? "-" + abs(self).compactCurrencyString(in: code) : compactCurrencyString(in: code)
     }
 
     /// Full precision, negatives carrying an explicit `-`. The sibling of `maskedSignedCompactString`

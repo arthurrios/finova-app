@@ -24,6 +24,8 @@ struct BudgetDonutChartView: View {
     var onUnallocatedSpendingTapped: ((UnallocatedCategorySpending) -> Void)?
     /// `nil` clears the tag filter.
     var onTagSelected: ((String?) -> Void)?
+    /// A foreign wallet's currency. Nil = the main currency.
+    var currencyCode: String? = nil
 
     @State private var rawSelectedValue: Int?
     /// The plot rect, captured so a tap's radius can be measured. `chartAngleSelection` yields only a
@@ -415,7 +417,7 @@ struct BudgetDonutChartView: View {
                     .foregroundColor(Color(Colors.gray500))
             } else {
                 // Show total budget
-                Text(isValuesHidden ? ValueMask.placeholder : totalBudget.compactCurrencyString)
+                Text(isValuesHidden ? ValueMask.placeholder : totalBudget.compactCurrencyString(in: currencyCode))
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(Color(Colors.gray100))
                     .lineLimit(1)
@@ -436,7 +438,7 @@ struct BudgetDonutChartView: View {
     }
 
     private func centerValue(_ amount: Int) -> some View {
-        Text(isValuesHidden ? ValueMask.placeholder : amount.compactCurrencyString)
+        Text(isValuesHidden ? ValueMask.placeholder : amount.compactCurrencyString(in: currencyCode))
             .font(.system(size: 14, weight: .bold))
             .foregroundColor(Color(Colors.gray100))
             .lineLimit(1)

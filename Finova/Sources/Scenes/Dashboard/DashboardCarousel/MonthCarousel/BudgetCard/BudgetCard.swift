@@ -28,6 +28,10 @@ final class BudgetCard: UIView {
     var collapsedTotal: Int? { unallocatedSummary?.totalBudget }
     private var unallocatedSpending: [UnallocatedCategorySpending] = []
     weak var delegate: MonthCardFlipDelegate?
+    /// A foreign wallet's currency. Nil = the main currency.
+    var currencyCode: String?
+    /// A wallet has no ledger balance to project from, so its card hides the two corner blocks.
+    var showsProjection = true
     private let gradientLayer = Colors.gradientBlack
     private var chartHostingController: UIViewController?
     private var currentMonthAnchor: Int = 0
@@ -575,6 +579,11 @@ final class BudgetCard: UIView {
         gradientLayer.frame = bounds
     }
 
+    /// A wallet's budget has no history screen yet.
+    func setHistoryButtonHidden(_ hidden: Bool) {
+        historyButton.isHidden = hidden
+    }
+
     /// Wide screens show this card under the month card, so there is nothing to flip back to.
     func setFlipBackHidden(_ hidden: Bool) {
         flipBackButton.isHidden = hidden
@@ -653,7 +662,7 @@ final class BudgetCard: UIView {
         // The closing balance is meaningful for any month, so the leading block follows only the
         // ledger row's availability. A nil row hides it rather than rendering a zero, which would
         // read as a real balance of nothing.
-        self.balanceBasis = monthData.flatMap { balanceBasis(for: $0, monthAnchor: monthAnchor) }
+        self.balanceBasis = !showsProjection ? nil : monthData.flatMap { balanceBasis(for: $0, monthAnchor: monthAnchor) }
 
         // The trailing block reports a forecast while the month is open and what the allocations
         // actually consumed once it has closed - `base - unspentAllocations` would be a
@@ -718,16 +727,16 @@ final class BudgetCard: UIView {
             unallocatedValueLabel.text = ValueMask.placeholder
             unallocatedValueLabel.textColor = Colors.gray100
         } else if unallocated >= 0 {
-            unallocatedValueLabel.text = unallocated.currencyString
+            unallocatedValueLabel.text = unallocated.currencyString(in: currencyCode)
             unallocatedValueLabel.textColor = Colors.gray100
         } else {
-            unallocatedValueLabel.text = "-" + abs(unallocated).currencyString
+            unallocatedValueLabel.text = "-" + abs(unallocated).currencyString(in: currencyCode)
             unallocatedValueLabel.textColor = Colors.warningAmber
         }
 
         // Footer slot 2 - Used: everything spent this month, planned or not. Names the progress
         // bar's numerator directly above it, so the bar stops being an unlabelled graphic.
-        usedValueLabel.text = (currentUsedValue ?? 0).maskedCurrencyString(hidden: isHidden)
+        usedValueLabel.text = (currentUsedValue ?? 0).maskedCurrencyString(hidden: isHidden, in: currencyCode)
         usedValueLabel.textColor = Colors.gray100
 
         updateSpendGauge()
@@ -813,7 +822,7 @@ final class BudgetCard: UIView {
                 shortMonthDayString(day: basis.dayOfMonth))
             // Compact notation is mandatory: the blocks are 72pt wide, and a full
             // "R$ 12.345,67" cannot fit at any acceptable minimumScaleFactor.
-            balanceValueLabel.text = basis.amount.maskedSignedCompactString(hidden: isHidden)
+            balanceValueLabel.text = basis.amount.maskedSignedCompactString(hidden: isHidden, in: currencyCode)
             // Colour stays neutral when masked - red bullets would still say "overdrawn".
             balanceValueLabel.textColor =
                 (!isHidden && basis.amount < 0) ? Colors.brightRed : Colors.gray100
@@ -846,7 +855,7 @@ final class BudgetCard: UIView {
         switch projection.tense {
         case .projected:
             caption = "budget.projection.afterBudget.label".localized
-            valueText = projection.projected.maskedSignedCompactString(hidden: isHidden)
+            valueText = projection.projected.maskedSignedCompactString(hidden: isHidden, in: currencyCode)
 
         case .actual:
             let net = projection.netSaved
@@ -854,7 +863,7 @@ final class BudgetCard: UIView {
                 ? "budget.projection.overspent.label"
                 : "budget.projection.saved.label").localized
             // The caption carries the direction, so the amount is unsigned.
-            valueText = abs(net).maskedCompactCurrencyString(hidden: isHidden)
+            valueText = abs(net).maskedCompactCurrencyString(hidden: isHidden, in: currencyCode)
         }
 
         projectionTextLabel.text = caption
@@ -903,18 +912,18 @@ final class BudgetCard: UIView {
         if projection.totalSaved > 0 {
             spokenParts.append(
                 "budget.projection.saved.format".localized(
-                    projection.totalSaved.compactCurrencyString))
+                    projection.totalSaved.compactCurrencyString(in: currencyCode)))
         }
         if projection.overspent > 0 {
             spokenParts.append(
                 "budget.plan.over.format".localized(
-                    projection.overspent.compactCurrencyString))
+                    projection.overspent.compactCurrencyString(in: currencyCode)))
         }
         if projection.isOverCommitted {
             // The value turns red for this, but red alone cannot say by how much.
             spokenParts.append(
                 "budget.projection.overcommitted.format".localized(
-                    projection.shortfall.compactCurrencyString))
+                    projection.shortfall.compactCurrencyString(in: currencyCode)))
         }
         projectionBlock.isAccessibilityElement = true
         projectionBlock.accessibilityLabel = spokenParts.joined(separator: ", ")
@@ -974,7 +983,8 @@ final class BudgetCard: UIView {
             },
             onTagSelected: { [weak self] tagId in
                 self?.delegate?.didSelectAllocationTag(tagId)
-            }
+            },
+            currencyCode: currencyCode
         )
     }
 

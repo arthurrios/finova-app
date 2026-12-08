@@ -107,6 +107,16 @@ extension Int {
   public var compactCurrencyString: String {
     CurrencyUtils.compactString(amountMinor: self)
   }
+
+  /// Compact, in `code` when given (a foreign wallet), else in the main currency.
+  public func compactCurrencyString(in code: String?) -> String {
+    CurrencyUtils.compactString(amountMinor: self, currencyCode: code)
+  }
+
+  /// Full precision, in `code` when given, else in the main currency.
+  public func currencyString(in code: String?) -> String {
+    CurrencyUtils.localizedString(amountMinor: self, currencyCode: code)
+  }
 }
 
 // MARK: - Compact Currency Formatting
@@ -114,8 +124,10 @@ extension CurrencyUtils {
 
   /// Returns a compact currency string for large amounts
   /// Uses abbreviations like k (thousands), M (millions) for readability
-  public static func compactString(amountMinor: Int, locale: Locale = .autoupdatingCurrent) -> String {
-    let code = AppConfig.currencyCode
+  public static func compactString(
+    amountMinor: Int, locale: Locale = .autoupdatingCurrent, currencyCode: String? = nil
+  ) -> String {
+    let code = currencyCode ?? AppConfig.currencyCode
     let frac = fractionDigits(for: code)
     let divisor = pow(10.0, Double(frac))
     let amount = Double(abs(amountMinor)) / divisor
@@ -142,8 +154,8 @@ extension CurrencyUtils {
       }
       return "\(prefix)\(symbol)\(String(format: "%.1f", thousands))k"
     } else {
-      // For smaller values, use regular currency formatting
-      return amountMinor.currencyString
+      // For smaller values, use regular currency formatting, in the same currency.
+      return localizedString(amountMinor: amountMinor, locale: locale, currencyCode: currencyCode)
     }
   }
 }

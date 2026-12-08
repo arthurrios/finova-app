@@ -893,6 +893,12 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
 
   /// The dashboard's own month card, in this wallet's currency.
   private let card = MonthBudgetCard()
+  /// The back of the card: the budget donut and its categories, in this wallet's currency.
+  private let budgetCard = BudgetCard()
+  private let allocTable = UITableView()
+  private let allocList = WalletAllocationsList()
+  private var allocHeight: NSLayoutConstraint!
+  private var showingBudget = false
   private let searchInput = Input(
     type: .normal, placeholder: "transactions.search.placeholder".localized,
     icon: UIImage(named: "search")?.withRenderingMode(.alwaysTemplate), iconPosition: .left)
@@ -950,8 +956,9 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     card.translatesAutoresizingMaskIntoConstraints = false
     card.delegate = self
     card.showsAdjustBalance = false
-    // The budget face (donut and categories) is not built for wallets yet.
-    card.setFlipControlHidden(true)
+    card.flipDelegate = self
+    card.setFlipControlHidden(false)
+    card.setShowingBudgetView(false)
     card.setHistoryButtonHidden(true)
 
     searchInput.layer.backgroundColor = Colors.gray100.cgColor
@@ -1079,6 +1086,99 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       text.trailingAnchor.constraint(equalTo: emptyState.trailingAnchor, constant: -Metrics.spacing4),
       text.centerYAnchor.constraint(equalTo: emptyState.centerYAnchor),
     ])
+    buildBudgetFace()
+  }
+
+  /// The back of the card, like the main account's: the donut card and the categories under it.
+  private func buildBudgetFace() {
+    budgetCard.translatesAutoresizingMaskIntoConstraints = false
+    budgetCard.delegate = self
+    budgetCard.currencyCode = currency
+    budgetCard.showsProjection = false
+    budgetCard.setHistoryButtonHidden(true)
+    budgetCard.isHidden = true
+    addSubview(budgetCard)
+
+    allocTable.register(AllocationCell.self, forCellReuseIdentifier: AllocationCell.reuseIdentifier)
+    allocTable.dataSource = allocList
+    allocTable.delegate = allocList
+    allocTable.backgroundColor = Colors.gray100
+    allocTable.layer.borderWidth = 1
+    allocTable.layer.borderColor = Colors.gray300.cgColor
+    allocTable.layer.cornerRadius = CornerRadius.extraLarge
+    allocTable.separatorInset = .zero
+    allocTable.separatorColor = Colors.gray300
+    allocTable.rowHeight = WalletAllocationsList.rowHeight
+    allocTable.contentInset.bottom = FinovaTabBar.height + Metrics.spacing4
+    allocTable.alwaysBounceVertical = false
+    allocTable.isHidden = true
+    allocTable.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(allocTable)
+    allocList.onTap = { [weak self] in self?.didTapConfigButton() }
+    allocHeight = allocTable.heightAnchor.constraint(equalToConstant: 0)
+    allocHeight.priority = .defaultHigh
+
+    NSLayoutConstraint.activate([
+      budgetCard.topAnchor.constraint(equalTo: card.topAnchor),
+      budgetCard.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      budgetCard.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      allocTable.topAnchor.constraint(equalTo: budgetCard.bottomAnchor, constant: Metrics.spacing4),
+      allocTable.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      allocTable.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      allocTable.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
+      allocHeight,
+    ])
+  }
+
+  /// Fills the back of the card from this currency's budget and categories.
+  private func updateBudgetFace(model: MonthBudgetCardType) {
+    let lines = service.categoryLines(currency: currency, month: month)
+    func category(_ key: String) -> TransactionCategory? { TransactionCategory.allCases.first { $0.key == key } }
+    let allocations = lines.filter { $0.allocated > 0 }.compactMap { line in
+      category(line.categoryKey).map {
+        BudgetAllocation(monthDate: month, category: $0, allocatedAmount: line.allocated, usedAmount: line.used)
+      }
+    }
+    let spending = lines.filter { $0.allocated == 0 && $0.used > 0 }.compactMap { line in
+      category(line.categoryKey).map { UnallocatedCategorySpending(category: $0, spentAmount: line.used, monthDate: month) }
+    }
+    let summary = UnallocatedBudgetSummary(
+      monthDate: month, totalBudget: service.budgetAmount(currency: currency, month: month) ?? 0,
+      totalAllocated: allocations.reduce(0) { $0 + $1.allocatedAmount },
+      totalUsedInUnallocatedCategories: spending.reduce(0) { $0 + $1.spentAmount })
+    let start = Date.fromMonthAnchor(month)
+    budgetCard.currencyCode = currency
+    budgetCard.configure(
+      month: model.month, year: String(Calendar.current.component(.year, from: start)),
+      allocations: allocations, unallocatedSummary: summary, unallocatedSpending: spending,
+      monthAnchor: month, monthData: model)
+    allocList.currency = currency
+    allocList.allocations = allocations
+    allocList.spending = spending
+    allocTable.reloadData()
+    let count = allocations.count + spending.count
+    allocHeight.constant = CGFloat(count) * WalletAllocationsList.rowHeight
+    allocTable.isHidden = !showingBudget || count == 0
+  }
+
+  /// Flips between the month card with its list and the budget face, like the main card.
+  fileprivate func setBudgetFace(_ budget: Bool, animated: Bool) {
+    guard budget != showingBudget else { return }
+    showingBudget = budget
+    card.setShowingBudgetView(budget)
+    let apply = {
+      [self.card, self.searchInput, self.filterButton, self.tableHeader].forEach { $0.isHidden = budget }
+      self.budgetCard.isHidden = !budget
+      if budget {
+        self.table.isHidden = true
+        self.emptyState.isHidden = true
+      }
+      self.reload()
+    }
+    guard animated, window != nil else { return apply() }
+    UIView.transition(
+      with: self, duration: 0.5, options: [budget ? .transitionFlipFromRight : .transitionFlipFromLeft],
+      animations: apply)
   }
 
   private func updateFilterMenu() {
@@ -1119,8 +1219,8 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       card.updateFilteredState(isActive: true, sum: rows.reduce(0) { $0 + $1.signedAmount })
     }
     countLabel.text = String(rows.count)
-    emptyState.isHidden = !rows.isEmpty
-    table.isHidden = rows.isEmpty
+    emptyState.isHidden = showingBudget || !rows.isEmpty
+    table.isHidden = showingBudget || rows.isEmpty
     tableHeight.constant = CGFloat(rows.count) * Self.rowHeight
     table.reloadData()
   }
@@ -1149,6 +1249,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       configuredMonth = month
       card.configure(data: model)
     }
+    if showingBudget { updateBudgetFace(model: model) }
   }
   private var configuredMonth: Int?
 
@@ -1242,6 +1343,49 @@ extension WalletAccountView {
   func didRequestBalanceAdjustment() {}
 }
 
+extension WalletAccountView: MonthCardFlipDelegate {
+  func didRequestFlip(isShowingBudgetView: Bool) { setBudgetFace(isShowingBudgetView, animated: true) }
+  func didSelectAllocationCategory(_ category: TransactionCategory) {}
+  func didSelectAllocationTag(_ tagId: String?) {}
+  func didTapAllocation(_ allocation: BudgetAllocation) { didTapConfigButton() }
+  func didTapUnallocatedSpending(_ spending: UnallocatedCategorySpending) {}
+  func didTapBudgetsConfig(forMonth monthAnchor: Int) { didTapConfigButton() }
+  func didTapBudgetHistory(forMonth monthAnchor: Int) {}
+  func didTapDefineBudget(forMonth monthAnchor: Int) { didTapConfigButton() }
+}
+
+/// The categories under a wallet's budget donut: each category's plan and use, then the
+/// categories with spending but no plan. Same cells as the main account.
+final class WalletAllocationsList: NSObject, UITableViewDataSource, UITableViewDelegate {
+  /// The main account's allocation row height.
+  static let rowHeight: CGFloat = 68
+  var currency: String?
+  var allocations: [BudgetAllocation] = []
+  var spending: [UnallocatedCategorySpending] = []
+  var onTap: (() -> Void)?
+
+  func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+    allocations.count + spending.count
+  }
+
+  func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+    let cell = tableView.dequeueReusableCell(withIdentifier: AllocationCell.reuseIdentifier, for: indexPath)
+    guard let cell = cell as? AllocationCell else { return cell }
+    cell.currencyCode = currency
+    if indexPath.row < allocations.count {
+      cell.configure(with: allocations[indexPath.row])
+    } else {
+      cell.configure(with: spending[indexPath.row - allocations.count])
+    }
+    return cell
+  }
+
+  func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+    tableView.deselectRow(at: indexPath, animated: true)
+    onTap?()
+  }
+}
+
 /// A wallet's balances for the month card: the balance at the end of each day.
 struct WalletBalanceSource: MonthBalanceSource {
   let walletUuid: String
@@ -1263,7 +1407,9 @@ struct WalletBalanceSource: MonthBalanceSource {
 
 extension WalletAccountView {
   /// Everything that moves with the month: the card, search row and list.
-  private var pageViews: [UIView] { [card, searchInput, filterButton, tableHeader, table, emptyState] }
+  private var pageViews: [UIView] {
+    [card, searchInput, filterButton, tableHeader, table, emptyState, budgetCard, allocTable]
+  }
 
   private func setPageOffset(_ x: CGFloat) {
     pageViews.forEach { $0.transform = x == 0 ? .identity : CGAffineTransform(translationX: x, y: 0) }
