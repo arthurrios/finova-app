@@ -317,14 +317,20 @@ object SchemaInferencer {
     private fun resolveAmountShape(numeric: List<ColumnProfile>, profiles: List<ColumnProfile>, format: NumberFormatSpec): AmountShape {
         // A. A split debit/credit pair. Exclusivity beats any keyword, and works unlabeled.
         findMutuallyExclusivePair(numeric, format)?.let { (a, b) ->
+            // The headers decide when they can. Otherwise the LEFT column is the debit: banks almost
+            // always put money out first. That is a guess, so it is scored weak and the mapping
+            // screen asks.
+            val creditFirst = headerMatches(a, ColumnRole.Credit) || headerMatches(b, ColumnRole.Debit)
             val debitFirst = headerMatches(a, ColumnRole.Debit) || headerMatches(b, ColumnRole.Credit)
-            val debit = if (debitFirst) a else b
-            val credit = if (debitFirst) b else a
+            val decided = creditFirst != debitFirst
+            val debit = if (creditFirst && !debitFirst) b else a
+            val credit = if (debit === a) b else a
             return AmountShape(
                 mapOf(debit.index to ColumnRole.Debit, credit.index to ColumnRole.Credit),
                 SignConvention.SeparateDebitCredit,
                 SubConfidence.proof("two columns where each row fills exactly one"),
-                SubConfidence.proof("direction is which column the value is in"),
+                if (decided) SubConfidence.proof("the headers say which column is money out")
+                else SubConfidence.weak("no header says which column is money out — the left one is assumed"),
             )
         }
         // B. A running balance proves the amount column and its sign, by arithmetic.

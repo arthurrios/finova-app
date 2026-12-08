@@ -76,4 +76,33 @@ class Step0PlanningTest {
         assertEquals(ColumnRole.Credit, result.schema.roles[3])
         assertEquals(listOf(-1_000L, -2_000L, 50_000L, -3_000L), result.rows.map { it.parsed?.signedCents })
     }
+
+    // ---- B3 ----
+
+    private fun pairRows(header: List<String>?) = listOfNotNull(header?.let { SourceRow(1, it) }) + listOf(
+        SourceRow(2, listOf("01/07/2026", "MERCADO FAKE", "10,00", "")),
+        SourceRow(3, listOf("02/07/2026", "PADARIA FAKE", "20,00", "")),
+        SourceRow(4, listOf("03/07/2026", "SALARIO FAKE", "", "500,00")),
+        SourceRow(5, listOf("04/07/2026", "LOJA FAKE", "30,00", "")),
+        SourceRow(6, listOf("05/07/2026", "FARMACIA FAKE", "40,00", "")),
+    )
+
+    @Test fun b3_unlabeledPairDefaultsToDebitFirstAndWeak() {
+        for (header in listOf(null, listOf("Date", "Memo", "Out", "In"))) {
+            val result = SchemaInferencer.infer(pairRows(header))!!
+            assertEquals(ColumnRole.Debit, result.schema.roles[2])
+            assertEquals(ColumnRole.Credit, result.schema.roles[3])
+            assertTrue(result.confidence.signConvention.score < 0.6)
+        }
+    }
+
+    @Test fun b3_headersDecideThePair() {
+        val named = SchemaInferencer.infer(pairRows(listOf("Date", "Memo", "Paid out", "Paid in")))!!
+        assertEquals(ColumnRole.Debit, named.schema.roles[2])
+        assertEquals(1.0, named.confidence.signConvention.score, 0.0)
+        val reversed = SchemaInferencer.infer(pairRows(listOf("Date", "Memo", "Paid in", "Paid out")))!!
+        assertEquals(ColumnRole.Credit, reversed.schema.roles[2])
+        assertEquals(ColumnRole.Debit, reversed.schema.roles[3])
+        assertEquals(1.0, reversed.confidence.signConvention.score, 0.0)
+    }
 }
