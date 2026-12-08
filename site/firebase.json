@@ -1,7 +1,8 @@
 {
   "hosting": {
-    "public": "public",
+    "public": "out",
     "cleanUrls": true,
+    "trailingSlash": false,
     "ignore": ["firebase.json", "**/.*"],
     "redirects": [
       { "source": "/excluir-conta", "destination": "/delete-account", "type": 301 },

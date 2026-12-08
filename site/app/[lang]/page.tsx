@@ -1,0 +1,29 @@
+import { dicts, type Lang } from '@/lib/content';
+import { HideProvider } from '@/components/Hide';
+import { Header } from '@/components/Header';
+import { Hero } from '@/components/Hero';
+import { HowItWorks } from '@/components/HowItWorks';
+import { Installments } from '@/components/Installments';
+import { V2 } from '@/components/V2';
+import { Features } from '@/components/Features';
+import { Privacy, Download, Footer } from '@/components/Closing';
+
+export default async function Page({ params }: { params: Promise<{ lang: string }> }) {
+  const { lang } = await params;
+  const d = dicts[lang as Lang];
+  return (
+    <HideProvider>
+      <Header d={d} />
+      <main>
+        <Hero d={d} />
+        <HowItWorks d={d} />
+        <Installments d={d} />
+        <V2 d={d} />
+        <Features d={d} />
+        <Privacy d={d} />
+        <Download d={d} />
+      </main>
+      <Footer d={d} />
+    </HideProvider>
+  );
+}

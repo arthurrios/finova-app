@@ -1,0 +1,61 @@
+'use client';
+import { useRef } from 'react';
+import { motion, useReducedMotion, useScroll, useTransform, type MotionValue } from 'motion/react';
+import type { Dict } from '@/lib/content';
+import { formatMoney } from '@/lib/content';
+import { Amount } from './Hide';
+
+const PT = ['OUT', 'NOV', 'DEZ', 'JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET'];
+const EN = ['OCT', 'NOV', 'DEC', 'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP'];
+
+function Pip({ p, i, now }: { p: MotionValue<number>; i: number; now: boolean }) {
+  const scaleY = useTransform(p, [i / 12, (i + 1) / 12], [0, 1], { clamp: true });
+  return (
+    <div className={`inst-pip ${now ? 'now' : ''}`}>
+      <motion.i style={{ scaleY, opacity: i <= 2 ? 1 : 0.45 }} />
+    </div>
+  );
+}
+
+/** One purchase in 12 installments: the twelve months fill one by one as the section scrolls past. */
+export function Installments({ d }: { d: Dict }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const reduce = useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start 85%', 'end 45%'] });
+  const full = useTransform(scrollYProgress, (v) => (reduce ? 1 : v));
+  const months = d.lang === 'pt' ? PT : EN;
+  const total = d.installments.amount * 12;
+
+  return (
+    <section className="inst">
+      <div className="wrap inst-row">
+        <div>
+          <h2 className="h2">{d.installments.caption}</h2>
+        </div>
+        <div className="inst-card" ref={ref}>
+          <div className="inst-head">
+            <div>
+              <div className="inst-title">{d.installments.title}</div>
+              <div className="inst-note">
+                <Amount text={formatMoney(total, d)} /> {d.installments.note}
+              </div>
+            </div>
+            <div className="inst-amount">
+              <Amount value={d.installments.amount} d={d} />
+              <span style={{ color: 'var(--gray500)', fontWeight: 400 }}>{d.lang === 'pt' ? ' / mês' : ' / month'}</span>
+            </div>
+          </div>
+          <div className="inst-grid">
+            {months.map((m, i) => (
+              <div className="inst-cell" key={m}>
+                <span className="inst-frac">{i + 1}/12</span>
+                <Pip p={full} i={i} now={i === 2} />
+                <span className="inst-month">{m}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
