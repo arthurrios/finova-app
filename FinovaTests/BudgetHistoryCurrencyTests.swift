@@ -18,19 +18,19 @@ final class BudgetHistoryCurrencyTests: XCTestCase {
     }
 
     func testAxisLabelUsesTheGivenCurrency() {
-        let usd = BudgetHistoryChartView.axisLabel(150_000, currencyCode: "USD")
+        let usd = BudgetChartStyle.axisLabel(150_000, currencyCode: "USD")
         XCTAssertTrue(usd.hasPrefix(ForeignCurrencyService.symbol(for: "USD")), usd)
         XCTAssertEqual(usd, 150_000.compactCurrencyString(in: "USD"))
         // Below a thousand the axis is symbol + whole number.
         XCTAssertEqual(
-            BudgetHistoryChartView.axisLabel(50_000, currencyCode: "USD"),
+            BudgetChartStyle.axisLabel(50_000, currencyCode: "USD"),
             ForeignCurrencyService.symbol(for: "USD") + "500")
     }
 
     func testAxisLabelDefaultsToTheMainCurrency() {
         XCTAssertEqual(
-            BudgetHistoryChartView.axisLabel(150_000),
-            BudgetHistoryChartView.axisLabel(150_000, currencyCode: AppConfig.currencyCode))
+            BudgetChartStyle.axisLabel(150_000),
+            BudgetChartStyle.axisLabel(150_000, currencyCode: AppConfig.currencyCode))
     }
 
     func testStatusTextUsesTheGivenCurrency() {
@@ -74,5 +74,17 @@ final class BudgetHistoryCurrencyTests: XCTestCase {
         XCTAssertNil(usdAgain.savingsStart)
         XCTAssertEqual(usd.currencyCode, "USD")
         XCTAssertNil(main.currencyCode)
+    }
+
+    // MARK: - Step 5: the shared chart style
+
+    func testTapMapsToTheColumnUnderTheFinger() {
+        let rect = CGRect(x: 40, y: 0, width: 300, height: 200)
+        let anchors = [1, 2, 3]
+        XCTAssertEqual(BudgetChartStyle.anchor(atX: 41, in: rect, anchors: anchors), 1)
+        XCTAssertEqual(BudgetChartStyle.anchor(atX: 190, in: rect, anchors: anchors), 2)
+        XCTAssertEqual(BudgetChartStyle.anchor(atX: 339, in: rect, anchors: anchors), 3)
+        XCTAssertNil(BudgetChartStyle.anchor(atX: 10, in: rect, anchors: anchors), "left of the plot")
+        XCTAssertNil(BudgetChartStyle.anchor(atX: 100, in: .zero, anchors: anchors), "not laid out yet")
     }
 }

@@ -61,24 +61,6 @@ struct BudgetHistoryChartView: View {
 
     private static func key(_ month: BudgetHistoryMonth) -> String { String(month.monthAnchor) }
 
-    /// A scale label, in `compactCurrencyString`'s own shape - symbol, no space, number - so "R$0" and
-    /// "R$15.0k" read as one scale. Below a thousand that function falls back to the full amount with
-    /// cents, which only widens the axis: gridlines sit on round numbers anyway.
-    static func axisLabel(_ amountMinor: Int, currencyCode: String? = nil) -> String {
-        let code = currencyCode ?? AppConfig.currencyCode
-        let major = Double(amountMinor) / pow(10, Double(CurrencyUtils.fractionDigits(for: code)))
-        guard major < 1000 else { return amountMinor.compactCurrencyString(in: code) }
-        return currencySymbol(for: code) + String(Int(major.rounded()))
-    }
-
-    private static func currencySymbol(for code: String) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .currency
-        formatter.locale = .autoupdatingCurrent
-        formatter.currencyCode = code
-        return formatter.currencySymbol ?? code
-    }
-
     private func select(_ anchor: Int) {
         guard anchor != selectedAnchor else { return }
         onSelect?(anchor)
@@ -86,31 +68,11 @@ struct BudgetHistoryChartView: View {
 
     /// The month whose column contains `x`, in the chart's own coordinates.
     private func anchor(atX x: CGFloat) -> Int? {
-        guard plotRect.width > 0, !anchors.isEmpty else { return nil }
-        let band = plotRect.width / CGFloat(anchors.count)
-        let index = Int(((x - plotRect.minX) / band).rounded(.down))
-        guard anchors.indices.contains(index) else { return nil }
-        return anchors[index]
+        BudgetChartStyle.anchor(atX: x, in: plotRect, anchors: anchors)
     }
 
-    /// Diagonal lines on a pale fill. Drawn for the current appearance, because an image cannot follow
-    /// a dynamic colour by itself.
     private func hatch(_ color: UIColor) -> ImagePaint {
-        let resolved = color.resolvedColor(
-            with: UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light))
-        let side: CGFloat = 6
-        let tile = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
-            resolved.withAlphaComponent(0.22).setFill()
-            context.fill(CGRect(x: 0, y: 0, width: side, height: side))
-            resolved.withAlphaComponent(0.8).setStroke()
-            context.cgContext.setLineWidth(1.5)
-            for offset in [-side, 0, side] {
-                context.cgContext.move(to: CGPoint(x: offset, y: side))
-                context.cgContext.addLine(to: CGPoint(x: offset + side, y: 0))
-            }
-            context.cgContext.strokePath()
-        }
-        return ImagePaint(image: Image(uiImage: tile), scale: 1)
+        BudgetChartStyle.hatch(color, colorScheme: colorScheme)
     }
 
     /// One projected column: the band, the plan, then what is expected inside and outside allocations,
@@ -286,23 +248,9 @@ struct BudgetHistoryChartView: View {
             AxisMarks(values: anchors.map(String.init)) { value in
                 AxisValueLabel {
                     if let key = value.as(String.self), let anchor = Int(key) {
-                        let isSelected = anchor == selectedAnchor
-                        VStack(spacing: 0) {
-                            // Three letters at twelve columns: "Maio" beside "Abr" and "Jun" leaves
-                            // no gap between labels. One past that, where three no longer fit.
-                            Text(anchors.count > 6
-                                ? String(BudgetHistoryViewModel.shortMonth(anchor).prefix(anchors.count > 12 ? 1 : 3))
-                                : BudgetHistoryViewModel.shortMonth(anchor))
-                                .font(.system(
-                                    size: isCompact ? 9 : 11, weight: isSelected ? .bold : .regular))
-                                .foregroundStyle(
-                                    isSelected ? Color(Colors.mainMagenta) : Color(Colors.gray500))
-                            if !isCompact, let year = BudgetHistoryViewModel.yearMark(anchor) {
-                                Text(year)
-                                    .font(.system(size: 9))
-                                    .foregroundStyle(Color(Colors.gray400))
-                            }
-                        }
+                        BudgetChartMonthLabel(
+                            anchor: anchor, columns: anchors.count, isSelected: anchor == selectedAnchor,
+                            isCompact: isCompact)
                     }
                 }
             }
@@ -318,7 +266,7 @@ struct BudgetHistoryChartView: View {
                         // A scale is an amount, so it hides with the rest of them. The gridlines
                         // stay: proportions are not what the user asked to hide.
                         if !isValuesHidden, let amount = value.as(Double.self) {
-                            Text(Self.axisLabel(Int(amount), currencyCode: currencyCode))
+                            Text(BudgetChartStyle.axisLabel(Int(amount), currencyCode: currencyCode))
                                 .font(.system(size: 10))
                                 .foregroundStyle(Color(Colors.gray400))
                         }
@@ -336,18 +284,8 @@ struct BudgetHistoryChartView: View {
                         plotRect = proxy.plotFrame.map { geometry[$0] } ?? .zero
                     }
                 if !forecast.isEmpty {
-                    // Names the band at its left edge, in the head room above the tallest bar.
-                    Text("budgetHistory.forecast.badge".localized)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color(Colors.gray500))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .offset(
-                            x: plotRect.minX + plotRect.width * CGFloat(months.count) / CGFloat(anchors.count) + 4,
-                            y: plotRect.minY + 2)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                    BudgetChartForecastBadge(
+                        plotRect: plotRect, pastColumns: months.count, columns: anchors.count)
                 }
             }
         }
