@@ -6383,6 +6383,26 @@ class DBHelper {
         // A part of a split income: the income's Transactions.id and the part in its currency.
         try addColumnIfNotExists(table: "WalletEntries", column: "split_of_tx_id", definition: "INTEGER")
         try addColumnIfNotExists(table: "WalletEntries", column: "split_source_minor", definition: "INTEGER")
+        // Repeat, installments, card and the business-day rule on a wallet entry
+        // (docs/wallet-series-plan.md §2). Additive only: NULL on every old row means a one-off entry
+        // on its exact date, paid from the wallet, as before. uuid strings, no integer keys (sync-shaped).
+        for (column, definition) in [
+            ("series_uuid", "TEXT"), ("series_kind", "TEXT"), ("series_period", "INTEGER"),
+            ("installment_number", "INTEGER"), ("total_installments", "INTEGER"),
+            ("original_amount_minor", "INTEGER"), ("business_day_rule", "TEXT"), ("unadjusted_date", "INTEGER"),
+            ("credit_card_uuid", "TEXT"), ("statement_uuid", "TEXT"),
+            // A repeat that was stopped ("delete this and next"): the last month it keeps. The
+            // top-up never makes months after it.
+            ("series_end_period", "INTEGER"),
+        ] {
+            try addColumnIfNotExists(table: "WalletEntries", column: column, definition: definition)
+        }
+        sqlite3_exec(db, """
+            CREATE INDEX IF NOT EXISTS idx_wallet_entries_series
+                ON WalletEntries(series_uuid, series_period) WHERE series_uuid IS NOT NULL;
+            CREATE INDEX IF NOT EXISTS idx_wallet_entries_statement
+                ON WalletEntries(statement_uuid) WHERE statement_uuid IS NOT NULL;
+            """, nil, nil, nil)
         // The main-currency leg of a transfer. Set on that row only; NULL on every other row.
         try addColumnIfNotExists(table: "Transactions", column: "wallet_transfer_uuid", definition: "TEXT")
         sqlite3_exec(db, """

@@ -136,6 +136,70 @@ final class WalletTests: XCTestCase {
     }
   }
 
+  /// A database from before wallet series (no series, rule or card columns) keeps every wallet,
+  /// entry and balance; the new fields read as nil, so every old entry stays a one-off on its exact
+  /// date, paid from the wallet. Opening twice changes nothing.
+  func testSeriesColumnsMigrateWithoutChangingOldEntries() throws {
+    let w = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 20_000)
+    try wallets.addEntry(walletUuid: w.uuid, kind: .expense, amountMinor: 2_500, date: day(0), title: "Hotel",
+                         category: nil)
+    try wallets.addEntry(walletUuid: w.uuid, kind: .income, amountMinor: 90_000, date: day(0, 5), title: "Fee",
+                         category: nil)
+    let walletBefore = wallets.balance(walletUuid: w.uuid)
+    let entriesBefore = wallets.entries(walletUuid: w.uuid)
+
+    sqlite3ExecDropping(["series_uuid", "series_kind", "series_period", "installment_number", "total_installments",
+                         "original_amount_minor", "business_day_rule", "unadjusted_date", "credit_card_uuid",
+                         "statement_uuid"])
+
+    for _ in 0..<2 {
+      let reopened = DBHelper(path: dbPath)
+      let service = WalletService(db: reopened, mainCurrency: { "BRL" }, defaults: defaults)
+      XCTAssertEqual(service.balance(walletUuid: w.uuid), walletBefore)
+      let after = service.entries(walletUuid: w.uuid)
+      XCTAssertEqual(after, entriesBefore)
+      for e in after {
+        XCTAssertNil(e.series)
+        XCTAssertNil(e.businessDayRule)
+        XCTAssertNil(e.unadjustedDate)
+        XCTAssertNil(e.creditCardUuid)
+        XCTAssertNil(e.statementUuid)
+      }
+    }
+  }
+
+  /// The new columns read back into the entry; a row missing its series kind reads as a one-off.
+  func testSeriesFieldsReadBack() throws {
+    let w = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let e = try wallets.addEntry(walletUuid: w.uuid, kind: .expense, amountMinor: 3_000, date: day(0),
+                                 title: "Gym", category: nil)
+    XCTAssertTrue(db.runStatement("""
+      UPDATE WalletEntries SET series_uuid = 'S1', series_kind = 'installments', series_period = ?,
+             installment_number = 2, total_installments = 10, original_amount_minor = 30000,
+             business_day_rule = 'nextBusinessDay', unadjusted_date = 123, credit_card_uuid = 'C1',
+             statement_uuid = 'ST1' WHERE uuid = ?;
+      """, [month(0), e.uuid]))
+    let read = try XCTUnwrap(wallets.entry(uuid: e.uuid))
+    XCTAssertEqual(read.series, WalletSeriesInfo(
+      uuid: "S1", kind: .installments, period: month(0), installmentNumber: 2, totalInstallments: 10,
+      originalAmountMinor: 30_000))
+    XCTAssertEqual(read.businessDayRule, .nextBusinessDay)
+    XCTAssertEqual(read.unadjustedDate, 123)
+    XCTAssertEqual(read.creditCardUuid, "C1")
+    XCTAssertEqual(read.statementUuid, "ST1")
+
+    XCTAssertTrue(db.runStatement("UPDATE WalletEntries SET series_kind = NULL WHERE uuid = ?;", [e.uuid]))
+    XCTAssertNil(wallets.entry(uuid: e.uuid)?.series)
+  }
+
+  private func sqlite3ExecDropping(_ columns: [String]) {
+    for column in columns {
+      XCTAssertTrue(db.runStatement("DROP INDEX IF EXISTS idx_wallet_entries_series;", []))
+      XCTAssertTrue(db.runStatement("DROP INDEX IF EXISTS idx_wallet_entries_statement;", []))
+      XCTAssertTrue(db.runStatement("ALTER TABLE WalletEntries DROP COLUMN \(column);", []), column)
+    }
+  }
+
   /// R$ 5.600,00 at market 5,6000 with spread R$ 0,05, fee 1%, IOF 1,1% and a US$ 2,00 fixed fee:
   /// fee R$ 56,00, IOF R$ 61,60, R$ 5.482,40 converts at 5,6500 = US$ 970,34, minus US$ 2,00.
   func testCostsQuoteBuyingDollars() {

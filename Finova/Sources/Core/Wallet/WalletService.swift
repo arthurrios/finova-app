@@ -49,6 +49,8 @@ final class WalletService {
   var user: String? { userProvider() }
   private var nowEpoch: Int { Int(now().timeIntervalSince1970) }
   var nowEpochValue: Int { nowEpoch }
+  /// The service's clock (tests set it), for the series extension.
+  var nowDate: Date { now() }
 
   /// For the split-income extension (another file).
   func notifyChanged(mainLedger: Bool = false) { changed(mainLedger: mainLedger) }
@@ -190,8 +192,11 @@ final class WalletService {
   /// Changes an income or expense made in a wallet. A transfer leg is changed with
   /// `replaceTransfer`, which changes both legs.
   /// `kind` may switch an income to an expense or back (never to or from a transfer or adjustment).
+  /// `rule`, when given, moves `date` off a weekend and keeps the picked date (nil = leave the
+  /// stored rule alone and store `date` as it is).
   func updateEntry(
-    uuid: String, amountMinor: Int, date: Date, title: String?, category: String?, kind: WalletEntryKind? = nil
+    uuid: String, amountMinor: Int, date: Date, title: String?, category: String?, kind: WalletEntryKind? = nil,
+    rule: BusinessDayRule? = nil
   ) throws {
     guard let e = entry(uuid: uuid), e.transferUuid == nil else { throw WalletError.invalidSides }
     guard e.kind == .adjustment ? amountMinor != 0 : amountMinor > 0 else { throw WalletError.invalidAmount }
@@ -204,6 +209,15 @@ final class WalletService {
              sync_status = 'pending' WHERE uuid = ?;
       """, [amountMinor, Int(date.timeIntervalSince1970), title, category, newKind.rawValue, nowEpoch, uuid])
     else { throw WalletError.writeFailed }
+    if let rule {
+      let p = OccurrenceDateCalculator.pair(for: date, rule: rule, calendar: Self.calendar)
+      let shifts = rule != .exact
+      guard db.runStatement("""
+        UPDATE WalletEntries SET date = ?, business_day_rule = ?, unadjusted_date = ? WHERE uuid = ?;
+        """, [Int(p.adjusted.timeIntervalSince1970), shifts ? rule.rawValue : nil,
+              shifts ? Int(p.unadjusted.timeIntervalSince1970) : nil, uuid])
+      else { throw WalletError.writeFailed }
+    }
     changed()
   }
 
@@ -284,7 +298,8 @@ final class WalletService {
   @discardableResult
   func addEntry(
     walletUuid: String, kind: WalletEntryKind, amountMinor: Int, date: Date, title: String?,
-    category: String?, rateMicros: Int? = nil, counterAmountMinor: Int? = nil, costs: WalletCosts? = nil
+    category: String?, rateMicros: Int? = nil, counterAmountMinor: Int? = nil, costs: WalletCosts? = nil,
+    businessDayRule: BusinessDayRule? = nil, unadjustedDate: Date? = nil
   ) throws -> WalletEntry {
     guard kind == .income || kind == .expense || kind == .adjustment else { throw WalletError.invalidSides }
     guard kind == .adjustment ? amountMinor != 0 : amountMinor > 0 else { throw WalletError.invalidAmount }
@@ -293,7 +308,8 @@ final class WalletService {
       uuid: UUID().uuidString, walletUuid: walletUuid, kind: kind, amountMinor: amountMinor,
       date: Int(date.timeIntervalSince1970), title: title, category: category, transferUuid: nil,
       rateMicros: rateMicros, counterCurrency: counterAmountMinor == nil ? nil : mainCurrency,
-      counterAmountMinor: counterAmountMinor, costs: costs)
+      counterAmountMinor: counterAmountMinor, costs: costs, businessDayRule: businessDayRule,
+      unadjustedDate: unadjustedDate.map { Int($0.timeIntervalSince1970) })
     guard insert(entry) else { throw WalletError.writeFailed }
     changed()
     return entry
@@ -433,17 +449,23 @@ final class WalletService {
 
   // MARK: - Rows
 
-  private func insert(_ e: WalletEntry) -> Bool {
+  /// One row as it is. Callers check the entry first (the series extension writes many at once).
+  func insert(_ e: WalletEntry) -> Bool {
     db.runStatement("""
       INSERT INTO WalletEntries (uuid, wallet_uuid, kind, amount_minor, date, title, category,
         transfer_uuid, rate_micros, counter_currency, counter_amount_minor, user_id, created_at, updated_at,
         market_rate_micros, cost_spread_micros, cost_fee_bps, cost_iof_bps, cost_fixed_fee_minor,
-        cost_fixed_fee_currency, fee_main_minor, iof_main_minor)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        cost_fixed_fee_currency, fee_main_minor, iof_main_minor,
+        series_uuid, series_kind, series_period, installment_number, total_installments, original_amount_minor,
+        business_day_rule, unadjusted_date, credit_card_uuid, statement_uuid, series_end_period)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
       """, [e.uuid, e.walletUuid, e.kind.rawValue, e.amountMinor, e.date, e.title, e.category,
             e.transferUuid, e.rateMicros, e.counterCurrency, e.counterAmountMinor, user, nowEpoch, nowEpoch,
             e.marketRateMicros, e.costs?.spreadMicros, e.costs?.feeBps, e.costs?.iofBps,
-            e.costs?.fixedFeeMinor, e.costs?.fixedFeeCurrency, e.feeMainMinor, e.iofMainMinor])
+            e.costs?.fixedFeeMinor, e.costs?.fixedFeeCurrency, e.feeMainMinor, e.iofMainMinor,
+            e.series?.uuid, e.series?.kind.rawValue, e.series?.period, e.series?.installmentNumber,
+            e.series?.totalInstallments, e.series?.originalAmountMinor,
+            e.businessDayRule?.rawValue, e.unadjustedDate, e.creditCardUuid, e.statementUuid, e.series?.endPeriod])
   }
 
   static func wallet(from r: [String: Any]) -> Wallet? {
@@ -478,7 +500,23 @@ final class WalletService {
           iofBps: r["cost_iof_bps"] as? Int, fixedFeeMinor: r["cost_fixed_fee_minor"] as? Int ?? 0,
           fixedFeeCurrency: r["cost_fixed_fee_currency"] as? String),
       feeMainMinor: r["fee_main_minor"] as? Int, iofMainMinor: r["iof_main_minor"] as? Int,
-      splitOfTransactionId: r["split_of_tx_id"] as? Int, splitSourceMinor: r["split_source_minor"] as? Int)
+      splitOfTransactionId: r["split_of_tx_id"] as? Int, splitSourceMinor: r["split_source_minor"] as? Int,
+      series: seriesInfo(from: r),
+      businessDayRule: (r["business_day_rule"] as? String).flatMap(BusinessDayRule.init(rawValue:)),
+      unadjustedDate: r["unadjusted_date"] as? Int,
+      creditCardUuid: r["credit_card_uuid"] as? String, statementUuid: r["statement_uuid"] as? String)
+  }
+
+  /// Nil unless the row names its series, its kind and its month (a half-written row reads as a
+  /// one-off rather than as a broken series).
+  static func seriesInfo(from r: [String: Any]) -> WalletSeriesInfo? {
+    guard let uuid = r["series_uuid"] as? String,
+          let kind = (r["series_kind"] as? String).flatMap(WalletSeriesKind.init(rawValue:)),
+          let period = r["series_period"] as? Int else { return nil }
+    return WalletSeriesInfo(
+      uuid: uuid, kind: kind, period: period, installmentNumber: r["installment_number"] as? Int,
+      totalInstallments: r["total_installments"] as? Int, originalAmountMinor: r["original_amount_minor"] as? Int,
+      endPeriod: r["series_end_period"] as? Int)
   }
 }
 

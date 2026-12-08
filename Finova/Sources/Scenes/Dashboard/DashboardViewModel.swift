@@ -62,6 +62,9 @@ final class DashboardViewModel {
 
     // Trigger lazy generation AFTER returning data (non-blocking)
     materializeAllSeriesInBackground()
+    // Wallet repeats get the same rolling top-up. On the main queue: the wallet screens redraw on
+    // its change notice. Writes nothing (and posts nothing) when no month is missing.
+    DispatchQueue.main.async { WalletService.shared.topUpSeries() }
 
     return monthlyData
   }
