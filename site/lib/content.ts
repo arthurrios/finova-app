@@ -30,7 +30,7 @@ const pt = {
   },
   nav: { how: 'Como funciona', new: 'Novo no 2.0', privacy: 'Privacidade', download: 'Baixar', other: 'English', otherHref: '/en' },
   hero: {
-    eyebrow: 'Para iPhone e iPad',
+    eyebrow: 'Para iPhone, iPad e iPhone Duo',
     title: 'Seu dinheiro, mês a mês',
     body: 'Lance gastos, parcelas e faturas do cartão. O Nituva mostra quanto vai sobrar no último dia de cada mês, antes do mês chegar.',
     primary: 'Baixar na App Store',
@@ -159,7 +159,7 @@ const pt = {
   },
   download: {
     title: 'Comece pelo mês que vem',
-    body: 'Na App Store para iPhone e iPad. Android em breve.',
+    body: 'Na App Store para iPhone, iPad e iPhone Duo. Android em breve.',
     cta: 'Baixar na App Store',
     android: 'Android em breve',
   },
@@ -185,7 +185,7 @@ const en: Dict = {
   },
   nav: { how: 'How it works', new: 'New in 2.0', privacy: 'Privacy', download: 'Download', other: 'Português', otherHref: '/pt' },
   hero: {
-    eyebrow: 'For iPhone and iPad',
+    eyebrow: 'For iPhone, iPad and iPhone Duo',
     title: 'Your money, month by month',
     body: 'Add spending, installments and card statements. Nituva shows what you will have left on the last day of each month, before the month arrives.',
     primary: 'Download on the App Store',
@@ -314,7 +314,7 @@ const en: Dict = {
   },
   download: {
     title: 'Start with next month',
-    body: 'On the App Store for iPhone and iPad. Android is coming soon.',
+    body: 'On the App Store for iPhone, iPad and iPhone Duo. Android is coming soon.',
     cta: 'Download on the App Store',
     android: 'Android coming soon',
   },

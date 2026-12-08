@@ -111,7 +111,7 @@ function PhoneModel({ progress, pose, screen, screens, tilt = true, idle = true 
 }
 
 /** Studio light made of soft panels, so no HDR file has to be downloaded. */
-function Studio({ tint = '#DA4BDD' }: { tint?: string }) {
+export function Studio({ tint = '#DA4BDD' }: { tint?: string }) {
   return (
     <>
       <ambientLight intensity={0.5} />

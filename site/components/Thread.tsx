@@ -108,7 +108,7 @@ function route(main: HTMLElement): Geo | null {
     if (wide && phone) branch(y, phone.cx, phone.top);
   }
   // Pill photos: a branch drops into the top of each one.
-  if (wide) qa('.pill-reveal').forEach((pl) => branch(pl.top - 32, pl.cx, pl.top));
+  if (wide) qa('.pill-reveal, .dev-show').forEach((pl) => branch(pl.top - 32, pl.cx, pl.top));
   // End: the line turns right into the App Store button.
   main_.push({ x: rail, y: btn.cy }, { x: btn.left - 10, y: btn.cy });
   mainNodes.push({ x: btn.left - 10, y: btn.cy });

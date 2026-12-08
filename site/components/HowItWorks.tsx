@@ -5,7 +5,8 @@ import type { Dict } from '@/lib/content';
 import { MonthStrip } from './MonthStrip';
 import dynamic from 'next/dynamic';
 import { MeshGradient, PALETTES } from './MeshGradient';
-import { PillReveal } from './PillReveal';
+import { PillReveal, BudgetRing } from './PillReveal';
+import { useHide } from './Hide';
 
 const PhoneCanvas = dynamic(() => import('./three/Phone3D').then((m) => m.PhoneCanvas), { ssr: false });
 
@@ -30,6 +31,7 @@ function ProgressBar({ progress, i, n }: { progress: MotionValue<number>; i: num
 export function HowItWorks({ d }: { d: Dict }) {
   const ref = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
+  const { hidden } = useHide();
   const steps = d.how.steps;
   const n = steps.length;
   const [step, setStep] = useState(0);
@@ -54,7 +56,9 @@ export function HowItWorks({ d }: { d: Dict }) {
           <p className="kicker">{d.how.kicker}</p>
           <h2 className="h2">{d.how.title}</h2>
         </div>
-        <PillReveal src={`/screens/${d.lang}-pill-budget.webp`} alt={d.lang === 'pt' ? 'O app no iPad: saldo do mês e orçamento' : 'The app on iPad: month balance and budget'} />
+        <PillReveal>{(open) => <BudgetRing open={open} hidden={hidden} {...(d.lang === 'pt'
+          ? { total: 'R$23.0k', used: { share: 0.675, text: 'R$15.5k' }, unallocated: 'R$10.4k', labels: { total: 'Orçamento total', used: 'Usado', unallocated: 'Não alocado' } }
+          : { total: '$11.0k', used: { share: 0.695, text: '$7.6k' }, unallocated: '$3.4k', labels: { total: 'Total budget', used: 'Used', unallocated: 'Unallocated' } })} />}</PillReveal>
       </div>
       <div className="how-track" ref={ref} style={{ height: `${n * 90}vh` }}>
         <div className="how-sticky wrap">

@@ -79,3 +79,55 @@ export function HistoryBars({ open, months, label }: { open: boolean; months: st
     </div>
   );
 }
+
+/* ---------- Budget ring, drawn like the app's budget card ---------- */
+const arc = (r: number, a0: number, a1: number) => {
+  const p = (a: number) => { const t = ((a - 90) * Math.PI) / 180; return `${(120 + r * Math.cos(t)).toFixed(2)} ${(50 + r * Math.sin(t)).toFixed(2)}`; };
+  return `M${p(a0)} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${p(a1)}`;
+};
+
+/** Allocations around the outside, money used on the inside, the total in the middle. */
+export function BudgetRing({ open, total, used, unallocated, labels, hidden }: {
+  open: boolean; total: string; used: { share: number; text: string }; unallocated: string;
+  labels: { total: string; used: string; unallocated: string }; hidden: boolean;
+}) {
+  const reduce = useReducedMotion();
+  const ref = useRef<SVGSVGElement>(null);
+  const { scrollYProgress } = useScroll({ target: ref as unknown as React.RefObject<HTMLElement>, offset: ['start end', 'end start'] });
+  const turn = useTransform(scrollYProgress, [0, 1], reduce ? [0, 0] : [-18, 18]);
+  const START = -150, SWEEP = 300, GAP = 2.2;
+  // Category allocations (share of the budget), biggest first; the rest is not allocated yet.
+  const shares = [0.17, 0.08, 0.07, 0.06, 0.05, 0.045, 0.04, 0.035, 0.03, 0.025];
+  const tones = ['#DA4BDD', '#B23BB5', '#A0369F', '#93318F', '#862D84', '#7A2A79', '#6E266D', '#632262', '#581E57', '#4D1A4C'];
+  let at = START;
+  const segs = shares.map((s, i) => { const a0 = at, a1 = at + s * SWEEP - GAP; at += s * SWEEP; return { d: arc(38, a0, a1), c: tones[i], i }; });
+  const rest = arc(38, at, START + SWEEP);
+  const usedEnd = START + SWEEP * used.share;
+  const draw = (delay: number, dur = 0.7) => ({
+    initial: reduce ? false : { pathLength: 0, opacity: 0 },
+    animate: open ? { pathLength: 1, opacity: 1 } : {},
+    transition: { pathLength: { duration: dur, delay, ease: [0.22, 1, 0.36, 1] as const }, opacity: { duration: 0.2, delay } },
+  });
+  const show = (t: string) => (hidden ? '••••' : t);
+
+  return (
+    <svg ref={ref} className="bring" viewBox="0 0 240 100" role="img" aria-label={`${labels.total} ${total}`}>
+      <motion.g style={{ rotate: turn, originX: '120px', originY: '50px' }}>
+        <path d={arc(38, START, START + SWEEP)} className="bring-base" />
+        <motion.path d={rest} stroke="#3A3A3A" className="bring-seg" {...draw(0.9, 0.9)} />
+        {segs.map((s) => <motion.path key={s.i} d={s.d} stroke={s.c} className="bring-seg" {...draw(1 + s.i * 0.08, 0.5)} />)}
+        <path d={arc(29, START, START + SWEEP)} className="bring-in-base" />
+        <motion.path d={arc(29, START, usedEnd)} className="bring-used" {...draw(1.2, 1.4)} />
+        <motion.path d={arc(29, usedEnd + 3, usedEnd + 14)} className="bring-tick" {...draw(2.5, 0.4)} />
+      </motion.g>
+      <motion.g initial={reduce ? false : { opacity: 0, y: 3 }} animate={open ? { opacity: 1, y: 0 } : {}} transition={{ duration: 0.6, delay: 1.4 }}>
+        <text x="120" y="50" className="bring-total">{show(total)}</text>
+        <text x="120" y="58" className="bring-label">{labels.total}</text>
+        <text x="52" y="47" className="bring-side-l">{labels.unallocated}</text>
+        <text x="52" y="56" className="bring-side-v">{show(unallocated)}</text>
+        <text x="188" y="47" className="bring-side-l">{labels.used}</text>
+        <text x="188" y="56" className="bring-side-v">{show(used.text)}</text>
+      </motion.g>
+    </svg>
+  );
+}

@@ -1,6 +1,7 @@
 'use client';
-import { useRef } from 'react';
-import { motion, useInView, useReducedMotion } from 'motion/react';
+import { useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { motion, useInView, useReducedMotion, useScroll } from 'motion/react';
 import type { Dict } from '@/lib/content';
 import { useHide } from './Hide';
 import { AnimatedAmount } from './AnimatedAmount';
@@ -9,6 +10,7 @@ import { Mark } from './Logo';
 import { PillReveal, HistoryBars } from './PillReveal';
 
 const ease = [0.22, 1, 0.36, 1] as const;
+const DevicesCanvas = dynamic(() => import('./three/Devices3D').then((m) => m.DevicesCanvas), { ssr: false });
 
 /** Three balance cards stacked like the app's month cards; the eye hides every amount on the page. */
 function HideArt({ d }: { d: Dict }) {
@@ -55,26 +57,33 @@ function FxArt({ d }: { d: Dict }) {
   );
 }
 
-/** The real app on iPad and iPhone. */
-function DevicesArt({ d }: { d: Dict }) {
-  const reduce = useReducedMotion();
+/** The app on iPad, iPhone and iPhone Duo in 3D. Scrolling opens the Duo on its hinge. */
+function DevicesShow({ d }: { d: Dict }) {
   const ref = useRef<HTMLDivElement>(null);
-  const seen = useInView(ref, { once: true, amount: 0.4 });
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start end', 'end start'] });
+  const [open, setOpen] = useState(false);
+  const pt = d.lang === 'pt';
+  const t = d.features.devices;
   return (
-    <div className="fart fart-dev" ref={ref}>
-      <motion.div className="ipad" initial={reduce ? false : { rotateX: 18, rotateZ: -6, y: 20, opacity: 0 }} animate={seen ? { rotateX: 8, rotateZ: -4, y: 0, opacity: 1 } : {}} transition={{ duration: 0.9, ease }}>
-        <img src={`/screens/${d.lang}-ipad-dashboard.webp`} alt={d.lang === 'pt' ? 'O app no iPad' : 'The app on iPad'} width={900} height={1172} />
-      </motion.div>
-      <motion.div className="iphone" initial={reduce ? false : { y: 40, opacity: 0 }} animate={seen ? { y: 0, opacity: 1 } : {}} transition={{ duration: 0.9, delay: 0.15, ease }}>
-        <img src={`/screens/${d.lang}-dashboard.webp`} alt={d.lang === 'pt' ? 'O app no iPhone' : 'The app on iPhone'} width={640} height={1391} />
-      </motion.div>
-      <motion.div className="duo-closed" initial={reduce ? false : { y: 40, opacity: 0 }} animate={seen ? { y: 0, opacity: 1 } : {}} transition={{ duration: 0.9, delay: 0.3, ease }}>
-        <img src={`/screens/${d.lang}-duo-closed.webp`} alt={d.lang === 'pt' ? 'O app no iPhone Duo fechado' : 'The app on iPhone Duo, closed'} width={520} height={757} />
-      </motion.div>
-      <motion.div className="duo-open" initial={reduce ? false : { y: 50, rotateX: 20, opacity: 0 }} animate={seen ? { y: 0, rotateX: 6, opacity: 1 } : {}} transition={{ duration: 1, delay: 0.45, ease }}>
-        <img src={`/screens/${d.lang}-duo-open.webp`} alt={d.lang === 'pt' ? 'O app no iPhone Duo aberto' : 'The app on iPhone Duo, open'} width={1100} height={774} />
-        <span className="duo-crease" aria-hidden="true" />
-      </motion.div>
+    <div className="dev-show" ref={ref}>
+      <div className="dev-copy">
+        <h3 className="h3">{t.title}</h3>
+        <p className="body">{t.body}</p>
+      </div>
+      <div className="dev-stage">
+        <DevicesCanvas
+          className="dev-canvas"
+          progress={scrollYProgress}
+          onFold={setOpen}
+          screens={{ ipad: `/screens/${d.lang}-ipad-dashboard.webp`, phone: `/screens/${d.lang}-dashboard.webp`, duoOpen: `/screens/${d.lang}-duo-open.webp`, duoClosed: `/screens/${d.lang}-duo-closed.webp` }}
+        />
+      </div>
+      <div className="dev-tags" aria-hidden="true">
+        <span>iPad</span>
+        <span className="on">iPhone Duo · {open ? (pt ? 'aberto' : 'open') : (pt ? 'fechado' : 'closed')}</span>
+        <span>iPhone</span>
+      </div>
+      <p className="sr-only">{pt ? 'O app no iPad, no iPhone e no iPhone Duo fechado e aberto.' : 'The app on iPad, iPhone and iPhone Duo, closed and open.'}</p>
     </div>
   );
 }
@@ -102,12 +111,8 @@ export function Features({ d }: { d: Dict }) {
             <h3 className="h3">{t.fx.title}</h3>
             <p className="body">{t.fx.body}</p>
           </div>
-          <div className="feat">
-            <DevicesArt d={d} />
-            <h3 className="h3">{t.devices.title}</h3>
-            <p className="body">{t.devices.body}</p>
-          </div>
         </div>
+        <DevicesShow d={d} />
       </div>
     </section>
   );
