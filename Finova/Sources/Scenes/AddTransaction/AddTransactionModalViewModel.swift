@@ -18,6 +18,15 @@ final class AddTransactionModalViewModel {
   private let creditCardService = CreditCardService()
   private let creditCardRepo = CreditCardRepository()
 
+  /// The category of an edited row: a known key, or the row's own key even when the catalog does not
+  /// have it (a category that arrived by sync after its rows). A made-up key is still refused.
+  private func categoryForEdit(_ key: String, rowId: Int) -> TransactionCategory? {
+    if let known = TransactionCategory.lookup(key) { return known }
+    guard let current = transactionRepo.fetchTransaction(byId: rowId)?.category,
+          current.key == key else { return nil }
+    return current
+  }
+
   init(transactionRepo: TransactionRepository = TransactionRepository()) {
     self.transactionRepo = transactionRepo
     self.recurringManager = RecurringTransactionManager(
@@ -640,7 +649,7 @@ final class AddTransactionModalViewModel {
   ) -> Result<Void, Error> {
 
     guard
-      let transactionCategory = TransactionCategory.lookup(categoryKey)
+      let transactionCategory = categoryForEdit(categoryKey, rowId: id)
     else {
       return .failure(TransactionError.invalidCategory)
     }
@@ -763,7 +772,7 @@ final class AddTransactionModalViewModel {
     Void, Error
   > {
     guard
-      let transactionCategory = TransactionCategory.lookup(data.category)
+      let transactionCategory = categoryForEdit(data.category, rowId: id)
     else {
       return .failure(TransactionError.invalidCategory)
     }
@@ -1017,7 +1026,7 @@ final class AddTransactionModalViewModel {
   ) -> Result<Void, Error> {
 
     guard
-      let transactionCategory = TransactionCategory.lookup(categoryKey)
+      let transactionCategory = categoryForEdit(categoryKey, rowId: id)
     else {
       return .failure(TransactionError.invalidCategory)
     }
@@ -1116,7 +1125,7 @@ final class AddTransactionModalViewModel {
     -> Result<Void, Error>
   {
     guard
-      let transactionCategory = TransactionCategory.lookup(data.category)
+      let transactionCategory = categoryForEdit(data.category, rowId: id)
     else {
       return .failure(TransactionError.invalidCategory)
     }
@@ -1187,7 +1196,7 @@ final class AddTransactionModalViewModel {
   ) -> Result<Void, Error> {
 
     guard
-      let transactionCategory = TransactionCategory.lookup(categoryKey)
+      let transactionCategory = categoryForEdit(categoryKey, rowId: id)
     else {
       return .failure(TransactionError.invalidCategory)
     }
@@ -1284,7 +1293,7 @@ final class AddTransactionModalViewModel {
     completion: @escaping (Result<Void, Error>) -> Void
   ) {
     guard
-      let transactionCategory = TransactionCategory.lookup(categoryKey)
+      let transactionCategory = categoryForEdit(categoryKey, rowId: id)
     else {
       completion(.failure(TransactionError.invalidCategory))
       return

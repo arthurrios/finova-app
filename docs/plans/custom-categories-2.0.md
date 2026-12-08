@@ -449,7 +449,9 @@ later. Not needed for 2.0: the user's own history already maps merchants to thei
 - **Demo seed.** "Pet" (pt-BR ledger) / "Pets" (US ledger), fixed key `custom_demo_pets`, with a monthly
   food row and a yearly vet row. Paw icon when the Lucide asset exists, else the heart.
 - **Form check.** The add/edit transaction view model checks the key with `lookup` (known keys only),
-  so a made-up key is still refused (`testInvalidCategory`).
+  so a made-up key is still refused (`testInvalidCategory`). Edits also accept the row's own key when the
+  catalog does not know it (a category that arrives by sync after its rows):
+  `testEditKeepsTheRowsOwnUnknownCategoryButRefusesANewOne`.
 - **Not done yet:** the 24 extra Lucide icons (download needs Arthur's OK; missing names are skipped).
 
 ## 4b. Android as built (2026-12-08)
@@ -471,7 +473,10 @@ later. Not needed for 2.0: the user's own history already maps merchants to thei
 - **A5–A6.** Settings → Categories (`CategoriesScreen`): yours, defaults, hidden. Tap edits
   (`CategoryEditSheet`: name, icon grid, colour). The row menu moves up/down, hides, shows, deletes;
   a used category offers Hide instead (Q2). Material has no labelled swipe actions, so the menu stands
-  in for the iOS swipe and Edit mode.
+  in for the iOS swipe and Edit mode. **Not checked on screen yet:** the emulator needs a signed-in
+  account, so these screens compile and the rules are unit-tested, but nobody has seen them run.
+- **Room 5→6.** The schema diff adds the `categories` table only; no other table changes. No
+  `MigrationTestHelper` test yet (the project has no instrumented-test setup).
 - **A7.** `DebugSeeder` adds "Pets" (`custom_demo_pets`, heart icon, colour 2) with a monthly row.
 - **A8 not done.** Android has no name translation at all yet (not for tags either). The resolver hook
   is in place (`CategoryNameResolver.resolve`), identity for now. Porting needs ML Kit Translate and
