@@ -2876,7 +2876,7 @@ extension DashboardViewController {
 
         // On a short screen (the iPhone Duo's outer one) the open card pushes the search below the
         // keyboard's top. Folding the card brings the search up under the slim bar, in view.
-        if currentCell.collapsesCardOnScroll {
+        if currentCell.foldsCardOnScroll {
             currentCell.setCardCollapsed(true, animated: true)
         }
 

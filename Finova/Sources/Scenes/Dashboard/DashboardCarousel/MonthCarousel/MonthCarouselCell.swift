@@ -2009,7 +2009,7 @@ class MonthCarouselCell: UICollectionViewCell {
         // Only the closed Duo folds the card. A card folded there (by a scroll, or by the search
         // keyboard) stayed folded when the Duo opened: the slim bar and its page-coloured cover sat
         // over the left column, which looked empty. On any screen that does not fold, open it.
-        if isCardCollapsed && !collapsesCardOnScroll {
+        if isCardCollapsed && !foldsCardOnScroll {
             setCardCollapsed(false, animated: false)
         }
         super.layoutSubviews()
@@ -2346,6 +2346,13 @@ extension MonthCarouselCell {
         return size.height < 700 && size.width >= 420
     }
 
+    /// P8 (Arthur, all wallets): on every iPhone in the phone layout the card folds into the slim bar
+    /// when the list scrolls up, as the closed Duo always did. `collapsesCardOnScroll` still marks the
+    /// closed Duo alone, for its capsule and + button room.
+    var foldsCardOnScroll: Bool {
+        traitCollection.userInterfaceIdiom == .phone && !isWideLayout && window != nil
+    }
+
     func setupCollapsingCard() {
         collapsedBar.translatesAutoresizingMaskIntoConstraints = false
         collapseBackdrop.translatesAutoresizingMaskIntoConstraints = false
@@ -2385,7 +2392,7 @@ extension MonthCarouselCell {
     }
 
     private func listDidScroll(_ table: UITableView) {
-        guard collapsesCardOnScroll, table.isScrollEnabled else { return }
+        guard foldsCardOnScroll, table.isScrollEnabled else { return }
         // Only the list on the face that shows.
         let active = isShowingBudgetView ? allocationsTableView : transactionTableView
         guard table === active, !table.isHidden else { return }
@@ -2414,7 +2421,7 @@ extension MonthCarouselCell {
     /// Arthur: on the closed Duo, folding or opening the card must never start a pull-to-refresh.
     /// True while the card is folded, and until the finger lifts after a drag that opened it.
     var blocksPullToRefresh: Bool {
-        collapsesCardOnScroll && (isCardCollapsed || foldDragStartedFolded)
+        foldsCardOnScroll && (isCardCollapsed || foldDragStartedFolded)
     }
 
     /// Tells the dashboard to look again at `blocksPullToRefresh`.
@@ -2426,7 +2433,7 @@ extension MonthCarouselCell {
 
     @objc private func pageDragged(_ pan: UIPanGestureRecognizer) {
         if pan.state == .began {
-            foldDragStartedFolded = collapsesCardOnScroll && isCardCollapsed
+            foldDragStartedFolded = foldsCardOnScroll && isCardCollapsed
         }
         defer {
             // When the finger lifts, after this drag's own fold or open, so the card state is final.
@@ -2435,7 +2442,7 @@ extension MonthCarouselCell {
                 reportPullToRefreshBlock()
             }
         }
-        guard collapsesCardOnScroll, pan.state == .ended || pan.state == .changed else { return }
+        guard foldsCardOnScroll, pan.state == .ended || pan.state == .changed else { return }
         let move = pan.translation(in: contentView)
         guard abs(move.y) > 40, abs(move.y) > abs(move.x) * 1.5 else { return }
         if move.y < 0, !isCardCollapsed {
@@ -2457,7 +2464,7 @@ extension MonthCarouselCell {
     }
 
     func setCardCollapsed(_ collapsed: Bool, animated: Bool) {
-        let collapsed = collapsed && collapsesCardOnScroll
+        let collapsed = collapsed && foldsCardOnScroll
         guard collapsed != isCardCollapsed || !animated else {
             return
         }
@@ -2573,10 +2580,11 @@ final class CollapsedCardBar: UIControl {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(caption: String, value: Int) {
+    /// `currencyCode`: a wallet's own currency (US$, €). Nil is the main currency.
+    func configure(caption: String, value: Int, currencyCode: String? = nil) {
         captionLabel.text = caption
-        valueLabel.text = value.maskedCurrencyString()
-        accessibilityLabel = caption + ", " + value.maskedCurrencyString()
+        valueLabel.text = value.maskedCurrencyString(in: currencyCode)
+        accessibilityLabel = caption + ", " + value.maskedCurrencyString(in: currencyCode)
     }
 }
 

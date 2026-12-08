@@ -933,6 +933,22 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     type: .normal, placeholder: "transactions.search.placeholder".localized,
     icon: UIImage(named: "search")?.withRenderingMode(.alwaysTemplate), iconPosition: .left)
   private let filterButton = UIButton(type: .system)
+  /// P9: the search hides behind a magnifier in the list header. Its row opens above the header.
+  private let searchButton = UIButton(type: .system)
+  private let cancelSearchButton = UIButton(type: .system)
+  private let searchRow = UIView()
+  private var searchRowHeight: NSLayoutConstraint!
+  private var searchTopToCard: NSLayoutConstraint!
+  private var searchTopToBar: NSLayoutConstraint!
+  private(set) var isSearchOpen = false
+  /// P8: on an iPhone the card folds into this slim bar while the list scrolls (the Duo pattern).
+  private let foldBar = CollapsedCardBar()
+  private(set) var isFolded = false
+  private var reopenedAtTopThisScroll = false
+  private var foldPan: UIPanGestureRecognizer!
+  private let foldPanDelegate = SimultaneousGestureDelegate()
+  private var tableOffsetObservation: NSKeyValueObservation?
+  private var cardTrailing: NSLayoutConstraint!
   private let tableHeader = UIStackView()
   private let headerTitle = UILabel()
   private let countLabel = UILabel()
@@ -957,6 +973,13 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     let pan = UIPanGestureRecognizer(target: self, action: #selector(handleMonthPan(_:)))
     pan.delegate = self
     addGestureRecognizer(pan)
+    setupFolding()
+    observers.append(NotificationCenter.default.addObserver(
+      forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main
+    ) { [weak self] note in self?.keyboardChanged(note) })
+    observers.append(NotificationCenter.default.addObserver(
+      forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main
+    ) { [weak self] note in self?.keyboardChanged(note, hiding: true) })
     observers.append(NotificationCenter.default.addObserver(forName: .walletDataChanged, object: nil, queue: .main) {
       [weak self] _ in self?.reload()
     })
@@ -973,11 +996,22 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     currency = service.wallet(uuid: uuid)?.currency ?? service.mainCurrency
     kindFilter = nil
     searchInput.textField.text = nil
+    if isSearchOpen { closeSearch(animated: false) }
+    setFolded(false, animated: false)
     reload()
   }
 
   /// The card sizes itself like the main card, from its own content.
   func matchCardHeight(_ height: CGFloat) {}
+
+  override func layoutSubviews() {
+    // Closed iPhone Duo: the status capsule sits over the card's top right corner, so the card (and
+    // its slim bar) end before it, like the main account's card. The list keeps the full width.
+    let rightInset = window?.safeAreaInsets.right ?? 0
+    let inset = traitCollection.userInterfaceIdiom == .phone ? max(0, rightInset - Metrics.spacing4) : 0
+    if cardTrailing.constant != -(Metrics.spacing4 + inset) { cardTrailing.constant = -(Metrics.spacing4 + inset) }
+    super.layoutSubviews()
+  }
 
   private func build() {
     addSubview(card)
@@ -996,17 +1030,31 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     searchInput.textField.addTarget(self, action: #selector(searchChanged), for: .editingChanged)
     searchInput.textField.returnKeyType = .search
     // The dashboard's filter button, same look.
+    searchInput.textField.delegate = self
     filterButton.setImage(UIImage(named: "filter")?.withRenderingMode(.alwaysTemplate), for: .normal)
     filterButton.tintColor = Colors.gray600
-    filterButton.backgroundColor = Colors.gray100
-    filterButton.layer.cornerRadius = Metrics.inputHeight / 2
-    filterButton.layer.borderWidth = 1
-    filterButton.layer.borderColor = Colors.gray300.cgColor
     filterButton.showsMenuAsPrimaryAction = true
+    filterButton.accessibilityLabel = "filter.title".localized
     filterButton.translatesAutoresizingMaskIntoConstraints = false
     updateFilterMenu()
-    addSubview(searchInput)
-    addSubview(filterButton)
+    searchButton.setImage(UIImage(named: "search")?.withRenderingMode(.alwaysTemplate), for: .normal)
+    searchButton.tintColor = Colors.gray600
+    searchButton.accessibilityLabel = "transactions.search.placeholder".localized
+    searchButton.addTarget(self, action: #selector(searchTapped), for: .touchUpInside)
+    searchButton.translatesAutoresizingMaskIntoConstraints = false
+    cancelSearchButton.setTitle("wallet.cancel".localized, for: .normal)
+    cancelSearchButton.titleLabel?.font = Fonts.buttonSM.font
+    cancelSearchButton.tintColor = Colors.mainMagenta
+    cancelSearchButton.setContentHuggingPriority(.required, for: .horizontal)
+    cancelSearchButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+    cancelSearchButton.addTarget(self, action: #selector(cancelSearchTapped), for: .touchUpInside)
+    cancelSearchButton.translatesAutoresizingMaskIntoConstraints = false
+    searchRow.clipsToBounds = true
+    searchRow.isHidden = true
+    searchRow.translatesAutoresizingMaskIntoConstraints = false
+    searchRow.addSubview(searchInput)
+    searchRow.addSubview(cancelSearchButton)
+    addSubview(searchRow)
 
     // The dashboard's "LANÇAMENTOS  n" header.
     tableHeader.axis = .horizontal
@@ -1035,8 +1083,20 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     countPill.clipsToBounds = true
     countPill.addArrangedSubview(countLabel)
     countPill.heightAnchor.constraint(equalToConstant: 18).isActive = true
-    tableHeader.addArrangedSubview(headerTitle)
-    tableHeader.addArrangedSubview(countPill)
+    let titleGroup = UIStackView(arrangedSubviews: [headerTitle, countPill])
+    titleGroup.axis = .horizontal
+    titleGroup.alignment = .center
+    titleGroup.spacing = Metrics.spacing2
+    let buttonGroup = UIStackView(arrangedSubviews: [searchButton, filterButton])
+    buttonGroup.axis = .horizontal
+    buttonGroup.spacing = Metrics.spacing1
+    for b in [searchButton, filterButton] {
+      b.widthAnchor.constraint(equalToConstant: Metrics.spacing9).isActive = true
+      b.heightAnchor.constraint(equalToConstant: Metrics.spacing9).isActive = true
+    }
+    tableHeader.addArrangedSubview(titleGroup)
+    tableHeader.addArrangedSubview(buttonGroup)
+    tableHeader.layoutMargins.right = Metrics.spacing2
     addSubview(tableHeader)
 
     table.register(TransactionCell.self, forCellReuseIdentifier: TransactionCell.reuseID)
@@ -1079,34 +1139,47 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     emptyState.addSubview(text)
     addSubview(emptyState)
 
+    foldBar.translatesAutoresizingMaskIntoConstraints = false
+    foldBar.addTarget(self, action: #selector(foldBarTapped), for: .touchUpInside)
+    addSubview(foldBar)
+    searchTopToCard = searchRow.topAnchor.constraint(equalTo: card.bottomAnchor, constant: Metrics.spacing4)
+    searchTopToBar = searchRow.topAnchor.constraint(equalTo: foldBar.bottomAnchor, constant: Metrics.spacing4)
+    searchRowHeight = searchRow.heightAnchor.constraint(equalToConstant: 0)
+    cardTrailing = card.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4)
     NSLayoutConstraint.activate([
+      foldBar.topAnchor.constraint(equalTo: card.topAnchor),
+      foldBar.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      foldBar.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      foldBar.heightAnchor.constraint(equalToConstant: MonthCarouselCell.collapsedBarHeight),
       card.topAnchor.constraint(equalTo: topAnchor, constant: Metrics.spacing4),
       card.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing4),
-      card.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
+      cardTrailing,
 
-      searchInput.topAnchor.constraint(equalTo: card.bottomAnchor, constant: Metrics.spacing4),
-      searchInput.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      searchTopToCard,
+      searchRow.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      searchRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
+      searchRowHeight,
+      searchInput.topAnchor.constraint(equalTo: searchRow.topAnchor),
+      searchInput.leadingAnchor.constraint(equalTo: searchRow.leadingAnchor),
       searchInput.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
-      searchInput.trailingAnchor.constraint(equalTo: filterButton.leadingAnchor, constant: -Metrics.spacing2),
-      filterButton.centerYAnchor.constraint(equalTo: searchInput.centerYAnchor),
-      filterButton.trailingAnchor.constraint(equalTo: card.trailingAnchor),
-      filterButton.widthAnchor.constraint(equalToConstant: Metrics.inputHeight),
-      filterButton.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
+      searchInput.trailingAnchor.constraint(equalTo: cancelSearchButton.leadingAnchor, constant: -Metrics.spacing3),
+      cancelSearchButton.centerYAnchor.constraint(equalTo: searchInput.centerYAnchor),
+      cancelSearchButton.trailingAnchor.constraint(equalTo: searchRow.trailingAnchor),
 
-      tableHeader.topAnchor.constraint(equalTo: searchInput.bottomAnchor, constant: Metrics.spacing3),
+      tableHeader.topAnchor.constraint(equalTo: searchRow.bottomAnchor),
       tableHeader.leadingAnchor.constraint(equalTo: card.leadingAnchor),
-      tableHeader.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      tableHeader.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
       tableHeader.heightAnchor.constraint(equalToConstant: Metrics.spacing11),
 
       table.topAnchor.constraint(equalTo: tableHeader.bottomAnchor),
       table.leadingAnchor.constraint(equalTo: card.leadingAnchor),
-      table.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      table.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
       // The list hugs its rows like the main list, and stops at the bottom when it is long.
       table.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
 
       emptyState.topAnchor.constraint(equalTo: tableHeader.bottomAnchor),
       emptyState.leadingAnchor.constraint(equalTo: card.leadingAnchor),
-      emptyState.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      emptyState.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
       emptyState.heightAnchor.constraint(equalToConstant: Metrics.tableEmptyViewHeight),
       icon.leadingAnchor.constraint(equalTo: emptyState.leadingAnchor, constant: Metrics.spacing5),
       icon.centerYAnchor.constraint(equalTo: emptyState.centerYAnchor),
@@ -1154,7 +1227,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       budgetCard.trailingAnchor.constraint(equalTo: card.trailingAnchor),
       allocTable.topAnchor.constraint(equalTo: budgetCard.bottomAnchor, constant: Metrics.spacing4),
       allocTable.leadingAnchor.constraint(equalTo: card.leadingAnchor),
-      allocTable.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      allocTable.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
       allocTable.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
       allocHeight,
     ])
@@ -1194,10 +1267,16 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   /// Flips between the month card with its list and the budget face, like the main card.
   fileprivate func setBudgetFace(_ budget: Bool, animated: Bool) {
     guard budget != showingBudget else { return }
+    if budget {
+      if isSearchOpen { closeSearch(animated: false) }
+      setFolded(false, animated: false)
+    }
     showingBudget = budget
     card.setShowingBudgetView(budget)
     let apply = {
-      [self.card, self.searchInput, self.filterButton, self.tableHeader].forEach { $0.isHidden = budget }
+      [self.card, self.tableHeader].forEach { $0.isHidden = budget }
+      self.searchRow.isHidden = budget || !self.isSearchOpen
+      self.foldBar.isHidden = budget
       self.budgetCard.isHidden = !budget
       if budget {
         self.table.isHidden = true
@@ -1280,6 +1359,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       card.configure(data: model)
     }
     if showingBudget { updateBudgetFace(model: model) }
+    refreshFoldBar()
   }
   private var configuredMonth: Int?
 
@@ -1438,7 +1518,7 @@ struct WalletBalanceSource: MonthBalanceSource {
 extension WalletAccountView {
   /// Everything that moves with the month: the card, search row and list.
   private var pageViews: [UIView] {
-    [card, searchInput, filterButton, tableHeader, table, emptyState, budgetCard, allocTable]
+    [card, foldBar, searchRow, tableHeader, table, emptyState, budgetCard, allocTable]
   }
 
   private func setPageOffset(_ x: CGFloat) {
@@ -1516,7 +1596,7 @@ extension WalletAccountView {
   }
 
   override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-    guard let pan = gestureRecognizer as? UIPanGestureRecognizer, pan.view === self else {
+    guard let pan = gestureRecognizer as? UIPanGestureRecognizer, pan.view === self, pan !== foldPan else {
       return super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
     let v = pan.velocity(in: self)
@@ -1552,4 +1632,154 @@ extension BalancesViewController: DaySliderDelegate {
   }
 
   func daySlider(_ slider: DaySlider, didReachCurrentDay day: Int) {}
+}
+
+// MARK: - P8 folding card, P9 magnifier search
+
+extension WalletAccountView: UITextFieldDelegate {
+  /// Every iPhone folds the card, like the main account (the Duo pattern). The budget face does not.
+  private var canFold: Bool { traitCollection.userInterfaceIdiom == .phone && !showingBudget }
+
+  fileprivate func setupFolding() {
+    foldPan = UIPanGestureRecognizer(target: self, action: #selector(pageDragged(_:)))
+    foldPan.delegate = foldPanDelegate
+    foldPan.cancelsTouchesInView = false
+    addGestureRecognizer(foldPan)
+    tableOffsetObservation = table.observe(\.contentOffset, options: [.new]) { [weak self] table, _ in
+      DispatchQueue.main.async { self?.listDidScroll(table) }
+    }
+  }
+
+  fileprivate func refreshFoldBar() {
+    let summary = card.collapsedSummary
+    foldBar.configure(caption: summary.caption, value: summary.value, currencyCode: currency)
+  }
+
+  func setFolded(_ folded: Bool, animated: Bool) {
+    let folded = folded && canFold
+    guard folded != isFolded else { return }
+    isFolded = folded
+    refreshFoldBar()
+    if folded {
+      NSLayoutConstraint.deactivate([searchTopToCard])
+      NSLayoutConstraint.activate([searchTopToBar])
+    } else {
+      NSLayoutConstraint.deactivate([searchTopToBar])
+      NSLayoutConstraint.activate([searchTopToCard])
+    }
+    card.isUserInteractionEnabled = !folded
+    card.accessibilityElementsHidden = folded
+    foldBar.accessibilityElementsHidden = !folded
+    let changes = {
+      self.foldBar.alpha = folded ? 1 : 0
+      self.card.alpha = folded ? 0 : 1
+      self.layoutIfNeeded()
+    }
+    guard animated, window != nil else { return UIView.performWithoutAnimation(changes) }
+    UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState],
+                   animations: changes)
+  }
+
+  private func listDidScroll(_ table: UITableView) {
+    guard canFold, !table.isHidden else { return }
+    let y = table.contentOffset.y + table.adjustedContentInset.top
+    // Only a finger (or its fling) moves the card, not the fold's own layout change.
+    guard table.isTracking || table.isDecelerating else {
+      reopenedAtTopThisScroll = false
+      return
+    }
+    // P9: an empty search closes when the list scrolls.
+    if isSearchOpen, table.isTracking, (searchInput.textField.text ?? "").isEmpty {
+      closeSearch(animated: true)
+    }
+    if !isFolded, y > 24, !reopenedAtTopThisScroll {
+      setFolded(true, animated: true)
+    } else if isFolded, y <= 0, !isSearchOpen {
+      // Back at the top the card opens. The fling stops there, so it cannot fold the card again.
+      reopenedAtTopThisScroll = true
+      table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
+      setFolded(false, animated: true)
+    }
+  }
+
+  /// A drag up anywhere on the page folds the card; a drag down opens it when the list is at its top.
+  @objc private func pageDragged(_ pan: UIPanGestureRecognizer) {
+    guard canFold, pan.state == .changed || pan.state == .ended else { return }
+    let move = pan.translation(in: self)
+    guard abs(move.y) > 40, abs(move.y) > abs(move.x) * 1.5 else { return }
+    if move.y < 0, !isFolded {
+      setFolded(true, animated: true)
+    } else if move.y > 0, isFolded, !isSearchOpen {
+      let atTop = table.contentOffset.y + table.adjustedContentInset.top <= 0
+      if atTop || foldBar.frame.contains(pan.location(in: self)) { setFolded(false, animated: true) }
+    }
+  }
+
+  @objc private func foldBarTapped() {
+    if isSearchOpen { closeSearch(animated: true) }
+    table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
+    setFolded(false, animated: true)
+  }
+
+  @objc private func searchTapped() {
+    isSearchOpen ? closeSearch(animated: true) : openSearch()
+  }
+
+  @objc private func cancelSearchTapped() { closeSearch(animated: true) }
+
+  /// The field opens above the list header with the keyboard. The card folds, so the field and the
+  /// list sit near the top and the results stay above the keyboard.
+  private func openSearch() {
+    guard !isSearchOpen else { return }
+    isSearchOpen = true
+    searchButton.tintColor = Colors.mainMagenta
+    searchRow.isHidden = false
+    setFolded(true, animated: true)
+    searchRowHeight.constant = Metrics.inputHeight + Metrics.spacing3
+    UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
+      self.layoutIfNeeded()
+    }
+    searchInput.textField.becomeFirstResponder()
+  }
+
+  func closeSearch(animated: Bool) {
+    guard isSearchOpen else { return }
+    isSearchOpen = false
+    searchButton.tintColor = Colors.gray600
+    let hadText = !(searchInput.textField.text ?? "").isEmpty
+    searchInput.textField.text = nil
+    searchInput.textField.resignFirstResponder()
+    searchRowHeight.constant = 0
+    if hadText { reloadList() }
+    let atTop = table.contentOffset.y + table.adjustedContentInset.top <= 0
+    let changes = { self.layoutIfNeeded() }
+    let done: (Bool) -> Void = { _ in if !self.isSearchOpen { self.searchRow.isHidden = true } }
+    if animated, window != nil {
+      UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState],
+                     animations: changes, completion: done)
+    } else {
+      changes(); done(true)
+    }
+    if atTop { setFolded(false, animated: animated) }
+  }
+
+  func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+    textField.resignFirstResponder()
+    return true
+  }
+
+  /// The list ends above the keyboard, so the filtered rows stay in view.
+  fileprivate func keyboardChanged(_ note: Notification, hiding: Bool = false) {
+    let base = FinovaTabBar.height + Metrics.spacing4
+    var inset = base
+    if !hiding, searchInput.textField.isFirstResponder,
+       let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+       let window {
+      let keyboardTop = window.convert(frame, from: nil).minY
+      let tableBottom = table.convert(table.bounds, to: window).maxY
+      inset = max(base, tableBottom - keyboardTop + Metrics.spacing2)
+    }
+    table.contentInset.bottom = inset
+    table.verticalScrollIndicatorInsets.bottom = inset
+  }
 }
