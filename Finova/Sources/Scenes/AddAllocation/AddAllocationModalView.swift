@@ -328,13 +328,16 @@ final class AddAllocationModalView: UIView {
 
     func configure(availableCategories: [TransactionCategory], preselectedCategory: TransactionCategory? = nil) {
         self.availableCategories = availableCategories
-        let categoryKeys = availableCategories.map { $0.key }
-        categoryPickerView.updatePickerValues(categoryKeys)
+        // The category sheet: own categories first, "New category…" at the top. A category made
+        // there has no allocation yet, so it joins the available list.
+        categoryPickerView.useCategorySheet { [weak self] in self?.availableCategories ?? [] }
+        categoryPickerView.onCategoryCreated = { [weak self] category in
+            guard let self, !self.availableCategories.contains(category) else { return }
+            self.availableCategories.append(category)
+        }
 
-        // If a preselected category is provided, select it in the picker
-        if let preselected = preselectedCategory,
-           let index = availableCategories.firstIndex(where: { $0.key == preselected.key }) {
-            categoryPickerView.selectPickerValue(at: index)
+        if let preselected = preselectedCategory, availableCategories.contains(preselected) {
+            categoryPickerView.selectCategory(preselected)
         }
     }
 
@@ -475,8 +478,8 @@ final class AddAllocationModalView: UIView {
             selectedCategory = allocation.category
         } else {
             // Validate category in create mode
-            guard categoryPickerView.selectedPickerIndex >= 0,
-                  categoryPickerView.selectedPickerIndex < availableCategories.count else {
+            guard let picked = categoryPickerView.selectedCategory,
+                  availableCategories.contains(picked) else {
                 categoryPickerView.setError(true)
                 delegate?.handleError(
                     title: "allocation.add.error.category.title".localized,
@@ -484,7 +487,7 @@ final class AddAllocationModalView: UIView {
                 )
                 return
             }
-            selectedCategory = availableCategories[categoryPickerView.selectedPickerIndex]
+            selectedCategory = picked
         }
 
         // Validate amount

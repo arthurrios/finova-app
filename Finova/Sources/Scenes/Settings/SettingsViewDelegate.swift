@@ -16,4 +16,5 @@ protocol SettingsViewDelegate: AnyObject {
     func didTapImportData()
     func didTapGuides()
     func didTapWallets()
+    func didTapCategories()
 }

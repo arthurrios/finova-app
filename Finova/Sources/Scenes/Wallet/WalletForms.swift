@@ -727,7 +727,7 @@ final class WalletEntryFormViewController: WalletFormViewController {
   private let kind: WalletEntryKind
   private let titleInput = Input(placeholder: "addTransactionModal.input.transactionTitle".localized)
   private let categoryInput = Input(
-    type: .picker(values: TransactionCategory.allCases.filter { ![.creditCard, .transfer].contains($0) }.map(\.key)),
+    type: .picker(values: []),
     placeholder: "addTransactionModal.input.category".localized, icon: UIImage(named: "tag"), iconPosition: .left)
   private let amountInput = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
   private lazy var dateField = dateInput()
@@ -759,6 +759,9 @@ final class WalletEntryFormViewController: WalletFormViewController {
     saveButton.setTitle("wallet.save".localized, for: .normal)
     amountInput.setCurrency(wallet?.currency ?? "USD")
     amountInput.addDoneButtonToolbar()
+    categoryInput.useCategorySheet { CategoryCatalog.shared.pickable() }
+    let entryKind = kind
+    categoryInput.categoryTransactionType = { entryKind == .income ? .income : .expense }
     stack.addArrangedSubview(titleInput)
     stack.addArrangedSubview(categoryInput)
     let row = UIStackView(axis: .horizontal, spacing: Metrics.spacing3, arrangedSubviews: [amountInput, dateField])
@@ -769,7 +772,7 @@ final class WalletEntryFormViewController: WalletFormViewController {
       Fonts.textXS, Colors.gray500, lines: 0))
     if let editingEntry {
       titleInput.textField.text = editingEntry.title
-      categoryInput.textField.text = TransactionCategory.allCases.first { $0.key == editingEntry.category }?.description
+      if let category = TransactionCategory.stored(editingEntry.category) { categoryInput.selectCategory(category) }
       amountInput.setCentsValue(editingEntry.amountMinor)
       dateField.textField.text = WalletText.fullDate(Date(timeIntervalSince1970: TimeInterval(editingEntry.date)))
     }
@@ -778,7 +781,8 @@ final class WalletEntryFormViewController: WalletFormViewController {
   override func didTapSave() {
     view.endEditing(true)
     guard amountInput.centsValue > 0 else { return showError("wallet.transfer.amountsMissing".localized) }
-    let category = TransactionCategory.allCases.first { $0.description == categoryInput.textField.text }?.key
+    // By key, not by the shown name: names are user text now and can repeat across languages.
+    let category = categoryInput.selectedCategory?.key
     let title = titleInput.textField.text?.trimmingCharacters(in: .whitespaces)
     let when = noon(date(from: dateField))
     if let editingEntry {

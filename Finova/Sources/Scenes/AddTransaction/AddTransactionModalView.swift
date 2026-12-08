@@ -11,7 +11,6 @@ import UIKit
 final class AddTransactionModalView: UIView {
   weak var delegate: AddTransactionModalViewDelegate?
 
-  let categoryOptions = TransactionCategory.allCases.filter { $0 != .creditCard }
 
   // MARK: - Edit Mode Properties
   private var isEditMode = false
@@ -311,7 +310,7 @@ final class AddTransactionModalView: UIView {
   private let transactionTitleTextField = Input(
     placeholder: "addTransactionModal.input.transactionTitle".localized)
   let categoryPickerView = Input(
-    type: .picker(values: TransactionCategory.allCases.filter { $0 != .creditCard }.map { $0.key }),
+    type: .picker(values: []),
     placeholder: "addTransactionModal.input.category".localized, icon: UIImage(named: "tag"),
     iconPosition: .left)
 
@@ -841,6 +840,12 @@ final class AddTransactionModalView: UIView {
   override init(frame: CGRect) {
     super.init(frame: frame)
     setupViews()
+    // The category field opens the category sheet (own categories first, "New category…").
+    // Credit card stays out: the app writes it for statement payments.
+    categoryPickerView.useCategorySheet { CategoryCatalog.shared.pickable(excluding: [.creditCard]) }
+    categoryPickerView.categoryTransactionType = { [weak self] in
+      self?.incomeSelectorButton.variant == .selected ? .income : .expense
+    }
     // `selectedBusinessDayRule`'s `didSet` only fires on a change, so the selector needs its title
     // filling in once up front or it renders blank until the user touches something.
     updateBusinessDayUI()
@@ -1899,11 +1904,8 @@ final class AddTransactionModalView: UIView {
     transactionTitleTextField.text = transaction.title
 
     // Populate category
-    if let categoryIndex = categoryPickerView.pickerValues?.firstIndex(of: transaction.category.key)
-    {
-      categoryPickerView.selectedPickerIndex = categoryIndex
-      categoryPickerView.textField.text = transaction.category.description
-    }
+    // Kept even when the category is hidden (or unknown), so saving does not re-file the row.
+    categoryPickerView.selectCategory(transaction.category)
 
     // Populate amount - for installment transactions, show total amount
     let amountInCents: Int

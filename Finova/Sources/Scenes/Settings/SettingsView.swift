@@ -148,6 +148,16 @@ final class SettingsView: UIView {
     private let importDataLabel = createSettingLabel(text: "settings.import.title".localized)
     private let importDataChevron = createChevronView()
 
+    // Categories row (Preferences): create, rename, hide and reorder categories
+    private let categoriesContainer: UIView = {
+        let container = createSettingContainer()
+        container.isUserInteractionEnabled = true
+        return container
+    }()
+    private let categoriesIconView = createIconView(imageName: "square.grid.2x2")
+    private let categoriesLabel = createSettingLabel(text: "settings.categories.title".localized)
+    private let categoriesChevron = createChevronView()
+
     // Wallets Section (separate balances in other currencies)
     private let walletsHeaderView = createSectionHeader(title: "settings.section.wallets".localized)
 
@@ -278,6 +288,8 @@ final class SettingsView: UIView {
         contentStackView.addArrangedSubview(preferencesHeaderView)
         setupCurrencyContainer()
         contentStackView.addArrangedSubview(currencyContainer)
+        setupCategoriesContainer()
+        contentStackView.addArrangedSubview(categoriesContainer)
         setupTranslateTagsContainer()
         contentStackView.addArrangedSubview(translateTagsContainer)
         setupDownloadLanguagesContainer()
@@ -588,6 +600,23 @@ final class SettingsView: UIView {
         ])
     }
     
+    private func setupCategoriesContainer() {
+        categoriesContainer.addSubview(categoriesIconView)
+        categoriesContainer.addSubview(categoriesLabel)
+        categoriesContainer.addSubview(categoriesChevron)
+        categoriesContainer.isAccessibilityElement = true
+        categoriesContainer.accessibilityTraits = .button
+        categoriesContainer.accessibilityLabel = categoriesLabel.text
+        NSLayoutConstraint.activate([
+            categoriesIconView.leadingAnchor.constraint(equalTo: categoriesContainer.leadingAnchor, constant: Metrics.spacing4),
+            categoriesIconView.centerYAnchor.constraint(equalTo: categoriesContainer.centerYAnchor),
+            categoriesLabel.leadingAnchor.constraint(equalTo: categoriesIconView.trailingAnchor, constant: Metrics.spacing3),
+            categoriesLabel.centerYAnchor.constraint(equalTo: categoriesContainer.centerYAnchor),
+            categoriesChevron.trailingAnchor.constraint(equalTo: categoriesContainer.trailingAnchor, constant: -Metrics.spacing4),
+            categoriesChevron.centerYAnchor.constraint(equalTo: categoriesContainer.centerYAnchor)
+        ])
+    }
+
     private func setupWalletsContainer() {
         walletsContainer.addSubview(walletsIconView)
         walletsContainer.addSubview(walletsLabel)
@@ -738,6 +767,9 @@ final class SettingsView: UIView {
         let importDataTap = UITapGestureRecognizer(target: self, action: #selector(importDataTapped))
         importDataContainer.addGestureRecognizer(importDataTap)
 
+        let categoriesTap = UITapGestureRecognizer(target: self, action: #selector(categoriesTapped))
+        categoriesContainer.addGestureRecognizer(categoriesTap)
+
         let walletsTap = UITapGestureRecognizer(target: self, action: #selector(walletsTapped))
         walletsContainer.addGestureRecognizer(walletsTap)
 
@@ -781,6 +813,11 @@ final class SettingsView: UIView {
     @objc
     private func notificationsTapped() {
         delegate?.didTapNotifications()
+    }
+
+    @objc
+    private func categoriesTapped() {
+        delegate?.didTapCategories()
     }
 
     @objc

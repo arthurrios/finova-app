@@ -162,19 +162,13 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
     // MARK: - Editors
 
     private func presentCategoryPicker(for row: ImportRow) {
-        let sheet = UIAlertController(
-            title: "import.review.category.title".localized, message: nil, preferredStyle: .actionSheet)
-        let current = viewModel.category(for: row)
-
-        for category in TransactionCategory.allCases.sorted(by: { $0.displayName < $1.displayName }) {
-            let action = UIAlertAction(title: category.displayName, style: .default) { [weak self] _ in
-                self?.viewModel.setCategory(category, for: row)
-            }
-            if category == current { action.setValue(true, forKey: "checked") }
-            sheet.addAction(action)
+        // The same sheet as every category field: own categories first, "New category…" on top.
+        CategoryPickerViewController.present(
+            from: self, candidates: CategoryCatalog.shared.pickable(excluding: [.creditCard]),
+            selected: viewModel.category(for: row)
+        ) { [weak self] category, _ in
+            self?.viewModel.setCategory(category, for: row)
         }
-        sheet.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
-        presentAsSheetIfNeeded(sheet)
     }
 
     private func presentSignPicker(for row: ImportRow) {
