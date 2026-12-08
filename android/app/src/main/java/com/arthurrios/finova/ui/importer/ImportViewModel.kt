@@ -7,6 +7,7 @@ import com.arthurrios.finova.data.repo.FinanceRepository
 import com.arthurrios.finova.data.repo.ImportRepository
 import com.arthurrios.finova.domain.importer.ColumnRole
 import com.arthurrios.finova.domain.importer.CsvImportEngine
+import com.arthurrios.finova.domain.importer.pdf.PdfImportEngine
 import com.arthurrios.finova.domain.importer.DateFormatSpec
 import com.arthurrios.finova.domain.importer.ImportBatch
 import com.arthurrios.finova.domain.importer.ImportError
@@ -43,6 +44,8 @@ sealed interface ImportMessage {
     data object MappingIncomplete : ImportMessage
     data object SignUnsupported : ImportMessage
     data class KeptEdited(val count: Int) : ImportMessage
+    /** A locked PDF: ask for its password, then read [file] again. [wrong] after a failed try. */
+    class PdfPassword(val file: LoadedFile, val wrong: Boolean) : ImportMessage
 }
 
 /** Where the flow goes next, sent once. */
@@ -141,11 +144,17 @@ class ImportViewModel(
 
     // ---- Reading a file ------------------------------------------------------------------------
 
-    fun parse(file: LoadedFile) {
+    /**
+     * @param password for a locked PDF only. Passed straight to the reader and never kept: not in the
+     *   state, the plan, or a log.
+     */
+    fun parse(file: LoadedFile, password: String? = null) {
         _state.update { it.copy(parsing = true) }
         viewModelScope.launch {
             val result = withContext(Dispatchers.Default) {
-                runCatching { CsvImportEngine.makePlan(input(file)) }
+                runCatching {
+                    if (password != null) PdfImportEngine.makePlan(input(file), password) else CsvImportEngine.makePlan(input(file))
+                }
             }
             _state.update { it.copy(parsing = false) }
             result.onSuccess { plan ->
@@ -157,7 +166,13 @@ class ImportViewModel(
                 // the diff after it is the one step never skipped.
                 _steps.send(if (plan.confidence.band == InferenceConfidence.Band.Low || !plan.schema.isUsable) ImportStep.Mapping else ImportStep.Review)
             }.onFailure { error ->
-                _messages.send(ImportMessage.Failure(error as? ImportError ?: ImportError.CannotReadFile))
+                _messages.send(
+                    when (error) {
+                        ImportError.PdfPasswordRequired -> ImportMessage.PdfPassword(file, wrong = false)
+                        ImportError.PdfPasswordWrong -> ImportMessage.PdfPassword(file, wrong = true)
+                        else -> ImportMessage.Failure(error as? ImportError ?: ImportError.CannotReadFile)
+                    },
+                )
             }
         }
     }

@@ -108,7 +108,7 @@ private val DayMonthYear: DateTimeFormatter get() = com.arthurrios.finova.ui.for
 private val PickerTypes = arrayOf(
     "text/*", "text/csv", "text/comma-separated-values", "application/csv",
     "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/octet-stream", "*/*",
+    "application/pdf", "application/octet-stream", "*/*",
 )
 
 // ---- History ---------------------------------------------------------------------------------------
@@ -191,7 +191,16 @@ fun ImportHistoryScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
             dismissButton = { TextButton(onClick = { confirmUndo = null }) { Text(stringResource(R.string.alert_cancel)) } },
         )
     }
-    message?.let { MessageDialog(it) { message = null } }
+    message?.let { current ->
+        if (current is ImportMessage.PdfPassword) {
+            PdfPasswordDialog(current.wrong, onCancel = { message = null }) { password ->
+                message = null
+                viewModel.parse(current.file, password)
+            }
+        } else {
+            MessageDialog(current) { message = null }
+        }
+    }
 }
 
 @Composable
@@ -292,6 +301,34 @@ private fun readFile(context: Context, uri: Uri): Result = try {
     Result.Failure(ImportError.CannotReadFile)
 }
 
+/**
+ * Asks for a locked PDF's password. The text lives in this dialog only (plain `remember`, so not in
+ * saved state) and goes straight to [onOpen]; nothing keeps it.
+ */
+@Composable
+private fun PdfPasswordDialog(wrong: Boolean, onCancel: () -> Unit, onOpen: (String) -> Unit) {
+    var password by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(R.string.import_pdf_password_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.S2)) {
+                Text(stringResource(if (wrong) R.string.import_error_pdf_password_wrong else R.string.import_error_pdf_password_required))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.import_pdf_password_field)) },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onOpen(password) }, enabled = password.isNotEmpty()) { Text(stringResource(R.string.import_pdf_password_open)) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.alert_cancel)) } },
+    )
+}
+
 @Composable
 private fun MessageDialog(message: ImportMessage, onDismiss: () -> Unit) {
     AlertDialog(
@@ -310,6 +347,7 @@ private fun messageText(message: ImportMessage): String = when (message) {
     ImportMessage.MappingIncomplete -> stringResource(R.string.import_mapping_error_incomplete)
     ImportMessage.SignUnsupported -> stringResource(R.string.import_mapping_error_sign_unsupported)
     is ImportMessage.KeptEdited -> stringResource(R.string.import_history_undo_kept_edited, message.count)
+    is ImportMessage.PdfPassword -> stringResource(R.string.import_error_pdf_password_required)
 }
 
 /** Concrete about numbers and formats: "too large" without the figure leaves nothing to act on. */
@@ -462,7 +500,16 @@ fun ImportMappingScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
         val title = if (field.role == null) stringResource(field.title) else stringResource(R.string.import_mapping_column_pick)
         OptionSheet(title, options) { picking = null }
     }
-    message?.let { MessageDialog(it) { message = null } }
+    message?.let { current ->
+        if (current is ImportMessage.PdfPassword) {
+            PdfPasswordDialog(current.wrong, onCancel = { message = null }) { password ->
+                message = null
+                viewModel.parse(current.file, password)
+            }
+        } else {
+            MessageDialog(current) { message = null }
+        }
+    }
 }
 
 /** The format by an example, which reads the same in any language. */
