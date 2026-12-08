@@ -33,7 +33,40 @@ object SchemaInferencer {
         /** The data rows, preamble and header removed. */
         val dataRows: List<SourceRow>,
         val headerRow: SourceRow?,
+        /**
+         * Rows after the start whose width differs from the table's: shown as failed rows
+         * ([RowError.ShortRow]), never dropped silently.
+         */
+        val malformedRows: List<SourceRow> = emptyList(),
+        /** The table's column count. */
+        val columnCount: Int = 0,
     )
+
+    /** How a table's rows divide: what comes before the start, the header, data, and odd-width rows. */
+    class Layout(
+        val width: Int,
+        /** Raw rows before the header (or the first data row): the bank's preamble. */
+        val preambleRows: Int,
+        val headerRow: SourceRow?,
+        val dataRows: List<SourceRow>,
+        val malformedRows: List<SourceRow>,
+    )
+
+    private fun SourceRow.isBlank() = cells.all { it.isBlank() }
+
+    /**
+     * Splits rows under a known start: [preambleRows] raw rows skipped, an optional header, then data.
+     * Used by the replan too, so the mapping screen reads the rows exactly as inference did.
+     */
+    fun split(rows: List<SourceRow>, width: Int, preambleRows: Int, hasHeader: Boolean): Layout {
+        val body = rows.drop(preambleRows).filterNot { it.isBlank() }
+        val header = if (hasHeader) body.firstOrNull() else null
+        val rest = if (hasHeader) body.drop(1) else body
+        return Layout(width, preambleRows, header, rest.filter { it.cells.size == width }, rest.filter { it.cells.size != width })
+    }
+
+    /** The table width: the modal width of the non-blank rows. */
+    fun tableWidth(rows: List<SourceRow>): Int = CsvTokenizer.modalFieldCount(rows.filterNot { it.isBlank() }).first
 
     /** Accent- and case-folded before matching. */
     private val Keywords: Map<ColumnRole, List<String>> = mapOf(
@@ -58,17 +91,23 @@ object SchemaInferencer {
      */
     fun infer(rows: List<SourceRow>, valueFormat: NumberFormatSpec = NumberFormatSpec.PtBR): Result? {
         if (rows.isEmpty()) return null
-        val (modalCount, _) = CsvTokenizer.modalFieldCount(rows)
+        val modalCount = tableWidth(rows)
         if (modalCount < 2) return null
 
-        // Preamble and summary lines are exactly the rows that disagree with the modal width.
-        val shaped = rows.filter { it.cells.size == modalCount }
-        if (shaped.isEmpty()) return null
-        val preambleRows = rows.takeWhile { it.cells.size != modalCount }.size
+        // The start of the table. A header named in words wins anywhere in the first rows; failing
+        // that, the first row of the table's width that is at least half filled. Excel pads every
+        // line to the same width ("Extrato;;;;"), so width alone cannot tell a preamble from data.
+        val keywordHeader = rows.take(HEADER_SEARCH_ROWS).indexOfFirst { it.cells.size == modalCount && isNamedHeader(it) }
+        val preambleRows = if (keywordHeader >= 0) keywordHeader
+            else rows.indexOfFirst { it.cells.size == modalCount && it.cells.count { c -> c.isNotBlank() } * 2 >= modalCount }
+        if (preambleRows < 0) return null
+        val shaped = rows.drop(preambleRows).filter { it.cells.size == modalCount && !it.isBlank() }
 
-        val (hasHeader, headerConfidence) = detectHeader(shaped)
-        val headerRow = if (hasHeader) shaped.first() else null
-        val dataRows = if (hasHeader) shaped.drop(1) else shaped
+        val (hasHeader, headerConfidence) = if (keywordHeader >= 0) true to SubConfidence.proof("a row in the first lines names columns we recognise")
+            else detectHeader(shaped)
+        val layout = split(rows, modalCount, preambleRows, hasHeader)
+        val headerRow = layout.headerRow
+        val dataRows = layout.dataRows
         if (dataRows.isEmpty()) return null
 
         val profiles = (0 until modalCount).map { profile(it, headerRow?.cells?.getOrNull(it), dataRows, valueFormat) }
@@ -148,10 +187,29 @@ object SchemaInferencer {
             profiles = profiles,
             dataRows = dataRows,
             headerRow = headerRow,
+            malformedRows = layout.malformedRows,
+            columnCount = modalCount,
         )
     }
 
     // ---- Header --------------------------------------------------------------------------------
+
+    private const val HEADER_SEARCH_ROWS = 10
+
+    /**
+     * A row that names its columns: no dates or numbers, and at least two cells (and half the filled
+     * ones) match a column keyword exactly or as a word ("Data", "Valor (R$)").
+     */
+    private fun isNamedHeader(row: SourceRow): Boolean {
+        val filled = row.cells.filter { it.isNotBlank() }
+        if (filled.size < 2) return false
+        if (filled.any { DateFieldParser.dateHitRate(listOf(it)) > 0.0 || AmountParser.parseOrNull(it, NumberFormatSpec.PtBR) != null }) return false
+        val recognised = filled.count { cell ->
+            val folded = cell.normalizedForSearch().trim()
+            Keywords.values.any { list -> list.any { keyword -> folded == keyword || folded.split(' ', '/', '(', ')', '-', '.').contains(keyword) || (keyword.contains(' ') && folded.contains(keyword)) } }
+        }
+        return recognised >= 2 && recognised * 2 >= filled.size
+    }
 
     private fun detectHeader(rows: List<SourceRow>): Pair<Boolean, SubConfidence> {
         val first = rows.firstOrNull()
@@ -183,7 +241,7 @@ object SchemaInferencer {
         val parsed = nonEmpty.mapNotNull { AmountParser.parseOrNull(it, format) }
         val letters = nonEmpty.count { value -> value.any { it.isLetter() } }
         val tokens = nonEmpty.map { it.split(' ').filter { t -> t.isNotEmpty() }.size.toDouble() }
-        val flagValues = nonEmpty.map { it.uppercase().trim() }.toSet()
+        val flagValues = nonEmpty.map { it.normalizedForSearch().trim() }.toSet()
         return ColumnProfile(
             index = index,
             headerText = header,
@@ -196,7 +254,7 @@ object SchemaInferencer {
             meanTokenCount = if (tokens.isEmpty()) 0.0 else tokens.average(),
             letterRate = if (nonEmpty.isEmpty()) 0.0 else letters.toDouble() / nonEmpty.size,
             looksLikeDirectionFlag = flagValues.isNotEmpty() && flagValues.size <= 3 &&
-                flagValues.all { it in setOf("D", "C", "+", "-", "DEBITO", "CREDITO") },
+                flagValues.all(DirectionFlags::isKnown),
         )
     }
 
@@ -258,15 +316,25 @@ object SchemaInferencer {
 
     private fun resolveAmountShape(numeric: List<ColumnProfile>, profiles: List<ColumnProfile>, format: NumberFormatSpec): AmountShape {
         // A. A split debit/credit pair. Exclusivity beats any keyword, and works unlabeled.
-        findMutuallyExclusivePair(numeric, format)?.let { (a, b) ->
+        // A column headed as a balance ("Saldo") or a plain amount ("Valor") is never half of a pair:
+        // a statement whose balance is filled only on "SALDO DO DIA" rows looks mutually exclusive
+        // with its amount column, and read as a pair every balance becomes an expense.
+        val pairable = numeric.filter { keywordRole(it) != ColumnRole.Balance && keywordRole(it) != ColumnRole.Amount }
+        findMutuallyExclusivePair(pairable, format)?.let { (a, b) ->
+            // The headers decide when they can. Otherwise the LEFT column is the debit: banks almost
+            // always put money out first. That is a guess, so it is scored weak and the mapping
+            // screen asks.
+            val creditFirst = headerMatches(a, ColumnRole.Credit) || headerMatches(b, ColumnRole.Debit)
             val debitFirst = headerMatches(a, ColumnRole.Debit) || headerMatches(b, ColumnRole.Credit)
-            val debit = if (debitFirst) a else b
-            val credit = if (debitFirst) b else a
+            val decided = creditFirst != debitFirst
+            val debit = if (creditFirst && !debitFirst) b else a
+            val credit = if (debit === a) b else a
             return AmountShape(
                 mapOf(debit.index to ColumnRole.Debit, credit.index to ColumnRole.Credit),
                 SignConvention.SeparateDebitCredit,
                 SubConfidence.proof("two columns where each row fills exactly one"),
-                SubConfidence.proof("direction is which column the value is in"),
+                if (decided) SubConfidence.proof("the headers say which column is money out")
+                else SubConfidence.weak("no header says which column is money out — the left one is assumed"),
             )
         }
         // B. A running balance proves the amount column and its sign, by arithmetic.

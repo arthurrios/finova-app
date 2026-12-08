@@ -17,8 +17,12 @@ data class CsvDialect(val delimiter: Char, val quote: Char = '"') {
     }
 }
 
-/** A row of strings, from a CSV or a workbook. [line] is 1-based in the source file. */
-data class SourceRow(val line: Int, val cells: List<String>)
+/**
+ * A row of strings, from a CSV or a workbook. [line] is 1-based in the source file. [numberCells]
+ * are the columns a workbook stored as NUMBER cells (written with a POSIX point); every other cell
+ * is text as the bank wrote it. Always empty for a CSV.
+ */
+data class SourceRow(val line: Int, val cells: List<String>, val numberCells: Set<Int> = emptySet())
 
 /**
  * RFC 4180, plus the ways real banks break it. Port of CSVTokenizer.swift: a ragged row (the `Saldo`

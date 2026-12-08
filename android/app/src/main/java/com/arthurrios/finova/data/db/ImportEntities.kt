@@ -80,8 +80,11 @@ interface ImportDao {
     @Query("SELECT * FROM import_batch_rows WHERE batch_uuid = :uuid")
     suspend fun rows(uuid: String): List<ImportBatchRowEntity>
 
-    /** Rows of imports still in force: an undone import may be imported again. */
-    @Query("SELECT r.row_fingerprint FROM import_batch_rows r JOIN import_batches b ON b.uuid = r.batch_uuid WHERE b.status = 'applied'")
+    /**
+     * Rows of imports still in force: an undone import may be imported again. A `failed` batch's
+     * rows count too until they are removed, or a retry would bring them in twice.
+     */
+    @Query("SELECT r.row_fingerprint FROM import_batch_rows r JOIN import_batches b ON b.uuid = r.batch_uuid WHERE b.status IN ('applied', 'failed')")
     suspend fun appliedFingerprints(): List<String>
 
     @Query("SELECT COUNT(*) FROM import_batch_rows r JOIN transactions t ON t.id = r.transaction_id WHERE r.batch_uuid = :uuid")

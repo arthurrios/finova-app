@@ -80,6 +80,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    testOptions {
+        // pdfbox-android logs through android.util.Log; in a JVM test those calls return defaults.
+        unitTests.isReturnDefaultValues = true
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -126,10 +131,46 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+    implementation(libs.pdfbox.android)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
 }
+
+// PDF import tests: pdfbox-android reads its fonts and glyph lists from the AAR's assets, which a
+// JVM unit test does not see. Unpacked onto the test classpath, where its class-loader fallback finds them.
+val pdfboxAssets: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+dependencies {
+    pdfboxAssets(libs.pdfbox.android) { artifact { type = "aar" } }
+}
+abstract class UnpackAarAssets : DefaultTask() {
+    @get:javax.inject.Inject abstract val archives: ArchiveOperations
+    @get:javax.inject.Inject abstract val fileSystem: FileSystemOperations
+    @get:InputFiles abstract val aars: ConfigurableFileCollection
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction fun unpack() {
+        fileSystem.sync {
+            aars.files.forEach { aar ->
+                from(archives.zipTree(aar)) {
+                    include("assets/**")
+                    eachFile { path = path.removePrefix("assets/") }
+                }
+            }
+            includeEmptyDirs = false
+            into(output)
+        }
+    }
+}
+val unpackPdfboxTestAssets by tasks.registering(UnpackAarAssets::class) {
+    aars.from(pdfboxAssets)
+    output.set(layout.buildDirectory.dir("pdfbox-test-assets"))
+}
+android.sourceSets.getByName("test").resources.srcDir(layout.buildDirectory.dir("pdfbox-test-assets"))
+tasks.matching { it.name.startsWith("process") && it.name.endsWith("UnitTestJavaRes") }.configureEach { dependsOn(unpackPdfboxTestAssets) }
 
 // Ads: a release APK or bundle must not ship Google's test ids ("Test Ad", no revenue). Hooked only
 // to the release packaging tasks (assembleRelease / bundleRelease reach them), so `test`, `lint` and

@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -67,6 +69,8 @@ import com.arthurrios.finova.domain.importer.ImportBatch
 import com.arthurrios.finova.domain.importer.ImportBatchStatus
 import com.arthurrios.finova.domain.importer.ImportError
 import com.arthurrios.finova.domain.importer.ImportRow
+import com.arthurrios.finova.domain.importer.NumberFormatPreview
+import com.arthurrios.finova.domain.importer.NumberFormatSpec
 import com.arthurrios.finova.domain.importer.RowDecision
 import com.arthurrios.finova.domain.importer.RowError
 import com.arthurrios.finova.domain.importer.RowWarning
@@ -104,7 +108,7 @@ private val DayMonthYear: DateTimeFormatter get() = com.arthurrios.finova.ui.for
 private val PickerTypes = arrayOf(
     "text/*", "text/csv", "text/comma-separated-values", "application/csv",
     "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/octet-stream", "*/*",
+    "application/pdf", "application/octet-stream", "*/*",
 )
 
 // ---- History ---------------------------------------------------------------------------------------
@@ -187,7 +191,16 @@ fun ImportHistoryScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
             dismissButton = { TextButton(onClick = { confirmUndo = null }) { Text(stringResource(R.string.alert_cancel)) } },
         )
     }
-    message?.let { MessageDialog(it) { message = null } }
+    message?.let { current ->
+        if (current is ImportMessage.PdfPassword) {
+            PdfPasswordDialog(current.wrong, onCancel = { message = null }) { password ->
+                message = null
+                viewModel.parse(current.file, password)
+            }
+        } else {
+            MessageDialog(current) { message = null }
+        }
+    }
 }
 
 @Composable
@@ -288,6 +301,34 @@ private fun readFile(context: Context, uri: Uri): Result = try {
     Result.Failure(ImportError.CannotReadFile)
 }
 
+/**
+ * Asks for a locked PDF's password. The text lives in this dialog only (plain `remember`, so not in
+ * saved state) and goes straight to [onOpen]; nothing keeps it.
+ */
+@Composable
+private fun PdfPasswordDialog(wrong: Boolean, onCancel: () -> Unit, onOpen: (String) -> Unit) {
+    var password by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(R.string.import_pdf_password_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.S2)) {
+                Text(stringResource(if (wrong) R.string.import_error_pdf_password_wrong else R.string.import_error_pdf_password_required))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.import_pdf_password_field)) },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onOpen(password) }, enabled = password.isNotEmpty()) { Text(stringResource(R.string.import_pdf_password_open)) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.alert_cancel)) } },
+    )
+}
+
 @Composable
 private fun MessageDialog(message: ImportMessage, onDismiss: () -> Unit) {
     AlertDialog(
@@ -304,7 +345,9 @@ private fun messageText(message: ImportMessage): String = when (message) {
     is ImportMessage.BatchTooLarge -> stringResource(R.string.import_error_batch_too_large, message.count, message.limit)
     ImportMessage.ApplyFailed -> stringResource(R.string.import_error_apply_failed)
     ImportMessage.MappingIncomplete -> stringResource(R.string.import_mapping_error_incomplete)
+    ImportMessage.SignUnsupported -> stringResource(R.string.import_mapping_error_sign_unsupported)
     is ImportMessage.KeptEdited -> stringResource(R.string.import_history_undo_kept_edited, message.count)
+    is ImportMessage.PdfPassword -> stringResource(R.string.import_error_pdf_password_required)
 }
 
 /** Concrete about numbers and formats: "too large" without the figure leaves nothing to act on. */
@@ -321,6 +364,9 @@ private fun errorText(error: ImportError): String = when (error) {
     is ImportError.NotTabular -> stringResource(R.string.import_error_not_tabular, error.details)
     ImportError.InconsistentDateFormat -> stringResource(R.string.import_error_inconsistent_dates)
     ImportError.Cancelled -> stringResource(R.string.import_error_cannot_read)
+    ImportError.PdfPasswordRequired -> stringResource(R.string.import_error_pdf_password_required)
+    ImportError.PdfPasswordWrong -> stringResource(R.string.import_error_pdf_password_wrong)
+    ImportError.PdfNoTransactions -> stringResource(R.string.import_error_pdf_no_transactions)
 }
 
 @Composable
@@ -337,12 +383,16 @@ private fun formatName(error: ImportError.WrongFileFormat): String = stringResou
 
 // ---- Mapping ---------------------------------------------------------------------------------------
 
-private enum class MappingField(val title: Int) {
+private enum class MappingField(val title: Int, val role: ColumnRole? = null, val optional: Boolean = false) {
     DateFormat(R.string.import_mapping_field_date_format),
+    NumberFormat(R.string.import_mapping_field_number_format),
     Sign(R.string.import_mapping_field_sign),
-    DateColumn(R.string.import_mapping_field_date_column),
-    DescriptionColumn(R.string.import_mapping_field_description_column),
-    AmountColumn(R.string.import_mapping_field_amount_column),
+    DateColumn(R.string.import_mapping_field_date_column, ColumnRole.Date),
+    DescriptionColumn(R.string.import_mapping_field_description_column, ColumnRole.Description, optional = true),
+    AmountColumn(R.string.import_mapping_field_amount_column, ColumnRole.Amount, optional = true),
+    DebitColumn(R.string.import_mapping_field_debit_column, ColumnRole.Debit, optional = true),
+    CreditColumn(R.string.import_mapping_field_credit_column, ColumnRole.Credit, optional = true),
+    FlagColumn(R.string.import_mapping_field_flag_column, ColumnRole.DirectionFlag, optional = true),
 }
 
 /**
@@ -360,14 +410,23 @@ fun ImportMappingScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
 
     val plan = state.plan
     val schema = state.schema
-    if (plan == null || schema == null) return
+    if (plan == null || schema == null) {
+        if (state.hasNothingToShow) LaunchedEffect(Unit) { onBack() }
+        return
+    }
     val confidence = plan.confidence
     val weak = buildSet {
         if (confidence.dateFormat.score < 0.6) add(MappingField.DateFormat)
+        if (confidence.numberFormat.score < 0.9) add(MappingField.NumberFormat)
         if (confidence.signConvention.score < 0.6) add(MappingField.Sign)
         if (confidence.columnRoles.score < 0.6) addAll(listOf(MappingField.DateColumn, MappingField.DescriptionColumn, MappingField.AmountColumn))
+        if (schema.signConvention !in schema.supportedSignConventions) add(MappingField.Sign)
     }
     val columnCount = plan.rows.firstOrNull()?.rawCells?.size ?: schema.roles.size
+    fun preview(format: NumberFormatSpec): String =
+        NumberFormatPreview.amounts(plan.rows.map { it.rawCells }, schema, format)
+            .joinToString("  ") { (if (it < 0) "-" else "") + Money.format(kotlin.math.abs(it), state.currencyCode) }
+            .ifEmpty { "—" }
     fun sample(index: Int, limit: Int = 3) = plan.rows.take(limit).mapNotNull { it.rawCells.getOrNull(index) }.filter { it.isNotEmpty() }.joinToString(" · ")
     @Composable
     fun columnLabel(index: Int?): String = when {
@@ -380,7 +439,7 @@ fun ImportMappingScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
         ScreenHeader(title = stringResource(R.string.import_mapping_title), subtitle = state.file?.displayName, onBack = onBack)
         Column(
             verticalArrangement = Arrangement.spacedBy(Spacing.S2),
-            modifier = Modifier.weight(1f).padding(Spacing.S4),
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Spacing.S4),
         ) {
             Text(stringResource(R.string.import_mapping_header).uppercase(), style = FinovaType.TextXS, color = FinovaColors.Gray500, modifier = Modifier.padding(start = Spacing.S2))
             Column(Modifier.clip(CardShape).background(FinovaColors.Gray100)) {
@@ -388,10 +447,9 @@ fun ImportMappingScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
                     if (index > 0) HorizontalDivider(color = FinovaColors.Gray300, modifier = Modifier.padding(start = Spacing.S4))
                     val value = when (field) {
                         MappingField.DateFormat -> schema.dateFormat.pattern
+                        MappingField.NumberFormat -> numberFormatLabel(schema.numberFormat) + "  ·  " + preview(schema.numberFormat)
                         MappingField.Sign -> stringResource(signLabel(schema.signConvention))
-                        MappingField.DateColumn -> columnLabel(schema.column(ColumnRole.Date))
-                        MappingField.DescriptionColumn -> columnLabel(schema.column(ColumnRole.Description))
-                        MappingField.AmountColumn -> columnLabel(schema.column(ColumnRole.Amount) ?: schema.column(ColumnRole.Debit))
+                        else -> columnLabel(schema.column(field.role!!))
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -424,24 +482,38 @@ fun ImportMappingScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
     picking?.let { field ->
         val options: List<Pair<String, () -> Unit>> = when (field) {
             MappingField.DateFormat -> DateFormatSpec.Candidates.map { spec -> spec.pattern to { viewModel.setDateFormat(spec) } }
-            MappingField.Sign -> SignConvention.entries.map { convention -> stringResource(signLabel(convention)) to { viewModel.setSignConvention(convention) } }
+            // Each choice shows what this file's first amounts become under it.
+            MappingField.NumberFormat -> listOf(NumberFormatSpec.PtBR, NumberFormatSpec.EnUS).map { format ->
+                "${numberFormatLabel(format)}  →  ${preview(format)}" to { viewModel.setNumberFormat(format) }
+            }
+            // Only the options the mapped columns can carry.
+            MappingField.Sign -> schema.supportedSignConventions.map { convention -> stringResource(signLabel(convention)) to { viewModel.setSignConvention(convention) } }
             else -> {
-                val role = when (field) {
-                    MappingField.DateColumn -> ColumnRole.Date
-                    MappingField.DescriptionColumn -> ColumnRole.Description
-                    else -> ColumnRole.Amount
-                }
-                (0 until columnCount).map { index ->
+                val role = field.role!!
+                val none = if (field.optional) listOf(stringResource(R.string.import_mapping_column_none) to { viewModel.clearRole(role) }) else emptyList()
+                none + (0 until columnCount).map { index ->
                     val sample = sample(index)
                     (if (sample.isEmpty()) stringResource(R.string.import_mapping_column_number, index + 1) else "${index + 1}: $sample") to { viewModel.setColumn(index, role) }
                 }
             }
         }
-        val title = if (field == MappingField.DateFormat || field == MappingField.Sign) stringResource(field.title) else stringResource(R.string.import_mapping_column_pick)
+        val title = if (field.role == null) stringResource(field.title) else stringResource(R.string.import_mapping_column_pick)
         OptionSheet(title, options) { picking = null }
     }
-    message?.let { MessageDialog(it) { message = null } }
+    message?.let { current ->
+        if (current is ImportMessage.PdfPassword) {
+            PdfPasswordDialog(current.wrong, onCancel = { message = null }) { password ->
+                message = null
+                viewModel.parse(current.file, password)
+            }
+        } else {
+            MessageDialog(current) { message = null }
+        }
+    }
 }
+
+/** The format by an example, which reads the same in any language. */
+private fun numberFormatLabel(format: NumberFormatSpec) = if (format.decimalSeparator == ',') "1.234,56" else "1,234.56"
 
 private fun signLabel(convention: SignConvention) = when (convention) {
     SignConvention.NegativeIsExpense -> R.string.import_mapping_sign_negative_is_expense
@@ -486,8 +558,13 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
     var categoryFor by remember { mutableStateOf<ImportRow?>(null) }
 
     // Nothing is written yet, but laying out the diff is work: leaving asks first.
-    BackHandler(enabled = state.applying == null) { confirmDiscard = true }
-    val plan = state.plan ?: return
+    BackHandler(enabled = state.applying == null && state.plan != null) { confirmDiscard = true }
+    val plan = state.plan
+    if (plan == null) {
+        // Restored after the process died: the plan lived in memory only. Back to history, not a blank dead end.
+        if (state.hasNothingToShow) LaunchedEffect(Unit) { onDiscard() }
+        return
+    }
     val resolved = state.resolved
     val code = state.currencyCode
 
@@ -514,6 +591,7 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
                                 row = row,
                                 title = state.title(row),
                                 category = state.category(row),
+                                type = state.type(row),
                                 included = state.isIncluded(row),
                                 currencyCode = code,
                                 onToggle = { viewModel.toggle(row) },
@@ -521,7 +599,7 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
                                 onTap = {
                                     when {
                                         row.disposition.isFailure -> Unit
-                                        row.disposition == Disposition.NeedsDecision(RowDecision.AmbiguousSign) -> signFor = row
+                                        row.disposition is Disposition.NeedsDecision && row.disposition.decision != RowDecision.AmbiguousDate -> signFor = row
                                         else -> editing = row
                                     }
                                 },
@@ -687,6 +765,7 @@ private fun ReviewRow(
     row: ImportRow,
     title: String,
     category: TransactionCategory,
+    type: TransactionType,
     included: Boolean,
     currencyCode: String,
     onToggle: () -> Unit,
@@ -695,8 +774,8 @@ private fun ReviewRow(
 ) {
     val failed = row.disposition.isFailure
     val parsed = row.parsed
-    val isIncome = (parsed?.signedCents ?: 0) > 0
-    val type = if (isIncome) TransactionType.Income else TransactionType.Expense
+    // The resolved direction: after the user flips a row, its sign and colour follow.
+    val isIncome = type == TransactionType.Income
     Row(
         verticalAlignment = Alignment.Top,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onTap).padding(horizontal = Spacing.S4, vertical = Spacing.S3)
@@ -765,8 +844,9 @@ private fun badge(row: ImportRow): String? {
             RowError.ZeroAmount -> stringResource(R.string.import_review_error_zero_amount)
             is RowError.MissingField -> stringResource(R.string.import_review_error_missing_field)
             RowError.AmountOutOfRange -> stringResource(R.string.import_review_error_amount_out_of_range)
+            is RowError.ShortRow -> stringResource(R.string.import_review_error_short_row, error.got, error.expected)
         }
-        Disposition.Insert -> Unit
+        Disposition.Insert, Disposition.BalanceRow -> Unit
     }
     for (warning in row.warnings) parts += stringResource(
         when (warning) {

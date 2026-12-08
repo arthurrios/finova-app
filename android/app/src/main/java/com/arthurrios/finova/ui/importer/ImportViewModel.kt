@@ -7,6 +7,7 @@ import com.arthurrios.finova.data.repo.FinanceRepository
 import com.arthurrios.finova.data.repo.ImportRepository
 import com.arthurrios.finova.domain.importer.ColumnRole
 import com.arthurrios.finova.domain.importer.CsvImportEngine
+import com.arthurrios.finova.domain.importer.pdf.PdfImportEngine
 import com.arthurrios.finova.domain.importer.DateFormatSpec
 import com.arthurrios.finova.domain.importer.ImportBatch
 import com.arthurrios.finova.domain.importer.ImportError
@@ -15,6 +16,8 @@ import com.arthurrios.finova.domain.importer.ImportPlan
 import com.arthurrios.finova.domain.importer.ImportRollbackReport
 import com.arthurrios.finova.domain.importer.ImportRow
 import com.arthurrios.finova.domain.importer.InferenceConfidence
+import com.arthurrios.finova.domain.importer.MappingAspect
+import com.arthurrios.finova.domain.importer.NumberFormatSpec
 import com.arthurrios.finova.domain.importer.ResolvedSchema
 import com.arthurrios.finova.domain.importer.SignConvention
 import com.arthurrios.finova.domain.model.TransactionCategory
@@ -39,7 +42,10 @@ sealed interface ImportMessage {
     data class BatchTooLarge(val count: Int, val limit: Int) : ImportMessage
     data object ApplyFailed : ImportMessage
     data object MappingIncomplete : ImportMessage
+    data object SignUnsupported : ImportMessage
     data class KeptEdited(val count: Int) : ImportMessage
+    /** A locked PDF: ask for its password, then read [file] again. [wrong] after a failed try. */
+    class PdfPassword(val file: LoadedFile, val wrong: Boolean) : ImportMessage
 }
 
 /** Where the flow goes next, sent once. */
@@ -55,6 +61,8 @@ data class ImportUiState(
     /** The schema being corrected on the mapping screen. */
     val schema: ResolvedSchema? = null,
     val overrides: ImportOverrides = ImportOverrides(),
+    /** What the user picked on the mapping screen; only these count as confirmed by the replan. */
+    val confirmed: Set<com.arthurrios.finova.domain.importer.MappingAspect> = emptySet(),
     val priorImport: ImportBatch? = null,
     /** Rows written so far and the total, while an apply runs. */
     val applying: Pair<Int, Int>? = null,
@@ -66,6 +74,11 @@ data class ImportUiState(
 
     fun category(row: ImportRow): TransactionCategory =
         overrides.byFingerprint[row.fingerprint]?.category ?: row.categorySuggestion?.category ?: TransactionCategory.Miscellaneous
+
+    /** The direction the row will be written with: the user's choice, else the file's sign. */
+    fun type(row: ImportRow): TransactionType =
+        overrides.byFingerprint[row.fingerprint]?.type
+            ?: if ((row.parsed?.signedCents ?: 0) > 0) TransactionType.Income else TransactionType.Expense
 
     fun title(row: ImportRow): String =
         overrides.byFingerprint[row.fingerprint]?.title ?: row.parsed?.title?.title ?: row.rawCells.firstOrNull().orEmpty()
@@ -88,6 +101,12 @@ data class ImportUiState(
     val netTotal: Long get() = resolved?.rows?.sumOf { it.transaction.signedAmount } ?: 0
 
     val canApply: Boolean get() = applying == null && (resolved?.rows?.isNotEmpty() == true)
+
+    /**
+     * Nothing in memory to show: the process was killed in the background and the screen restored
+     * without its plan. The mapping and review screens then go back to import history.
+     */
+    val hasNothingToShow: Boolean get() = plan == null && applying == null && finished == null
 
     val needsSignDecision: Boolean get() = plan?.undecidedRows?.isNotEmpty() == true
 }
@@ -125,11 +144,17 @@ class ImportViewModel(
 
     // ---- Reading a file ------------------------------------------------------------------------
 
-    fun parse(file: LoadedFile) {
+    /**
+     * @param password for a locked PDF only. Passed straight to the reader and never kept: not in the
+     *   state, the plan, or a log.
+     */
+    fun parse(file: LoadedFile, password: String? = null) {
         _state.update { it.copy(parsing = true) }
         viewModelScope.launch {
             val result = withContext(Dispatchers.Default) {
-                runCatching { CsvImportEngine.makePlan(input(file)) }
+                runCatching {
+                    if (password != null) PdfImportEngine.makePlan(input(file), password) else CsvImportEngine.makePlan(input(file))
+                }
             }
             _state.update { it.copy(parsing = false) }
             result.onSuccess { plan ->
@@ -141,7 +166,13 @@ class ImportViewModel(
                 // the diff after it is the one step never skipped.
                 _steps.send(if (plan.confidence.band == InferenceConfidence.Band.Low || !plan.schema.isUsable) ImportStep.Mapping else ImportStep.Review)
             }.onFailure { error ->
-                _messages.send(ImportMessage.Failure(error as? ImportError ?: ImportError.CannotReadFile))
+                _messages.send(
+                    when (error) {
+                        ImportError.PdfPasswordRequired -> ImportMessage.PdfPassword(file, wrong = false)
+                        ImportError.PdfPasswordWrong -> ImportMessage.PdfPassword(file, wrong = true)
+                        else -> ImportMessage.Failure(error as? ImportError ?: ImportError.CannotReadFile)
+                    },
+                )
             }
         }
     }
@@ -161,11 +192,22 @@ class ImportViewModel(
 
     // ---- Mapping -------------------------------------------------------------------------------
 
-    fun setDateFormat(spec: DateFormatSpec) = _state.update { it.copy(schema = it.schema?.copy(dateFormat = spec)) }
+    fun setDateFormat(spec: DateFormatSpec) =
+        _state.update { it.copy(schema = it.schema?.copy(dateFormat = spec), confirmed = it.confirmed + MappingAspect.DateFormat) }
 
-    fun setSignConvention(convention: SignConvention) = _state.update { it.copy(schema = it.schema?.copy(signConvention = convention)) }
+    fun setNumberFormat(format: NumberFormatSpec) =
+        _state.update { it.copy(schema = it.schema?.copy(numberFormat = format), confirmed = it.confirmed + MappingAspect.NumberFormat) }
 
-    fun setColumn(index: Int, role: ColumnRole) = _state.update { it.copy(schema = it.schema?.withColumn(index, role)) }
+    fun setSignConvention(convention: SignConvention) =
+        _state.update { it.copy(schema = it.schema?.copy(signConvention = convention), confirmed = it.confirmed + MappingAspect.Sign) }
+
+    /** Picking a debit, credit or D/C column states the direction too. */
+    fun setColumn(index: Int, role: ColumnRole) = _state.update {
+        val statesSign = role == ColumnRole.Debit || role == ColumnRole.Credit || role == ColumnRole.DirectionFlag
+        it.copy(schema = it.schema?.withColumn(index, role), confirmed = if (statesSign) it.confirmed + MappingAspect.Sign else it.confirmed)
+    }
+
+    fun clearRole(role: ColumnRole) = _state.update { it.copy(schema = it.schema?.withoutRole(role)) }
 
     fun confirmMapping() {
         val current = _state.value
@@ -176,9 +218,13 @@ class ImportViewModel(
             viewModelScope.launch { _messages.send(ImportMessage.MappingIncomplete) }
             return
         }
+        if (!schema.isConsistent) {
+            viewModelScope.launch { _messages.send(ImportMessage.SignUnsupported) }
+            return
+        }
         _state.update { it.copy(parsing = true) }
         viewModelScope.launch {
-            val result = withContext(Dispatchers.Default) { runCatching { CsvImportEngine.replan(input(file), schema, plan) } }
+            val result = withContext(Dispatchers.Default) { runCatching { CsvImportEngine.replan(input(file), schema, plan, current.confirmed) } }
             _state.update { it.copy(parsing = false) }
             result.onSuccess { replanned ->
                 _state.update { it.copy(plan = replanned, schema = replanned.schema) }

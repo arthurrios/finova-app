@@ -708,6 +708,12 @@
     <string name="import_error_not_tabular">Este arquivo não se resolveu em colunas. Pode ser uma planilha ou PDF salvo com nome .csv, ou usar um separador que não reconhecemos.\n\nO que lemos:\n%s</string>
     <string name="import_error_not_textual">Isso não parece um arquivo de texto ou CSV.</string>
     <string name="import_error_title">Não foi possível importar</string>
+    <string name="import_error_pdf_password_required">Este PDF é protegido por senha.</string>
+    <string name="import_error_pdf_password_wrong">Essa senha não abre este PDF.</string>
+    <string name="import_pdf_password_title">Senha necessária</string>
+    <string name="import_pdf_password_field">Senha</string>
+    <string name="import_pdf_password_open">Abrir</string>
+    <string name="import_error_pdf_no_transactions">Não encontramos transações neste PDF.</string>
     <string name="import_error_too_large">Esse arquivo tem %1$d MB. O limite é %2$d MB.</string>
     <string name="import_error_too_many_rows">Esse arquivo tem %1$d linhas. O limite é %2$d.</string>
     <string name="import_error_unterminated_quote">A linha %d tem uma aspa que nunca é fechada.</string>
@@ -740,9 +746,14 @@
     <string name="import_mapping_confirm">Continuar</string>
     <string name="import_mapping_error_incomplete">É necessário definir uma coluna de data e uma de valor.</string>
     <string name="import_mapping_field_amount_column">Coluna do valor</string>
+    <string name="import_mapping_field_debit_column">Coluna de débito</string>
+    <string name="import_mapping_field_credit_column">Coluna de crédito</string>
+    <string name="import_mapping_field_flag_column">Coluna D/C</string>
+    <string name="import_mapping_error_sign_unsupported">O sentido do dinheiro não combina com as colunas escolhidas. Escolha de novo.</string>
     <string name="import_mapping_field_date_column">Coluna da data</string>
     <string name="import_mapping_field_date_format">Formato da data</string>
     <string name="import_mapping_field_description_column">Coluna da descrição</string>
+    <string name="import_mapping_field_number_format">Formato dos números</string>
     <string name="import_mapping_field_sign">Sentido do dinheiro</string>
     <string name="import_mapping_footer">Não conseguimos deduzir tudo sozinhos. Corrija o que estiver errado e continue.</string>
     <string name="import_mapping_header">Como este arquivo foi lido</string>
@@ -774,7 +785,7 @@
     <string name="import_review_error_bad_amount">Não foi possível ler o valor “%s”</string>
     <string name="import_review_error_bad_date">Não foi possível ler a data “%s”</string>
     <string name="import_review_error_missing_field">Uma coluna obrigatória está vazia</string>
-    <string name="import_review_error_short_row">Linha tem colunas de menos</string>
+    <string name="import_review_error_short_row">Esta linha tem %1$d colunas; o arquivo tem %2$d</string>
     <string name="import_review_error_zero_amount">Valor é zero</string>
     <string name="import_review_section_duplicates">Ignoradas como duplicadas</string>
     <string name="import_review_section_duplicates_footer">Estas já parecem transações que você tem. Toque em uma para adicioná-la mesmo assim.</string>

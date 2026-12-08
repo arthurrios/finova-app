@@ -65,7 +65,21 @@ data class ImportRollbackReport(
 object ImportRollback {
     /** The row as it was written, to tell later whether the user changed it. */
     fun snapshot(row: Transaction): String =
+        legacySnapshot(row) + "|" + listOf(row.isRecurring, row.hasInstallments, row.parentTransactionId).joinToString("|")
+
+    /**
+     * The snapshot before the series fields joined it. A row turned into a recurring or installment
+     * series after import must count as edited, or undo deletes it.
+     */
+    private fun legacySnapshot(row: Transaction): String =
         listOf(row.title, row.category.key, row.type.key, row.amount, row.date, row.budgetMonth, row.creditCardId).joinToString("|")
+
+    /** Whether [row] is still as it was written. Batches written before the series fields still read. */
+    fun isUnchanged(row: Transaction, snapshot: String): Boolean {
+        if (snapshot(row) == snapshot) return true
+        val legacy = snapshot.split('|').size == 7
+        return legacy && legacySnapshot(row) == snapshot && !row.isRecurring && !row.hasInstallments && row.parentTransactionId == null
+    }
 
     /**
      * Which of a batch's rows an undo removes. iOS compares the row's `updated_at` against the import
@@ -82,10 +96,43 @@ object ImportRollback {
             val row = current[id]
             when {
                 row == null -> gone++
-                snapshot(row) == snapshot -> doomed += id
+                isUnchanged(row, snapshot) -> doomed += id
                 else -> edited++
             }
         }
         return doomed to ImportRollbackReport(removed = doomed.size, alreadyGone = gone, editedKept = edited)
+    }
+}
+
+/**
+ * The write loop of an apply, free of the database so it can be tested. Rows go in [chunkSize]
+ * chunks (each chunk with its batch membership, atomically, by [write]). When a chunk fails, the
+ * chunks already written are removed by [undo] (the ordinary undo path) BEFORE the error goes on:
+ * otherwise Apply, which stays on, would write them a second time.
+ */
+object ImportApplyLoop {
+    class Failed(val inserted: Int, val undone: Boolean, override val cause: Throwable) : Exception(cause.message, cause)
+
+    suspend fun run(
+        rows: List<ImportableRow>,
+        chunkSize: Int,
+        write: suspend (List<ImportableRow>) -> Unit,
+        undo: suspend () -> Unit,
+        progress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): Int {
+        var inserted = 0
+        try {
+            for (chunk in rows.chunked(chunkSize)) {
+                write(chunk)
+                inserted += chunk.size
+                progress(inserted, rows.size)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val undone = inserted == 0 || runCatching { undo() }.isSuccess
+            throw Failed(inserted, undone, e)
+        }
+        return inserted
     }
 }

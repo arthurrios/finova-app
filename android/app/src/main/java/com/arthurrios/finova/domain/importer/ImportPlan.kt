@@ -35,6 +35,8 @@ sealed interface RowError {
     data object ZeroAmount : RowError
     data class MissingField(val role: ColumnRole) : RowError
     data object AmountOutOfRange : RowError
+    /** The row has a different number of cells than the table (iOS `shortRow(expected:got:)`). */
+    data class ShortRow(val expected: Int, val got: Int) : RowError
 }
 
 /** What must be decided before a row can go in. */
@@ -50,6 +52,8 @@ sealed interface Disposition {
      */
     data class DuplicateInFile(val firstRowId: Int) : Disposition
     data object AlreadyImported : Disposition
+    /** A balance line ("SALDO DO DIA", "SALDO ANTERIOR"): not a transaction, skipped (iOS `balanceRow`). */
+    data object BalanceRow : Disposition
     data class NeedsDecision(val decision: RowDecision) : Disposition
     data class Failed(val error: RowError) : Disposition
 
@@ -60,6 +64,10 @@ sealed interface Disposition {
     val isIncludedByDefault: Boolean get() = this is Insert || this is DuplicateInFile || this is DuplicateLikely
     val isFailure: Boolean get() = this is Failed
 }
+
+/** The cleaned title with its `n/m` marker put back, as written to the ledger. */
+val CleanedTitle.withInstallment: String
+    get() = installmentHint?.let { (index, total) -> "$title $index/$total" } ?: title
 
 data class ParsedRow(val date: LocalDate, val signedCents: Long, val title: CleanedTitle, val bankCategory: String?)
 
@@ -82,6 +90,8 @@ data class ImportPlan(
     val confidence: InferenceConfidence,
     /** EVERY row in file order, failures included: a row that vanishes is one the user cannot reason about. */
     val rows: List<ImportRow>,
+    /** What a PDF statement said about itself; null for CSV and Excel. Memory only. */
+    val document: com.arthurrios.finova.domain.importer.pdf.StatementDocumentInfo? = null,
 ) {
     val failedRows: List<ImportRow> get() = rows.filter { it.disposition.isFailure }
     val duplicateRows: List<ImportRow>
@@ -94,6 +104,7 @@ data class ImportPlan(
         var skipped = 0
         var failed = 0
         for (row in rows) {
+            if (row.disposition is Disposition.BalanceRow) { skipped++; continue }
             val parsed = row.parsed
             if (parsed == null) { failed++; continue }
             val override = overrides.byFingerprint[row.fingerprint]
@@ -102,7 +113,9 @@ data class ImportPlan(
             val date = override?.date ?: parsed.date
             importable += ImportableRow(
                 transaction = Transaction(
-                    title = override?.title ?: parsed.title.title,
+                    // The `n/m` marker stays on the written title: it is what tells next month's
+                    // "2/10" apart from this "1/10" when the next statement is imported.
+                    title = override?.title ?: parsed.title.withInstallment,
                     category = override?.category ?: row.categorySuggestion?.category ?: TransactionCategory.Miscellaneous,
                     type = type,
                     // A POSITIVE magnitude: direction lives in `type`, and every reader applies it.
@@ -156,6 +169,7 @@ data class ImportOverrides(
             is Disposition.DuplicateLikely -> includeLikelyDuplicates
             is Disposition.DuplicateExact -> includeExactDuplicates
             Disposition.AlreadyImported -> false
+            Disposition.BalanceRow -> false
             // Settled by stating the row's direction; otherwise it stays out.
             is Disposition.NeedsDecision -> override?.type != null
             is Disposition.Failed -> false
