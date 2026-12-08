@@ -20,14 +20,25 @@ protocol BudgetHistoryFlowDelegate: AnyObject {
 final class BudgetHistoryViewController: UIViewController {
 
     weak var flowDelegate: BudgetHistoryFlowDelegate?
-    private let viewModel: BudgetHistoryViewModel
+    let viewModel: BudgetHistoryViewModel
     private let subtitle: String
+    /// Inside the Budgets tab: no header of its own (the tab's header names the screen and holds
+    /// the eye), and the content runs from the top of the view.
+    let isEmbedded: Bool
+    /// Opens a row's details. Nil opens a main transaction through `flowDelegate`; a wallet currency
+    /// sets it to open the wallet entry the row stands for.
+    private let openTransaction: ((Transaction, UIViewController) -> Void)?
     private lazy var hostingController = UIHostingController(
         rootView: BudgetHistoryContentView(viewModel: viewModel))
 
-    init(viewModel: BudgetHistoryViewModel, subtitle: String) {
+    init(
+        viewModel: BudgetHistoryViewModel, subtitle: String, embedded: Bool = false,
+        openTransaction: ((Transaction, UIViewController) -> Void)? = nil
+    ) {
         self.viewModel = viewModel
         self.subtitle = subtitle
+        self.isEmbedded = embedded
+        self.openTransaction = openTransaction
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -104,12 +115,17 @@ final class BudgetHistoryViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         navigationController?.setNavigationBarHidden(true, animated: false)
-        view.backgroundColor = Colors.gray200
+        view.backgroundColor = isEmbedded ? .clear : Colors.gray200
         subtitleLabel.text = subtitle
-        setupHeader()
+        if !isEmbedded { setupHeader() }
         embedContent()
         viewModel.onOpenTransaction = { [weak self] transaction in
-            self?.flowDelegate?.navigateToTransactionDetails(transaction: transaction)
+            guard let self else { return }
+            if let openTransaction {
+                openTransaction(transaction, self)
+            } else {
+                flowDelegate?.navigateToTransactionDetails(transaction: transaction)
+            }
         }
     }
 
@@ -190,9 +206,14 @@ final class BudgetHistoryViewController: UIViewController {
         addChild(hostingController)
         hostingController.view.backgroundColor = .clear
         hostingController.view.translatesAutoresizingMaskIntoConstraints = false
-        view.insertSubview(hostingController.view, belowSubview: headerContainerView)
+        if isEmbedded {
+            view.addSubview(hostingController.view)
+        } else {
+            view.insertSubview(hostingController.view, belowSubview: headerContainerView)
+        }
         NSLayoutConstraint.activate([
-            hostingController.view.topAnchor.constraint(equalTo: headerContainerView.bottomAnchor),
+            hostingController.view.topAnchor.constraint(
+                equalTo: isEmbedded ? view.topAnchor : headerContainerView.bottomAnchor),
             hostingController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             hostingController.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             hostingController.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),

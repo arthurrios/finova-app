@@ -144,4 +144,39 @@ final class WalletBudgetHistoryTests: XCTestCase {
       .history(in: scope, includeWholeMonth: true, asOf: Date())
     XCTAssertEqual(history.wholeMonth.month(month(0))?.spent, 9_990)
   }
+
+  // MARK: - Step 3: the screen embedded, on a wallet currency
+
+  func testViewModelLoadsTheWalletCurrency() throws {
+    try fixture()
+    let service = WalletBudgetHistoryService(currency: "USD", wallets: wallets)
+    let viewModel = BudgetHistoryViewModel(
+      ledgerScope: scope, service: service, defaults: defaults, currencyCode: "USD")
+    viewModel.load()
+    XCTAssertFalse(viewModel.isEmpty)
+    XCTAssertEqual(viewModel.selectedMonth?.monthAnchor, current)
+    XCTAssertEqual(viewModel.selectedMonth?.planned, 100_000)
+    XCTAssertEqual(viewModel.selectedMonth?.spent, 9_990)
+    XCTAssertFalse(viewModel.forecastMonths.isEmpty, "the flight is scheduled")
+    XCTAssertEqual(viewModel.expenses.count, 4)
+  }
+
+  func testEmbeddedScreenHasNoHeaderAndOpensTheWalletEntry() throws {
+    try fixture()
+    let service = WalletBudgetHistoryService(currency: "USD", wallets: wallets)
+    let viewModel = BudgetHistoryViewModel(
+      ledgerScope: scope, service: service, defaults: defaults, currencyCode: "USD")
+    var opened: String?
+    let screen = BudgetHistoryViewController(
+      viewModel: viewModel, subtitle: "", embedded: true,
+      openTransaction: { transaction, _ in opened = service.entryUuid(for: transaction) })
+    screen.loadViewIfNeeded()
+    viewModel.load()
+
+    XCTAssertTrue(screen.isEmbedded)
+    XCTAssertEqual(screen.view.subviews.count, 1, "only the content, no header")
+    let hotel = try XCTUnwrap(viewModel.expenses.first { $0.title == "Hotel" })
+    viewModel.onOpenTransaction?(hotel)
+    XCTAssertEqual(opened.flatMap { wallets.entry(uuid: $0) }?.title, "Hotel")
+  }
 }
