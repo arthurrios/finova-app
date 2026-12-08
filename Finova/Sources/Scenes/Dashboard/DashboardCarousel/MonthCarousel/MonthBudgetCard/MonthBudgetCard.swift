@@ -86,7 +86,7 @@ class MonthBudgetCard: UIView {
         axis: .horizontal,
         alignment: .center,
         arrangedSubviews: [
-            headerDateStackView, headerHideValuesButton, chartToggleButton, budgetViewToggleButton, historyButton,
+            headerDateStackView, headerHideValuesButton, chartToggleButton, budgetViewToggleButton,
             configIcon,
         ])
     
@@ -245,19 +245,6 @@ class MonthBudgetCard: UIView {
         return button
     }()
     
-    /// The same history button as the budget face, so both faces carry the same controls. Opens the
-    /// whole-month history with this card's month selected.
-    private lazy var historyButton: UIButton = {
-        let button = UIButton(type: .system)
-        let config = UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)
-        button.setImage(UIImage(systemName: "chart.bar.xaxis", withConfiguration: config), for: .normal)
-        button.tintColor = Colors.gray100
-        button.accessibilityLabel = "budgetHistory.a11y.open".localized
-        button.addTarget(self, action: #selector(historyTapped), for: .touchUpInside)
-        button.translatesAutoresizingMaskIntoConstraints = false
-        return button
-    }()
-
     private let configIcon: UIImageView = {
         let imageView = UIImageView(image: UIImage(named: "settingsIcon"))
         imageView.contentMode = .scaleAspectFit
@@ -645,7 +632,6 @@ class MonthBudgetCard: UIView {
         headerHorizontalStackView.setCustomSpacing(Metrics.spacing2, after: headerHideValuesButton)
         headerHorizontalStackView.setCustomSpacing(Metrics.spacing3, after: chartToggleButton)
         headerHorizontalStackView.setCustomSpacing(Metrics.spacing3, after: budgetViewToggleButton)
-        headerHorizontalStackView.setCustomSpacing(Metrics.spacing3, after: historyButton)
         
         // Set high priority to prevent compression of the main stack view
         mainStackView.setContentHuggingPriority(.required, for: .vertical)
@@ -675,7 +661,6 @@ class MonthBudgetCard: UIView {
         accessibilityIdentifier = CoachMarkTarget.dashboardMonthCard.rawValue
         defineBudgetButton.accessibilityIdentifier = CoachMarkTarget.dashboardDefineBudget.rawValue
         budgetViewToggleButton.accessibilityIdentifier = CoachMarkTarget.dashboardBudgetToggle.rawValue
-        historyButton.accessibilityIdentifier = CoachMarkTarget.dashboardHistory.rawValue
         configIcon.accessibilityIdentifier = CoachMarkTarget.dashboardConfig.rawValue
         
         // MARK: - Commented out balance toggle gesture recognizer
@@ -860,12 +845,6 @@ class MonthBudgetCard: UIView {
     }
     
     @objc
-    private func historyTapped() {
-        guard let anchor = currentMonthData?.date.monthAnchor else { return }
-        flipDelegate?.didTapBudgetHistory(forMonth: anchor)
-    }
-
-    @objc
     private func toggleBudgetView() {
         flipDelegate?.didRequestFlip(isShowingBudgetView: !isShowingBudgetView)
     }
@@ -996,12 +975,6 @@ class MonthBudgetCard: UIView {
 
     func setFlipControlHidden(_ hidden: Bool) {
         budgetViewToggleButton.isHidden = hidden
-    }
-
-    /// Hides the history icon. A wide screen hides it while the history preview card shows, because
-    /// the card is the way into the history there.
-    func setHistoryButtonHidden(_ hidden: Bool) {
-        historyButton.isHidden = hidden
     }
 
     func setShowingBudgetView(_ showing: Bool) {

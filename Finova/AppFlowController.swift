@@ -1062,4 +1062,11 @@ extension AppFlowController: BudgetsTabFlowDelegate {
     func openWalletsTab() {
         selectTab(2)
     }
+
+    func openBudgetsTab(monthAnchor: Int?) {
+        selectTab(1)
+        guard let tab = navigationController?.topViewController as? BudgetsTabViewController else { return }
+        tab.loadViewIfNeeded()
+        tab.show(.currency(WalletService.shared.mainCurrency), month: monthAnchor)
+    }
 }

@@ -308,18 +308,6 @@ final class BudgetHistoryViewModelTests: XCTestCase {
 
     // MARK: - Month card front
 
-    private final class FlipDelegateSpy: MonthCardFlipDelegate {
-        var historyMonth: Int?
-        func didRequestFlip(isShowingBudgetView: Bool) {}
-        func didSelectAllocationCategory(_ category: TransactionCategory) {}
-        func didSelectAllocationTag(_ tagId: String?) {}
-        func didTapAllocation(_ allocation: BudgetAllocation) {}
-        func didTapUnallocatedSpending(_ spending: UnallocatedCategorySpending) {}
-        func didTapBudgetsConfig(forMonth monthAnchor: Int) {}
-        func didTapBudgetHistory(forMonth monthAnchor: Int) { historyMonth = monthAnchor }
-        func didTapDefineBudget(forMonth monthAnchor: Int) {}
-    }
-
     private func button(labelled label: String, in view: UIView) -> UIButton? {
         if let button = view as? UIButton, button.accessibilityLabel == label { return button }
         for subview in view.subviews {
@@ -328,18 +316,14 @@ final class BudgetHistoryViewModelTests: XCTestCase {
         return nil
     }
 
-    func testFrontOfTheMonthCardOpensHistoryForItsMonth() {
+    /// The history moved to the Budgets tab (docs/plans/all-wallets-budget-tab-2.0.md step 8): neither
+    /// face of the month card has a history button any more.
+    func testMonthCardFacesHaveNoHistoryButton() {
         let card = MonthBudgetCard()
-        let spy = FlipDelegateSpy()
-        card.flipDelegate = spy
         card.configure(data: MonthBudgetCardType(
             date: reference, month: "October", usedValue: 100_000, budgetLimit: 350_000,
             finalBalance: 428_000, currentBalance: 428_000, previousBalance: 0))
-
-        let historyButton = button(labelled: "budgetHistory.a11y.open".localized, in: card)
-        XCTAssertNotNil(historyButton, "the front of the card has no history button")
-        historyButton?.sendActions(for: .touchUpInside)
-
-        XCTAssertEqual(spy.historyMonth, reference.monthAnchor)
+        XCTAssertNil(button(labelled: "budgetHistory.a11y.open".localized, in: card))
+        XCTAssertNil(button(labelled: "budgetHistory.a11y.open".localized, in: BudgetCard()))
     }
 }

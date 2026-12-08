@@ -927,6 +927,14 @@ final class CoachMarkCenterTests: XCTestCase {
         XCTAssertTrue(steps.dropFirst().dropLast().allSatisfy(\.skipsWhenAbsent))
     }
 
+    /// The history is embedded in the Budgets tab now, so no screen named BudgetHistoryViewController
+    /// is pushed: the open step moves on when the history chart shows.
+    func testBudgetHistoryOpenStepWaitsForTheChart() throws {
+        let steps = CoachMarkGuides.steps(for: .budgetHistory, facts: CoachMarkFacts(), mode: .replay)
+        let open = try XCTUnwrap(steps.first)
+        XCTAssertEqual(open.kind, .action(until: .targetVisible(.budgetHistoryChart)))
+    }
+
     func testAStepWithNoTargetOnThisScreenPassesAtOnce() throws {
         let steps = CoachMarkGuides.steps(for: .budgetHistory, facts: CoachMarkFacts(), mode: .replay)
         let range = try XCTUnwrap(steps.first { $0.id == "range" })

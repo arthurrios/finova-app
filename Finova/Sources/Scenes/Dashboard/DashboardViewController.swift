@@ -1613,12 +1613,8 @@ extension DashboardViewController: UICollectionViewDataSource {
                 self?.flowDelegate?.navigateToBudgets(date: date)
             }
             cell.onBudgetHistoryTapped = { [weak self] monthAnchor in
-                guard let self else { return }
-                // The same scope the card renders, so the history is the ledger the user is looking at.
-                self.flowDelegate?.navigateToBudgetHistory(
-                    ledgerScope: .personal,
-                    filter: .wholeMonth,
-                    monthAnchor: monthAnchor)
+                // The month card shows the main account, so the tab opens on the main currency.
+                self?.flowDelegate?.openBudgetsTab(monthAnchor: monthAnchor)
             }
             cell.onDefineBudgetTapped = { [weak self] monthAnchor in
                 let date = Date.fromMonthAnchor(monthAnchor)

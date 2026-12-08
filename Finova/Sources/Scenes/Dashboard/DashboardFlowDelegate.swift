@@ -24,6 +24,8 @@ protocol DashboardFlowDelegate: AnyObject {
     /// Past months of the budget and its allocations against their plans, opened on `filter` with
     /// `monthAnchor` selected.
     func navigateToBudgetHistory(ledgerScope: LedgerScope, filter: BudgetHistoryFilter, monthAnchor: Int?)
+    /// The Budgets tab on the main currency's history, with this month selected.
+    func openBudgetsTab(monthAnchor: Int?)
     func navigateToUnallocatedDetails(unallocatedSpending: UnallocatedCategorySpending)
     func navigateToStatementDetails(card: CreditCard, statement: CreditCardStatement)
     func openAdjustBalanceModal(currentBalance: Int)

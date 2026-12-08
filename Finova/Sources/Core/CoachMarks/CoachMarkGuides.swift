@@ -244,7 +244,8 @@ enum CoachMarkGuides {
     private static func budgetHistory() -> [CoachMarkStep] {
         let guide = CoachMarkGuideID.budgetHistory
         return [
-            tap(guide, "open", .dashboardHistory, until: .screen("BudgetHistoryViewController")),
+            // The history now lives in the Budgets tab, embedded: its chart showing is the way in.
+            tap(guide, "open", .dashboardHistory, until: .targetVisible(.budgetHistoryChart)),
             info(guide, "chart", .budgetHistoryChart, tried: .event(.historyMonthPicked), skipsWhenAbsent: true),
             info(guide, "filter", .budgetHistoryFilter, tried: .event(.historyFilterChanged), skipsWhenAbsent: true),
             info(guide, "range", .budgetHistoryRange, tried: .event(.historyRangeChanged), skipsWhenAbsent: true),

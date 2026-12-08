@@ -843,7 +843,6 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     card.flipDelegate = self
     card.setFlipControlHidden(false)
     card.setShowingBudgetView(false)
-    card.setHistoryButtonHidden(true)
 
     searchInput.layer.backgroundColor = Colors.gray100.cgColor
     searchInput.translatesAutoresizingMaskIntoConstraints = false
@@ -1018,7 +1017,6 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     budgetCard.delegate = self
     budgetCard.currencyCode = currency
     budgetCard.showsProjection = false
-    budgetCard.setHistoryButtonHidden(true)
     budgetCard.isHidden = true
     addSubview(budgetCard)
 
@@ -1390,7 +1388,6 @@ extension WalletAccountView: MonthCardFlipDelegate {
   func didTapAllocation(_ allocation: BudgetAllocation) { didTapConfigButton() }
   func didTapUnallocatedSpending(_ spending: UnallocatedCategorySpending) {}
   func didTapBudgetsConfig(forMonth monthAnchor: Int) { didTapConfigButton() }
-  func didTapBudgetHistory(forMonth monthAnchor: Int) {}
   func didTapDefineBudget(forMonth monthAnchor: Int) { didTapConfigButton() }
 }
 
