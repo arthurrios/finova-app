@@ -12,7 +12,7 @@
 //
 // mupdf, pdf-lib and pdf.js are passed in, so this runs in a browser and in Node.
 
-import { PasswordNeeded, makeRng, makeRules, planRandomAmounts, pageTexts, fold, checkBalanceChain, wordSet, leakLabel } from "./clean-core.mjs";
+import { PasswordNeeded, makeRng, makeRules, planRandomAmounts, pageTexts, fold, checkBalanceChain, wordSet, leakLabel, inText } from "./clean-core.mjs";
 
 const PAYMENT_SLIP = /linha digit[aá]vel|c[oó]digo de barras|ficha de compensa[cç][aã]o|autentica[cç][aã]o mec[aâ]nica|pix copia e cola|qr ?code/i;
 
@@ -20,8 +20,19 @@ const PAYMENT_SLIP = /linha digit[aá]vel|c[oó]digo de barras|ficha de compensa
 async function fileStrings(PDFLib, bytes) {
   const { PDFDocument, PDFRawStream, PDFString, PDFHexString, decodePDFRawStream } = PDFLib;
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
-  const parts = [];
+  // Font programs are binary: by chance they hold digit runs, which are not data.
+  const fontFiles = new Set();
   for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    const dict = obj.dict ?? obj;
+    if (!dict?.get) continue;
+    for (const key of ["FontFile", "FontFile2", "FontFile3"]) {
+      const ref = dict.get(PDFLib.PDFName.of(key));
+      if (ref) fontFiles.add(ref.toString());
+    }
+  }
+  const parts = [];
+  for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
+    if (fontFiles.has(ref.toString())) continue;
     if (obj instanceof PDFRawStream) {
       try { parts.push(new TextDecoder("latin1").decode(decodePDFRawStream(obj).decode())); }
       catch { /* a filter pdf-lib cannot decode (images): already removed above */ }
@@ -36,11 +47,23 @@ async function fileStrings(PDFLib, bytes) {
   const streamCount = parts.length;
   for (const [, obj] of doc.context.enumerateIndirectObjects()) walk(obj.dict ?? obj);
   walk(doc.context.trailerInfo.Info && doc.context.lookup(doc.context.trailerInfo.Info));
-  return { all: fold(parts.join("\n")), strings: parts.slice(streamCount).join("\n") };
+  const joined = parts.join("\n");
+  return { all: fold(joined), spaced: joined.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), strings: parts.slice(streamCount).join("\n") };
+}
+
+/** Is `original` in the file's decoded text? A number counts only as a whole number: page drawing
+ *  code is full of coordinates ("40.31337"), and folding away the spaces would also join
+ *  "1 68 557" into one run. So numbers are matched with their spaces and digit edges kept. */
+export function inFile(file, original) {
+  if (!/\d/.test(original)) return file.all.includes(fold(original));
+  const parts = original.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().split(/\s+/);
+  const body = parts.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
+  // Not after a digit or "digit." (a coordinate's decimals), but after a plain dot it counts ("Ag.31337").
+  return new RegExp(`(?<!\\d)(?<!\\d\\.)${body}(?!\\.?\\d)`).test(file.spaced);
 }
 
 /** Groups MuPDF characters into visual rows (a bank table row is often several MuPDF lines). */
-function visualRows(chars) {
+export function visualRows(chars) {
   const rows = [];
   for (const ch of chars) {
     const tol = Math.max(1.5, ch.size * 0.35);
@@ -73,18 +96,31 @@ function visualRows(chars) {
  */
 const root = (g) => { while (g && g.into) g = g.into; return g; };
 
+// A row that ENDS with an account label, maybe followed only by the amount column
+// ("... ITAÚ (0341) Agência:        300,00"): its number wrapped onto the next row.
+const LABEL_AT_END = /\b(ag[êe]ncia|conta(?:\s+corrente)?|c\/c)\s*[:nº°.]*\s*(?:[-+]?\s*(?:R\$)?\s*[\d.]+,\d{2}\s*[DC]?\s*)?$/i;
+const WRAPPED_NUMBER = /^\s*(?!\d{1,2}\/\d{1,2}\/\d{2,4})(?![\d.\-/]*,\d)\d(?:[\d.\-/]*\d)?(?![\d,])/g;
+
 function editsForRow(row, rules, counts, leaks, ctx) {
   let chars = row.cells.map((c) => ({ ...c, group: null }));
   const groups = [];
-  for (const rule of rules) {
+  const label = ctx.labelAbove;
+  const all = label ? [{
+    kind: "account", re: WRAPPED_NUMBER, replace: (m) => rules.fakeDigits(m),
+    leak: (m) => `${label} ${m.trim()}`,
+  }, ...rules] : rules;
+  for (const rule of all) {
     const text = chars.map((c) => c.ch).join("");
     rule.re.lastIndex = 0;
     const out = [];
     let last = 0;
     for (const m of text.matchAll(rule.re)) {
+      const span = chars.slice(m.index, m.index + m[0].length);
+      // Text an earlier rule already wrote (a fake account number) is not matched again: it
+      // would add the FAKE value to the leak list.
+      if (span.every((c) => c.group)) continue;
       const replacement = rule.kind === "money" ? rule.replace(m, ctx) : rule.replace(...m);
       if (replacement === m[0]) continue;
-      const span = chars.slice(m.index, m.index + m[0].length);
       const group = { src: [], dead: false, into: null };
       for (const c of span) {
         const g = root(c.group);
@@ -98,6 +134,7 @@ function editsForRow(row, rules, counts, leaks, ctx) {
       last = m.index + m[0].length;
       counts[rule.kind] = (counts[rule.kind] || 0) + 1;
       if (rule.leak === true) { leaks.add(m[0]); rules.leakKinds?.set(m[0], rule.kind); }
+      else if (typeof rule.leak === "function") { const l = rule.leak(m[0]); leaks.add(l); rules.leakKinds?.set(l, rule.kind); }
       else if (typeof rule.leak === "string") leaks.add(rule.leak);
     }
     out.push(...chars.slice(last));
@@ -153,11 +190,19 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
   // 2. Plan the new amounts and run the rules (the same rules as version 1).
   const originalText = pages.map((p) => p.rows.map((r) => r.text));
   const plan = amountMode === "random" ? planRandomAmounts(originalText, rng) : null;
-  const rules = makeRules({ terms, k: factor, plan, rng, fakes: new Map(), wordKey });
+  const ctx = (p, pageIndex, line) => ({
+    page: pageIndex, line, amountIndex: 0,
+    labelAbove: line > 0 ? p.rows[line - 1].text.match(LABEL_AT_END)?.[1] : undefined,
+  });
+  // Dry run: every real value the rules will replace, so no fake can be equal to one of them.
+  const reserved = new Set();
+  const dry = makeRules({ terms, k: factor, plan, rng: makeRng((seed ?? 1) + 7919), fakes: new Map(), wordKey });
+  pages.forEach((p, pageIndex) => p.rows.forEach((row, line) => editsForRow(row, dry, {}, reserved, ctx(p, pageIndex, line))));
+  const rules = makeRules({ terms, k: factor, plan, rng, fakes: new Map(), wordKey, reserved });
   const counts = {};
   const leaks = new Set();
   const edits = pages.map((p, pageIndex) => p.rows.flatMap((row, line) =>
-    editsForRow(row, rules, counts, leaks, { page: pageIndex, line, amountIndex: 0 })));
+    editsForRow(row, rules, counts, leaks, ctx(p, pageIndex, line))));
 
   // 3a. Images. A logo is harmless, but a barcode, a QR code, a signature or a scanned page is
   //     not, and nothing here can tell them apart. So every image is removed. On a payment-slip
@@ -179,8 +224,13 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
     if (!edits[i].length) return;
     for (const e of edits[i]) {
       e.rect = union(e.src.map((c) => c.quad));
+      // The box to erase is only the middle band of the text line (x-height), not the full glyph
+      // box: on rows set close together, the full box reaches into the row above and erased its
+      // text too. MuPDF removes a glyph when the box holds its centre, which this band still does.
+      const top = Math.min(...e.src.map((c) => c.origin[1] - 0.6 * c.size));
+      const bottom = Math.max(...e.src.map((c) => c.origin[1] - 0.1 * c.size));
       const annot = p.page.createAnnotation("Redact");
-      annot.setRect(e.rect);
+      annot.setRect([e.rect[0], top, e.rect[2], bottom]);
     }
     p.page.applyRedactions(false, P.REDACT_IMAGE_NONE, P.REDACT_LINE_ART_NONE, P.REDACT_TEXT_REMOVE);
   });
@@ -249,7 +299,8 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
 
   // 4b. Leak check over the whole FILE, not just the page text: every decoded stream (XMP,
   //     content, fonts) and every string object, read back from the saved bytes.
-  const { all: fileText, strings: fileWords } = await fileStrings(PDFLib, cleanBytes);
+  const file = await fileStrings(PDFLib, cleanBytes);
+  const fileWords = file.strings;
 
   // 5. Leak check on the new file, as in version 1.
   const texts = await pageTexts(pdfjs, cleanBytes);
@@ -258,9 +309,9 @@ export async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = 
   const leaksFound = [];
   for (const original of leaks) {
     const digits = original.replace(/\D/g, "");
-    if (fold(original) && folded.includes(fold(original))) leaksFound.push(leakLabel(original, rules));
+    if (fold(original) && inText(folded, original)) leaksFound.push(leakLabel(original, rules));
     else if (digits.length >= 8 && digitsOnly.includes(digits)) leaksFound.push(leakLabel(original, rules));
-    else if (original.trim().length >= 4 && fileText.includes(fold(original))) leaksFound.push(`${leakLabel(original, rules)}, dentro do arquivo`);
+    else if (original.trim().length >= 4 && inFile(file, original)) leaksFound.push(`${leakLabel(original, rules)}, dentro do arquivo`);
   }
   // Words: page text and the file's string objects (metadata, names), whole words only. Font
   // programs are left out on purpose: a font named "Times" must not count as the word "times".

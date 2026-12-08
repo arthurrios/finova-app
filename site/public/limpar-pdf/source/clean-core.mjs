@@ -46,6 +46,17 @@ export function leakLabel(original, rules) {
   return kind ? `${original} (${KIND_LABELS[kind] ?? kind})` : original;
 }
 
+/** Is `original` in the folded text? A value that ends in a digit must not run on into more
+ *  digits: "Agência: 1" is not found inside "Agência: 14". */
+export function inText(folded, original) {
+  const f = fold(original);
+  if (!/\d$/.test(f)) return folded.includes(f);
+  for (let at = folded.indexOf(f); at >= 0; at = folded.indexOf(f, at + 1)) {
+    if (!/\d/.test(folded[at + f.length] ?? "")) return true;
+  }
+  return false;
+}
+
 /** Every word in a text, folded, for the word-by-word leak check. */
 export function wordSet(text) {
   return new Set([...text.matchAll(WORD_RE)].map((m) => fold(m[0])));
@@ -146,18 +157,59 @@ export function planRandomAmounts(pagesLines, rng) {
   const random = (v) => BigInt(Math.max(1, Math.round(Number(v) * (0.5 + rng() * 1.5))));
   const offset = BigInt(Math.round(rng() * 500000));
   const entries = [];
+  let labelAbove = null;
   pagesLines.forEach((lines, page) => lines.forEach((text, line) => {
-    const kind = classifyLine(text);
+    let kind = classifyLine(text);
+    const hasMoney = MONEY_RE.test(text); MONEY_RE.lastIndex = 0;
+    // A big number alone on its line under a "Saldo …" heading ("Saldo final do período" / "R$ 2.500,00")
+    // is that balance.
+    // The heading can be 1–2 lines up: a summary box beside a column of other lines interleaves.
+    if (kind === "other" && labelAbove && /^\s*(r\$)?\s*[-+]?\s*[\d.]+,\d{2}\s*$/i.test(text)) {
+      kind = "balance"; text = `${labelAbove.text} ${text}`;
+    }
+    if (text.trim()) {
+      if (kind === "balance" && !hasMoney) labelAbove = { text: text.trim(), left: 2 };
+      else if (labelAbove && --labelAbove.left <= 0) labelAbove = null;
+    }
     let n = 0;
     for (const m of text.matchAll(MONEY_RE)) {
       const before = text.slice(0, m.index);
       const after = text.slice(m.index + m[0].length);
-      const negative = /-\s*(r\$\s*)?$/i.test(before) || /^\s*(-|d\b)/i.test(after);
+      // "-" or the typographic minus "−" (Nubank faturas), before or after the amount.
+      const negative = /[-−]\s*(r\$\s*)?$/i.test(before) || /^\s*([-−]|d\b)/i.test(after);
       entries.push({ key: `${page}:${line}:${n}`, n, kind, text, negative,
         original: BigInt(m[1].replace(/\./g, "") + m[2]) });
       n++;
     }
   }));
+
+  // Grouped layout (Nubank extrato): no line starts with a date. A day heading carries a total
+  // ("14 MAR 2026 Total de entradas + 150,00") and the lines BELOW it, up to the next total, are its
+  // rows, unsigned: their sign comes from the total (entradas +, saídas -).
+  const grouped = !entries.some((e) => e.kind === "row");
+  if (grouped) {
+    let group = null;
+    entries.forEach((e, i) => {
+      if (e.kind === "total-credit" || e.kind === "total-debit") {
+        const next = entries[i + 1];
+        group = next && next.kind === "other" && next.n === 0 ? e.kind : null;
+        if (group) e.header = true;
+      } else if (e.kind === "total" || e.kind === "balance") {
+        group = null;
+      } else if (group && e.kind === "other" && e.n === 0) {
+        e.kind = "row";
+        e.negative = group === "total-debit";
+      }
+    });
+  }
+
+  // A section heading with one amount right ABOVE dated rows ("Maria F Souza  R$ 1.200,00",
+  // "Pagamentos  -R$ 800,00" in a Nubank fatura) is the sum of the rows below it.
+  if (!grouped) entries.forEach((e, i) => {
+    if (e.kind === "other" && e.n === 0 && entries[i + 1]?.kind === "row") e.section = true;
+  });
+  // Payment rows of a fatura: scrambled like purchases, but summed apart ("Pagamento recebido").
+  const PAYMENT_ROW = /\bpagamento\s+(em|recebido|efetuado|de fatura)\b/i;
 
   const values = new Map();
   const adjusted = { rows: 0, balances: 0, totals: 0, independent: 0, signFlips: 0 };
@@ -181,20 +233,87 @@ export function planRandomAmounts(pagesLines, rng) {
     values.set(e.key, signed < 0n ? -signed : signed);
   };
 
+  // Grouped layout: totals are rebuilt as plain sums of the new rows, so a file whose totals did
+  // not match its rows (an earlier clean-up) comes out consistent too.
+  const rowSum = (from, to, negative) => entries.slice(from, to)
+    .filter((x) => x.kind === "row" && x.negative === negative && values.has(x.key))
+    .reduce((a, x) => a + values.get(x.key), 0n);
+  const summaryEnd = entries.findIndex((x) => x.header);
+  const initial = entries.find((x, j) => x.kind === "balance" && j < summaryEnd && /inicial|anterior/i.test(x.text));
+  const yieldSum = entries.filter((x, j) => j < summaryEnd && x.kind === "other" && /rendimento/i.test(x.text))
+    .reduce((a, x) => a + (x.negative ? -x.original : x.original), 0n);
+
+  // Fatura summary box (Nubank style): "Fatura anterior", "Pagamento recebido", "Total de compras",
+  // "Total a pagar", above the rows. "Fatura anterior" gets a random value; the rest are rebuilt as
+  // sums of the new rows, so it adds up even when the
+  // file had already been changed: compras = purchase rows, pago = payment rows,
+  // a pagar = anterior - pago + compras.
+  const label = (re) => entries.find((x, j) => (firstRow < 0 || j < firstRow) && re.test(x.text.normalize("NFD").replace(/[\u0300-\u036f]/g, "")));
+  const fatura = {
+    previous: label(/fatura anterior/i), paid: label(/pagamento recebido/i),
+    purchases: label(/total de compras/i), due: null,
+  };
+  // "Total a pagar" also heads the installment-offer table: take the one right after "Total de compras".
+  if (fatura.purchases) {
+    const at = entries.indexOf(fatura.purchases);
+    fatura.due = entries.find((x, j) => j > at && (firstRow < 0 || j < firstRow) && /total a pagar/i.test(x.text));
+  }
+  const faturaBox = fatura.previous && fatura.paid && fatura.purchases && fatura.due && !grouped;
+  const rowValue = (x) => (values.has(x.key) ? values.get(x.key) : x.original) * (x.negative ? -1n : 1n);
+  const rowsAll = entries.filter((x) => x.kind === "row" && x.n === 0);
+  const purchasesNew = rowsAll.filter((x) => !PAYMENT_ROW.test(x.text)).reduce((a, x) => a + rowValue(x), 0n);
+  const paidNew = -rowsAll.filter((x) => PAYMENT_ROW.test(x.text)).reduce((a, x) => a + rowValue(x), 0n);
+  if (faturaBox) {
+    const previousNew = random(fatura.previous.original);
+    values.set(fatura.previous.key, previousNew);
+    put(fatura.paid, fatura.paid.negative ? -paidNew : paidNew);
+    put(fatura.purchases, purchasesNew);
+    const prev = fatura.previous.negative ? -previousNew : previousNew;
+    put(fatura.due, prev - paidNew + purchasesNew);
+    adjusted.totals += 3;
+  }
+  const done = new Set(faturaBox ? Object.values(fatura).map((x) => x.key) : []);
+
   // Pass 2: balances and totals.
   let lastTotal = { total: -1, "total-debit": -1, "total-credit": -1 };
   entries.forEach((e, i) => {
+    if (done.has(e.key)) return;
     const signedOld = e.negative ? -e.original : e.original;
+    if (e.section) {
+      let to = entries.findIndex((x, j) => j > i && x.kind !== "row");
+      if (to < 0) to = entries.length;
+      put(e, entries.slice(i + 1, to).filter((x) => x.n === 0).reduce((a, x) => a + rowValue(x), 0n));
+      adjusted.totals++;
+      return;
+    }
     const isRowBalance = e.kind === "row" && e.n > 0;
-    if (isRowBalance || e.kind === "balance") {
+    if (grouped && summaryEnd >= 0 && i < summaryEnd && e.kind.startsWith("total-")) {
+      values.set(e.key, rowSum(0, entries.length, e.kind === "total-debit"));
+      adjusted.totals++;
+    } else if (grouped && e.header) {
+      let to = entries.findIndex((x, j) => j > i && x.kind !== "row");
+      values.set(e.key, rowSum(i + 1, to < 0 ? entries.length : to, e.kind === "total-debit"));
+      adjusted.totals++;
+    } else if (grouped && initial && summaryEnd >= 0 && i < summaryEnd && e.kind === "balance"
+        && /final|atual|disponivel/i.test(e.text.normalize("NFD").replace(/[\u0300-\u036f]/g, ""))) {
+      const start = (initial.negative ? -initial.original : initial.original) + offset;
+      put(e, start + yieldSum + rowSum(0, entries.length, false) - rowSum(0, entries.length, true));
+      adjusted.balances++;
+    } else if (isRowBalance || e.kind === "balance") {
       const summaryAbove = e.kind === "balance" && firstRow >= 0 && i < firstRow
         && /final|atual|disponivel/i.test(e.text.normalize("NFD").replace(/[̀-ͯ]/g, ""));
       put(e, signedOld + offset + (summaryAbove ? sum(0, entries.length, "signed") : sum(0, i + 1, "signed")));
       adjusted.balances++;
     } else if (e.kind.startsWith("total")) {
-      const above = firstRow >= 0 && i < firstRow;
-      const from = above ? 0 : lastTotal[e.kind] + 1;
-      const to = above ? entries.length : i;
+      const above = !e.header && firstRow >= 0 && i < firstRow;
+      let from = above ? 0 : lastTotal[e.kind] + 1;
+      let to = above ? entries.length : i;
+      if (e.header) {
+        // A group heading's total sums the rows below it, up to the next total or balance.
+        from = i + 1;
+        to = entries.findIndex((x, j) => j > i && x.kind !== "row");
+        if (to < 0) to = entries.length;
+      }
       if (e.kind === "total") {
         put(e, signedOld + sum(from, to, "signed") + (hasBalance(from, to) ? offset : 0n));
       } else {
@@ -203,6 +322,10 @@ export function planRandomAmounts(pagesLines, rng) {
       }
       if (!above) lastTotal[e.kind] = i;
       adjusted.totals++;
+    } else if (e.kind !== "row" && i < firstRow && /rendimento/i.test(e.text)) {
+      // Yield in the summary box is part of "saldo final" (but of no total): kept as it is, so the
+      // summary still adds up.
+      values.set(e.key, e.original);
     } else if (e.kind !== "row") {
       values.set(e.key, random(e.original));
       adjusted.independent++;
@@ -215,10 +338,17 @@ export function planRandomAmounts(pagesLines, rng) {
  * Builds the replacement rules. Order matters: money first (it changes length), then the
  * identity numbers (same length, digits only).
  */
-export function makeRules({ terms, k, plan, rng, fakes, wordKey = String(rng()) }) {
+export function makeRules({ terms, k, plan, rng, fakes, wordKey = String(rng()), reserved = new Set() }) {
   const fakeDigits = (original) => {
     if (!fakes.has(original)) {
-      fakes.set(original, original.replace(/\d/g, () => String(Math.floor(rng() * 10))));
+      // Never a value that is real somewhere in the file ("Agência: 30" faked to another real
+      // "Agência: 30"): the leak check could not tell it from a leftover. Short numbers collide often.
+      let fake;
+      for (let tries = 0; tries < 50; tries++) {
+        fake = original.replace(/\d/g, () => String(Math.floor(rng() * 10)));
+        if (fake !== original && !reserved.has(fake)) break;
+      }
+      fakes.set(original, fake);
     }
     return fakes.get(original);
   };
@@ -255,8 +385,11 @@ export function makeRules({ terms, k, plan, rng, fakes, wordKey = String(rng()) 
 
   idRule("email", /[\w.+-]+@[\w-]+(\.[\w-]+)+/g); // digits only change; letters handled below
   idRule("cpf", /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g);
-  idRule("cpf", /[*•xX]{3}\.\d{3}\.\d{3}-[*•xX]{2}/g); // masked CPF still shows 6 digits
+  // Masked CPF still shows 6 digits. Also when the line wraps after them ("•••.123.456-" / "••").
+  idRule("cpf", /[*•xX]{3}\.\d{3}\.\d{3}(?:-[*•xX]{0,2})?/g);
   idRule("cnpj", /\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g);
+  // A CNPJ cut by a line wrap ("12.345.678/0001-" / "90", or "98.765.432" / "/0001-10"). Not an amount.
+  idRule("cnpj", /\b\d{2}\.\d{3}\.\d{3}(?:\/\d{4}-?)?(?![\d,]|\.\d|\/\d)/g);
   idRule("card", /\b(?:\d{4}[ .-]?){3}\d{4}\b/g);
   idRule("card", /(?:[*•xX]{4}[ .-]?){1,3}\d{4}\b/g);
   idRule("card", /\bfinal\s+\d{4}\b/gi);
@@ -265,11 +398,14 @@ export function makeRules({ terms, k, plan, rng, fakes, wordKey = String(rng()) 
   // An account or branch number: digits, dots, dashes and "/" ("0001/12345-6"), no spaces. It may
   // not START with a date, so "Extrato de conta corrente 01/12/2026 21:44" (the issue date and
   // time) is not taken for one.
-  idRule("account", /\b(?:ag[êe]ncia|ag\.?|conta(?:\s+corrente)?|c\/c|cc)\s*[:nº°.]*\s*(?!\d{1,2}\/\d{1,2}\/\d{2,4})\d[\d.\-/]{2,}\d/gi);
+  // Nor an amount ("Agência: 1.234,56", when the amount column sits right after a wrapped label).
+  // Short numbers count too: agências have 1 to 4 digits ("Agência: 321").
+  idRule("account", /\b(?:ag[êe]ncia|ag\.?|conta(?:\s+corrente)?|c\/c|cc)\s*[:nº°.]*\s*(?!\d{1,2}\/\d{1,2}\/\d{2,4})(?![\d.\-/]*,\d)\d(?:[\d.\-/]*\d)?(?![\d,])/gi);
   idRule("long-number", /\b\d{5,}\b/g);
 
   // Email: also hide the letters, not just the digits.
   rules[rules.findIndex((r) => r.kind === "email")].replace = () => "email@exemplo.com";
+  rules.fakeDigits = fakeDigits;
 
   // Last: every word that is not statement vocabulary becomes a fake word (names, streets,
   // cities, merchants). See words.mjs. The originals go in their own leak set, checked word by
@@ -480,7 +616,7 @@ export async function cleanPdf({ pdfjs, PDFLib, data, password, terms = [], k, s
   const found = [];
   for (const original of leaks) {
     const digits = original.replace(/\D/g, "");
-    if (fold(original) && folded.includes(fold(original))) found.push(leakLabel(original, rules));
+    if (fold(original) && inText(folded, original)) found.push(leakLabel(original, rules));
     else if (digits.length >= 8 && digitsOnly.includes(digits)) found.push(leakLabel(original, rules));
   }
   const outWords = wordSet(texts.join("\n"));
