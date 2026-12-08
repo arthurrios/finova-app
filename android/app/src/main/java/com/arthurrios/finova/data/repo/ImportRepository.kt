@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.arthurrios.finova.data.db.FinovaDatabase
 import com.arthurrios.finova.data.db.ImportBatchEntity
 import com.arthurrios.finova.data.db.ImportBatchRowEntity
+import com.arthurrios.finova.domain.importer.ImportApplyLoop
 import com.arthurrios.finova.domain.importer.ImportBatch
 import com.arthurrios.finova.domain.importer.ImportBatchStatus
 import com.arthurrios.finova.domain.importer.ImportRollback
@@ -71,30 +72,40 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
         )
         val batchId = dao.insertBatch(batch.toEntity())
 
-        var inserted = 0
-        try {
+        val inserted = try {
             // Committed in chunks: a crash keeps whole chunks with their membership, and the bar moves.
-            for (chunk in request.rows.chunked(CHUNK)) {
-                db.withTransaction {
-                    val ids = finance.addAll(chunk.map { it.transaction })
-                    dao.insertRows(ids.zip(chunk).map { (id, row) ->
-                        ImportBatchRowEntity(
-                            batchUuid = batch.uuid,
-                            transactionId = id,
-                            sourceLine = row.sourceLine,
-                            rowFingerprint = row.fingerprint,
-                            snapshot = ImportRollback.snapshot(row.transaction),
-                        )
-                    })
-                }
-                inserted += chunk.size
-                progress(inserted, request.rows.size)
-            }
-        } catch (e: Exception) {
-            batch = batch.copy(status = ImportBatchStatus.Failed, rowsInserted = inserted, finishedAt = System.currentTimeMillis())
-                .withNote("Apply failed: ${e.message}")
-            dao.updateBatch(batch.toEntity(batchId))
-            throw e
+            ImportApplyLoop.run(
+                rows = request.rows,
+                chunkSize = CHUNK,
+                write = { chunk ->
+                    db.withTransaction {
+                        val ids = finance.addAll(chunk.map { it.transaction })
+                        dao.insertRows(ids.zip(chunk).map { (id, row) ->
+                            ImportBatchRowEntity(
+                                batchUuid = batch.uuid,
+                                transactionId = id,
+                                sourceLine = row.sourceLine,
+                                rowFingerprint = row.fingerprint,
+                                snapshot = ImportRollback.snapshot(row.transaction),
+                            )
+                        })
+                    }
+                },
+                // The rows written so far go through the ordinary undo, so a retry cannot double them.
+                undo = {
+                    dao.updateBatch(batch.copy(status = ImportBatchStatus.Failed).toEntity(batchId))
+                    rollback(batch.uuid)
+                },
+                progress = progress,
+            )
+        } catch (e: ImportApplyLoop.Failed) {
+            // Undone: the batch is rolled back. Not undone: it stays `failed`, and its rows count as
+            // imported (see appliedFingerprints) until the user removes them from history.
+            val current = dao.batch(batch.uuid)?.toModel() ?: batch
+            val failed = if (current.status == ImportBatchStatus.RolledBack) current.copy(rowsInserted = e.inserted, finishedAt = System.currentTimeMillis()) else
+                batch.copy(status = ImportBatchStatus.Failed, rowsInserted = e.inserted, finishedAt = System.currentTimeMillis())
+            dao.updateBatch(failed.withNote("Apply failed after ${e.inserted} row(s): ${e.cause.message}").toEntity(batchId))
+            throw e.cause
         }
         batch = batch.copy(status = ImportBatchStatus.Applied, rowsInserted = inserted, finishedAt = System.currentTimeMillis())
         dao.updateBatch(batch.toEntity(batchId))

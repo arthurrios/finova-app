@@ -103,3 +103,36 @@ object ImportRollback {
         return doomed to ImportRollbackReport(removed = doomed.size, alreadyGone = gone, editedKept = edited)
     }
 }
+
+/**
+ * The write loop of an apply, free of the database so it can be tested. Rows go in [chunkSize]
+ * chunks (each chunk with its batch membership, atomically, by [write]). When a chunk fails, the
+ * chunks already written are removed by [undo] (the ordinary undo path) BEFORE the error goes on:
+ * otherwise Apply, which stays on, would write them a second time.
+ */
+object ImportApplyLoop {
+    class Failed(val inserted: Int, val undone: Boolean, override val cause: Throwable) : Exception(cause.message, cause)
+
+    suspend fun run(
+        rows: List<ImportableRow>,
+        chunkSize: Int,
+        write: suspend (List<ImportableRow>) -> Unit,
+        undo: suspend () -> Unit,
+        progress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): Int {
+        var inserted = 0
+        try {
+            for (chunk in rows.chunked(chunkSize)) {
+                write(chunk)
+                inserted += chunk.size
+                progress(inserted, rows.size)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val undone = inserted == 0 || runCatching { undo() }.isSuccess
+            throw Failed(inserted, undone, e)
+        }
+        return inserted
+    }
+}
