@@ -72,7 +72,20 @@ class TransactionLogicTests: XCTestCase {
         UIDUserDefaultsManager.shared.currentUserUID = testUID
         print("🧪 \(testName): Set unique test user UID: \(testUID)")
     }
-    
+
+    /// Waits until every block already on the recurring manager's shared serial queue has run.
+    ///
+    /// All `RecurringTransactionManager` instances share one static serial queue. In a full-suite
+    /// run, earlier tests can still have work on it (lazy generation, series linking), and a delete
+    /// queued behind that work can miss a short test wait. `materializeOccurrences(for: [])` does no
+    /// work: it only answers from that queue, so its answer means the queue ahead of it is empty.
+    private func waitForRecurringQueueToDrain(file: StaticString = #filePath, line: UInt = #line) {
+        let drained = XCTestExpectation(description: "Recurring queue drained")
+        recurringManager.materializeOccurrences(for: []) { _ in drained.fulfill() }
+        let outcome = XCTWaiter().wait(for: [drained], timeout: 30.0)
+        XCTAssertEqual(outcome, .completed, "Recurring queue did not drain", file: file, line: line)
+    }
+
     private func clearTestData() {
         // Clear SQLite data using the dedicated test cleanup method
         transactionRepo.clearAllTransactionsForTesting()
@@ -219,7 +232,9 @@ class TransactionLogicTests: XCTestCase {
         }.count
         
         XCTAssertTrue(initialInstanceCount > 0, "Should have created instances")
-        
+
+        waitForRecurringQueueToDrain()
+
         let expectation = XCTestExpectation(description: "Delete all recurring")
         dashboardViewModel.deleteComplexTransaction(
             transactionId: parentTransaction.id!,
