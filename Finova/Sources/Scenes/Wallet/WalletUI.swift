@@ -60,7 +60,7 @@ enum WalletText {
 
   static func categoryIcon(_ key: String?, type: TransactionType) -> UIImage? {
     let category = TransactionCategory.stored(key) ?? .miscellaneous
-    return UIImage(named: category.iconName(for: type))?.withRenderingMode(.alwaysTemplate)
+    return CategoryIconImage.image(category.iconName(for: type))?.withRenderingMode(.alwaysTemplate)
   }
 }
 

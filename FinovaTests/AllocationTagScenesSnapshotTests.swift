@@ -136,7 +136,7 @@ final class AllocationTagScenesSnapshotTests: XCTestCase {
         // The colour and icon rows must actually be populated - an empty selector row would still
         // render as a plausible-looking form.
         XCTAssertEqual(view.selectedColorIndex, tag.colorIndex)
-        XCTAssertFalse(AllocationTagEditView.iconAssetNames.isEmpty)
+        XCTAssertFalse(CategoryIconLibrary.assetNames.isEmpty)
     }
 
     /// The "shown in <language>" field, in both of its states. Driven directly rather than through
@@ -192,7 +192,7 @@ final class AllocationTagScenesSnapshotTests: XCTestCase {
 
     /// Every category offered as a tag icon must resolve to a real asset, or the picker shows blanks.
     func testEveryOfferedIconAssetExists() {
-        for assetName in AllocationTagEditView.iconAssetNames {
+        for assetName in CategoryIconLibrary.assetNames {
             XCTAssertNotNil(UIImage(named: assetName), "missing asset \(assetName)")
         }
         XCTAssertNotNil(UIImage(systemName: AllocationTag.defaultSymbolName))

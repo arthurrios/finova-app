@@ -135,7 +135,7 @@ final class ImportRowCell: UITableViewCell {
         row: ImportRow, title: String, category: TransactionCategory, isIncluded: Bool
     ) {
         titleLabel.text = title
-        categoryIconView.image = UIImage(systemName: category.iconName)
+        categoryIconView.image = CategoryIconImage.image(category.iconName)
         categoryIconView.tintColor = isIncluded
             ? (CategoryCatalog.shared.hasCustomColor(category) ? category.color
                : (category.builtIn?.legacyColor ?? category.color))

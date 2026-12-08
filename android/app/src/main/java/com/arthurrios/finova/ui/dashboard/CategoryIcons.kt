@@ -1,6 +1,7 @@
 package com.arthurrios.finova.ui.dashboard
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
 import com.arthurrios.finova.R
 import com.arthurrios.finova.domain.model.BuiltInCategory
@@ -11,39 +12,19 @@ import com.arthurrios.finova.domain.model.TransactionType
 import com.arthurrios.finova.domain.tags.AllocationTagPalette
 import com.arthurrios.finova.ui.theme.FinovaColors
 
+/** One icon of the picker: the iOS asset name the table stores, its drawable and its search words. */
+internal data class CategoryIcon(val asset: String, @DrawableRes val drawable: Int, val keywords: String)
+
+/** One titled group of the picker. The table is generated: see tools/category-icons/icons.json. */
+internal data class CategoryIconGroup(val id: String, @StringRes val title: Int, val icons: List<CategoryIcon>)
+
 /**
  * The icons a category can pick, keyed by the iOS asset name the table stores ("lucide_iconMarket"),
- * so a row means the same icon on both platforms. Order = the picker grid.
+ * so a row means the same icon on both platforms. Order = the picker grid, group by group.
  */
 object CategoryIconLibrary {
-    val icons: List<Pair<String, Int>> = listOf(
-        "lucide_iconMarket" to R.drawable.ic_lucide_icon_market,
-        "lucide_iconMeals" to R.drawable.ic_lucide_icon_meals,
-        "lucide_iconGifts" to R.drawable.ic_lucide_icon_gifts,
-        "lucide_iconSalary" to R.drawable.ic_lucide_icon_salary,
-        "lucide_iconUtilities" to R.drawable.ic_lucide_icon_utilities,
-        "lucide_iconEntertainment" to R.drawable.ic_lucide_icon_entertainment,
-        "lucide_iconTransportation" to R.drawable.ic_lucide_icon_transportation,
-        "lucide_iconHealthcare" to R.drawable.ic_lucide_icon_healthcare,
-        "lucide_iconSubscriptions" to R.drawable.ic_lucide_icon_subscriptions,
-        "lucide_iconEducation" to R.drawable.ic_lucide_icon_education,
-        "lucide_iconTravel" to R.drawable.ic_lucide_icon_travel,
-        "lucide_iconGroceries" to R.drawable.ic_lucide_icon_groceries,
-        "lucide_iconInsurance" to R.drawable.ic_lucide_icon_insurance,
-        "lucide_iconSavings" to R.drawable.ic_lucide_icon_savings,
-        "lucide_iconInvestments" to R.drawable.ic_lucide_icon_investments,
-        "lucide_iconTaxes" to R.drawable.ic_lucide_icon_taxes,
-        "lucide_iconLoans" to R.drawable.ic_lucide_icon_loans,
-        "lucide_iconDonations" to R.drawable.ic_lucide_icon_donations,
-        "lucide_iconClothing" to R.drawable.ic_lucide_icon_clothing,
-        "lucide_iconPersonalCare" to R.drawable.ic_lucide_icon_personal_care,
-        "lucide_iconHomeMaintenance" to R.drawable.ic_lucide_icon_home_maintenance,
-        "lucide_iconCommunication" to R.drawable.ic_lucide_icon_communication,
-        "lucide_iconFitness" to R.drawable.ic_lucide_icon_fitness,
-        "lucide_iconBankSlip" to R.drawable.ic_lucide_icon_bank_slip,
-        "lucide_iconCreditCard" to R.drawable.ic_lucide_icon_credit_card,
-        "lucide_iconDollar" to R.drawable.ic_lucide_icon_dollar,
-    )
+    internal val groups: List<CategoryIconGroup> get() = categoryIconGroups
+    val icons: List<Pair<String, Int>> = categoryIconGroups.flatMap { group -> group.icons.map { it.asset to it.drawable } }
     private val byAsset = icons.toMap()
 
     @DrawableRes

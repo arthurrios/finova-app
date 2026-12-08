@@ -1025,4 +1025,21 @@
     <string name="categories_move_down">Mover para baixo</string>
     <string name="categories_hidden_badge">Oculta</string>
     <string name="settings_categories">Categorias</string>
+    <!-- Category icon picker groups (2.0) -->
+    <string name="icons_group_food">Comida e bebida</string>
+    <string name="icons_group_shopping">Compras</string>
+    <string name="icons_group_home">Casa</string>
+    <string name="icons_group_bills">Contas e serviços</string>
+    <string name="icons_group_transport">Transporte</string>
+    <string name="icons_group_travel">Viagem</string>
+    <string name="icons_group_health">Saúde</string>
+    <string name="icons_group_fitness">Esporte e academia</string>
+    <string name="icons_group_care">Cuidados pessoais</string>
+    <string name="icons_group_pets">Pets</string>
+    <string name="icons_group_kids">Filhos e família</string>
+    <string name="icons_group_education">Educação</string>
+    <string name="icons_group_work">Trabalho</string>
+    <string name="icons_group_money">Dinheiro</string>
+    <string name="icons_group_fun">Lazer</string>
+    <string name="icons_group_other">Outros</string>
 </resources>
