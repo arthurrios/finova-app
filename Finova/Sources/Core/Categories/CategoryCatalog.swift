@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import NaturalLanguage
 import UIKit
 
 extension Notification.Name {
@@ -120,6 +121,15 @@ final class CategoryRepository {
                   entry.isHidden, entry.isDeleted, nowEpoch, entry.category.key, user])
     }
 
+    /// Data fix only: writes the name's language and nothing else. Not marked for sync and no new
+    /// `updated_at`: the language is a local guess, not a user edit.
+    @discardableResult
+    func setNameLanguage(_ language: String?, for category: TransactionCategory) -> Bool {
+        db.runStatement("""
+            UPDATE Categories SET name_language = ? WHERE key = ? AND user_id IS ? AND name IS NOT NULL;
+            """, [language, category.key, user])
+    }
+
     /// How many live rows point at this key, across every table that stores a category. Rows of
     /// other users do not count, and neither do soft-deleted rows.
     func usageCount(of category: TransactionCategory) -> Int {
@@ -162,6 +172,10 @@ final class CategoryCatalog {
     /// which keeps test catalogs hermetic.
     var nameResolver: (CategoryEntry, String) -> String = { _, name in name }
 
+    /// Runs after each `reload()`. Set by `CategoryNameTranslation.install()` for the one-time
+    /// name-language repair; nil in tests.
+    var afterReload: ((CategoryCatalog) -> Void)?
+
     init(repository: CategoryRepository = CategoryRepository()) {
         self.repository = repository
     }
@@ -195,6 +209,7 @@ final class CategoryCatalog {
         byKey = Dictionary(rows.map { ($0.category.key, $0) }, uniquingKeysWith: { first, _ in first })
         loadedUser = .some(user)
         lock.unlock()
+        afterReload?(self)
     }
 
     // MARK: - Reads
@@ -281,13 +296,55 @@ final class CategoryCatalog {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The user the catalog reads for.
+    var repositoryUser: String? { repository.user }
+
+    /// Data fix only (see `CategoryNameTranslation.repairNameLanguagesOnce`). Does not reload.
+    func repairNameLanguage(_ language: String?, for category: TransactionCategory) -> Bool {
+        repository.setNameLanguage(language, for: category)
+    }
+
+    // MARK: - Name language
+
+    /// The language a typed name is in, or nil when the text does not say so clearly.
+    ///
+    /// Never "the phone's language" by default: a Portuguese name typed on an English phone would
+    /// then count as English and never be translated. The recognizer is limited to the phone's
+    /// language and the few others this user plausibly types in, which makes it reliable on short
+    /// names ("Mercado", "Gym"). Nil lets the translation pass guess, as it does for tags.
+    static func detectNameLanguage(
+        _ name: String,
+        phone: Locale.Language = Locale.current.language,
+        others: [String] = Locale.preferredLanguages + Bundle.main.localizations
+    ) -> String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 3, let phoneCode = phone.languageCode?.identifier else { return nil }
+        var seen = Set<String>()
+        let candidates = ([phoneCode] + others.filter { $0 != "Base" }.map(TagLanguageDetector.normalized))
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+        // One language only: nothing to compare against. Too many: the constraint stops helping.
+        guard candidates.count >= 2 else { return nil }
+
+        let recognizer = NLLanguageRecognizer()
+        recognizer.languageConstraints = candidates.prefix(4).map { NLLanguage($0) }
+        recognizer.processString(trimmed)
+        guard let (language, confidence) = recognizer.languageHypotheses(withMaximum: 1)
+                .max(by: { $0.value < $1.value }),
+              confidence >= TagLanguageDetector.constrainedConfidenceFloor,
+              language != .undetermined else { return nil }
+        let code = TagLanguageDetector.normalized(language.rawValue)
+        // Same language as the phone: keep the phone's region ("pt-BR", not "pt").
+        return code == phoneCode ? phone.minimalIdentifier : code
+    }
+
     // MARK: - Writes
 
-    /// Makes a new category at the end of the list.
+    /// Makes a new category at the end of the list. `language` nil = work it out from the text.
     @discardableResult
     func create(name raw: String, iconAsset: String?, colorIndex: Int?,
-                language: String = Locale.current.language.minimalIdentifier) throws -> TransactionCategory {
+                language: String? = nil) throws -> TransactionCategory {
         let name = try validateName(raw).get()
+        let language = language ?? Self.detectNameLanguage(name)
         let customCount = allEntries.filter { !$0.isBuiltIn }.count
         guard customCount < Self.maxCustomCategories else { throw CategoryError.limitReached }
         let uuid = UUID().uuidString.lowercased()
@@ -325,9 +382,10 @@ final class CategoryCatalog {
         return true
     }
 
-    /// Renames (nil or the default name resets a built-in), re-icons and recolours.
+    /// Renames (nil or the default name resets a built-in), re-icons and recolours. `language` nil =
+    /// work it out from the text.
     func update(_ category: TransactionCategory, name raw: String?, iconAsset: String?, colorIndex: Int?,
-                language: String = Locale.current.language.minimalIdentifier) throws {
+                language: String? = nil) throws {
         guard var entry = entry(for: category), !entry.isDeleted else { throw CategoryError.writeFailed }
         if let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let name = try validateName(raw, editing: category).get()
@@ -336,7 +394,7 @@ final class CategoryCatalog {
                 entry.nameLanguage = nil
             } else if name != entry.customName {
                 entry.customName = name
-                entry.nameLanguage = language
+                entry.nameLanguage = language ?? Self.detectNameLanguage(name)
             }
         } else if entry.isBuiltIn {
             entry.customName = nil

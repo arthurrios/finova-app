@@ -56,10 +56,12 @@ class CategoryRepository(
 
     /**
      * Makes a new category at the end of the list. [shownName] is what each existing category is
-     * called on screen, for the duplicate check.
+     * called on screen, for the duplicate check. [language] is the language of [name] when it is
+     * known for sure; null lets the translation pass work it out. Never pass the phone's language
+     * as a guess: a Portuguese name typed on an English phone would then never be translated.
      */
     suspend fun create(
-        name: String, iconAsset: String?, colorIndex: Int?, language: String,
+        name: String, iconAsset: String?, colorIndex: Int?, language: String?,
         shownName: (CategoryEntry) -> String,
     ): TransactionCategory {
         val clean = CategoryCatalog.validateName(name, shownName = shownName).getOrThrow()
@@ -82,10 +84,10 @@ class CategoryRepository(
 
     /**
      * Renames, re-icons and recolours. A blank name, or the built-in's own [defaultName], resets a
-     * built-in's name. A custom category's name cannot be blank.
+     * built-in's name. A custom category's name cannot be blank. [language]: as in [create].
      */
     suspend fun update(
-        category: TransactionCategory, name: String?, iconAsset: String?, colorIndex: Int?, language: String,
+        category: TransactionCategory, name: String?, iconAsset: String?, colorIndex: Int?, language: String?,
         defaultName: String?, shownName: (CategoryEntry) -> String,
     ) {
         val row = find(category)

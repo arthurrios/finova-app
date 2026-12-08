@@ -26,6 +26,12 @@ final class CategoryNameTranslationTests: XCTestCase {
 
     private let portuguese = Locale.Language(identifier: "pt-BR")
     private let spanish = Locale.Language(identifier: "es-ES")
+    private let english = Locale.Language(identifier: "en-US")
+
+    /// What `create` works out on an English phone of a user who also has the app in Portuguese.
+    private func detectOnEnglishPhone(_ name: String) -> String? {
+        CategoryCatalog.detectNameLanguage(name, phone: english, others: ["en", "pt-BR"])
+    }
 
     override func setUp() {
         super.setUp()
@@ -158,5 +164,81 @@ final class CategoryNameTranslationTests: XCTestCase {
         CategoryNameTranslation.forget(pets, cache: cache)
 
         XCTAssertNil(cache.override(forTagId: id, language: "pt"))
+    }
+
+    // MARK: - The name's language (bug: every name was saved with the phone's language)
+
+    func testTheNamesLanguageComesFromTheTextNotThePhone() {
+        XCTAssertEqual(detectOnEnglishPhone("Ração do cachorro"), "pt")
+        XCTAssertEqual(detectOnEnglishPhone("Mercado"), "pt")
+        XCTAssertEqual(detectOnEnglishPhone("Dog food"), "en")
+        XCTAssertEqual(CategoryCatalog.detectNameLanguage("Mercado", phone: portuguese, others: ["en"]), "pt",
+                       "same language as the phone: the phone's own identifier")
+        XCTAssertNil(CategoryCatalog.detectNameLanguage("Pets", phone: english, others: ["en"]),
+                     "one language only: nothing to compare, so the pass decides")
+        XCTAssertNil(detectOnEnglishPhone("ab"), "too short to tell")
+    }
+
+    func testAPortugueseNameOnAnEnglishPhoneIsTranslated() async throws {
+        let dogFood = try catalog.create(name: "Ração do cachorro", iconAsset: nil, colorIndex: nil,
+                                         language: detectOnEnglishPhone("Ração do cachorro"))
+        fake.translationsByText["Ração do cachorro"] = "Dog food"
+
+        await coordinator(english).runPassNow()
+
+        XCTAssertTrue(sentTexts.contains("Ração do cachorro"))
+        XCTAssertEqual(shown(dogFood, in: english), "Dog food")
+    }
+
+    func testAnEnglishNameOnAnEnglishPhoneIsLeftAsIs() async throws {
+        let dogFood = try catalog.create(name: "Dog food", iconAsset: nil, colorIndex: nil,
+                                         language: detectOnEnglishPhone("Dog food"))
+
+        await coordinator(english).runPassNow()
+
+        XCTAssertFalse(sentTexts.contains("Dog food"))
+        XCTAssertEqual(shown(dogFood, in: english), "Dog food")
+    }
+
+    func testRenamingWorksTheLanguageOutAgain() throws {
+        let pets = try catalog.create(name: "Pets", iconAsset: nil, colorIndex: nil, language: "en")
+        try catalog.update(pets, name: "Ração do cachorro", iconAsset: nil, colorIndex: nil,
+                           language: detectOnEnglishPhone("Ração do cachorro"))
+        XCTAssertEqual(catalog.entry(for: pets)?.nameLanguage, "pt")
+    }
+
+    func testTheDataFixRepairsANameSavedWithThePhonesLanguage() async throws {
+        // What the old build saved on an English phone: both names stamped "en".
+        let dogFood = try catalog.create(name: "Ração do cachorro", iconAsset: nil, colorIndex: nil, language: "en")
+        let englishName = try catalog.create(name: "Dog food", iconAsset: nil, colorIndex: nil, language: "en")
+        let dogFoodId = CategoryNameTranslation.cacheId(dogFood)
+        cache.storeSourceLanguage("en", forTagId: dogFoodId, name: "Ração do cachorro")
+        try catalog.update(.market, name: "Feira do bairro", iconAsset: nil, colorIndex: nil, language: "en")
+
+        CategoryNameTranslation.repairNameLanguagesOnce(
+            catalog: catalog, cache: cache, defaults: defaults, detect: detectOnEnglishPhone)
+
+        XCTAssertEqual(catalog.entry(for: dogFood)?.nameLanguage, "pt")
+        XCTAssertEqual(catalog.entry(for: englishName)?.nameLanguage, "en")
+        XCTAssertEqual(catalog.entry(for: .market)?.nameLanguage, "pt", "a renamed default is a typed name too")
+        XCTAssertNil(cache.sourceLanguage(forTagId: dogFoodId, name: "Ração do cachorro"))
+        XCTAssertEqual(catalog.entry(for: dogFood)?.customName, "Ração do cachorro", "only the language changes")
+
+        fake.translationsByText["Ração do cachorro"] = "Dog food"
+        await coordinator(english).runPassNow()
+        XCTAssertEqual(shown(dogFood, in: english), "Dog food")
+        XCTAssertFalse(sentTexts.contains("Dog food"))
+    }
+
+    func testTheDataFixRunsOncePerUser() throws {
+        let dogFood = try catalog.create(name: "Ração do cachorro", iconAsset: nil, colorIndex: nil, language: "en")
+        CategoryNameTranslation.repairNameLanguagesOnce(
+            catalog: catalog, cache: cache, defaults: defaults, detect: detectOnEnglishPhone)
+        try catalog.update(dogFood, name: "Ração", iconAsset: nil, colorIndex: nil, language: "en")
+
+        CategoryNameTranslation.repairNameLanguagesOnce(
+            catalog: catalog, cache: cache, defaults: defaults, detect: detectOnEnglishPhone)
+
+        XCTAssertEqual(catalog.entry(for: dogFood)?.nameLanguage, "en", "a later save is never re-guessed")
     }
 }
