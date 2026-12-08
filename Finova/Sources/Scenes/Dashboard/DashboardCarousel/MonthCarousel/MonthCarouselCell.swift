@@ -475,21 +475,11 @@ class MonthCarouselCell: UICollectionViewCell {
 
     // MARK: - Allocations Table Components
 
-    private let allocationsTableHeaderView: UIStackView = {
-        let stackView = UIStackView()
-        stackView.axis = .horizontal
-        stackView.alignment = .center
-        stackView.heightAnchor.constraint(equalToConstant: Metrics.spacing11).isActive = true
-        stackView.layer.cornerRadius = CornerRadius.extraLarge
-        stackView.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-        stackView.backgroundColor = Colors.gray100
-        stackView.layoutMargins = UIEdgeInsets(
-            top: 0, left: Metrics.spacing5, bottom: 0, right: Metrics.spacing4)
-        stackView.isLayoutMarginsRelativeArrangement = true
-        stackView.distribution = .equalSpacing
-        stackView.isHidden = true
-        stackView.translatesAutoresizingMaskIntoConstraints = false
-        return stackView
+    /// The shared "ALLOCATIONS  n" row (also on a wallet's budget face).
+    private let allocationsTableHeaderView: AllocationsListHeaderView = {
+        let header = AllocationsListHeaderView()
+        header.isHidden = true
+        return header
     }()
 
     /// Per-tag subtotals and the list filter. A sibling between the header and the table, not part of
@@ -508,99 +498,10 @@ class MonthCarouselCell: UICollectionViewCell {
     /// the table would simply sit 44pt lower behind an empty band.
     private var tagStripHeightConstraint: NSLayoutConstraint?
 
-    private let allocationsHeaderTitleLabel: UILabel = {
-        let label = UILabel()
-        label.fontStyle = Fonts.title2XS
-        label.textColor = Colors.gray500
-        label.text = "budget.allocations.title".localized
-        label.applyStyle()
-        label.textAlignment = .left
-        label.translatesAutoresizingMaskIntoConstraints = false
-        return label
-    }()
-
-    private let allocationsNumberContainerView: UIStackView = {
-        let stackView = UIStackView()
-        stackView.axis = .horizontal
-        stackView.distribution = .fillEqually
-        stackView.heightAnchor.constraint(equalToConstant: 18).isActive = true
-        stackView.layoutMargins = UIEdgeInsets(
-            top: 0, left: Metrics.spacing2, bottom: 0, right: Metrics.spacing2)
-        stackView.isLayoutMarginsRelativeArrangement = true
-        stackView.backgroundColor = Colors.gray300
-        stackView.clipsToBounds = true
-        stackView.alignment = .center
-        stackView.translatesAutoresizingMaskIntoConstraints = false
-        return stackView
-    }()
-
-    private let allocationsNumberLabel: UILabel = {
-        let label = UILabel()
-        label.font = Fonts.titleXS.font
-        label.textColor = Colors.gray600
-        label.textAlignment = .center
-        label.translatesAutoresizingMaskIntoConstraints = false
-        return label
-    }()
-
-    /// Groups the title and its count pill so the header's `.equalSpacing` puts the pair at the leading
-    /// edge and the Tags button at the trailing one. Without the group, three arranged subviews spread
-    /// evenly and the count pill drifts to the middle of the row.
-    private lazy var allocationsHeaderLeadingStack: UIStackView = {
-        let stack = UIStackView()
-        stack.axis = .horizontal
-        stack.alignment = .center
-        stack.spacing = Metrics.spacing2
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        return stack
-    }()
-
-    /// Reaches tag management from the dashboard, so it does not require going through the gear and the
-    /// Budgets screen. Also the only entry point when a month has no tags at all, since the strip - and
-    /// with it the `+` chip - collapses to nothing in that case.
-    private let allocationsTagsButton: UIButton = {
-        let button = UIButton(type: .system)
-        button.setTitle("budgets.tags.manage".localized, for: .normal)
-        button.titleLabel?.font = Fonts.titleXS.font
-        button.setTitleColor(Colors.mainMagenta, for: .normal)
-        button.translatesAutoresizingMaskIntoConstraints = false
-        return button
-    }()
-
-    /// Opens the explanation of the projected balance the front face shows.
-    ///
-    /// Lives here rather than on the projection block itself, which is the surface it explains: that
-    /// block sits on top of the donut, the donut owns tag-selection taps, and a layout test exists to
-    /// keep the block from swallowing them. The allocations header is below the chart entirely, so a
-    /// button here competes with nothing. The card header was the other candidate and is full - three
-    /// buttons already, at a 343pt narrowest width.
-    private let allocationsExplainButton: UIButton = {
-        let button = UIButton(type: .system)
-        button.setImage(
-            UIImage(systemName: "questionmark.circle")?.withRenderingMode(.alwaysTemplate),
-            for: .normal)
-        button.tintColor = Colors.gray500
-        button.accessibilityLabel = "projection.explainer.a11y.open".localized
-        button.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            button.widthAnchor.constraint(equalToConstant: Metrics.spacing5),
-            button.heightAnchor.constraint(equalToConstant: Metrics.spacing5)
-        ])
-        return button
-    }()
-
-    /// Groups the explain button with the Tags button, for the same reason
-    /// `allocationsHeaderLeadingStack` groups the title with its count pill: the header distributes
-    /// with `.equalSpacing`, so a third top-level arranged subview would spread all three evenly and
-    /// pull this pair away from the trailing edge.
-    private lazy var allocationsHeaderTrailingStack: UIStackView = {
-        let stack = UIStackView()
-        stack.axis = .horizontal
-        stack.alignment = .center
-        stack.spacing = Metrics.spacing2
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        return stack
-    }()
+    private var allocationsNumberContainerView: UIStackView { allocationsTableHeaderView.countPill }
+    private var allocationsNumberLabel: UILabel { allocationsTableHeaderView.countLabel }
+    private var allocationsTagsButton: UIButton { allocationsTableHeaderView.tagsButton }
+    private var allocationsExplainButton: UIButton { allocationsTableHeaderView.explainButton }
 
     lazy var allocationsTableView: UITableView = {
         let tableView = UITableView()
@@ -919,13 +820,6 @@ class MonthCarouselCell: UICollectionViewCell {
 
         // Allocations table components
         contentView.addSubview(allocationsTableHeaderView)
-        allocationsHeaderLeadingStack.addArrangedSubview(allocationsHeaderTitleLabel)
-        allocationsHeaderLeadingStack.addArrangedSubview(allocationsNumberContainerView)
-        allocationsTableHeaderView.addArrangedSubview(allocationsHeaderLeadingStack)
-        allocationsHeaderTrailingStack.addArrangedSubview(allocationsExplainButton)
-        allocationsHeaderTrailingStack.addArrangedSubview(allocationsTagsButton)
-        allocationsTableHeaderView.addArrangedSubview(allocationsHeaderTrailingStack)
-        allocationsNumberContainerView.addArrangedSubview(allocationsNumberLabel)
         allocationsTagsButton.addTarget(
             self, action: #selector(manageTagsTapped), for: .touchUpInside)
         allocationsExplainButton.addTarget(

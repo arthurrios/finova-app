@@ -26,6 +26,9 @@ final class AllocationTagStripView: UIView {
     /// Same 44pt as the header above it, so the two read as one band.
     static let preferredHeight = Metrics.spacing11
 
+    /// The amounts' currency. Nil is the main account's; a wallet sets its own.
+    var currencyCode: String?
+
     private static let chipHeight: CGFloat = 28
 
     /// The pieces of one chip that selection restyles. Held explicitly rather than rediscovered by
@@ -205,7 +208,7 @@ final class AllocationTagStripView: UIView {
         nameLabel.textColor = Colors.gray600
 
         let amountLabel = UILabel()
-        amountLabel.text = amount.maskedCompactCurrencyString(hidden: isValuesHidden)
+        amountLabel.text = amount.maskedCompactCurrencyString(hidden: isValuesHidden, in: currencyCode)
         amountLabel.font = Fonts.titleXS.font
         amountLabel.textColor = Colors.gray700
 
@@ -284,7 +287,7 @@ final class AllocationTagStripView: UIView {
         let share = Int((arc.bucket.share * 100).rounded())
         return [
             title,
-            arc.bucket.allocated.compactCurrencyString,
+            arc.bucket.allocated.compactCurrencyString(in: currencyCode),
             String(format: "budget.tag.shareOfBudget".localized, share),
         ].joined(separator: ", ")
     }

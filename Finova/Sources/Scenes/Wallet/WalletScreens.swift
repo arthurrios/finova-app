@@ -932,6 +932,12 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   private var allocHeight: NSLayoutConstraint!
   /// The main account's empty allocations list, same look and text.
   private let allocEmpty = UIView()
+  /// The main account's "ALLOCATIONS  n" row and its tag chips, above the allocations list.
+  private let allocHeader = AllocationsListHeaderView()
+  private let tagStrip = AllocationTagStripView()
+  private var tagStripHeight: NSLayoutConstraint!
+  private var tagBreakdown: AllocationTagBreakdown = .empty
+  private var selectedTagId: String?
   private var showingBudget = false
   private let searchInput = Input(
     type: .normal, placeholder: "transactions.search.placeholder".localized,
@@ -1219,6 +1225,31 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     budgetCard.isHidden = true
     addSubview(budgetCard)
 
+    allocHeader.isHidden = true
+    allocHeader.layer.borderWidth = 1
+    allocHeader.layer.borderColor = Colors.gray300.cgColor
+    // A wallet card has no projected balance, so there is nothing for the (?) to explain.
+    allocHeader.explainButton.isHidden = true
+    allocHeader.tagsButton.addTarget(self, action: #selector(manageTagsTapped), for: .touchUpInside)
+    addSubview(allocHeader)
+    tagStrip.delegate = self
+    tagStrip.isHidden = true
+    tagStrip.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(tagStrip)
+    tagStripHeight = tagStrip.heightAnchor.constraint(equalToConstant: 0)
+    NSLayoutConstraint.activate([
+      allocHeader.topAnchor.constraint(equalTo: budgetCard.bottomAnchor, constant: Metrics.spacing4),
+      allocHeader.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      allocHeader.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
+      tagStrip.topAnchor.constraint(equalTo: allocHeader.bottomAnchor),
+      tagStrip.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      tagStrip.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
+      tagStripHeight,
+    ])
+    observers.append(NotificationCenter.default.addObserver(forName: .allocationTagsChanged, object: nil, queue: .main) {
+      [weak self] _ in self?.reload()
+    })
+
     allocTable.register(AllocationCell.self, forCellReuseIdentifier: AllocationCell.reuseIdentifier)
     allocTable.dataSource = allocList
     allocTable.delegate = allocList
@@ -1226,6 +1257,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     allocTable.layer.borderWidth = 1
     allocTable.layer.borderColor = Colors.gray300.cgColor
     allocTable.layer.cornerRadius = CornerRadius.extraLarge
+    allocTable.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     allocTable.separatorInset = .zero
     allocTable.separatorColor = Colors.gray300
     allocTable.rowHeight = WalletAllocationsList.rowHeight
@@ -1239,6 +1271,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     allocEmpty.layer.borderWidth = 1
     allocEmpty.layer.borderColor = Colors.gray300.cgColor
     allocEmpty.layer.cornerRadius = CornerRadius.extraLarge
+    allocEmpty.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     allocEmpty.isHidden = true
     allocEmpty.translatesAutoresizingMaskIntoConstraints = false
     let emptyIcon = UIImageView(image: UIImage(named: "iconBankSlip"))
@@ -1255,7 +1288,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     allocEmpty.addSubview(emptyText)
     addSubview(allocEmpty)
     NSLayoutConstraint.activate([
-      allocEmpty.topAnchor.constraint(equalTo: budgetCard.bottomAnchor, constant: Metrics.spacing4),
+      allocEmpty.topAnchor.constraint(equalTo: tagStrip.bottomAnchor),
       allocEmpty.leadingAnchor.constraint(equalTo: card.leadingAnchor),
       allocEmpty.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
       allocEmpty.heightAnchor.constraint(equalToConstant: Metrics.tableEmptyViewHeight),
@@ -1274,7 +1307,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       budgetCard.topAnchor.constraint(equalTo: card.topAnchor),
       budgetCard.leadingAnchor.constraint(equalTo: card.leadingAnchor),
       budgetCard.trailingAnchor.constraint(equalTo: card.trailingAnchor),
-      allocTable.topAnchor.constraint(equalTo: budgetCard.bottomAnchor, constant: Metrics.spacing4),
+      allocTable.topAnchor.constraint(equalTo: tagStrip.bottomAnchor),
       allocTable.leadingAnchor.constraint(equalTo: card.leadingAnchor),
       allocTable.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
       allocTable.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
@@ -1299,19 +1332,66 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       totalAllocated: allocations.reduce(0) { $0 + $1.allocatedAmount },
       totalUsedInUnallocatedCategories: spending.reduce(0) { $0 + $1.spentAmount })
     let start = Date.fromMonthAnchor(month)
+    // Same tags and chips as the main account (tags belong to categories, not to a currency).
+    let book = AllocationTagService.shared.book
+    tagBreakdown = AllocationTagBreakdown(
+      allocations: allocations, unallocatedSpending: spending,
+      unallocatedHeadroom: summary.unallocatedAmount, totalBudget: summary.totalBudget,
+      tags: book.orderedTags, categoryTagIds: book.categoryTagIds)
+    if let id = selectedTagId, tagBreakdown.arc(id: id) == nil { selectedTagId = nil }
     budgetCard.currencyCode = currency
     budgetCard.configure(
       month: model.month, year: String(Calendar.current.component(.year, from: start)),
       allocations: allocations, unallocatedSummary: summary, unallocatedSpending: spending,
-      monthAnchor: month, monthData: model)
+      monthAnchor: month, monthData: model, tagBreakdown: tagBreakdown)
+    budgetCard.setSelectedTag(selectedTagId)
+    tagStrip.currencyCode = currency
+    let hasStrip = tagStrip.configure(
+      breakdown: tagBreakdown, selectedTagId: selectedTagId,
+      isValuesHidden: ValueVisibilityStore.shared.isHidden)
+    tagStripHeight.constant = hasStrip ? AllocationTagStripView.preferredHeight : 0
+    budgetAllocations = allocations
+    budgetSpending = spending
+    applyTagFilter()
+  }
+
+  private var budgetAllocations: [BudgetAllocation] = []
+  private var budgetSpending: [UnallocatedCategorySpending] = []
+
+  /// The rows the chosen tag chip keeps, like the main list. No refetch.
+  private func applyTagFilter() {
+    if let tag = selectedTagId {
+      allocList.allocations = budgetAllocations.filter {
+        tagBreakdown.segment("alloc-\($0.category.key)", belongsTo: tag)
+      }
+      allocList.spending = budgetSpending.filter {
+        tagBreakdown.segment("offplan-\($0.category.key)", belongsTo: tag)
+      }
+    } else {
+      allocList.allocations = budgetAllocations
+      allocList.spending = budgetSpending
+    }
     allocList.currency = currency
-    allocList.allocations = allocations
-    allocList.spending = spending
     allocTable.reloadData()
-    let count = allocations.count + spending.count
+    let count = allocList.allocations.count + allocList.spending.count
+    allocHeader.countLabel.text = "\(count)"
+    tagStrip.setSelectedTag(selectedTagId)
     allocHeight.constant = CGFloat(count) * WalletAllocationsList.rowHeight
+    allocHeader.isHidden = !showingBudget
+    tagStrip.isHidden = !showingBudget || tagStripHeight.constant == 0
     allocTable.isHidden = !showingBudget || count == 0
     allocEmpty.isHidden = !showingBudget || count != 0
+  }
+
+  fileprivate func selectTag(_ tagId: String?) {
+    guard selectedTagId != tagId else { return }
+    selectedTagId = tagId
+    budgetCard.setSelectedTag(tagId)
+    applyTagFilter()
+  }
+
+  @objc private func manageTagsTapped() {
+    (host as? DashboardViewController)?.flowDelegate?.navigateToAllocationTags()
   }
 
   /// Flips between the month card with its list and the budget face, like the main card.
@@ -1328,7 +1408,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       self.searchRow.isHidden = budget || !self.isSearchOpen
       self.foldBar.isHidden = budget
       self.budgetCard.isHidden = !budget
-      if !budget { self.allocEmpty.isHidden = true }
+      if !budget { [self.allocEmpty, self.allocHeader, self.tagStrip].forEach { $0.isHidden = true } }
       if budget {
         self.table.isHidden = true
         self.emptyState.isHidden = true
@@ -1508,7 +1588,7 @@ extension WalletAccountView {
 extension WalletAccountView: MonthCardFlipDelegate {
   func didRequestFlip(isShowingBudgetView: Bool) { setBudgetFace(isShowingBudgetView, animated: true) }
   func didSelectAllocationCategory(_ category: TransactionCategory) {}
-  func didSelectAllocationTag(_ tagId: String?) {}
+  func didSelectAllocationTag(_ tagId: String?) { selectTag(tagId) }
   func didTapAllocation(_ allocation: BudgetAllocation) { didTapConfigButton() }
   func didTapUnallocatedSpending(_ spending: UnallocatedCategorySpending) {}
   func didTapBudgetsConfig(forMonth monthAnchor: Int) { didTapConfigButton() }
@@ -1570,7 +1650,7 @@ struct WalletBalanceSource: MonthBalanceSource {
 extension WalletAccountView {
   /// Everything that moves with the month: the card, search row and list.
   private var pageViews: [UIView] {
-    [card, foldBar, searchRow, tableHeader, table, emptyState, budgetCard, allocTable, allocEmpty]
+    [card, foldBar, searchRow, tableHeader, table, emptyState, budgetCard, allocHeader, tagStrip, allocTable, allocEmpty]
   }
 
   private func setPageOffset(_ x: CGFloat) {
@@ -1834,4 +1914,9 @@ extension WalletAccountView: UITextFieldDelegate {
     table.contentInset.bottom = inset
     table.verticalScrollIndicatorInsets.bottom = inset
   }
+}
+
+extension WalletAccountView: AllocationTagStripViewDelegate {
+  func didSelectTag(_ tagId: String?) { selectTag(tagId) }
+  func didTapCreateTag() { (host as? DashboardViewController)?.flowDelegate?.presentCreateAllocationTag() }
 }
