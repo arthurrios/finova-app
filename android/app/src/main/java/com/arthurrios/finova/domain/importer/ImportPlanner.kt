@@ -164,7 +164,7 @@ class ImportPlanner(
         if (dateUnproven) return Disposition.NeedsDecision(RowDecision.AmbiguousDate)
         if (signUnproven) return Disposition.NeedsDecision(RowDecision.AmbiguousSign)
 
-        val key = DuplicateIndex.Key(parsed.date, parsed.signedCents, parsed.title.title.normalizedForSearch())
+        val key = DuplicateIndex.Key(parsed.date, parsed.signedCents, parsed.title.title.normalizedForSearch(), DuplicateIndex.installmentKey(parsed.title.installmentHint))
         // Tier 1: an exact match in the ledger, COUNT-aware and BEFORE the in-file twin check. Each
         // file row uses up one matching ledger row: two coffees in the ledger and the same two in
         // a new export are both duplicates, and only a third is new.

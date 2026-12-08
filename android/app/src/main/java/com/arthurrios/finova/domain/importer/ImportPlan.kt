@@ -65,6 +65,10 @@ sealed interface Disposition {
     val isFailure: Boolean get() = this is Failed
 }
 
+/** The cleaned title with its `n/m` marker put back, as written to the ledger. */
+val CleanedTitle.withInstallment: String
+    get() = installmentHint?.let { (index, total) -> "$title $index/$total" } ?: title
+
 data class ParsedRow(val date: LocalDate, val signedCents: Long, val title: CleanedTitle, val bankCategory: String?)
 
 data class ImportRow(
@@ -107,7 +111,9 @@ data class ImportPlan(
             val date = override?.date ?: parsed.date
             importable += ImportableRow(
                 transaction = Transaction(
-                    title = override?.title ?: parsed.title.title,
+                    // The `n/m` marker stays on the written title: it is what tells next month's
+                    // "2/10" apart from this "1/10" when the next statement is imported.
+                    title = override?.title ?: parsed.title.withInstallment,
                     category = override?.category ?: row.categorySuggestion?.category ?: TransactionCategory.Miscellaneous,
                     type = type,
                     // A POSITIVE magnitude: direction lives in `type`, and every reader applies it.

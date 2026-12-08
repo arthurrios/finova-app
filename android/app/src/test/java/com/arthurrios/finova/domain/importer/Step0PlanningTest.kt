@@ -232,4 +232,28 @@ class Step0PlanningTest {
         val coffeeRows = result.rows.filter { it.parsed?.title?.title == "Cafe Fake" }
         assertTrue(coffeeRows.all { it.disposition.isIncludedByDefault })
     }
+
+    // ---- B6 ----
+
+    /** Last month's 1/10 went in; this month's 2/10 has the same title, date and amount. */
+    @Test fun b6_nextInstallmentIsNotAnExactDuplicate() {
+        val first = planDirect(listOf("05/07/2026;MAGALU FAKE 1/10;-100,00"))
+        val written = first.resolve(ImportOverrides()).rows.single().transaction
+        assertEquals("Magalu Fake 1/10", written.title)
+        val ledgerRow = written.copy(id = 7)
+
+        val next = planDirect(listOf("05/07/2026;MAGALU FAKE 2/10;-100,00"), listOf(ledgerRow))
+        assertTrue(next.rows.single().disposition !is Disposition.DuplicateExact)
+        assertTrue(next.rows.single().disposition.isIncludedByDefault)
+        // The same installment from a new export still is one.
+        val again = planDirect(listOf("05/07/2026;MAGALU FAKE 1/10;-100,00"), listOf(ledgerRow))
+        assertEquals(Disposition.DuplicateExact(7), again.rows.single().disposition)
+    }
+
+    /** A real card installment row carries its number in fields, not the title. */
+    @Test fun b6_seriesFieldsAreTheLedgerHint() {
+        val series = ledger(9, "Magalu Fake", -10_000, LocalDate.of(2026, 7, 5)).copy(installmentNumber = 3, totalInstallments = 10)
+        assertEquals(Disposition.DuplicateExact(9), planDirect(listOf("05/07/2026;MAGALU FAKE 3/10;-100,00"), listOf(series)).rows.single().disposition)
+        assertTrue(planDirect(listOf("05/07/2026;MAGALU FAKE 4/10;-100,00"), listOf(series)).rows.single().disposition !is Disposition.DuplicateExact)
+    }
 }
