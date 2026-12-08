@@ -542,16 +542,17 @@ We have no real bank PDFs yet. Real PDFs must never be committed.
 
 ### 8.1 What Arthur must provide
 
-For each bank we want to support (start with the ones Arthur and people close to him use):
+Per bank (lowered by Arthur on 2026-12-08, because the variant generator in §8.2 makes the rest):
 
-- 2 faturas from different months (one with installments, one with an international purchase or
-  a refund if possible).
-- 2 extratos (one with a running balance, if the bank prints it).
-- 1 locked PDF if the bank locks them (Inter).
-- 1 photo/scan PDF of any statement (for OCR).
-- For §6.3: 2 or 3 faturas IN A ROW from the same card, with at least one parcela purchase that
-  runs across them. This is the only way to test "create the series, then match it".
-- For §6.4: 2 extratos in a row where the first one has a scheduled (future) row.
+- **Required: 1 real fatura and 1 real extrato.** Best: a fatura month that has parcelas, a
+  purchase abroad and a refund; an extrato that prints a running balance.
+- **Good to have:** files from a second person at the same bank, or another month that shows a
+  case the first file did not have (extra or virtual card, refund, "próximas faturas").
+- If the bank locks its PDFs: 1 locked PDF.
+- Scanned PDFs: we make our own from the clean files (§8.2), none needed.
+- Consecutive months are no longer required: the generator makes "next month" from one file.
+  For BTG only, where Arthur has his own history, 2 real faturas in a row are used once to check
+  that the generated "next month" matches what the bank really prints.
 
 Banks (Arthur, 2026-12-01): **BTG, Nubank and Banco do Brasil.** These get bank profiles in step 5,
 in this order: BTG, Nubank, Banco do Brasil. Corrected by Arthur on 2026-12-01: the bank he has
@@ -570,20 +571,34 @@ Where: a private folder OUTSIDE the repo, e.g. `~/FinovaPrivateFixtures/<bank>/`
 
 ### 8.2 How we build safe fixtures
 
-1. A local tool `tools/pdf-fixtures/dump` reads a real PDF and writes its text layer with
-   positions to JSON. This runs on Arthur's Mac only. Its output is still private.
-2. A redaction step replaces names, CPF, card numbers, addresses, account/agency numbers, and
-   merchant names with fakes. It scales amounts by a fixed random factor and recomputes totals
-   and balances, so reconciliation stays true.
-3. A generator writes a new PDF from the redacted JSON with the same layout (same x/y positions,
-   similar font). These generated PDFs are the committed fixtures.
-4. Locked fixtures: encrypt a generated PDF with `qpdf --encrypt` and a fake password.
-5. Scanned fixture: render a generated PDF to an image, add noise, wrap it back as a PDF.
+1. **Clean first.** Every real PDF, Arthur's own included, goes through the clean-up page (§8.3)
+   before it reaches the fixture folder. Real PDFs stay in `~/FinovaPrivateFixtures/<bank>/`,
+   never in git.
+2. **Base fixture.** For each cleaned PDF, Arthur checks it once, and we write its
+   expected-rows JSON by hand (date, title, amount, card section, parcela, kind). The §5
+   reconciler must agree with that JSON. The cleaned PDF and its JSON are committed.
+3. **Variant generator** (`tools/pdf-fixtures/variants`, built in step 4c, before the bank profiles that use it). It reuses the
+   clean-up code (MuPDF in place) on a base fixture, with a fixed seed, and writes each variant
+   together with its own expected-rows JSON, because it knows what it wrote. Variants:
+   - **New amounts:** every row amount random, totals and balances rebuilt (same planner as the
+     clean-up page). Tests amount parsing and the totals check on many values.
+   - **More or fewer rows:** the table area is redacted and redrawn at the bank's own column
+     positions and row height, with page breaks where the bank breaks pages. Tests a table that
+     runs over pages, a one-row month, an empty month. Cost: the redrawn table is in Helvetica,
+     the rest of the page stays the bank's.
+   - **Next month:** dates move one month, the statement header dates follow, "parcela n/m"
+     becomes "n+1/m" (rows at m/m drop out), and a few new purchases are added. Tests the §6.3
+     "create the series, then match it" flow and §6.4 scheduled rows without a second real file.
+   - **Year turn:** a December purchase on a January fatura, to test the year rule (§4.3).
+   Variants are made in test setup from the committed base and seed, so they are not committed.
+   **What it cannot do:** invent a layout part the bank prints that no real file showed us (a
+   purchase abroad with USD and IOF, a refund line, an extra card section, "próximas faturas").
+   A test built on a guess tests the guess, so those cases wait for a real file.
+4. Locked fixtures: encrypt a clean PDF with `qpdf --encrypt` and a fake password.
+5. Scanned fixture: render a clean PDF to an image, add noise, wrap it back as a PDF.
 6. A check script (run in tests and before commit) fails if any fixture text matches a CPF
    pattern (`\d{3}\.?\d{3}\.?\d{3}-?\d{2}`), a 16-digit card number, or words from a local
    deny-list of Arthur's real names.
-
-Arthur reviews each generated fixture once before it is committed.
 
 ### 8.3 Friends' PDFs: the clean-up page
 
@@ -750,6 +765,7 @@ until step 8. iOS and Android are done in the same step so they do not drift.
 | 3 | Reconciler + review banner + new row badges | yes | yes | M |
 | 4 | Fatura: header, year rule, payment line, card sections (adicional/virtual), card picker, statement routing, same-card dedupe, paid-statement note, apply with card link | yes | yes | L |
 | 4b | Multi-month: series create + match (§6.3), scheduled rows, recurring match (§6.4), apply/undo with `import_matched_rows` (§6.5) | yes | yes | L |
+| 4c | Variant generator (§8.2 item 3): new amounts, more/fewer rows, next month, year turn; expected-rows JSON per variant | shared tool | shared tool | M |
 | 5 | Bank profiles: BTG (Arthur's own PDFs), then Nubank, then Banco do Brasil (friends' cleaned PDFs, §8.3) | yes | yes | S–M each |
 | 6 | OCR fallback for scanned pages | Vision | ML Kit v2 | M |
 | 7 | Model jobs (§4.4): rescue, second opinion, find sections + accuracy harness | iOS 26+ | — | L |
