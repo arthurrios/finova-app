@@ -42,7 +42,7 @@ enum WalletLedger {
   }
 
   static func category(_ key: String?, type: TransactionType) -> TransactionCategory {
-    TransactionCategory.allCases.first { $0.key == key } ?? (type == .income ? .salary : .miscellaneous)
+    TransactionCategory.stored(key) ?? (type == .income ? .salary : .miscellaneous)
   }
 
   /// An income or expense as a `Transaction`. Transfers, adjustments and split parts are not
@@ -52,7 +52,7 @@ enum WalletLedger {
           e.kind == .income || e.kind == .expense else { return nil }
     let type: TransactionType = e.kind == .income ? .income : .expense
     let cat = category(e.category, type: type)
-    let title = e.title?.isEmpty == false ? e.title! : cat.rawValue.localized
+    let title = e.title?.isEmpty == false ? e.title! : cat.description
     return Transaction(data: UITransactionData(
       id: id(for: e.uuid), title: title, amount: e.amountMinor, dateTimestamp: e.date,
       budgetMonthDate: e.monthAnchor, isRecurring: false, hasInstallments: false,
