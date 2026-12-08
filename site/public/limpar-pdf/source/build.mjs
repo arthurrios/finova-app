@@ -55,7 +55,10 @@ if (process.argv.includes("--site")) {
   // above all the viewport tag, or phones render it at desktop width.
   const wrapped = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-    + '<meta name="robots" content="noindex"></head><body>' + html + "</body></html>";
+    + '<meta name="robots" content="noindex">'
+    // Relative paths (mupdf-wasm.wasm, source/...) must resolve inside /limpar-pdf/ even when
+    // the page is opened as /limpar-pdf with no trailing slash.
+    + '<base href="/limpar-pdf/"></head><body>' + html + "</body></html>";
   writeFileSync(join(site, "index.html"), wrapped);
   copyFileSync(join(dist, "mupdf-wasm.wasm"), join(site, "mupdf-wasm.wasm"));
   for (const f of ["page.html", "words.mjs", "clean-core.mjs", "redact-core.mjs", "build.mjs", "LICENSE.txt"]) {

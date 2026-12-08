@@ -2,10 +2,24 @@
   "hosting": {
     "public": "public",
     "cleanUrls": true,
-    "ignore": ["firebase.json", "**/.*"],
+    "ignore": [
+      "firebase.json",
+      "**/.*"
+    ],
     "redirects": [
-      { "source": "/excluir-conta", "destination": "/delete-account", "type": 301 },
-      { "source": "/privacidade", "destination": "https://finova-privacy-policy.vercel.app/", "type": 301 }
+      {
+        "source": "/excluir-conta",
+        "destination": "/delete-account",
+        "type": 301
+      },
+      {
+        "source": "/privacidade",
+        "destination": "https://finova-privacy-policy.vercel.app/",
+        "type": 301
+      }
+    ],
+    "predeploy": [
+      "test -s \"$PROJECT_DIR/public/limpar-pdf/mupdf-wasm.wasm\" || (echo 'limpar-pdf: mupdf-wasm.wasm is missing. Run: node tools/pdf-cleaner/build.mjs <folder with node_modules> --site' && exit 1)"
     ]
   }
 }
