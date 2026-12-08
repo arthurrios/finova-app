@@ -767,7 +767,7 @@ private fun badge(row: ImportRow): String? {
             RowError.AmountOutOfRange -> stringResource(R.string.import_review_error_amount_out_of_range)
             is RowError.ShortRow -> stringResource(R.string.import_review_error_short_row, error.got, error.expected)
         }
-        Disposition.Insert -> Unit
+        Disposition.Insert, Disposition.BalanceRow -> Unit
     }
     for (warning in row.warnings) parts += stringResource(
         when (warning) {

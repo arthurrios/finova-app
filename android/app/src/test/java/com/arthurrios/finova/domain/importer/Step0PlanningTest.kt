@@ -105,4 +105,32 @@ class Step0PlanningTest {
         assertEquals(ColumnRole.Debit, reversed.schema.roles[3])
         assertEquals(1.0, reversed.confidence.signConvention.score, 0.0)
     }
+
+    // ---- B4 ----
+
+    /** Transaction rows fill only Valor; daily balance rows fill only Saldo. Not a debit/credit pair. */
+    @Test fun b4_balanceColumnNeverJoinsAPair() {
+        val result = plan(
+            """
+            Data;Histórico;Valor;Saldo
+            01/07/2026;MERCADO FAKE;-10,00;
+            01/07/2026;SALDO DO DIA;;990,00
+            02/07/2026;PADARIA FAKE;-20,00;
+            02/07/2026;SALDO DO DIA;;970,00
+            03/07/2026;SALARIO FAKE;500,00;
+            03/07/2026;SALDO DO DIA;;1.470,00
+            """.trimIndent(),
+        )
+        assertEquals(ColumnRole.Amount, result.schema.roles[2])
+        assertEquals(ColumnRole.Balance, result.schema.roles[3])
+        assertTrue(result.failedRows.isEmpty())
+        assertEquals(3, result.rows.count { it.disposition == Disposition.BalanceRow })
+        assertEquals(listOf(-1_000L, -2_000L, 50_000L), result.rows.mapNotNull { it.parsed?.signedCents })
+        // Balance lines are skipped, never failed, and never written even when every row is forced in.
+        val forced = ImportOverrides(byFingerprint = result.rows.associate { it.fingerprint to RowOverride(isIncluded = true, type = TransactionType.Expense) })
+        val resolved = result.resolve(forced)
+        assertEquals(0, resolved.failedCount)
+        assertEquals(3, resolved.skippedCount)
+        assertEquals(3, resolved.rows.size)
+    }
 }

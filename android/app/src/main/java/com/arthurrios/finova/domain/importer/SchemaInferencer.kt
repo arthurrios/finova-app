@@ -316,7 +316,11 @@ object SchemaInferencer {
 
     private fun resolveAmountShape(numeric: List<ColumnProfile>, profiles: List<ColumnProfile>, format: NumberFormatSpec): AmountShape {
         // A. A split debit/credit pair. Exclusivity beats any keyword, and works unlabeled.
-        findMutuallyExclusivePair(numeric, format)?.let { (a, b) ->
+        // A column headed as a balance ("Saldo") or a plain amount ("Valor") is never half of a pair:
+        // a statement whose balance is filled only on "SALDO DO DIA" rows looks mutually exclusive
+        // with its amount column, and read as a pair every balance becomes an expense.
+        val pairable = numeric.filter { keywordRole(it) != ColumnRole.Balance && keywordRole(it) != ColumnRole.Amount }
+        findMutuallyExclusivePair(pairable, format)?.let { (a, b) ->
             // The headers decide when they can. Otherwise the LEFT column is the debit: banks almost
             // always put money out first. That is a guess, so it is scored weak and the mapping
             // screen asks.

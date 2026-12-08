@@ -39,6 +39,7 @@ class ImportPlanner(
             if (columnCount != null && row.cells.size != columnCount) {
                 return@map ImportRow(row.line, row.cells, fingerprint, null, Disposition.Failed(RowError.ShortRow(columnCount, row.cells.size)), null, warnings)
             }
+            if (isBalanceLine(row, schema)) return@map ImportRow(row.line, row.cells, fingerprint, null, Disposition.BalanceRow, null, warnings)
             val parsed = parse(row, schema, warnings)
                 ?: return@map ImportRow(row.line, row.cells, fingerprint, null, Disposition.Failed(failureReason(row, schema)), null, warnings)
             if (numberUnproven) warnings += RowWarning.AmbiguousNumberFormat
@@ -73,6 +74,20 @@ class ImportPlanner(
         if (cleaned.title.isEmpty()) warnings += RowWarning.TitleWasEmpty
         val bankCategory = schema.column(ColumnRole.Category)?.let { row.cells.getOrNull(it) }?.takeIf { it.isNotEmpty() }
         return ParsedRow(date, cents, cleaned, bankCategory)
+    }
+
+    /**
+     * A running-balance line ("SALDO DO DIA", "SALDO ANTERIOR"): the description starts with "saldo".
+     * With no description column, any text cell that does.
+     */
+    private fun isBalanceLine(row: SourceRow, schema: ResolvedSchema): Boolean {
+        fun saysBalance(text: String?) = text?.normalizedForSearch()?.trim()?.let { it == "saldo" || it.startsWith("saldo ") } == true
+        val description = cell(row, schema, ColumnRole.Description)
+        if (description != null) return saysBalance(description)
+        if (schema.dateColumnCarriesDescription) {
+            return saysBalance(cell(row, schema, ColumnRole.Date)?.let { DateFieldParser.parseLeadingDate(it)?.remainder })
+        }
+        return row.cells.any { saysBalance(it) }
     }
 
     private fun cell(row: SourceRow, schema: ResolvedSchema, role: ColumnRole) = schema.column(role)?.let { row.cells.getOrNull(it) }

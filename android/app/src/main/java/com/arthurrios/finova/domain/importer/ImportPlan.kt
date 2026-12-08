@@ -52,6 +52,8 @@ sealed interface Disposition {
      */
     data class DuplicateInFile(val firstRowId: Int) : Disposition
     data object AlreadyImported : Disposition
+    /** A balance line ("SALDO DO DIA", "SALDO ANTERIOR"): not a transaction, skipped (iOS `balanceRow`). */
+    data object BalanceRow : Disposition
     data class NeedsDecision(val decision: RowDecision) : Disposition
     data class Failed(val error: RowError) : Disposition
 
@@ -96,6 +98,7 @@ data class ImportPlan(
         var skipped = 0
         var failed = 0
         for (row in rows) {
+            if (row.disposition is Disposition.BalanceRow) { skipped++; continue }
             val parsed = row.parsed
             if (parsed == null) { failed++; continue }
             val override = overrides.byFingerprint[row.fingerprint]
@@ -158,6 +161,7 @@ data class ImportOverrides(
             is Disposition.DuplicateLikely -> includeLikelyDuplicates
             is Disposition.DuplicateExact -> includeExactDuplicates
             Disposition.AlreadyImported -> false
+            Disposition.BalanceRow -> false
             // Settled by stating the row's direction; otherwise it stays out.
             is Disposition.NeedsDecision -> override?.type != null
             is Disposition.Failed -> false
