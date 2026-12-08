@@ -94,12 +94,17 @@ object SchemaInferencer {
         val modalCount = tableWidth(rows)
         if (modalCount < 2) return null
 
-        // Preamble lines are the rows before the first row of the table's width.
-        val preambleRows = rows.indexOfFirst { it.cells.size == modalCount && !it.isBlank() }
+        // The start of the table. A header named in words wins anywhere in the first rows; failing
+        // that, the first row of the table's width that is at least half filled. Excel pads every
+        // line to the same width ("Extrato;;;;"), so width alone cannot tell a preamble from data.
+        val keywordHeader = rows.take(HEADER_SEARCH_ROWS).indexOfFirst { it.cells.size == modalCount && isNamedHeader(it) }
+        val preambleRows = if (keywordHeader >= 0) keywordHeader
+            else rows.indexOfFirst { it.cells.size == modalCount && it.cells.count { c -> c.isNotBlank() } * 2 >= modalCount }
         if (preambleRows < 0) return null
         val shaped = rows.drop(preambleRows).filter { it.cells.size == modalCount && !it.isBlank() }
 
-        val (hasHeader, headerConfidence) = detectHeader(shaped)
+        val (hasHeader, headerConfidence) = if (keywordHeader >= 0) true to SubConfidence.proof("a row in the first lines names columns we recognise")
+            else detectHeader(shaped)
         val layout = split(rows, modalCount, preambleRows, hasHeader)
         val headerRow = layout.headerRow
         val dataRows = layout.dataRows
@@ -188,6 +193,23 @@ object SchemaInferencer {
     }
 
     // ---- Header --------------------------------------------------------------------------------
+
+    private const val HEADER_SEARCH_ROWS = 10
+
+    /**
+     * A row that names its columns: no dates or numbers, and at least two cells (and half the filled
+     * ones) match a column keyword exactly or as a word ("Data", "Valor (R$)").
+     */
+    private fun isNamedHeader(row: SourceRow): Boolean {
+        val filled = row.cells.filter { it.isNotBlank() }
+        if (filled.size < 2) return false
+        if (filled.any { DateFieldParser.dateHitRate(listOf(it)) > 0.0 || AmountParser.parseOrNull(it, NumberFormatSpec.PtBR) != null }) return false
+        val recognised = filled.count { cell ->
+            val folded = cell.normalizedForSearch().trim()
+            Keywords.values.any { list -> list.any { keyword -> folded == keyword || folded.split(' ', '/', '(', ')', '-', '.').contains(keyword) || (keyword.contains(' ') && folded.contains(keyword)) } }
+        }
+        return recognised >= 2 && recognised * 2 >= filled.size
+    }
 
     private fun detectHeader(rows: List<SourceRow>): Pair<Boolean, SubConfidence> {
         val first = rows.firstOrNull()

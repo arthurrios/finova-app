@@ -51,4 +51,29 @@ class Step0PlanningTest {
         assertEquals(3, failed.id)
         assertEquals(Disposition.Failed(RowError.ShortRow(expected = 3, got = 4)), failed.disposition)
     }
+
+    // ---- B9 ----
+
+    /** Excel pads every line with `;`, so the preamble has the data's width. The header is still found. */
+    @Test fun b9_paddedPreambleIsSkippedAndTheHeaderFound() {
+        val result = plan(
+            """
+            Extrato de conta corrente;;;
+            Cliente FULANO FAKE;;;
+            ;;;
+            Data;Descrição;Débito;Crédito
+            01/07/2026;MERCADO FAKE;10,00;
+            02/07/2026;PADARIA FAKE;20,00;
+            03/07/2026;SALARIO FAKE;;500,00
+            04/07/2026;LOJA FAKE;30,00;
+            """.trimIndent(),
+        )
+        assertTrue(result.schema.hasHeaderRow)
+        assertEquals(3, result.schema.preambleRows)
+        assertTrue(result.failedRows.isEmpty())
+        assertEquals(4, result.rows.size)
+        assertEquals(ColumnRole.Debit, result.schema.roles[2])
+        assertEquals(ColumnRole.Credit, result.schema.roles[3])
+        assertEquals(listOf(-1_000L, -2_000L, 50_000L, -3_000L), result.rows.map { it.parsed?.signedCents })
+    }
 }
