@@ -1,6 +1,6 @@
 # Custom categories (Finova 2.0): plan, iOS + Android
 
-Status: plan only. No app code changed. Written 2026-12-08 on `claude/custom-categories-plan-6c67a6`,
+Status: plan only. Arthur answered the questions on 2026-12-08 (§5). No app code changed. Written 2026-12-08 on `claude/custom-categories-plan-6c67a6`,
 which sits on top of `feature/usd-wallet` (8a08ddb3). Line numbers are from that commit.
 
 Arthur's decision (option A): a user can create categories (name, icon, colour) and can rename, hide and
@@ -83,7 +83,7 @@ category; "Special" = they test for one named default.
 | Notifications | `Core/Utils/InstallmentNotificationManager.swift:54`, `RecurringNotificationManager.swift:54`, `MonthlyNotificationManager.swift:372` | Only pass `category.key` into the series model. No category **name** in any notification text. |
 | Coach marks | `Core/CoachMarks/*` | No category list. Not affected. |
 | Demo seed | `Core/Utils/DemoSeedDatasets.swift`, `DemoSeedGenerator.swift:225,262,331-351,479,531` | Built-in cases only. Keeps working. |
-| Localization | `Finova/Resources/Localizable.xcstrings`: 29 `category.*` keys, `en` + `pt-BR` | Built-in names stay here. User names are stored text, never localized or machine-translated. |
+| Localization | `Finova/Resources/Localizable.xcstrings`: 29 `category.*` keys, `en` + `pt-BR` | Built-in names stay here. User-typed names are machine-translated on device, like tag names (§3.4). |
 | Widgets | none (no widget target in the repo) | — |
 | Search | no free-text search on category names (filters are chips) | — |
 
@@ -144,6 +144,7 @@ New migration `migrateCategoriesTable()` in `DBHelper.initializeDatabase()` righ
 | name | TEXT | `NULL` = use the localized default name. Set = user's name (built-in rename or custom). |
 | icon_asset | TEXT | `NULL` = built-in default icon. Else an asset name from the icon library (§3.3). |
 | color_index | INTEGER | Index into `AllocationTagPalette.entries` (8 colours). `NULL` = magenta, today's look. Built-ins seed `NULL`, so nobody's screen changes until they pick a colour. |
+| name_language | TEXT | BCP-47 code of the language `name` was typed in (the phone's language at save time, e.g. `pt-BR`). `NULL` when `name` is `NULL`. Synced with the row: it is a fact about the text. Used as the translation source (§3.4). |
 | sort_order | INTEGER NOT NULL | seeded 0…26 in today's enum order |
 | is_hidden | INTEGER NOT NULL DEFAULT 0 | |
 | + the wallet tables' sync block | | `user_id, created_at, updated_at, is_deleted, ck_record_id, ck_modified_at, ck_system_fields, sync_status, rev, rev_device` (copy the `sync` string from `migrateWalletTables`, `DBHelper.swift:6306-6310`) |
@@ -295,7 +296,9 @@ Copy of `AllocationTagEditView` layout (header, name field, icon grid, optional 
 - **Icon**: grid from a new static `CategoryIconLibrary.assetNames` (iOS) / `CategoryIconLibrary.kt`
   (Android). It replaces the `allCases.map(\.iconName)` list at `AllocationTagEditView.swift:17`, so the
   tag icon list stops depending on the category list. Built-in edit has "Reset to default" for name and
-  icon.
+  icon. Q3 = A: the library adds about 24 Lucide icons (pets, kids, car, home, coffee, games, music,
+  books, phone, gym, beauty, bar, bike, plant, tools, baby, gift card, parking, fuel, laundry,
+  streaming, ticket, medicine, work) as iOS imagesets and Android vector drawables. Tags get them too.
 - **Colour** (in scope, Arthur's decision): a row of 9 swatches: "Magenta (default)" + the 8
   `AllocationTagPalette` colours, same control as the tag edit screen. Shown as the icon tint (the
   `ink` tone on light surfaces) in the transaction list, pickers, Categories list, allocation rows and
@@ -304,7 +307,56 @@ Copy of `AllocationTagEditView` layout (header, name field, icon grid, optional 
 - Built-in rows: rename + icon + reset. No delete.
 - Max 100 custom categories (keeps pickers usable; error text if reached).
 
-### 3.4 States
+### 3.4 Names in every language (Q5 = B)
+
+Arthur's decision: a user-typed name (custom category, or a renamed default) is shown translated into
+the phone's language, with the same on-device model that already translates tag names.
+
+What exists today (iOS only):
+- `Core/Services/Translation/`: `TagNameTranslating` (protocol), `AppleTagNameTranslator` (Apple
+  Translation framework, iOS 26, on device), `AllocationTagTranslationCoordinator` (runs a pass when the
+  tag set changes or the app comes forward; never on render; never shows the download sheet by itself),
+  `TagLanguageDownloadPresenter`, `TranslationPair`.
+- `Core/Services/TagTranslationCache.swift`: device-local cache of translations, source languages and
+  per-language **overrides** (a name the user typed by hand to fix a bad translation). Deliberately not
+  synced.
+- `Core/Models/AllocationTag+DisplayName.swift`: synchronous `displayName` = override ?? cached
+  translation ?? typed name. Settings has the "Translate tag names" switch and a language download row
+  (`Scenes/Settings/SettingsView.swift:104-124`).
+- Android: **not ported** (`ui/settings/SettingsViewModel.kt:29` says "tag translation is iOS 26 only
+  and not ported").
+
+Plan for categories:
+1. Generalize, do not copy. Rename `TagTranslationCache` → `NameTranslationCache` with a namespace in
+   the key (`tag|…`, `category|…`); keep the old tag keys readable (one-time key migration on load,
+   or keep the tag prefix as is and add a category prefix). Rename the coordinator to
+   `NameTranslationCoordinator`; its work list = tags + categories. Same triggers: tag set changed,
+   `.categoriesDidChange`, app came forward.
+2. Source language: `Categories.name_language` (stored at save). Better than guessing: a short word
+   like "Pets" is a weak input for the language recognizer. The tag code's recognizer stays as the
+   fallback for rows with no `name_language`.
+3. `Category.name` resolution becomes: user override for this language ?? cached machine translation
+   (if the switch is on and `name_language` ≠ phone language) ?? typed name ?? localized default.
+   Synchronous, from memory, same as tags (it is on the cell layout path).
+4. Built-in names with no rename: the app ships only `en` and `pt-BR`. In any other phone language,
+   translate the English default name with the same pass (source `en`). This is what makes "works in
+   any language" true for the defaults too.
+5. Edit screen: like the tag edit screen, the name field shows the machine result as placeholder and
+   lets the user type an override for the current language ("Name in English", etc.).
+6. One switch for both: rename the Settings row to "Translate names" (tags and categories); the
+   download row covers both.
+7. Duplicate check (§3.3) compares **shown** names in the current language, so a translated custom
+   name cannot collide with a default.
+8. Translation changes only what is shown. The stored key never changes, so budgets, tags and sync are
+   untouched.
+9. Older iOS (before 26) or switch off: the typed name shows as typed. Nothing breaks.
+
+Android: port the same design with ML Kit on-device translation (`com.google.mlkit:translate`, models
+download per language, about 30 MB each, Wi-Fi by default). Port tags and categories together, so
+both platforms behave the same. New dependency → note it in the Play data-safety form (on-device
+only, no data leaves the phone).
+
+### 3.5 States
 
 | State | What the user sees |
 |---|---|
@@ -316,12 +368,14 @@ Copy of `AllocationTagEditView` layout (header, name field, icon grid, optional 
 | DB write fails | Standard error toast the app already uses; no partial state (single SQL transaction). |
 | Unknown key on a row | Grey dollar icon + "Unknown category". Editing it lets the user pick a real one. |
 
-### 3.5 Copy (both languages, new `.xcstrings` / `strings.xml` keys)
+### 3.6 Copy (both languages, new `.xcstrings` / `strings.xml` keys)
 
 `categories.title`, `categories.new`, `categories.section.shown`, `categories.section.hidden`,
 `categories.edit.name`, `categories.edit.icon`, `categories.edit.reset`, `categories.error.duplicate`,
 `categories.error.duplicateHidden`, `categories.error.limit`, `categories.delete.inUse.title/body`,
-`categories.unknown`, `categories.footer.empty`, `settings.categories.title`.
+`categories.unknown`, `categories.footer.empty`, `settings.categories.title`,
+`categories.edit.nameInLanguage.format`, `settings.translateNames.title` (replaces
+`settings.translateTags.title`).
 
 ---
 
@@ -340,12 +394,13 @@ visible behaviour.
 | 2 | `Categories` table + seed migration + `CategoryRepository` (CRUD, soft delete, `isInUse`). Not used by UI yet. | DB tests on a temp file: fresh install seeds 27; second launch seeds nothing; a renamed/hidden row survives relaunch; old DB without the table migrates. | Low. Additive table. |
 | 3 | `CategoryCatalog` (cache + `.categoriesDidChange`) and switch all **lookups** (key → name/icon) to it: `TransactionCell`, donut, budget card, history, explainer, import row, wallet UI. | Snapshot tests for budget card / donut unchanged (`BudgetCardSnapshotTests`, `AllocationTagStripSnapshotTests`). | Medium. Snapshot diffs show any drift. Watch performance: lookup is on cell layout path, so the catalog must be a dictionary read, no DB hit. |
 | 4 | Switch all **lists** to the catalog: add-transaction picker (`AddTransactionModalView`, `Input.swift`), add-allocation, wallet forms (also fix the match-by-localized-name at `WalletForms.swift:772,781` to match by key), filters, tag-assign list, import review picker. `TransactionFilters.categories` → `Set<CategoryKey>`. | Existing filter, allocation and import tests; new test that `pickable` drops creditCard/transfer as today. | Medium. Many screens; behaviour must be identical. |
-| 5 | `CategoryIconLibrary` static list; tag edit screen uses it. | `AllocationTagScenesSnapshotTests` unchanged. | Low. |
+| 5 | `CategoryIconLibrary` static list + the ~24 new Lucide icons (Q3 = A); tag edit screen uses it. | `AllocationTagScenesSnapshotTests` updated for the larger grid; every asset name in the library loads (`UIImage(named:) != nil`). | Low. |
 | 6 | Settings → Categories list: rename, icon, hide/show, reorder, colour for **built-ins only** (no create yet). | VM tests: reorder writes `sort_order`; hide removes from `pickable` but not from totals (budget + history with a hidden category). Snapshot of the list. | Medium. First visible change. Hidden-still-counts test is the key one. |
-| 7 | Create custom category (Settings + "New category…" in pickers), name rules, duplicates, limit. Delete when unused; hide-only when used. | VM tests for every rule in §3.3/§3.4; end-to-end: create → add transaction → allocation → tag → donut segment → filter → history. | Medium. |
+| 7 | Create custom category (Settings + "New category…" in pickers), name rules, duplicates, limit. Delete when unused; hide-only when used. | VM tests for every rule in §3.3/§3.5; end-to-end: create → add transaction → allocation → tag → donut segment → filter → history. | Medium. |
+| 7b | Translation (§3.4): generalize cache + coordinator, `name_language`, override field, built-in names for unshipped languages, one Settings switch. | Existing tag translation tests still green; new: category name resolves override → translation → typed; rename re-queues; switch off shows typed name; tags keep their cached translations after the cache rename. | Medium. The tag cache rename must not drop users' tag overrides (they are not regenerable). |
 | 8 | Import: rails and merchant rules stay on built-ins; history matcher (`FoundationModelsCategorizer.swift:200`) and deterministic history already return keys, so custom categories learned from past choices flow through. `GenerableCategory` stays built-in only (see note below). | `ImportPlanningTests` with a custom-category history row. | Low (import is hidden in 1.6.0; tell the PDF-import session). |
 | 9 | Demo seed: one custom category ("Pets", paw icon) for store screenshots. | Demo build seeds and shows it. | Low. |
-| 10 | (Only if Q2 = B) "Move items to…, then delete": one SQL transaction updating `Transactions`, `BudgetAllocations`, wallet tables; merge allocations that collide in a month by adding amounts; mark rows `sync_status = 'pending'`; **reconcile notifications** for every moved recurring/installment series (the category key is part of the series model; memory: notification-lifecycle, notification-cancel-blocks-per-row: cancel in one batch, not per row). | Tests: collision merge, recurring series, notifications rescheduled once per series. | **High.** Touches money rows, series and notifications. That is why it is optional. |
+| 10 | **Not doing (Q2 = A).** Kept for reference: (Only if Q2 = B) "Move items to…, then delete": one SQL transaction updating `Transactions`, `BudgetAllocations`, wallet tables; merge allocations that collide in a month by adding amounts; mark rows `sync_status = 'pending'`; **reconcile notifications** for every moved recurring/installment series (the category key is part of the series model; memory: notification-lifecycle, notification-cancel-blocks-per-row: cancel in one batch, not per row). | Tests: collision merge, recurring series, notifications rescheduled once per series. | **High.** Touches money rows, series and notifications. That is why it is optional. |
 
 Note on the on-device model: `@Generable enum GenerableCategory` is compile-time, so custom
 categories cannot be in it. A `DynamicGenerationSchema` with an `anyOf` of current keys could do it
@@ -362,6 +417,7 @@ later. Not needed for 2.0: the user's own history already maps merchants to thei
 | A5 | Settings → Categories (list, reorder, hide, rename, icon). | Compose UI test + emulator screenshots per screen (memory: android-native-components). | Medium. |
 | A6 | Create / delete-unused / hide-used. | Same rules as iOS 7. | Medium. |
 | A7 | Debug seed adds "Pets". | — | Low. |
+| A8 | Port name translation (§3.4) with ML Kit: tags and categories, Settings switch + download row. | Unit tests with a fake translator (same cases as iOS 7b); emulator screenshots in a third language. | Medium. New dependency and model downloads. |
 
 ### Cross-cutting
 
@@ -374,7 +430,17 @@ later. Not needed for 2.0: the user's own history already maps merchants to thei
 
 ---
 
-## 5. Open questions for Arthur
+## 5. Decisions (Arthur, 2026-12-08)
+
+| Q | Answer | Effect on the plan |
+|---|---|---|
+| Q1 colour | A: icon tint only, donut stays magenta | §3.3 as written |
+| Q2 delete in use | A: not allowed, offer Hide | step 10 dropped |
+| Q3 icons | A: add ~24 Lucide icons | step 5 |
+| Q4 income/expense | A: no type per category | no change |
+| Q5 names | B, via the on-device translation model already used for tag names | §3.4, steps 7b and A8 |
+
+## 5a. The questions as asked
 
 **Q1. Where a category colour shows.** Colour is in scope (your decision). Today every category icon
 and the donut are magenta, and the tag ring uses tag colours.
