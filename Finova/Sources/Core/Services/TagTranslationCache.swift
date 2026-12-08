@@ -183,6 +183,15 @@ final class TagTranslationCache {
         flush(sources, Self.sourceKeyPrefix)
     }
 
+    /// Drops a recorded source language, so the next pass works it out again.
+    func removeSourceLanguage(forTagId tagId: String, name: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard loadIfNeeded() else { return }
+        guard sources.removeValue(forKey: sourceKey(tagId: tagId, name: name)) != nil else { return }
+        flush(sources, Self.sourceKeyPrefix)
+    }
+
     // MARK: - User overrides
 
     /// A display name the user typed to replace a machine translation.

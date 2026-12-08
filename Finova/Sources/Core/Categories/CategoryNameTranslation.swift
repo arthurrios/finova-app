@@ -96,6 +96,40 @@ enum CategoryNameTranslation {
     /// Hooks the catalog up to the translations. Call once at launch.
     static func install(on catalog: CategoryCatalog = .shared) {
         catalog.nameResolver = { entry, text in displayName(for: entry, text: text) }
+        catalog.afterReload = { catalog in repairNameLanguagesOnce(catalog: catalog) }
+    }
+
+    // MARK: - Data fix (2.0 builds before the fix)
+
+    static let repairDoneKeyPrefix = "categoryNameLanguageRepair_v1_"
+
+    /// Early 2.0 builds saved every typed name with the phone's language, so a Portuguese name on
+    /// an English phone counted as English and was never translated. Once per user, this works the
+    /// language out again from the text (nil when unsure, so the pass guesses) and drops the
+    /// language the pass had recorded for it. Only the name-language column changes.
+    static func repairNameLanguagesOnce(
+        catalog: CategoryCatalog,
+        cache: TagTranslationCache = .shared,
+        defaults: UserDefaults = .standard,
+        detect: (String) -> String? = { CategoryCatalog.detectNameLanguage($0) }
+    ) {
+        guard let user = catalog.repositoryUser, !user.isEmpty else { return }
+        let doneKey = repairDoneKeyPrefix + user
+        guard !defaults.bool(forKey: doneKey) else { return }
+        // Set first: the reload below runs this hook again.
+        defaults.set(true, forKey: doneKey)
+
+        var changed = false
+        for entry in catalog.allEntries {
+            guard let typed = entry.customName, !typed.isEmpty else { continue }
+            let detected = detect(typed)
+            guard detected != entry.nameLanguage else { continue }
+            if catalog.repairNameLanguage(detected, for: entry.category) {
+                cache.removeSourceLanguage(forTagId: cacheId(entry.category), name: typed)
+                changed = true
+            }
+        }
+        if changed { catalog.reload() }
     }
 
     /// Drops a deleted category's translations and override, so a reused key starts clean.

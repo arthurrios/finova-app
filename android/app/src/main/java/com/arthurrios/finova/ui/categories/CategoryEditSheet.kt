@@ -55,15 +55,11 @@ import com.arthurrios.finova.ui.dashboard.label
 import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaType
 import com.arthurrios.finova.ui.theme.Spacing
-import java.util.Locale
 import kotlinx.coroutines.launch
 
 /** The name each live category shows on screen, for the duplicate check. */
 internal fun shownNameOf(context: Context): (com.arthurrios.finova.domain.model.CategoryEntry) -> String =
     { entry -> categoryName(entry.category, entry, context) }
-
-/** The phone's language as a BCP 47 tag: the language a typed name is stored in. */
-internal fun typingLanguage(): String = Locale.getDefault().toLanguageTag()
 
 /**
  * Port of the iOS CategoryEditViewController: name, icon and colour, for a new category
@@ -111,9 +107,9 @@ fun CategoryEditSheet(
             val icon = iconAsset.takeUnless { builtIn != null && it == CategoryIconLibrary.defaultAsset(builtIn) }
             val result = runCatching {
                 if (editing == null) {
-                    repo.create(name, icon, colorIndex, typingLanguage(), shownNameOf(context))
+                    repo.create(name, icon, colorIndex, language = null, shownName = shownNameOf(context))
                 } else {
-                    repo.update(editing, name, icon, colorIndex, typingLanguage(), defaultName, shownNameOf(context))
+                    repo.update(editing, name, icon, colorIndex, language = null, defaultName = defaultName, shownName = shownNameOf(context))
                     editing
                 }
             }
