@@ -75,6 +75,17 @@ enum DeterministicIdentity {
         v5("installment|\(parentUuid)|\(installmentNumber)")
     }
 
+    /// One wallet repeat month per (series, month). Its own prefix: a wallet row never shares a
+    /// uuid with a Transactions row of the same series shape.
+    static func walletRecurringInstance(seriesUuid: String, monthDate: Int) -> String {
+        v5("walletinstance|\(seriesUuid)|\(monthDate)")
+    }
+
+    /// One wallet installment per (series, installment number).
+    static func walletInstallment(seriesUuid: String, installmentNumber: Int) -> String {
+        v5("walletinstallment|\(seriesUuid)|\(installmentNumber)")
+    }
+
     /// One allocation instance per (series, month).
     static func allocationInstance(parentUuid: String, monthDate: Int) -> String {
         v5("allocinstance|\(parentUuid)|\(monthDate)")

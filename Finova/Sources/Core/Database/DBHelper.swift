@@ -6390,6 +6390,9 @@ class DBHelper {
             ("installment_number", "INTEGER"), ("total_installments", "INTEGER"),
             ("original_amount_minor", "INTEGER"), ("business_day_rule", "TEXT"), ("unadjusted_date", "INTEGER"),
             ("credit_card_uuid", "TEXT"), ("statement_uuid", "TEXT"),
+            // A repeat that was stopped ("delete this and next"): the last month it keeps. The
+            // top-up never makes months after it.
+            ("series_end_period", "INTEGER"),
         ] {
             try addColumnIfNotExists(table: "WalletEntries", column: column, definition: definition)
         }

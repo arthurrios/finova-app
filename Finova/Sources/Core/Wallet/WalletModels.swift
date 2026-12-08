@@ -78,7 +78,9 @@ struct WalletEntry: Equatable {
   var statementUuid: String? = nil
 
   var signedAmount: Int { kind == .adjustment ? amountMinor : kind.sign * amountMinor }
-  var monthAnchor: Int { Date(timeIntervalSince1970: TimeInterval(date)).monthAnchor }
+  /// The month the entry counts in: a series row counts in the month it was scheduled for (a
+  /// business-day shift can move its date into the next month), any other row in its date's month.
+  var monthAnchor: Int { series?.period ?? Date(timeIntervalSince1970: TimeInterval(date)).monthAnchor }
 }
 
 enum WalletSeriesKind: String {
@@ -97,6 +99,9 @@ struct WalletSeriesInfo: Equatable {
   var totalInstallments: Int? = nil
   /// Installments: the full purchase amount.
   var originalAmountMinor: Int? = nil
+  /// Repeat only: the last month the series runs to, set when "this and next months" or "all" is
+  /// deleted. Nil = runs on (topped up to the horizon).
+  var endPeriod: Int? = nil
 }
 
 /// One side of a transfer: the main balance or a wallet.

@@ -49,6 +49,8 @@ final class WalletService {
   var user: String? { userProvider() }
   private var nowEpoch: Int { Int(now().timeIntervalSince1970) }
   var nowEpochValue: Int { nowEpoch }
+  /// The service's clock (tests set it), for the series extension.
+  var nowDate: Date { now() }
 
   /// For the split-income extension (another file).
   func notifyChanged(mainLedger: Bool = false) { changed(mainLedger: mainLedger) }
@@ -433,22 +435,23 @@ final class WalletService {
 
   // MARK: - Rows
 
-  private func insert(_ e: WalletEntry) -> Bool {
+  /// One row as it is. Callers check the entry first (the series extension writes many at once).
+  func insert(_ e: WalletEntry) -> Bool {
     db.runStatement("""
       INSERT INTO WalletEntries (uuid, wallet_uuid, kind, amount_minor, date, title, category,
         transfer_uuid, rate_micros, counter_currency, counter_amount_minor, user_id, created_at, updated_at,
         market_rate_micros, cost_spread_micros, cost_fee_bps, cost_iof_bps, cost_fixed_fee_minor,
         cost_fixed_fee_currency, fee_main_minor, iof_main_minor,
         series_uuid, series_kind, series_period, installment_number, total_installments, original_amount_minor,
-        business_day_rule, unadjusted_date, credit_card_uuid, statement_uuid)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        business_day_rule, unadjusted_date, credit_card_uuid, statement_uuid, series_end_period)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
       """, [e.uuid, e.walletUuid, e.kind.rawValue, e.amountMinor, e.date, e.title, e.category,
             e.transferUuid, e.rateMicros, e.counterCurrency, e.counterAmountMinor, user, nowEpoch, nowEpoch,
             e.marketRateMicros, e.costs?.spreadMicros, e.costs?.feeBps, e.costs?.iofBps,
             e.costs?.fixedFeeMinor, e.costs?.fixedFeeCurrency, e.feeMainMinor, e.iofMainMinor,
             e.series?.uuid, e.series?.kind.rawValue, e.series?.period, e.series?.installmentNumber,
             e.series?.totalInstallments, e.series?.originalAmountMinor,
-            e.businessDayRule?.rawValue, e.unadjustedDate, e.creditCardUuid, e.statementUuid])
+            e.businessDayRule?.rawValue, e.unadjustedDate, e.creditCardUuid, e.statementUuid, e.series?.endPeriod])
   }
 
   static func wallet(from r: [String: Any]) -> Wallet? {
@@ -498,7 +501,8 @@ final class WalletService {
           let period = r["series_period"] as? Int else { return nil }
     return WalletSeriesInfo(
       uuid: uuid, kind: kind, period: period, installmentNumber: r["installment_number"] as? Int,
-      totalInstallments: r["total_installments"] as? Int, originalAmountMinor: r["original_amount_minor"] as? Int)
+      totalInstallments: r["total_installments"] as? Int, originalAmountMinor: r["original_amount_minor"] as? Int,
+      endPeriod: r["series_end_period"] as? Int)
   }
 }
 
