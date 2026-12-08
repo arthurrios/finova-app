@@ -1,0 +1,487 @@
+<meta charset="utf-8">
+<title>Finova PDF Cleaner</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap">
+<style>
+/* Finova's own design system (Finova/Sources/Core/Constants): Colors, Fonts (Lato), Metrics
+   (4 px grid, 48 px controls), CornerRadius. The app is light-only, so this page is too.
+   Layout: one narrow column of cards, like a Finova settings screen. */
+:root {
+  --gray100: #F9FBF9; --gray200: #EFF0EF; --gray300: #E5E6E5; --gray400: #A1A2A1;
+  --gray500: #676767; --gray600: #494A49; --gray700: #0F0F0F;
+  --magenta: #DA4BDD; --magenta-low: rgba(220, 84, 222, 0.05);
+  --green: #1FA342; --green-low: rgba(31, 163, 66, 0.06);
+  --red: #D93A4A; --red-low: rgba(217, 58, 74, 0.06);
+  --amber: #F59E0B;
+  --font: "Lato", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --r-small: 4px; --r-large: 8px; --r-xl: 12px;
+  color-scheme: light;
+}
+[hidden] { display: none !important; }
+body {
+  background: var(--gray200); color: var(--gray700); font-family: var(--font); font-size: 14px; line-height: 1.45;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 48px;
+}
+main { max-width: 720px; margin: 0 auto; display: grid; gap: 16px; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 14px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gray600); }
+.brand::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--magenta); }
+h1 { font-size: 28px; font-weight: 900; line-height: 1.15; margin: 0; text-wrap: balance; }
+h2 { font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; margin: 0; color: var(--gray600); }
+p { margin: 0; max-width: 65ch; }
+.lede { font-size: 16px; color: var(--gray600); }
+.promise { display: flex; gap: 8px; align-items: center; font-weight: 700; color: var(--green); background: var(--green-low); border: 1px solid rgba(31, 163, 66, 0.25); border-radius: var(--r-large); padding: 12px; }
+section.card { background: var(--gray100); border: 1px solid var(--gray300); border-radius: var(--r-xl); padding: 20px; display: grid; gap: 12px; min-width: 0; }
+label { font-weight: 700; font-size: 14px; }
+.hint { color: var(--gray500); font-size: 12px; }
+ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+input[type=file], input[type=password], textarea {
+  font: inherit; font-size: 16px; color: var(--gray700); background: var(--gray200); border: 1px solid var(--gray300);
+  border-radius: var(--r-large); padding: 12px; width: 100%; box-sizing: border-box; min-height: 48px;
+}
+textarea { min-height: 80px; resize: vertical; font-family: var(--mono); font-size: 13px; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+button {
+  font: inherit; font-size: 16px; font-weight: 700; border-radius: var(--r-large); min-height: 48px; padding: 0 20px; cursor: pointer;
+  border: 1px solid var(--magenta); background: var(--magenta-low); color: var(--magenta);
+}
+button.primary { background: var(--magenta); color: var(--gray100); }
+button:disabled { color: var(--gray400); border-color: var(--gray400); background: var(--gray600); cursor: not-allowed; }
+button.primary:disabled { color: var(--gray400); }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--magenta); outline-offset: 2px; }
+.choice { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; background: var(--gray100); border: 1px solid var(--gray300); border-radius: var(--r-large); padding: 12px; cursor: pointer; }
+.choice:has(input:checked) { border-color: var(--magenta); background: var(--magenta-low); }
+.choice input { accent-color: var(--magenta); margin-top: 3px; }
+.choice strong { display: block; }
+.status { border-radius: var(--r-large); padding: 12px; font-weight: 700; border: 1px solid transparent; }
+.status.ok { background: var(--green-low); color: var(--green); border-color: rgba(31, 163, 66, 0.25); }
+.status.bad { background: var(--red-low); color: var(--red); border-color: rgba(217, 58, 74, 0.25); }
+.status.info { background: var(--gray200); color: var(--gray500); }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 16px; margin: 0; }
+.stats div { display: grid; }
+.stats dt { color: var(--gray500); font-size: 12px; }
+.stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pages { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 640px) { .pages { grid-template-columns: 1fr; } }
+.pages figure { margin: 0; display: grid; gap: 6px; min-width: 0; }
+.pages figcaption { font-size: 10px; font-weight: 700; color: var(--gray500); text-transform: uppercase; letter-spacing: 0.06em; }
+.pages canvas { width: 100%; height: auto; border: 1px solid var(--gray300); border-radius: var(--r-small); background: #fff; }
+pre.text { margin: 0; max-height: 320px; overflow: auto; background: var(--gray200); border-radius: var(--r-large); padding: 12px; font-family: var(--mono); font-size: 12px; white-space: pre; }
+details summary { cursor: pointer; font-weight: 700; color: var(--magenta); }
+select { font: inherit; color: var(--gray700); background: var(--gray200); border: 1px solid var(--gray300); border-radius: var(--r-large); padding: 8px 10px; min-height: 40px; }
+.leaks { margin: 0; padding-left: 20px; font-family: var(--mono); font-size: 12px; }
+a { color: var(--magenta); }
+@media (prefers-reduced-motion: no-preference) { button { transition: filter 0.15s; } button:hover:not(:disabled) { filter: brightness(1.06); } }
+</style>
+
+<main>
+  <header style="display:grid;gap:12px">
+    <span class="brand">Finova</span>
+    <h1>Limpar um PDF de banco</h1>
+    <p class="lede">Esta página troca seus dados pessoais, os nomes e os valores do seu extrato ou fatura por dados falsos. Depois você salva um PDF limpo para mandar ao Arthur.</p>
+    <p class="promise">🔒 Tudo acontece neste aparelho. O seu PDF não é enviado para lugar nenhum.</p>
+  </header>
+
+  <section class="card" aria-labelledby="s1">
+    <h2 id="s1">1. Escolha o PDF</h2>
+    <input type="file" id="file" accept="application/pdf,.pdf">
+    <div class="row">
+      <span class="hint">Sem um PDF agora?</span>
+      <button type="button" id="sample">Testar com uma fatura de exemplo</button>
+    </div>
+    <div id="pwBox" hidden style="display:grid;gap:6px">
+      <label for="pw">Este PDF tem senha</label>
+      <input type="password" id="pw" autocomplete="off">
+      <span class="hint" id="pwHint">A senha fica só na memória desta página. Ela não é salva.</span>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="s2">
+    <h2 id="s2">O que a página troca sozinha</h2>
+    <ul class="plain">
+      <li>Seu nome, endereço e cidade, e nomes de pessoas em PIX e TED.</li>
+      <li>Nomes de lojas e empresas. A mesma loja ganha sempre o mesmo nome falso, também nas suas outras faturas.</li>
+      <li>CPF, cartão, agência, conta, CEP, telefone e e-mail.</li>
+      <li>Todos os valores em R$.</li>
+      <li>Imagens (logo, QR code, código de barras), que podem ter dados seus.</li>
+    </ul>
+    <p class="hint">Ficam: o layout do banco, as datas, "parcela 3/10" e palavras como PIX, COMPRA, TOTAL e SALDO, porque o Finova precisa delas para o teste.</p>
+    <details>
+      <summary>Opcional: esconder mais alguma palavra</summary>
+      <div style="display:grid;gap:6px;margin-top:8px">
+        <label for="terms">Uma por linha. Só se, ao conferir, alguma palavra sua ainda aparecer.</label>
+        <textarea id="terms" spellcheck="false"></textarea>
+      </div>
+    </details>
+  </section>
+
+  <section class="card" aria-labelledby="s2b">
+    <h2 id="s2b">2. Valores</h2>
+    <fieldset style="border:0;padding:0;margin:0;display:grid;gap:8px">
+      <legend class="hint" style="padding:0;margin-bottom:8px">Escolha como trocar os valores em R$.</legend>
+      <label class="choice"><input type="radio" name="amountMode" id="modeRandom" value="random" checked><span><strong>Valores aleatórios (recomendado)</strong><span class="hint">Cada lançamento ganha um valor novo, e totais e saldos são refeitos. Ninguém descobre os valores reais. A página confere os saldos e avisa se algo não bateu.</span></span></label>
+      <label class="choice"><input type="radio" name="amountMode" id="modeScale" value="scale"><span><strong>Multiplicar todos pelo mesmo número</strong><span class="hint">Os totais sempre batem, mas quem quiser consegue descobrir os valores reais. Use só se a primeira opção avisar que algo não bateu.</span></span></label>
+    </fieldset>
+  </section>
+
+  <div class="row">
+    <button type="button" class="primary" id="run" disabled>Limpar o PDF</button>
+    <span class="hint" id="runHint">Escolha um PDF primeiro.</span>
+  </div>
+
+  <section class="card" id="result" hidden aria-labelledby="s3">
+    <h2 id="s3">3. Confira e salve</h2>
+    <div class="status info" id="status" role="status"></div>
+    <ul class="leaks" id="leaks" hidden></ul>
+    <div id="reviewBox" hidden style="display:grid;gap:6px">
+      <p><strong>Confira estas linhas antes de salvar.</strong> Elas costumam ter nomes de pessoas. Se ainda aparecer algum nome real, coloque-o em "Opcional: esconder mais alguma palavra" e clique em Limpar de novo.</p>
+      <ul class="leaks" id="review"></ul>
+    </div>
+    <div class="row">
+      <label for="pageSel">Página</label>
+      <select id="pageSel"></select>
+    </div>
+    <div class="pages">
+      <figure><figcaption>Original (só neste aparelho)</figcaption><canvas id="cOrig"></canvas></figure>
+      <figure><figcaption>Limpo (o que você vai mandar)</figcaption><canvas id="cClean"></canvas></figure>
+    </div>
+    <details>
+      <summary>Ler todo o texto do PDF limpo</summary>
+      <pre class="text" id="cleanText"></pre>
+    </details>
+    <div class="row">
+      <button type="button" class="primary" id="save" disabled>Salvar PDF limpo</button>
+      <span class="hint" id="saveHint"></span>
+    </div>
+  </section>
+
+  <section class="card" id="report" hidden aria-labelledby="s4">
+    <h2 id="s4">Relatório do teste</h2>
+    <p class="hint">Só números, sem nenhum dado seu. Mande ao Arthur se ele pedir.</p>
+    <dl class="stats" id="stats"></dl>
+    <div class="row"><button type="button" id="copy">Copiar relatório</button><span class="hint" id="copyHint"></span></div>
+  </section>
+  <section class="card" aria-labelledby="s5">
+    <h2 id="s5">Código-fonte e licença</h2>
+    <p class="hint">Esta ferramenta usa o MuPDF (Artifex, licença AGPL-3.0). Por isso o código desta página também é AGPL-3.0, e você pode ler tudo abaixo. MuPDF 1.28.6: <a href="https://github.com/ArtifexSoftware/mupdf" target="_blank" rel="noopener">github.com/ArtifexSoftware/mupdf</a>. Licença: <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">gnu.org/licenses/agpl-3.0</a>. Também usa pdf.js (Apache-2.0) e pdf-lib (MIT). O código dessas bibliotecas é baixado do jsDelivr, em versões fixas e com verificação de integridade (o navegador recusa um arquivo alterado); o programa do MuPDF vem junto com esta página. Seu PDF e o texto dele nunca são enviados a nenhum servidor.</p>
+    <details id="srcBox">
+      <summary>Ver o código-fonte desta página</summary>
+      <div class="row" style="margin-top:8px">
+        <select id="srcSel" aria-label="Arquivo">
+          <option value="source/page.html">page.html</option>
+          <option value="source/words.mjs">words.mjs</option>
+          <option value="source/clean-core.mjs">clean-core.mjs</option>
+          <option value="source/redact-core.mjs">redact-core.mjs</option>
+          <option value="source/build.mjs">build.mjs</option>
+          <option value="source/LICENSE.txt">LICENSE.txt</option>
+        </select>
+      </div>
+      <pre class="text" id="srcText" style="margin-top:8px"></pre>
+    </details>
+  </section>
+</main>
+
+<!-- Integrity checks. Every library is pinned to one version, and the browser refuses a file whose
+     fingerprint (SHA-384) does not match. build.mjs fills the fingerprints in from the exact
+     package files (checked equal to what jsDelivr serves). Modules get theirs from the import map;
+     a browser too old to read "integrity" there ignores it and runs without that check. -->
+<script type="importmap">__IMPORTMAP__</script>
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js" integrity="__SRI_PDFLIB__" crossorigin="anonymous"></script>
+<script type="module">
+/*CORE*/
+
+const PDFJS_BASE = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
+const $ = (id) => document.getElementById(id);
+const state = { data: null, name: "", result: null, origDoc: null, cleanDoc: null };
+
+let pdfjsPromise = null;
+function loadPdfjs() {
+  // The worker runs on this page's own thread: importing it first registers it, so pdf.js needs
+  // no separate Worker (the frame's rules make a worker from another host unreliable).
+  pdfjsPromise ??= (async () => {
+    await import(PDFJS_BASE + "pdf.worker.min.mjs");
+    return import(PDFJS_BASE + "pdf.min.mjs");
+  })();
+  return pdfjsPromise;
+}
+
+// MuPDF (in-place cleaning). Its WebAssembly program is published WITH this page, so it is
+// fetched from the artifact itself; the bank PDF never leaves this device. If this view cannot
+// run WebAssembly, the page falls back to version 1 (a new plain page) and says so.
+const MUPDF_JS = "https://cdn.jsdelivr.net/npm/mupdf@1.28.6/dist/mupdf.js";
+const WASM_SHA256 = "__WASM_SHA256__";
+let mupdfPromise = null;
+function loadMupdf() {
+  mupdfPromise ??= (async () => {
+    const res = await fetch("mupdf-wasm.wasm");
+    if (!res.ok) throw new Error(`wasm ${res.status}`);
+    const wasm = await res.arrayBuffer();
+    // Check the program file before running it.
+    const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", wasm))]
+      .map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (digest !== WASM_SHA256) throw new Error("MuPDF program file failed its integrity check");
+    globalThis["$libmupdf_wasm_Module"] = { wasmBinary: wasm };
+    return import(MUPDF_JS);
+  })();
+  return mupdfPromise;
+}
+
+// One random key per browser: the same store gets the same fake name in all of this person's
+// files, and nobody without the key can map a fake name back.
+function wordKey() {
+  try {
+    let k = localStorage.getItem("finova-cleaner-key");
+    if (!k) { k = crypto.getRandomValues(new Uint32Array(4)).join("-"); localStorage.setItem("finova-cleaner-key", k); }
+    return k;
+  } catch { return (state.sessionKey ??= crypto.getRandomValues(new Uint32Array(4)).join("-")); }
+}
+
+// pdf-lib is a classic script with an integrity check. If the browser refused it, say so now and
+// stop: nothing can be cleaned without it.
+const BLOCKED = "Uma biblioteca desta página não passou na verificação de segurança e foi bloqueada. Nada foi processado. Avise o Arthur.";
+if (!window.PDFLib) {
+  queueMicrotask(() => {
+    $("runHint").textContent = BLOCKED;
+    $("run").disabled = true;
+    $("sample").disabled = true;
+    $("file").disabled = true;
+  });
+}
+
+function setRunReady() {
+  if (!window.PDFLib) return;
+  $("run").disabled = !state.data;
+  $("runHint").textContent = state.data ? `Pronto: ${state.name}` : "Escolha um PDF primeiro.";
+}
+
+$("file").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  $("pwBox").hidden = true; $("pw").value = "";
+  if (!f) { state.data = null; setRunReady(); return; }
+  state.data = new Uint8Array(await f.arrayBuffer());
+  state.name = f.name;
+  setRunReady();
+});
+
+$("sample").addEventListener("click", async () => {
+  state.data = await sampleFatura();
+  state.name = "fatura-de-exemplo.pdf";
+  $("pwBox").hidden = true;
+  setRunReady();
+  run();
+});
+
+$("run").addEventListener("click", run);
+$("pw").addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+
+async function run() {
+  if (!state.data) return;
+  const terms = $("terms").value.split("\n").map((s) => s.trim()).filter(Boolean);
+  $("run").disabled = true;
+  $("runHint").textContent = "Limpando…";
+  try {
+    const pdfjs = await loadPdfjs();
+    const password = $("pwBox").hidden ? undefined : $("pw").value;
+    const amountMode = $("modeRandom").checked ? "random" : "scale";
+    let mupdf = null;
+    $("runHint").textContent = "Carregando o leitor de PDF (10 MB, só na primeira vez)…";
+    try { mupdf = await loadMupdf(); } catch (err) { console.warn("MuPDF unavailable", err); }
+    $("runHint").textContent = "Limpando…";
+    const result = mupdf
+      ? await redactPdf({ mupdf, PDFLib: window.PDFLib, pdfjs, data: state.data, password, terms, amountMode, wordKey: wordKey() })
+      : { ...(await cleanPdf({ pdfjs, PDFLib: window.PDFLib, data: state.data, password, terms, amountMode, wordKey: wordKey() })), fallback: true };
+    $("pw").value = ""; // the password is not kept after use
+    state.result = result;
+    await showResult(pdfjs, result);
+    $("runHint").textContent = "Feito. Confira abaixo.";
+  } catch (e) {
+    if (e instanceof PasswordNeeded) {
+      $("pwBox").hidden = false;
+      $("pwHint").textContent = e.wrong
+        ? "Senha errada. Tente de novo. (Inter: os 6 primeiros dígitos do CPF.)"
+        : "Digite a senha e clique em Limpar. Ela fica só na memória desta página.";
+      $("pw").focus();
+      $("runHint").textContent = "Precisa da senha.";
+    } else {
+      $("runHint").textContent = !window.PDFLib || /integrity|Failed to fetch dynamically imported module|error loading dynamically imported module/i.test(String(e?.message))
+        ? BLOCKED
+        : "Não deu para ler este arquivo. Ele é mesmo um PDF?";
+      console.error(e);
+    }
+  } finally {
+    $("run").disabled = !state.data;
+  }
+}
+
+async function showResult(pdfjs, r) {
+  $("result").hidden = false;
+  $("report").hidden = false;
+  const s = r.stats;
+  const status = $("status");
+  const leaks = $("leaks");
+  leaks.replaceChildren();
+
+  if (s.pagesWithoutText === s.pages) {
+    status.className = "status bad";
+    status.textContent = "Este PDF é só imagem (escaneado). Não há texto para limpar, então ele não serve. Baixe o PDF direto do app ou site do banco.";
+    $("save").disabled = true;
+  } else if (r.leaksFound.length) {
+    status.className = "status bad";
+    status.textContent = `Ainda encontrei ${r.leaksFound.length} dado(s) pessoal(is) no PDF limpo. Não salve. Mande este relatório ao Arthur.`;
+    leaks.hidden = false;
+    for (const l of r.leaksFound) { const li = document.createElement("li"); li.textContent = l; leaks.append(li); }
+    $("save").disabled = true;
+  } else {
+    status.className = "status ok";
+    status.textContent = `Troquei ${s.hiddenValues} dado(s) pessoal(is) diferente(s) e ${s.replaced.money ?? 0} valor(es). Conferi o arquivo novo inteiro: nada do que troquei aparece nele. Nomes de pessoas e lojas foram trocados sozinhos. Leia o texto abaixo para conferir.`;
+    if (r.fallback) {
+      status.textContent += " Aviso: este aparelho não rodou o leitor completo, então usei a versão simples: o PDF limpo é uma página branca só com o texto.";
+    } else {
+      status.textContent += ` O PDF mantém o layout do banco. Removi ${s.imagesRemoved} imagem(ns) (logos, QR codes, códigos de barras)${s.paymentSlipPagesWiped ? ` e os desenhos de ${s.paymentSlipPagesWiped} página(s) de boleto/Pix` : ""}.`;
+    }
+    leaks.hidden = true;
+    $("save").disabled = false;
+  }
+  const ch = r.chain;
+  if (r.amountMode === "random" && ch.original.checked && ch.clean.ok < ch.original.ok) {
+    status.className = "status bad";
+    status.textContent += ` Atenção: os saldos linha a linha batiam no original (${ch.original.ok} de ${ch.original.checked}) e não batem no limpo (${ch.clean.ok} de ${ch.clean.checked}). Tente a opção "Multiplicar todos pelo mesmo número".`;
+  }
+  const review = $("review");
+  review.replaceChildren();
+  for (const r2 of result_review(r)) { const li = document.createElement("li"); li.textContent = r2; review.append(li); }
+  $("reviewBox").hidden = !review.children.length;
+  if (s.pagesWithoutText && s.pagesWithoutText < s.pages) {
+    status.textContent += ` Atenção: ${s.pagesWithoutText} página(s) são imagem e ficaram em branco.`;
+  }
+
+  $("cleanText").textContent = r.cleanText.map((t, i) => `— página ${i + 1} —\n${t}`).join("\n\n");
+
+  const stats = $("stats");
+  stats.replaceChildren();
+  for (const [k, v] of reportRows(r)) {
+    const d = document.createElement("div");
+    const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = v;
+    d.append(dt, dd); stats.append(d);
+  }
+
+  state.origDoc?.destroy(); state.cleanDoc?.destroy();
+  state.origDoc = await pdfjs.getDocument({ data: state.data.slice(0), isEvalSupported: false, verbosity: 0 }).promise.catch(() => null);
+  state.cleanDoc = await pdfjs.getDocument({ data: r.cleanBytes.slice(0), isEvalSupported: false, verbosity: 0 }).promise;
+  const sel = $("pageSel");
+  sel.replaceChildren();
+  for (let i = 1; i <= s.pages; i++) { const o = document.createElement("option"); o.value = i; o.textContent = i; sel.append(o); }
+  sel.onchange = () => drawPages(+sel.value);
+  await drawPages(1);
+}
+
+function result_review(r) {
+  return r.review.slice(0, 60).map((x) => `p. ${x.page}: ${x.line}`);
+}
+
+async function drawPage(doc, n, canvas) {
+  const ctx = canvas.getContext("2d");
+  if (!doc) { canvas.width = 300; canvas.height = 60; ctx.fillStyle = "#888"; ctx.fillText("Prévia indisponível (PDF com senha)", 10, 30); return; }
+  const page = await doc.getPage(n);
+  const vp = page.getViewport({ scale: 1.6 });
+  canvas.width = vp.width; canvas.height = vp.height;
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+}
+async function drawPages(n) {
+  await Promise.all([drawPage(state.origDoc, n, $("cOrig")), drawPage(state.cleanDoc, n, $("cClean"))]);
+}
+
+function reportRows(r) {
+  const s = r.stats;
+  const rep = Object.entries(s.replaced).map(([k, v]) => `${k} ${v}`).join(", ") || "nenhum";
+  return [
+    ["Páginas", String(s.pages)],
+    ["Páginas sem texto", String(s.pagesWithoutText)],
+    ["Modo", r.fallback ? "versão simples (página nova)" : "no lugar (layout do banco)"],
+    ...(r.fallback ? [
+      ["Pedaços de texto", String(s.textPieces)],
+      ["Letras por pedaço (média)", String(s.averageCharsPerPiece)],
+      ["Pedaços de 1 letra", String(s.singleCharPieces)],
+      ["Pedaços girados", String(s.rotatedPieces)],
+    ] : [
+      ["Letras lidas", String(s.characters)],
+      ["Fontes", String(s.fonts)],
+      ["Lugares alterados no PDF", String(s.edits)],
+      ["Imagens removidas", String(s.imagesRemoved)],
+      ["Páginas de boleto/Pix limpas", String(s.paymentSlipPagesWiped)],
+    ]),
+    ["Trocas por regra", rep],
+    ["Vazamentos achados", String(r.leaksFound.length)],
+    ["Valores", r.amountMode === "random" ? "aleatórios" : "multiplicados"],
+    ["Palavras trocadas", String(s.wordsReplaced ?? 0)],
+    ["Linhas para ler", String(r.review.length)],
+    ["Saldos linha a linha (original)", `${r.chain.original.ok} de ${r.chain.original.checked}`],
+    ["Saldos linha a linha (limpo)", `${r.chain.clean.ok} de ${r.chain.clean.checked}`],
+    ["Refeitos", r.amounts ? `lançamentos ${r.amounts.rows}, saldos ${r.amounts.balances}, totais ${r.amounts.totals}, outros ${r.amounts.independent}, sinal trocado ${r.amounts.signFlips}` : "—"],
+  ];
+}
+
+async function showSource() {
+  try { $("srcText").textContent = await (await fetch($("srcSel").value)).text(); }
+  catch { $("srcText").textContent = "Não deu para abrir este arquivo aqui."; }
+}
+$("srcBox").addEventListener("toggle", () => { if ($("srcBox").open) showSource(); });
+$("srcSel").addEventListener("change", showSource);
+
+$("copy").addEventListener("click", async () => {
+  if (!state.result) return;
+  const text = "Finova PDF Cleaner — relatório\n" + reportRows(state.result).map(([k, v]) => `${k}: ${v}`).join("\n");
+  try { await navigator.clipboard.writeText(text); $("copyHint").textContent = "Copiado."; }
+  catch { $("copyHint").textContent = "Não deu para copiar. Selecione o texto acima."; }
+});
+
+$("save").addEventListener("click", async () => {
+  if (!state.result) return;
+  const filename = state.name.replace(/\.pdf$/i, "") + "-limpo.pdf";
+  const downloads = window.claude ? await window.claude.use("downloads") : null;
+  if (downloads) {
+    try { await downloads.save({ filename, data: state.result.cleanBytes }); $("saveHint").textContent = "Salvo."; }
+    catch (e) {
+      $("saveHint").textContent = e?.code === "declined" ? "Você cancelou. Clique de novo para salvar." :
+        e?.code === "host_unavailable" ? "Este app não salva arquivos. Abra a página num navegador ou computador." :
+        "Não deu para salvar aqui. Tente de novo daqui a pouco.";
+    }
+    return;
+  }
+  if (!window.claude) {
+    // Outside Claude (the copy on Finova's website): a plain download link works.
+    const url = URL.createObjectURL(new Blob([state.result.cleanBytes], { type: "application/pdf" }));
+    const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    $("saveHint").textContent = "Salvo na pasta de downloads.";
+    return;
+  }
+  $("saveHint").textContent = "Salvar não funciona nesta visualização. Use a mesma página no site do Finova: https://mybudget-9ac94.web.app/limpar-pdf";
+});
+
+// A fake bill for the "try it" button. Every value is made up.
+async function sampleFatura() {
+  const { PDFDocument, StandardFonts } = window.PDFLib;
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const page = doc.addPage([595, 842]);
+  const t = (s, x, y, size = 10) => page.drawText(s, { x, y, size, font });
+  t("Banco Fictício S.A. — Fatura do cartão", 40, 800, 14);
+  t("Titular: Joana Exemplar Teste", 40, 770);
+  t("CPF: 987.654.321-00", 40, 755);
+  t("Endereço: Rua das Palmeiras Falsas, 123 — CEP 01234-567", 40, 740);
+  t("Cartão 5555 4444 3333 2222", 40, 725);
+  t("Agência 0001 Conta 123456-7", 40, 710);
+  t("Data", 40, 680, 9); t("Lançamento", 100, 680, 9); t("Valor", 450, 680, 9);
+  const rows = [["05/11", "MERCADO BOM PRECO", "123,45"], ["07/11", "LOJA X PARCELA 3/10", "100,00"],
+    ["09/11", "POSTO CENTRAL", "1.234,56"], ["12/11", "ESTORNO LOJA Y", "-20,01"]];
+  let y = 660;
+  for (const [d, desc, v] of rows) { t(d, 40, y); t(desc, 100, y); t("R$", 430, y); t(v, 450, y); y -= 16; }
+  t("Total desta fatura", 40, y - 20); t("R$", 430, y - 20); t("1.438,00", 450, y - 20);
+  return new Uint8Array(await doc.save());
+}
+</script>

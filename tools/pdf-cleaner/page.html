@@ -453,14 +453,14 @@ $("save").addEventListener("click", async () => {
     return;
   }
   if (!window.claude) {
-    // Only outside Claude (local testing): a plain download link.
+    // Outside Claude (the copy on Finova's website): a plain download link works.
     const url = URL.createObjectURL(new Blob([state.result.cleanBytes], { type: "application/pdf" }));
     const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
-    $("saveHint").textContent = "Salvo (modo de teste local).";
+    $("saveHint").textContent = "Salvo na pasta de downloads.";
     return;
   }
-  $("saveHint").textContent = "Salvar não está disponível nesta visualização do Claude. Abra o link num navegador com login no Claude.";
+  $("saveHint").textContent = "Salvar não funciona nesta visualização. Use a mesma página no site do Finova: https://mybudget-9ac94.web.app/limpar-pdf";
 });
 
 // A fake bill for the "try it" button. Every value is made up.
