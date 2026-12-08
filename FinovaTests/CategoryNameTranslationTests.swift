@@ -187,7 +187,7 @@ final class CategoryNameTranslationTests: XCTestCase {
         await coordinator(english).runPassNow()
 
         XCTAssertTrue(sentTexts.contains("Ração do cachorro"))
-        XCTAssertEqual(shown(dogFood, in: english), "Dog food")
+        XCTAssertEqual(shown(dogFood, in: english), "Dog Food")
     }
 
     func testAnEnglishNameOnAnEnglishPhoneIsLeftAsIs() async throws {
@@ -226,7 +226,7 @@ final class CategoryNameTranslationTests: XCTestCase {
 
         fake.translationsByText["Ração do cachorro"] = "Dog food"
         await coordinator(english).runPassNow()
-        XCTAssertEqual(shown(dogFood, in: english), "Dog food")
+        XCTAssertEqual(shown(dogFood, in: english), "Dog Food")
         XCTAssertFalse(sentTexts.contains("Dog food"))
     }
 
@@ -240,5 +240,53 @@ final class CategoryNameTranslationTests: XCTestCase {
             catalog: catalog, cache: cache, defaults: defaults, detect: detectOnEnglishPhone)
 
         XCTAssertEqual(catalog.entry(for: dogFood)?.nameLanguage, "en", "a later save is never re-guessed")
+    }
+
+    // MARK: - Capital letter
+
+    func testAMachineTranslationStartsWithACapitalLetter() async throws {
+        let pets = try catalog.create(name: "Pets", iconAsset: nil, colorIndex: nil, language: "en")
+        fake.translationsByText["Pets"] = "animais de estimação"
+
+        await coordinator(portuguese).runPassNow()
+
+        XCTAssertEqual(shown(pets, in: portuguese), "Animais de estimação", "only the first letter changes")
+        let entry = try XCTUnwrap(catalog.entry(for: pets))
+        XCTAssertEqual(CategoryNameTranslation.displayName(
+            for: entry, text: "Pets", in: portuguese, cache: cache, isEnabled: true, ignoringOverride: true),
+                       "Animais de estimação")
+        XCTAssertEqual(entry.customName, "Pets")
+    }
+
+    func testTheUsersOwnNamesAreNeverCapitalized() async throws {
+        let typed = try catalog.create(name: "café da manhã", iconAsset: nil, colorIndex: nil, language: "pt")
+        XCTAssertEqual(shown(typed, in: portuguese), "café da manhã", "a typed name is shown as written")
+
+        let pets = try catalog.create(name: "Pets", iconAsset: nil, colorIndex: nil, language: "en")
+        fake.translationsByText["Pets"] = "animais"
+        await coordinator(portuguese).runPassNow()
+        cache.setOverride("bichos", forTagId: CategoryNameTranslation.cacheId(pets), language: "pt")
+        XCTAssertEqual(shown(pets, in: portuguese), "bichos", "the user's fix is shown as written")
+    }
+
+    func testTranslationsAreCasedLikeTheDefaultNames() {
+        let cased = CategoryNameTranslation.casedLikeDefaultNames
+        XCTAssertEqual(cased("home maintenance", english), "Home Maintenance", "English: Title Case")
+        XCTAssertEqual(cased("food for the dog", english), "Food for the Dog", "small words stay small")
+        XCTAssertEqual(cased("and more", english), "And More", "the first word is always raised")
+        XCTAssertEqual(cased("manutenção da casa", portuguese), "Manutenção da casa", "Portuguese: first letter only")
+        XCTAssertEqual(cased("cuidado de mascotas", spanish), "Cuidado de mascotas", "other languages: first letter only")
+        XCTAssertEqual(cased("iletişim", Locale.Language(identifier: "tr")), "İletişim", "the language's own rules")
+        XCTAssertEqual(cased("pet FOOD", english), "Pet FOOD", "letters are never lowered")
+        XCTAssertEqual(cased("", english), "")
+    }
+
+    func testAnEnglishTranslationIsTitleCase() async throws {
+        let dogFood = try catalog.create(name: "Ração do cachorro", iconAsset: nil, colorIndex: nil, language: "pt")
+        fake.translationsByText["Ração do cachorro"] = "dog food"
+
+        await coordinator(english).runPassNow()
+
+        XCTAssertEqual(shown(dogFood, in: english), "Dog Food")
     }
 }
