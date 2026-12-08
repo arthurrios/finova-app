@@ -571,7 +571,7 @@ final class TransferFormViewController: WalletFormViewController {
       title: "wallet.transfer.pickWallet".localized,
       children: wallets.map { w in
         UIAction(
-          title: w.name, subtitle: WalletText.money(service.balance(walletUuid: w.uuid), w.currency),
+          title: w.name, subtitle: WalletText.money(service.balance(walletUuid: w.uuid, asOf: BalancesViewController.readDate(projectionMonths: nil)), w.currency),
           state: w.uuid == walletUuid ? .on : .off
         ) { [weak self] _ in
           guard let self else { return }

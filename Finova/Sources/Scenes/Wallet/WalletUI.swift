@@ -421,7 +421,7 @@ final class AccountSwitcher: UIView {
     ]
     for group in service.balancesByCurrency() {
       for w in group.wallets {
-        items.append((w.uuid, w.currency, w.name, service.balance(walletUuid: w.uuid)))
+        items.append((w.uuid, w.currency, w.name, service.balance(walletUuid: w.uuid, asOf: BalancesViewController.readDate(projectionMonths: nil))))
       }
     }
     return items.map { (id: $0.0, currency: $0.1, name: $0.2, balance: $0.3) }

@@ -259,7 +259,8 @@ final class WalletViewController: WalletScreenViewController {
     clear()
 
     // Balance card (dark, like the dashboard month card).
-    let balance = service.balance(walletUuid: walletUuid)
+    // Today, like the main balance: an entry dated ahead is not money held yet.
+    let balance = service.balance(walletUuid: walletUuid, asOf: BalancesViewController.readDate(projectionMonths: nil))
     let dark = UIStackView(axis: .vertical, spacing: Metrics.spacing2, arrangedSubviews: [])
     dark.backgroundColor = Colors.gray700
     dark.layer.cornerRadius = CornerRadius.extraLarge
