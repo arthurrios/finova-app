@@ -745,6 +745,10 @@
     <string name="import_mapping_confirm">Continue</string>
     <string name="import_mapping_error_incomplete">A date column and an amount column are both required.</string>
     <string name="import_mapping_field_amount_column">Amount column</string>
+    <string name="import_mapping_field_debit_column">Debit column</string>
+    <string name="import_mapping_field_credit_column">Credit column</string>
+    <string name="import_mapping_field_flag_column">D/C column</string>
+    <string name="import_mapping_error_sign_unsupported">The money direction does not fit the columns chosen. Pick it again.</string>
     <string name="import_mapping_field_date_column">Date column</string>
     <string name="import_mapping_field_date_format">Date format</string>
     <string name="import_mapping_field_description_column">Description column</string>

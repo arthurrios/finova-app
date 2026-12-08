@@ -304,6 +304,7 @@ private fun messageText(message: ImportMessage): String = when (message) {
     is ImportMessage.BatchTooLarge -> stringResource(R.string.import_error_batch_too_large, message.count, message.limit)
     ImportMessage.ApplyFailed -> stringResource(R.string.import_error_apply_failed)
     ImportMessage.MappingIncomplete -> stringResource(R.string.import_mapping_error_incomplete)
+    ImportMessage.SignUnsupported -> stringResource(R.string.import_mapping_error_sign_unsupported)
     is ImportMessage.KeptEdited -> stringResource(R.string.import_history_undo_kept_edited, message.count)
 }
 
@@ -337,12 +338,15 @@ private fun formatName(error: ImportError.WrongFileFormat): String = stringResou
 
 // ---- Mapping ---------------------------------------------------------------------------------------
 
-private enum class MappingField(val title: Int) {
+private enum class MappingField(val title: Int, val role: ColumnRole? = null, val optional: Boolean = false) {
     DateFormat(R.string.import_mapping_field_date_format),
     Sign(R.string.import_mapping_field_sign),
-    DateColumn(R.string.import_mapping_field_date_column),
-    DescriptionColumn(R.string.import_mapping_field_description_column),
-    AmountColumn(R.string.import_mapping_field_amount_column),
+    DateColumn(R.string.import_mapping_field_date_column, ColumnRole.Date),
+    DescriptionColumn(R.string.import_mapping_field_description_column, ColumnRole.Description, optional = true),
+    AmountColumn(R.string.import_mapping_field_amount_column, ColumnRole.Amount, optional = true),
+    DebitColumn(R.string.import_mapping_field_debit_column, ColumnRole.Debit, optional = true),
+    CreditColumn(R.string.import_mapping_field_credit_column, ColumnRole.Credit, optional = true),
+    FlagColumn(R.string.import_mapping_field_flag_column, ColumnRole.DirectionFlag, optional = true),
 }
 
 /**
@@ -366,6 +370,7 @@ fun ImportMappingScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
         if (confidence.dateFormat.score < 0.6) add(MappingField.DateFormat)
         if (confidence.signConvention.score < 0.6) add(MappingField.Sign)
         if (confidence.columnRoles.score < 0.6) addAll(listOf(MappingField.DateColumn, MappingField.DescriptionColumn, MappingField.AmountColumn))
+        if (schema.signConvention !in schema.supportedSignConventions) add(MappingField.Sign)
     }
     val columnCount = plan.rows.firstOrNull()?.rawCells?.size ?: schema.roles.size
     fun sample(index: Int, limit: Int = 3) = plan.rows.take(limit).mapNotNull { it.rawCells.getOrNull(index) }.filter { it.isNotEmpty() }.joinToString(" · ")
@@ -389,9 +394,7 @@ fun ImportMappingScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
                     val value = when (field) {
                         MappingField.DateFormat -> schema.dateFormat.pattern
                         MappingField.Sign -> stringResource(signLabel(schema.signConvention))
-                        MappingField.DateColumn -> columnLabel(schema.column(ColumnRole.Date))
-                        MappingField.DescriptionColumn -> columnLabel(schema.column(ColumnRole.Description))
-                        MappingField.AmountColumn -> columnLabel(schema.column(ColumnRole.Amount) ?: schema.column(ColumnRole.Debit))
+                        else -> columnLabel(schema.column(field.role!!))
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -424,14 +427,12 @@ fun ImportMappingScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
     picking?.let { field ->
         val options: List<Pair<String, () -> Unit>> = when (field) {
             MappingField.DateFormat -> DateFormatSpec.Candidates.map { spec -> spec.pattern to { viewModel.setDateFormat(spec) } }
-            MappingField.Sign -> SignConvention.entries.map { convention -> stringResource(signLabel(convention)) to { viewModel.setSignConvention(convention) } }
+            // Only the options the mapped columns can carry.
+            MappingField.Sign -> schema.supportedSignConventions.map { convention -> stringResource(signLabel(convention)) to { viewModel.setSignConvention(convention) } }
             else -> {
-                val role = when (field) {
-                    MappingField.DateColumn -> ColumnRole.Date
-                    MappingField.DescriptionColumn -> ColumnRole.Description
-                    else -> ColumnRole.Amount
-                }
-                (0 until columnCount).map { index ->
+                val role = field.role!!
+                val none = if (field.optional) listOf(stringResource(R.string.import_mapping_column_none) to { viewModel.clearRole(role) }) else emptyList()
+                none + (0 until columnCount).map { index ->
                     val sample = sample(index)
                     (if (sample.isEmpty()) stringResource(R.string.import_mapping_column_number, index + 1) else "${index + 1}: $sample") to { viewModel.setColumn(index, role) }
                 }

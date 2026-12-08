@@ -740,6 +740,10 @@
     <string name="import_mapping_confirm">Continuar</string>
     <string name="import_mapping_error_incomplete">É necessário definir uma coluna de data e uma de valor.</string>
     <string name="import_mapping_field_amount_column">Coluna do valor</string>
+    <string name="import_mapping_field_debit_column">Coluna de débito</string>
+    <string name="import_mapping_field_credit_column">Coluna de crédito</string>
+    <string name="import_mapping_field_flag_column">Coluna D/C</string>
+    <string name="import_mapping_error_sign_unsupported">O sentido do dinheiro não combina com as colunas escolhidas. Escolha de novo.</string>
     <string name="import_mapping_field_date_column">Coluna da data</string>
     <string name="import_mapping_field_date_format">Formato da data</string>
     <string name="import_mapping_field_description_column">Coluna da descrição</string>

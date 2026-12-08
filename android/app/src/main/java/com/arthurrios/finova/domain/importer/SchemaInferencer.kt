@@ -241,7 +241,7 @@ object SchemaInferencer {
         val parsed = nonEmpty.mapNotNull { AmountParser.parseOrNull(it, format) }
         val letters = nonEmpty.count { value -> value.any { it.isLetter() } }
         val tokens = nonEmpty.map { it.split(' ').filter { t -> t.isNotEmpty() }.size.toDouble() }
-        val flagValues = nonEmpty.map { it.uppercase().trim() }.toSet()
+        val flagValues = nonEmpty.map { it.normalizedForSearch().trim() }.toSet()
         return ColumnProfile(
             index = index,
             headerText = header,
@@ -254,7 +254,7 @@ object SchemaInferencer {
             meanTokenCount = if (tokens.isEmpty()) 0.0 else tokens.average(),
             letterRate = if (nonEmpty.isEmpty()) 0.0 else letters.toDouble() / nonEmpty.size,
             looksLikeDirectionFlag = flagValues.isNotEmpty() && flagValues.size <= 3 &&
-                flagValues.all { it in setOf("D", "C", "+", "-", "DEBITO", "CREDITO") },
+                flagValues.all(DirectionFlags::isKnown),
         )
     }
 

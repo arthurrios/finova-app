@@ -118,8 +118,7 @@ class ImportPlanner(
             SignConvention.IndicatorColumn -> {
                 val parsed = amount(ColumnRole.Amount) ?: return null
                 if (parsed.wasRounded) warnings += RowWarning.AmountRounded
-                val flag = cell(row, schema, ColumnRole.DirectionFlag)?.trim()?.uppercase()
-                if (flag == "D" || flag == "-" || flag == "DEBITO") -abs(parsed.cents) else abs(parsed.cents)
+                if (DirectionFlags.isDebit(cell(row, schema, ColumnRole.DirectionFlag))) -abs(parsed.cents) else abs(parsed.cents)
             }
             SignConvention.NegativeIsExpense -> amount(ColumnRole.Amount)?.also { if (it.wasRounded) warnings += RowWarning.AmountRounded }?.cents
             SignConvention.PositiveIsExpense -> amount(ColumnRole.Amount)?.also { if (it.wasRounded) warnings += RowWarning.AmountRounded }?.let { -it.cents }

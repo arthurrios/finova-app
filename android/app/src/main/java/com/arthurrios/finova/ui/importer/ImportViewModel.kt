@@ -39,6 +39,7 @@ sealed interface ImportMessage {
     data class BatchTooLarge(val count: Int, val limit: Int) : ImportMessage
     data object ApplyFailed : ImportMessage
     data object MappingIncomplete : ImportMessage
+    data object SignUnsupported : ImportMessage
     data class KeptEdited(val count: Int) : ImportMessage
 }
 
@@ -167,6 +168,8 @@ class ImportViewModel(
 
     fun setColumn(index: Int, role: ColumnRole) = _state.update { it.copy(schema = it.schema?.withColumn(index, role)) }
 
+    fun clearRole(role: ColumnRole) = _state.update { it.copy(schema = it.schema?.withoutRole(role)) }
+
     fun confirmMapping() {
         val current = _state.value
         val schema = current.schema ?: return
@@ -174,6 +177,10 @@ class ImportViewModel(
         val plan = current.plan ?: return
         if (!schema.isUsable) {
             viewModelScope.launch { _messages.send(ImportMessage.MappingIncomplete) }
+            return
+        }
+        if (!schema.isConsistent) {
+            viewModelScope.launch { _messages.send(ImportMessage.SignUnsupported) }
             return
         }
         _state.update { it.copy(parsing = true) }

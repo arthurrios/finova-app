@@ -72,6 +72,15 @@ data class InferenceConfidence(
     )
 }
 
+/** A D/C marker read accent- and case-folded: "DÉBITO", "Débito" and "DEBITO" are one value. */
+object DirectionFlags {
+    private val Debits = setOf("d", "-", "debito", "debit", "deb", "db")
+    private val Known = Debits + setOf("c", "+", "credito", "credit", "cred", "cr")
+
+    fun isDebit(raw: String?): Boolean = raw?.normalizedForSearch()?.trim() in Debits
+    fun isKnown(raw: String): Boolean = raw.normalizedForSearch().trim() in Known
+}
+
 /** Everything needed to turn rows of strings into transactions. Port of ResolvedSchema.swift. */
 data class ResolvedSchema(
     val roles: Map<Int, ColumnRole>,
@@ -93,12 +102,54 @@ data class ResolvedSchema(
         get() = column(ColumnRole.Date) != null &&
             (column(ColumnRole.Amount) != null || column(ColumnRole.Debit) != null || column(ColumnRole.Credit) != null)
 
-    /** A role is single-occupancy: giving it to [index] clears it wherever it was. */
+    /**
+     * A role is single-occupancy: giving it to [index] clears it wherever it was. An amount column
+     * and a debit/credit pair exclude each other, so setting one clears the other, and the sign
+     * convention follows the shape the columns now have.
+     */
     fun withColumn(index: Int, role: ColumnRole): ResolvedSchema {
-        val updated = roles.mapValues { (column, assigned) -> if (assigned == role && column != index) ColumnRole.Ignored else assigned }.toMutableMap()
+        val conflicting = when (role) {
+            ColumnRole.Amount -> setOf(ColumnRole.Amount, ColumnRole.Debit, ColumnRole.Credit)
+            ColumnRole.Debit, ColumnRole.Credit -> setOf(role, ColumnRole.Amount)
+            else -> setOf(role)
+        }
+        val updated = roles.mapValues { (column, assigned) -> if (assigned in conflicting && column != index && assigned != ColumnRole.Ignored) ColumnRole.Ignored else assigned }.toMutableMap()
         updated[index] = role
-        return copy(roles = updated)
+        val next = copy(roles = updated)
+        val convention = when {
+            role == ColumnRole.Debit || role == ColumnRole.Credit -> SignConvention.SeparateDebitCredit
+            role == ColumnRole.DirectionFlag && next.column(ColumnRole.Amount) != null -> SignConvention.IndicatorColumn
+            role == ColumnRole.Amount && signConvention == SignConvention.SeparateDebitCredit -> SignConvention.NegativeIsExpense
+            signConvention !in next.supportedSignConventions -> next.supportedSignConventions.firstOrNull() ?: signConvention
+            else -> signConvention
+        }
+        return next.copy(signConvention = convention)
     }
+
+    /** [role] taken off its column ("None" on the mapping screen), the sign convention kept valid. */
+    fun withoutRole(role: ColumnRole): ResolvedSchema {
+        val next = copy(roles = roles.mapValues { (_, assigned) -> if (assigned == role) ColumnRole.Ignored else assigned })
+        return if (next.signConvention in next.supportedSignConventions) next
+            else next.copy(signConvention = next.supportedSignConventions.firstOrNull() ?: signConvention)
+    }
+
+    /**
+     * The sign options the mapped columns can carry: a single amount for the two sign readings, a
+     * flag column beside it for the indicator, a debit or credit column for the split. Offering the
+     * others reads every row wrong (all income, or "unparseable amount" on every row).
+     */
+    val supportedSignConventions: List<SignConvention>
+        get() = buildList {
+            if (column(ColumnRole.Amount) != null) {
+                add(SignConvention.NegativeIsExpense)
+                add(SignConvention.PositiveIsExpense)
+                if (column(ColumnRole.DirectionFlag) != null) add(SignConvention.IndicatorColumn)
+            }
+            if (column(ColumnRole.Debit) != null || column(ColumnRole.Credit) != null) add(SignConvention.SeparateDebitCredit)
+        }
+
+    /** Usable, and its sign convention fits its columns. */
+    val isConsistent: Boolean get() = isUsable && signConvention in supportedSignConventions
 
     /** A plain description for the batch record, so history can say how a file was read. */
     fun describe(): String = buildString {

@@ -256,4 +256,50 @@ class Step0PlanningTest {
         assertEquals(Disposition.DuplicateExact(9), planDirect(listOf("05/07/2026;MAGALU FAKE 3/10;-100,00"), listOf(series)).rows.single().disposition)
         assertTrue(planDirect(listOf("05/07/2026;MAGALU FAKE 4/10;-100,00"), listOf(series)).rows.single().disposition !is Disposition.DuplicateExact)
     }
+
+    // ---- B10 ----
+
+    private val baseSchema = ResolvedSchema(
+        roles = mapOf(0 to ColumnRole.Date, 1 to ColumnRole.Description, 2 to ColumnRole.Amount, 3 to ColumnRole.Ignored),
+        hasHeaderRow = true, preambleRows = 0, dateFormat = DateFormatSpec.DayFirst,
+        numberFormat = NumberFormatSpec.PtBR, signConvention = SignConvention.NegativeIsExpense,
+    )
+
+    @Test fun b10_onlySignOptionsTheColumnsSupportAreOffered() {
+        assertEquals(listOf(SignConvention.NegativeIsExpense, SignConvention.PositiveIsExpense), baseSchema.supportedSignConventions)
+        val flagged = baseSchema.withColumn(3, ColumnRole.DirectionFlag)
+        assertEquals(SignConvention.IndicatorColumn, flagged.signConvention)
+        assertTrue(SignConvention.IndicatorColumn in flagged.supportedSignConventions)
+        val split = baseSchema.withColumn(2, ColumnRole.Debit).withColumn(3, ColumnRole.Credit)
+        assertEquals(listOf(SignConvention.SeparateDebitCredit), split.supportedSignConventions)
+        assertTrue(!baseSchema.copy(signConvention = SignConvention.SeparateDebitCredit).isConsistent)
+    }
+
+    @Test fun b10_amountAndDebitCreditClearEachOther() {
+        val split = baseSchema.withColumn(2, ColumnRole.Debit).withColumn(3, ColumnRole.Credit)
+        assertEquals(null, split.column(ColumnRole.Amount))
+        assertEquals(SignConvention.SeparateDebitCredit, split.signConvention)
+        val back = split.withColumn(3, ColumnRole.Amount)
+        assertEquals(null, back.column(ColumnRole.Debit))
+        assertEquals(null, back.column(ColumnRole.Credit))
+        assertEquals(3, back.column(ColumnRole.Amount))
+        assertEquals(SignConvention.NegativeIsExpense, back.signConvention)
+        val cleared = baseSchema.withColumn(3, ColumnRole.DirectionFlag).withoutRole(ColumnRole.DirectionFlag)
+        assertEquals(SignConvention.NegativeIsExpense, cleared.signConvention)
+    }
+
+    /** "DÉBITO" is a debit: the flag check folds accents. */
+    @Test fun b10_accentedFlagReadsAsDebit() {
+        val result = plan(
+            """
+            Data;Descrição;Valor;Tipo
+            13/07/2026;MERCADO FAKE;10,00;DÉBITO
+            14/07/2026;SALARIO FAKE;500,00;CRÉDITO
+            15/07/2026;LOJA FAKE;30,00;Débito
+            16/07/2026;PIX FAKE;80,00;crédito
+            """.trimIndent(),
+        )
+        assertEquals(SignConvention.IndicatorColumn, result.schema.signConvention)
+        assertEquals(listOf(-1_000L, 50_000L, -3_000L, 8_000L), result.rows.map { it.parsed?.signedCents })
+    }
 }
