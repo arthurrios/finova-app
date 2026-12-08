@@ -40,4 +40,20 @@ class Step0WorkbookTest {
         val xls = Biff8().bof().xfs().number(0, 0, 46219.5, xf = 1).number(1, 0, 46218.0, xf = 1).eof().bytes()
         assertEquals(listOf("16/07/2026", "15/07/2026"), Biff.rows(xls).map { it.cells[0] })
     }
+
+    // ---- B17 ----
+
+    /** In the 1904 system serial 44756 is 15/07/2026 (1462 days fewer than the 1900 serial 46218). */
+    @Test fun b17_the1904DateSystemIsRead() {
+        val rows = XlsxReader.read(
+            Xlsx.build(listOf(listOf(t("Data"), t("Valor")), listOf(Cell.Serial(44756.0), n(-1.0))), date1904 = true),
+        )
+        assertEquals("15/07/2026", rows[1].cells[0])
+
+        val xls = Biff8().bof().dateMode1904().xfs().number(0, 0, 44756.0, xf = 1).number(1, 0, 1.0).eof().bytes()
+        assertEquals("15/07/2026", Biff.rows(xls)[0].cells[0])
+        // Without DATEMODE the same day is the 1900 serial.
+        val plain = Biff8().bof().xfs().number(0, 0, 46218.0, xf = 1).number(1, 0, 1.0).eof().bytes()
+        assertEquals("15/07/2026", Biff.rows(plain)[0].cells[0])
+    }
 }

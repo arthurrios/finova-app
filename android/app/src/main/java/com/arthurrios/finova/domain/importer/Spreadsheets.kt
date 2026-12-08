@@ -37,7 +37,12 @@ internal object SpreadsheetCell {
      * Excel serial to a day. Excel believes 1900 was a leap year (a bug kept from Lotus 1-2-3), so
      * serials from 60 on are one day ahead; getting it wrong shifts every date in the file.
      */
-    fun date(serial: Double): LocalDate? {
+    fun date(serial: Double, date1904: Boolean = false): LocalDate? {
+        // The 1904 system (old Mac Excel): serial 0 is 1 January 1904, and no phantom leap day.
+        if (date1904) {
+            if (serial < 0 || serial >= 2_957_004) return null
+            return LocalDate.of(1904, 1, 1).plusDays(floor(serial).toLong())
+        }
         if (serial <= 0 || serial >= 2_958_466) return null
         val corrected = if (serial >= 60) serial - 1 else serial
         return LocalDate.of(1899, 12, 31).plusDays(floor(corrected).toLong())
@@ -48,8 +53,8 @@ internal object SpreadsheetCell {
      * midnight values (no time) with timed ones fits no single format, and a time like 23:59:45
      * can round to `24:00`, which never parses. The importer keeps only the day anyway.
      */
-    fun displayDate(serial: Double): String? {
-        val date = date(serial) ?: return null
+    fun displayDate(serial: Double, date1904: Boolean = false): String? {
+        val date = date(serial, date1904) ?: return null
         return "%02d/%02d/%04d".format(date.dayOfMonth, date.monthValue, date.year)
     }
 
@@ -87,19 +92,20 @@ internal object XlsxReader {
 
     fun read(data: ByteArray): List<SourceRow> {
         val files = try {
-            entries(data, wanted = { it == "xl/sharedStrings.xml" || it == "xl/styles.xml" || (it.startsWith("xl/worksheets/sheet") && it.endsWith(".xml")) })
+            entries(data, wanted = { it == "xl/sharedStrings.xml" || it == "xl/styles.xml" || it == "xl/workbook.xml" || (it.startsWith("xl/worksheets/sheet") && it.endsWith(".xml")) })
         } catch (e: Exception) {
             throw SpreadsheetError.Corrupt("not a readable archive")
         }
         val shared = files["xl/sharedStrings.xml"]?.let(::sharedStrings).orEmpty()
         val dateStyles = files["xl/styles.xml"]?.let(::dateStyles).orEmpty()
+        val date1904 = files["xl/workbook.xml"]?.let(::uses1904) ?: false
         // sheet2 before sheet10.
         val sheets = files.keys.filter { it.startsWith("xl/worksheets/sheet") }
             .sortedWith(compareBy<String> { it.filter(Char::isDigit).toIntOrNull() ?: Int.MAX_VALUE }.thenBy { it })
         if (sheets.isEmpty()) throw SpreadsheetError.NoSheets
         // The first sheet that holds data: banks often lead with a cover sheet.
         for (name in sheets) {
-            val rows = sheet(files.getValue(name), shared, dateStyles)
+            val rows = sheet(files.getValue(name), shared, dateStyles, date1904)
             if (rows.size >= 2) return rows
         }
         throw SpreadsheetError.EmptyWorkbook
@@ -144,6 +150,20 @@ internal object XlsxReader {
         return strings
     }
 
+    /** `<workbookPr date1904="1"/>`: serials count from 1904, four years and a day later. */
+    private fun uses1904(bytes: ByteArray?): Boolean {
+        var result = false
+        parse(bytes, object : DefaultHandler() {
+            override fun startElement(uri: String?, localName: String?, qName: String, attributes: Attributes) {
+                if (qName == "workbookPr" || qName.endsWith(":workbookPr")) {
+                    val value = attributes.getValue("date1904")?.lowercase()
+                    if (value == "1" || value == "true") result = true
+                }
+            }
+        })
+        return result
+    }
+
     /** Indexes into `cellXfs` whose number format is a date: cell `s="3"` means style 3. */
     private fun dateStyles(bytes: ByteArray?): Set<Int> {
         val custom = mutableMapOf<Int, String>()
@@ -181,7 +201,7 @@ internal object XlsxReader {
         return value - 1
     }
 
-    private fun sheet(bytes: ByteArray?, shared: List<String>, dateStyles: Set<Int>): List<SourceRow> {
+    private fun sheet(bytes: ByteArray?, shared: List<String>, dateStyles: Set<Int>, date1904: Boolean): List<SourceRow> {
         val rows = mutableListOf<SourceRow>()
         parse(bytes, object : DefaultHandler() {
             var line = 0
@@ -231,7 +251,7 @@ internal object XlsxReader {
                 if (type == "b") return if (raw == "1") "TRUE" else "FALSE"
                 val number = raw.toDoubleOrNull() ?: return raw
                 // A number whose style says "date" is a serial, not a quantity.
-                if (style in dateStyles) SpreadsheetCell.displayDate(number)?.let { return it }
+                if (style in dateStyles) SpreadsheetCell.displayDate(number, date1904)?.let { return it }
                 return SpreadsheetCell.displayNumber(number)
             }
         })
@@ -372,11 +392,13 @@ internal object Biff {
     private const val XF = 0x00E0
     private const val FORMAT = 0x041E
     private const val FILE_PASS = 0x002F
+    private const val DATEMODE = 0x0022
 
     fun rows(stream: ByteArray): List<SourceRow> {
         var shared = emptyList<String>()
         val xfFormats = mutableListOf<Int>()
         val customDates = mutableSetOf<Int>()
+        var date1904 = false
         // row → column → display string, for the sheet being read.
         var cells = sortedMapOf<Int, MutableMap<Int, String>>()
         var offset = 0
@@ -384,7 +406,7 @@ internal object Biff {
         fun render(value: Double, xf: Int): String {
             val format = xfFormats.getOrElse(xf) { 0 }
             if (format in SpreadsheetCell.BuiltInDateFormats || format in customDates) {
-                SpreadsheetCell.displayDate(value)?.let { return it }
+                SpreadsheetCell.displayDate(value, date1904)?.let { return it }
             }
             return SpreadsheetCell.displayNumber(value)
         }
@@ -399,6 +421,7 @@ internal object Biff {
             offset = start + length
             when (type) {
                 FILE_PASS -> throw SpreadsheetError.Encrypted
+                DATEMODE -> if (body.size >= 2) date1904 = body.u16(0) == 1
                 SST -> {
                     // CONTINUE boundaries carry meaning: a string resuming in the next segment starts
                     // with its own option byte, which may switch it between 8- and 16-bit mid-word.
