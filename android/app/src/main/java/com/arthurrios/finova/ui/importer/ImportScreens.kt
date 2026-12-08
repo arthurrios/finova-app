@@ -369,7 +369,10 @@ fun ImportMappingScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
 
     val plan = state.plan
     val schema = state.schema
-    if (plan == null || schema == null) return
+    if (plan == null || schema == null) {
+        if (state.hasNothingToShow) LaunchedEffect(Unit) { onBack() }
+        return
+    }
     val confidence = plan.confidence
     val weak = buildSet {
         if (confidence.dateFormat.score < 0.6) add(MappingField.DateFormat)
@@ -505,8 +508,13 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
     var categoryFor by remember { mutableStateOf<ImportRow?>(null) }
 
     // Nothing is written yet, but laying out the diff is work: leaving asks first.
-    BackHandler(enabled = state.applying == null) { confirmDiscard = true }
-    val plan = state.plan ?: return
+    BackHandler(enabled = state.applying == null && state.plan != null) { confirmDiscard = true }
+    val plan = state.plan
+    if (plan == null) {
+        // Restored after the process died: the plan lived in memory only. Back to history, not a blank dead end.
+        if (state.hasNothingToShow) LaunchedEffect(Unit) { onDiscard() }
+        return
+    }
     val resolved = state.resolved
     val code = state.currencyCode
 

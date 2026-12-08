@@ -94,6 +94,12 @@ data class ImportUiState(
 
     val canApply: Boolean get() = applying == null && (resolved?.rows?.isNotEmpty() == true)
 
+    /**
+     * Nothing in memory to show: the process was killed in the background and the screen restored
+     * without its plan. The mapping and review screens then go back to import history.
+     */
+    val hasNothingToShow: Boolean get() = plan == null && applying == null && finished == null
+
     val needsSignDecision: Boolean get() = plan?.undecidedRows?.isNotEmpty() == true
 }
 
