@@ -35,12 +35,24 @@ final class AppNavigationController: UINavigationController, UINavigationControl
     tabBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Metrics.spacing4),
     tabBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
   ]
-  /// Side rail placement (P10: iPad, open iPhone Duo): on the RIGHT edge, centred top to bottom, next
-  /// to the Duo's quick buttons (Arthur). Every page of the stack ends `FinovaTabBar.railInset` before it.
+  /// Side rail placement (P10: iPad, open iPhone Duo): on the RIGHT edge, centred top to bottom.
+  /// The dashboard's header and month row run to the right edge, and only the content below them
+  /// leaves `railRoom` for the rail (Arthur); see `movePagesBesideRail` for the other tab pages.
   private lazy var railConstraints: [NSLayoutConstraint] = [
-    tabBar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4),
     tabBar.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
   ]
+  /// iPad: the rail stands a margin in from the right edge.
+  private lazy var railAtEdge = tabBar.trailingAnchor.constraint(
+    equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4)
+  /// Open Duo: the system keeps a right strip for the status column (clock, Wi-Fi, battery). The
+  /// rail stands in that strip, its centre in line with the column's (Arthur).
+  private lazy var railInStatusColumn = tabBar.centerXAnchor.constraint(equalTo: view.trailingAnchor)
+  /// How far the content of a tab page ends before the right edge so the rail never covers it. 0
+  /// with the bottom bar.
+  private(set) var railRoom: CGFloat = 0
+  /// The Duo draws its status column a little left of the middle of its 84 pt strip: the clock and
+  /// Wi-Fi centres sit 48 pt from the right edge (measured on the open Duo).
+  private static let statusColumnShift: CGFloat = 6
   /// True while the menu is a side rail. It switches live when the Duo opens or closes, or the iPad
   /// window changes size.
   private(set) var usesRail = false
@@ -84,8 +96,7 @@ final class AppNavigationController: UINavigationController, UINavigationControl
   func navigationController(
     _ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool
   ) {
-    // A pop sets the page frame back to full width at its end, after the last layout pass: in rail
-    // mode, move the page left of the rail again.
+    // A pop sets the page frame back to full width at its end, after the last layout pass.
     movePagesBesideRail()
   }
 
@@ -117,11 +128,31 @@ final class AppNavigationController: UINavigationController, UINavigationControl
     super.viewWillLayoutSubviews()
     moveCornerCapsuleToTheSide()
     switchRailIfNeeded()
+    placeRail()
   }
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     movePagesBesideRail()
+  }
+
+  /// The dashboard keeps its full width: its header and month row run to the right edge and only
+  /// its cards and lists leave `railRoom` (`DashboardView`). The other tab pages (Orçamentos,
+  /// Carteiras, Perfil) lay out from their own edges, so there the whole page ends `railRoom`
+  /// before the right edge. The navigation controller lays its views out first; this runs after.
+  private func movePagesBesideRail() {
+    let inset = !tabBar.isHidden && !(topViewController is DashboardViewController) ? railRoom : 0
+    let wanted = CGRect(x: 0, y: 0, width: view.bounds.width - inset, height: view.bounds.height)
+    for sub in view.subviews where sub !== tabBar && !(sub is UINavigationBar) {
+      if sub.frame != wanted { sub.frame = wanted }
+    }
+    // A pop places the page at the width the stack had when it started. Fit the page, and each
+    // wrapper above it, to its holder again.
+    var page = topViewController?.view
+    while let current = page, let holder = current.superview, holder !== view {
+      if current.frame != holder.bounds { current.frame = holder.bounds }
+      page = holder
+    }
   }
 
   /// Bottom bar or side rail, from the window's width.
@@ -135,7 +166,7 @@ final class AppNavigationController: UINavigationController, UINavigationControl
       tabBar.setRail(true)
       NSLayoutConstraint.activate(railConstraints)
     } else {
-      NSLayoutConstraint.deactivate(railConstraints)
+      NSLayoutConstraint.deactivate(railConstraints + [railAtEdge, railInStatusColumn])
       tabBar.setRail(false)
       NSLayoutConstraint.activate(barConstraints)
     }
@@ -146,21 +177,27 @@ final class AppNavigationController: UINavigationController, UINavigationControl
     NotificationCenter.default.post(name: .tabRailDidChange, object: nil)
   }
 
-  /// In rail mode the pages (and the navigation bar, when shown) end left of the rail. The
-  /// navigation controller lays its own views out first; this runs after it, on every pass.
-  private func movePagesBesideRail() {
-    let inset = usesRail && !tabBar.isHidden ? FinovaTabBar.railInset + view.safeAreaInsets.right : 0
-    let wanted = CGRect(x: 0, y: 0, width: view.bounds.width - inset, height: view.bounds.height)
-    for sub in view.subviews where sub !== tabBar && !(sub is UINavigationBar) {
-      if sub.frame != wanted { sub.frame = wanted }
+  /// Puts the rail at the edge or in the Duo's status strip, and works out the room the pages
+  /// leave for it. Runs on every layout pass: the strip comes and goes as the Duo opens or turns.
+  private func placeRail() {
+    let side = view.safeAreaInsets.right
+    var room: CGFloat = 0
+    if usesRail {
+      let inColumn = side >= FinovaTabBar.plusSize
+      if inColumn {
+        railAtEdge.isActive = false
+        railInStatusColumn.constant = -(side / 2 + Self.statusColumnShift)
+        railInStatusColumn.isActive = true
+        room = side + Metrics.spacing2
+      } else {
+        railInStatusColumn.isActive = false
+        railAtEdge.isActive = true
+        room = FinovaTabBar.railInset + side
+      }
     }
-    // A pop places the page at the width the stack had when it started (full width while a pushed
-    // screen hid the rail). Fit the page, and each wrapper above it, to its holder again.
-    var page = topViewController?.view
-    while let current = page, let holder = current.superview, holder !== view {
-      if current.frame != holder.bounds { current.frame = holder.bounds }
-      page = holder
-    }
+    guard room != railRoom else { return }
+    railRoom = room
+    NotificationCenter.default.post(name: .tabRailDidChange, object: nil)
   }
 
   private func moveCornerCapsuleToTheSide() {

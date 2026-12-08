@@ -374,6 +374,8 @@ final class DashboardView: UIView {
     // The bell and the header height follow the open Duo's portrait capsule.
     NotificationCenter.default.addObserver(
       self, selector: #selector(cornerCapsuleChanged), name: .cornerCapsuleDidChange, object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(railChanged), name: .tabRailDidChange, object: nil)
     let pan = UIPanGestureRecognizer(target: self, action: #selector(dashboardDragged(_:)))
     pan.delegate = pageFoldGestureDelegate
     pan.cancelsTouchesInView = false
@@ -516,7 +518,7 @@ final class DashboardView: UIView {
 
       monthCarouselTopConstraint,
       monthCarousel.leadingAnchor.constraint(equalTo: leadingAnchor),
-      monthCarousel.trailingAnchor.constraint(equalTo: trailingAnchor),
+      monthCarouselTrailingConstraint,
       monthCarousel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Metrics.spacing4),
 
       monthSelectorShimmerView.topAnchor.constraint(
@@ -616,6 +618,22 @@ final class DashboardView: UIView {
     delegate?.didTapProfile()
   }
 
+  /// P10: the cards and lists end before the side rail; the header and the month row above them
+  /// run to the right edge (Arthur).
+  private lazy var monthCarouselTrailingConstraint = monthCarousel.trailingAnchor.constraint(
+    equalTo: trailingAnchor)
+
+  /// The room the app's side rail takes on the right, from the navigation stack; 0 with the
+  /// bottom bar.
+  private var railRoom: CGFloat {
+    var responder: UIResponder? = self
+    while let current = responder {
+      if let navigation = current as? AppNavigationController { return navigation.railRoom }
+      responder = current.next
+    }
+    return 0
+  }
+
   private lazy var monthCarouselTopConstraint = monthCarousel.topAnchor.constraint(
     equalTo: monthSelectorView.bottomAnchor)
 
@@ -664,6 +682,7 @@ final class DashboardView: UIView {
   }
 
   @objc private func cornerCapsuleChanged() { safeAreaInsetsDidChange() }
+  @objc private func railChanged() { setNeedsLayout() }
 
   override func safeAreaInsetsDidChange() {
     super.safeAreaInsetsDidChange()
@@ -701,6 +720,8 @@ final class DashboardView: UIView {
     // P10: on a wide window the app's side rail is the menu, so this bottom copy hides.
     let onRail = FinovaTabBar.usesRail(windowWidth: window?.bounds.width ?? bounds.width)
     if tabBar.isHidden != onRail { tabBar.isHidden = onRail }
+    let room = railRoom
+    if monthCarouselTrailingConstraint.constant != -room { monthCarouselTrailingConstraint.constant = -room }
     applyHeaderMargins()
     keepCarouselOnPage()
     placeAddButton()
