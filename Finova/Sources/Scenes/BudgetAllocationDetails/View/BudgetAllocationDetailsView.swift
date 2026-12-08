@@ -396,7 +396,8 @@ final class BudgetAllocationDetailsView: UIView {
         // The ring shows a spent amount in unallocated mode, a percentage otherwise. A percentage
         // is not a monetary value, so it stays visible.
         if viewModel.isUnallocatedMode {
-            circularProgressView.configureForUnallocated(spentAmount: viewModel.usedAmount)
+            circularProgressView.configureForUnallocated(
+                spentAmount: viewModel.usedAmount, currencyCode: viewModel.walletCurrency)
         } else {
             circularProgressView.configure(
                 percentage: viewModel.usagePercentage,
@@ -987,7 +988,8 @@ extension BudgetAllocationDetailsView: UITableViewDataSource, UITableViewDelegat
             isSettledEarly: transaction.id.map {
                 DBHelper.shared.settledByTransactionId(transactionId: $0) != nil
             } ?? false,
-            foreign: transaction.foreign
+            foreign: transaction.foreign,
+            currencyCode: currentViewModel?.walletCurrency
         )
 
         cell.configure(with: configuration)

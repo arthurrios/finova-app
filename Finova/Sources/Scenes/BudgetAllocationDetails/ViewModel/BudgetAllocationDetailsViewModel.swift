@@ -43,6 +43,11 @@ final class BudgetAllocationDetailsViewModel {
         return false
     }
 
+    /// Set when the screen shows a wallet currency's category (read through
+    /// `WalletTransactionRepository`). Every amount is then in this currency, and the plan lives in
+    /// that currency's allocations (one value from its month on), not in the main repository.
+    var walletCurrency: String? { (transactionRepository as? WalletTransactionRepository)?.currency }
+
     // MARK: - Initialization
 
     /// Initializer for allocated mode (existing allocation)
@@ -153,6 +158,8 @@ final class BudgetAllocationDetailsViewModel {
     /// occurrence instead of asking.
     var isRecurring: Bool {
         guard let allocation = allocation else { return false }  // Unallocated mode
+        // A wallet plan is one value from its month on: one delete, no scope to choose.
+        if walletCurrency != nil { return false }
         if let dbId = allocation.dbId {
             return BudgetAllocationService().isPartOfRecurringSeries(allocationId: dbId)
         }
@@ -165,19 +172,19 @@ final class BudgetAllocationDetailsViewModel {
         if isUnallocatedMode {
             return "allocation.unallocated.label".localized
         }
-        return allocatedAmount.currencyString
+        return allocatedAmount.currencyString(in: walletCurrency)
     }
 
     var formattedUsed: String {
-        usedAmount.currencyString
+        usedAmount.currencyString(in: walletCurrency)
     }
 
     var formattedRemaining: String {
         let remaining = remainingAmount
         if remaining < 0 {
-            return "-" + abs(remaining).currencyString
+            return "-" + abs(remaining).currencyString(in: walletCurrency)
         }
-        return remaining.currencyString
+        return remaining.currencyString(in: walletCurrency)
     }
 
     var formattedPercentage: String {
@@ -187,6 +194,8 @@ final class BudgetAllocationDetailsViewModel {
     /// This category's last six months for the history preview, ending at the month on screen when it
     /// is in the window. Nil when the category had no plan anywhere in the window.
     func historyPreviewSeries(service: BudgetHistoryService = BudgetHistoryService()) -> BudgetHistorySeries? {
+        // Budget history reads the main ledger only; a wallet currency has none yet.
+        if walletCurrency != nil { return nil }
         let history = service.history(in: ledgerScope, includeWholeMonth: false)
         guard let series = history.series(for: .category(category)) else { return nil }
         // A past month shows the six months up to it, so the month being read is the last bar.
@@ -212,7 +221,7 @@ final class BudgetAllocationDetailsViewModel {
         let overAmount = abs(remainingAmount)
         return String(
             format: "allocation.details.summary.warning.over".localized,
-            overAmount.currencyString
+            overAmount.currencyString(in: walletCurrency)
         )
     }
 
@@ -359,6 +368,18 @@ final class BudgetAllocationDetailsViewModel {
     // MARK: - Allocation Actions
 
     func deleteAllocation() -> Result<Void, Error> {
+        if let currency = walletCurrency {
+            // Zero removes the wallet plan from this month on.
+            do {
+                let month = monthDate, key = category.key
+                try WalletLedger.onMain {
+                    try WalletService.shared.setAllocation(currency: currency, month: month, categoryKey: key, amount: 0)
+                }
+                return .success(())
+            } catch {
+                return .failure(error)
+            }
+        }
         guard let allocation = allocation, let dbId = allocation.dbId else {
             return .failure(BudgetAllocationError.allocationNotFound)
         }
@@ -433,6 +454,10 @@ final class BudgetAllocationDetailsViewModel {
     }
 
     func refreshAllocation() {
+        if let currency = walletCurrency {
+            refreshWalletAllocation(currency: currency)
+            return
+        }
         // For unallocated mode, recalculate the spent amount
         if case .unallocated(var spending) = mode {
             // Recalculate spent amount from transactions
@@ -455,5 +480,16 @@ final class BudgetAllocationDetailsViewModel {
         if let updatedAllocation = allocations.first(where: { $0.dbId == dbId }) {
             self.allocation = updatedAllocation
         }
+    }
+
+    /// A wallet plan: read again from that currency's allocations and usage.
+    private func refreshWalletAllocation(currency: String) {
+        guard allocation != nil else { return }
+        let line = WalletService.shared.categoryLines(currency: currency, month: monthDate)
+            .first { $0.categoryKey == category.key }
+        let used = WalletService.shared.usage(currency: currency, month: monthDate)[category.key] ?? 0
+        allocation = BudgetAllocation(
+            monthDate: monthDate, category: category, allocatedAmount: line?.allocated ?? allocatedAmount,
+            usedAmount: line?.used ?? used)
     }
 }

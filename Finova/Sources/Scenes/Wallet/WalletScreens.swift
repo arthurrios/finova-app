@@ -36,7 +36,37 @@ enum WalletNavigator {
       NotificationCenter.default.post(name: .openTransactionDetails, object: nil, userInfo: ["transactionId": income])
       return
     }
+    // An income or expense made in the wallet: the main account's Transaction Details screen, in
+    // the wallet's currency. Transfers and adjustments keep their own screen (two legs, costs).
+    if let entry = WalletService.shared.entry(uuid: uuid), let wallet = WalletService.shared.wallet(uuid: entry.walletUuid),
+       let transaction = WalletLedger.transaction(entry) {
+      push(transactionDetails(transaction, currency: wallet.currency), from: vc)
+      return
+    }
     push(WalletEntryDetailsViewController(entryUuid: uuid), from: vc)
+  }
+
+  /// The main Allocation Details screen on a wallet currency's category.
+  static func allocationDetails(_ viewModel: BudgetAllocationDetailsViewModel, currency: String, from vc: UIViewController) {
+    let flow = WalletAllocationFlow(currency: currency)
+    let screen = BudgetAllocationDetailsViewController(viewModel: viewModel)
+    screen.flowDelegate = flow
+    flow.screen = screen
+    objc_setAssociatedObject(screen, &WalletAllocationFlow.key, flow, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    push(screen, from: vc)
+  }
+
+  /// The main Transaction Details screen on a wallet's income or expense.
+  static func transactionDetails(_ transaction: Transaction, currency: String) -> UIViewController {
+    let flow = WalletTransactionFlow()
+    let screen = TransactionDetailsViewController(
+      contentView: TransactionDetailsView(),
+      viewModel: TransactionDetailsViewModel(
+        transactionRepository: WalletTransactionRepository(currency: currency), transaction: transaction),
+      flowDelegate: flow)
+    flow.screen = screen
+    objc_setAssociatedObject(screen, &WalletTransactionFlow.key, flow, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    return screen
   }
 
   static func showBudget(currency: String, from vc: UIViewController) {
@@ -71,6 +101,94 @@ enum WalletNavigator {
       nav.modalPresentationStyle = .fullScreen
       vc.present(nav, animated: true)
     }
+  }
+}
+
+/// Back, edit and delete for the main Transaction Details screen on a wallet's income or expense.
+/// Kept alive by the screen it serves.
+final class WalletTransactionFlow: TransactionDetailsFlowDelegate, AddTransactionModalFlowDelegate {
+  static var key: UInt8 = 0
+  weak var screen: UIViewController?
+
+  func dismissTransactionDetails() { pop() }
+  func didDeleteTransaction() { pop() }
+
+  /// The main add/edit sheet, locked to the wallet and changing this entry.
+  func editTransaction(_ transaction: Transaction) {
+    guard let screen, let id = transaction.id, let uuid = WalletLedger.entryUuid(forId: id),
+          let entry = WalletService.shared.entry(uuid: uuid) else { return }
+    let sheet = AddTransactionModalViewController.forEdit(transaction: transaction, flowDelegate: self)
+    sheet.contentView.lockToWallet(walletUuid: entry.walletUuid, editingEntryUuid: uuid)
+    sheet.modalPresentationStyle = .overCurrentContext
+    sheet.modalTransitionStyle = .crossDissolve
+    (screen.navigationController ?? screen).present(sheet, animated: false) { sheet.animateShow() }
+  }
+
+  // A wallet entry has no installments, cards or splits of its own.
+  func payInstallmentsEarly(for transaction: Transaction) {}
+  func didCancelInstallmentPurchase(refundId: Int) {}
+  func didAddTransaction() {}
+  func didUpdateTransaction() {}
+  func didTapCreateCreditCard() {}
+
+  private func pop() {
+    guard let screen, let nav = screen.navigationController else { return }
+    if nav.topViewController === screen { nav.popViewController(animated: true) }
+  }
+}
+
+/// Back, transactions, edit, create and delete for the main Allocation Details screen on a wallet
+/// currency's category. Kept alive by the screen it serves.
+final class WalletAllocationFlow: BudgetAllocationDetailsFlowDelegate, AddAllocationModalFlowDelegate {
+  static var key: UInt8 = 0
+  weak var screen: BudgetAllocationDetailsViewController?
+  let currency: String
+
+  init(currency: String) { self.currency = currency }
+
+  func dismissAllocationDetails() { pop() }
+  func didDeleteAllocation() { pop() }
+  func didUpdateAllocation() { screen?.refreshAfterEdit() }
+
+  func navigateToTransactionDetails(transaction: Transaction) {
+    guard let nav = screen?.navigationController else { return }
+    nav.pushViewController(WalletNavigator.transactionDetails(transaction, currency: currency), animated: true)
+  }
+
+  func editAllocation(_ allocation: BudgetAllocation) {
+    present(AddAllocationModalViewController(
+      monthAnchor: allocation.monthDate, allocationToEdit: allocation, walletCurrency: currency))
+  }
+
+  func createAllocation(forCategory category: TransactionCategory, monthAnchor: Int) {
+    present(AddAllocationModalViewController(
+      monthAnchor: monthAnchor, preselectedCategory: category, walletCurrency: currency))
+  }
+
+  /// Budget history reads the main ledger only; the screen hides its entry point for a wallet.
+  func navigateToBudgetHistory(category: TransactionCategory, monthAnchor: Int, ledgerScope: LedgerScope) {}
+
+  func dismissAllocationModal() { screen?.presentedViewController?.dismiss(animated: true) }
+
+  func didSaveAllocation() {
+    guard let screen else { return }
+    screen.presentedViewController?.dismiss(animated: true)
+    // A plan made for a category with no plan: this screen showed "no plan", so go back to the
+    // card, which now lists it (as the main account does).
+    if screen.isUnallocatedMode { pop() } else { screen.refreshAfterEdit() }
+  }
+
+  private func present(_ sheet: AddAllocationModalViewController) {
+    guard let screen else { return }
+    sheet.flowDelegate = self
+    sheet.modalPresentationStyle = .overCurrentContext
+    sheet.modalTransitionStyle = .crossDissolve
+    screen.present(sheet, animated: true)
+  }
+
+  private func pop() {
+    guard let screen, let nav = screen.navigationController else { return }
+    if nav.topViewController === screen { nav.popViewController(animated: true) }
   }
 }
 
@@ -850,7 +968,6 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     card.setContentCompressionResistancePriority(.required, for: .vertical)
     card.translatesAutoresizingMaskIntoConstraints = false
     card.delegate = self
-    card.showsAdjustBalance = false
     card.flipDelegate = self
     card.setFlipControlHidden(false)
     card.setShowingBudgetView(false)
@@ -1074,7 +1191,9 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     allocTable.isHidden = true
     allocTable.translatesAutoresizingMaskIntoConstraints = false
     addSubview(allocTable)
-    allocList.onTap = { [weak self] in self?.didTapConfigButton() }
+    // As on the main account: a row opens its Allocation Details screen.
+    allocList.onAllocation = { [weak self] in self?.didTapAllocation($0) }
+    allocList.onSpending = { [weak self] in self?.didTapUnallocatedSpending($0) }
     allocEmpty.backgroundColor = Colors.gray100
     allocEmpty.layer.borderWidth = 1
     allocEmpty.layer.borderColor = Colors.gray300.cgColor
@@ -1356,6 +1475,17 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       return
     }
     let isTransfer = e.transferUuid != nil
+    // An income or expense: the same prompt as a main-account row.
+    if !isTransfer, e.kind == .income || e.kind == .expense {
+      host?.showConfirmation(
+        title: "transaction.delete.title".localized, message: "delete.confirmation".localized,
+        okTitle: "alert.delete".localized,
+        onOk: { [weak self] in
+          do { try self?.service.deleteEntry(uuid: e.uuid); completion(true) } catch { completion(false) }
+        },
+        onCancel: { completion(false) })
+      return
+    }
     let alert = UIAlertController(
       title: (isTransfer ? "wallet.entry.deleteTransferTitle" : "wallet.entry.deleteTitle").localized,
       message: isTransfer ? "wallet.entry.deleteTransferBody".localized : nil, preferredStyle: .alert)
@@ -1391,15 +1521,51 @@ extension WalletAccountView {
 
   func didTapDefineBudgetButton(budgetDate: Date) { didTapConfigButton() }
 
-  func didRequestBalanceAdjustment() {}
+  /// The pencil on the card: the main account's adjust sheet, on this wallet's balance today.
+  func didRequestBalanceAdjustment() {
+    guard let host else { return }
+    let sheet = AdjustBalanceModalViewController(
+      currentBalance: service.balance(walletUuid: walletUuid), walletUuid: walletUuid)
+    sheet.flowDelegate = WalletAdjustFlow.shared
+    sheet.modalPresentationStyle = .overCurrentContext
+    sheet.modalTransitionStyle = .crossDissolve
+    host.present(sheet, animated: true)
+  }
+}
+
+/// Closes the adjust sheet opened from a wallet card. The card redraws on the wallet change notice.
+final class WalletAdjustFlow: AdjustBalanceModalFlowDelegate {
+  static let shared = WalletAdjustFlow()
+  func dismissAdjustBalanceModal() { topSheet()?.dismiss(animated: true) }
+  func didAdjustBalance() { topSheet()?.dismiss(animated: true) }
+
+  private func topSheet() -> UIViewController? {
+    let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
+    var top = windows.first?.rootViewController
+    while let next = top?.presentedViewController { top = next }
+    return top is AdjustBalanceModalViewController ? top : nil
+  }
 }
 
 extension WalletAccountView: MonthCardFlipDelegate {
   func didRequestFlip(isShowingBudgetView: Bool) { setBudgetFace(isShowingBudgetView, animated: true) }
   func didSelectAllocationCategory(_ category: TransactionCategory) {}
   func didSelectAllocationTag(_ tagId: String?) { selectTag(tagId) }
-  func didTapAllocation(_ allocation: BudgetAllocation) { didTapConfigButton() }
-  func didTapUnallocatedSpending(_ spending: UnallocatedCategorySpending) {}
+  /// The main account's Allocation Details screen, in this currency.
+  func didTapAllocation(_ allocation: BudgetAllocation) {
+    guard let host else { return }
+    WalletNavigator.allocationDetails(
+      BudgetAllocationDetailsViewModel(
+        allocation: allocation, transactionRepository: WalletTransactionRepository(currency: currency)),
+      currency: currency, from: host)
+  }
+  func didTapUnallocatedSpending(_ spending: UnallocatedCategorySpending) {
+    guard let host else { return }
+    WalletNavigator.allocationDetails(
+      BudgetAllocationDetailsViewModel(
+        unallocatedSpending: spending, transactionRepository: WalletTransactionRepository(currency: currency)),
+      currency: currency, from: host)
+  }
   func didTapBudgetsConfig(forMonth monthAnchor: Int) { didTapConfigButton() }
   func didTapBudgetHistory(forMonth monthAnchor: Int) {}
   func didTapDefineBudget(forMonth monthAnchor: Int) { didTapConfigButton() }
@@ -1413,7 +1579,8 @@ final class WalletAllocationsList: NSObject, UITableViewDataSource, UITableViewD
   var currency: String?
   var allocations: [BudgetAllocation] = []
   var spending: [UnallocatedCategorySpending] = []
-  var onTap: (() -> Void)?
+  var onAllocation: ((BudgetAllocation) -> Void)?
+  var onSpending: ((UnallocatedCategorySpending) -> Void)?
 
   func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
     allocations.count + spending.count
@@ -1433,7 +1600,11 @@ final class WalletAllocationsList: NSObject, UITableViewDataSource, UITableViewD
 
   func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
     tableView.deselectRow(at: indexPath, animated: true)
-    onTap?()
+    if indexPath.row < allocations.count {
+      onAllocation?(allocations[indexPath.row])
+    } else if spending.indices.contains(indexPath.row - allocations.count) {
+      onSpending?(spending[indexPath.row - allocations.count])
+    }
   }
 }
 
