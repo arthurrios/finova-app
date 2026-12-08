@@ -871,12 +871,18 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   private(set) var walletUuid: String
   private var currency: String
   var month: Int {
+    willSet {
+      // The old page stays on screen as a picture while the new one slides in beside it.
+      if newValue != month, !isSliding { outgoingPage = snapshotPage() }
+    }
     didSet {
       reload()
       // A new month slides in from its side, like the main account's pages.
-      if month != oldValue { slideIn(from: month > oldValue ? 1 : -1) }
+      if month != oldValue, !isSliding { slide(direction: month > oldValue ? 1 : -1, from: 0) }
     }
   }
+  /// Pictures of the page that is leaving, moved out beside the new page.
+  fileprivate var outgoingPage: [UIView] = []
   /// Moves the dashboard to the next (+1) or previous (-1) month. False at the ends.
   var canChangeMonth: ((Int) -> Bool)?
   var changeMonth: ((Int) -> Void)?
@@ -1263,13 +1269,39 @@ extension WalletAccountView {
     pageViews.forEach { $0.transform = x == 0 ? .identity : CGAffineTransform(translationX: x, y: 0) }
   }
 
-  fileprivate func slideIn(from side: CGFloat) {
-    guard window != nil else { return }
-    setPageOffset(side * bounds.width)
+  /// Pictures of the visible page, placed where the page is now (with its drag offset).
+  fileprivate func snapshotPage(offset x: CGFloat = 0) -> [UIView] {
+    guard window != nil else { return [] }
+    // A real bitmap of each view. `snapshotView` gives a live copy that already shows the new
+    // month's content once the page reloads, so the old and new pages drew on top of each other.
+    return pageViews.filter { !$0.isHidden && $0.alpha > 0 }.map { v in
+      let image = UIGraphicsImageRenderer(bounds: v.bounds).image { ctx in v.layer.render(in: ctx.cgContext) }
+      let shot = UIImageView(image: image)
+      shot.bounds = v.bounds
+      shot.center = v.center
+      shot.isUserInteractionEnabled = false
+      shot.transform = CGAffineTransform(translationX: x, y: 0)
+      addSubview(shot)
+      return shot
+    }
+  }
+
+  /// Carousel move: the new page starts right next to the old one (no empty gap) and both move
+  /// together. `x` is where the old page is now (the finger's offset at release).
+  fileprivate func slide(direction: CGFloat, from x: CGFloat) {
+    let shots = outgoingPage
+    outgoingPage = []
+    guard window != nil else { shots.forEach { $0.removeFromSuperview() }; return }
+    let start = x + direction * bounds.width
+    setPageOffset(start)
     UIView.animate(
-      withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0,
-      options: [.allowUserInteraction, .beginFromCurrentState]
-    ) { self.setPageOffset(0) }
+      withDuration: 0.24, delay: 0, options: [.curveEaseOut, .allowUserInteraction, .beginFromCurrentState]
+    ) {
+      self.setPageOffset(0)
+      shots.forEach { $0.transform = CGAffineTransform(translationX: x - start, y: 0) }
+    } completion: { _ in
+      shots.forEach { $0.removeFromSuperview() }
+    }
   }
 
   @objc fileprivate func handleMonthPan(_ pan: UIPanGestureRecognizer) {
@@ -1291,12 +1323,17 @@ extension WalletAccountView {
         return
       }
       UISelectionFeedbackGenerator().selectionChanged()
-      UIView.animate(withDuration: 0.18, delay: 0, options: .curveEaseIn) {
-        self.setPageOffset(CGFloat(-direction) * self.bounds.width)
-      } completion: { _ in
-        // The dashboard moves its month selector; that sets `month`, which slides the new page in.
-        self.changeMonth?(direction)
+      // Show the new month at once, beside the old page, then tell the dashboard. Its own update
+      // of `month` comes later with the same value and does nothing.
+      let shots = snapshotPage(offset: x)
+      isSliding = true
+      if let next = Calendar.current.date(byAdding: .month, value: direction, to: Date.fromMonthAnchor(month)) {
+        month = next.monthAnchor
       }
+      isSliding = false
+      outgoingPage = shots
+      slide(direction: CGFloat(direction), from: x)
+      changeMonth?(direction)
     default:
       break
     }
