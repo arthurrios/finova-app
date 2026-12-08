@@ -43,7 +43,7 @@ import com.arthurrios.finova.domain.tags.AllocationTag
 import com.arthurrios.finova.domain.tags.AllocationTagBook
 import com.arthurrios.finova.ui.components.ScreenHeader
 import com.arthurrios.finova.ui.dashboard.icon
-import com.arthurrios.finova.ui.dashboard.label
+import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.theme.CornerRadius
 import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaType
@@ -79,7 +79,7 @@ fun AllocationTagCategoriesScreen(viewModel: TagsViewModel, tagId: String, onBac
     }
 
     moving?.let { (category, owner) ->
-        val categoryName = stringResource(category.label)
+        val categoryName = category.displayName()
         AlertDialog(
             onDismissRequest = { moving = null },
             title = { Text(stringResource(R.string.tags_move_title)) },
@@ -111,7 +111,7 @@ private fun CategoryRow(category: TransactionCategory, selected: Boolean, otherT
         }
         Spacer(Modifier.width(Spacing.S3))
         Column(Modifier.weight(1f)) {
-            Text(stringResource(category.label), style = FinovaType.TextSMBold, color = FinovaColors.Gray700)
+            Text(category.displayName(), style = FinovaType.TextSMBold, color = FinovaColors.Gray700)
             otherTag?.let { Text(stringResource(R.string.tags_in_other, it), style = FinovaType.TextXS, color = FinovaColors.Gray500) }
         }
         if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(20.dp))

@@ -93,6 +93,26 @@ class AppContainer(private val context: Context) {
         return TagRepository(context, uid).also { tags = it }
     }
 
+    private var categories: Pair<String, com.arthurrios.finova.data.repo.CategoryRepository>? = null
+    private var categoriesJob: kotlinx.coroutines.Job? = null
+    private val categoryScope = kotlinx.coroutines.MainScope()
+
+    /**
+     * The categories of whoever is signed in (custom categories, 2.0). The first call for an
+     * account seeds the 27 defaults and starts feeding `CategoryCatalog`, which every screen reads.
+     */
+    @Synchronized
+    fun categoryRepository(): com.arthurrios.finova.data.repo.CategoryRepository {
+        val uid = currentUid()
+        categories?.takeIf { it.first == uid }?.let { return it.second }
+        categoriesJob?.cancel()
+        com.arthurrios.finova.domain.model.CategoryCatalog.reset()
+        val repo = com.arthurrios.finova.data.repo.CategoryRepository(currentDatabase())
+        categories = uid to repo
+        categoriesJob = repo.start(categoryScope)
+        return repo
+    }
+
     /** Deletes this account's data on this phone: its database, photo, tags and saved details. */
     fun clearLocalData(uid: String) {
         databases.close()
@@ -102,6 +122,9 @@ class AppContainer(private val context: Context) {
         coachMarks.forget(uid)
         TagRepository(context, uid).removeAll()
         tags = null
+        categoriesJob?.cancel()
+        categories = null
+        com.arthurrios.finova.domain.model.CategoryCatalog.reset()
         com.arthurrios.finova.notifications.NotificationHistoryStore(context, uid).removeAll()
         history = null
     }

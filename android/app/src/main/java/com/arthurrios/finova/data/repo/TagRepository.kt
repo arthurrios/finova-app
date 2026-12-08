@@ -90,7 +90,7 @@ class TagRepository(context: Context, val uid: String) {
                     name = t.getString("name"),
                     colorIndex = t.optInt("colorIndex"),
                     iconCategory = t.optString("iconCategory").takeIf { it.isNotEmpty() }
-                        ?.let { key -> TransactionCategory.entries.firstOrNull { it.key == key } },
+                        ?.let { key -> TransactionCategory.builtIns.firstOrNull { it.key == key } },
                     sortOrder = t.optInt("sortOrder"),
                 )
             }

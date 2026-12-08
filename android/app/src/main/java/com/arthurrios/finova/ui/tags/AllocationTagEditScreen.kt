@@ -56,7 +56,7 @@ import com.arthurrios.finova.ui.theme.Spacing
 
 /** The icons a tag can take: the category glyphs the app already ships, each once. */
 private val IconChoices: List<TransactionCategory> =
-    TransactionCategory.entries.distinctBy { it.icon(TransactionType.Expense) }
+    TransactionCategory.builtIns.distinctBy { it.icon(TransactionType.Expense) }
 
 /**
  * Port of AllocationTagEditView/Controller. Colour and icon save on tap; the name saves on the way

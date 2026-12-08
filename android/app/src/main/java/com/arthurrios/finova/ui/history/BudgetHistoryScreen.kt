@@ -100,7 +100,7 @@ import com.arthurrios.finova.domain.model.TransactionType
 import com.arthurrios.finova.ui.components.RoundIconButton
 import com.arthurrios.finova.ui.components.ScreenHeader
 import com.arthurrios.finova.ui.dashboard.icon
-import com.arthurrios.finova.ui.dashboard.label
+import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.format.HiddenValue
 import com.arthurrios.finova.ui.format.Money
 import com.arthurrios.finova.ui.theme.CornerRadius
@@ -256,7 +256,7 @@ fun BudgetHistoryScreen(viewModel: BudgetHistoryViewModel, onBack: () -> Unit, o
 @Composable
 fun BudgetHistoryFilter.title(): String = when (this) {
     BudgetHistoryFilter.WholeMonth -> stringResource(R.string.history_filter_whole_month)
-    is BudgetHistoryFilter.Category -> stringResource(category.label)
+    is BudgetHistoryFilter.Category -> category.displayName()
     BudgetHistoryFilter.OutsideAllocations -> stringResource(R.string.history_outside_title)
 }
 
@@ -399,7 +399,7 @@ private fun ExpenseRow(transaction: Transaction, hidden: Boolean, currencyCode: 
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.S1)) {
             Text(transaction.title, style = FinovaType.TextSMBold, color = FinovaColors.Gray700, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                transaction.date.format(DayMonthYear) + " · " + stringResource(transaction.category.label),
+                transaction.date.format(DayMonthYear) + " · " + transaction.category.displayName(),
                 style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -573,7 +573,7 @@ private fun Readout(state: BudgetHistoryUiState, month: BudgetHistoryMonth, onSe
         Text(
             when (val filter = state.filter) {
                 BudgetHistoryFilter.WholeMonth -> stringResource(R.string.history_readout_spent_whole)
-                is BudgetHistoryFilter.Category -> stringResource(R.string.history_readout_spent_category_format, stringResource(filter.category.label))
+                is BudgetHistoryFilter.Category -> stringResource(R.string.history_readout_spent_category_format, filter.category.displayName())
                 BudgetHistoryFilter.OutsideAllocations -> stringResource(R.string.history_readout_spent_outside)
             },
             fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = FinovaColors.Gray500, modifier = Modifier.padding(top = Spacing.S1),
@@ -621,7 +621,7 @@ private fun ForecastReadout(state: BudgetHistoryUiState, month: BudgetForecastFi
             if (balance != null) stringResource(R.string.history_forecast_readout_balance)
             else when (val filter = state.filter) {
                 BudgetHistoryFilter.WholeMonth -> stringResource(R.string.history_forecast_expected_whole)
-                is BudgetHistoryFilter.Category -> stringResource(R.string.history_forecast_expected_category_format, stringResource(filter.category.label))
+                is BudgetHistoryFilter.Category -> stringResource(R.string.history_forecast_expected_category_format, filter.category.displayName())
                 BudgetHistoryFilter.OutsideAllocations -> stringResource(R.string.history_forecast_line_outside)
             },
             fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = FinovaColors.Gray500, modifier = Modifier.padding(top = Spacing.S1),
@@ -1135,7 +1135,7 @@ private fun ContributorItem(
     when (val part = item.part) {
         is SavingsContributors.Part.Category -> ContributorRow(
             icon = { FilterIcon(BudgetHistoryFilter.Category(part.category), FinovaColors.MainMagenta, 16.dp) },
-            title = stringResource(part.category.label), amount = amount, tint = tint,
+            title = part.category.displayName(), amount = amount, tint = tint,
             accessory = Icons.AutoMirrored.Filled.KeyboardArrowRight,
         ) { onDrill(BudgetHistoryFilter.Category(part.category)) }
         SavingsContributors.Part.OutsideAllocations -> ContributorRow(
@@ -1182,7 +1182,7 @@ private fun differenceLabel(difference: BudgetHistory.OutsideDifference): Pair<S
 @Composable
 private fun planLabel(state: BudgetHistoryUiState): String = when (val filter = state.filter) {
     BudgetHistoryFilter.WholeMonth -> stringResource(R.string.history_explain_plan_whole_month)
-    is BudgetHistoryFilter.Category -> stringResource(R.string.history_explain_plan_category_format, stringResource(filter.category.label))
+    is BudgetHistoryFilter.Category -> stringResource(R.string.history_explain_plan_category_format, filter.category.displayName())
     BudgetHistoryFilter.OutsideAllocations -> stringResource(R.string.history_explain_plan_outside)
 }
 

@@ -200,6 +200,10 @@ extension SettingsViewController: SettingsViewDelegate {
         flowDelegate?.navigateToGuides()
     }
 
+    func didTapCategories() {
+        CategoriesListViewController.present(from: self)
+    }
+
     func didTapWallets() {
         WalletNavigator.showWallets(from: self)
     }

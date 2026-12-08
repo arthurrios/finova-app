@@ -27,8 +27,15 @@ object DebugSeeder {
         allocations: AllocationRepository? = null,
         today: LocalDate = LocalDate.now(),
         fx: com.arthurrios.finova.data.fx.ForeignCurrencyService? = null,
+        categories: com.arthurrios.finova.data.repo.CategoryRepository? = null,
     ) {
         if (!repository.isEmpty()) return
+        // A user-made category, as on iOS (DemoSeedGenerator.insertPetsCategory). Android has no paw
+        // icon yet, so it takes the donations heart.
+        categories?.let {
+            it.ensureBuiltIns()
+            it.upsertSeeded(Pets, name = "Pets", iconAsset = "lucide_iconDonations", colorIndex = 2, language = "en")
+        }
         val thisMonth = YearMonth.from(today)
         // Spending that moves from month to month, so the history has hits and misses.
         val groceries = listOf(598_40, 702_15, 655_80, 612_35, 731_90, 580_10, 640_00)
@@ -43,6 +50,8 @@ object DebugSeeder {
                 row("Electricity", TransactionCategory.Utilities, TransactionType.Expense, 238_90, month, 15),
                 row("Dinner out", TransactionCategory.Meals, TransactionType.Expense, meals[index].toLong(), month, 21),
                 row("Gym", TransactionCategory.Fitness, TransactionType.Expense, 129_00, month, 25),
+            ) + listOfNotNull(
+                categories?.let { row("Pet food – Biscuit", Pets, TransactionType.Expense, 189_90, month, 8) },
             )
         }
         repository.addAll(rows)
@@ -95,6 +104,9 @@ object DebugSeeder {
             )
         )
     }
+
+    /** The demo custom category; same key as the iOS demo seed. */
+    private val Pets = TransactionCategory.fromKey("custom_demo_pets")
 
     private fun row(title: String, category: TransactionCategory, type: TransactionType, amount: Long, month: YearMonth, day: Int) =
         Transaction(

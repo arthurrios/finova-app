@@ -11,15 +11,9 @@ final class AllocationTagEditView: UIView {
 
     weak var delegate: AllocationTagEditViewDelegate?
 
-    /// The assets offered as tag icons. The whole `lucide_icon*` set the app already ships, in the
-    /// order categories are declared, with the default glyph first. No new artwork.
-    static let iconAssetNames: [String] = {
-        let candidates = TransactionCategory.allCases.map { $0.iconName }
-        var seen = Set<String>()
-        // `iconName` falls back to lucide_iconDollar for cases with no asset, so dedupe rather than
-        // showing the dollar glyph three times.
-        return candidates.filter { seen.insert($0).inserted }
-    }()
+    /// The assets offered as tag icons: the same fixed library as category icons. Never built from
+    /// the category list, so adding a category does not change the tag icons.
+    static let iconAssetNames: [String] = CategoryIconLibrary.assetNames
 
     private(set) var selectedColorIndex: Int = 0
     /// `nil` means the default glyph.

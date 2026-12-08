@@ -31,7 +31,7 @@ import com.arthurrios.finova.domain.allocation.UnallocatedSpending
 import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.model.TransactionType
 import com.arthurrios.finova.ui.dashboard.icon
-import com.arthurrios.finova.ui.dashboard.label
+import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.format.Money
 import com.arthurrios.finova.ui.theme.CornerRadius
 import com.arthurrios.finova.ui.theme.FinovaColors
@@ -97,7 +97,7 @@ private fun CategoryRow(
         }
         Spacer(Modifier.width(Spacing.S5))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(stringResource(category.label), style = FinovaType.TextSMBold, color = FinovaColors.Gray700, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(category.displayName(), style = FinovaType.TextSMBold, color = FinovaColors.Gray700, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, style = FinovaType.TextXS, color = subtitleColor)
         }
         Spacer(Modifier.width(Spacing.S2))

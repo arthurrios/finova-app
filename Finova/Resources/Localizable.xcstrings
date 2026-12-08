@@ -16497,13 +16497,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Language downloaded. Tag names are now translated."
+            "value": "Language downloaded. Names are now translated."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Idioma baixado. Os nomes das etiquetas agora estão traduzidos."
+            "value": "Idioma baixado. Os nomes agora estão traduzidos."
           }
         }
       }
@@ -16514,13 +16514,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Downloads the language so tag names can be translated. Your device will ask you to confirm."
+            "value": "Downloads the language so tag and category names can be translated. Your device will ask you to confirm."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Baixa o idioma para traduzir os nomes das etiquetas. Seu aparelho vai pedir confirmação."
+            "value": "Baixa o idioma para traduzir os nomes de etiquetas e categorias. Seu aparelho vai pedir confirmação."
           }
         }
       }
@@ -16617,13 +16617,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tag names are translated automatically on this device. The name you typed is always kept."
+            "value": "Tag and category names are translated automatically on this device. The name you typed is always kept."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os nomes das etiquetas são traduzidos automaticamente neste aparelho. O nome que você digitou é sempre mantido."
+            "value": "Os nomes de etiquetas e categorias são traduzidos automaticamente neste aparelho. O nome que você digitou é sempre mantido."
           }
         }
       }
@@ -16634,13 +16634,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Language downloaded. Tag names are now translated."
+            "value": "Language downloaded. Names are now translated."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Idioma baixado. Os nomes das etiquetas agora estão traduzidos."
+            "value": "Idioma baixado. Os nomes agora estão traduzidos."
           }
         }
       }
@@ -16685,13 +16685,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Some tag names can't be translated on this device. Those will show the names you typed."
+            "value": "Some names can't be translated on this device. Those will show the names you typed."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alguns nomes de etiquetas não podem ser traduzidos neste aparelho. Eles vão mostrar os nomes que você digitou."
+            "value": "Alguns nomes não podem ser traduzidos neste aparelho. Eles vão mostrar os nomes que você digitou."
           }
         }
       }
@@ -16702,13 +16702,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This device can't translate tag names. Tags will show the names you typed."
+            "value": "This device can't translate names. Tags and categories will show the names you typed."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este aparelho não consegue traduzir nomes de etiquetas. As etiquetas vão mostrar os nomes que você digitou."
+            "value": "Este aparelho não consegue traduzir nomes. Etiquetas e categorias vão mostrar os nomes que você digitou."
           }
         }
       }
@@ -16736,13 +16736,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Translate tag names"
+            "value": "Translate names"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Traduzir nomes das etiquetas"
+            "value": "Traduzir nomes"
           }
         }
       }
@@ -27034,6 +27034,672 @@
           "stringUnit": {
             "state": "translated",
             "value": "Definir orçamento"
+          }
+        }
+      }
+    },
+    "categories.title": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Categories"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Categorias"
+          }
+        }
+      }
+    },
+    "settings.categories.title": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Categories"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Categorias"
+          }
+        }
+      }
+    },
+    "categories.picker.title": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Category"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Categoria"
+          }
+        }
+      }
+    },
+    "categories.picker.search": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search categories"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar categorias"
+          }
+        }
+      }
+    },
+    "categories.new": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New category…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova categoria…"
+          }
+        }
+      }
+    },
+    "categories.new.title": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New category"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova categoria"
+          }
+        }
+      }
+    },
+    "categories.edit.title": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit category"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar categoria"
+          }
+        }
+      }
+    },
+    "categories.save": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar"
+          }
+        }
+      }
+    },
+    "categories.section.yours": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your categories"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suas categorias"
+          }
+        }
+      }
+    },
+    "categories.section.defaults": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default categories"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Categorias padrão"
+          }
+        }
+      }
+    },
+    "categories.section.shown": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shown"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visíveis"
+          }
+        }
+      }
+    },
+    "categories.section.hidden": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hidden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocultas"
+          }
+        }
+      }
+    },
+    "categories.footer": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe a category to hide it. Tap Edit to change the order."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deslize uma categoria para ocultá-la. Toque em Editar para mudar a ordem."
+          }
+        }
+      }
+    },
+    "categories.footer.empty": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap + to add your own categories."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque em + para criar suas próprias categorias."
+          }
+        }
+      }
+    },
+    "categories.defaultName.format": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Padrão: %@"
+          }
+        }
+      }
+    },
+    "categories.edit.defaultName.format": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default name: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome padrão: %@"
+          }
+        }
+      }
+    },
+    "categories.edit.name": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome"
+          }
+        }
+      }
+    },
+    "categories.edit.name.placeholder": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pets"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pets"
+          }
+        }
+      }
+    },
+    "categories.edit.color": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colour"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cor"
+          }
+        }
+      }
+    },
+    "categories.edit.color.default": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magenta (default)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magenta (padrão)"
+          }
+        }
+      }
+    },
+    "categories.edit.icon": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icon"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ícone"
+          }
+        }
+      }
+    },
+    "categories.edit.reset": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset to default"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar padrão"
+          }
+        }
+      }
+    },
+    "categories.error.empty": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a name."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Digite um nome."
+          }
+        }
+      }
+    },
+    "categories.error.tooLong": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use 24 characters or fewer."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use até 24 caracteres."
+          }
+        }
+      }
+    },
+    "categories.error.duplicate": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You already have a category with this name."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você já tem uma categoria com este nome."
+          }
+        }
+      }
+    },
+    "categories.error.duplicateHidden": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A hidden category has this name."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma categoria oculta tem este nome."
+          }
+        }
+      }
+    },
+    "categories.error.showAgain": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show it again"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar de novo"
+          }
+        }
+      }
+    },
+    "categories.error.limit": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can have up to 100 categories of your own."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você pode ter até 100 categorias próprias."
+          }
+        }
+      }
+    },
+    "categories.error.save": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save. Try again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível salvar. Tente de novo."
+          }
+        }
+      }
+    },
+    "categories.hide": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocultar"
+          }
+        }
+      }
+    },
+    "categories.show": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar"
+          }
+        }
+      }
+    },
+    "categories.delete": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir"
+          }
+        }
+      }
+    },
+    "categories.delete.inUse.title": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ is used %2$ld times"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ é usada %2$ld vezes"
+          }
+        }
+      }
+    },
+    "categories.delete.inUse.body": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can't delete a category that has transactions or budgets. Hide it instead? Your totals stay the same."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não é possível excluir uma categoria com transações ou orçamentos. Ocultar? Seus totais continuam iguais."
+          }
+        }
+      }
+    },
+    "categories.unknown": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown category"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Categoria desconhecida"
+          }
+        }
+      }
+    },
+    "categories.edit.nameIn.format": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name in %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome em %@"
+          }
+        }
+      }
+    },
+    "categories.edit.nameIn.hint": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your own name for this language. Leave it empty to use the automatic translation."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu próprio nome neste idioma. Deixe vazio para usar a tradução automática."
           }
         }
       }

@@ -63,7 +63,7 @@ import com.arthurrios.finova.ui.dashboard.TransactionEmptyState
 import com.arthurrios.finova.ui.dashboard.TransactionListBox
 import com.arthurrios.finova.ui.dashboard.TransactionRow
 import com.arthurrios.finova.ui.dashboard.TransactionRowUi
-import com.arthurrios.finova.ui.dashboard.label
+import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.format.Money
 import com.arthurrios.finova.ui.theme.CornerRadius
 import com.arthurrios.finova.ui.theme.FinovaColors
@@ -93,7 +93,7 @@ fun AllocationDetailsScreen(
     // iOS returns to the dashboard once the allocation is deleted.
     LaunchedEffect(state.gone) { if (state.gone) onBack() }
 
-    val categoryName = stringResource(state.category.label)
+    val categoryName = state.category.displayName()
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         ScreenHeader(
             title = if (state.isUnallocated) categoryName else stringResource(R.string.alloc_details_title, categoryName),

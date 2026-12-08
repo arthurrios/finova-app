@@ -42,7 +42,7 @@ import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.ui.components.FinovaAccentOutlinedButton
 import com.arthurrios.finova.ui.components.FinovaButton
 import com.arthurrios.finova.ui.dashboard.TransactionModeUi
-import com.arthurrios.finova.ui.dashboard.label
+import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaType
 import com.arthurrios.finova.ui.theme.Spacing
@@ -136,7 +136,7 @@ fun TransactionFilterSheet(
                 Section(stringResource(R.string.filter_category_title)) {
                     ChipRow {
                         TransactionCategory.entries.forEach { category ->
-                            Chip(stringResource(category.label), category in draft.categories) {
+                            Chip(category.displayName(), category in draft.categories) {
                                 draft = draft.copy(categories = draft.categories.toggle(category))
                             }
                         }

@@ -449,6 +449,95 @@ class Input: UIView {
   var pickerValues: [String]?
   var selectedPickerIndex: Int = 0
   var onPickerSelectionChanged: ((Int) -> Void)?
+
+  // MARK: - Category sheet
+
+  /// Set by `useCategorySheet`: the field opens `CategoryPickerViewController` instead of a wheel.
+  private var categoryCandidates: (() -> [TransactionCategory])?
+  /// The transaction type the icons follow (transfer up/down).
+  var categoryTransactionType: () -> TransactionType = { .expense }
+  /// Called after the user made a new category from the sheet (already selected in this field).
+  var onCategoryCreated: ((TransactionCategory) -> Void)?
+  private var categorySheetButton: UIButton?
+
+  /// Turns a picker field into a category field. `candidates` is asked each time the sheet opens
+  /// and when categories change, so a new or renamed category shows at once. `pickerValues` keeps
+  /// holding the candidate keys and `selectedPickerIndex` the choice, so callers read it as before.
+  func useCategorySheet(candidates: @escaping () -> [TransactionCategory]) {
+    categoryCandidates = candidates
+    textField.inputView = nil
+    textField.inputAccessoryView = nil
+    pickerValues = candidates().map(\.key)
+    if categorySheetButton == nil {
+      let button = UIButton(type: .custom)
+      button.translatesAutoresizingMaskIntoConstraints = false
+      button.addTarget(self, action: #selector(categorySheetTapped), for: .touchUpInside)
+      addSubview(button)
+      NSLayoutConstraint.activate([
+        button.topAnchor.constraint(equalTo: topAnchor),
+        button.bottomAnchor.constraint(equalTo: bottomAnchor),
+        button.leadingAnchor.constraint(equalTo: leadingAnchor),
+        button.trailingAnchor.constraint(equalTo: trailingAnchor),
+      ])
+      categorySheetButton = button
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(categoriesChanged), name: .categoriesDidChange, object: nil)
+    }
+    updateCategoryAccessibility()
+  }
+
+  /// The category currently chosen in a category field, if any.
+  var selectedCategory: TransactionCategory? {
+    guard let values = pickerValues, values.indices.contains(selectedPickerIndex),
+          textField.text?.isEmpty == false else { return nil }
+    return TransactionCategory(key: values[selectedPickerIndex])
+  }
+
+  /// Chooses `category` in a category field, adding it to the candidates if it is not there (a
+  /// hidden category kept on an edited row, or one just made).
+  func selectCategory(_ category: TransactionCategory, notify: Bool = false) {
+    var values = pickerValues ?? []
+    if !values.contains(category.key) { values.append(category.key) }
+    pickerValues = values
+    selectedPickerIndex = values.firstIndex(of: category.key) ?? 0
+    textField.text = category.displayName
+    setError(false)
+    updateCategoryAccessibility()
+    updateAppearance()
+    if notify {
+      onPickerSelectionChanged?(selectedPickerIndex)
+      textField.sendActions(for: .editingChanged)
+    }
+  }
+
+  @objc private func categorySheetTapped() {
+    guard let candidates = categoryCandidates, let presenter = topPresenter else { return }
+    window?.endEditing(true)
+    var list = candidates()
+    if let current = selectedCategory, !list.contains(current) { list.append(current) }
+    CategoryPickerViewController.present(
+      from: presenter, candidates: list, selected: selectedCategory,
+      transactionType: categoryTransactionType()
+    ) { [weak self] category, created in
+      self?.selectCategory(category, notify: true)
+      if created { self?.onCategoryCreated?(category) }
+    }
+  }
+
+  @objc private func categoriesChanged() {
+    guard let candidates = categoryCandidates else { return }
+    let current = selectedCategory
+    pickerValues = candidates().map(\.key)
+    if let current {
+      selectCategory(current)
+    }
+  }
+
+  private func updateCategoryAccessibility() {
+    categorySheetButton?.accessibilityLabel = placeholder
+    categorySheetButton?.accessibilityValue = textField.text
+    textField.isAccessibilityElement = categorySheetButton == nil
+  }
   private var selectedYear = Calendar.current.component(.year, from: Date())
 
   private func monthOptionsCount() -> Int {
@@ -578,7 +667,7 @@ class Input: UIView {
 
     // Update the text field with the selected value
     let key = rawValues[index]
-    if let categoryEnum = TransactionCategory.allCases.first(where: { $0.key == key }) {
+    if let categoryEnum = TransactionCategory.stored(key) {
       textField.text = categoryEnum.description
     } else {
       let human = key
@@ -601,7 +690,7 @@ class Input: UIView {
     if let rawValues = pickerValues {
       let raw = rawValues[selectedPickerIndex]
 
-      if let cat = TransactionCategory.allCases.first(where: { $0.key == raw }) {
+      if let cat = TransactionCategory.stored(raw) {
         textField.text = cat.description
       } else {
         let human =
@@ -723,7 +812,7 @@ extension Input: UIPickerViewDataSource, UIPickerViewDelegate {
   {
     if let rawValues = pickerValues {
       let key = rawValues[row]
-      if let cat = TransactionCategory.allCases.first(where: { $0.key == key }) {
+      if let cat = TransactionCategory.stored(key) {
         return cat.description
       }
       return key.capitalized
@@ -745,7 +834,7 @@ extension Input: UIPickerViewDataSource, UIPickerViewDelegate {
       selectedPickerIndex = row
       let key = rawValues[row]
 
-      if let categoryEnum = TransactionCategory.allCases.first(where: { $0.key == key }) {
+      if let categoryEnum = TransactionCategory.stored(key) {
         textField.text = categoryEnum.description
       } else {
         let human =

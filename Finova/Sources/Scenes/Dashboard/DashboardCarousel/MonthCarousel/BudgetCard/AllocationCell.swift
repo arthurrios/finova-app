@@ -149,7 +149,8 @@ final class AllocationCell: UITableViewCell {
 
         // Set icon
         let iconName = allocation.category.iconName(for: .expense)
-        iconView.image = UIImage(named: iconName)
+        iconView.image = UIImage(named: iconName)?.withRenderingMode(.alwaysTemplate)
+        iconView.tintColor = allocation.category.color
 
         // Set category name
         categoryLabel.text = allocation.category.displayName

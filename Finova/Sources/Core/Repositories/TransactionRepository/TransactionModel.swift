@@ -119,12 +119,9 @@ struct Transaction: Codable {
         let categoryString = try container.decode(String.self, forKey: .category)
         let typeString = try container.decode(String.self, forKey: .type)
         
-        // Debug: Log the decoded values
-        guard let category = TransactionCategory.allCases.first(where: { $0.key == categoryString })
-        else {
-            logError("Failed to find category for key: '\(categoryString)'")
-            throw TransactionError.invalidCategory
-        }
+        // Any key is accepted and kept: a custom category's key is not known at compile time, and a
+        // key the catalog does not know yet must survive a round trip (see `TransactionCategory`).
+        let category = TransactionCategory(key: categoryString)
         
         guard let type = TransactionType.allCases.first(where: { String(describing: $0) == typeString })
         else {
@@ -280,38 +277,11 @@ extension Transaction {
 
 extension UITransactionData {
     init(from db: DBTransactionData) throws {
-        var cat: TransactionCategory?
-        
-        // Handle empty or nil categories by defaulting to miscellaneous
-        let categoryKey = db.category.isEmpty ? "miscellaneous" : db.category
-        
-        cat = TransactionCategory.allCases.first(where: { $0.key == categoryKey })
-        
-        if cat == nil {
-            cat = TransactionCategory.allCases.first(where: { $0.rawValue == categoryKey })
-        }
-        
-        if cat == nil {
-            cat = TransactionCategory.allCases.first(where: {
-                $0.key.lowercased() == categoryKey.lowercased()
-            })
-        }
-        
-        if cat == nil {
-            let cleanCategory = categoryKey.replacingOccurrences(of: "category.", with: "")
-            cat = TransactionCategory.allCases.first(where: {
-                $0.key.lowercased() == cleanCategory.lowercased()
-            })
-        }
-        
-        let finalCategory: TransactionCategory
-        if let category = cat {
-            finalCategory = category
-        } else {
-            logWarning("Failed to find category for key: '\(db.category)', using fallback: miscellaneous")
-            finalCategory = .miscellaneous
-        }
-        
+        // Legacy spellings ("category.market", "Market") normalize to the built-in key; empty is
+        // miscellaneous. Anything else is KEPT as stored, never replaced by miscellaneous: a custom
+        // category the catalog has not loaded yet would otherwise be rewritten on the next save.
+        let finalCategory = TransactionCategory(key: db.category)
+
         let finalType: TransactionType
         if let ty = TransactionType.allCases.first(where: { String(describing: $0) == db.type }) {
             finalType = ty
@@ -347,109 +317,174 @@ extension UITransactionData {
     }
 }
 
-enum TransactionCategory: String, CaseIterable, Codable {
-    case market = "category.market"
-    case meals = "category.meals"
-    case gifts = "category.gifts"
-    case salary = "category.salary"
-    case utilities = "category.utilities"
-    case entertainment = "category.entertainment"
-    case transportation = "category.transportation"
-    case healthcare = "category.healthcare"
-    case subscriptions = "category.subscriptions"
-    case education = "category.education"
-    case travel = "category.travel"
-    case groceries = "category.groceries"
-    case insurance = "category.insurance"
-    case savings = "category.savings"
-    case investments = "category.investments"
-    case taxes = "category.taxes"
-    case loans = "category.loans"
-    case donations = "category.donations"
-    case miscellaneous = "category.miscellaneous"
-    case clothing = "category.clothing"
-    case personalCare = "category.personalCare"
-    case homeMaintenance = "category.homeMaintenance"
-    case communication = "category.communication"
-    case fitness = "category.fitness"
-    case transfer = "category.transfer"
-    case bankSlip = "category.bankSlip"
-    case creditCard = "category.creditCard"
-    
-    var iconName: String {
-        let caseName = String(describing: self)
-        let generatedIconName =
-        "lucide_" + "icon" + caseName.prefix(1).uppercased() + caseName.dropFirst()
-        
-        if UIImage(named: generatedIconName) != nil {
-            return generatedIconName
+/// A transaction's category: the stable text key stored in the database (`"market"`, or
+/// `"custom_<uuid>"` for one the user made).
+///
+/// This used to be a closed enum. It is a value now so a user-made category can flow through every
+/// budget, chart, tag and filter exactly like a default. Rules:
+/// - `key` never changes for a category and is never reused; renaming changes only the name shown.
+/// - An unknown key is KEPT, never replaced by `.miscellaneous`. Display resolves it; storage does
+///   not touch it. (A silent fallback here would rewrite the real key on the next save.)
+/// - The 27 defaults are `BuiltInCategory`; they keep the static members below, so `.creditCard`,
+///   `.transfer` and friends still read as before.
+struct TransactionCategory: Hashable, Codable, CustomStringConvertible {
+    let key: String
+
+    /// Normalizes legacy spellings of a built-in (`"category.market"`, `"Market"`); empty becomes
+    /// miscellaneous; any other key is kept exactly.
+    init(key raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            key = BuiltInCategory.miscellaneous.rawValue
+        } else if let builtIn = BuiltInCategory.matching(trimmed) {
+            key = builtIn.rawValue
         } else {
-            return "lucide_" + "iconDollar"
+            key = raw
         }
     }
-    
+
+    init(_ builtIn: BuiltInCategory) { key = builtIn.rawValue }
+
+    init(from decoder: Decoder) throws {
+        self.init(key: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(key)
+    }
+
+    /// The default this key names, or nil for a user-made category.
+    var builtIn: BuiltInCategory? { BuiltInCategory(rawValue: key) }
+    var isBuiltIn: Bool { builtIn != nil }
+
+    /// The name shown on screen, in the phone's language.
+    var displayName: String { CategoryCatalog.shared.displayName(for: self) }
+    var description: String { displayName }
+
+    var iconName: String { CategoryCatalog.shared.iconName(for: self) }
+
     func iconName(for transactionType: TransactionType) -> String {
         if self == .creditCard {
             return "lucide_iconCreditCard"
         } else if self == .transfer {
             let suffix = transactionType == .income ? "Down" : "Up"
             let transferIconName = "lucide_iconTransfer" + suffix
-
-            if UIImage(named: transferIconName) != nil {
-                return transferIconName
-            } else {
-                return "lucide_" + "iconDollar"
-            }
+            return UIImage(named: transferIconName) != nil ? transferIconName : "lucide_iconDollar"
         } else {
-            return self.iconName
+            return iconName
         }
     }
-    
-    var key: String {
-        String(describing: self)
+
+    /// The tint for this category's icon. Magenta unless the user picked a colour.
+    var color: UIColor { CategoryCatalog.shared.color(for: self) }
+
+    /// Every category the user can pick from, in the user's order. Hidden ones are left out.
+    static var allCases: [TransactionCategory] { CategoryCatalog.shared.visibleCategories }
+
+    static var allValues: [String] { allCases.map(\.key) }
+
+    /// A category named by a stored row: nil only for an empty key. Unknown keys are kept, so a
+    /// row is never re-filed under another category by being read and saved.
+    static func stored(_ key: String?) -> TransactionCategory? {
+        guard let key, !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return TransactionCategory(key: key)
     }
-    
-    var description: String {
-        return self.rawValue.localized
+
+    /// A category named by an outside source (import rules, the on-device model, a saved import
+    /// override): nil unless it is a default or a live category of this user.
+    static func lookup(_ key: String) -> TransactionCategory? {
+        let category = TransactionCategory(key: key)
+        if category.isBuiltIn { return category }
+        guard let entry = CategoryCatalog.shared.entry(for: category), !entry.isDeleted else { return nil }
+        return category
     }
-    
-    static var allValues: [String] {
-        return allCases.map { String(describing: $0) }
+
+    static let market = TransactionCategory(.market)
+    static let meals = TransactionCategory(.meals)
+    static let gifts = TransactionCategory(.gifts)
+    static let salary = TransactionCategory(.salary)
+    static let utilities = TransactionCategory(.utilities)
+    static let entertainment = TransactionCategory(.entertainment)
+    static let transportation = TransactionCategory(.transportation)
+    static let healthcare = TransactionCategory(.healthcare)
+    static let subscriptions = TransactionCategory(.subscriptions)
+    static let education = TransactionCategory(.education)
+    static let travel = TransactionCategory(.travel)
+    static let groceries = TransactionCategory(.groceries)
+    static let insurance = TransactionCategory(.insurance)
+    static let savings = TransactionCategory(.savings)
+    static let investments = TransactionCategory(.investments)
+    static let taxes = TransactionCategory(.taxes)
+    static let loans = TransactionCategory(.loans)
+    static let donations = TransactionCategory(.donations)
+    static let miscellaneous = TransactionCategory(.miscellaneous)
+    static let clothing = TransactionCategory(.clothing)
+    static let personalCare = TransactionCategory(.personalCare)
+    static let homeMaintenance = TransactionCategory(.homeMaintenance)
+    static let communication = TransactionCategory(.communication)
+    static let fitness = TransactionCategory(.fitness)
+    static let transfer = TransactionCategory(.transfer)
+    static let bankSlip = TransactionCategory(.bankSlip)
+    static let creditCard = TransactionCategory(.creditCard)
+}
+
+/// The 27 default categories. `rawValue` is the stored key; the order is the default order.
+enum BuiltInCategory: String, CaseIterable {
+    case market, meals, gifts, salary, utilities, entertainment, transportation, healthcare
+    case subscriptions, education, travel, groceries, insurance, savings, investments, taxes, loans
+    case donations, miscellaneous, clothing, personalCare, homeMaintenance, communication, fitness
+    case transfer, bankSlip, creditCard
+
+    /// Accepts the key, the localization key (`category.market`) and any letter case.
+    static func matching(_ raw: String) -> BuiltInCategory? {
+        if let exact = BuiltInCategory(rawValue: raw) { return exact }
+        let stripped = raw.hasPrefix("category.") ? String(raw.dropFirst("category.".count)) : raw
+        if let exact = BuiltInCategory(rawValue: stripped) { return exact }
+        let lower = stripped.lowercased()
+        return allCases.first { $0.rawValue.lowercased() == lower }
     }
-    
-    var displayName: String {
-        return self.rawValue.localized
+
+    /// The key in `Localizable.xcstrings`.
+    var localizationKey: String { "category." + rawValue }
+    var localizedName: String { localizationKey.localized }
+
+    /// The default icon: the Lucide asset named after the category, else the dollar glyph.
+    var defaultIconName: String {
+        let generated = "lucide_icon" + rawValue.prefix(1).uppercased() + rawValue.dropFirst()
+        return UIImage(named: generated) != nil ? generated : "lucide_iconDollar"
     }
-    
-    var color: UIColor {
+
+    /// Kept for the import review row, the one place that has always tinted defaults per category.
+    var legacyColor: UIColor {
         switch self {
-        case .market: return UIColor(red: 0.35, green: 0.65, blue: 0.95, alpha: 1.0)       // Blue
-        case .meals: return UIColor(red: 0.95, green: 0.55, blue: 0.35, alpha: 1.0)        // Orange
-        case .gifts: return UIColor(red: 0.90, green: 0.45, blue: 0.65, alpha: 1.0)        // Pink
-        case .salary: return UIColor(red: 0.35, green: 0.75, blue: 0.55, alpha: 1.0)       // Green
-        case .utilities: return UIColor(red: 0.55, green: 0.55, blue: 0.75, alpha: 1.0)    // Purple-gray
-        case .entertainment: return UIColor(red: 0.85, green: 0.35, blue: 0.55, alpha: 1.0) // Magenta
-        case .transportation: return UIColor(red: 0.45, green: 0.70, blue: 0.85, alpha: 1.0) // Cyan
-        case .healthcare: return UIColor(red: 0.95, green: 0.35, blue: 0.35, alpha: 1.0)   // Red
-        case .subscriptions: return UIColor(red: 0.65, green: 0.45, blue: 0.85, alpha: 1.0) // Purple
-        case .education: return UIColor(red: 0.35, green: 0.55, blue: 0.85, alpha: 1.0)    // Indigo
-        case .travel: return UIColor(red: 0.25, green: 0.75, blue: 0.75, alpha: 1.0)       // Teal
-        case .groceries: return UIColor(red: 0.55, green: 0.80, blue: 0.35, alpha: 1.0)    // Lime
-        case .insurance: return UIColor(red: 0.45, green: 0.45, blue: 0.65, alpha: 1.0)    // Slate
-        case .savings: return UIColor(red: 0.35, green: 0.85, blue: 0.65, alpha: 1.0)      // Emerald
-        case .investments: return UIColor(red: 0.85, green: 0.75, blue: 0.35, alpha: 1.0)  // Gold
-        case .taxes: return UIColor(red: 0.75, green: 0.35, blue: 0.35, alpha: 1.0)        // Dark red
-        case .loans: return UIColor(red: 0.85, green: 0.55, blue: 0.55, alpha: 1.0)        // Salmon
-        case .donations: return UIColor(red: 0.75, green: 0.55, blue: 0.85, alpha: 1.0)    // Lavender
-        case .miscellaneous: return UIColor(red: 0.60, green: 0.60, blue: 0.60, alpha: 1.0) // Gray
-        case .clothing: return UIColor(red: 0.85, green: 0.45, blue: 0.75, alpha: 1.0)     // Fuchsia
-        case .personalCare: return UIColor(red: 0.95, green: 0.65, blue: 0.75, alpha: 1.0) // Light pink
-        case .homeMaintenance: return UIColor(red: 0.65, green: 0.55, blue: 0.45, alpha: 1.0) // Brown
-        case .communication: return UIColor(red: 0.35, green: 0.65, blue: 0.75, alpha: 1.0) // Steel blue
-        case .fitness: return UIColor(red: 0.95, green: 0.45, blue: 0.45, alpha: 1.0)      // Coral
-        case .transfer: return UIColor(red: 0.55, green: 0.65, blue: 0.75, alpha: 1.0)     // Blue-gray
-        case .bankSlip: return UIColor(red: 0.45, green: 0.55, blue: 0.55, alpha: 1.0)     // Dark cyan
-        case .creditCard: return UIColor(red: 0.55, green: 0.35, blue: 0.85, alpha: 1.0)  // Deep purple
+        case .market: return UIColor(red: 0.35, green: 0.65, blue: 0.95, alpha: 1.0)
+        case .meals: return UIColor(red: 0.95, green: 0.55, blue: 0.35, alpha: 1.0)
+        case .gifts: return UIColor(red: 0.90, green: 0.45, blue: 0.65, alpha: 1.0)
+        case .salary: return UIColor(red: 0.35, green: 0.75, blue: 0.55, alpha: 1.0)
+        case .utilities: return UIColor(red: 0.55, green: 0.55, blue: 0.75, alpha: 1.0)
+        case .entertainment: return UIColor(red: 0.85, green: 0.35, blue: 0.55, alpha: 1.0)
+        case .transportation: return UIColor(red: 0.45, green: 0.70, blue: 0.85, alpha: 1.0)
+        case .healthcare: return UIColor(red: 0.95, green: 0.35, blue: 0.35, alpha: 1.0)
+        case .subscriptions: return UIColor(red: 0.65, green: 0.45, blue: 0.85, alpha: 1.0)
+        case .education: return UIColor(red: 0.35, green: 0.55, blue: 0.85, alpha: 1.0)
+        case .travel: return UIColor(red: 0.25, green: 0.75, blue: 0.75, alpha: 1.0)
+        case .groceries: return UIColor(red: 0.55, green: 0.80, blue: 0.35, alpha: 1.0)
+        case .insurance: return UIColor(red: 0.45, green: 0.45, blue: 0.65, alpha: 1.0)
+        case .savings: return UIColor(red: 0.35, green: 0.85, blue: 0.65, alpha: 1.0)
+        case .investments: return UIColor(red: 0.85, green: 0.75, blue: 0.35, alpha: 1.0)
+        case .taxes: return UIColor(red: 0.75, green: 0.35, blue: 0.35, alpha: 1.0)
+        case .loans: return UIColor(red: 0.85, green: 0.55, blue: 0.55, alpha: 1.0)
+        case .donations: return UIColor(red: 0.75, green: 0.55, blue: 0.85, alpha: 1.0)
+        case .miscellaneous: return UIColor(red: 0.60, green: 0.60, blue: 0.60, alpha: 1.0)
+        case .clothing: return UIColor(red: 0.85, green: 0.45, blue: 0.75, alpha: 1.0)
+        case .personalCare: return UIColor(red: 0.95, green: 0.65, blue: 0.75, alpha: 1.0)
+        case .homeMaintenance: return UIColor(red: 0.65, green: 0.55, blue: 0.45, alpha: 1.0)
+        case .communication: return UIColor(red: 0.35, green: 0.65, blue: 0.75, alpha: 1.0)
+        case .fitness: return UIColor(red: 0.95, green: 0.45, blue: 0.45, alpha: 1.0)
+        case .transfer: return UIColor(red: 0.55, green: 0.65, blue: 0.75, alpha: 1.0)
+        case .bankSlip: return UIColor(red: 0.45, green: 0.55, blue: 0.55, alpha: 1.0)
+        case .creditCard: return UIColor(red: 0.55, green: 0.35, blue: 0.85, alpha: 1.0)
         }
     }
 }

@@ -158,3 +158,28 @@ data class BudgetAllocationEntity(
     /** A deleted month of a series, kept so the series does not recreate it. */
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false,
 )
+
+/**
+ * The user's categories (custom categories, 2.0): the 27 defaults, seeded once, plus the ones the
+ * user made. Same columns as the iOS `Categories` table, without `user_id` (one database per user
+ * here). Rows are never hard-deleted: `is_deleted` keeps them for a future sync.
+ */
+@Entity(tableName = "categories")
+data class CategoryEntity(
+    /** TransactionCategory.key: a built-in key or `custom_<uuid>`. */
+    @PrimaryKey val key: String,
+    val uuid: String,
+    /** A rename of a built-in, or a custom category's name. Null = the built-in's own name. */
+    val name: String? = null,
+    @ColumnInfo(name = "name_language") val nameLanguage: String? = null,
+    /** iOS asset name, e.g. "lucide_iconMarket". Null = the default icon. */
+    @ColumnInfo(name = "icon_asset") val iconAsset: String? = null,
+    @ColumnInfo(name = "color_index") val colorIndex: Int? = null,
+    @ColumnInfo(name = "sort_order") val sortOrder: Int,
+    @ColumnInfo(name = "is_hidden") val isHidden: Boolean = false,
+    @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "sync_status") val syncStatus: String = "pending",
+    val rev: Int = 0,
+)

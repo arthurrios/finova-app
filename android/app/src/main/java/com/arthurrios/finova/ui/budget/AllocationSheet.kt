@@ -57,7 +57,7 @@ import com.arthurrios.finova.ui.components.CurrencyTextField
 import com.arthurrios.finova.ui.components.FinovaButton
 import com.arthurrios.finova.ui.components.FinovaTextField
 import com.arthurrios.finova.ui.dashboard.icon
-import com.arthurrios.finova.ui.dashboard.label
+import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaType
 import com.arthurrios.finova.ui.theme.Spacing
@@ -213,7 +213,7 @@ fun AllocationSheet(
         val list = shown.take(3).joinToString(", ") { it.label() } + if (shown.size > 3) " (+${shown.size - 3})" else ""
         ChoiceDialog(
             title = stringResource(R.string.alloc_conflict_title),
-            message = stringResource(R.string.alloc_conflict_message, stringResource(category!!.label), list),
+            message = stringResource(R.string.alloc_conflict_message, category!!.displayName(), list),
             choices = listOf(
                 stringResource(R.string.alloc_conflict_overwrite) to { create(true, conflicts.map { it.id }) },
                 stringResource(R.string.alloc_conflict_keep) to { create(true) },
@@ -246,34 +246,17 @@ fun AllocationSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The category input: opens the category sheet, limited to [options]. */
 @Composable
 private fun CategoryPicker(selected: TransactionCategory?, options: List<TransactionCategory>, enabled: Boolean, onSelect: (TransactionCategory) -> Unit, modifier: Modifier = Modifier) {
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (enabled) expanded = it }, modifier = modifier) {
-        FinovaTextField(
-            value = selected?.let { stringResource(it.label) }.orEmpty(),
-            onValueChange = {},
-            placeholder = stringResource(R.string.alloc_category_placeholder),
-            leadingIcon = selected?.icon(TransactionType.Expense) ?: R.drawable.ic_tag,
-            enabled = enabled,
-            onClick = { if (enabled) expanded = true },
-            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-        )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, containerColor = FinovaColors.Gray100,
-            modifier = Modifier.heightIn(max = 360.dp)) {
-            options.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(option.label), style = FinovaType.Input) },
-                    leadingIcon = { Icon(painterResource(option.icon(TransactionType.Expense)), null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(20.dp)) },
-                    onClick = {
-                        expanded = false
-                        onSelect(option)
-                    },
-                )
-            }
-        }
-    }
+    com.arthurrios.finova.ui.categories.CategoryPickerField(
+        selected = selected,
+        placeholder = R.string.alloc_category_placeholder,
+        enabled = enabled,
+        options = options,
+        onSelect = onSelect,
+        modifier = modifier,
+    )
 }
 
 /**

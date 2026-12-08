@@ -429,9 +429,7 @@ final class TransactionRepository: TransactionRepositoryProtocol {
       try updateSingleTransactionOnly(
         id: relatedTransaction.id!,
         title: templateTransaction.data.title,
-        category: TransactionCategory.allCases.first(where: {
-          $0.key == templateTransaction.data.category
-        }) ?? .miscellaneous,
+        category: TransactionCategory.stored(templateTransaction.data.category) ?? .miscellaneous,
         type: TransactionType.allCases.first(where: {
           String(describing: $0) == templateTransaction.data.type
         }) ?? .expense,

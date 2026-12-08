@@ -39,7 +39,8 @@ data class AllocationTagBook(
 
     /** Drops what cannot be true (blank names, duplicate ids, links to missing tags). Applied on load and save. */
     fun sanitized(): AllocationTagBook {
-        val validKeys = TransactionCategory.entries.map { it.key }.toSet()
+        // Built-ins plus user-made keys: a link to a custom category must survive (it may be hidden).
+        val validKeys = TransactionCategory.builtIns.map { it.key }.toSet()
         val seen = mutableSetOf<String>()
         val clean = mutableListOf<AllocationTag>()
         for (tag in tags.sortedBy { it.sortOrder }) {
@@ -48,7 +49,7 @@ data class AllocationTagBook(
             clean += tag.copy(name = name, colorIndex = AllocationTagPalette.clamp(tag.colorIndex), sortOrder = clean.size)
         }
         val live = clean.map { it.id }.toSet()
-        return AllocationTagBook(clean, categoryTagIds.filter { (key, id) -> key in validKeys && id in live })
+        return AllocationTagBook(clean, categoryTagIds.filter { (key, id) -> (key in validKeys || key.startsWith(TransactionCategory.CUSTOM_PREFIX)) && id in live })
     }
 
     // ---- Changes (AllocationTagService) --------------------------------------------------------

@@ -55,7 +55,7 @@ import com.arthurrios.finova.ui.dashboard.CardGradient
 import com.arthurrios.finova.ui.dashboard.CompactIconButton
 import com.arthurrios.finova.ui.dashboard.MonthPageUi
 import com.arthurrios.finova.ui.dashboard.icon
-import com.arthurrios.finova.ui.dashboard.label
+import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.format.Money
 import com.arthurrios.finova.ui.format.localizedDayOfMonth
 import com.arthurrios.finova.ui.theme.CornerRadius
@@ -414,12 +414,12 @@ private fun DonutCenter(
         when {
             kind is AllocationTagBreakdown.Kind.Allocated -> {
                 Icon(painterResource(kind.category.icon(TransactionType.Expense)), null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(24.dp))
-                CenterLabel(stringResource(kind.category.label))
+                CenterLabel(kind.category.displayName())
                 CenterValue(Money.compactMasked(selected.amount, currencyCode, valuesHidden))
             }
             kind is AllocationTagBreakdown.Kind.OffPlan -> {
                 Icon(painterResource(kind.category.icon(TransactionType.Expense)), null, tint = FinovaColors.Gray400, modifier = Modifier.size(24.dp))
-                CenterLabel(stringResource(kind.category.label))
+                CenterLabel(kind.category.displayName())
                 CenterValue(Money.compactMasked(selected.amount, currencyCode, valuesHidden))
             }
             kind == AllocationTagBreakdown.Kind.Headroom -> {

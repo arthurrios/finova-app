@@ -775,6 +775,34 @@ class TransactionLogicTests: XCTestCase {
         }
     }
     
+    /// Custom categories: an edit keeps the row's own key even when the catalog does not know it yet
+    /// (it arrived by sync after its rows), but a different made-up key is still refused.
+    func testEditKeepsTheRowsOwnUnknownCategoryButRefusesANewOne() throws {
+        authenticateUniqueTestUser()
+        let added = viewModel.addTransaction(
+            title: "Vet", amount: 10000, dateString: dayFirst("01/01/2025"),
+            categoryKey: "market", typeRaw: "expense")
+        guard case .success = added else { return XCTFail("setup failed") }
+        let row = try XCTUnwrap(transactionRepo.fetchAllTransactions().first { $0.title == "Vet" })
+        let id = try XCTUnwrap(row.id)
+        let unknown = "custom_not_in_catalog_\(UUID().uuidString)"
+        DBHelper.shared.executeSyncUpdate(
+            "UPDATE Transactions SET category = ? WHERE id = ?", textBindings: [unknown], intBindings: [id])
+        TransactionRepository.invalidateCache()
+
+        let kept = viewModel.updateTransaction(
+            id: id, title: "Vet visit", amount: 12000, dateString: dayFirst("01/01/2025"),
+            categoryKey: unknown, typeRaw: "expense")
+        if case .failure(let error) = kept { XCTFail("the row's own key must stay editable: \(error)") }
+        XCTAssertEqual(transactionRepo.fetchTransaction(byId: id)?.category.key, unknown)
+
+        let refused = viewModel.updateTransaction(
+            id: id, title: "Vet visit", amount: 12000, dateString: dayFirst("01/01/2025"),
+            categoryKey: "nonexistent-category", typeRaw: "expense")
+        guard case .failure(let error) = refused else { return XCTFail("a made-up key must be refused") }
+        XCTAssertEqual(error as? TransactionError, .invalidCategory)
+    }
+
     func testInvalidTransactionType() {
         authenticateUniqueTestUser()
         

@@ -62,6 +62,15 @@ extension AllocationTag {
         for language: Locale.Language,
         cache: TagTranslationCache = .shared
     ) -> Bool {
+        Self.needsTranslation(id: id, name: name, for: language, cache: cache)
+    }
+
+    /// The same check by id and name, for anything else the cache holds names for (categories use
+    /// a `category:` id prefix; see `CategoryNameTranslation`).
+    static func needsTranslation(
+        id: String, name: String, for language: Locale.Language,
+        cache: TagTranslationCache = .shared
+    ) -> Bool {
         // Authored in the phone's language already - there is nothing to translate between a language
         // and itself, and the framework rejects such a pair anyway.
         if let source = cache.sourceLanguage(forTagId: id, name: name),
@@ -74,7 +83,7 @@ extension AllocationTag {
     // MARK: - The tiers
 
     /// The full walk, memo aside. Static so the resolver can run it without an `AllocationTag` in hand.
-    fileprivate static func resolveDisplayName(
+    static func resolveDisplayName(
         id: String, name: String, in language: Locale.Language,
         cache: TagTranslationCache, isEnabled: Bool
     ) -> String {
@@ -91,7 +100,7 @@ extension AllocationTag {
         return machineDisplayName(id: id, name: name, in: language, cache: cache)
     }
 
-    fileprivate static func machineDisplayName(
+    static func machineDisplayName(
         id: String, name: String, in language: Locale.Language, cache: TagTranslationCache
     ) -> String {
         // 1. Authored in the phone's language already: the typed text IS the right answer, and a stale
@@ -105,7 +114,7 @@ extension AllocationTag {
         return cachedTranslation(id: id, name: name, in: language, cache: cache) ?? name
     }
 
-    fileprivate static func cachedTranslation(
+    static func cachedTranslation(
         id: String, name: String, in language: Locale.Language, cache: TagTranslationCache
     ) -> String? {
         lookup(in: language, exact: { cache.translation(forTagId: id, name: name, language: $0) })

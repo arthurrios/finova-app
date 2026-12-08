@@ -56,7 +56,7 @@ class MerchantRuleSet(region: String? = Locale.getDefault().country) {
     fun category(normalizedTitle: String, type: TransactionType): TransactionCategory? {
         for (rule in rules) {
             if (!rule.matches(normalizedTitle, type)) continue
-            TransactionCategory.entries.firstOrNull { it.key == rule.category }?.let { return it }
+            TransactionCategory.lookup(rule.category)?.let { return it }
         }
         return null
     }
