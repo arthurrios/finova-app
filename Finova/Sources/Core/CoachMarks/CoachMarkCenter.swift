@@ -338,18 +338,18 @@ final class CoachMarkCenter {
             return
         }
         if isShowingStep, case .targetVisible(let target)? = step.triedBy,
-           CoachMarkTargetResolver.find(target, in: top.view, within: window) != nil {
+           CoachMarkTargetResolver.find(target, in: top.navigationController?.view ?? top.view, within: window) != nil {
             triedAdvanceAt = Date().addingTimeInterval(Self.triedPause)
             return
         }
 
         // First, so a step that was never shown leaves the counter on the card.
         if !isShowingStep, let skip = step.skipIfVisible,
-           CoachMarkTargetResolver.find(skip, in: top.view, within: window) != nil {
+           CoachMarkTargetResolver.find(skip, in: top.navigationController?.view ?? top.view, within: window) != nil {
             return moveOn(&session, skipping: true)
         }
         if case .action(.targetVisible(let target)) = step.kind,
-           CoachMarkTargetResolver.find(target, in: top.view, within: window) != nil {
+           CoachMarkTargetResolver.find(target, in: top.navigationController?.view ?? top.view, within: window) != nil {
             return moveOn(&session)
         }
         if case .action(.screen(let name)) = step.kind, String(describing: type(of: top)) == name {
@@ -359,7 +359,7 @@ final class CoachMarkCenter {
         guard let target = step.target else {
             return present(hole: nil, in: window)
         }
-        guard let view = CoachMarkTargetResolver.find(target, in: top.view, within: window) else {
+        guard let view = CoachMarkTargetResolver.find(target, in: top.navigationController?.view ?? top.view, within: window) else {
             return handleMissingTarget(of: step, session: &session, in: window)
         }
 

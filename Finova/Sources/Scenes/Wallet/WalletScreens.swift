@@ -1014,7 +1014,18 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     let rightInset = window?.safeAreaInsets.right ?? 0
     let inset = traitCollection.userInterfaceIdiom == .phone ? max(0, rightInset - Metrics.spacing4) : 0
     if cardTrailing.constant != -(Metrics.spacing4 + inset) { cardTrailing.constant = -(Metrics.spacing4 + inset) }
+    // The bottom menu's room under the lists; none with the side rail (it switches live on the Duo).
+    if !searchInput.textField.isFirstResponder, table.contentInset.bottom != menuRoom {
+      table.contentInset.bottom = menuRoom
+    }
+    if allocTable.contentInset.bottom != menuRoom { allocTable.contentInset.bottom = menuRoom }
     super.layoutSubviews()
+  }
+
+  /// Room the lists leave at their end for the bottom menu.
+  private var menuRoom: CGFloat {
+    FinovaTabBar.usesRail(windowWidth: window?.bounds.width ?? 0)
+      ? Metrics.spacing4 : FinovaTabBar.height + Metrics.spacing4
   }
 
   private func build() {
@@ -1114,7 +1125,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     table.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     table.separatorInset = .zero
     table.separatorColor = Colors.gray300
-    table.contentInset.bottom = FinovaTabBar.height + Metrics.spacing4
+    table.contentInset.bottom = menuRoom
     table.alwaysBounceVertical = false
     tableHeight = table.heightAnchor.constraint(equalToConstant: 0)
     tableHeight.priority = .defaultHigh
@@ -1216,7 +1227,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     allocTable.separatorInset = .zero
     allocTable.separatorColor = Colors.gray300
     allocTable.rowHeight = WalletAllocationsList.rowHeight
-    allocTable.contentInset.bottom = FinovaTabBar.height + Metrics.spacing4
+    allocTable.contentInset.bottom = menuRoom
     allocTable.alwaysBounceVertical = false
     allocTable.isHidden = true
     allocTable.translatesAutoresizingMaskIntoConstraints = false
@@ -1808,7 +1819,7 @@ extension WalletAccountView: UITextFieldDelegate {
 
   /// The list ends above the keyboard, so the filtered rows stay in view.
   fileprivate func keyboardChanged(_ note: Notification, hiding: Bool = false) {
-    let base = FinovaTabBar.height + Metrics.spacing4
+    let base = menuRoom
     var inset = base
     if !hiding, searchInput.textField.isFirstResponder,
        let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,

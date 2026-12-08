@@ -84,15 +84,16 @@ final class AppNavigationController: UINavigationController, UINavigationControl
   private func updateTabBar(for viewController: UIViewController) {
     tabIndexes = tabIndexes.filter { key, _ in viewControllers.contains { ObjectIdentifier($0) == key } }
     if usesRail {
-      // The rail stays on every screen after sign-in (the dashboard is in the stack). The tab lit is
-      // the nearest tab screen under the one shown; Início when there is none.
-      let signedIn = viewControllers.contains { $0 is DashboardViewController }
-      let stack = viewControllers.firstIndex { $0 === viewController }.map { Array(viewControllers[...$0]) }
-        ?? viewControllers
-      let index = stack.reversed().lazy.compactMap { self.tabIndexes[ObjectIdentifier($0)] }.first ?? 0
-      tabBar.select(index)
-      if tabBar.isHidden == signedIn { view.setNeedsLayout() }
-      tabBar.isHidden = !signedIn
+      // Same rule as the bottom bar: the rail shows on the dashboard and the tab screens only. A
+      // pushed screen (details, settings, history) gets the full width and its own back button.
+      let onDashboard = viewController is DashboardViewController
+      let tab = tabIndexes[ObjectIdentifier(viewController)]
+      let shows = onDashboard || tab != nil
+      tabBar.select(tab ?? 0)
+      // The coach mark for the dashboard + finds this copy while the dashboard's own bar is hidden.
+      tabBar.plusButton.accessibilityIdentifier = onDashboard ? CoachMarkTarget.dashboardAdd.rawValue : nil
+      if tabBar.isHidden == shows { view.setNeedsLayout() }
+      tabBar.isHidden = !shows
       view.bringSubviewToFront(tabBar)
     } else if let index = tabIndexes[ObjectIdentifier(viewController)] {
       tabBar.select(index)
@@ -101,6 +102,7 @@ final class AppNavigationController: UINavigationController, UINavigationControl
     } else {
       tabBar.isHidden = true
     }
+    if !usesRail { tabBar.plusButton.accessibilityIdentifier = nil }
   }
 
   override func viewWillLayoutSubviews() {
