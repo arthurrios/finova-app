@@ -28,6 +28,8 @@ struct BudgetHistoryChartView: View {
     var forecast: [BudgetForecastFigures] = []
     let selectedAnchor: Int?
     let isValuesHidden: Bool
+    /// The money on the amount axis. Nil is the main currency.
+    var currencyCode: String? = nil
     /// The chart in the allocation details preview: no amount axis, no percent labels and no touch.
     /// The selected month is still named in magenta on the month axis.
     var isCompact: Bool = false
@@ -62,10 +64,10 @@ struct BudgetHistoryChartView: View {
     /// A scale label, in `compactCurrencyString`'s own shape - symbol, no space, number - so "R$0" and
     /// "R$15.0k" read as one scale. Below a thousand that function falls back to the full amount with
     /// cents, which only widens the axis: gridlines sit on round numbers anyway.
-    private static func axisLabel(_ amountMinor: Int) -> String {
-        let code = AppConfig.currencyCode
+    static func axisLabel(_ amountMinor: Int, currencyCode: String? = nil) -> String {
+        let code = currencyCode ?? AppConfig.currencyCode
         let major = Double(amountMinor) / pow(10, Double(CurrencyUtils.fractionDigits(for: code)))
-        guard major < 1000 else { return amountMinor.compactCurrencyString }
+        guard major < 1000 else { return amountMinor.compactCurrencyString(in: code) }
         return currencySymbol(for: code) + String(Int(major.rounded()))
     }
 
@@ -150,7 +152,8 @@ struct BudgetHistoryChartView: View {
         .cornerRadius(4)
         .accessibilityLabel(BudgetHistoryViewModel.longMonth(month.monthAnchor))
         .accessibilityValue(
-            BudgetHistoryViewModel.forecastAccessibilityValue(for: month, hidden: isValuesHidden))
+            BudgetHistoryViewModel.forecastAccessibilityValue(
+                for: month, hidden: isValuesHidden, in: currencyCode))
 
         if month.outsideWithinPlan > 0 {
             BarMark(
@@ -245,7 +248,8 @@ struct BudgetHistoryChartView: View {
                 .cornerRadius(4)
                 .accessibilityLabel(BudgetHistoryViewModel.longMonth(month.monthAnchor))
                 .accessibilityValue(
-                    BudgetHistoryViewModel.accessibilityValue(for: month, hidden: isValuesHidden))
+                    BudgetHistoryViewModel.accessibilityValue(
+                        for: month, hidden: isValuesHidden, in: currencyCode))
 
                 if month.hasPlan {
                     RectangleMark(
@@ -314,7 +318,7 @@ struct BudgetHistoryChartView: View {
                         // A scale is an amount, so it hides with the rest of them. The gridlines
                         // stay: proportions are not what the user asked to hide.
                         if !isValuesHidden, let amount = value.as(Double.self) {
-                            Text(Self.axisLabel(Int(amount)))
+                            Text(Self.axisLabel(Int(amount), currencyCode: currencyCode))
                                 .font(.system(size: 10))
                                 .foregroundStyle(Color(Colors.gray400))
                         }

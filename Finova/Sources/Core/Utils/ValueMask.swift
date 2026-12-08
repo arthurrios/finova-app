@@ -60,9 +60,9 @@ extension Int {
     ///
     /// Masks identically: the sign goes with the digits, because `-••••••` would still announce an
     /// overdraft the user asked to hide.
-    func maskedSignedCurrencyString(hidden: Bool = ValueMask.isActive) -> String {
+    func maskedSignedCurrencyString(hidden: Bool = ValueMask.isActive, in code: String? = nil) -> String {
         if hidden { return ValueMask.placeholder }
-        return self < 0 ? "-" + abs(self).currencyString : currencyString
+        return self < 0 ? "-" + abs(self).currencyString(in: code) : currencyString(in: code)
     }
 
     /// The masked attributed string carries only the body font across its whole range: there is no
