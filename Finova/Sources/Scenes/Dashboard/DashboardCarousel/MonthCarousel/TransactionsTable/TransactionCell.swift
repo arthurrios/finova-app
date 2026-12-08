@@ -444,7 +444,7 @@ public final class TransactionCell: UITableViewCell {
       }
     } else {
       let iconName = configuration.category.iconName(for: configuration.transactionType)
-      self.iconView.image = UIImage(named: iconName)
+      self.iconView.image = CategoryIconImage.image(iconName)
       // The category's colour (magenta unless the user picked one).
       self.iconView.tintColor = configuration.category.color
       self.titleLabel.font = Fonts.textSMBold.font

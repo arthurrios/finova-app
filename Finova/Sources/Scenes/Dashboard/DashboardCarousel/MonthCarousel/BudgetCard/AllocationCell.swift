@@ -149,7 +149,7 @@ final class AllocationCell: UITableViewCell {
 
         // Set icon
         let iconName = allocation.category.iconName(for: .expense)
-        iconView.image = UIImage(named: iconName)?.withRenderingMode(.alwaysTemplate)
+        iconView.image = CategoryIconImage.image(iconName)?.withRenderingMode(.alwaysTemplate)
         iconView.tintColor = allocation.category.color
 
         // Set category name
@@ -185,7 +185,7 @@ final class AllocationCell: UITableViewCell {
 
         // Set icon (grayed out - darker for better visibility)
         let iconName = unallocatedSpending.category.iconName(for: .expense)
-        iconView.image = UIImage(named: iconName)?.withRenderingMode(.alwaysTemplate)
+        iconView.image = CategoryIconImage.image(iconName)?.withRenderingMode(.alwaysTemplate)
         iconView.tintColor = Colors.gray500
 
         // Set category name

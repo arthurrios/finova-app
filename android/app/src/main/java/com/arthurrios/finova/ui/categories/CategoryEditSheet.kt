@@ -179,8 +179,10 @@ fun CategoryEditSheet(
             }
 
             Label(R.string.categories_edit_icon)
+            CategoryIconLibrary.groups.forEach { group ->
+            Text(stringResource(group.title), style = FinovaType.TextXS, color = FinovaColors.Gray500)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.S2), verticalArrangement = Arrangement.spacedBy(Spacing.S2)) {
-                CategoryIconLibrary.icons.forEach { (asset, drawable) ->
+                group.icons.forEach { (asset, drawable) ->
                     val chosen = asset == iconAsset
                     Box(
                         contentAlignment = Alignment.Center,
@@ -194,6 +196,7 @@ fun CategoryEditSheet(
                         Icon(painterResource(drawable), null, tint = tintFor(colorIndex), modifier = Modifier.size(22.dp))
                     }
                 }
+            }
             }
 
             Label(R.string.categories_edit_color)

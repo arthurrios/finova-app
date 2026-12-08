@@ -1355,7 +1355,7 @@ private struct ExpenseRow: View {
         SwiftUI.Button(action: onTap) {
             HStack(spacing: Metrics.spacing3) {
                 IconBox {
-                    if let icon = UIImage(named: transaction.category.iconName(for: transaction.type)) {
+                    if let icon = CategoryIconImage.image(transaction.category.iconName(for: transaction.type)) {
                         Image(uiImage: icon).resizable().renderingMode(.template).scaledToFit()
                             .foregroundStyle(Color(transaction.category.color))
                     }
@@ -1457,7 +1457,7 @@ private struct FilterIcon: View {
                 .resizable()
                 .scaledToFit()
         case .category(let category):
-            if let icon = UIImage(named: category.iconName) {
+            if let icon = CategoryIconImage.image(category.iconName) {
                 Image(uiImage: icon).resizable().renderingMode(.template).scaledToFit()
                     .foregroundStyle(Color(category.color))
             }

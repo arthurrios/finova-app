@@ -11,16 +11,11 @@ final class AllocationTagEditView: UIView {
 
     weak var delegate: AllocationTagEditViewDelegate?
 
-    /// The assets offered as tag icons: the same fixed library as category icons. Never built from
-    /// the category list, so adding a category does not change the tag icons.
-    static let iconAssetNames: [String] = CategoryIconLibrary.assetNames
-
     private(set) var selectedColorIndex: Int = 0
     /// `nil` means the default glyph.
     private(set) var selectedIconAssetName: String?
 
     private var colorButtons: [UIButton] = []
-    private var iconButtons: [UIButton] = []
 
     // MARK: - Header
 
@@ -166,26 +161,15 @@ final class AllocationTagEditView: UIView {
         return stack
     }()
 
-    /// Scrolls, unlike the colour row: 27-odd icons cannot fit across a phone at a tappable size. It
-    /// stays a `UIStackView` of buttons - the app has no grid pickers, and this is not the place to
-    /// introduce one.
-    private let iconScrollView: UIScrollView = {
-        let scroll = UIScrollView()
-        scroll.showsHorizontalScrollIndicator = false
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        return scroll
-    }()
-
-    private let iconStackView: UIStackView = {
-        let stack = UIStackView()
-        stack.axis = .horizontal
-        stack.spacing = Metrics.spacing3
-        // `.fill` with fixed widths, never `.fillEqually` - that would squash 20+ buttons into the
-        // visible width instead of letting the scroll view do its job.
-        stack.distribution = .fill
-        stack.alignment = .center
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        return stack
+    /// The same row and sheet as the category screen (`IconPickerViewController`), so the two
+    /// icon pickers stay identical.
+    private lazy var iconButton: IconChoiceButton = {
+        let button = IconChoiceButton()
+        button.backgroundColor = Colors.gray200
+        button.layer.borderWidth = 1
+        button.layer.borderColor = Colors.gray300.cgColor
+        button.addTarget(self, action: #selector(iconTapped), for: .touchUpInside)
+        return button
     }()
 
     private lazy var categoriesRow: UIControl = {
@@ -281,7 +265,7 @@ final class AllocationTagEditView: UIView {
         setupView()
         setupLayout()
         buildColorSelector()
-        buildIconSelector()
+        refreshIconSelection()
     }
 
     required init?(coder: NSCoder) {
@@ -301,15 +285,13 @@ final class AllocationTagEditView: UIView {
         footerView.addSubview(footerBorderView)
         footerView.addSubview(saveButton)
 
-        iconScrollView.addSubview(iconStackView)
-
         let fieldsStack = UIStackView(arrangedSubviews: [
             labeledField(label: "allocationTags.edit.input.name".localized, field: nameInput),
             // Right after Name: it is a naming concern, and the two fields only make sense read
             // together - one is what you typed, the other is what gets shown.
             translationSection,
             labeledField(label: "allocationTags.edit.input.color".localized, field: colorStackView),
-            labeledField(label: "allocationTags.edit.input.icon".localized, field: iconScrollView),
+            labeledField(label: "allocationTags.edit.input.icon".localized, field: iconButton),
             categoriesRow,
             deleteButton,
         ])
@@ -412,12 +394,6 @@ final class AllocationTagEditView: UIView {
             translatedNameInput.heightAnchor.constraint(
                 greaterThanOrEqualToConstant: Metrics.inputHeight),
 
-            iconScrollView.heightAnchor.constraint(equalToConstant: 32),
-            iconStackView.topAnchor.constraint(equalTo: iconScrollView.topAnchor),
-            iconStackView.bottomAnchor.constraint(equalTo: iconScrollView.bottomAnchor),
-            iconStackView.leadingAnchor.constraint(equalTo: iconScrollView.leadingAnchor),
-            iconStackView.trailingAnchor.constraint(equalTo: iconScrollView.trailingAnchor),
-            iconStackView.heightAnchor.constraint(equalTo: iconScrollView.heightAnchor),
         ])
         backButtonGlassContainer.keepClearOfWindowControls()
     }
@@ -458,51 +434,26 @@ final class AllocationTagEditView: UIView {
         refreshColorSelection()
     }
 
-    private func buildIconSelector() {
-        // Index 0 is the default glyph; the rest map onto `iconAssetNames` by offset.
-        let defaultButton = makeIconButton(
-            image: UIImage(systemName: AllocationTag.defaultSymbolName), tag: 0)
-        iconButtons.append(defaultButton)
-        iconStackView.addArrangedSubview(defaultButton)
-
-        for (offset, assetName) in Self.iconAssetNames.enumerated() {
-            let button = makeIconButton(
-                image: UIImage(named: assetName)?.withRenderingMode(.alwaysTemplate),
-                tag: offset + 1)
-            iconButtons.append(button)
-            iconStackView.addArrangedSubview(button)
-        }
-        refreshIconSelection()
-    }
-
-    private func makeIconButton(image: UIImage?, tag: Int) -> UIButton {
-        let button = UIButton()
-        button.setImage(image, for: .normal)
-        button.tintColor = Colors.gray500
-        button.backgroundColor = Colors.gray200
-        button.layer.cornerRadius = 16
-        button.layer.borderWidth = 1
-        button.layer.borderColor = Colors.gray300.cgColor
-        button.clipsToBounds = true
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.heightAnchor.constraint(equalToConstant: 32).isActive = true
-        button.widthAnchor.constraint(equalToConstant: 32).isActive = true
-        button.tag = tag
-        button.addTarget(self, action: #selector(iconSelected(_:)), for: .touchUpInside)
-        return button
-    }
-
     @objc private func colorSelected(_ sender: UIButton) {
         selectedColorIndex = sender.tag
         refreshColorSelection()
+        refreshIconSelection()
         delegate?.didChangeColorIndex(selectedColorIndex)
     }
 
-    @objc private func iconSelected(_ sender: UIButton) {
-        selectedIconAssetName = sender.tag == 0 ? nil : Self.iconAssetNames[sender.tag - 1]
-        refreshIconSelection()
-        delegate?.didChangeIconAssetName(selectedIconAssetName)
+    @objc private func iconTapped() {
+        endEditing(true)
+        delegate?.didTapIcon()
     }
+
+    /// The choice made in the icon sheet (nil: the default glyph).
+    func pickIcon(_ stored: String?) {
+        selectedIconAssetName = stored
+        refreshIconSelection()
+        delegate?.didChangeIconAssetName(stored)
+    }
+
+    var iconTint: UIColor { AllocationTagPalette.entry(at: selectedColorIndex).ink }
 
     /// Same 3pt magenta ring the credit-card colour row uses, so selection reads identically.
     private func refreshColorSelection() {
@@ -514,15 +465,7 @@ final class AllocationTagEditView: UIView {
     }
 
     private func refreshIconSelection() {
-        let selectedTag =
-            selectedIconAssetName.flatMap { Self.iconAssetNames.firstIndex(of: $0).map { $0 + 1 } } ?? 0
-        for button in iconButtons {
-            let isSelected = button.tag == selectedTag
-            button.layer.borderWidth = isSelected ? 3 : 1
-            button.layer.borderColor =
-                isSelected ? Colors.mainMagenta.cgColor : Colors.gray300.cgColor
-            button.tintColor = isSelected ? Colors.mainMagenta : Colors.gray500
-        }
+        iconButton.show(selectedIconAssetName, tint: iconTint)
     }
 
     // MARK: - Configuration

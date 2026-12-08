@@ -96,7 +96,7 @@ final class CategoriesListViewController: UITableViewController {
             content.secondaryTextProperties.font = Fonts.textXS.font
             content.secondaryTextProperties.color = Colors.gray500
         }
-        content.image = UIImage(named: entry.category.iconName(for: .expense))?.withRenderingMode(.alwaysTemplate)
+        content.image = CategoryIconImage.image(entry.category.iconName(for: .expense))?.withRenderingMode(.alwaysTemplate)
         content.imageProperties.tintColor = entry.isHidden ? Colors.gray400 : entry.category.color
         content.imageProperties.maximumSize = CGSize(width: 24, height: 24)
         cell.contentConfiguration = content

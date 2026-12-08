@@ -13,6 +13,7 @@ protocol AllocationTagEditViewDelegate: AnyObject {
     func didChangeName(_ name: String)
     func didChangeColorIndex(_ index: Int)
     func didChangeIconAssetName(_ assetName: String?)
+    func didTapIcon()
     func didTapCategories()
     func didTapDeleteTag()
     func didResetTranslationOverride()
@@ -209,6 +210,15 @@ extension AllocationTagEditViewController: AllocationTagEditViewDelegate {
     func didChangeIconAssetName(_ assetName: String?) {
         tagService.setIconAssetName(assetName, forTagId: tag.id)
         refreshFromStore()
+    }
+
+    func didTapIcon() {
+        let sheet = IconPickerViewController.sheet(
+            selected: tag.iconAssetName, tint: contentView.iconTint, offersDefaultGlyph: true
+        ) { [weak self] stored in
+            self?.contentView.pickIcon(stored)
+        }
+        present(sheet, animated: true)
     }
 
     func didTapCategories() {

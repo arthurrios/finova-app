@@ -347,7 +347,7 @@ struct BudgetDonutChartView: View {
                 switch selected.kind {
                 case .allocated(let key):
                     if let allocation = allocationsByCategoryKey[key] {
-                        if let icon = UIImage(named: allocation.category.iconName) {
+                        if let icon = CategoryIconImage.image(allocation.category.iconName) {
                             Image(uiImage: icon)
                                 .resizable()
                                 .renderingMode(.template)
@@ -364,7 +364,7 @@ struct BudgetDonutChartView: View {
                     }
                 case .offPlan(let key):
                     if let spending = spendingByCategoryKey[key] {
-                        if let icon = UIImage(named: spending.category.iconName(for: .expense)) {
+                        if let icon = CategoryIconImage.image(spending.category.iconName(for: .expense)) {
                             Image(uiImage: icon)
                                 .resizable()
                                 .renderingMode(.template)

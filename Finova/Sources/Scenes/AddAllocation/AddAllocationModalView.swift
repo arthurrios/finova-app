@@ -361,7 +361,7 @@ final class AddAllocationModalView: UIView {
         }
 
         categoryDisplayView.isHidden = false
-        categoryDisplayIcon.image = UIImage(named: allocation.category.iconName)
+        categoryDisplayIcon.image = CategoryIconImage.image(allocation.category.iconName)
         categoryDisplayLabel.text = allocation.category.displayName
 
         // Pre-fill amount

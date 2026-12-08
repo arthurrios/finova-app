@@ -109,7 +109,7 @@ final class AllocationTagCategoryCell: UITableViewCell {
     }
 
     func configure(category: TransactionCategory, isSelected: Bool, otherTagName: String?) {
-        iconView.image = UIImage(named: category.iconName(for: .expense))?
+        iconView.image = CategoryIconImage.image(category.iconName(for: .expense))?
             .withRenderingMode(.alwaysTemplate)
         nameLabel.text = category.displayName
 

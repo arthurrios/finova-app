@@ -129,7 +129,7 @@ final class CategoryPickerViewController: UITableViewController, UISearchResults
             let category = rows(in: sections[indexPath.section])[indexPath.row]
             content.text = category.displayName
             content.textProperties.color = Colors.gray700
-            content.image = UIImage(named: category.iconName(for: transactionType))?.withRenderingMode(.alwaysTemplate)
+            content.image = CategoryIconImage.image(category.iconName(for: transactionType))?.withRenderingMode(.alwaysTemplate)
             content.imageProperties.tintColor = category.color
             content.imageProperties.maximumSize = CGSize(width: 24, height: 24)
             cell.accessoryType = category == selected ? .checkmark : .none

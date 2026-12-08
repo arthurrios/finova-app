@@ -8,28 +8,7 @@
 
 import UIKit
 
-/// The icons a category or a tag can take. Static on purpose: the tag icon list must not change
-/// when the user adds a category.
-enum CategoryIconLibrary {
-    static let assetNames: [String] = {
-        var seen = Set<String>()
-        let defaults = BuiltInCategory.allCases.map(\.defaultIconName)
-        return (defaults + extraAssetNames).filter { UIImage(named: $0) != nil && seen.insert($0).inserted }
-    }()
-
-    /// Lucide icons added for user categories (2.0). Missing assets are skipped above.
-    static let extraAssetNames: [String] = [
-        "lucide_iconPets", "lucide_iconKids", "lucide_iconCar", "lucide_iconHome", "lucide_iconCoffee",
-        "lucide_iconGames", "lucide_iconMusic", "lucide_iconBooks", "lucide_iconPhone", "lucide_iconGym",
-        "lucide_iconBeauty", "lucide_iconBar", "lucide_iconBike", "lucide_iconPlant", "lucide_iconTools",
-        "lucide_iconBaby", "lucide_iconGiftCard", "lucide_iconParking", "lucide_iconFuel",
-        "lucide_iconLaundry", "lucide_iconStreaming", "lucide_iconTicket", "lucide_iconMedicine",
-        "lucide_iconWork",
-    ]
-}
-
-final class CategoryEditViewController: UIViewController, UITextFieldDelegate,
-    UICollectionViewDataSource, UICollectionViewDelegate {
+final class CategoryEditViewController: UIViewController, UITextFieldDelegate {
 
     enum Mode: Equatable {
         case create
@@ -51,20 +30,7 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate,
     private let errorLabel = UILabel()
     private let errorAction = UIButton(type: .system)
     private var colorButtons: [UIButton] = []
-    private lazy var iconGrid: UICollectionView = {
-        let layout = UICollectionViewFlowLayout()
-        layout.itemSize = CGSize(width: 44, height: 44)
-        layout.minimumInteritemSpacing = 6
-        layout.minimumLineSpacing = 6
-        let grid = UICollectionView(frame: .zero, collectionViewLayout: layout)
-        grid.backgroundColor = .clear
-        grid.isScrollEnabled = false
-        grid.dataSource = self
-        grid.delegate = self
-        grid.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "icon")
-        return grid
-    }()
-    private var gridHeight: NSLayoutConstraint?
+    private let iconButton = IconChoiceButton()
     private var hiddenDuplicate: TransactionCategory?
     /// "Name in <phone language>": the user's own fix for a machine translation (plan §3.4). Only
     /// built when the name is not already in the phone's language.
@@ -116,11 +82,6 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate,
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         if editedCategory == nil { nameField.becomeFirstResponder() }
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        gridHeight?.constant = iconGrid.collectionViewLayout.collectionViewContentSize.height
     }
 
     // MARK: - Layout
@@ -254,11 +215,8 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate,
         stack.addArrangedSubview(card(swatches, height: 52))
 
         stack.addArrangedSubview(sectionLabel("categories.edit.icon".localized))
-        iconGrid.translatesAutoresizingMaskIntoConstraints = false
-        let gridHeight = iconGrid.heightAnchor.constraint(equalToConstant: 200)
-        gridHeight.isActive = true
-        self.gridHeight = gridHeight
-        stack.addArrangedSubview(card(iconGrid, height: nil))
+        iconButton.addTarget(self, action: #selector(iconTapped), for: .touchUpInside)
+        stack.addArrangedSubview(iconButton)
 
         if editedCategory?.isBuiltIn == true {
             let reset = UIButton(type: .system)
@@ -305,7 +263,8 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate,
     }
 
     private func refresh() {
-        preview.image = UIImage(named: selectedIcon)?.withRenderingMode(.alwaysTemplate)
+        preview.image = CategoryIconImage.image(selectedIcon)
+        iconButton.show(selectedIcon, tint: tint)
         preview.tintColor = tint
         for button in colorButtons {
             let isOn = (button.tag == -1 && selectedColor == nil) || button.tag == selectedColor
@@ -320,7 +279,6 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate,
         }
         let count = nameField.text?.count ?? 0
         counterLabel.text = count >= CategoryCatalog.maxNameLength - 4 ? "\(count)/\(CategoryCatalog.maxNameLength)" : nil
-        iconGrid.reloadData()
         validate(showEmpty: false)
     }
 
@@ -441,41 +399,16 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate,
         }
     }
 
-    // MARK: - Icon grid
+    // MARK: - Icon
 
-    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        CategoryIconLibrary.assetNames.count
-    }
-
-    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "icon", for: indexPath)
-        let asset = CategoryIconLibrary.assetNames[indexPath.item]
-        let imageView: UIImageView
-        if let existing = cell.contentView.subviews.first as? UIImageView {
-            imageView = existing
-        } else {
-            imageView = UIImageView()
-            imageView.contentMode = .scaleAspectFit
-            imageView.translatesAutoresizingMaskIntoConstraints = false
-            cell.contentView.addSubview(imageView)
-            NSLayoutConstraint.activate([
-                imageView.centerXAnchor.constraint(equalTo: cell.contentView.centerXAnchor),
-                imageView.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
-                imageView.widthAnchor.constraint(equalToConstant: 24),
-                imageView.heightAnchor.constraint(equalToConstant: 24),
-            ])
+    @objc private func iconTapped() {
+        view.endEditing(true)
+        let sheet = IconPickerViewController.sheet(selected: selectedIcon, tint: tint, offersDefaultGlyph: false) {
+            [weak self] stored in
+            guard let self, let stored else { return }
+            self.selectedIcon = stored
+            self.refresh()
         }
-        imageView.image = UIImage(named: asset)?.withRenderingMode(.alwaysTemplate)
-        let isOn = asset == selectedIcon
-        imageView.tintColor = isOn ? tint : Colors.gray600
-        cell.contentView.backgroundColor = isOn ? tint.withAlphaComponent(0.12) : .clear
-        cell.contentView.layer.cornerRadius = CornerRadius.large
-        cell.accessibilityTraits = isOn ? [.button, .selected] : .button
-        return cell
-    }
-
-    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        selectedIcon = CategoryIconLibrary.assetNames[indexPath.item]
-        refresh()
+        present(sheet, animated: true)
     }
 }

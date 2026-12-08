@@ -1030,4 +1030,21 @@
     <string name="categories_move_down">Move down</string>
     <string name="categories_hidden_badge">Hidden</string>
     <string name="settings_categories">Categories</string>
+    <!-- Category icon picker groups (2.0) -->
+    <string name="icons_group_food">Food &amp; drink</string>
+    <string name="icons_group_shopping">Shopping</string>
+    <string name="icons_group_home">Home</string>
+    <string name="icons_group_bills">Bills &amp; services</string>
+    <string name="icons_group_transport">Transport</string>
+    <string name="icons_group_travel">Travel</string>
+    <string name="icons_group_health">Health</string>
+    <string name="icons_group_fitness">Sports &amp; fitness</string>
+    <string name="icons_group_care">Personal care</string>
+    <string name="icons_group_pets">Pets</string>
+    <string name="icons_group_kids">Kids &amp; family</string>
+    <string name="icons_group_education">Education</string>
+    <string name="icons_group_work">Work</string>
+    <string name="icons_group_money">Money</string>
+    <string name="icons_group_fun">Fun</string>
+    <string name="icons_group_other">Other</string>
 </resources>
