@@ -6,6 +6,7 @@ import type { Dict } from '@/lib/content';
 import { APP_STORE_URL } from '@/lib/content';
 import { MeshGradient, PALETTES } from './MeshGradient';
 import { AppleLogo } from './icons';
+import { Orbit } from './Orbit';
 
 const PhoneCanvas = dynamic(() => import('./three/Phone3D').then((m) => m.PhoneCanvas), { ssr: false });
 
@@ -25,6 +26,7 @@ export function Download({ d }: { d: Dict }) {
           </div>
         </div>
         <div className="download-stage">
+          <Orbit className="download-orbit" />
           <PhoneCanvas
             className="download-canvas"
             screens={[`/screens/${d.lang}-installments.webp`]}

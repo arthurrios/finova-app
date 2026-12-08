@@ -7,6 +7,7 @@ import { APP_STORE_URL, formatMoney } from '@/lib/content';
 import { MeshGradient, PALETTES } from './MeshGradient';
 import { Amount } from './Hide';
 import { AppleLogo, Check, Phone } from './icons';
+import { Orbit } from './Orbit';
 
 const PhoneCanvas = dynamic(() => import('./three/Phone3D').then((m) => m.PhoneCanvas), { ssr: false });
 const ease = [0.22, 1, 0.36, 1] as const;
@@ -74,6 +75,7 @@ export function Hero({ d }: { d: Dict }) {
         </motion.div>
 
         <div className="hero-stage">
+          <Orbit className="hero-orbit" />
           <PhoneCanvas
             className="hero-canvas"
             screens={[`/screens/${d.lang}-dashboard.webp`]}

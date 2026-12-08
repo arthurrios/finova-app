@@ -8,6 +8,7 @@ import { V2 } from '@/components/V2';
 import { Features } from '@/components/Features';
 import { Privacy, Footer } from '@/components/Closing';
 import { Download } from '@/components/Download';
+import { Thread } from '@/components/Thread';
 
 export default async function Page({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params;
@@ -23,6 +24,7 @@ export default async function Page({ params }: { params: Promise<{ lang: string 
         <Features d={d} />
         <Privacy d={d} />
         <Download d={d} />
+        <Thread />
       </main>
       <Footer d={d} />
     </HideProvider>

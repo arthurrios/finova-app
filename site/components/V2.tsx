@@ -7,6 +7,7 @@ import { AnimatedAmount } from './AnimatedAmount';
 import { Check, File } from './icons';
 import { Mark } from './Logo';
 import { MeshGradient, PALETTES } from './MeshGradient';
+import { Orbit } from './Orbit';
 
 const ease = [0.22, 1, 0.36, 1] as const;
 const fmt = (v: number, locale: string, currency: string) =>
@@ -163,7 +164,7 @@ function Row({ title, body, art, flip, index }: { title: string; body: string; a
         <h3 className="h2 feature-title">{title}</h3>
         <p className="lead">{body}</p>
       </motion.div>
-      <div className="feature-stage">{art}</div>
+      <div className="feature-stage"><Orbit kind="pill" className={`stage-orbit ${flip ? 'is-flip' : ''}`} />{art}</div>
     </div>
   );
 }
