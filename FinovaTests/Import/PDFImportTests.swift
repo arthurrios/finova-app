@@ -82,12 +82,12 @@ final class PDFImportTests: XCTestCase {
         XCTAssertNil(amount("LOJA 1.234,56")?.explicitSign)
         XCTAssertEqual(amount("LOJA - 1.234,50")?.cents, -123450)
         XCTAssertEqual(amount("LOJA + 2.000,10")?.explicitSign, 1)
-        XCTAssertEqual(amount("LOJA R$ 57,14")?.cents, 5714)
+        XCTAssertEqual(amount("LOJA R$ 12,34")?.cents, 1234)
         XCTAssertEqual(amount("LOJA −R$ 4.321,09")?.cents, -432109)
         XCTAssertEqual(amount("LOJA 12,00 D")?.cents, -1200)
         XCTAssertEqual(amount("LOJA 12,00-")?.cents, -1200)
         XCTAssertEqual(amount("LOJA (12,00)")?.cents, -1200)
-        XCTAssertNil(amount("Parcela 11/12"))
+        XCTAssertNil(amount("Parcela 5/9"))
 
         let two = StatementTokens.trailingAmounts(["LOJA", "-10,00", "990,00"])
         XCTAssertEqual(two.map(\.cents), [-1000, 99000])
@@ -160,7 +160,7 @@ final class PDFImportTests: XCTestCase {
     func testStep2HeaderReader() {
         let lines = [
             statementLine("nubank", y: 10),
-            statementLine("CPF •••.000.000-•• Agência 0001 Conta 1234567-8", y: 20),
+            statementLine("CPF •••.000.000-•• Agência 0101 Conta 1234567-8", y: 20),
             statementLine("01 DE JULHO DE 2026 a 31 DE JULHO DE 2026", y: 30),
             statementLine("Saldo inicial 1.000,00", y: 40),
             statementLine("Total de entradas +300,00", y: 50),
