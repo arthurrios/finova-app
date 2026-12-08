@@ -389,6 +389,7 @@ internal object Biff {
     private const val RK = 0x027E
     private const val MUL_RK = 0x00BD
     private const val FORMULA = 0x0006
+    private const val STRING = 0x0207
     private const val XF = 0x00E0
     private const val FORMAT = 0x041E
     private const val FILE_PASS = 0x002F
@@ -401,6 +402,10 @@ internal object Biff {
         var date1904 = false
         // row → column → display string, for the sheet being read.
         var cells = sortedMapOf<Int, MutableMap<Int, String>>()
+        // A sheet with a single row (a cover note) is skipped like XLSX does, but kept as a fallback.
+        var fallback: Map<Int, Map<Int, String>>? = null
+        // A FORMULA whose cached result is text: the text follows in the next STRING record.
+        var pendingString: Pair<Int, Int>? = null
         var offset = 0
 
         fun render(value: Double, xf: Int): String {
@@ -453,18 +458,30 @@ internal object Biff {
                     }
                 }
                 FORMULA -> if (body.size >= 14) {
-                    // The cached result; top 16 bits all set mean "not a number".
+                    // The cached result; top 16 bits all set mean "not a number". Then byte 6 says
+                    // what it is instead: 0 is text, carried by the STRING record that follows.
                     val bits = body.u64(6)
                     if ((bits ushr 48) != 0xFFFFL) put(body.u16(0), body.u16(2), render(Double.fromBits(bits), body.u16(4)))
+                    else if (body[6].toInt() == 0) pendingString = body.u16(0) to body.u16(2)
                 }
-                // The first worksheet that holds cells is the one read. (iOS reads every sheet into
-                // one grid, so a second sheet's cells land on top of the first's.)
-                EOF -> if (cells.isNotEmpty()) return assemble(cells)
+                STRING -> pendingString?.let { (row, column) ->
+                    unicodeString(body, 0)?.let { put(row, column, it) }
+                    pendingString = null
+                }
+                // The first worksheet that holds data is the one read: never a second sheet on top
+                // of the first. A one-row sheet (a cover) is passed over, as in XLSX.
+                EOF -> if (cells.isNotEmpty()) {
+                    if (cells.size >= 2) return assemble(cells)
+                    if (fallback == null) fallback = cells
+                    cells = sortedMapOf()
+                }
                 BOF -> Unit
             }
+            if (type != FORMULA && type != STRING && type != CONTINUE) pendingString = null
         }
-        if (cells.isEmpty()) throw SpreadsheetError.EmptyWorkbook
-        return assemble(cells)
+        if (cells.isNotEmpty()) return assemble(cells)
+        fallback?.let { return assemble(it) }
+        throw SpreadsheetError.EmptyWorkbook
     }
 
     private fun assemble(cells: Map<Int, Map<Int, String>>): List<SourceRow> = cells.mapNotNull { (row, columns) ->

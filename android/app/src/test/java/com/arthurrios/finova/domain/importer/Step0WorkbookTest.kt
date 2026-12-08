@@ -41,6 +41,28 @@ class Step0WorkbookTest {
         assertEquals(listOf("16/07/2026", "15/07/2026"), Biff.rows(xls).map { it.cells[0] })
     }
 
+    // ---- B15 ----
+
+    /** Sheet 2's cells never land on sheet 1, and a one-row cover sheet is passed over. */
+    @Test fun b15_xlsReadsOnlyTheFirstSheetWithData() {
+        val stream = Biff8().bof().xfs().eof() // workbook globals
+            .bof().label(0, 0, "Capa").eof() // a cover sheet
+            .bof().label(0, 0, "Data").label(0, 1, "Valor").label(1, 0, "15/07/2026").number(1, 1, -5.0).eof()
+            .bof().label(0, 0, "OUTRA").label(5, 3, "X").label(6, 3, "Y").eof()
+            .bytes()
+        val rows = Biff.rows(stream)
+        assertEquals(listOf(listOf("Data", "Valor"), listOf("15/07/2026", "-5")), rows.map { it.cells })
+    }
+
+    /** A description made by a formula keeps its text (the STRING record after FORMULA). */
+    @Test fun b15_xlsFormulaTextResultIsRead() {
+        val stream = Biff8().bof().xfs()
+            .label(0, 0, "Data").label(0, 1, "Descrição").label(0, 2, "Valor")
+            .label(1, 0, "15/07/2026").formulaText(1, 1, "MERCADO FAKE").number(1, 2, -12.5)
+            .eof().bytes()
+        assertEquals(listOf("15/07/2026", "MERCADO FAKE", "-12.5"), Biff.rows(stream)[1].cells)
+    }
+
     // ---- B17 ----
 
     /** In the 1904 system serial 44756 is 15/07/2026 (1462 days fewer than the 1900 serial 46218). */
