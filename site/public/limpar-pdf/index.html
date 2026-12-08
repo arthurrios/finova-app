@@ -1,5 +1,6 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><base href="/limpar-pdf/"></head><body><meta charset="utf-8">
 <title>Finova PDF Cleaner</title>
+<meta name="claude:search" content="A page that cleans a bank statement or credit-card bill PDF on your own device before you share it for testing. You pick a PDF; it replaces names, document numbers and amounts with fake ones, keeps the bank layout, checks for leftovers, and saves a clean copy. Light page with grey cards and magenta buttons.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap">
@@ -1451,7 +1452,16 @@ $("save").addEventListener("click", async () => {
     $("saveHint").textContent = "Salvo na pasta de downloads.";
     return;
   }
-  $("saveHint").textContent = "Salvar não funciona nesta visualização. Use a mesma página no site do Finova: https://mybudget-9ac94.web.app/limpar-pdf/";
+  // This Claude view gives the page no downloads (e.g. viewers without a Claude account). Send
+  // them to the same page on Finova's website, where saving is a normal download.
+  const hint = $("saveHint");
+  hint.textContent = "Salvar não funciona nesta visualização. Abra a mesma página no site do Finova e limpe o PDF lá: ";
+  const link = document.createElement("a");
+  link.href = "https://mybudget-9ac94.web.app/limpar-pdf/";
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.textContent = "mybudget-9ac94.web.app/limpar-pdf";
+  hint.append(link);
 });
 
 // A fake bill for the "try it" button. Every value is made up.
