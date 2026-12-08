@@ -78,18 +78,16 @@ final class BalancesViewController: WalletScreenViewController {
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  /// The date the balances are read at. Nil (the default) is today. A number N is the end of the
-  /// month N months ahead (0 = the end of this month), so a projection stays N months ahead.
-  /// Remembered like the savings start of the budget history.
-  static let projectionKey = "wallet.balances.projectionMonths"
-  static let projectionChoices = [0, 1, 2, 3, 6, 12]
+  /// How far ahead the total is read, in months. 0 (the default, each time the screen opens) is
+  /// today; N is the end of the month N months ahead. Set by the slider under the total.
+  private var aheadMonths = 0
+  static let maxAheadMonths = 12
+  /// The big total and its month label, updated in place while the slider moves.
+  private weak var totalLabel: UILabel?
+  private weak var aheadLabel: UILabel?
+  private weak var todayButton: UIButton?
 
-  private var projectionMonths: Int? {
-    get { defaults.object(forKey: Self.projectionKey) as? Int }
-    set {
-      if let newValue { defaults.set(newValue, forKey: Self.projectionKey) } else { defaults.removeObject(forKey: Self.projectionKey) }
-    }
-  }
+  private var projectionMonths: Int? { aheadMonths == 0 ? nil : aheadMonths }
 
   /// The end of the day the balances are read at.
   static func readDate(projectionMonths: Int?, now: Date = Date(), calendar: Calendar = .current) -> Date {
@@ -105,41 +103,69 @@ final class BalancesViewController: WalletScreenViewController {
     return calendar.date(byAdding: DateComponents(day: 1, second: -1), to: start) ?? day
   }
 
-  private static func dateTitle(projectionMonths: Int?) -> String {
-    guard let months = projectionMonths else { return "wallet.balances.asOfToday".localized }
+  /// "Hoje", or "Até mar/2027" for the end of a month ahead.
+  static func aheadTitle(months: Int, now: Date = Date()) -> String {
+    guard months > 0 else { return "wallet.balances.asOfToday".localized }
     let f = DateFormatter()
     f.locale = Locale.current
-    f.setLocalizedDateFormatFromTemplate("dMMMyyyy")
-    return "wallet.balances.asOfDate".localized(f.string(from: readDate(projectionMonths: months)))
+    f.dateFormat = "MMM/yyyy"
+    let text = f.string(from: readDate(projectionMonths: months, now: now)).replacingOccurrences(of: ".", with: "")
+    return "wallet.balances.until".localized(text.lowercased())
   }
 
-  private func dateMenuButton() -> UIView {
-    var config = UIButton.Configuration.plain()
-    config.title = Self.dateTitle(projectionMonths: projectionMonths)
-    config.image = UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
-    config.imagePlacement = .trailing
-    config.imagePadding = Metrics.spacing1
-    config.contentInsets = .zero
-    config.baseForegroundColor = Colors.mainMagenta
-    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
-      var a = $0; a.font = Fonts.textSMBold.font; return a
+  /// The total of every balance in the main currency at `asOf`. Nil while a rate is missing.
+  private func totalInMain(asOf: Date) -> Int? {
+    var total = TransactionLedgerService().balanceAsOf(asOf)
+    for group in service.balancesByCurrency(asOf: asOf) {
+      guard let quote = ForeignCurrencyService.shared.cachedLatest(for: group.currency) else { return nil }
+      total += FxConversion.convert(
+        fxAmount: group.totalMinor, currency: group.currency, rateMicros: quote.rateMicros,
+        appCurrency: service.mainCurrency)
     }
-    let button = UIButton(configuration: config)
-    button.accessibilityIdentifier = "balancesDateMenu"
-    let current = projectionMonths
-    let today = UIAction(title: "wallet.balances.asOfToday".localized, state: current == nil ? .on : .off) { [weak self] _ in
-      self?.projectionMonths = nil
-      self?.reload()
-    }
-    let ahead = Self.projectionChoices.map { months in
-      UIAction(title: Self.dateTitle(projectionMonths: months), state: current == months ? .on : .off) { [weak self] _ in
-        self?.projectionMonths = months
-        self?.reload()
-      }
-    }
-    button.menu = UIMenu(children: [today, UIMenu(title: "wallet.balances.projectTo".localized, options: .displayInline, children: ahead)])
-    button.showsMenuAsPrimaryAction = true
-    return WalletViews.leading(button)
+    return total
+  }
+
+  /// The month slider under the total, with the day slider's look: "Hoje" at the left end, then
+  /// one step per month up to 12 months ahead. The total follows the thumb while it moves.
+  private func aheadSlider() -> UIView {
+    let slider = DaySlider()
+    slider.snapsToMarkers = false
+    slider.showsTooltip = false
+    slider.applyLightStyle()
+    slider.delegate = self
+    slider.accessibilityIdentifier = "balancesMonthSlider"
+    slider.translatesAutoresizingMaskIntoConstraints = false
+    slider.heightAnchor.constraint(equalToConstant: 44).isActive = true
+    slider.configure(currentDay: aheadMonths + 1, totalDaysInMonth: Self.maxAheadMonths + 1, currentMonthDay: 1)
+
+    let today = UIButton(type: .system)
+    today.setTitle("wallet.balances.asOfToday".localized, for: .normal)
+    today.titleLabel?.font = Fonts.textSMBold.font
+    today.addTarget(self, action: #selector(backToToday), for: .touchUpInside)
+    today.accessibilityIdentifier = "balancesTodayButton"
+    todayButton = today
+    let ahead = UILabel()
+    ahead.font = Fonts.textSMBold.font
+    ahead.textColor = Colors.mainMagenta
+    ahead.textAlignment = .right
+    aheadLabel = ahead
+    let row = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [today, UIView(), ahead])
+    let column = UIStackView(axis: .vertical, spacing: 0, arrangedSubviews: [slider, row])
+    updateAheadLabels(months: aheadMonths)
+    return column
+  }
+
+  private func updateAheadLabels(months: Int) {
+    aheadLabel?.text = months == 0 ? nil : Self.aheadTitle(months: months)
+    // "Hoje" is a plain label at today and a magenta button back to today otherwise.
+    todayButton?.tintColor = months == 0 ? Colors.gray500 : Colors.mainMagenta
+    todayButton?.isEnabled = months != 0
+  }
+
+  @objc private func backToToday() {
+    UISelectionFeedbackGenerator().selectionChanged()
+    aheadMonths = 0
+    reload()
   }
 
   override func reload() {
@@ -200,11 +226,15 @@ final class BalancesViewController: WalletScreenViewController {
       title: "wallet.balances.byCurrency".localized, count: nil, rows: rows))
 
     if service.hasWallets {
-      var views: [UIView] = [WalletViews.caption("wallet.balances.totalTitle".localized), dateMenuButton()]
+      var views: [UIView] = [WalletViews.caption("wallet.balances.totalTitle".localized)]
       if missingRate {
         views.append(WalletViews.label("wallet.balances.noRate".localized, Fonts.textSM, Colors.gray500, lines: 0))
+        views.append(aheadSlider())
       } else {
-        views.append(WalletViews.big("≈ " + WalletText.main(totalMinor)))
+        let big = WalletViews.big("≈ " + WalletText.main(totalMinor))
+        totalLabel = big
+        views.append(big)
+        views.append(aheadSlider())
         if let rateNote { views.append(WalletViews.label(rateNote, Fonts.textXS, Colors.gray500, lines: 0)) }
       }
       views.append(WalletViews.label("wallet.balances.estimateNote".localized, Fonts.textXS, Colors.gray500, lines: 0))
@@ -1502,4 +1532,24 @@ extension WalletAccountView {
     }
     return true
   }
+}
+
+extension BalancesViewController: DaySliderDelegate {
+  /// Live while the thumb moves: only the total and the month label change.
+  func daySlider(_ slider: DaySlider, didChangeDay day: Int) {
+    let months = day - 1
+    updateAheadLabels(months: months)
+    if let total = totalInMain(asOf: Self.readDate(projectionMonths: months == 0 ? nil : months)) {
+      totalLabel?.text = "≈ " + WalletText.main(total)
+    }
+  }
+
+  /// On release the rows above follow too.
+  func daySlider(_ slider: DaySlider, didSelectDay day: Int) {
+    guard day - 1 != aheadMonths else { return updateAheadLabels(months: aheadMonths) }
+    aheadMonths = day - 1
+    reload()
+  }
+
+  func daySlider(_ slider: DaySlider, didReachCurrentDay day: Int) {}
 }

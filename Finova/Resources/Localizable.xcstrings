@@ -26588,6 +26588,24 @@
         }
       }
     },
+    "wallet.balances.until": {
+      "comment": "Balances screen: the month slider reads the balances at the end of this month (e.g. \"By Mar 2027\").",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "By %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Até %@"
+          }
+        }
+      }
+    },
     "wallet.balances.projectTo": {
       "comment": "Balances screen: menu section of dates ahead.",
       "extractionState": "manual",
