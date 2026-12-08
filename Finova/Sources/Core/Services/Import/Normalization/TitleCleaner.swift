@@ -24,6 +24,13 @@ struct CleanedTitle: Equatable {
     /// A trailing document or authorisation number, removed from the title but retained so a row can
     /// still be traced back to the statement.
     let strippedDocId: String?
+
+    /// The title written to the ledger. B6: it keeps the " n/m" marker, so a later export of the
+    /// same installment matches it exactly (Android does the same). The review list shows `title`.
+    var ledgerTitle: String {
+        guard let hint = installmentHint else { return title }
+        return "\(title) \(hint.index)/\(hint.total)"
+    }
 }
 
 struct InstallmentHint: Equatable {
@@ -109,6 +116,13 @@ enum TitleCleaner {
     }
 
     // MARK: - Extraction
+
+    /// Splits a trailing " n/m" marker off a ledger title (B6 duplicate key).
+    static func splitInstallmentMarker(_ title: String) -> (base: String, hint: InstallmentHint?) {
+        var text = title
+        let hint = extractInstallmentHint(&text)
+        return (text, hint)
+    }
 
     private static func extractInstallmentHint(_ text: inout String) -> InstallmentHint? {
         guard let regex = try? NSRegularExpression(pattern: #"\s+(\d{1,2})\s*/\s*(\d{1,2})\s*$"#),

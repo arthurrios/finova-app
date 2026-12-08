@@ -162,6 +162,23 @@ final class ImportStep0FixesTests: XCTestCase {
         XCTAssertTrue(rows.allSatisfy { $0.disposition == .insert })
     }
 
+    func testB6TheSameInstallmentFromANewExportIsAnExactDuplicate() throws {
+        // The first import wrote "MAGALU 1/10" with its marker, so the ledger holds the marker.
+        let first = try plan(twinsHeader + "05/07/2026;MAGALU 1/10;100,00;\n" + filler)
+        let written = first.resolve(with: ImportOverrides()).rows
+            .first { $0.model.data.amount == 10000 }
+        XCTAssertEqual(written?.model.data.title, "Magalu 1/10", "the ledger title keeps the marker")
+
+        let ledger = [transaction("Magalu 1/10", cents: 10000, type: .expense, on: "05/07/2026")]
+        let again = twinsHeader + "05/07/2026;MAGALU 1/10;100,00;\n05/07/2026;MAGALU 2/10;100,00;\n" + filler
+        let rows = try plan(again, existing: ledger).rows.filter { $0.parsed?.signedCents == -10000 }
+        guard case .duplicateExact = rows[0].disposition else {
+            return XCTFail("1/10 is already in the ledger")
+        }
+        if case .duplicateExact = rows[1].disposition { XCTFail("2/10 is a new installment") }
+        XCTAssertTrue(rows[1].disposition.isIncludedByDefault)
+    }
+
     // MARK: - B7: re-plan re-uses the rows already read
 
     func testB7ReplanOfAWorkbookReadsTheSameRows() throws {

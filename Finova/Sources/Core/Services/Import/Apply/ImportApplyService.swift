@@ -67,14 +67,18 @@ final class ImportApplyService {
     /// Injected rather than read from the singleton so the cancel path — which runs a rollback — is
     /// deterministic in tests and never reaches for a live `SyncEngine`.
     private let isSyncInProgress: () -> Bool
+    /// Test seam: runs before each chunk is written, and may throw to simulate a failed write.
+    private let beforeChunk: (Int) throws -> Void
 
     init(
         db: DBHelper = .shared,
         transactionRepo: TransactionRepository? = nil,
         batchRepo: ImportBatchRepository? = nil,
         currentUserId: @escaping () -> String? = { UIDUserDefaultsManager.shared.currentUserUID },
-        isSyncInProgress: @escaping () -> Bool = { false }
+        isSyncInProgress: @escaping () -> Bool = { false },
+        beforeChunk: @escaping (Int) throws -> Void = { _ in }
     ) {
+        self.beforeChunk = beforeChunk
         self.db = db
         self.transactionRepo = transactionRepo ?? TransactionRepository(db: db)
         self.batchRepo = batchRepo ?? ImportBatchRepository(db: db, currentUserId: currentUserId)
@@ -134,27 +138,16 @@ final class ImportApplyService {
                 batchUuid: batch.uuid,
                 appliedAt: appliedAt,
                 isCancelled: isCancelled,
+                beforeChunk: beforeChunk,
                 progress: progress
             )
         } catch {
-            batch.status = .failed
-            batch.finishedAt = Date()
-            batch.notes = "Apply failed: \(error)"
-            try? batchRepo.update(batch)
-            throw error
+            try failApply(batch: &batch, request: request, error: error)
         }
 
         // Durable membership, recorded only once the rows have committed. This outlives a hard
         // delete of the transactions, which is what makes a resurrected row recognisable later.
-        let membership = zip(outcome.inserted, request.rows).map { inserted, row in
-            ImportBatchRow(
-                batchUuid: batch.uuid,
-                transactionUuid: inserted.uuid,
-                sourceLine: row.sourceLine,
-                rowFingerprint: row.fingerprint
-            )
-        }
-        try? batchRepo.recordRows(membership)
+        recordMembership(of: outcome.inserted, batchUuid: batch.uuid, rows: request.rows)
 
         // Step 4: settle.
         batch.rowsInserted = outcome.inserted.count
@@ -176,6 +169,53 @@ final class ImportApplyService {
 
         NotificationCenter.default.post(name: .importBatchesDidChange, object: nil)
         return batch
+    }
+
+    // MARK: - Failure
+
+    /// B8: a chunk failed after earlier chunks committed. Record what was written, take it back
+    /// out, mark the batch failed, and rethrow the real error. If the clean-up is deferred (a sync
+    /// is in flight), the rows still count as imported until `runDeferredRollbacks` removes them,
+    /// so a retry cannot write them twice.
+    private func failApply(batch: inout ImportBatch, request: ImportApplyRequest, error: Error) throws -> Never {
+        let partial = (error as? TransactionRepository.PartialImportInsertError)?.inserted ?? []
+        let underlying = (error as? TransactionRepository.PartialImportInsertError)?.underlying ?? error
+
+        recordMembership(of: partial, batchUuid: batch.uuid, rows: request.rows)
+        batch.rowsInserted = partial.count
+        batch.finishedAt = Date()
+        batch.status = .failed
+        batch.notes = "Apply failed: \(underlying)"
+        try? batchRepo.update(batch)
+
+        if !partial.isEmpty {
+            let cleanup = ImportRollbackService(
+                db: db, transactionRepo: transactionRepo, batchRepo: batchRepo,
+                isSyncInProgress: isSyncInProgress
+            ).rollback(batchUuid: batch.uuid, policy: .removeEdited)
+            if case .completed = cleanup, var settled = batchRepo.fetch(uuid: batch.uuid) {
+                // The rows are gone; the batch is still a failure, not a user undo.
+                settled.status = .failed
+                try? batchRepo.update(settled)
+            }
+        }
+        NotificationCenter.default.post(name: .importBatchesDidChange, object: nil)
+        throw underlying
+    }
+
+    private func recordMembership(
+        of inserted: [(localId: Int, uuid: String)], batchUuid: String, rows: [ImportableRow]
+    ) {
+        guard !inserted.isEmpty else { return }
+        let membership = zip(inserted, rows).map { inserted, row in
+            ImportBatchRow(
+                batchUuid: batchUuid,
+                transactionUuid: inserted.uuid,
+                sourceLine: row.sourceLine,
+                rowFingerprint: row.fingerprint
+            )
+        }
+        try? batchRepo.recordRows(membership)
     }
 
     // MARK: - Summary helpers

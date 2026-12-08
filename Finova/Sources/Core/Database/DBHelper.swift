@@ -6008,7 +6008,13 @@ class DBHelper {
         let query = """
             SELECT r.row_fingerprint FROM ImportBatchRows r
               JOIN ImportBatches b ON b.uuid = r.batch_uuid
-             WHERE \(scope) AND b.status = 'applied';
+             WHERE \(scope)
+               AND (b.status = 'applied'
+                    -- B8: a failed or half-undone batch still counts for every row it left live,
+                    -- so a retry after a failed apply cannot write the same row twice.
+                    OR EXISTS (SELECT 1 FROM Transactions t
+                                WHERE t.uuid = r.transaction_uuid
+                                  AND (t.is_deleted IS NULL OR t.is_deleted = 0)));
             """
         var s: OpaquePointer?
         guard sqlite3_prepare_v2(db, query, -1, &s, nil) == SQLITE_OK else { return [] }
@@ -6070,38 +6076,37 @@ class DBHelper {
         return out
     }
 
-    /// Deletes any transaction whose uuid belongs to a batch the user rolled back.
+    /// Live transactions whose uuid belongs to a batch the user rolled back, and that still carry
+    /// the batch's own stamp (`updated_at` equal to `applied_at`).
     ///
     /// The backstop for the one case a local rollback cannot cover on its own: a row that was
     /// mid-push when the undo ran, whose cloud copy therefore outlived it and comes back on the next
     /// full pull. `ImportBatchRows` is what makes the returning row recognisable — it survives the
     /// hard delete that removed the transaction.
     ///
-    /// Returns the number of rows removed. Cheap for everyone else: the guard is one indexed probe.
-    @discardableResult
-    func sweepRolledBackImportOrphans() -> Int {
-        guard isInitialized else { return 0 }
+    /// B18: only untouched rows are returned. A row the user edited after importing was KEPT on
+    /// purpose by `.keepEdited`, and its `updated_at` no longer matches, so it is never swept.
+    /// The caller deletes through `TransactionRepository`, so notifications and statements stay
+    /// right. Cheap for everyone else: the guard is one indexed probe.
+    func rolledBackImportOrphanIds() -> [Int] {
+        guard isInitialized else { return [] }
 
         var probe: OpaquePointer?
         let probeQuery = "SELECT 1 FROM ImportBatches WHERE status = 'rolledBack' LIMIT 1;"
-        guard sqlite3_prepare_v2(db, probeQuery, -1, &probe, nil) == SQLITE_OK else { return 0 }
+        guard sqlite3_prepare_v2(db, probeQuery, -1, &probe, nil) == SQLITE_OK else { return [] }
         let hasRolledBack = sqlite3_step(probe) == SQLITE_ROW
         sqlite3_finalize(probe)
-        guard hasRolledBack else { return 0 }
+        guard hasRolledBack else { return [] }
 
-        let removed = executeSyncUpdateCount("""
-            DELETE FROM Transactions
-             WHERE uuid IN (
-               SELECT r.transaction_uuid FROM ImportBatchRows r
-                 JOIN ImportBatches b ON b.uuid = r.batch_uuid
-                WHERE b.status = 'rolledBack'
-             );
-            """)
-        if removed > 0 {
-            logWarning("[Import] Swept \(removed) resurrected row(s) from rolled-back import batches")
-            TransactionRepository.invalidateCache()
-        }
-        return removed
+        return queryRows("""
+            SELECT t.id AS id FROM Transactions t
+              JOIN ImportBatchRows r ON r.transaction_uuid = t.uuid
+              JOIN ImportBatches b ON b.uuid = r.batch_uuid
+             WHERE b.status = 'rolledBack'
+               AND (t.is_deleted IS NULL OR t.is_deleted = 0)
+               AND b.applied_at IS NOT NULL
+               AND t.updated_at = b.applied_at;
+            """, []).compactMap { $0["id"] as? Int }
     }
 
     // MARK: - Foreign-currency income (1.7.0)

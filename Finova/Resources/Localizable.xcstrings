@@ -28225,6 +28225,24 @@
           }
         }
       }
+    },
+    "import.history.undo.incomplete": {
+      "comment": "Import (2.0 step 0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The undo stopped. %d row(s) are still there. Try Undo again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O desfazer parou. %d linha(s) ainda estão lá. Tente desfazer de novo."
+          }
+        }
+      }
     }
   },
   "version": "1.1"

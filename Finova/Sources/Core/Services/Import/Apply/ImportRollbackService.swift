@@ -26,18 +26,23 @@ final class ImportRollbackService {
     private let transactionRepo: TransactionRepository
     private let batchRepo: ImportBatchRepository
     private let isSyncInProgress: () -> Bool
+    /// The delete itself. Injected so a failure half way is testable (B13).
+    private let deleteRows: ([Int]) throws -> Void
 
     /// `isSyncInProgress` is injected so the deferral path is testable without a live sync.
     init(
         db: DBHelper = .shared,
         transactionRepo: TransactionRepository? = nil,
         batchRepo: ImportBatchRepository? = nil,
-        isSyncInProgress: @escaping () -> Bool = { false }
+        isSyncInProgress: @escaping () -> Bool = { false },
+        deleteRows: (([Int]) throws -> Void)? = nil
     ) {
         self.db = db
-        self.transactionRepo = transactionRepo ?? TransactionRepository(db: db)
+        let repo = transactionRepo ?? TransactionRepository(db: db)
+        self.transactionRepo = repo
         self.batchRepo = batchRepo ?? ImportBatchRepository(db: db)
         self.isSyncInProgress = isSyncInProgress
+        self.deleteRows = deleteRows ?? { try repo.deleteBatch(ids: $0) }
     }
 
     /// Removes the rows a batch created.
@@ -78,12 +83,26 @@ final class ImportRollbackService {
             return .deferred
         }
 
+        let statusBefore = batch.status
         batch.status = .rollingBack
         try? batchRepo.update(batch)
 
-        let report = removeRows(ofBatch: batchUuid, policy: policy)
+        let (report, remaining) = removeRows(ofBatch: batchUuid, policy: policy)
 
-        batch.rowsRemoved = report.totalRemoved
+        // B13: the delete failed part way. Do not claim success: keep the batch undoable (its status
+        // goes back to what it was) and say how many rows are still there.
+        if remaining > 0 {
+            batch.rowsRemoved += report.totalRemoved
+            batch.status = statusBefore == .rollingBack ? .applied : statusBefore
+            batch.notes = appendNote(
+                to: batch.notes, "Undo stopped: \(remaining) row(s) could not be removed.")
+            try? batchRepo.update(batch)
+            logWarning("[Import] Rollback of \(batchUuid) incomplete: \(remaining) row(s) left")
+            NotificationCenter.default.post(name: .importBatchesDidChange, object: nil)
+            return .incomplete(report, remaining: remaining)
+        }
+
+        batch.rowsRemoved += report.totalRemoved
         batch.rolledBackAt = Date()
         batch.status = .rolledBack
         if report.editedKept > 0 {
@@ -124,15 +143,20 @@ final class ImportRollbackService {
 
     // MARK: - Classification
 
-    private func removeRows(ofBatch batchUuid: String, policy: EditedRowPolicy) -> ImportRollbackReport {
+    /// Returns what was removed, and how many rows meant for removal are still live (B13).
+    private func removeRows(
+        ofBatch batchUuid: String, policy: EditedRowPolicy
+    ) -> (ImportRollbackReport, remaining: Int) {
         guard let batch = batchRepo.fetch(uuid: batchUuid), let appliedAt = batch.appliedAt else {
-            return ImportRollbackReport()
+            return (ImportRollbackReport(), 0)
         }
         let stamped = Int(appliedAt.timeIntervalSince1970)
         let states = db.fetchImportedRowStates(importBatchUuid: batchUuid)
 
         var report = ImportRollbackReport()
         var doomed: [Int] = []
+        enum Kind { case hard, soft, edited }
+        var kinds: [Int: Kind] = [:]
 
         for state in states {
             if state.isDeleted {
@@ -148,6 +172,7 @@ final class ImportRollbackService {
                 // `TransactionRepository.deleteRow` from `ck_record_id`, exactly as it is for a row
                 // the user deletes by hand. Counted here only so the report can say what happened.
                 if state.hasCKRecord { report.softDeleted += 1 } else { report.hardDeleted += 1 }
+                kinds[state.id] = state.hasCKRecord ? .soft : .hard
                 doomed.append(state.id)
             } else {
                 // Class D. The user changed this row after importing it, and a later edit is newer
@@ -157,6 +182,7 @@ final class ImportRollbackService {
                     report.editedKept += 1
                 case .removeEdited:
                     report.editedRemoved += 1
+                    kinds[state.id] = .edited
                     doomed.append(state.id)
                 }
             }
@@ -168,10 +194,28 @@ final class ImportRollbackService {
             // recalculates affected statements, and invalidates the cache and posts once for the
             // whole set. Imported rows touch none of that machinery, but going through the front
             // door means a future change to deletion semantics reaches rollback for free.
-            try? transactionRepo.deleteBatch(ids: doomed)
+            do {
+                try deleteRows(doomed)
+            } catch {
+                // B13: the delete is row by row, so it can stop part way. Count what is still live.
+                TransactionRepository.invalidateCache()
+                let doomedSet = Set(doomed)
+                let stillLive = db.fetchImportedRowStates(importBatchUuid: batchUuid)
+                    .filter { doomedSet.contains($0.id) && !$0.isDeleted }
+                for state in stillLive {
+                    switch kinds[state.id] {
+                    case .hard: report.hardDeleted -= 1
+                    case .soft: report.softDeleted -= 1
+                    case .edited: report.editedRemoved -= 1
+                    case nil: break
+                    }
+                }
+                logWarning("[Import] Rollback delete failed: \(error)")
+                return (report, stillLive.count)
+            }
         }
 
-        return report
+        return (report, 0)
     }
 
     private func appendNote(to existing: String?, _ addition: String) -> String {

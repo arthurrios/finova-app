@@ -19,12 +19,15 @@ final class ImportHistoryViewModel {
     private let batchRepo: ImportBatchRepository
     private let rollbackService: ImportRollbackService
     private let transactionRepo: TransactionRepository
+    private let orphanSweep: () -> Void
 
     init(
         batchRepo: ImportBatchRepository = ImportBatchRepository(),
         rollbackService: ImportRollbackService = ImportRollbackService(),
-        transactionRepo: TransactionRepository = TransactionRepository()
+        transactionRepo: TransactionRepository = TransactionRepository(),
+        orphanSweep: (() -> Void)? = nil
     ) {
+        self.orphanSweep = orphanSweep ?? { ImportOrphanSweep.runIfNeeded(transactionRepo: transactionRepo) }
         self.batchRepo = batchRepo
         self.rollbackService = rollbackService
         self.transactionRepo = transactionRepo
@@ -40,6 +43,10 @@ final class ImportHistoryViewModel {
         for batch in needingRollback {
             _ = rollbackService.rollback(batchUuid: batch.uuid)
         }
+        // B18: finish any undo that was deferred while a sync ran, then remove untouched rows of
+        // undone batches that came back. Both are no-ops when there is nothing to do.
+        rollbackService.runDeferredRollbacks()
+        orphanSweep()
 
         batches = batchRepo.history(limit: 100)
         onBatchesUpdated?()
@@ -94,6 +101,8 @@ final class ImportHistoryViewModel {
             break
         case .notFound:
             onError?("import.history.undo.notFound".localized)
+        case .incomplete(_, let remaining):
+            onError?(String(format: "import.history.undo.incomplete".localized, remaining))
         }
         refresh()
     }

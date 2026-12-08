@@ -52,6 +52,8 @@ final class ImportReviewViewModel {
     private(set) var plan: ImportPlan
     private(set) var overrides = ImportOverrides()
     private(set) var isApplying = false
+    /// B8: the last apply error. Kept so a reload of the list does not hide it; cleared on retry.
+    private(set) var applyErrorMessage: String?
 
     let file: LoadedFile
     /// A previous import of this exact file, if there is one. The cheapest guard against the most
@@ -118,6 +120,7 @@ final class ImportReviewViewModel {
     var canApply: Bool { !isApplying && !plan.resolve(with: overrides).rows.isEmpty }
 
     var warningMessage: String? {
+        if let applyErrorMessage { return applyErrorMessage }
         if plan.source.wasLossy { return "import.review.warning.damagedFile".localized }
         if let priorImport {
             let formatter = DateFormatter()
@@ -236,6 +239,7 @@ final class ImportReviewViewModel {
         guard canApply else { return }
         modelTask?.cancel()
         isApplying = true
+        applyErrorMessage = nil
         onPlanUpdated?()
 
         let resolved = plan.resolve(with: overrides)
@@ -264,14 +268,19 @@ final class ImportReviewViewModel {
             } catch {
                 DispatchQueue.main.async {
                     self.isApplying = false
-                    let message = (error as? ImportError)?.userMessage
-                        ?? (error as? ImportApplyError).map(Self.message(for:))
-                        ?? "import.error.applyFailed".localized
+                    let message = Self.message(forApplyError: error)
+                    self.applyErrorMessage = message
                     self.onError?(message)
                     self.onPlanUpdated?()
                 }
             }
         }
+    }
+
+    static func message(forApplyError error: Error) -> String {
+        (error as? ImportError)?.userMessage
+            ?? (error as? ImportApplyError).map(message(for:))
+            ?? "import.error.applyFailed".localized
     }
 
     private static func message(for error: ImportApplyError) -> String {

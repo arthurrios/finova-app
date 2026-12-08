@@ -43,7 +43,7 @@ struct DuplicateIndex {
             guard let id = transaction.id else { continue }
             let day = Self.dayStart(of: transaction.date)
             let signed = Self.signedCents(amount: transaction.amount, type: transaction.type)
-            let normalized = transaction.title.normalizedForSearch()
+            let normalized = Self.ledgerKeyTitle(transaction)
 
             exact[MatchKey(dayStart: day, signedCents: signed, normalizedTitle: normalized), default: []]
                 .append(id)
@@ -51,6 +51,18 @@ struct DuplicateIndex {
                 (id: id, dayStart: day, title: transaction.title,
                  tokens: TitleSimilarity.tokens(of: transaction.title)))
         }
+    }
+
+    /// B6: the ledger side of the exact key. The installment marker comes from the row's series
+    /// fields when both are set, else from a trailing " n/m" in its title, which is then cut from
+    /// the title part. Same shape as `ImportPlanner.exactMatchTitle`.
+    static func ledgerKeyTitle(_ transaction: Transaction) -> String {
+        let split = TitleCleaner.splitInstallmentMarker(transaction.title)
+        let index = transaction.installmentNumber ?? split.hint?.index
+        let total = transaction.totalInstallments ?? split.hint?.total
+        let base = (split.hint != nil ? split.base : transaction.title).normalizedForSearch()
+        guard let index, let total, total > 1 else { return base }
+        return "\(base)#\(index)/\(total)"
     }
 
     /// `Calendar.startOfDay`, never `epoch / 86400`: integer division truncates toward zero, so a

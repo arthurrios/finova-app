@@ -195,4 +195,6 @@ enum ImportRollbackOutcome: Equatable {
     case deferred
     case alreadyRolledBack(ImportRollbackReport)
     case notFound
+    /// The delete stopped part way. `remaining` rows are still live, and the batch can be undone again.
+    case incomplete(ImportRollbackReport, remaining: Int)
 }

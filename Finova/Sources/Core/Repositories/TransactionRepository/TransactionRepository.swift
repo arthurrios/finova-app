@@ -63,6 +63,13 @@ final class TransactionRepository: TransactionRepositoryProtocol {
     let cancelled: Bool
   }
 
+  /// A chunk failed after earlier chunks had already committed. `inserted` holds exactly those
+  /// committed rows, so the caller can record them and take them back out (B8).
+  struct PartialImportInsertError: Error {
+    let inserted: [(localId: Int, uuid: String)]
+    let underlying: Error
+  }
+
   /// Writes an imported batch: chunked, one transaction per chunk, one notification for the lot.
   ///
   /// `insertTransaction` is the wrong tool at this size for three separate reasons, all of which
@@ -84,6 +91,7 @@ final class TransactionRepository: TransactionRepositoryProtocol {
     appliedAt: Date,
     chunkSize: Int = 200,
     isCancelled: () -> Bool = { false },
+    beforeChunk: (_ chunkIndex: Int) throws -> Void = { _ in },
     progress: (_ done: Int, _ total: Int) -> Void = { _, _ in }
   ) throws -> ImportInsertOutcome {
     guard !rows.isEmpty else { return ImportInsertOutcome(inserted: [], cancelled: false) }
@@ -105,9 +113,19 @@ final class TransactionRepository: TransactionRepositoryProtocol {
       let uuids = chunk.map { _ in UUID().uuidString }
 
       var chunkResult: [(localId: Int, uuid: String)] = []
-      try db.inTransaction {
-        chunkResult = try db.insertTransactionsBatch(
-          chunk, uuids: uuids, importBatchUuid: batchUuid, stampedAt: stampedAt)
+      do {
+        try beforeChunk(offset / chunkSize)
+        try db.inTransaction {
+          chunkResult = try db.insertTransactionsBatch(
+            chunk, uuids: uuids, importBatchUuid: batchUuid, stampedAt: stampedAt)
+        }
+      } catch {
+        // The failed chunk rolled back as a unit; the chunks before it did not. Say which.
+        Self.invalidateCache()
+        if !inserted.isEmpty {
+          NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
+        }
+        throw PartialImportInsertError(inserted: inserted, underlying: error)
       }
       inserted.append(contentsOf: chunkResult)
 

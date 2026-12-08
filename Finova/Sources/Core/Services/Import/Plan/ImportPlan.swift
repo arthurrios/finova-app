@@ -215,7 +215,7 @@ extension ImportPlan {
 
             let type = resolveType(parsed: parsed, override: override)
             let category = resolveCategory(row: row, override: override)
-            let title = override?.title ?? parsed.title.title
+            let title = override?.title ?? parsed.title.ledgerTitle
             let date = override?.date ?? parsed.date
 
             importable.append(ImportableRow(
