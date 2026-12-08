@@ -12,21 +12,55 @@ The repo has no `CLAUDE.md`; this plan follows the project memory rules (build
 ## 1. What Arthur asked (option A)
 
 - The 2nd tab becomes **Budgets** for ALL wallets.
-- Top: chip row `All · R$ · US$ · € …`. Main account first.
+- ~~Top: chip row `All · R$ · US$ · € …`.~~ CHANGED 2026-12-08 (Arthur, after the previews): no new
+  component in the middle of the screen. The tab uses the **header account switch** that the
+  dashboard already has (see §2a). Its items are `All`, `R$`, `US$`, `€`…, main account first.
 - **All**: one chart, one bar per month. Each wallet currency is a coloured segment. Amounts are
   converted to R$. Future months show the projection. Tap a month = breakdown per wallet.
-- **A currency chip**: the current budget history screen, same look, in that currency, with its
+- **A currency item**: the current budget history screen, same look, in that currency, with its
   projection.
 - Each currency's budget settings (the screen behind the card's gear) open from this tab.
 - The month budget card loses its budget-history button. Everything else on the card stays.
 - Each currency keeps its own budget history.
 - Projection conversion uses today's rate, and the UI says so.
 
-## 2. One fact that changes the chip row
+## 2a. The picker is the header account switch (not a chip row)
+
+Where it lives (on `feature/usd-wallet`, `6623e6e3`, read-only for this plan):
+- Component: `AccountSwitcher` in `Finova/Sources/Scenes/Wallet/WalletUI.swift` (~L366-470). One capsule
+  button in the header (`US$ ▾`, gray100 fill, gray300 border, `Metrics.spacing9` high). Tap opens a
+  `UIMenu`: one row per account (name, balance as subtitle, currency glyph, check on the active one),
+  then an inline "Gerenciar carteiras" row. Press-drag-release also selects.
+- Data: `AccountSwitcher.accounts()` = main balance (`id nil`), then **each wallet** (by
+  `balancesByCurrency()`). `chipTitle` = currency symbol, plus the wallet's short name when two wallets
+  share a currency (`US$ Wise`). `accountCount < 2` hides it (`DashboardView.refreshAccountSwitcher`, L770).
+- Dashboard use: `DashboardView.swift` L178 (`AccountSwitcher(compact: true)`), L264-269 (in
+  `headerItemsView`, left of the bell, L460-462), `onSelect` → `didSelectAccount`, `onManage` →
+  Carteiras tab. `DashboardViewController.swift:1472` refreshes it.
+
+What is missing for the Budgets tab:
+1. **No "All" item.** The menu only lists accounts.
+2. **It lists wallets, not currencies.** Budgets are per currency (§2).
+
+Smallest change (one component, no new view):
+- Add a `Mode` to `AccountSwitcher`: `.accounts` (today, unchanged on the dashboard) and `.budgets`.
+- `.budgets` builds its rows from a new `AccountSwitcher.budgetItems()`:
+  `All` first (title "Todas as carteiras", glyph `square.stack`, subtitle = month used/plan in R$),
+  then one row per **currency**, main first (title "Conta principal" / "Dólar"…, subtitle = month
+  used/plan in that currency). The button title is `Todas` or the currency symbol.
+- `onSelect` gets a small enum (`.all` / `.currency(String)`) instead of `String?` in `.budgets` mode.
+- The "Gerenciar carteiras" row stays (same action: Carteiras tab).
+- Hidden when there is only one currency (same rule as today, counted per currency).
+This is flagged as **Q6** and **Q7** below.
+
+In the Budgets tab header: `ORÇAMENTOS` + subtitle (the picked item's name) on the left; on the right
+the switch, the eye, the gear. Same place as on the dashboard.
+
+## 2. One fact that changes the picker items
 
 Budgets are **per currency, not per wallet**. `WalletBudgets.swift` header: "One budget per wallet
 currency … Wallets of one currency share it." (Arthur, 2026-12-02, usd-wallet plan §5, Q4.)
-So the chips are **one per currency**: two USD wallets give one `US$` chip. The chip label is the
+So the picker items are **one per currency**: two USD wallets give one `US$` item. Its label is the
 currency symbol (`ForeignCurrencyService.symbol(for:)`), main currency first.
 
 ## 3. Where things are today (file map)
@@ -82,7 +116,7 @@ layout port.
 Rule: every figure comes from the code that already computes it. The new code only **reads,
 converts and sums**.
 
-### 4.1 Wallet currency history (needed for a currency chip)
+### 4.1 Wallet currency history (needed for a currency item)
 
 New `WalletBudgetHistoryService: BudgetHistoryReading` (`Core/Wallet/WalletBudgetHistory.swift`),
 built with one `currency`. It returns the same `BudgetHistory` / `BudgetForecast` models, so
@@ -133,14 +167,14 @@ output: [AllMonth]         // anchor, isForecast, segments [(currency, usedMain,
 - **Current month**: today's rate.
 - **Past months**: each month's closing rate: the last day of the month, via `historical(for:day:)`, saved forever (Q1 = B, decided). Before the first download it uses today's rate and shows "≈".
 - No rate at all (offline, never fetched): that currency is left out of the All bar; a small banner
-  says "No US$ rate yet. Connect to update." Its chip still works (no conversion there).
+  says "No US$ rate yet. Connect to update." Its own item still works (no conversion there).
 - `RateBook` is a value type filled before the summary is built, so the summary stays pure and
   testable.
-- The currency chip screens never convert: they show the currency's own money.
+- The currency screens never convert: they show the currency's own money.
 
 ## 6. Chart design (reuse first)
 
-- **Currency chip**: `BudgetHistoryChartView` and the whole history screen, unchanged in look. One
+- **Currency item**: `BudgetHistoryChartView` and the whole history screen, unchanged in look. One
   change: a `currencyCode` parameter (default `AppConfig.currencyCode`) for the axis and every money
   text in `BudgetHistoryContentView` / view model formatters. Today they are hard-wired to R$.
 - **All**: new `AllCurrenciesBudgetChartView` next to it in `SwiftUI/Charts/`. It shares, by moving
@@ -158,31 +192,31 @@ output: [AllMonth]         // anchor, isForecast, segments [(currency, usedMain,
   - Tap or drag selects a month (same `chartXSelection` + tap gesture as the history chart).
 - **Breakdown under the chart** (selected month): one row per currency:
   `US$ · 420 of 800 · ≈ R$ 2.310 of R$ 4.400` plus a mini progress bar. A footer row with the
-  total and the rate line. A tap on a row switches to that currency's chip with that month selected.
+  total and the rate line. A tap on a row switches the header picker to that currency with that month selected.
 
 ## 7. Navigation and containers
 
 - New `BudgetsTabViewController` (`Scenes/BudgetsTab/`). It is a container:
   - Header: title "Budgets", eye button, gear button.
-  - Chip row (horizontal scroll, `All` first, then main currency, then the others A→Z). Opens on
-    the last chip used, `All` the first time (Q2 = B); saved per user.
+  - Header account switch in `.budgets` mode (§2a): `All` first, then main currency, then the others
+    A→Z. Opens on the last item used, `All` the first time (Q2 = B); saved per user.
   - Content: one child view controller, swapped with a cross-fade:
     - `All` → `AllCurrenciesBudgetViewController` (hosts the SwiftUI chart + breakdown).
-    - a chip → `BudgetHistoryViewController` embedded as a child. Add an `embedded: Bool` init flag
+    - a currency → `BudgetHistoryViewController` embedded as a child. Add an `embedded: Bool` init flag
       that hides its back button and its own title (the tab header shows them). One VM per currency,
-      kept while the tab lives, so the selected month and range survive a chip switch.
-- Gear: on a currency chip, opens that currency's settings (main → `makeBudgetsViewController`;
+      kept while the tab lives, so the selected month and range survive a switch.
+- Gear: on a currency, opens that currency's settings (main → `makeBudgetsViewController`;
   wallet → `WalletNavigator.showBudget(currency:)`), pushed on the tab's own stack. On `All`: a short list of currencies; the pick opens that currency's settings (Q4 = A).
 - `AppFlowController.selectTab` `case 1` → `BudgetsTabViewController` (or its `UITab` root once the
   tab-bar session lands).
 - `navigateToBudgetHistory(ledgerScope:filter:monthAnchor:)` from the dashboard (wide
-  `historyPreview`) → select the Budgets tab, pick the chip of the account the dashboard shows, select
+  `historyPreview`) → select the Budgets tab, pick the currency of the account the dashboard shows, select
   the month. The category entry from allocation details (`AppFlowController:769`) keeps pushing the
   history screen on its own stack, as today.
 - **Any container** (bottom tabs on iPhone/closed Duo, system sidebar on iPad, right-edge bar on the
   open Duo): the tab content only uses the safe area and its own size class. No code reads the tab
-  bar. Width ≥ 700 pt: chart and breakdown side by side; else stacked. Chip row scrolls if it is too
-  wide. The + button keeps working (it opens add transaction for the main account, or add allocation
+  bar. Width ≥ 700 pt: chart and breakdown side by side; else stacked. The header switch is one
+  capsule, so it fits every width. The + button keeps working (it opens add transaction for the main account, or add allocation
   when a flipped card is up — unchanged, it is the tab container's job).
 - Refresh: reload on `viewWillAppear`, on `.walletDataChanged`, on the main transactions-changed
   notice, and after a rate refresh (`ForeignCurrencyService` notice).
@@ -191,13 +225,13 @@ output: [AllMonth]         // anchor, isForecast, segments [(currency, usedMain,
 
 | Case | Shows |
 |---|---|
-| Only the main currency (no live wallet) | No chips. The main history directly, with the gear. Same as today's history screen. |
-| A wallet currency with no budget ever | Chip shown. History's existing "no plan" state + a "Set a budget" button that opens that currency's settings. |
+| Only the main currency (no live wallet) | No header switch (hidden, as on the dashboard). The main history directly, with the gear. |
+| A wallet currency with no budget ever | Item shown. History's existing "no plan" state + a "Set a budget" button that opens that currency's settings. |
 | No budget in any currency | All shows the empty state with the gear. |
-| No rate for a currency | Left out of All with a banner; its chip works. |
-| Archived wallets | A currency chip shows if a live wallet has it, or it has budget or spending in the window. |
+| No rate for a currency | Left out of All with a banner; its own item works. |
+| Archived wallets | A currency item shows if a live wallet has it, or it has budget or spending in the window. |
 | Values hidden (eye) | Same rule as today: bars stay, amounts become dots. |
-| Wallet deleted while on its chip | Fall back to `All` (or to the single-currency state). |
+| Wallet deleted while it is picked | Fall back to `All` (or to the single-currency state). |
 
 ## 9. Commits (small, each builds and has tests)
 
@@ -221,8 +255,10 @@ iOS:
 5. `refactor(ios): shared budget chart style` — move axis/hatch/selection helpers. No visual change.
 6. `feat(ios): all-currencies chart and month breakdown` — chart + breakdown view. Snapshot test
    (light, dark, values hidden, forecast month selected).
-7. `feat(ios): Budgets tab with currency chips` — `BudgetsTabViewController`, gear routing,
-   single-currency state, `selectTab(1)`. Tests: chip list rules (order, archived, single currency).
+7. `feat(ios): header switch picks the Budgets tab's currency` — `AccountSwitcher` `.budgets` mode
+   (All + one row per currency), `BudgetsTabViewController`, gear routing, single-currency state,
+   `selectTab(1)`. Tests: `budgetItems()` rules (All first, main next, one row per currency, archived,
+   hidden with one currency); `.accounts` mode output unchanged.
 8. `feat(ios): month card drops the history button` — remove `historyButton` from `MonthBudgetCard`
    and `BudgetCard`, `setHistoryButtonHidden` and its wallet callers, re-route
    `onBudgetHistoryTapped` / wide `historyPreview` to the tab, move the `.dashboardHistory` coach mark
@@ -231,7 +267,7 @@ iOS:
 9. `chore(ios): strings` — pt-BR, en (and every language in `Localizable.xcstrings`) for the new
    texts; can be folded into each step instead.
 10. Regression pass: iPhone Air, closed and open Duo, iPad (portrait, landscape, Split View); every
-    chip; gear from each chip; tab switch keeps chip and month; rate offline; full test suite diff.
+    picker item; gear from each item; tab switch keeps the item and month; rate offline; full test suite diff.
 
 Android (after the Android wallet port and the tab layout land):
 A1. `WalletBudgetHistoryReader` next to `BudgetHistoryReader.kt`, same output types. Tests in
@@ -240,13 +276,14 @@ A2. `AllCurrenciesBudgetSummary` + `RateBook` in `domain/history/` (port the iOS
     Make `ForeignCurrencyService.historical` callable (today `private`): Q1 = B needs it.
 A3. `BudgetHistoryChart.kt`: currency parameter; new `AllCurrenciesBudgetChart` sharing the Canvas
     helpers (dashed forecast).
-A4. `BudgetsTabScreen` (chips + content + gear) as a nav destination; route the 2nd tab to it.
+A4. `BudgetsTabScreen` (header switch + content + gear) as a nav destination; route the 2nd tab to it.
+    Reuse the Android port of `AccountSwitcher` (header dropdown) with the same `.budgets` items.
 A5. Remove `onHistory` from the month card (`DashboardScreen.kt` L358, L448) and its route wiring;
     coach mark guide update. Emulator screenshots per screen (Arthur's rule).
 
 ## 10. Questions for Arthur — ANSWERED 2026-12-08: all picks
 
-Decided: Q1 = B (each month's closing rate), Q2 = B (last chip used), Q3 = A (spent stacked + budget tick),
+Decided: Q1 = B (each month's closing rate), Q2 = B (last item used), Q3 = A (spent stacked + budget tick),
 Q4 = A (gear on All opens a currency list), Q5 = A (All is whole month only in v1).
 
 **Q1. Past months in "All": which rate?**
@@ -256,9 +293,9 @@ Q4 = A (gear on All opens a currency list), Q5 = A (All is whole month only in v
   rate with an "≈".
 - **Pick: B.** A past month should look the same every time you open it.
 
-**Q2. Which chip is selected when the tab opens?**
+**Q2. Which item is picked when the tab opens?**
 - A: Always `All`.
-- B: The last chip used (`All` the first time).
+- B: The last item used (`All` the first time).
 - **Pick: B.** If you mostly check R$, you do not tap again every time.
 
 **Q3. What is one bar in "All"?**
@@ -268,12 +305,12 @@ Q4 = A (gear on All opens a currency list), Q5 = A (All is whole month only in v
 
 **Q4. The gear on "All"?**
 - A: Opens a short list (R$, US$, €…). You pick which budget to set.
-- B: No gear on `All`. The gear is only on a currency chip.
-- **Pick: A.** The settings stay one tap away from every chip.
+- B: No gear on `All`. The gear is only on a currency.
+- **Pick: A.** The settings stay one tap away from every item.
 
 **Q5. Categories in "All"?**
-- A: Whole month only in v1. Categories stay in each currency chip.
-- B: Category chips in `All` too (same category summed across currencies, in R$).
+- A: Whole month only in v1. Categories stay in each currency.
+- B: Category filters in `All` too (same category summed across currencies, in R$).
 - **Pick: A.** Each currency has its own allocations; mixing them is a later feature.
 
 ## 11. Risks
@@ -285,3 +322,16 @@ Q4 = A (gear on All opens a currency list), Q5 = A (All is whole month only in v
 - The tab-bar rework (another session) changes `selectTab`. Land step 7 after it, or keep the change
   to one `case 1` line so the merge is trivial.
 - Loading N currency histories plus rates: run off the main thread, once per open; never per frame.
+
+## 12. New questions after the previews (2026-12-08)
+
+**Q6. The header switch in the Budgets tab: one row per currency, or one row per wallet?**
+- A: One row per currency (`R$`, `US$`, `€`). Matches the budgets: two USD wallets share one budget.
+- B: One row per wallet, as on the dashboard. Two USD wallets give two rows that open the same budget.
+- **Pick: A.** One row per budget; no two rows that show the same screen.
+
+**Q7. Where does "All" go?**
+- A: A new first row "Todas as carteiras" in the switch menu, only in the Budgets tab (`.budgets` mode).
+  The dashboard menu does not change.
+- B: Also on the dashboard (an "All accounts" dashboard). That is a new feature, not a small change.
+- **Pick: A.** Smallest change; the dashboard keeps showing one account at a time.
