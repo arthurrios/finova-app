@@ -27,6 +27,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     self.window = window
     self.window?.makeKeyAndVisible()
 
+    CategoryNameTranslation.install()
     AllocationTagTranslationCoordinator.shared.start()
   }
 

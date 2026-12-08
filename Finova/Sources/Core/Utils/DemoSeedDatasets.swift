@@ -70,7 +70,14 @@ struct DemoDataset {
     /// The refund row's title, `%@` = the purchase. Fixed per dataset: the app's own string follows
     /// the phone's language at seed time, which put English in the Portuguese ledger.
     let refundTitleFormat: String
+    /// The one user-made category the screenshots show (custom categories, 2.0), in the dataset's
+    /// own language. Its rows point at `DemoDataset.pets`.
+    let petsName: String
+    let petsLanguage: String
     let tags: [Tag]
+
+    /// Fixed key, so a static dataset can point at a category the seed creates at run time.
+    static let pets = TransactionCategory(key: "custom_demo_pets")
 
     // MARK: - Lookup
 
@@ -150,6 +157,7 @@ struct DemoDataset {
 
             // Day to day
             monthly("Supermercado", .market, 620, days: [7]),
+            monthly("Ração e petiscos – Thor", pets, 189.90, days: [8], card: 0),
             monthly("Atacado do bairro", .groceries, 480, days: [21]),
             monthly("Feira livre", .groceries, 95, days: [14, 28]),
             monthly("Delivery de comida", .meals, 68, days: [9, 24], card: 0),
@@ -179,6 +187,7 @@ struct DemoDataset {
             yearly("13º salário – 1ª parcela", .salary, 7_250, month: 11, day: 28, income: true),
             yearly("13º salário – 2ª parcela", .salary, 6_100, month: 12, day: 18, income: true),
             yearly("Presentes de Natal", .gifts, 1_200, month: 12, day: 20, card: 0),
+            yearly("Veterinário – vacinas", pets, 420, month: 3, day: 14, card: 1),
             yearly("Black Friday – Eletrônicos", .miscellaneous, 850, month: 11, day: 27, card: 0),
             yearly("IPVA", .taxes, 2_480, month: 1, day: 15),
             yearly("Restituição do IR", .taxes, 1_380, month: 6, day: 30, income: true),
@@ -186,6 +195,8 @@ struct DemoDataset {
         earlyPaidTitle: "Geladeira nova",
         cancelledTitle: "Fone de ouvido",
         refundTitleFormat: "Estorno — %@",
+        petsName: "Pet",
+        petsLanguage: "pt-BR",
         tags: [
             Tag(name: "Essenciais", categories: [
                 .homeMaintenance, .bankSlip, .utilities, .market, .groceries, .healthcare,
@@ -232,6 +243,7 @@ struct DemoDataset {
 
             monthly("Grocery store", .groceries, 142, days: [6, 20]),
             monthly("Corner market", .market, 88, days: [13]),
+            monthly("Pet food – Biscuit", pets, 64.99, days: [8], card: 0),
             monthly("Warehouse club", .market, 210, days: [27]),
             monthly("Coffee shop", .meals, 6.75, days: [3, 10, 17], card: 0),
             monthly("Lunch out", .meals, 14.50, days: [8, 22], card: 0),
@@ -259,6 +271,7 @@ struct DemoDataset {
             today("Gas station – Full tank", .transportation, 48),
 
             yearly("IRS estimated tax", .taxes, 1_150, month: 1, day: 15),
+            yearly("Vet – annual checkup", pets, 285, month: 3, day: 14, card: 1),
             yearly("IRS estimated tax", .taxes, 1_150, month: 4, day: 15),
             yearly("IRS estimated tax", .taxes, 1_150, month: 6, day: 15),
             yearly("IRS estimated tax", .taxes, 1_150, month: 9, day: 15),
@@ -271,6 +284,8 @@ struct DemoDataset {
         earlyPaidTitle: "New refrigerator",
         cancelledTitle: "Headphones",
         refundTitleFormat: "Cancellation refund — %@",
+        petsName: "Pets",
+        petsLanguage: "en",
         tags: [
             Tag(name: "Essentials", categories: [
                 .homeMaintenance, .bankSlip, .utilities, .market, .groceries, .healthcare,

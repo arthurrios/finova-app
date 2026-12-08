@@ -24,6 +24,7 @@ final class CategoriesListViewController: UITableViewController {
     /// Shows the list as a sheet with its own navigation bar.
     static func present(from presenter: UIViewController) {
         let nav = UINavigationController(rootViewController: CategoriesListViewController())
+        nav.view.tintColor = Colors.mainMagenta
         nav.modalPresentationStyle = .pageSheet
         if let sheet = nav.sheetPresentationController {
             sheet.detents = [.large()]

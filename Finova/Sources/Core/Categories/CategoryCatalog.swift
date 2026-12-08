@@ -158,7 +158,8 @@ final class CategoryCatalog {
     private var byKey: [String: CategoryEntry] = [:]
 
     /// Turns a typed name into the name shown in the phone's language (machine translation or the
-    /// user's own fix). Set by `NameTranslationCoordinator`; identity until then.
+    /// user's own fix). Set by `CategoryNameTranslation.install()` at launch; identity until then,
+    /// which keeps test catalogs hermetic.
     var nameResolver: (CategoryEntry, String) -> String = { _, name in name }
 
     init(repository: CategoryRepository = CategoryRepository()) {
@@ -300,6 +301,30 @@ final class CategoryCatalog {
         return category
     }
 
+    /// Demo seed only: a custom category with a fixed key, so a static dataset can point at it.
+    /// Upserts: a reseed brings it back shown, undeleted, with the dataset's name and look. Skips
+    /// the duplicate check on purpose (the seed owns this name).
+    @discardableResult
+    func upsertSeeded(_ category: TransactionCategory, name: String, iconAsset: String?, colorIndex: Int?,
+                      language: String) -> Bool {
+        if var entry = entry(for: category) {
+            entry.customName = name
+            entry.nameLanguage = language
+            entry.iconAsset = iconAsset
+            entry.colorIndex = colorIndex
+            entry.isHidden = false
+            entry.isDeleted = false
+            return (try? write(entry)) != nil
+        }
+        let nextOrder = (allEntries.map(\.sortOrder).max() ?? -1) + 1
+        let entry = CategoryEntry(category: category, uuid: UUID().uuidString.lowercased(), customName: name,
+                                  nameLanguage: language, iconAsset: iconAsset, colorIndex: colorIndex,
+                                  sortOrder: nextOrder, isHidden: false, isDeleted: false)
+        guard repository.insert(entry) else { return false }
+        didChange()
+        return true
+    }
+
     /// Renames (nil or the default name resets a built-in), re-icons and recolours.
     func update(_ category: TransactionCategory, name raw: String?, iconAsset: String?, colorIndex: Int?,
                 language: String = Locale.current.language.minimalIdentifier) throws {
@@ -359,6 +384,7 @@ final class CategoryCatalog {
         entry.isDeleted = true
         try write(entry)
         AllocationTagService.shared.unassign(categoryKey: category.key)
+        CategoryNameTranslation.forget(category)
     }
 
     private func write(_ entry: CategoryEntry) throws {

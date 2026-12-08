@@ -16497,13 +16497,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Language downloaded. Tag names are now translated."
+            "value": "Language downloaded. Names are now translated."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Idioma baixado. Os nomes das etiquetas agora estão traduzidos."
+            "value": "Idioma baixado. Os nomes agora estão traduzidos."
           }
         }
       }
@@ -16514,13 +16514,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Downloads the language so tag names can be translated. Your device will ask you to confirm."
+            "value": "Downloads the language so tag and category names can be translated. Your device will ask you to confirm."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Baixa o idioma para traduzir os nomes das etiquetas. Seu aparelho vai pedir confirmação."
+            "value": "Baixa o idioma para traduzir os nomes de etiquetas e categorias. Seu aparelho vai pedir confirmação."
           }
         }
       }
@@ -16617,13 +16617,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tag names are translated automatically on this device. The name you typed is always kept."
+            "value": "Tag and category names are translated automatically on this device. The name you typed is always kept."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os nomes das etiquetas são traduzidos automaticamente neste aparelho. O nome que você digitou é sempre mantido."
+            "value": "Os nomes de etiquetas e categorias são traduzidos automaticamente neste aparelho. O nome que você digitou é sempre mantido."
           }
         }
       }
@@ -16634,13 +16634,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Language downloaded. Tag names are now translated."
+            "value": "Language downloaded. Names are now translated."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Idioma baixado. Os nomes das etiquetas agora estão traduzidos."
+            "value": "Idioma baixado. Os nomes agora estão traduzidos."
           }
         }
       }
@@ -16685,13 +16685,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Some tag names can't be translated on this device. Those will show the names you typed."
+            "value": "Some names can't be translated on this device. Those will show the names you typed."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alguns nomes de etiquetas não podem ser traduzidos neste aparelho. Eles vão mostrar os nomes que você digitou."
+            "value": "Alguns nomes não podem ser traduzidos neste aparelho. Eles vão mostrar os nomes que você digitou."
           }
         }
       }
@@ -16702,13 +16702,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This device can't translate tag names. Tags will show the names you typed."
+            "value": "This device can't translate names. Tags and categories will show the names you typed."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este aparelho não consegue traduzir nomes de etiquetas. As etiquetas vão mostrar os nomes que você digitou."
+            "value": "Este aparelho não consegue traduzir nomes. Etiquetas e categorias vão mostrar os nomes que você digitou."
           }
         }
       }
@@ -16736,13 +16736,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Translate tag names"
+            "value": "Translate names"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Traduzir nomes das etiquetas"
+            "value": "Traduzir nomes"
           }
         }
       }
@@ -27250,6 +27250,42 @@
           "stringUnit": {
             "state": "translated",
             "value": "Categoria desconhecida"
+          }
+        }
+      }
+    },
+    "categories.edit.nameIn.format": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name in %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome em %@"
+          }
+        }
+      }
+    },
+    "categories.edit.nameIn.hint": {
+      "comment": "Custom categories (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your own name for this language. Leave it empty to use the automatic translation."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu próprio nome neste idioma. Deixe vazio para usar a tradução automática."
           }
         }
       }

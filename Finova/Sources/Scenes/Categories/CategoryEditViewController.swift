@@ -66,6 +66,10 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate,
     }()
     private var gridHeight: NSLayoutConstraint?
     private var hiddenDuplicate: TransactionCategory?
+    /// "Name in <phone language>": the user's own fix for a machine translation (plan §3.4). Only
+    /// built when the name is not already in the phone's language.
+    private let overrideField = UITextField()
+    private var offersOverride = false
 
     init(mode: Mode, catalog: CategoryCatalog = .shared, onSave: @escaping (TransactionCategory) -> Void = { _ in }) {
         self.mode = mode
@@ -101,7 +105,10 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate,
         }
         buildLayout()
         if let category = editedCategory {
-            nameField.text = category.displayName
+            // The typed name, never the translated one: saving must not store a translation as
+            // if the user had typed it.
+            nameField.text = catalog.entry(for: category).flatMap { CategoryNameTranslation.source(of: $0)?.text }
+                ?? category.displayName
         }
         refresh()
     }
@@ -193,6 +200,36 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate,
             hint.numberOfLines = 0
             hint.text = String(format: "categories.edit.defaultName.format".localized, builtIn.localizedName)
             stack.addArrangedSubview(hint)
+        }
+
+        if let category = editedCategory, let entry = catalog.entry(for: category),
+           CategoryNameTranslation.offersOverride(for: entry) {
+            offersOverride = true
+            let language = Locale.current.language
+            let languageName = Locale.current.localizedString(forIdentifier: language.minimalIdentifier)
+                ?? language.minimalIdentifier
+            stack.addArrangedSubview(sectionLabel(String(format: "categories.edit.nameIn.format".localized, languageName)))
+            overrideField.font = Fonts.input.font
+            overrideField.adjustsFontForContentSizeCategory = true
+            overrideField.textColor = Colors.gray700
+            overrideField.clearButtonMode = .whileEditing
+            overrideField.returnKeyType = .done
+            overrideField.delegate = self
+            // The automatic result, ignoring any fix, so the placeholder shows what clearing the
+            // field gives back.
+            if let source = CategoryNameTranslation.source(of: entry) {
+                overrideField.placeholder = CategoryNameTranslation.displayName(
+                    for: entry, text: source.text, isEnabled: true, ignoringOverride: true)
+            }
+            overrideField.text = TagTranslationCache.shared.override(
+                forTagId: CategoryNameTranslation.cacheId(category), language: language.minimalIdentifier)
+            stack.addArrangedSubview(card(overrideField, height: Metrics.inputHeight))
+            let overrideHint = UILabel()
+            overrideHint.font = Fonts.textXS.font
+            overrideHint.textColor = Colors.gray500
+            overrideHint.numberOfLines = 0
+            overrideHint.text = "categories.edit.nameIn.hint".localized
+            stack.addArrangedSubview(overrideHint)
         }
 
         stack.addArrangedSubview(sectionLabel("categories.edit.color".localized))
@@ -368,6 +405,7 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate,
             }
             if let category = editedCategory {
                 try catalog.update(category, name: name, iconAsset: iconForStore, colorIndex: selectedColor)
+                commitOverrideIfNeeded(for: category)
                 onSave(category)
             } else {
                 let category = try catalog.create(name: name, iconAsset: iconForStore, colorIndex: selectedColor)
@@ -381,6 +419,18 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate,
             errorLabel.text = "categories.error.save".localized
             errorLabel.isHidden = false
         }
+    }
+
+    /// Writes the "Name in <language>" fix. Device-local, like tag fixes. Empty clears it and hands
+    /// the name back to the translation pass.
+    private func commitOverrideIfNeeded(for category: TransactionCategory) {
+        guard offersOverride else { return }
+        let id = CategoryNameTranslation.cacheId(category)
+        let target = Locale.current.language.minimalIdentifier
+        let typed = (overrideField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard typed != (TagTranslationCache.shared.override(forTagId: id, language: target) ?? "") else { return }
+        TagTranslationCache.shared.setOverride(typed.isEmpty ? nil : typed, forTagId: id, language: target)
+        NotificationCenter.default.post(name: .categoriesDidChange, object: nil)
     }
 
     private func close() {

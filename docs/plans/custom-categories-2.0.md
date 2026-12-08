@@ -429,6 +429,28 @@ later. Not needed for 2.0: the user's own history already maps merchants to thei
 
 ---
 
+## 4a. iOS as built (2026-12-08): where the code differs from this plan
+
+- **Type.** No separate `CategoryKey`. `TransactionCategory` became a struct that holds the key, with a
+  static member per built-in (`.market`, `.salary`, …). Most of the 45 files compile unchanged.
+  `BuiltInCategory` is the old enum (rawValue = key). `TransactionCategory.stored(_:)` keeps any
+  non-empty key (stored rows); `TransactionCategory.lookup(_:)` returns only known keys (import, rules,
+  the on-device model).
+- **Picker.** The wheel is gone for category fields. A sheet (`CategoryPickerViewController`) shows
+  "New category…" first, then "Your categories", then "Default categories", with search (Arthur's ask:
+  find custom ones without scrolling the wheel). Used by add transaction, new allocation, wallet forms
+  and import review.
+- **Translation (§3.4).** No cache rename. Categories reuse `TagTranslationCache` and the tag coordinator
+  as they are, under the id `category:<key>`. Tag entries and tag fixes are not moved, so none can be
+  lost. The coordinator's work list is tags + category names; it re-runs on `.categoriesDidChange`.
+  The edit screen fills the name field with the **typed** name (never the translation) and shows a
+  "Name in <language>" fix field when the name is in another language. The Settings switch text is now
+  "Translate names" (same key, same setting).
+- **Demo seed.** "Pet" (pt-BR ledger) / "Pets" (US ledger), fixed key `custom_demo_pets`, with a monthly
+  food row and a yearly vet row. Paw icon when the Lucide asset exists, else the heart.
+- **Not done yet:** the 24 extra Lucide icons (download needs Arthur's OK; missing names are skipped),
+  and Android A1–A8.
+
 ## 5. Decisions (Arthur, 2026-12-08)
 
 | Q | Answer | Effect on the plan |

@@ -166,6 +166,7 @@ final class CategoryPickerViewController: UITableViewController, UISearchResults
             candidates: candidates, selected: selected, transactionType: transactionType,
             allowsCreate: allowsCreate, onPick: onPick)
         let nav = UINavigationController(rootViewController: picker)
+        nav.view.tintColor = Colors.mainMagenta
         if let sheet = nav.sheetPresentationController {
             sheet.detents = [.medium(), .large()]
             sheet.prefersGrabberVisible = true

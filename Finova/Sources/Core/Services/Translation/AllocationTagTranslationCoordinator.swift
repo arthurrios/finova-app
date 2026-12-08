@@ -34,6 +34,8 @@ final class AllocationTagTranslationCoordinator {
     private let translator: TagNameTranslating
     private let language: () -> Locale.Language
     private let isEnabled: () -> Bool
+    /// Category names (plan §3.4). Injected so tag-only tests keep a tag-only work list.
+    private let otherNames: () -> [TranslatableName]
     /// How long to wait between probes for a started download. Injected only so tests do not sit
     /// through the real schedule.
     private let watchDelays: [Duration]
@@ -75,9 +77,19 @@ final class AllocationTagTranslationCoordinator {
         translator: TagNameTranslating? = nil,
         language: @escaping () -> Locale.Language = { Locale.current.language },
         isEnabled: @escaping () -> Bool = { UserDefaultsManager.isTagNameTranslationEnabled() },
+        otherNames: (() -> [TranslatableName])? = nil,
         watchDelays: [Duration] = AllocationTagTranslationCoordinator.watchBackoff
     ) {
         self.service = service
+        // Only the shared coordinator works on categories by default: a coordinator built with its
+        // own service (tests) stays tag-only unless told otherwise.
+        if let otherNames {
+            self.otherNames = otherNames
+        } else if service === AllocationTagService.shared {
+            self.otherNames = { CategoryNameTranslation.translatableNames() }
+        } else {
+            self.otherNames = { [] }
+        }
         self.cache = cache
         self.language = language
         self.isEnabled = isEnabled
@@ -112,6 +124,12 @@ final class AllocationTagTranslationCoordinator {
             forName: .allocationTagsChanged, object: nil, queue: .main
         ) { [weak self] note in
             // Ignore the notification our own write produced.
+            guard (note.object as AnyObject?) !== Self.selfInflicted else { return }
+            Task { @MainActor in self?.reconcile() }
+        }
+        NotificationCenter.default.addObserver(
+            forName: .categoriesDidChange, object: nil, queue: .main
+        ) { [weak self] note in
             guard (note.object as AnyObject?) !== Self.selfInflicted else { return }
             Task { @MainActor in self?.reconcile() }
         }
@@ -309,8 +327,19 @@ final class AllocationTagTranslationCoordinator {
 
         let target = language()
         let targetID = target.minimalIdentifier
+        // Tags first, then category names. A category knows its source language (stored at save);
+        // record it so the display path and `needsTranslation` see it too. Written only when it
+        // differs, so a pass does not bump the cache generation for nothing.
+        let names = service.tags.map { TranslatableName(id: $0.id, name: $0.name, sourceLanguage: nil) }
+            + otherNames()
+        for item in names {
+            if let known = item.sourceLanguage,
+                cache.sourceLanguage(forTagId: item.id, name: item.name) != known {
+                cache.storeSourceLanguage(known, forTagId: item.id, name: item.name)
+            }
+        }
         let recordedSources = Set(
-            service.tags
+            names
                 .compactMap { cache.sourceLanguage(forTagId: $0.id, name: $0.name) }
                 .map(TagLanguageDetector.normalized))
         let candidates = TagLanguageDetector.candidateSources(
@@ -318,7 +347,7 @@ final class AllocationTagTranslationCoordinator {
 
         var byPair: [TranslationPair: [TagTranslationRequest]] = [:]
 
-        for tag in service.tags {
+        for tag in names {
             let fingerprint = TagFingerprint(tagId: tag.id, name: tag.name, target: targetID)
 
             // A name the user typed by hand IS the answer. Translating over it would be wasted work,
@@ -327,7 +356,8 @@ final class AllocationTagTranslationCoordinator {
             if failedTags.contains(fingerprint) || unresolvedSourceTags.contains(fingerprint) {
                 continue
             }
-            guard tag.needsTranslation(for: target, cache: cache) else { continue }
+            guard AllocationTag.needsTranslation(id: tag.id, name: tag.name, for: target, cache: cache)
+            else { continue }
 
             guard
                 let source = TagLanguageDetector.resolveSource(
@@ -359,19 +389,30 @@ final class AllocationTagTranslationCoordinator {
             guard let self else { return }
             defer { self.pass = nil }
 
-            var wrote = false
+            var wroteTags = false
+            var wroteCategories = false
             for (pair, requests) in byPair {
                 guard !Task.isCancelled else { break }
                 let outcome = await self.translator.translate(requests, pair: pair)
                 if self.apply(outcome, pair: pair, requests: requests, target: targetID) {
-                    wrote = true
+                    for request in requests {
+                        if CategoryNameTranslation.isCategoryId(request.tagId) {
+                            wroteCategories = true
+                        } else {
+                            wroteTags = true
+                        }
+                    }
                 }
             }
 
-            // One notification for the whole pass, and only if something landed. Tagged so the
-            // observer above can tell it apart from a genuine tag edit.
-            guard wrote else { return }
-            NotificationCenter.default.post(name: .allocationTagsChanged, object: Self.selfInflicted)
+            // One notification per kind for the whole pass, and only if something landed. Tagged so
+            // the observers above can tell them apart from a genuine edit.
+            if wroteTags {
+                NotificationCenter.default.post(name: .allocationTagsChanged, object: Self.selfInflicted)
+            }
+            if wroteCategories {
+                NotificationCenter.default.post(name: .categoriesDidChange, object: Self.selfInflicted)
+            }
         }
     }
 

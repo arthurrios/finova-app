@@ -199,6 +199,7 @@ private struct Writer {
     func run() {
         let viewModel = AddTransactionModalViewModel(transactionRepo: txRepo)
         let cards = insertCards()
+        insertPetsCategory()
 
         for item in dataset.items {
             write(item, cards: cards, viewModel: viewModel)
@@ -209,6 +210,15 @@ private struct Writer {
         insertForeignSalary(viewModel: viewModel)
         insertAllocationsAndBudgets()
         insertTags()
+    }
+
+    /// The user-made category the screenshots show. Fixed key, upserted, so a reseed reuses it.
+    private func insertPetsCategory() {
+        let paw = "lucide_iconPets"
+        let icon = UIImage(named: paw) != nil ? paw : BuiltInCategory.donations.defaultIconName
+        CategoryCatalog.shared.upsertSeeded(
+            DemoDataset.pets, name: dataset.petsName, iconAsset: icon, colorIndex: 2,
+            language: dataset.petsLanguage)
     }
 
     /// Replaces the tag book with the dataset's tags. A reseed would otherwise keep tags typed for
