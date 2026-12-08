@@ -611,6 +611,14 @@ Where: a private folder OUTSIDE the repo, e.g. `~/FinovaPrivateFixtures/<bank>/`
 
 ### 8.3 Friends' PDFs: the clean-up page
 
+**Where friends use it (2026-12-08):** https://mybudget-9ac94.web.app/limpar-pdf (Finova's website,
+Firebase Hosting, `site/public/limpar-pdf`). Claude's artifact viewer gives no downloads to
+viewers without a Claude account, so Arthur's friends could not save there. The website copy is
+the same page; saving is a normal download and everything still runs on the device. The artifact
+stays as a mirror whose save message links to the website. Deploy: `node
+tools/pdf-cleaner/build.mjs <folder with node_modules> --site`, then `firebase deploy --only
+hosting` from `site/` (a predeploy check stops it if the MuPDF file is missing).
+
 Friends with BTG or Banco do Brasil accounts can help. They must not send real bank data. They
 use a clean-up page, published as a private Claude Artifact that Arthur shares.
 
