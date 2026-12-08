@@ -1,6 +1,6 @@
 'use client';
 import { useRef } from 'react';
-import { motion, useReducedMotion, useScroll, useTransform, type MotionValue } from 'motion/react';
+import { motion, useReducedMotion, useScroll, useSpring, useTransform, type MotionValue } from 'motion/react';
 import type { Dict } from '@/lib/content';
 import { formatMoney } from '@/lib/content';
 import { Amount } from './Hide';
@@ -21,8 +21,10 @@ function Pip({ p, i, now }: { p: MotionValue<number>; i: number; now: boolean })
 export function Installments({ d }: { d: Dict }) {
   const ref = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
-  const { scrollYProgress } = useScroll({ target: ref, offset: ['start 85%', 'end 45%'] });
-  const full = useTransform(scrollYProgress, (v) => (reduce ? 1 : v));
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start 95%', 'end 35%'] });
+  // A long scroll range plus a soft spring, so the months fill slowly, one by one.
+  const smooth = useSpring(scrollYProgress, { stiffness: 60, damping: 20, restDelta: 0.001 });
+  const full = useTransform(smooth, (v) => (reduce ? 1 : v));
   const months = d.lang === 'pt' ? PT : EN;
   const total = d.installments.amount * 12;
 
