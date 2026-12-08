@@ -1,0 +1,108 @@
+'use client';
+import { Suspense, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Environment, Lightformer, useGLTF, useTexture, ContactShadows } from '@react-three/drei';
+import * as THREE from 'three';
+import type { MotionValue } from 'motion/react';
+
+useGLTF.preload('/models/phone.glb');
+
+export type PhonePose = {
+  /** 0..1 progress the scene reads every frame (scroll). */
+  progress?: MotionValue<number>;
+  /** Maps progress to rotation/position. Return values are targets; the phone eases toward them. */
+  pose?: (p: number) => { rx: number; ry: number; rz?: number; x: number; y: number; z?: number; s?: number };
+  /** Index into `screens`; a change spins the phone a half turn and swaps the screen at the back. */
+  screen: number;
+  screens: string[];
+  tilt?: boolean;
+  idle?: boolean;
+};
+
+const ease = (a: number, b: number, k: number) => a + (b - a) * k;
+
+function PhoneModel({ progress, pose, screen, screens, tilt = true, idle = true }: PhonePose) {
+  const { scene } = useGLTF('/models/phone.glb');
+  const model = useMemo(() => scene.clone(true), [scene]);
+  const textures = useTexture(screens);
+  const group = useRef<THREE.Group>(null);
+  const spin = useRef({ shown: screen, target: screen, angle: 0 });
+  const { pointer } = useThree();
+  const reduce = typeof window !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const screenMat = useMemo(() => new THREE.MeshBasicMaterial({ toneMapped: false }), []);
+  useEffect(() => {
+    textures.forEach((t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.flipY = true; t.needsUpdate = true; });
+    model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.name === 'Screen') m.material = screenMat;
+    });
+    screenMat.map = textures[spin.current.shown];
+    screenMat.needsUpdate = true;
+  }, [model, textures, screenMat]);
+
+  useEffect(() => {
+    spin.current.target = screen;
+    if (reduce) { spin.current.shown = screen; screenMat.map = textures[screen]; screenMat.needsUpdate = true; }
+  }, [screen, reduce, screenMat, textures]);
+
+  useFrame((state, dt) => {
+    const g = group.current; if (!g) return;
+    const s = spin.current;
+    // Screen change: turn the phone around its long axis; swap the texture while its back faces us.
+    if (s.target !== s.shown || s.angle > 0) {
+      s.angle = Math.min(Math.PI * 2, s.angle + dt * 7);
+      if (s.angle >= Math.PI && s.target !== s.shown) { s.shown = s.target; screenMat.map = textures[s.shown]; screenMat.needsUpdate = true; }
+      if (s.angle >= Math.PI * 2) s.angle = 0;
+    }
+    const p = progress?.get() ?? 0;
+    const t = pose ? pose(p) : { rx: 0, ry: 0, x: 0, y: 0 };
+    const k = 1 - Math.pow(0.001, dt);
+    const tx = tilt && !reduce ? pointer.y * -0.12 : 0;
+    const ty = tilt && !reduce ? pointer.x * 0.22 : 0;
+    const bob = idle && !reduce ? Math.sin(state.clock.elapsedTime * 0.8) * 0.03 : 0;
+    g.rotation.x = ease(g.rotation.x, t.rx + tx, k);
+    g.rotation.y = ease(g.rotation.y, t.ry + ty, k) ;
+    g.rotation.z = ease(g.rotation.z, t.rz ?? 0, k);
+    g.position.x = ease(g.position.x, t.x, k);
+    g.position.y = ease(g.position.y, t.y + bob, k);
+    g.position.z = ease(g.position.z, t.z ?? 0, k);
+    const sc = ease(g.scale.x, t.s ?? 1, k); g.scale.setScalar(sc);
+    g.children[0].rotation.y = s.angle; // the spin lives on the inner model so it adds to the pose
+  });
+
+  return (
+    <group ref={group}>
+      <primitive object={model} />
+    </group>
+  );
+}
+
+/** Studio light made of soft panels, so no HDR file has to be downloaded. */
+function Studio({ tint = '#DA4BDD' }: { tint?: string }) {
+  return (
+    <>
+      <ambientLight intensity={0.5} />
+      <directionalLight position={[3, 4, 5]} intensity={1.4} />
+      <Environment resolution={256} frames={1}>
+        <Lightformer form="rect" intensity={3} position={[0, 3, 4]} scale={[6, 1.2, 1]} />
+        <Lightformer form="rect" intensity={2} color={tint} position={[-4, 0, 2]} rotation-y={Math.PI / 2} scale={[4, 3, 1]} />
+        <Lightformer form="rect" intensity={1.4} position={[4, -1, 2]} rotation-y={-Math.PI / 2} scale={[4, 2, 1]} />
+        <Lightformer form="ring" intensity={1.2} color={tint} position={[0, 0, -4]} scale={3} />
+      </Environment>
+    </>
+  );
+}
+
+export function PhoneCanvas({ children, shadow = false, tint, className, fov = 22, ...phone }: PhonePose & { children?: ReactNode; shadow?: boolean; tint?: string; className?: string; fov?: number }) {
+  return (
+    <Canvas className={className} dpr={[1, 1.75]} camera={{ position: [0, 0, 5], fov }} gl={{ antialias: true, alpha: true }} style={{ pointerEvents: 'none' }} eventSource={typeof document !== 'undefined' ? document.body : undefined} eventPrefix="client">
+      <Suspense fallback={null}>
+        <Studio tint={tint} />
+        <PhoneModel {...phone} />
+        {shadow && <ContactShadows position={[0, -1.05, 0]} opacity={0.35} scale={4} blur={2.6} far={2} />}
+        {children}
+      </Suspense>
+    </Canvas>
+  );
+}

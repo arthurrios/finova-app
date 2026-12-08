@@ -3,6 +3,16 @@ import { useRef, useState } from 'react';
 import { AnimatePresence, motion, useMotionValueEvent, useReducedMotion, useScroll, useTransform, type MotionValue } from 'motion/react';
 import type { Dict } from '@/lib/content';
 import { MonthStrip } from './MonthStrip';
+import dynamic from 'next/dynamic';
+import { MeshGradient, PALETTES } from './MeshGradient';
+
+const PhoneCanvas = dynamic(() => import('./three/Phone3D').then((m) => m.PhoneCanvas), { ssr: false });
+
+// One detail per step, taken from the screen it sits next to.
+const CALLOUTS = {
+  pt: [['Saldo no dia 31', 'R$ 82.897,62'], ['Essenciais', 'R$ 8.2k alocados'], ['Vence 03/12', 'R$ 1.719,62'], ['Celular novo', '5/12'], ['Fevereiro previsto', 'R$ 75.541,13']],
+  en: [['Balance on the 31st', '$19,309.62'], ['Essentials', '$5.3k allocated'], ['Due 12/03', '$948.79'], ['New phone', '5/12'], ['February projected', '$11,269.26']],
+} as const;
 
 const ease = [0.22, 1, 0.36, 1] as const;
 
@@ -37,6 +47,7 @@ export function HowItWorks({ d }: { d: Dict }) {
 
   return (
     <section className="how" id="how">
+      <MeshGradient {...PALETTES.dawn} speed={0.6} />
       <div className="wrap how-intro">
         <p className="kicker">{d.how.kicker}</p>
         <h2 className="h2">{d.how.title}</h2>
@@ -70,25 +81,29 @@ export function HowItWorks({ d }: { d: Dict }) {
             </div>
           </div>
           <div className="how-right">
-            <div className="phone">
-              <div className="phone-screen">
-                <div className="phone-island" aria-hidden="true" />
-                {steps.map((x, i) => (
-                  <motion.img
-                    key={x.key}
-                    src={`/screens/${d.lang}-${x.screen}.webp`}
-                    alt={i === step ? x.alt : ''}
-                    aria-hidden={i !== step}
-                    width={640}
-                    height={1391}
-                    loading={i === 0 ? 'eager' : 'lazy'}
-                    initial={false}
-                    animate={{ opacity: i === step ? 1 : 0, scale: i === step || reduce ? 1 : 1.03, y: reduce ? 0 : i === step ? 0 : i < step ? -16 : 16 }}
-                    transition={{ duration: dur + 0.1, ease }}
-                  />
-                ))}
-              </div>
-            </div>
+            <PhoneCanvas
+              className="how-canvas"
+              fov={27}
+              screens={steps.map((x) => `/screens/${d.lang}-${x.screen}.webp`)}
+              screen={step}
+              progress={scrollYProgress}
+              pose={(p) => ({ rx: 0.06, ry: Math.sin(p * Math.PI * 2.5) * 0.32, rz: Math.sin(p * Math.PI * 1.5) * 0.04, x: 0, y: 0, s: 1.02 })}
+              tint="#DA4BDD"
+              shadow
+            />
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={s.key}
+                className={`callout callout-${step % 2 ? 'left' : 'right'}`}
+                initial={{ opacity: 0, y: reduce ? 0 : 16, scale: reduce ? 1 : 0.94 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: reduce ? 0 : -10 }}
+                transition={{ duration: dur + 0.1, delay: reduce ? 0 : 0.25, ease }}
+              >
+                <span className="callout-label">{CALLOUTS[d.lang][step][0]}</span>
+                <b className="num">{CALLOUTS[d.lang][step][1]}</b>
+              </motion.div>
+            </AnimatePresence>
           </div>
         </div>
       </div>

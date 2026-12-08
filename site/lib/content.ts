@@ -159,7 +159,7 @@ const pt = {
   },
   download: {
     title: 'Comece pelo mês que vem',
-    body: 'Grátis na App Store para iPhone e iPad. Android em breve.',
+    body: 'Na App Store para iPhone e iPad. Android em breve.',
     cta: 'Baixar na App Store',
     android: 'Android em breve',
   },
@@ -314,7 +314,7 @@ const en: Dict = {
   },
   download: {
     title: 'Start with next month',
-    body: 'Free on the App Store for iPhone and iPad. Android is coming soon.',
+    body: 'On the App Store for iPhone and iPad. Android is coming soon.',
     cta: 'Download on the App Store',
     android: 'Android coming soon',
   },

@@ -5,6 +5,7 @@ import type { Dict } from '@/lib/content';
 import { Amount } from './Hide';
 import { AnimatedAmount } from './AnimatedAmount';
 import { Arrow, Check, File } from './icons';
+import { MeshGradient, PALETTES } from './MeshGradient';
 
 const ease = [0.22, 1, 0.36, 1] as const;
 const fmt = (v: number, locale: string, currency: string) =>
@@ -179,6 +180,7 @@ function Categories({ d }: { d: Dict }) {
 export function V2({ d }: { d: Dict }) {
   return (
     <section className="v2" id="novo">
+      <MeshGradient {...PALETTES.night} speed={0.7} />
       <div className="wrap">
         <div className="v2-head">
           <p className="kicker">{d.v2.kicker}</p>

@@ -1,6 +1,5 @@
 import type { Dict } from '@/lib/content';
-import { APP_STORE_URL } from '@/lib/content';
-import { AppleLogo, Bank, Phone, X } from './icons';
+import { Bank, Phone, X } from './icons';
 
 export function Privacy({ d }: { d: Dict }) {
   const pt = d.lang === 'pt';
@@ -17,30 +16,6 @@ export function Privacy({ d }: { d: Dict }) {
           <div className="dd-node"><div className="dd-box"><Bank size={24} /></div>{pt ? 'Seu banco' : 'Your bank'}</div>
           <X size={20} className="dd-cross" />
           <div className="dd-node"><div className="dd-box on"><Phone size={24} /></div>{pt ? 'Seu telefone' : 'Your phone'}</div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-export function Download({ d }: { d: Dict }) {
-  return (
-    <section className="download">
-      <div className="wrap">
-        <div className="download-inner">
-          <div>
-            <h2 className="h2">{d.download.title}</h2>
-            <p className="lead">{d.download.body}</p>
-          </div>
-          <div className="download-actions">
-            <a className="btn btn-light" href={APP_STORE_URL}><AppleLogo className="apple" />{d.download.cta}</a>
-            <span className="download-soon">{d.download.android}</span>
-          </div>
-        </div>
-        <div className="download-months" aria-hidden="true">
-          {d.months.slice(0, 2).map((m) => <span key={m.short}>{m.short}</span>)}
-          <b>{d.months[2].short}</b>
-          {d.months.slice(3).map((m) => <span key={m.short}>{m.short}</span>)}
         </div>
       </div>
     </section>

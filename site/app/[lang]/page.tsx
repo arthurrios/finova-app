@@ -6,7 +6,8 @@ import { HowItWorks } from '@/components/HowItWorks';
 import { Installments } from '@/components/Installments';
 import { V2 } from '@/components/V2';
 import { Features } from '@/components/Features';
-import { Privacy, Download, Footer } from '@/components/Closing';
+import { Privacy, Footer } from '@/components/Closing';
+import { Download } from '@/components/Download';
 
 export default async function Page({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params;

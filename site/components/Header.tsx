@@ -6,7 +6,7 @@ import { APP_STORE_URL } from '@/lib/content';
 export function Header({ d }: { d: Dict }) {
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
-    const on = () => setScrolled(window.scrollY > 8);
+    const on = () => setScrolled(window.scrollY > window.innerHeight - 80);
     on();
     window.addEventListener('scroll', on, { passive: true });
     return () => window.removeEventListener('scroll', on);
