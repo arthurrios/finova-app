@@ -278,7 +278,7 @@ an edit screen with an icon grid and a colour row, and a creation prompt.
 
 - iOS: `UITableView` `.insetGrouped`, like `AllocationTagsViewController`. Two sections:
   **Shown** (drag handles always visible, like the tag list's `isReorderable`) and **Hidden**.
-- Row: icon (magenta, as everywhere) + name + chevron. Built-ins renamed by the user show the default
+- Row: icon (tinted with the category colour, magenta by default) + name + chevron. Built-ins renamed by the user show the default
   name small under it ("Default: Market") so they can find it again.
 - Swipe actions: **Hide/Show**; **Delete** only on custom rows (§2.4). Built-in rows have no delete.
 - Nav bar "+" adds a category.
@@ -391,7 +391,7 @@ visible behaviour.
 | # | Commit | Tests | Risk |
 |---|---|---|---|
 | 1 | `CategoryKey` + `BuiltInCategory` (rename of the enum, all case logic kept) + legacy-key normalizer. Read path keeps the raw key; no misc fallback for non-empty unknown keys. | Unit: every legacy form (`category.market`, `MARKET`, empty) maps as before; unknown `custom_x` round-trips read → save unchanged. | **High (silent data change).** Mechanical rename across 45 files; compile catches most. Guard with a round-trip test over every write path in `DBHelper`. |
-| 2 | `Categories` table + seed migration + `CategoryRepository` (CRUD, soft delete, `isInUse`). Not used by UI yet. | DB tests on a temp file: fresh install seeds 27; second launch seeds nothing; a renamed/hidden row survives relaunch; old DB without the table migrates. | Low. Additive table. |
+| 2 | `Categories` table with **every** §2.1 column (incl. `color_index`, `name_language`, so no later migration is needed) + seed migration + `CategoryRepository` (CRUD, soft delete, `isInUse`). Not used by UI yet. | DB tests on a temp file: fresh install seeds 27; second launch seeds nothing; a renamed/hidden row survives relaunch; old DB without the table migrates. | Low. Additive table. |
 | 3 | `CategoryCatalog` (cache + `.categoriesDidChange`) and switch all **lookups** (key → name/icon) to it: `TransactionCell`, donut, budget card, history, explainer, import row, wallet UI. | Snapshot tests for budget card / donut unchanged (`BudgetCardSnapshotTests`, `AllocationTagStripSnapshotTests`). | Medium. Snapshot diffs show any drift. Watch performance: lookup is on cell layout path, so the catalog must be a dictionary read, no DB hit. |
 | 4 | Switch all **lists** to the catalog: add-transaction picker (`AddTransactionModalView`, `Input.swift`), add-allocation, wallet forms (also fix the match-by-localized-name at `WalletForms.swift:772,781` to match by key), filters, tag-assign list, import review picker. `TransactionFilters.categories` → `Set<CategoryKey>`. | Existing filter, allocation and import tests; new test that `pickable` drops creditCard/transfer as today. | Medium. Many screens; behaviour must be identical. |
 | 5 | `CategoryIconLibrary` static list + the ~24 new Lucide icons (Q3 = A); tag edit screen uses it. | `AllocationTagScenesSnapshotTests` updated for the larger grid; every asset name in the library loads (`UIImage(named:) != nil`). | Low. |
@@ -400,7 +400,6 @@ visible behaviour.
 | 7b | Translation (§3.4): generalize cache + coordinator, `name_language`, override field, built-in names for unshipped languages, one Settings switch. | Existing tag translation tests still green; new: category name resolves override → translation → typed; rename re-queues; switch off shows typed name; tags keep their cached translations after the cache rename. | Medium. The tag cache rename must not drop users' tag overrides (they are not regenerable). |
 | 8 | Import: rails and merchant rules stay on built-ins; history matcher (`FoundationModelsCategorizer.swift:200`) and deterministic history already return keys, so custom categories learned from past choices flow through. `GenerableCategory` stays built-in only (see note below). | `ImportPlanningTests` with a custom-category history row. | Low (import is hidden in 1.6.0; tell the PDF-import session). |
 | 9 | Demo seed: one custom category ("Pets", paw icon) for store screenshots. | Demo build seeds and shows it. | Low. |
-| 10 | **Not doing (Q2 = A).** Kept for reference: (Only if Q2 = B) "Move items to…, then delete": one SQL transaction updating `Transactions`, `BudgetAllocations`, wallet tables; merge allocations that collide in a month by adding amounts; mark rows `sync_status = 'pending'`; **reconcile notifications** for every moved recurring/installment series (the category key is part of the series model; memory: notification-lifecycle, notification-cancel-blocks-per-row: cancel in one batch, not per row). | Tests: collision merge, recurring series, notifications rescheduled once per series. | **High.** Touches money rows, series and notifications. That is why it is optional. |
 
 Note on the on-device model: `@Generable enum GenerableCategory` is compile-time, so custom
 categories cannot be in it. A `DynamicGenerationSchema` with an `anyOf` of current keys could do it
@@ -411,7 +410,7 @@ later. Not needed for 2.0: the user's own history already maps merchants to thei
 | # | Commit | Tests | Risk |
 |---|---|---|---|
 | A1 | `CategoryKey` + `BuiltInCategory` rename; `Mappers.kt` keeps raw key; no misc fallback for unknown. | `LedgerCalculatorTest`, `TransactionFiltersTest` + new round-trip test. | High (same as iOS 1). |
-| A2 | `CategoryEntity`, `CategoryDao`, Room v6 AutoMigration 5→6, `6.json`, `ensureBuiltIns()` seed. | Room `MigrationTestHelper` 5→6; seed idempotent. | Medium. Room schema export must be committed or the build fails. |
+| A2 | `CategoryEntity` with every §2.1 column (incl. `color_index`, `name_language`), `CategoryDao`, Room v6 AutoMigration 5→6, `6.json`, `ensureBuiltIns()` seed. | Room `MigrationTestHelper` 5→6; seed idempotent. | Medium. Room schema export must be committed or the build fails. |
 | A3 | `CategoryRepository` + catalog `StateFlow`; `CategoryIcons.kt` / `CategoryNames.kt` become catalog lookups. | Existing domain tests unchanged. | Medium. |
 | A4 | Lists: add-transaction sheet, allocation sheet, filters, tag assignment, import. Tag `iconCategory` stays a built-in key (it is an icon pointer, not a category link). | `AllocationsTest`, `AllocationTagsTest`, `ImportPlanningTest`. | Medium. |
 | A5 | Settings → Categories (list, reorder, hide, rename, icon). | Compose UI test + emulator screenshots per screen (memory: android-native-components). | Medium. |
@@ -435,7 +434,7 @@ later. Not needed for 2.0: the user's own history already maps merchants to thei
 | Q | Answer | Effect on the plan |
 |---|---|---|
 | Q1 colour | A: icon tint only, donut stays magenta | §3.3 as written |
-| Q2 delete in use | A: not allowed, offer Hide | step 10 dropped |
+| Q2 delete in use | A: not allowed, offer Hide | the optional "move then delete" step is removed |
 | Q3 icons | A: add ~24 Lucide icons | step 5 |
 | Q4 income/expense | A: no type per category | no change |
 | Q5 names | B, via the on-device translation model already used for tag names | §3.4, steps 7b and A8 |
