@@ -153,4 +153,34 @@ class StatementLineParserTest {
         assertEquals(LocalDate.of(2027, 1, 10), fatura.dueDate)
         assertEquals(123456L, fatura.totalDueCents)
     }
+
+    /** Revision 3: a sign word far left of the number ends the description; it is not a minus. */
+    @Test fun aHyphenEndingTheDescriptionIsNotAMinus() {
+        val words = listOf(
+            PdfWord("15/07", 40.0, 60.0, 25.0, 8.0),
+            PdfWord("EMPRESA", 69.0, 60.0, 35.0, 8.0),
+            PdfWord("FAKE", 108.0, 60.0, 20.0, 8.0),
+            PdfWord("LTDA.", 132.0, 60.0, 25.0, 8.0),
+            PdfWord("-", 161.0, 60.0, 4.0, 8.0),
+            PdfWord("1.000,00", 400.0, 60.0, 40.0, 8.0),
+        )
+        val result = StatementLineParser.parse(listOf(StatementLine(0, 60.0, words)), extrato, today)
+        assertEquals(listOf(100000L), result.rows.map { it.signedCents })
+        assertEquals("EMPRESA FAKE LTDA. -", result.rows[0].description)
+    }
+
+    /** Revision 3: a total line with two amounts is a table; "fatura anterior" is read. */
+    @Test fun aTotalLineNeedsExactlyOneAmount() {
+        val info = StatementHeaderReader.read(
+            lines(
+                "Fatura fake vencimento 10/01/2027",
+                "Total a pagar 100,00 1.100,00",
+                "Total a pagar R$ 1.234,56",
+                "Fatura anterior 900,00",
+                "28 DEZ Loja Fake 99,90",
+            ),
+        )
+        assertEquals(123456L, info.totalDueCents)
+        assertEquals(90000L, info.previousDueCents)
+    }
 }

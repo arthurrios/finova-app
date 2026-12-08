@@ -61,7 +61,7 @@ object StatementLineParser {
             if (SectionOut.any { remainder.startsWith(it) }) { section = -1; lastRow = null; continue }
             if (SkipPrefixes.any { remainder.startsWith(it) }) { lastRow = null; continue }
 
-            val amounts = StatementText.trailingAmounts(texts)
+            val amounts = StatementText.trailingAmounts(words)
             val amount = amounts.firstOrNull()
             if (amount == null) {
                 // No amount: maybe the second line of the row above.

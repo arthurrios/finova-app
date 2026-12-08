@@ -23,6 +23,8 @@ data class StatementDocumentInfo(
     val totalInCents: Long? = null,
     val totalOutCents: Long? = null,
     val totalDueCents: Long? = null,
+    /** "Fatura anterior", signed as printed (Revision 3). */
+    val previousDueCents: Long? = null,
     val unreadLines: List<String> = emptyList(),
 ) {
     /** The date the line parser takes a missing year from. */
@@ -73,17 +75,21 @@ object StatementHeaderReader {
         var totalIn: Long? = null
         var totalOut: Long? = null
         var totalDue: Long? = null
+        var previousDue: Long? = null
         for (index in 0 until firstDatedIndex(lines)) {
             val text = folded[index]
-            val amount = StatementText.trailingAmounts(lines[index].words.map { it.text }).lastOrNull()?.cents ?: continue
+            // Exactly one amount: two on a line is a table (a fatura's installment offer prints
+            // "Total a pagar" once per plan), not the statement's total.
+            val amount = StatementText.trailingAmounts(lines[index].words).singleOrNull()?.cents ?: continue
             when {
                 opening == null && (text.startsWith("saldo inicial") || text.startsWith("saldo anterior")) -> opening = amount
                 closing == null && text.startsWith("saldo final") -> closing = amount
                 totalIn == null && text.startsWith("total de entradas") -> totalIn = abs(amount)
                 totalOut == null && text.startsWith("total de saidas") -> totalOut = abs(amount)
                 totalDue == null && text.startsWith("total a pagar") -> totalDue = abs(amount)
+                previousDue == null && text.startsWith("fatura anterior") -> previousDue = amount
             }
         }
-        return StatementDocumentInfo(kind, bank, last4, periodStart, periodEnd, dueDate, opening, closing, totalIn, totalOut, totalDue)
+        return StatementDocumentInfo(kind, bank, last4, periodStart, periodEnd, dueDate, opening, closing, totalIn, totalOut, totalDue, previousDue)
     }
 }

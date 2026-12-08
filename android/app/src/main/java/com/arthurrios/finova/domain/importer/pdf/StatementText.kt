@@ -85,22 +85,30 @@ object StatementText {
     private val Core = Regex("""^[-−+]?(?:R\$)?[-−+]?\(?(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}\)?[-−]?$""")
     private val SignWords = setOf("-", "−", "+", "-R$", "−R$", "+R$")
 
-    /** The amount ending at `words[end - 1]`: `1.234,56`, `-1.234,56`, `1.234,56-`, `R$ 1.234,56`, `- R$ 12,00`, `(12,00)`, `1.234,56 D`. */
-    fun trailingAmount(words: List<String>, end: Int): Amount? {
+    /**
+     * The amount ending at `words[end - 1]`: `1.234,56`, `-1.234,56`, `1.234,56-`, `R$ 1.234,56`,
+     * `- R$ 12,00`, `(12,00)`, `1.234,56 D`. A separate sign, `R$` or D/C word joins the number only
+     * when it sits right next to it (gap ≤ max(6 pt, text height), Revision 3): a hyphen ending a
+     * description ("LTDA. -") is far left of the amount column and is not a minus sign.
+     */
+    fun trailingAmount(words: List<PdfWord>, end: Int): Amount? {
         var index = end - 1
         if (index < 0) return null
+        fun close(left: Int, right: Int): Boolean =
+            words[right].x - (words[left].x + words[left].width) <= maxOf(6.0, words[left].height, words[right].height)
+        val texts = words.map { it.text }
         var suffix: String? = null
-        if ((words[index] == "D" || words[index] == "C") && index >= 1 && Core.matches(words[index - 1])) {
-            suffix = words[index]
+        if ((texts[index] == "D" || texts[index] == "C") && index >= 1 && Core.matches(texts[index - 1]) && close(index - 1, index)) {
+            suffix = texts[index]
             index -= 1
         }
-        if (!Core.matches(words[index])) return null
+        if (!Core.matches(texts[index])) return null
         var start = index
-        if (start >= 1 && words[start - 1] == "R$") start -= 1
-        if (start >= 1 && words[start - 1] in SignWords) start -= 1
+        if (start >= 1 && texts[start - 1] == "R$" && close(start - 1, start)) start -= 1
+        if (start >= 1 && texts[start - 1] in SignWords && close(start - 1, start)) start -= 1
 
-        val text = words.subList(start, index + 1).joinToString("") + (suffix ?: "")
-        val magnitude = words[index].filter(Char::isDigit).toLongOrNull() ?: return null
+        val text = texts.subList(start, index + 1).joinToString("") + (suffix ?: "")
+        val magnitude = texts[index].filter(Char::isDigit).toLongOrNull() ?: return null
         val sign = when {
             text.contains('-') || text.contains('−') || text.contains('(') || suffix == "D" -> -1
             text.contains('+') || suffix == "C" -> 1
@@ -110,7 +118,7 @@ object StatementText {
     }
 
     /** Up to two trailing amounts, left one first: `[amount]` or `[amount, balance]`. */
-    fun trailingAmounts(words: List<String>): List<Amount> {
+    fun trailingAmounts(words: List<PdfWord>): List<Amount> {
         val last = trailingAmount(words, words.size) ?: return emptyList()
         val before = trailingAmount(words, last.start) ?: return listOf(last)
         return listOf(before, last)
