@@ -39,7 +39,7 @@ struct DemoSeedGenerator {
     /// 6: a € salary for the American ledger too, and both rates frozen for the store captures.
     /// 7: made-up merchants and banks, no English in the Portuguese ledger, seeded tags, and budgets
     /// that fit the current month and the months ahead.
-    private static let seedVersion = 8
+    private static let seedVersion = 9
     private static let seedQueue = DispatchQueue(label: "com.finova.demoseed", qos: .userInitiated)
     private static let lock = NSLock()
     private static var _isSeeding = false
@@ -548,6 +548,7 @@ private struct Writer {
         let allocated = BudgetAllocationService(transactionRepo: txRepo)
         let rows = txRepo.fetchAllTransactions().filter { $0.type == .expense }
         let budgetRepo = BudgetRepository()
+        var lastAmount = budget
         for offset in seededOffsets {
             let anchor = date(day: 1, monthOffset: offset).monthAnchor
             var amount = budget
@@ -579,6 +580,13 @@ private struct Writer {
                 }
             }
             try? budgetRepo.insert(budget: BudgetModel(monthDate: anchor, amount: amount))
+            lastAmount = amount
+        }
+        // The Budgets tab projects six months ahead, one past the seeded rows. That month keeps the
+        // last plan, or "All wallets" would count only the foreign wallet's budget there.
+        if let last = seededOffsets.last {
+            let anchor = date(day: 1, monthOffset: last + 1).monthAnchor
+            try? budgetRepo.insert(budget: BudgetModel(monthDate: anchor, amount: lastAmount))
         }
     }
 
