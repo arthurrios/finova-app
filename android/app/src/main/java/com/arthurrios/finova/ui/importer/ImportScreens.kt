@@ -521,7 +521,7 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
                                 onTap = {
                                     when {
                                         row.disposition.isFailure -> Unit
-                                        row.disposition == Disposition.NeedsDecision(RowDecision.AmbiguousSign) -> signFor = row
+                                        row.disposition is Disposition.NeedsDecision && row.disposition.decision != RowDecision.AmbiguousDate -> signFor = row
                                         else -> editing = row
                                     }
                                 },

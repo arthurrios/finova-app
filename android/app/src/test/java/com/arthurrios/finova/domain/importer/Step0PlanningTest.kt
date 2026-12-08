@@ -162,4 +162,32 @@ class Step0PlanningTest {
         val replanned = CsvImportEngine.replan(input, first.schema.copy(dateFormat = DateFormatSpec.MonthFirst), first)
         assertEquals(listOf(LocalDate.of(2026, 3, 4), LocalDate.of(2026, 5, 6)), replanned.rows.map { it.parsed?.date })
     }
+
+    // ---- B20 ----
+
+    @Test fun b20_bothDebitAndCreditFilledNeedsADecision() {
+        val result = plan(
+            """
+            Data;Descrição;Débito;Crédito
+            13/07/2026;MERCADO FAKE;10,00;
+            14/07/2026;ESTORNO FAKE;20,00;50,00
+            15/07/2026;SALARIO FAKE;;500,00
+            16/07/2026;LOJA FAKE;30,00;
+            17/07/2026;FARMACIA FAKE;40,00;
+            18/07/2026;BANCA FAKE;5,00;
+            19/07/2026;POSTO FAKE;60,00;
+            20/07/2026;CINEMA FAKE;25,00;
+            21/07/2026;PIX FAKE;;80,00
+            22/07/2026;BAR FAKE;15,00;
+            """.trimIndent(),
+        )
+        val row = result.rows.single { it.id == 3 }
+        assertEquals(Disposition.NeedsDecision(RowDecision.DebitAndCreditBothSet), row.disposition)
+        // Out until the user states the direction; then the net amount goes in that way.
+        assertTrue(result.resolve(ImportOverrides()).rows.none { it.sourceLine == 3 })
+        val decided = result.resolve(ImportOverrides().update(row.fingerprint) { it.copy(type = TransactionType.Income) })
+        val written = decided.rows.single { it.sourceLine == 3 }.transaction
+        assertEquals(TransactionType.Income, written.type)
+        assertEquals(3_000L, written.amount)
+    }
 }

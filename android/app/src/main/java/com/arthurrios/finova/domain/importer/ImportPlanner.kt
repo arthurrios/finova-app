@@ -46,7 +46,7 @@ class ImportPlanner(
             if (parsed.title.installmentHint != null) warnings += RowWarning.InstallmentHintIgnored
             val type = if (parsed.signedCents > 0) TransactionType.Income else TransactionType.Expense
             val suggestion = categorizer.categorize(parsed.title, type, parsed.bankCategory)
-            val disposition = classify(parsed, fingerprint, row.line, seenInFile, signUnproven, dateUnproven)
+            val disposition = classify(parsed, fingerprint, row.line, seenInFile, signUnproven, dateUnproven, debitAndCreditBothSet(row, schema))
             ImportRow(row.line, row.cells, fingerprint, parsed, disposition, suggestion, warnings)
         }
         return ImportPlan(source, schema, confidence, planned)
@@ -90,6 +90,12 @@ class ImportPlanner(
         return row.cells.any { saysBalance(it) }
     }
 
+    private fun debitAndCreditBothSet(row: SourceRow, schema: ResolvedSchema): Boolean {
+        if (schema.signConvention != SignConvention.SeparateDebitCredit) return false
+        fun filled(role: ColumnRole) = (cell(row, schema, role)?.let { AmountParser.parseOrNull(it, schema.numberFormat) }?.cents ?: 0L) != 0L
+        return filled(ColumnRole.Debit) && filled(ColumnRole.Credit)
+    }
+
     private fun cell(row: SourceRow, schema: ResolvedSchema, role: ColumnRole) = schema.column(role)?.let { row.cells.getOrNull(it) }
 
     private fun signedCents(row: SourceRow, schema: ResolvedSchema, warnings: MutableList<RowWarning>): Long? {
@@ -99,6 +105,9 @@ class ImportPlanner(
                 val debit = amount(ColumnRole.Debit)
                 val credit = amount(ColumnRole.Credit)
                 when {
+                    // Both filled: the net movement, and the row waits for the user to say which it is.
+                    debit != null && debit.cents != 0L && credit != null && credit.cents != 0L ->
+                        (abs(credit.cents) - abs(debit.cents)).takeIf { it != 0L } ?: -abs(debit.cents)
                     debit != null && debit.cents != 0L -> { if (debit.wasRounded) warnings += RowWarning.AmountRounded; -abs(debit.cents) }
                     credit != null && credit.cents != 0L -> { if (credit.wasRounded) warnings += RowWarning.AmountRounded; abs(credit.cents) }
                     else -> null
@@ -142,9 +151,12 @@ class ImportPlanner(
         seenInFile: HashMap<DuplicateIndex.Key, Int>,
         signUnproven: Boolean,
         dateUnproven: Boolean,
+        bothSet: Boolean = false,
     ): Disposition {
         // Tier 0: this exact row came in before.
         if (fingerprint in alreadyImported) return Disposition.AlreadyImported
+        // A row with money in both columns: which one it is cannot be guessed.
+        if (bothSet) return Disposition.NeedsDecision(RowDecision.DebitAndCreditBothSet)
         // Open file-level questions outrank dedupe: a duplicate badge means nothing on an inverted sign.
         if (dateUnproven) return Disposition.NeedsDecision(RowDecision.AmbiguousDate)
         if (signUnproven) return Disposition.NeedsDecision(RowDecision.AmbiguousSign)
