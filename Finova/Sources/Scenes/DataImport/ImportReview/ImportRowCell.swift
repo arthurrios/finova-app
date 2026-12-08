@@ -219,6 +219,7 @@ final class ImportRowCell: UITableViewCell {
         case .missingField: return "import.review.error.missingField".localized
         case .amountOutOfRange: return "import.review.error.amountOutOfRange".localized
         case .shortRow: return "import.review.error.shortRow".localized
+        case .balanceLine: return "import.review.error.balanceLine".localized
         }
     }
 }

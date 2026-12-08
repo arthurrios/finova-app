@@ -35,6 +35,7 @@ enum XLSXReader: SpreadsheetReader {
 
         let sharedStrings = archive.extract("xl/sharedStrings.xml").map(SharedStringsParser.parse) ?? []
         let dateStyles = archive.extract("xl/styles.xml").map(StylesParser.dateFormattedStyleIndices) ?? []
+        let date1904 = archive.extract("xl/workbook.xml").map(WorkbookParser.usesDate1904) ?? false
 
         // Sheets are named sheet1.xml, sheet2.xml… Sorted so "sheet2" doesn't precede "sheet10"
         // lexicographically and pick the wrong one.
@@ -49,7 +50,7 @@ enum XLSXReader: SpreadsheetReader {
         for name in sheetNames {
             guard let sheetData = archive.extract(name) else { continue }
             let rows = SheetParser.parse(
-                sheetData, sharedStrings: sharedStrings, dateStyles: dateStyles)
+                sheetData, sharedStrings: sharedStrings, dateStyles: dateStyles, date1904: date1904)
             if rows.count >= 2 { return rows }
         }
 
@@ -59,6 +60,30 @@ enum XLSXReader: SpreadsheetReader {
     private static func sheetNumber(_ path: String) -> Int? {
         let digits = path.drop(while: { !$0.isNumber }).prefix(while: \.isNumber)
         return Int(digits)
+    }
+}
+
+// MARK: - workbook.xml
+
+enum WorkbookParser {
+
+    /// `<workbookPr date1904="1"/>` (or `"true"`): serials count from 1904-01-01 (B17).
+    static func usesDate1904(_ data: Data) -> Bool {
+        let delegate = Delegate()
+        let parser = XMLParser(data: data)
+        parser.delegate = delegate
+        parser.parse()
+        return delegate.date1904
+    }
+
+    private final class Delegate: NSObject, XMLParserDelegate {
+        var date1904 = false
+
+        func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+                    qualifiedName: String?, attributes: [String: String]) {
+            guard name == "workbookPr", let value = attributes["date1904"]?.lowercased() else { return }
+            date1904 = value == "1" || value == "true"
+        }
     }
 }
 
@@ -181,9 +206,9 @@ private enum StylesParser {
 private enum SheetParser {
 
     static func parse(
-        _ data: Data, sharedStrings: [String], dateStyles: Set<Int>
+        _ data: Data, sharedStrings: [String], dateStyles: Set<Int>, date1904: Bool = false
     ) -> [CSVTokenizer.Row] {
-        let delegate = Delegate(sharedStrings: sharedStrings, dateStyles: dateStyles)
+        let delegate = Delegate(sharedStrings: sharedStrings, dateStyles: dateStyles, date1904: date1904)
         let parser = XMLParser(data: data)
         parser.delegate = delegate
         parser.parse()
@@ -206,11 +231,14 @@ private enum SheetParser {
     private final class Delegate: NSObject, XMLParserDelegate {
         private let sharedStrings: [String]
         private let dateStyles: Set<Int>
+        private let date1904: Bool
 
         var rows: [CSVTokenizer.Row] = []
         private var lineNumber = 0
 
         private var currentCells: [Int: String] = [:]
+        /// Columns of the current row whose cell is a stored NUMBER (B1).
+        private var currentNumeric: Set<Int> = []
         private var currentColumn = 0
         private var currentType: String?
         private var currentStyle: Int?
@@ -218,9 +246,10 @@ private enum SheetParser {
         private var capturing = false
         private var inInlineString = false
 
-        init(sharedStrings: [String], dateStyles: Set<Int>) {
+        init(sharedStrings: [String], dateStyles: Set<Int>, date1904: Bool) {
             self.sharedStrings = sharedStrings
             self.dateStyles = dateStyles
+            self.date1904 = date1904
         }
 
         func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
@@ -228,6 +257,7 @@ private enum SheetParser {
             switch name {
             case "row":
                 currentCells = [:]
+                currentNumeric = []
                 lineNumber += 1
             case "c":
                 currentColumn = attributes["r"].flatMap(SheetParser.columnIndex(fromReference:))
@@ -254,7 +284,9 @@ private enum SheetParser {
             case "v", "t":
                 capturing = false
                 if !buffer.isEmpty || currentCells[currentColumn] == nil {
-                    currentCells[currentColumn] = resolve(buffer)
+                    let (value, isNumber) = resolve(buffer)
+                    currentCells[currentColumn] = value
+                    if isNumber { currentNumeric.insert(currentColumn) } else { currentNumeric.remove(currentColumn) }
                 }
             case "is":
                 inInlineString = false
@@ -265,27 +297,27 @@ private enum SheetParser {
             }
         }
 
-        /// Turns a raw cell payload into what the user would see in the spreadsheet.
-        private func resolve(_ raw: String) -> String {
+        /// Turns a raw cell payload into what the user would see in the spreadsheet, and whether it
+        /// was a stored number (true) rather than text or a date (false).
+        private func resolve(_ raw: String) -> (String, Bool) {
             // `t="s"` means the payload is an index into the shared string table.
             if currentType == "s", let index = Int(raw), sharedStrings.indices.contains(index) {
-                return sharedStrings[index]
+                return (sharedStrings[index], false)
             }
             // Inline and formula-string cells carry their text directly.
-            if currentType == "str" || currentType == "inlineStr" || inInlineString { return raw }
-            if currentType == "b" { return raw == "1" ? "TRUE" : "FALSE" }
+            if currentType == "str" || currentType == "inlineStr" || inInlineString { return (raw, false) }
+            if currentType == "b" { return (raw == "1" ? "TRUE" : "FALSE", false) }
 
-            guard let number = Double(raw) else { return raw }
+            guard let number = Double(raw) else { return (raw, false) }
 
-            // A number whose style says "date" is a serial, not a quantity.
+            // A number whose style says "date" is a serial, not a quantity. Date only (B16).
             if let style = currentStyle, dateStyles.contains(style) {
-                let hasTime = number != number.rounded(.down)
                 if let rendered = SpreadsheetCell.displayString(
-                    forExcelSerial: number, includesTime: hasTime) {
-                    return rendered
+                    forExcelSerial: number, includesTime: false, date1904: date1904) {
+                    return (rendered, false)
                 }
             }
-            return SpreadsheetCell.displayString(forNumber: number)
+            return (SpreadsheetCell.displayString(forNumber: number), true)
         }
 
         private func emitRow() {
@@ -296,8 +328,11 @@ private enum SheetParser {
                 return
             }
             let cells = (0...highest).map { currentCells[$0] ?? "" }
-            rows.append(CSVTokenizer.Row(line: lineNumber, cells: cells))
+            var row = CSVTokenizer.Row(line: lineNumber, cells: cells)
+            row.numericCells = currentNumeric
+            rows.append(row)
             currentCells = [:]
+            currentNumeric = []
         }
     }
 }

@@ -152,9 +152,14 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
         let row = sections[indexPath.section].rows[indexPath.row]
         guard !row.disposition.isFailure else { return }
 
-        if case .needsDecision(.ambiguousSign) = row.disposition {
+        switch row.disposition {
+        case .needsDecision(.ambiguousSign), .needsDecision(.debitAndCreditBothSet):
+            // B20: a row with both columns filled is settled the same way — the user picks the
+            // direction.
             presentSignPicker(for: row)
             return
+        default:
+            break
         }
         presentRowEditor(for: row)
     }

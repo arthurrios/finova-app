@@ -36,6 +36,8 @@ enum RowError: Equatable {
     case missingField(ColumnRole)
     case amountOutOfRange
     case shortRow(expected: Int, got: Int)
+    /// A balance printed between rows ("SALDO DO DIA"), not a transaction (B4).
+    case balanceLine
 }
 
 /// What needs deciding before a row can be imported.
@@ -102,6 +104,13 @@ struct ImportRow: Identifiable, Equatable {
     let warnings: [RowWarning]
 }
 
+/// Every row of the file as first read: preamble, header and data, in file order.
+struct ImportTable: Equatable {
+    let rows: [CSVTokenizer.Row]
+    /// Number cells in these rows carry a POSIX dot and must be re-rendered in the schema's format.
+    let isWorkbook: Bool
+}
+
 struct ImportPlan {
     let source: ImportSource
     let schema: ResolvedSchema
@@ -109,6 +118,8 @@ struct ImportPlan {
     /// EVERY row in file order, including the ones that failed. A row that vanishes from the review
     /// is a row the user cannot reason about.
     let rows: [ImportRow]
+    /// The rows as the engine first read them, kept so a re-plan never re-reads the bytes (B7).
+    var table: ImportTable? = nil
 
     var insertableRows: [ImportRow] { rows.filter { $0.disposition.isIncludedByDefault } }
     var failedRows: [ImportRow] { rows.filter { $0.disposition.isFailure } }

@@ -28081,6 +28081,150 @@
           }
         }
       }
+    },
+    "import.review.error.balanceLine": {
+      "comment": "Import (2.0 step 0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balance line, not a transaction"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linha de saldo, não é um lançamento"
+          }
+        }
+      }
+    },
+    "import.mapping.field.headerRow": {
+      "comment": "Import (2.0 step 0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First row is a header"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Primeira linha é o cabeçalho"
+          }
+        }
+      }
+    },
+    "import.mapping.headerRow.yes": {
+      "comment": "Import (2.0 step 0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yes"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sim"
+          }
+        }
+      }
+    },
+    "import.mapping.headerRow.no": {
+      "comment": "Import (2.0 step 0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não"
+          }
+        }
+      }
+    },
+    "import.mapping.field.numberFormat": {
+      "comment": "Import (2.0 step 0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number format"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formato dos números"
+          }
+        }
+      }
+    },
+    "import.mapping.field.debitColumn": {
+      "comment": "Import (2.0 step 0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Money out column"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coluna de saídas"
+          }
+        }
+      }
+    },
+    "import.mapping.field.creditColumn": {
+      "comment": "Import (2.0 step 0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Money in column"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coluna de entradas"
+          }
+        }
+      }
+    },
+    "import.mapping.field.flagColumn": {
+      "comment": "Import (2.0 step 0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "D/C column"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coluna D/C"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

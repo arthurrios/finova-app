@@ -25,7 +25,9 @@ struct MatchKey: Hashable {
 
 struct DuplicateIndex {
 
-    private var exact: [MatchKey: Int] = [:]
+    /// Every ledger row per key, oldest id first. A key can hold twins: two R$ 8,00 coffees on one
+    /// day. Count-aware matching (B5) needs all of them, not the last one written.
+    private var exact: [MatchKey: [Int]] = [:]
     /// Bucketed by (day, signed cents) so the ±3-day fuzzy scan touches a handful of rows rather
     /// than the whole ledger.
     private var byDayAndAmount: [Int: [(id: Int, dayStart: Int, title: String, tokens: Set<String>)]] = [:]
@@ -43,7 +45,8 @@ struct DuplicateIndex {
             let signed = Self.signedCents(amount: transaction.amount, type: transaction.type)
             let normalized = transaction.title.normalizedForSearch()
 
-            exact[MatchKey(dayStart: day, signedCents: signed, normalizedTitle: normalized)] = id
+            exact[MatchKey(dayStart: day, signedCents: signed, normalizedTitle: normalized), default: []]
+                .append(id)
             byDayAndAmount[signed, default: []].append(
                 (id: id, dayStart: day, title: transaction.title,
                  tokens: TitleSimilarity.tokens(of: transaction.title)))
@@ -63,7 +66,13 @@ struct DuplicateIndex {
     }
 
     func exactMatch(dayStart: Int, signedCents: Int, normalizedTitle: String) -> Int? {
-        exact[MatchKey(dayStart: dayStart, signedCents: signedCents, normalizedTitle: normalizedTitle)]
+        exactMatches(MatchKey(dayStart: dayStart, signedCents: signedCents,
+                              normalizedTitle: normalizedTitle)).first
+    }
+
+    /// All ledger rows with this exact key.
+    func exactMatches(_ key: MatchKey) -> [Int] {
+        exact[key] ?? []
     }
 
     /// Same amount to the cent, within a few days, and a similar title.

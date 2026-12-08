@@ -102,15 +102,15 @@ enum CSVImportEngine {
         }
 
         var schema = inferred.schema
+        var confidence = inferred.confidence
+        var dataRows = inferred.dataRows
         if cameFromWorkbook {
-            // The workbook readers render numbers themselves, with a POSIX decimal point and no
-            // grouping — so the format is KNOWN and must not be re-inferred. It cannot be inferred
-            // reliably either: a value like `-50.5` has a one-digit fraction, matches neither the
-            // two-digit decimal nor the three-digit grouping pattern, and the fallback to the device
-            // locale then reads that dot as a THOUSANDS separator under pt-BR. Fifty and a half
-            // becomes five hundred and five.
-            schema.numberFormat = .enUS
+            let resolved = WorkbookNumberFormat.resolve(rows: dataRows, schema: schema)
+            schema.numberFormat = resolved.format
+            confidence.numberFormat = resolved.confidence
+            dataRows = resolved.rows
         }
+        let table = ImportTable(rows: rows, isWorkbook: cameFromWorkbook)
 
         let source = ImportSource(
             filename: input.filename,
@@ -123,38 +123,68 @@ enum CSVImportEngine {
         let planner = ImportPlanner(
             existing: input.existing, alreadyImported: input.alreadyImported)
 
-        return planner.plan(
-            rows: inferred.dataRows, schema: schema,
-            confidence: inferred.confidence, source: source)
+        var plan = planner.plan(
+            rows: dataRows, schema: schema,
+            confidence: confidence, source: source)
+        plan.table = table
+        return plan
     }
 
-    /// Re-plans the same file under a schema the user corrected on the mapping screen.
+    /// The parts of a schema the mapping screen can show the user.
+    enum SchemaAspect: CaseIterable {
+        case dateFormat, numberFormat, signConvention, columnRoles
+    }
+
+    /// Re-plans under a schema the user corrected on the mapping screen.
     ///
     /// A full recompute rather than a patch: changing the date format can change which rows parse at
     /// all, which are duplicates, and which fail. Overrides survive because they are keyed by a
     /// fingerprint over the raw bytes, not by position.
+    ///
+    /// B7: this re-uses the rows `makePlan` already read (`plan.table`). It never re-reads the
+    /// bytes. Re-reading them as CSV text decoded workbooks as Latin-1 garbage, lost the delimiter
+    /// retry (every row one cell), and shifted line numbers — and so fingerprints — on `sep=;`
+    /// files.
+    ///
+    /// B11: only the aspects the user was SHOWN (`confirmed`) become proof. An aspect the screen did
+    /// not show keeps its inferred score, so its warning and its review-screen decision stay.
+    static func replan(
+        _ previous: ImportPlan, schema: ResolvedSchema,
+        confirmed: Set<SchemaAspect> = Set(SchemaAspect.allCases),
+        alreadyImported: Set<String>, existing: [Transaction]
+    ) throws -> ImportPlan {
+        guard let table = previous.table else {
+            throw ImportError.notTabular(details: "no rows to re-plan")
+        }
+
+        var rows = Array(table.rows.dropFirst(schema.preambleRows)).filter { row in
+            !row.cells.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+        }
+        if schema.hasHeaderRow, !rows.isEmpty { rows.removeFirst() }
+        if table.isWorkbook {
+            rows = WorkbookNumberFormat.render(
+                rows: rows, columns: WorkbookNumberFormat.moneyColumns(schema), format: schema.numberFormat)
+        }
+
+        var confidence = previous.confidence
+        let byUser = SubConfidence.proof("confirmed by the user")
+        if confirmed.contains(.dateFormat) { confidence.dateFormat = byUser }
+        if confirmed.contains(.signConvention) { confidence.signConvention = byUser }
+        if confirmed.contains(.numberFormat) { confidence.numberFormat = byUser }
+        if confirmed.contains(.columnRoles) { confidence.columnRoles = byUser }
+
+        let planner = ImportPlanner(existing: existing, alreadyImported: alreadyImported)
+        var plan = planner.plan(
+            rows: rows, schema: schema, confidence: confidence, source: previous.source)
+        plan.table = table
+        return plan
+    }
+
+    /// Re-plans a file from its bytes. Reads the file ONCE through `makePlan` (B7), then re-plans
+    /// from the rows it read.
     static func replan(_ input: Input, schema: ResolvedSchema) throws -> ImportPlan {
-        let plan = try makePlan(input)
-        guard let decoded = EncodingSniffer.decode(input.data) else { throw ImportError.notTextual }
-
-        let detection = DelimiterSniffer.sniff(decoded.text)
-        let rows = try CSVTokenizer.tokenize(decoded.text, dialect: detection.dialect)
-        let (modalCount, _) = CSVTokenizer.modalFieldCount(rows)
-        var shaped = rows.filter { $0.cells.count == modalCount }
-        if schema.hasHeaderRow, !shaped.isEmpty { shaped.removeFirst() }
-
-        // The user resolved whatever the inferencer was unsure about, so those aspects are now
-        // settled by definition — otherwise every row would stay parked in `.needsDecision`.
-        var confidence = plan.confidence
-        confidence.dateFormat = .proof("confirmed by the user")
-        confidence.signConvention = .proof("confirmed by the user")
-        confidence.numberFormat = .proof("confirmed by the user")
-        confidence.columnRoles = .proof("confirmed by the user")
-
-        let planner = ImportPlanner(
-            existing: input.existing, alreadyImported: input.alreadyImported)
-        return planner.plan(
-            rows: shaped, schema: schema, confidence: confidence, source: plan.source)
+        try replan(makePlan(input), schema: schema,
+                   alreadyImported: input.alreadyImported, existing: input.existing)
     }
 
     /// Maps a workbook failure onto the user-facing error, keeping the cause visible.
@@ -214,5 +244,85 @@ enum CSVImportEngine {
 
     static func sha256(of data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// The number format of a workbook's money columns (B1).
+///
+/// A NUMBER cell is rendered by the readers with a POSIX dot and no grouping (`-50.5`), so for those
+/// the format is known: en-US. It cannot be inferred either: `-50.5` has a one-digit fraction, and
+/// the locale fallback under pt-BR reads that dot as a THOUSANDS separator.
+///
+/// A TEXT cell (a shared string in XLSX, LABEL/LABELSST in XLS) keeps the bank's own `-120,50`.
+/// Forcing en-US on it read the comma as grouping: -120,50 became -12,050.00.
+///
+/// So: all number cells → en-US. Any text cells → infer the format from the TEXT, as the CSV path
+/// does, and re-render the number cells in that format so the whole column reads one way.
+enum WorkbookNumberFormat {
+
+    struct Result {
+        let format: NumberFormatSpec
+        let confidence: SubConfidence
+        let rows: [CSVTokenizer.Row]
+    }
+
+    static let moneyRoles: Set<ColumnRole> = [.amount, .debit, .credit, .balance]
+
+    static func moneyColumns(_ schema: ResolvedSchema) -> [Int] {
+        schema.roles.filter { moneyRoles.contains($0.value) }.map(\.key)
+    }
+
+    static func resolve(rows: [CSVTokenizer.Row], schema: ResolvedSchema) -> Result {
+        let columns = moneyColumns(schema)
+        var textValues: [String] = []
+        for row in rows {
+            for column in columns where !row.numericCells.contains(column) {
+                guard let value = row.cells[safe: column],
+                      !value.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+                textValues.append(value)
+            }
+        }
+
+        guard !textValues.isEmpty else {
+            return Result(format: .enUS,
+                          confidence: .proof("the workbook stores these amounts as numbers"),
+                          rows: rows)
+        }
+
+        let (format, proven) = AmountParser.detectFormat(in: textValues)
+        let rewritten = render(rows: rows, columns: columns, format: format)
+        return Result(
+            format: format,
+            confidence: proven
+                ? .proof("a value carries both separators, so the order is fixed")
+                : .weak("no value carries both separators — the decimal mark is inferred"),
+            rows: rewritten)
+    }
+
+    /// Re-renders the NUMBER cells of `columns` in `format`, so they read the same way as the text
+    /// cells beside them. Number cells are rendered by the readers with a POSIX dot.
+    static func render(
+        rows: [CSVTokenizer.Row], columns: [Int], format: NumberFormatSpec
+    ) -> [CSVTokenizer.Row] {
+        rows.map { row -> CSVTokenizer.Row in
+            let numeric = row.numericCells.intersection(columns)
+            guard !numeric.isEmpty else { return row }
+            var cells = row.cells
+            for column in numeric {
+                guard let value = cells[safe: column],
+                      let parsed = try? AmountParser.parse(value, format: .enUS) else { continue }
+                cells[column] = render(cents: parsed.cents, format: format)
+            }
+            var copy = CSVTokenizer.Row(line: row.line, cells: cells)
+            copy.numericCells = row.numericCells.subtracting(numeric)
+            return copy
+        }
+    }
+
+    /// Cents as `-1234,56` (or `-1234.56`): the decimal mark of `format`, no grouping.
+    static func render(cents: Int, format: NumberFormatSpec) -> String {
+        let sign = cents < 0 ? "-" : ""
+        let magnitude = abs(cents)
+        return "\(sign)\(magnitude / 100)\(format.decimalSeparator)\(String(format: "%02d", magnitude % 100))"
     }
 }
