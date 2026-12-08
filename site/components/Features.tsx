@@ -98,7 +98,7 @@ export function Features({ d }: { d: Dict }) {
             <Mark size={28} />
             <h2 className="h2">{t.title}</h2>
           </div>
-          <PillReveal>{(open) => <HistoryBars open={open} months={d.lang === 'pt' ? ['Dez', 'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov'] : ['Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov']} label={d.lang === 'pt' ? 'Histórico: gastos de 12 meses comparados ao plano' : 'History: 12 months of spending against the plan'} />}</PillReveal>
+          <PillReveal tone="light">{(open) => <HistoryBars open={open} lang={d.lang} />}</PillReveal>
         </div>
         <div className="feats-grid">
           <div className="feat">

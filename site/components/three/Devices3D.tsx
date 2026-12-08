@@ -187,7 +187,8 @@ function Scene({ screens, progress, onFold }: { screens: { ipad: string; phone: 
 
   useFrame((state, dt) => {
     const p = progress.get();
-    const target = reduce ? 1 : THREE.MathUtils.clamp((p - 0.28) / 0.3, 0, 1);
+    // Stay closed while the panel comes in; open once it is near the middle of the screen.
+    const target = reduce ? 1 : THREE.MathUtils.clamp((p - 0.44) / 0.16, 0, 1);
     const k = 1 - Math.pow(0.002, dt);
     fold.current = ease(fold.current, target, k * 0.8);
     const open = fold.current > 0.5;
