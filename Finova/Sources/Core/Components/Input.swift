@@ -649,6 +649,13 @@ class Input: UIView {
     textField.tintColor = .clear
   }
 
+  /// The category a picker value names, or nil when the value is plain text (a card name, a day,
+  /// a brand). Only a default or a live category of this user counts: `stored()` accepts any
+  /// text, which turned a card name into "Unknown category".
+  static func pickerCategory(_ value: String) -> TransactionCategory? {
+    TransactionCategory.lookup(value)
+  }
+
   /// Updates the picker values for picker-type inputs
   func updatePickerValues(_ values: [String]) {
     self.pickerValues = values
@@ -667,7 +674,7 @@ class Input: UIView {
 
     // Update the text field with the selected value
     let key = rawValues[index]
-    if let categoryEnum = TransactionCategory.stored(key) {
+    if let categoryEnum = Self.pickerCategory(key) {
       textField.text = categoryEnum.description
     } else {
       let human = key
@@ -690,7 +697,7 @@ class Input: UIView {
     if let rawValues = pickerValues {
       let raw = rawValues[selectedPickerIndex]
 
-      if let cat = TransactionCategory.stored(raw) {
+      if let cat = Self.pickerCategory(raw) {
         textField.text = cat.description
       } else {
         let human =
@@ -812,7 +819,7 @@ extension Input: UIPickerViewDataSource, UIPickerViewDelegate {
   {
     if let rawValues = pickerValues {
       let key = rawValues[row]
-      if let cat = TransactionCategory.stored(key) {
+      if let cat = Self.pickerCategory(key) {
         return cat.description
       }
       return key.capitalized
@@ -834,7 +841,7 @@ extension Input: UIPickerViewDataSource, UIPickerViewDelegate {
       selectedPickerIndex = row
       let key = rawValues[row]
 
-      if let categoryEnum = TransactionCategory.stored(key) {
+      if let categoryEnum = Self.pickerCategory(key) {
         textField.text = categoryEnum.description
       } else {
         let human =
