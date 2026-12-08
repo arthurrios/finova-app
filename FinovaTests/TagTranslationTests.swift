@@ -147,6 +147,42 @@ final class TagTranslationTests: XCTestCase {
         XCTAssertEqual(displayName(of: tag), "Essenciais")
     }
 
+    // MARK: - Casing (Apple often answers in lower case)
+
+    func testATranslatedTagGetsACapitalFirstLetterInPortuguese() async {
+        let tag = makeTag("Home Maintenance")
+        fake.translationsByText["Home Maintenance"] = "manutenção da casa"
+
+        await makeCoordinator().runPassNow()
+
+        XCTAssertEqual(displayName(of: tag), "Manutenção da casa", "first letter only, rest as given")
+        let placeholder = service.tags.first { $0.id == tag.id }?
+            .displayName(in: portuguese, cache: cache, isEnabled: true, ignoringOverride: true)
+        XCTAssertEqual(placeholder, "Manutenção da casa", "the edit screen's automatic name too")
+    }
+
+    func testATranslatedTagIsTitleCaseInEnglish() async {
+        let english = Locale.Language(identifier: "en-US")
+        let tag = makeTag("Comida do cachorro", source: "pt-BR")
+        fake.translationsByText["Comida do cachorro"] = "food for the dog"
+
+        await makeCoordinator(language: english).runPassNow()
+
+        XCTAssertEqual(displayName(of: tag, in: english), "Food for the Dog")
+    }
+
+    func testTheTypedTagNameAndTheUsersFixStayAsWritten() async {
+        let typed = makeTag("moradia", source: "pt-BR")
+        XCTAssertEqual(displayName(of: typed), "moradia", "a name in the phone's language is shown as typed")
+
+        let tag = makeTag("Essentials")
+        fake.translationsByText["Essentials"] = "essenciais"
+        await makeCoordinator().runPassNow()
+        cache.setOverride("básicos", forTagId: tag.id, language: "pt")
+
+        XCTAssertEqual(displayName(of: tag), "básicos", "the user's fix is shown as written")
+    }
+
     func testSkipsATagAlreadyInTheTargetLanguage() async {
         makeTag("Moradia", source: "pt-BR")
 

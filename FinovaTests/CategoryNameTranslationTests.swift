@@ -270,7 +270,7 @@ final class CategoryNameTranslationTests: XCTestCase {
     }
 
     func testTranslationsAreCasedLikeTheDefaultNames() {
-        let cased = CategoryNameTranslation.casedLikeDefaultNames
+        let cased = AllocationTag.casedLikeDefaultNames
         XCTAssertEqual(cased("home maintenance", english), "Home Maintenance", "English: Title Case")
         XCTAssertEqual(cased("food for the dog", english), "Food for the Dog", "small words stay small")
         XCTAssertEqual(cased("and more", english), "And More", "the first word is always raised")
