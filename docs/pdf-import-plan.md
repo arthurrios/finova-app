@@ -550,7 +550,11 @@ Per bank (lowered by Arthur on 2026-12-08, because the variant generator in §8.
   case the first file did not have (extra or virtual card, refund, "próximas faturas").
 - If the bank locks its PDFs: 1 locked PDF.
 - Scanned PDFs: we make our own from the clean files (§8.2), none needed.
-- Consecutive months are no longer required: the generator makes "next month" from one file.
+- **For §6.4 (scheduled rows):** if the bank prints scheduled payments in the extrato
+  ("Lançamentos futuros", "Agendamentos"), 1 extrato that shows at least one. A friend can
+  schedule a small PIX before downloading. The generator cannot make this block.
+- Consecutive months are no longer required for faturas: the generator makes "next month"
+  from one file.
   For BTG only, where Arthur has his own history, 2 real faturas in a row are used once to check
   that the generated "next month" matches what the bank really prints.
 
@@ -577,7 +581,7 @@ Where: a private folder OUTSIDE the repo, e.g. `~/FinovaPrivateFixtures/<bank>/`
 2. **Base fixture.** For each cleaned PDF, Arthur checks it once, and we write its
    expected-rows JSON by hand (date, title, amount, card section, parcela, kind). The §5
    reconciler must agree with that JSON. The cleaned PDF and its JSON are committed.
-3. **Variant generator** (`tools/pdf-fixtures/variants`, built in step 4c, before the bank profiles that use it). It reuses the
+3. **Variant generator** (`tools/pdf-fixtures/variants`, built in step 3b, before the steps whose tests use it: 4, 4b and 5). It reuses the
    clean-up code (MuPDF in place) on a base fixture, with a fixed seed, and writes each variant
    together with its own expected-rows JSON, because it knows what it wrote. Variants:
    - **New amounts:** every row amount random, totals and balances rebuilt (same planner as the
@@ -588,9 +592,14 @@ Where: a private folder OUTSIDE the repo, e.g. `~/FinovaPrivateFixtures/<bank>/`
      the rest of the page stays the bank's.
    - **Next month:** dates move one month, the statement header dates follow, "parcela n/m"
      becomes "n+1/m" (rows at m/m drop out), and a few new purchases are added. Tests the §6.3
-     "create the series, then match it" flow and §6.4 scheduled rows without a second real file.
+     "create the series, then match it" flow without a second real file. It does NOT make
+     scheduled rows ("Lançamentos futuros"): that block is a layout part only a real extrato can
+     show (see §8.1).
    - **Year turn:** a December purchase on a January fatura, to test the year rule (§4.3).
-   Variants are made in test setup from the committed base and seed, so they are not committed.
+   The generator runs on Arthur's Mac (Node + MuPDF), not in test setup: iOS (XCTest) and Android
+   unit tests and CI then need no MuPDF. Its output (variant PDFs + expected-rows JSON) is
+   committed under `fixtures/pdf/<bank>/variants/`, passes the check script (item 6), and is
+   regenerated with the same seeds whenever a base fixture changes.
    **What it cannot do:** invent a layout part the bank prints that no real file showed us (a
    purchase abroad with USD and IOF, a refund line, an extra card section, "próximas faturas").
    A test built on a guess tests the guess, so those cases wait for a real file.
@@ -763,9 +772,9 @@ until step 8. iOS and Android are done in the same step so they do not drift.
 | 1 | PDF open + password + text with positions + debug dump. No rows yet | PDFKit | pdfbox-android | M |
 | 2 | Line builder + header reader + generic line parser + content fingerprint → `ImportPlan`. Extrato first | yes | yes | L |
 | 3 | Reconciler + review banner + new row badges | yes | yes | M |
+| 3b | Variant generator (§8.2 item 3): new amounts, more/fewer rows, next month, year turn; expected-rows JSON per variant | shared tool | shared tool | M |
 | 4 | Fatura: header, year rule, payment line, card sections (adicional/virtual), card picker, statement routing, same-card dedupe, paid-statement note, apply with card link | yes | yes | L |
 | 4b | Multi-month: series create + match (§6.3), scheduled rows, recurring match (§6.4), apply/undo with `import_matched_rows` (§6.5) | yes | yes | L |
-| 4c | Variant generator (§8.2 item 3): new amounts, more/fewer rows, next month, year turn; expected-rows JSON per variant | shared tool | shared tool | M |
 | 5 | Bank profiles: BTG (Arthur's own PDFs), then Nubank, then Banco do Brasil (friends' cleaned PDFs, §8.3) | yes | yes | S–M each |
 | 6 | OCR fallback for scanned pages | Vision | ML Kit v2 | M |
 | 7 | Model jobs (§4.4): rescue, second opinion, find sections + accuracy harness | iOS 26+ | — | L |
