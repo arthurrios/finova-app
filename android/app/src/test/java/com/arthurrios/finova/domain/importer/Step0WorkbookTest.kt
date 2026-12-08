@@ -2,6 +2,7 @@ package com.arthurrios.finova.domain.importer
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -77,5 +78,27 @@ class Step0WorkbookTest {
         // Without DATEMODE the same day is the 1900 serial.
         val plain = Biff8().bof().xfs().number(0, 0, 46218.0, xf = 1).number(1, 0, 1.0).eof().bytes()
         assertEquals("15/07/2026", Biff.rows(plain)[0].cells[0])
+    }
+
+    // ---- B2 ----
+
+    /** Debit rows have no last cell; credit rows have four. Nothing vanishes and no sign flips. */
+    @Test fun b2_raggedWorkbookRowsArePaddedNotDropped() {
+        val data = Xlsx.build(
+            listOf(
+                listOf(t("Data"), t("Descrição"), t("Débito"), t("Crédito")),
+                listOf(t("01/07/2026"), t("MERCADO FAKE"), n(10.0)),
+                listOf(t("02/07/2026"), t("PADARIA FAKE"), n(20.0)),
+                listOf(t("03/07/2026"), t("SALARIO FAKE"), null, n(500.0)),
+                listOf(t("04/07/2026"), t("LOJA FAKE"), n(30.0)),
+                listOf(t("05/07/2026"), t("FARMACIA FAKE"), n(40.0)),
+                listOf(t("06/07/2026"), t("REEMBOLSO FAKE"), null, n(15.0)),
+            ),
+        )
+        val result = plan(data)
+        assertEquals(6, result.rows.size)
+        assertTrue(result.failedRows.isEmpty())
+        assertEquals(SignConvention.SeparateDebitCredit, result.schema.signConvention)
+        assertEquals(listOf(-1_000L, -2_000L, 50_000L, -3_000L, -4_000L, 1_500L), result.rows.map { it.parsed?.signedCents })
     }
 }

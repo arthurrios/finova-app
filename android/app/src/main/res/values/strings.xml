@@ -779,7 +779,7 @@
     <string name="import_review_error_bad_amount">Could not read the amount “%s”</string>
     <string name="import_review_error_bad_date">Could not read the date “%s”</string>
     <string name="import_review_error_missing_field">A required column is empty</string>
-    <string name="import_review_error_short_row">Row has too few columns</string>
+    <string name="import_review_error_short_row">This row has %1$d columns; the file has %2$d</string>
     <string name="import_review_error_zero_amount">Amount is zero</string>
     <string name="import_review_section_duplicates">Skipped as duplicates</string>
     <string name="import_review_section_duplicates_footer">These already look like transactions you have. Tap one to add it anyway.</string>

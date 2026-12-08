@@ -35,6 +35,8 @@ sealed interface RowError {
     data object ZeroAmount : RowError
     data class MissingField(val role: ColumnRole) : RowError
     data object AmountOutOfRange : RowError
+    /** The row has a different number of cells than the table (iOS `shortRow(expected:got:)`). */
+    data class ShortRow(val expected: Int, val got: Int) : RowError
 }
 
 /** What must be decided before a row can go in. */

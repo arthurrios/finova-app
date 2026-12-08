@@ -765,6 +765,7 @@ private fun badge(row: ImportRow): String? {
             RowError.ZeroAmount -> stringResource(R.string.import_review_error_zero_amount)
             is RowError.MissingField -> stringResource(R.string.import_review_error_missing_field)
             RowError.AmountOutOfRange -> stringResource(R.string.import_review_error_amount_out_of_range)
+            is RowError.ShortRow -> stringResource(R.string.import_review_error_short_row, error.got, error.expected)
         }
         Disposition.Insert -> Unit
     }

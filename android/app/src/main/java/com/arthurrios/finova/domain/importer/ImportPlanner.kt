@@ -22,7 +22,11 @@ class ImportPlanner(
     private val duplicates = DuplicateIndex(existing)
     private val categorizer = DeterministicCategorizer(existing, rules, categoryNames)
 
-    fun plan(rows: List<SourceRow>, schema: ResolvedSchema, confidence: InferenceConfidence, source: ImportSource): ImportPlan {
+    /**
+     * @param columnCount the table's width: a row of another width is a failed [RowError.ShortRow]
+     *   (an unquoted delimiter, a cut line), shown rather than dropped. Null skips the check.
+     */
+    fun plan(rows: List<SourceRow>, schema: ResolvedSchema, confidence: InferenceConfidence, source: ImportSource, columnCount: Int? = null): ImportPlan {
         // The first of identical rows wins the slot; the rest are flagged but still imported.
         val seenInFile = HashMap<DuplicateIndex.Key, Int>()
         val numberUnproven = confidence.numberFormat.score < 0.9
@@ -32,6 +36,9 @@ class ImportPlanner(
         val planned = rows.map { row ->
             val fingerprint = fingerprint(source.sha256, row.line, row.cells)
             val warnings = mutableListOf<RowWarning>()
+            if (columnCount != null && row.cells.size != columnCount) {
+                return@map ImportRow(row.line, row.cells, fingerprint, null, Disposition.Failed(RowError.ShortRow(columnCount, row.cells.size)), null, warnings)
+            }
             val parsed = parse(row, schema, warnings)
                 ?: return@map ImportRow(row.line, row.cells, fingerprint, null, Disposition.Failed(failureReason(row, schema)), null, warnings)
             if (numberUnproven) warnings += RowWarning.AmbiguousNumberFormat

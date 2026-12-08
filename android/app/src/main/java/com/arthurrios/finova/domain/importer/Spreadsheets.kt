@@ -64,6 +64,18 @@ internal object SpreadsheetCell {
         return java.math.BigDecimal(value).round(java.math.MathContext(10)).stripTrailingZeros().toPlainString()
     }
 
+    /**
+     * Every non-empty row padded to the widest row. A sheet's rows end at their last filled cell, so
+     * a debit row with an empty credit cell is one cell short; left ragged, the modal-width filter
+     * dropped every credit row and the header without a trace.
+     */
+    fun padded(rows: List<SourceRow>): List<SourceRow> {
+        val width = rows.maxOfOrNull { it.cells.size } ?: return rows
+        return rows.map { row ->
+            if (row.cells.isEmpty() || row.cells.size == width) row else row.copy(cells = row.cells + List(width - row.cells.size) { "" })
+        }
+    }
+
     /** Built-in number formats 14-22 and 45-47 are dates and times; custom ones (164+) are read by code. */
     val BuiltInDateFormats = (14..22).toSet() + (45..47).toSet()
 
@@ -106,7 +118,7 @@ internal object XlsxReader {
         // The first sheet that holds data: banks often lead with a cover sheet.
         for (name in sheets) {
             val rows = sheet(files.getValue(name), shared, dateStyles, date1904)
-            if (rows.size >= 2) return rows
+            if (rows.size >= 2) return SpreadsheetCell.padded(rows)
         }
         throw SpreadsheetError.EmptyWorkbook
     }
@@ -484,11 +496,13 @@ internal object Biff {
         throw SpreadsheetError.EmptyWorkbook
     }
 
-    private fun assemble(cells: Map<Int, Map<Int, String>>): List<SourceRow> = cells.mapNotNull { (row, columns) ->
-        val highest = columns.keys.maxOrNull() ?: return@mapNotNull null
-        // BIFF rows are 0-based; +1 is the line the user sees.
-        SourceRow(row + 1, (0..highest).map { columns[it] ?: "" })
-    }
+    private fun assemble(cells: Map<Int, Map<Int, String>>): List<SourceRow> = SpreadsheetCell.padded(
+        cells.mapNotNull { (row, columns) ->
+            val highest = columns.keys.maxOrNull() ?: return@mapNotNull null
+            // BIFF rows are 0-based; +1 is the line the user sees.
+            SourceRow(row + 1, (0..highest).map { columns[it] ?: "" })
+        },
+    )
 
     /** RK: two flag bits, then a truncated double or a 30-bit integer, maybe divided by 100. */
     private fun rk(raw: Long): Double {

@@ -33,7 +33,40 @@ object SchemaInferencer {
         /** The data rows, preamble and header removed. */
         val dataRows: List<SourceRow>,
         val headerRow: SourceRow?,
+        /**
+         * Rows after the start whose width differs from the table's: shown as failed rows
+         * ([RowError.ShortRow]), never dropped silently.
+         */
+        val malformedRows: List<SourceRow> = emptyList(),
+        /** The table's column count. */
+        val columnCount: Int = 0,
     )
+
+    /** How a table's rows divide: what comes before the start, the header, data, and odd-width rows. */
+    class Layout(
+        val width: Int,
+        /** Raw rows before the header (or the first data row): the bank's preamble. */
+        val preambleRows: Int,
+        val headerRow: SourceRow?,
+        val dataRows: List<SourceRow>,
+        val malformedRows: List<SourceRow>,
+    )
+
+    private fun SourceRow.isBlank() = cells.all { it.isBlank() }
+
+    /**
+     * Splits rows under a known start: [preambleRows] raw rows skipped, an optional header, then data.
+     * Used by the replan too, so the mapping screen reads the rows exactly as inference did.
+     */
+    fun split(rows: List<SourceRow>, width: Int, preambleRows: Int, hasHeader: Boolean): Layout {
+        val body = rows.drop(preambleRows).filterNot { it.isBlank() }
+        val header = if (hasHeader) body.firstOrNull() else null
+        val rest = if (hasHeader) body.drop(1) else body
+        return Layout(width, preambleRows, header, rest.filter { it.cells.size == width }, rest.filter { it.cells.size != width })
+    }
+
+    /** The table width: the modal width of the non-blank rows. */
+    fun tableWidth(rows: List<SourceRow>): Int = CsvTokenizer.modalFieldCount(rows.filterNot { it.isBlank() }).first
 
     /** Accent- and case-folded before matching. */
     private val Keywords: Map<ColumnRole, List<String>> = mapOf(
@@ -58,17 +91,18 @@ object SchemaInferencer {
      */
     fun infer(rows: List<SourceRow>, valueFormat: NumberFormatSpec = NumberFormatSpec.PtBR): Result? {
         if (rows.isEmpty()) return null
-        val (modalCount, _) = CsvTokenizer.modalFieldCount(rows)
+        val modalCount = tableWidth(rows)
         if (modalCount < 2) return null
 
-        // Preamble and summary lines are exactly the rows that disagree with the modal width.
-        val shaped = rows.filter { it.cells.size == modalCount }
-        if (shaped.isEmpty()) return null
-        val preambleRows = rows.takeWhile { it.cells.size != modalCount }.size
+        // Preamble lines are the rows before the first row of the table's width.
+        val preambleRows = rows.indexOfFirst { it.cells.size == modalCount && !it.isBlank() }
+        if (preambleRows < 0) return null
+        val shaped = rows.drop(preambleRows).filter { it.cells.size == modalCount && !it.isBlank() }
 
         val (hasHeader, headerConfidence) = detectHeader(shaped)
-        val headerRow = if (hasHeader) shaped.first() else null
-        val dataRows = if (hasHeader) shaped.drop(1) else shaped
+        val layout = split(rows, modalCount, preambleRows, hasHeader)
+        val headerRow = layout.headerRow
+        val dataRows = layout.dataRows
         if (dataRows.isEmpty()) return null
 
         val profiles = (0 until modalCount).map { profile(it, headerRow?.cells?.getOrNull(it), dataRows, valueFormat) }
@@ -148,6 +182,8 @@ object SchemaInferencer {
             profiles = profiles,
             dataRows = dataRows,
             headerRow = headerRow,
+            malformedRows = layout.malformedRows,
+            columnCount = modalCount,
         )
     }
 

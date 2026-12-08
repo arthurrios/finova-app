@@ -774,7 +774,7 @@
     <string name="import_review_error_bad_amount">Não foi possível ler o valor “%s”</string>
     <string name="import_review_error_bad_date">Não foi possível ler a data “%s”</string>
     <string name="import_review_error_missing_field">Uma coluna obrigatória está vazia</string>
-    <string name="import_review_error_short_row">Linha tem colunas de menos</string>
+    <string name="import_review_error_short_row">Esta linha tem %1$d colunas; o arquivo tem %2$d</string>
     <string name="import_review_error_zero_amount">Valor é zero</string>
     <string name="import_review_section_duplicates">Ignoradas como duplicadas</string>
     <string name="import_review_section_duplicates_footer">Estas já parecem transações que você tem. Toque em uma para adicioná-la mesmo assim.</string>

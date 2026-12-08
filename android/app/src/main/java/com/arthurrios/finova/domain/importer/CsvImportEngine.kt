@@ -37,7 +37,8 @@ object CsvImportEngine {
         // Inferring it fails: `-50.5` matches neither pattern, and pt-BR would read the dot as
         // thousands, so fifty and a half becomes five hundred and five.
         if (table.isWorkbook) schema = schema.copy(numberFormat = NumberFormatSpec.EnUS)
-        return planner(input).plan(inferred.dataRows, schema, inferred.confidence, source(input, table))
+        val rows = (inferred.dataRows + inferred.malformedRows).sortedBy { it.line }
+        return planner(input).plan(rows, schema, inferred.confidence, source(input, table), inferred.columnCount)
     }
 
     /**
@@ -48,11 +49,11 @@ object CsvImportEngine {
      */
     fun replan(input: Input, schema: ResolvedSchema, previous: ImportPlan): ImportPlan {
         val table = readTable(input.data)
-        val (modal, _) = CsvTokenizer.modalFieldCount(table.rows)
-        var shaped = table.rows.filter { it.cells.size == modal }
-        if (schema.hasHeaderRow && shaped.isNotEmpty()) shaped = shaped.drop(1)
+        val width = SchemaInferencer.tableWidth(table.rows)
+        val layout = SchemaInferencer.split(table.rows, width, schema.preambleRows, schema.hasHeaderRow)
+        val rows = (layout.dataRows + layout.malformedRows).sortedBy { it.line }
         // The user settled whatever inference was unsure about.
-        return planner(input).plan(shaped, schema, previous.confidence.confirmedByUser(), previous.source)
+        return planner(input).plan(rows, schema, previous.confidence.confirmedByUser(), previous.source, width)
     }
 
     private fun planner(input: Input) =
