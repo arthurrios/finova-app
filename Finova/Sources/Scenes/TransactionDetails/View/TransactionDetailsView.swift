@@ -1193,13 +1193,13 @@ final class TransactionDetailsView: UIView {
         // The purchase total stays the full amount — paying installments early changes WHEN the money
         // leaves, not what was bought. What is still owed goes in the separate "Remaining" row below.
         let totalValue = relatedInstallments.reduce(0) { $0 + $1.amount }
-        totalValueLabel.text = totalValue.maskedCurrencyString()
+        totalValueLabel.text = totalValue.maskedCurrencyString(in: viewModel.walletCurrency)
 
         // Remaining and "last installment" both read from the unsettled installments only: an
         // installment already paid early is neither still owed nor the series' last outstanding date.
         let outstanding = viewModel.getOutstandingInstallments()
         remainingValueLabel?.text =
-          outstanding.reduce(0) { $0 + $1.amount }.maskedCurrencyString()
+          outstanding.reduce(0) { $0 + $1.amount }.maskedCurrencyString(in: viewModel.walletCurrency)
 
         let lastInstallment = (outstanding.isEmpty ? relatedInstallments : outstanding)
           .max { $0.date < $1.date }

@@ -127,7 +127,12 @@ the same two column names, so the wallet copies that shape.
   Guard: existing R$ cards must give exactly the same statement totals. Tests that lock today's
   R$ statement totals land BEFORE any change to the statement code.
 - Q2 = yes: a split part repeats with its recurring income.
-- Q3–Q5: no answer yet; the picks above stand until told otherwise.
+- Q3–Q5 (Arthur, 2026-12-08, via the coordinator: "All Picks"):
+  - Q3: a deleted repeat month is a tombstone row (`is_deleted = 1`), so it syncs.
+  - Q4: a future wallet income freezes its "value then" rate when its day comes; until then the
+    screens show "≈" with today's rate.
+  - Q5: wallet reminders use their own buckets (`wallet_month_<cur>_<yyyy-m>`,
+    `wallet_reminder_<cur>_<yyyy-m>`), never the main month buckets.
 
 What Q2 already has, and what is left (checked in code at a0b48124):
 - Done: editing a recurring income's split for "this and next" / "all" writes the parts into every

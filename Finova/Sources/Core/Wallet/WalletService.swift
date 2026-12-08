@@ -192,8 +192,11 @@ final class WalletService {
   /// Changes an income or expense made in a wallet. A transfer leg is changed with
   /// `replaceTransfer`, which changes both legs.
   /// `kind` may switch an income to an expense or back (never to or from a transfer or adjustment).
+  /// `rule`, when given, moves `date` off a weekend and keeps the picked date (nil = leave the
+  /// stored rule alone and store `date` as it is).
   func updateEntry(
-    uuid: String, amountMinor: Int, date: Date, title: String?, category: String?, kind: WalletEntryKind? = nil
+    uuid: String, amountMinor: Int, date: Date, title: String?, category: String?, kind: WalletEntryKind? = nil,
+    rule: BusinessDayRule? = nil
   ) throws {
     guard let e = entry(uuid: uuid), e.transferUuid == nil else { throw WalletError.invalidSides }
     guard e.kind == .adjustment ? amountMinor != 0 : amountMinor > 0 else { throw WalletError.invalidAmount }
@@ -206,6 +209,15 @@ final class WalletService {
              sync_status = 'pending' WHERE uuid = ?;
       """, [amountMinor, Int(date.timeIntervalSince1970), title, category, newKind.rawValue, nowEpoch, uuid])
     else { throw WalletError.writeFailed }
+    if let rule {
+      let p = OccurrenceDateCalculator.pair(for: date, rule: rule, calendar: Self.calendar)
+      let shifts = rule != .exact
+      guard db.runStatement("""
+        UPDATE WalletEntries SET date = ?, business_day_rule = ?, unadjusted_date = ? WHERE uuid = ?;
+        """, [Int(p.adjusted.timeIntervalSince1970), shifts ? rule.rawValue : nil,
+              shifts ? Int(p.unadjusted.timeIntervalSince1970) : nil, uuid])
+      else { throw WalletError.writeFailed }
+    }
     changed()
   }
 
@@ -286,7 +298,8 @@ final class WalletService {
   @discardableResult
   func addEntry(
     walletUuid: String, kind: WalletEntryKind, amountMinor: Int, date: Date, title: String?,
-    category: String?, rateMicros: Int? = nil, counterAmountMinor: Int? = nil, costs: WalletCosts? = nil
+    category: String?, rateMicros: Int? = nil, counterAmountMinor: Int? = nil, costs: WalletCosts? = nil,
+    businessDayRule: BusinessDayRule? = nil, unadjustedDate: Date? = nil
   ) throws -> WalletEntry {
     guard kind == .income || kind == .expense || kind == .adjustment else { throw WalletError.invalidSides }
     guard kind == .adjustment ? amountMinor != 0 : amountMinor > 0 else { throw WalletError.invalidAmount }
@@ -295,7 +308,8 @@ final class WalletService {
       uuid: UUID().uuidString, walletUuid: walletUuid, kind: kind, amountMinor: amountMinor,
       date: Int(date.timeIntervalSince1970), title: title, category: category, transferUuid: nil,
       rateMicros: rateMicros, counterCurrency: counterAmountMinor == nil ? nil : mainCurrency,
-      counterAmountMinor: counterAmountMinor, costs: costs)
+      counterAmountMinor: counterAmountMinor, costs: costs, businessDayRule: businessDayRule,
+      unadjustedDate: unadjustedDate.map { Int($0.timeIntervalSince1970) })
     guard insert(entry) else { throw WalletError.writeFailed }
     changed()
     return entry

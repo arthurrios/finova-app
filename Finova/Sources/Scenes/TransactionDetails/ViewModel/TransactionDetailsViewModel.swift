@@ -277,7 +277,9 @@ final class TransactionDetailsViewModel {
 
   /// How many installments of this series could still be brought forward. Zero hides the entry point.
   func getPayableInstallmentCount() -> Int {
-    earlyPaymentService.payableInstallments(for: transaction).count
+    // Early payment moves installments between card statements; a wallet has none (yet).
+    guard walletCurrency == nil else { return 0 }
+    return earlyPaymentService.payableInstallments(for: transaction).count
   }
 
   /// True when this transaction is itself the debit created by an early payment.

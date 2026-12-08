@@ -1525,7 +1525,7 @@ extension WalletAccountView {
   func didRequestBalanceAdjustment() {
     guard let host else { return }
     let sheet = AdjustBalanceModalViewController(
-      currentBalance: service.balance(walletUuid: walletUuid), walletUuid: walletUuid)
+      currentBalance: service.balance(walletUuid: walletUuid, asOf: Date()), walletUuid: walletUuid)
     sheet.flowDelegate = WalletAdjustFlow.shared
     sheet.modalPresentationStyle = .overCurrentContext
     sheet.modalTransitionStyle = .crossDissolve

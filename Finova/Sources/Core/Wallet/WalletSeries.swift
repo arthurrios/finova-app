@@ -104,11 +104,12 @@ extension WalletService {
 
   /// Changes a series, with the main account's scopes. Repeat: this month (its own date, the
   /// month keeps its place), this and next months, or all (the picked day of month and rule
-  /// applied to each month). Installments: always all of them; `amountMinor` is the new total and
-  /// the edited installment moves to the picked month, the others keep their distance from it.
+  /// applied to each month). Installments: always all of them, as on the main sheet:
+  /// `amountMinor` is the new total, `pickedDate` the date of installment 1, and `installmentCount`
+  /// (when given) the new number of installments.
   func editSeries(
     entryUuid: String, scope: RecurringEditOption, amountMinor: Int, pickedDate: Date, rule: BusinessDayRule,
-    title: String?, category: String?, kind: WalletEntryKind
+    title: String?, category: String?, kind: WalletEntryKind, installmentCount: Int? = nil
   ) throws {
     guard let edited = entry(uuid: entryUuid), let info = edited.series else { throw WalletError.notFound }
     guard amountMinor > 0 else { throw WalletError.invalidAmount }
@@ -116,6 +117,9 @@ extension WalletService {
     let live = seriesEntries(seriesUuid: info.uuid)
 
     var updates: [(uuid: String, amount: Int, date: Date, unadjusted: Date, period: Int)] = []
+    var added: [WalletEntry] = []
+    var removed: [String] = []
+    var revived: [String] = []
     switch info.kind {
     case .recurring:
       for row in live {
@@ -132,16 +136,38 @@ extension WalletService {
         }
       }
     case .installments:
-      let count = info.totalInstallments ?? live.count
-      let start = Self.month(pickedDate.monthAnchor, plus: -((info.installmentNumber ?? 1) - 1))
-      for row in live {
-        guard let number = row.series?.installmentNumber else { continue }
+      let count = installmentCount ?? info.totalInstallments ?? live.count
+      guard count >= 2 else { throw WalletError.invalidAmount }
+      let start = pickedDate.monthAnchor
+      // Every row of the series, deleted ones too: a number that comes back reuses its own row.
+      let all = db.queryRows("SELECT * FROM WalletEntries WHERE series_uuid = ?;", [info.uuid])
+      var rowByNumber: [Int: (uuid: String, deleted: Bool)] = [:]
+      for r in all {
+        guard let n = r["installment_number"] as? Int, let u = r["uuid"] as? String else { continue }
+        rowByNumber[n] = (u, (r["is_deleted"] as? Int ?? 0) == 1)
+      }
+      for number in 1...count {
         let period = Self.month(start, plus: number - 1)
         let p = Self.pair(pickedDate, month: period, rule: rule)
-        updates.append((row.uuid, Self.installmentAmount(total: amountMinor, count: count, number: number),
-                        p.adjusted, p.unadjusted, period))
+        let amount = Self.installmentAmount(total: amountMinor, count: count, number: number)
+        if let row = rowByNumber[number] {
+          if row.deleted { revived.append(row.uuid) }
+          updates.append((row.uuid, amount, p.adjusted, p.unadjusted, period))
+        } else {
+          added.append(WalletEntry(
+            uuid: DeterministicIdentity.walletInstallment(seriesUuid: info.uuid, installmentNumber: number),
+            walletUuid: edited.walletUuid, kind: kind, amountMinor: amount, date: Int(p.adjusted.timeIntervalSince1970),
+            title: title, category: category, transferUuid: nil,
+            series: WalletSeriesInfo(
+              uuid: info.uuid, kind: .installments, period: period, installmentNumber: number,
+              totalInstallments: count, originalAmountMinor: amountMinor),
+            businessDayRule: rule, unadjustedDate: Int(p.unadjusted.timeIntervalSince1970),
+            creditCardUuid: edited.creditCardUuid))
+        }
       }
+      removed = rowByNumber.filter { $0.key > count && !$0.value.deleted }.map(\.value.uuid)
     }
+    let newTotal = info.kind == .installments ? (installmentCount ?? info.totalInstallments) : nil
 
     try batchingChanges {
       try db.inTransaction {
@@ -150,12 +176,23 @@ extension WalletService {
             UPDATE WalletEntries SET amount_minor = ?, date = ?, unadjusted_date = ?, series_period = ?,
                    business_day_rule = ?, title = ?, category = ?, kind = ?,
                    original_amount_minor = CASE WHEN series_kind = 'installments' THEN ? ELSE original_amount_minor END,
+                   total_installments = COALESCE(?, total_installments),
                    updated_at = ?, sync_status = 'pending'
              WHERE uuid = ?;
             """, [u.amount, Int(u.date.timeIntervalSince1970), Int(u.unadjusted.timeIntervalSince1970), u.period,
-                  rule.rawValue, title, category, kind.rawValue, amountMinor, nowEpochValue, u.uuid])
+                  rule.rawValue, title, category, kind.rawValue, amountMinor, newTotal, nowEpochValue, u.uuid])
           else { throw WalletError.writeFailed }
         }
+        for uuid in revived {
+          guard db.runStatement("UPDATE WalletEntries SET is_deleted = 0 WHERE uuid = ?;", [uuid])
+          else { throw WalletError.writeFailed }
+        }
+        for uuid in removed {
+          guard db.runStatement(
+            "UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending' WHERE uuid = ?;",
+            [nowEpochValue, uuid]) else { throw WalletError.writeFailed }
+        }
+        for row in added { guard insert(row) else { throw WalletError.writeFailed } }
       }
       notifyChanged()
     }

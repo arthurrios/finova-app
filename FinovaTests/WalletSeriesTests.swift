@@ -193,12 +193,36 @@ final class WalletSeriesTests: XCTestCase {
 
   func testEditInstallmentsChangesTheTotalForAll() throws {
     let rows = try wallets.addInstallments(draft(9_000, on: day(0, 10)), count: 3)
-    try wallets.editSeries(entryUuid: rows[1].uuid, scope: .currentSelection, amountMinor: 10_000, pickedDate: day(1, 10),
+    // The sheet hands over the date of installment 1, as on the main account.
+    try wallets.editSeries(entryUuid: rows[1].uuid, scope: .currentSelection, amountMinor: 10_000, pickedDate: day(0, 10),
                            rule: .exact, title: "TV", category: nil, kind: .expense)
     let live = wallets.seriesEntries(seriesUuid: rows[0].uuid)
     XCTAssertEqual(live.map(\.amountMinor), [3_334, 3_333, 3_333])
     XCTAssertTrue(live.allSatisfy { $0.title == "TV" && $0.series?.originalAmountMinor == 10_000 })
     XCTAssertEqual(live.map { $0.series?.period }, [month(0), month(1), month(2)])
+  }
+
+  func testEditInstallmentsChangesTheCount() throws {
+    let rows = try wallets.addInstallments(draft(9_000, on: day(0, 10)), count: 3)
+    let seriesUuid = rows[0].uuid
+    try wallets.editSeries(entryUuid: rows[0].uuid, scope: .all, amountMinor: 10_000, pickedDate: day(0, 10),
+                           rule: .exact, title: "TV", category: nil, kind: .expense, installmentCount: 5)
+    var live = wallets.seriesEntries(seriesUuid: seriesUuid)
+    XCTAssertEqual(live.map(\.amountMinor), [2_000, 2_000, 2_000, 2_000, 2_000])
+    XCTAssertTrue(live.allSatisfy { $0.series?.totalInstallments == 5 })
+    XCTAssertEqual(live.map { $0.series?.period }, (0..<5).map { month($0) })
+
+    try wallets.editSeries(entryUuid: rows[0].uuid, scope: .all, amountMinor: 10_000, pickedDate: day(0, 10),
+                           rule: .exact, title: "TV", category: nil, kind: .expense, installmentCount: 2)
+    live = wallets.seriesEntries(seriesUuid: seriesUuid)
+    XCTAssertEqual(live.map(\.amountMinor), [5_000, 5_000])
+    XCTAssertEqual(rowCount(seriesUuid), 5, "rows past the new count stay as deleted rows")
+
+    // Back up to 3: number 3 comes back on its own row, no duplicate.
+    try wallets.editSeries(entryUuid: rows[0].uuid, scope: .all, amountMinor: 9_000, pickedDate: day(0, 10),
+                           rule: .exact, title: "TV", category: nil, kind: .expense, installmentCount: 3)
+    XCTAssertEqual(wallets.seriesEntries(seriesUuid: seriesUuid).map(\.uuid), rows.map(\.uuid))
+    XCTAssertEqual(rowCount(seriesUuid), 5)
   }
 
   // MARK: - Delete

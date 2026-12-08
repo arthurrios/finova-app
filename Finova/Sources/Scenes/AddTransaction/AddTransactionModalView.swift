@@ -1145,12 +1145,6 @@ final class AddTransactionModalView: UIView {
   /// Keeps the selector title and the "effective date" hint in step with the rule, the picked date
   /// and the payment method.
   func updateBusinessDayUI() {
-    // A wallet entry keeps one exact date: wallets have no business-day rule (v1).
-    if lockedWalletCurrency != nil {
-      businessDayRuleButton.isHidden = true
-      effectiveDateHintLabel.isHidden = true
-      return
-    }
     // A card purchase's effective date is the statement due date, which the card owns — so the rule
     // has nothing to act on and the selector would be misleading.
     let isCreditCard = getSelectedCreditCardId() != nil
@@ -1268,6 +1262,28 @@ final class AddTransactionModalView: UIView {
       let isIncome = incomeSelectorButton.variant == .selected
       let picked = DateFormatter.fullDateFormatter.date(from: date) ?? Date()
       let when = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: picked) ?? picked
+      let walletCategory = categoryKey.isEmpty
+        ? (isIncome ? TransactionCategory.salary.key : TransactionCategory.miscellaneous.key) : categoryKey
+      // Editing a repeat or installments: the same scope question as the main sheet.
+      if let uuid = editingWalletEntryUuid, let entry = WalletService.shared.entry(uuid: uuid),
+         let info = entry.series {
+        let untitled = entry.title?.isEmpty != false && title == editingTransaction?.title
+        let count = info.kind == .installments ? Int(installmentsInputWithSuffix.textField.text ?? "") : nil
+        let save: (RecurringEditOption) -> Void = { [weak self] scope in
+          do {
+            try WalletService.shared.editSeries(
+              entryUuid: uuid, scope: scope, amountMinor: amount, pickedDate: when, rule: self?.selectedBusinessDayRule ?? .exact,
+              title: title.isEmpty || untitled ? nil : title, category: walletCategory,
+              kind: isIncome ? .income : .expense, installmentCount: count)
+            self?.delegate?.closeModal()
+          } catch {
+            self?.delegate?.handleError(title: "wallet.form.failed".localized, message: "")
+          }
+        }
+        // Installments change all of them with no question, as on the main sheet.
+        if info.kind == .installments { save(.all) } else { showWalletEditScopeAlert(perform: save) }
+        return
+      }
       // Editing: the amount is what the entry holds (the receiving fee came off when it was added).
       if let uuid = editingWalletEntryUuid {
         // Entrada / Saída may be switched while editing, as on a main-account row.
@@ -1278,7 +1294,7 @@ final class AddTransactionModalView: UIView {
           try WalletService.shared.updateEntry(
             uuid: uuid, amountMinor: amount, date: when, title: title.isEmpty || untitled ? nil : title,
             category: categoryKey.isEmpty ? WalletLedger.category(nil, type: type).key : categoryKey,
-            kind: type == .income ? .income : .expense)
+            kind: type == .income ? .income : .expense, rule: selectedBusinessDayRule)
           delegate?.closeModal()
         } catch {
           delegate?.handleError(title: "wallet.form.failed".localized, message: "")
@@ -1295,13 +1311,32 @@ final class AddTransactionModalView: UIView {
         counter = FxConversion.convert(
           fxAmount: net, currency: currency, rateMicros: quote.rateMicros, appCurrency: AppConfig.currencyCode)
       }
+      // A rate is known only for a day that already came; later months get theirs on that day.
+      if when > Date() { rate = nil; counter = nil }
       do {
-        try WalletService.shared.addEntry(
-          walletUuid: wallet.uuid, kind: isIncome ? .income : .expense, amountMinor: net, date: when,
-          title: title.isEmpty ? nil : title,
-          category: categoryKey.isEmpty ? (isIncome ? TransactionCategory.salary.key : TransactionCategory.miscellaneous.key) : categoryKey,
-          rateMicros: rate, counterAmountMinor: counter,
-          costs: fee > 0 ? WalletCosts(fixedFeeMinor: fee, fixedFeeCurrency: currency) : nil)
+        let draft = WalletService.SeriesDraft(
+          walletUuid: wallet.uuid, kind: isIncome ? .income : .expense, amountMinor: net, pickedDate: when,
+          rule: selectedBusinessDayRule, title: title.isEmpty ? nil : title, category: walletCategory,
+          rateMicros: rate, counterAmountMinor: counter)
+        switch transactionModelControl.getSelectedMode() {
+        case .recurring:
+          try WalletService.shared.addRecurring(draft)
+        case .installments:
+          // Installments split the full amount typed; no receiving fee (that is for incomes).
+          var whole = draft
+          whole.amountMinor = amount
+          try WalletService.shared.addInstallments(
+            whole, count: Int(installmentsInputWithSuffix.textField.text ?? "") ?? 1)
+        case .normal:
+          let adjusted = OccurrenceDateCalculator.pair(for: when, rule: selectedBusinessDayRule, calendar: .current)
+          try WalletService.shared.addEntry(
+            walletUuid: wallet.uuid, kind: isIncome ? .income : .expense, amountMinor: net,
+            date: adjusted.adjusted, title: title.isEmpty ? nil : title, category: walletCategory,
+            rateMicros: rate, counterAmountMinor: counter,
+            costs: fee > 0 ? WalletCosts(fixedFeeMinor: fee, fixedFeeCurrency: currency) : nil,
+            businessDayRule: selectedBusinessDayRule == .exact ? nil : selectedBusinessDayRule,
+            unadjustedDate: selectedBusinessDayRule == .exact ? nil : when)
+        }
         delegate?.closeModal()
       } catch {
         delegate?.handleError(title: "wallet.form.failed".localized, message: "")
@@ -1567,7 +1602,19 @@ final class AddTransactionModalView: UIView {
       paymentMethodSection.isHidden = true
       paymentMethodSection.removeFromSuperview()
     }
-    transactionModelControl.isHidden = true
+    // Repeat and installments work in a wallet too (docs/wallet-series-plan.md). Editing shows the
+    // edit layout, which has no mode control, as on the main account.
+    if editingEntryUuid != nil { transactionModelControl.isHidden = true }
+    // The edit sheet read the installment total and start from the main table, which has no wallet
+    // rows: fill them from the series instead.
+    if let uuid = editingEntryUuid, let info = WalletService.shared.entry(uuid: uuid)?.series,
+       info.kind == .installments {
+      let rows = WalletService.shared.seriesEntries(seriesUuid: info.uuid)
+      setTotalAmountForInstallment(info.originalAmountMinor ?? rows.reduce(0) { $0 + $1.amountMinor })
+      if let first = rows.first(where: { $0.series?.installmentNumber == 1 }) ?? rows.first {
+        setInitialDateForInstallment(Date(timeIntervalSince1970: TimeInterval(first.unadjustedDate ?? first.date)))
+      }
+    }
     selectedCurrency = currency
     moneyTextField.setCurrency(currency)
     moneyTextField.setCurrencyMenu(nil)
@@ -2012,6 +2059,25 @@ final class AddTransactionModalView: UIView {
 
   func isInEditMode() -> Bool {
     return isEditMode
+  }
+
+  /// The main sheet's scope question, for a wallet repeat.
+  private func showWalletEditScopeAlert(perform: @escaping (RecurringEditOption) -> Void) {
+    guard let viewController = findViewController() else { return }
+    let alert = UIAlertController(
+      title: "editTransaction.alert.recurring.title".localized,
+      message: "editTransaction.alert.recurring.message".localized, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "editTransaction.alert.editSingle".localized, style: .default) { _ in
+      perform(.currentSelection)
+    })
+    alert.addAction(UIAlertAction(title: "recurring.edit.future".localized, style: .default) { _ in
+      perform(.futureOnly)
+    })
+    alert.addAction(UIAlertAction(title: "editTransaction.alert.editAll".localized, style: .default) { _ in
+      perform(.all)
+    })
+    alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+    viewController.present(alert, animated: true)
   }
 
   private func showEditScopeAlert(
