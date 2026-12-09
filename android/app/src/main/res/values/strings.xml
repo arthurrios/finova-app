@@ -819,7 +819,7 @@
     <string name="import_review_card_picker_title">Which card is this?</string>
     <string name="import_review_card_section">Card</string>
     <string name="import_review_card_value">%1$s •••• %2$s</string>
-    <string name="import_review_section_card_mismatch">Rows for this card add up to %1$s. The bill says %2$s.</string>
+    <string name="import_review_section_card_mismatch">Final %1$s: rows add up to %2$s. The bill says %3$s.</string>
     <string name="import_review_section_not_on_bill">In Finova, not on the bank bill</string>
     <string name="import_review_section_not_on_bill_footer">These are already in Finova, but the bank bill does not list them. Nothing is deleted.</string>
     <string name="import_review_section_failed_footer">These rows were skipped. Everything else is unaffected.</string>

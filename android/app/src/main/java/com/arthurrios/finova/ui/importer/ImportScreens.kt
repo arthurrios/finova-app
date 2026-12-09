@@ -640,7 +640,7 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
                 group.mismatch?.let { check ->
                     item(key = "mismatch-${group.key}") {
                         Text(
-                            stringResource(R.string.import_review_section_card_mismatch, Money.format(check.computedCents, code), Money.format(check.printedCents, code)),
+                            stringResource(R.string.import_review_section_card_mismatch, check.last4, Money.format(check.computedCents, code), Money.format(check.printedCents, code)),
                             style = FinovaType.TextXS, color = FinovaColors.Gray700,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(CornerRadius.Large))
                                 .background(FinovaColors.WarningAmber.copy(alpha = 0.12f)).padding(horizontal = Spacing.S3, vertical = Spacing.S2),

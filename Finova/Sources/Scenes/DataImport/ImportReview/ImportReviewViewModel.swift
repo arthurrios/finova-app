@@ -59,7 +59,7 @@ struct ImportReviewSection {
         case .notOnBill: return "import.review.section.notOnBill.footer".localized
         case .cardSection: return mismatchedCheck.map {
             String(format: "import.review.section.cardMismatch".localized,
-                   $0.computedCents.currencyString, $0.printedCents.currencyString)
+                   $0.last4, $0.computedCents.currencyString, $0.printedCents.currencyString)
         }
         case .willBeAdded, .card: return nil
         }

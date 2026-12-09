@@ -28521,13 +28521,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rows for this card add up to %1$@. The bill says %2$@."
+            "value": "Final %1$@: rows add up to %2$@. The bill says %3$@."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "As linhas deste cartão somam %1$@. A fatura diz %2$@."
+            "value": "Final %1$@: as linhas somam %2$@. A fatura diz %3$@."
           }
         }
       }

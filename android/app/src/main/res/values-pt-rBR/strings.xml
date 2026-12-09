@@ -814,7 +814,7 @@
     <string name="import_review_card_picker_title">De qual cartão é esta fatura?</string>
     <string name="import_review_card_section">Cartão</string>
     <string name="import_review_card_value">%1$s •••• %2$s</string>
-    <string name="import_review_section_card_mismatch">As linhas deste cartão somam %1$s. A fatura diz %2$s.</string>
+    <string name="import_review_section_card_mismatch">Final %1$s: as linhas somam %2$s. A fatura diz %3$s.</string>
     <string name="import_review_section_not_on_bill">No Finova, fora da fatura do banco</string>
     <string name="import_review_section_not_on_bill_footer">Já estão no Finova, mas a fatura do banco não lista. Nada é apagado.</string>
     <string name="import_review_section_failed_footer">Estas linhas foram ignoradas. O resto não é afetado.</string>
