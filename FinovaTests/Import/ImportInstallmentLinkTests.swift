@@ -1,0 +1,387 @@
+//
+//  ImportInstallmentLinkTests.swift
+//  FinovaTests
+//
+//  B6 option A: a fatura line "Loja 3/10" becomes installment 3 of 10 of a real series.
+//  Made-up values only (card 4321, R$ 100, "LOJA TESTE"). The repo is public.
+//
+
+import XCTest
+
+@testable import Finova
+
+final class ImportInstallmentLinkTests: XCTestCase {
+
+    private var db: DBHelper!
+    private var dbPath: URL!
+    private var userUID: String!
+    private var txRepo: TransactionRepository!
+    private var batchRepo: ImportBatchRepository!
+    private var stmtRepo: StatementRepository!
+    private var applyService: ImportApplyService!
+    private var reminderMonths: Set<Int> = []
+
+    override func setUp() {
+        super.setUp()
+        TransactionRepository.invalidateCache()
+        userUID = "test_b6_\(UUID().uuidString)"
+        UIDUserDefaultsManager.shared.currentUserUID = userUID
+        dbPath = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FinovaB6-\(UUID().uuidString).sqlite")
+        db = DBHelper(path: dbPath)
+        txRepo = TransactionRepository(db: db)
+        stmtRepo = StatementRepository(db: db)
+        batchRepo = ImportBatchRepository(db: db, currentUserId: { [userUID] in userUID })
+        reminderMonths = []
+        applyService = ImportApplyService(
+            db: db, transactionRepo: txRepo, batchRepo: batchRepo,
+            currentUserId: { [userUID] in userUID }, isSyncInProgress: { false },
+            recalculateStatement: { [stmtRepo] in stmtRepo!.recalculateTotal(statementId: $0) },
+            rebuildReminders: { [weak self] in self?.reminderMonths.formUnion($0) })
+    }
+
+    override func tearDown() {
+        TransactionRepository.invalidateCache()
+        UIDUserDefaultsManager.shared.signOut()
+        for suffix in ["", "-wal", "-shm"] {
+            try? FileManager.default.removeItem(at: URL(fileURLWithPath: dbPath.path + suffix))
+        }
+        super.tearDown()
+    }
+
+    // MARK: - Helpers
+
+    private let calendar = Calendar.current
+
+    private func date(_ day: Int, _ month: Int, _ year: Int) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
+    }
+
+    private func monthOf(_ timestamp: Int) -> (Int, Int) {
+        let c = calendar.dateComponents([.year, .month], from: Date(timeIntervalSince1970: TimeInterval(timestamp)))
+        return (c.year!, c.month!)
+    }
+
+    /// A made-up card: closes on the 3rd, due on the 10th of the same month.
+    @discardableResult
+    private func makeCard(last4: String = "4321") -> CreditCard {
+        var card = CreditCard(
+            id: nil, name: "Cartão Teste", lastFourDigits: last4, cardBrand: .other,
+            closingDay: 3, dueDay: 10, creditLimit: nil, cardColor: .blue, userId: userUID,
+            isDeleted: false, isDefault: true, createdAt: Date(), updatedAt: Date(),
+            sharedGroupId: nil, createdByUid: nil)
+        card.id = CreditCardRepository(db: db).insertCard(card)
+        XCTAssertNotNil(card.id)
+        return card
+    }
+
+    private func row(
+        _ title: String, cents: Int, on day: Date, hint: (Int, Int)? = nil, line: Int, file: String
+    ) -> ImportableRow {
+        ImportableRow(
+            model: RowNormalizer.model(
+                title: title, category: .miscellaneous, type: cents > 0 ? .income : .expense,
+                date: day, cents: cents),
+            fingerprint: "fp-\(file)-\(line)", sourceLine: line,
+            installment: hint.map { InstallmentHint(index: $0.0, total: $0.1) })
+    }
+
+    @discardableResult
+    private func applyFatura(
+        _ rows: [ImportableRow], due: Date, last4: String? = "4321", file: String
+    ) throws -> ImportBatch {
+        var request = ImportApplyRequest(
+            sourceFilename: file, fileHash: "sha-\(file)", fileByteCount: 100, bankPresetId: nil,
+            columnMapping: "{}", rowsInFile: rows.count, rowsSkipped: 0, rowsFailed: 0, rows: rows)
+        request.fatura = ImportFaturaContext(accountLast4: last4, dueDate: due, periodEnd: nil)
+        return try applyService.apply(request)
+    }
+
+    private struct Row {
+        let id: Int, title: String, amount: Int, date: Int, parent: Int?, number: Int?
+        let total: Int?, original: Int?, card: Int?, statement: Int?, hasInstallments: Bool
+    }
+
+    /// Every live row of the 10-installment purchase, parent included.
+    private func seriesRows() -> [Row] {
+        db.queryRows("""
+            SELECT id, title, amount, date, parent_transaction_id, installment_number,
+                   total_installments, original_amount, credit_card_id, statement_id, has_installments
+              FROM Transactions
+             WHERE (is_deleted IS NULL OR is_deleted = 0) AND total_installments = 10
+             ORDER BY installment_number;
+            """, []).map {
+            Row(id: $0["id"] as! Int, title: $0["title"] as? String ?? "", amount: $0["amount"] as? Int ?? 0,
+                date: $0["date"] as? Int ?? 0, parent: $0["parent_transaction_id"] as? Int,
+                number: $0["installment_number"] as? Int, total: $0["total_installments"] as? Int,
+                original: $0["original_amount"] as? Int, card: $0["credit_card_id"] as? Int,
+                statement: $0["statement_id"] as? Int, hasInstallments: ($0["has_installments"] as? Int) == 1)
+        }
+    }
+
+    private func children() -> [Row] { seriesRows().filter { $0.number != nil } }
+    private func parents() -> [Row] { seriesRows().filter { $0.hasInstallments && $0.parent == nil } }
+
+    private func statement(_ id: Int?, cardId: Int) -> CreditCardStatement? {
+        stmtRepo.fetchStatements(forCardId: cardId).first { $0.id == id }
+    }
+
+    /// The December fatura: "LOJA TESTE 3/10", R$ 100, plus a one-off purchase.
+    @discardableResult
+    private func applyDecember() throws -> ImportBatch {
+        try applyFatura([
+            row("LOJA TESTE", cents: -10000, on: date(20, 9, 2026), hint: (3, 10), line: 2, file: "dez.pdf"),
+            row("PADARIA TESTE", cents: -1234, on: date(25, 11, 2026), line: 3, file: "dez.pdf"),
+        ], due: date(10, 12, 2026), file: "dez.pdf")
+    }
+
+    // MARK: - 1. Title and hint
+
+    func testTheMarkerAndAParcelaWordLeaveTheTitle() {
+        for raw in ["Loja 3/10", "Loja - Parcela 3/10", "LOJA PARC 03/10"] {
+            let cleaned = TitleCleaner.clean(raw)
+            XCTAssertEqual(cleaned.title.normalizedForSearch(), "loja", raw)
+            XCTAssertEqual(cleaned.installmentHint, InstallmentHint(index: 3, total: 10), raw)
+        }
+    }
+
+    func testOnlyAFaturaTurnsTheHintIntoAnInstallment() throws {
+        let csv = """
+        Data;Descrição;Valor;Saldo
+        15/11/2026;LOJA TESTE 3/10;-123,45;876,55
+        16/11/2026;PADARIA TESTE;-12,34;864,21
+        17/11/2026;MERCADO TESTE;-27,13;837,08
+        """
+        var plan = try CSVImportEngine.makePlan(CSVImportEngine.Input(
+            filename: "extrato.csv", data: Data(csv.utf8), alreadyImported: [], existing: []))
+
+        let extrato = plan.resolve(with: ImportOverrides()).rows.first { $0.model.data.amount == 12345 }
+        XCTAssertEqual(extrato?.model.data.title, "Loja Teste 3/10", "an extrato keeps the marker")
+        XCTAssertNil(extrato?.installment, "an extrato never makes installments")
+
+        var info = StatementDocumentInfo()
+        info.kind = .fatura
+        plan.document = info
+        let fatura = plan.resolve(with: ImportOverrides()).rows.first { $0.model.data.amount == 12345 }
+        XCTAssertEqual(fatura?.model.data.title, "Loja Teste")
+        XCTAssertEqual(fatura?.installment, InstallmentHint(index: 3, total: 10))
+    }
+
+    // MARK: - 2. First fatura creates 3…10
+
+    func testTheFirstFaturaCreatesInstallmentsThreeToTenOnly() throws {
+        let card = makeCard()
+        let batch = try applyDecember()
+
+        let kids = children()
+        XCTAssertEqual(kids.compactMap(\.number), Array(3...10), "never 1/10 or 2/10")
+        XCTAssertEqual(parents().count, 1)
+        let parent = try XCTUnwrap(parents().first)
+        XCTAssertEqual(parent.amount, 0)
+        XCTAssertEqual(parent.original, 100000)
+        XCTAssertEqual(parent.title, "LOJA TESTE - Installment Parent")
+        XCTAssertTrue(kids.allSatisfy { $0.amount == 10000 && $0.original == 100000 && $0.parent == parent.id })
+        XCTAssertTrue(kids.allSatisfy { $0.title == "LOJA TESTE" && $0.card == card.id })
+
+        // Child 3 is on the December statement, child 4 on January's: one cycle apart.
+        let s3 = try XCTUnwrap(statement(kids[0].statement, cardId: card.id!))
+        let s4 = try XCTUnwrap(statement(kids[1].statement, cardId: card.id!))
+        XCTAssertEqual(calendar.component(.month, from: s3.dueDate), 12)
+        XCTAssertEqual(calendar.component(.month, from: s4.dueDate), 1)
+        XCTAssertEqual(kids[0].date, Int(s3.dueDate.timeIntervalSince1970), "an installment sits on its due date")
+
+        // The one-off purchase is on the card and statement S, with its own date.
+        let padaria = try XCTUnwrap(db.queryRows(
+            "SELECT credit_card_id, statement_id, date FROM Transactions WHERE title = 'PADARIA TESTE';", []).first)
+        XCTAssertEqual(padaria["credit_card_id"] as? Int, card.id)
+        XCTAssertEqual(padaria["statement_id"] as? Int, s3.id)
+        XCTAssertEqual(padaria["date"] as? Int, Int(date(25, 11, 2026).timeIntervalSince1970))
+
+        // S's total counts child 3 and the purchase.
+        XCTAssertEqual(statement(s3.id, cardId: card.id!)?.totalAmount, 10000 + 1234)
+        XCTAssertEqual(batch.rowsInserted, 1 + 1 + 8, "one-off + parent + eight children")
+        XCTAssertTrue(reminderMonths.contains(s3.dueDate.monthAnchor), "reminders rebuilt for the touched months")
+    }
+
+    // MARK: - 3. Next fatura matches 4/10
+
+    func testTheNextFaturaMatchesTheFutureRowWithNoDuplicate() throws {
+        let card = makeCard()
+        try applyDecember()
+        let before = children()
+        let four = try XCTUnwrap(before.first { $0.number == 4 })
+
+        let jan = try applyFatura([
+            row("LOJA TESTE", cents: -10050, on: date(20, 9, 2026), hint: (4, 10), line: 2, file: "jan.pdf"),
+        ], due: date(10, 1, 2027), file: "jan.pdf")
+
+        XCTAssertEqual(children().count, before.count, "no second row")
+        XCTAssertEqual(parents().count, 1, "no second series")
+        XCTAssertEqual(jan.rowsInserted, 0)
+        let matched = try XCTUnwrap(children().first { $0.number == 4 })
+        XCTAssertEqual(matched.id, four.id)
+        XCTAssertEqual(matched.amount, 10050, "the fatura's amount wins")
+        XCTAssertEqual(statement(matched.statement, cardId: card.id!).map { calendar.component(.month, from: $0.dueDate) }, 1)
+        XCTAssertEqual(db.importMatches(batchUuid: jan.uuid).map(\.kind), [.matched])
+
+        // The same January file again is "already imported", not a second match.
+        XCTAssertTrue(db.importedRowFingerprints(userId: userUID).contains("fp-jan.pdf-2"))
+    }
+
+    // MARK: - 4. A hand-made series is reused
+
+    func testAHandMadeSeriesIsMatched() throws {
+        let card = makeCard()
+        let service = CreditCardService(
+            cardRepo: CreditCardRepository(db: db), stmtRepo: stmtRepo, transactionRepo: txRepo)
+
+        // As the add screen makes it: a hidden parent and children 1…10 on consecutive statements.
+        let parentId = try txRepo.insertTransactionAndGetId(TransactionModel(
+            title: "Loja Teste - Installment Parent", category: "miscellaneous", amount: 0, type: "expense",
+            dateTimestamp: Int(date(5, 10, 2026).timeIntervalSince1970),
+            budgetMonthDate: date(5, 10, 2026).monthAnchor,
+            hasInstallments: true, originalAmount: 100000, totalInstallments: 10, creditCardId: card.id))
+        var previous: CreditCardStatement?
+        var childIds: [Int: Int] = [:]
+        for k in 1...10 {
+            let st = try XCTUnwrap(previous.map { service.nextStatement(after: $0, for: card, userId: userUID) }
+                ?? service.getOrCreateStatement(for: card, transactionDate: date(5, 10, 2026), userId: userUID))
+            let id = try txRepo.insertTransactionAndGetId(TransactionModel(
+                title: "Loja Teste", category: "miscellaneous", amount: 10000, type: "expense",
+                dateTimestamp: Int(st.dueDate.timeIntervalSince1970), budgetMonthDate: st.dueDate.monthAnchor,
+                parentTransactionId: parentId, originalAmount: 100000, installmentNumber: k,
+                totalInstallments: 10, creditCardId: card.id, statementId: st.id, isCreditCardStatement: false))
+            childIds[k] = id
+            previous = st
+        }
+        // Child 1 is due in November, so child 3 is due in January.
+        let jan = try applyFatura([
+            row("LOJA TESTE", cents: -10000, on: date(5, 10, 2026), hint: (3, 10), line: 2, file: "jan.pdf"),
+        ], due: date(10, 1, 2027), file: "jan.pdf")
+
+        XCTAssertEqual(children().count, 10, "nothing added")
+        XCTAssertEqual(parents().count, 1)
+        XCTAssertEqual(jan.rowsInserted, 0)
+        let match = try XCTUnwrap(db.importMatches(batchUuid: jan.uuid).first)
+        XCTAssertEqual(match.kind, .matched)
+        XCTAssertNil(match.ownerBatchUuid, "a hand-made row has no owning import")
+        XCTAssertEqual(db.importTouchedRow(uuid: match.transactionUuid)?.id, childIds[3])
+    }
+
+    // MARK: - 5. An older fatura joins the series
+
+    func testAnOlderFaturaJoinsTheSameSeries() throws {
+        makeCard()
+        let dec = try applyDecember()
+        let parent = try XCTUnwrap(parents().first)
+
+        let nov = try applyFatura([
+            row("LOJA TESTE", cents: -10000, on: date(20, 9, 2026), hint: (2, 10), line: 2, file: "nov.pdf"),
+        ], due: date(10, 11, 2026), file: "nov.pdf")
+
+        XCTAssertEqual(parents().count, 1, "no second series")
+        XCTAssertEqual(children().compactMap(\.number), Array(2...10))
+        XCTAssertEqual(children().first { $0.number == 2 }?.parent, parent.id)
+        XCTAssertEqual(nov.rowsInserted, 1)
+        let joined = try XCTUnwrap(db.importMatches(batchUuid: nov.uuid).first)
+        XCTAssertEqual(joined.kind, .joined)
+        XCTAssertEqual(joined.ownerBatchUuid, dec.uuid)
+    }
+
+    // MARK: - 6. Undo
+
+    func testUndoRestoresMatchesAndBlocksTheOlderImport() throws {
+        let card = makeCard()
+        let dec = try applyDecember()
+        let four = try XCTUnwrap(children().first { $0.number == 4 })
+        let jan = try applyFatura([
+            row("LOJA TESTE", cents: -10050, on: date(20, 9, 2026), hint: (4, 10), line: 2, file: "jan.pdf"),
+        ], due: date(10, 1, 2027), file: "jan.pdf")
+        let undo = ImportRollbackService(
+            db: db, transactionRepo: txRepo, batchRepo: batchRepo, isSyncInProgress: { false },
+            recalculateStatement: { [stmtRepo] in stmtRepo!.recalculateTotal(statementId: $0) },
+            rebuildReminders: { _ in })
+
+        // December first: January relies on its rows. Blocked, nothing changes.
+        guard case .blocked(let name) = undo.rollback(batchUuid: dec.uuid) else {
+            return XCTFail("expected .blocked")
+        }
+        XCTAssertEqual(name, "jan.pdf")
+        XCTAssertEqual(children().count, 8)
+        XCTAssertEqual(batchRepo.fetch(uuid: dec.uuid)?.status, .applied)
+
+        // January: child 4 goes back to what December planned.
+        guard case .completed = undo.rollback(batchUuid: jan.uuid) else { return XCTFail("expected .completed") }
+        let restored = try XCTUnwrap(children().first { $0.number == 4 })
+        XCTAssertEqual(restored.amount, 10000)
+        XCTAssertEqual(restored.statement, four.statement)
+        XCTAssertEqual(restored.date, four.date)
+
+        // Then December: the restored row still counts as untouched, so everything goes.
+        guard case .completed(let report) = undo.rollback(batchUuid: dec.uuid) else {
+            return XCTFail("expected .completed")
+        }
+        XCTAssertEqual(report.editedKept, 0)
+        XCTAssertTrue(seriesRows().isEmpty)
+        XCTAssertTrue(stmtRepo.fetchStatements(forCardId: card.id!).allSatisfy { $0.totalAmount == 0 },
+                      "statement totals are back to zero")
+    }
+
+    // MARK: - 7. No card
+
+    func testWithNoCardTheInstallmentsFollowTheDueMonth() throws {
+        try applyFatura([
+            row("LOJA TESTE", cents: -10000, on: date(20, 9, 2026), hint: (3, 10), line: 2, file: "dez.pdf"),
+        ], due: date(10, 12, 2026), last4: "9999", file: "dez.pdf")
+
+        let kids = children()
+        XCTAssertEqual(kids.compactMap(\.number), Array(3...10))
+        XCTAssertTrue(kids.allSatisfy { $0.card == nil && $0.statement == nil })
+        XCTAssertEqual(kids.map { monthOf($0.date).1 }, [12, 1, 2, 3, 4, 5, 6, 7])
+        XCTAssertEqual(kids.map { calendar.component(.day, from: Date(timeIntervalSince1970: TimeInterval($0.date))) },
+                       Array(repeating: 10, count: 8))
+    }
+
+    // MARK: - 8. Card bill payment lines
+
+    func testACardBillPaymentIsShownButLeftOut() throws {
+        let csv = """
+        Data;Descrição;Valor;Saldo
+        15/11/2026;PAGAMENTO DE FATURA;-512,34;487,66
+        16/11/2026;PADARIA TESTE;-12,34;475,32
+        17/11/2026;MERCADO TESTE;-27,13;448,19
+        """
+        let plan = try CSVImportEngine.makePlan(CSVImportEngine.Input(
+            filename: "extrato.csv", data: Data(csv.utf8), alreadyImported: [], existing: []))
+        let payment = try XCTUnwrap(plan.rows.first { $0.parsed?.signedCents == -51234 })
+        XCTAssertEqual(payment.disposition, .statementPayment)
+        XCTAssertFalse(payment.disposition.isIncludedByDefault)
+        XCTAssertFalse(plan.resolve(with: ImportOverrides()).rows.contains { $0.model.data.amount == 51234 },
+                       "the payment is not imported as a new expense")
+
+        // In a fatura, money in that pays the bill.
+        let faturaCSV = """
+        Data;Descrição;Valor;Saldo
+        15/11/2026;Pagamento recebido;512,34;612,34
+        16/11/2026;LOJA TESTE;-12,35;599,99
+        17/11/2026;MERCADO TESTE;-27,13;572,86
+        """
+        let faturaPlan = try CSVImportEngine.makePlan(CSVImportEngine.Input(
+            filename: "fatura.csv", data: Data(faturaCSV.utf8), alreadyImported: [], existing: []))
+        let received = try XCTUnwrap(faturaPlan.rows.first { $0.parsed?.signedCents == 51234 })
+        XCTAssertEqual(PDFImportEngine.faturaRow(received).disposition, .statementPayment)
+        let purchase = try XCTUnwrap(faturaPlan.rows.first { $0.parsed?.signedCents == -1235 })
+        XCTAssertEqual(PDFImportEngine.faturaRow(purchase).disposition, purchase.disposition)
+    }
+
+    // MARK: - Match rule pieces
+
+    func testTheMatchRulePieces() {
+        XCTAssertTrue(ImportInstallmentLinker.nearAmount(10000, 10100), "R$ 1,00 is always near")
+        XCTAssertTrue(ImportInstallmentLinker.nearAmount(100000, 104900), "5 % of A")
+        XCTAssertFalse(ImportInstallmentLinker.nearAmount(100000, 106000))
+        XCTAssertTrue(ImportInstallmentLinker.sameTitle("Loja Teste - Installment Parent", "LOJA TESTE"))
+        XCTAssertTrue(ImportInstallmentLinker.sameTitle("Lojá Teste 3/10", "loja teste"))
+        XCTAssertFalse(ImportInstallmentLinker.sameTitle("Mercado Teste", "Loja Teste"))
+    }
+}
