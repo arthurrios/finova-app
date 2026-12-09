@@ -797,7 +797,8 @@ Step 8 detail — the bank list with accuracy (Arthur, 2026-12-09). Arthur chose
 earlier options (an info line, or a bank-pick step). The goal is to make the feature a game: a
 user sees "for this bank, I can help improve the accuracy".
 
-1. **One list of banks, the same weight for each.** Every bank with a profile (§9 step 5: BTG,
+1. **One list of banks, the same weight for each — in the app** (Arthur confirmed, 2026-12-09).
+   Every bank with a profile (§9 step 5: BTG,
    Nubank, Banco do Brasil, and later ones) is shown in one list, in alphabetical order, with the
    same row style. No bank is "recommended" or put first. Each row shows the bank's accuracy
    figure (item 3) and its wording (item 4). Under the list: "Bank not here? Try your PDF anyway.
@@ -807,7 +808,9 @@ user sees "for this bank, I can help improve the accuracy".
    a "Supported banks" row under the "Choose file" button opens the list. The same list also
    shows when a PDF read finds no rows ("We could not read this bill" → "See supported banks").
 2. **"Help improve this bank".** Each row has this action. It opens the website's help page for
-   that bank, which links to the `/limpar-pdf` cleaner (both planned in another session). The
+   that bank, where the user cleans and sends their extratos and faturas with the `/limpar-pdf`
+   cleaner (both planned in another session). Nothing is uploaded from the app itself: the app
+   only opens the web page. The
    page goes live only after the cleaner's safety gate passes. Until then the action is hidden,
    not shown as a dead link. Files that people send stay outside git (§8.2): we read them
    locally and commit only fake copies of the layout.
