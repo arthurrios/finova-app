@@ -367,8 +367,10 @@ Note: Android's existing "Auto Backup" to Drive only restores a new phone once. 
 
 - **Test accounts only:** a separate test Apple ID and a separate test Google account,
   made only for testing. Never Arthur's real accounts.
-- Use the simulators that already exist: one iPhone and one iPad. Android: the existing emulator.
-  Do not create new ones.
+- Use the simulators that already exist: one iPhone and one iPad. Do not create new ones.
+- Android needs two devices for the two-device tests: the existing emulator plus a real Android
+  phone, both signed in to the test Google account. If no spare phone is at hand, ask Arthur
+  before making a second emulator, and delete it when the test run ends.
 - No real bank data, no real ledger, in any test or fixture.
 
 ### CloudKit environments (important)
@@ -402,7 +404,7 @@ Yes.
 3. **Fake cloud per platform.** iOS: a fake behind the same protocol as `CKSyncEngine`'s
    inputs and outputs. Android: a fake Drive folder (files in a temp directory).
 4. **Real-cloud runs, by hand.** iPhone + iPad simulators on CloudKit Development with the test
-   Apple ID. Android emulator(s) on the test Google account. A debug menu has:
+   Apple ID. The existing Android emulator plus a real Android phone, on the test Google account. A debug menu has:
    **Pause sync / Resume sync**, **Sync now**, **Clock offset** (+1 hour, −1 hour),
    **Seed test ledger** (1,500 rows), **Show sync log**, and **Wipe test sync data**
    (Development / test account only; this button does not exist in Release builds).
@@ -487,7 +489,7 @@ New features ship as minor versions (x.y.0).
 ### Step 8 — Android: Google Drive, hidden
 - Google sign-in with `drive.appdata`. Drive transport from section 5.2, wired to the same merge core.
 - Fake Drive tests for every case, plus C19. Then by-hand runs on the Android emulator with the
-  test Google account (two emulators or emulator + a spare phone as two devices).
+  test Google account: the existing emulator plus a real Android phone, as two devices (see section 6).
 - Check Google's app review rules for the permission.
 - **Risk: low for users** (hidden). Risk: Drive file listing is slow or late.
   Fix: the device-owned files make lateness safe; it only delays sync.
