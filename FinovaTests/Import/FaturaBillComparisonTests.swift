@@ -152,11 +152,44 @@ final class FaturaBillComparisonTests: XCTestCase {
         let vm = ImportReviewViewModel(
             file: file, plan: try plan(existing: ledger, cards: cards), cardsProvider: { cards },
             statementLookup: { _, _ in self.statement(total: 4_712, paid: false) }, ledgerProvider: { ledger })
+        // Step 1 holds the bank and card rows; step 2 the rows, with "not on the bill" last.
         let kinds = vm.sections.map(\.kind)
+        XCTAssertEqual(vm.step, .bank)
         XCTAssertTrue(kinds.first?.isBank == true)
         XCTAssertTrue(kinds.dropFirst().first?.isCard == true)
-        XCTAssertTrue(kinds.last?.isNotOnBill == true)
+        vm.goNext()
+        XCTAssertEqual(vm.step, .transactions)
+        XCTAssertTrue(vm.sections.last?.kind.isNotOnBill == true)
         XCTAssertEqual(vm.sections.last?.ledgerRows.compactMap(\.id), [43])
+    }
+
+    // MARK: - Cards step on a fatura
+
+    /// A fatura row is on its own card's bill already. Tapping it with that card picked must not
+    /// move it to a bill picked by purchase date. Another card still takes it, and back again
+    /// returns it to the file's bill. (A bill payment tied to a card: ImportReviewStepsTests.)
+    func testAFaturaRowStaysOnItsOwnBillWhenTappedWithItsOwnCard() throws {
+        let cards = [card(id: 8, last4: "1111"), card(id: 9, last4: "2222")]
+        let file = LoadedFile(displayName: "fatura.pdf", byteCount: 1, sha256: "sha-toggle-\(UUID())", data: Data())
+        let vm = ImportReviewViewModel(
+            file: file, plan: try plan(existing: [], cards: cards), cardsProvider: { cards },
+            statementLookup: { _, _ in nil }, ledgerProvider: { [] })
+        XCTAssertEqual(vm.chosenCard?.id, 8)
+        XCTAssertEqual(vm.activeCardId, 8)
+        let loja = try XCTUnwrap(vm.plan.rows.first { vm.title(for: $0).lowercased().hasPrefix("loja") })
+        XCTAssertEqual(vm.cardId(for: loja), 8, "on the file's card to start")
+
+        vm.toggleCard(for: loja)
+        XCTAssertNil(vm.overrides.override(for: loja.fingerprint)?.cardId, "never a per-row card for its own card")
+        XCTAssertEqual(vm.cardId(for: loja), 8)
+
+        vm.setActiveCard(9)
+        vm.toggleCard(for: loja)
+        XCTAssertEqual(vm.cardId(for: loja), 9)
+        vm.setActiveCard(8)
+        vm.toggleCard(for: loja)
+        XCTAssertNil(vm.overrides.override(for: loja.fingerprint)?.cardId)
+        XCTAssertEqual(vm.cardId(for: loja), 8)
     }
 
     // MARK: - Installments on the review screen
@@ -178,10 +211,6 @@ final class FaturaBillComparisonTests: XCTestCase {
         XCTAssertEqual(vm.installment(for: moveis), InstallmentHint(index: 3, total: 10))
 
         XCTAssertEqual(ImportRowCell.installmentText(InstallmentHint(index: 3, total: 10)),
-                       String(format: "import.review.installment.more".localized, 3, 10, 4, 10))
-        XCTAssertEqual(ImportRowCell.installmentText(InstallmentHint(index: 11, total: 12)),
-                       String(format: "import.review.installment.oneMore".localized, 11, 12, 12))
-        XCTAssertEqual(ImportRowCell.installmentText(InstallmentHint(index: 12, total: 12)),
-                       String(format: "import.review.installment.last".localized, 12, 12))
+                       String(format: "import.review.installment.series".localized, 3, 10))
     }
 }

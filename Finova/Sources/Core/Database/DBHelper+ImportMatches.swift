@@ -20,6 +20,9 @@ struct ImportMatchRecord: Equatable {
         /// The import added a missing installment to a series it did not create. The record points at
         /// the series PARENT, so undoing the series' own import is blocked while this one is live.
         case joined
+        /// A bill payment row marked a card's statement paid. `transactionUuid` is
+        /// "statement:<id>". Undo reopens it.
+        case paidStatement
     }
 
     let id: Int

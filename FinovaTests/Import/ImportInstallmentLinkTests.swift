@@ -370,6 +370,65 @@ final class ImportInstallmentLinkTests: XCTestCase {
         XCTAssertEqual(months, [10, 11, 12, 1, 2, 3, 4, 5, 6, 7], "3/10 on the December bill, one per month")
     }
 
+    // MARK: - 4c. A bill payment tied to a card pays the bill
+
+    func testABillPaymentTiedToACardMarksTheNearestBillPaidAndUndoReopensIt() throws {
+        let card = makeCard()
+        var padaria = row("PADARIA TESTE", cents: -1234, on: date(25, 11, 2026), line: 2, file: "extrato.pdf")
+        padaria.cardId = card.id
+        try applyBank([padaria], file: "extrato.pdf")
+        let bill = try XCTUnwrap(stmtRepo.fetchStatements(forCardId: card.id!).first)
+        XCTAssertFalse(bill.isPaid)
+
+        // Paid on 8 Dec, two days before the 10 Dec due date.
+        var request = ImportApplyRequest(
+            sourceFilename: "pagto.pdf", fileHash: "sha-pagto", fileByteCount: 100, bankPresetId: nil,
+            columnMapping: "{}", rowsInFile: 1, rowsSkipped: 0, rowsFailed: 0, rows: [])
+        request.billPayments = [ImportBillPayment(
+            cardId: card.id!, date: date(8, 12, 2026), cents: 1234, fingerprint: "fp-pagto-2", sourceLine: 2)]
+        let batch = try applyService.apply(request)
+
+        XCTAssertEqual(stmtRepo.fetchStatements(forCardId: card.id!).first { $0.id == bill.id }?.isPaid, true)
+        XCTAssertEqual(db.queryRows("SELECT COUNT(*) AS c FROM Transactions WHERE title LIKE '%agamento%';", [])
+            .first?["c"] as? Int, 0, "a bill payment is never written as an expense")
+        XCTAssertTrue(db.importedRowFingerprints(userId: userUID).contains("fp-pagto-2"))
+
+        let undo = ImportRollbackService(
+            db: db, transactionRepo: txRepo, batchRepo: batchRepo, isSyncInProgress: { false },
+            recalculateStatement: { [stmtRepo] in stmtRepo!.recalculateTotal(statementId: $0) },
+            rebuildReminders: { _ in })
+        guard case .completed = undo.rollback(batchUuid: batch.uuid) else { return XCTFail("expected .completed") }
+        XCTAssertEqual(stmtRepo.fetchStatements(forCardId: card.id!).first { $0.id == bill.id }?.isPaid, false)
+    }
+
+    func testABillPaymentFarFromAnyDueDatePaysNothing() {
+        let due = date(10, 12, 2026)
+        let s = CreditCardStatement(
+            id: 1, creditCardId: 8, closingDate: due, dueDate: due, totalAmount: 0,
+            isPaid: false, paidDate: nil, paidAmount: nil, isDatesOverridden: false,
+            userId: "user-teste", createdAt: Date(), updatedAt: Date())
+        XCTAssertEqual(ImportApplyService.billPaid(on: date(8, 12, 2026), among: [s])?.id, 1)
+        XCTAssertNil(ImportApplyService.billPaid(on: date(20, 2, 2027), among: [s]))
+    }
+
+    func testAResolvedBillPaymentTiedToACardIsNotARow() throws {
+        let csv = """
+        Data;Descrição;Valor;Saldo
+        15/11/2026;PAGAMENTO DE FATURA;-512,34;487,66
+        16/11/2026;PADARIA TESTE;-12,34;475,32
+        17/11/2026;MERCADO TESTE;-27,13;448,19
+        """
+        let plan = try CSVImportEngine.makePlan(CSVImportEngine.Input(
+            filename: "extrato.csv", data: Data(csv.utf8), alreadyImported: [], existing: []))
+        let payment = try XCTUnwrap(plan.rows.first { $0.disposition == .statementPayment })
+        var overrides = ImportOverrides()
+        overrides.update(payment.fingerprint) { $0.cardId = 7 }
+        let resolved = plan.resolve(with: overrides)
+        XCTAssertEqual(resolved.billPayments.map(\.cardId), [7])
+        XCTAssertEqual(resolved.billPayments.first?.cents, 51234)
+        XCTAssertFalse(resolved.rows.contains { $0.fingerprint == payment.fingerprint })
+    }
+
     // MARK: - 5. An older fatura matches the past row December made
 
     func testAnOlderFaturaMatchesThePastInstallment() throws {

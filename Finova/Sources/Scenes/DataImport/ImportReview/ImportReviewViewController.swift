@@ -92,17 +92,100 @@ final class ImportReviewViewController: UIViewController {
         }
     }
 
+    private var shownStep: ImportReviewStep?
+
     private func reload() {
         sections = viewModel.sections
+        let step = viewModel.step
+        contentView.tableView.tableHeaderView = step == .cards ? makeCardChips() : nil
         contentView.tableView.reloadData()
-        contentView.setReconciliation(viewModel.reconciliation)
+        if shownStep != step {
+            shownStep = step
+            contentView.tableView.setContentOffset(.zero, animated: false)
+        }
+        contentView.setStep(
+            number: viewModel.stepNumber, of: viewModel.steps.count,
+            title: step.titleKey.localized, hint: (step.titleKey + ".hint").localized)
+        contentView.setButtons(
+            primary: viewModel.isFinalStep ? "import.review.apply".localized : "import.step.next".localized,
+            isApply: viewModel.isFinalStep,
+            secondary: viewModel.isFirstStep ? "import.review.cancel".localized : "import.step.back".localized,
+            isCancel: viewModel.isFirstStep)
+        // Totals banner and sign question belong to the rows: show them only where rows are.
+        contentView.setReconciliation(step == .transactions ? viewModel.reconciliation : nil)
         guard !viewModel.isApplying else { return }
+        let summary: String
+        if step == .cards, let card = viewModel.card(id: viewModel.activeCardId) {
+            summary = String(format: "import.step.cards.count".localized, viewModel.activeCardCount, card.name)
+        } else {
+            summary = viewModel.summary
+        }
         contentView.setState(.reviewing(
-            summary: viewModel.summary,
-            net: viewModel.netTotal,
-            canApply: viewModel.canApply,
-            warning: viewModel.warningMessage,
-            needsSignDecision: !viewModel.plan.undecidedRows.isEmpty))
+            summary: summary,
+            net: step == .cards ? nil : viewModel.netTotal,
+            canApply: viewModel.isFinalStep ? viewModel.canApply : true,
+            warning: step == .transactions || step == .final ? viewModel.warningMessage : nil,
+            needsSignDecision: step == .transactions && !viewModel.plan.undecidedRows.isEmpty))
+    }
+
+    // MARK: - Card chips
+
+    /// One chip per card, then "+ New card". The chip picked is the card a row tap puts rows on.
+    private func makeCardChips() -> UIView {
+        let stack = UIStackView()
+        stack.axis = .horizontal
+        stack.spacing = Metrics.spacing2
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        for card in viewModel.cards {
+            guard let id = card.id else { continue }
+            let picked = id == viewModel.activeCardId
+            stack.addArrangedSubview(chip(
+                title: "\(card.name) •••• \(card.lastFourDigits)", symbol: picked ? "checkmark" : "creditcard",
+                picked: picked) { [weak self] in self?.viewModel.setActiveCard(id) })
+        }
+        stack.addArrangedSubview(chip(
+            title: "import.step.cards.new".localized, symbol: "plus", picked: false, dashed: true
+        ) { [weak self] in self?.flowDelegate?.navigateToAddCreditCardFromImport() })
+
+        let scroll = UIScrollView()
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(stack)
+        let container = UIView(frame: CGRect(x: 0, y: 0, width: view.bounds.width, height: 64))
+        container.addSubview(scroll)
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: container.topAnchor, constant: Metrics.spacing2),
+            scroll.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            scroll.heightAnchor.constraint(equalToConstant: 44),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: Metrics.spacing4),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -Metrics.spacing4),
+            stack.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor),
+        ])
+        return container
+    }
+
+    private func chip(
+        title: String, symbol: String, picked: Bool, dashed: Bool = false, action: @escaping () -> Void
+    ) -> UIButton {
+        var config = UIButton.Configuration.filled()
+        config.title = title
+        config.image = UIImage(systemName: symbol)
+        config.imagePadding = Metrics.spacing1
+        config.cornerStyle = .capsule
+        config.baseBackgroundColor = picked ? Colors.mainMagenta : Colors.gray100
+        config.baseForegroundColor = picked ? Colors.gray100 : (dashed ? Colors.mainMagenta : Colors.gray700)
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+            var out = $0; out.font = Fonts.textSMBold.font; return out
+        }
+        let button = UIButton(configuration: config, primaryAction: UIAction { _ in action() })
+        button.layer.cornerRadius = 22
+        button.layer.borderWidth = picked ? 0 : 1
+        button.layer.borderColor = (dashed ? Colors.mainMagenta : Colors.gray300).cgColor
+        button.accessibilityTraits.insert(picked ? .selected : [])
+        return button
     }
 }
 
@@ -128,6 +211,10 @@ extension ImportReviewViewController: ImportReviewViewDelegate {
             onOk: { [weak self] in self?.flowDelegate?.dismissImport() })
     }
 
+    func didTapNext() { viewModel.goNext() }
+
+    func didTapBack() { viewModel.goBack() }
+
     func didTapResolveSigns(asWritten: Bool) {
         viewModel.resolveAllSigns(asWritten: asWritten)
     }
@@ -140,12 +227,15 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
     func numberOfSections(in tableView: UITableView) -> Int { sections.count }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        sections[section].kind.isCard || sections[section].kind.isBank ? 1 : sections[section].count
+        let kind = sections[section].kind
+        if kind.isSummary { return viewModel.summaryLines.count }
+        return kind.isCard || kind.isBank ? 1 : sections[section].count
     }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         let item = sections[section]
-        return item.kind.isCard || item.kind.isBank ? item.title : "\(item.title) (\(item.count))"
+        return item.kind.isCard || item.kind.isBank || item.kind.isSummary
+            ? item.title : "\(item.title) (\(item.count))"
     }
 
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
@@ -189,6 +279,7 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
         if item.kind.isBank { return bankCell(tableView, indexPath) }
         if item.kind.isCard { return cardCell(tableView, indexPath) }
         if item.kind.isNotOnBill { return ledgerCell(tableView, indexPath, item.ledgerRows[indexPath.row]) }
+        if item.kind.isSummary { return summaryCell(tableView, indexPath, viewModel.summaryLines[indexPath.row]) }
         guard let cell = tableView.dequeueReusableCell(
             withIdentifier: ImportRowCell.identifier, for: indexPath) as? ImportRowCell else {
             return UITableViewCell()
@@ -199,10 +290,32 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
             title: viewModel.title(for: row),
             category: viewModel.category(for: row),
             isIncluded: viewModel.isIncluded(row),
-            installment: viewModel.installment(for: row))
+            installment: viewModel.installment(for: row),
+            mark: item.kind.isCardStep ? .card(name: viewModel.card(id: viewModel.cardId(for: row))?.name) : .include)
 
-        cell.onToggleInclusion = { [weak self] in self?.viewModel.toggleInclusion(of: row) }
+        let onCards = item.kind.isCardStep
+        cell.onToggleInclusion = { [weak self] in
+            onCards ? self?.viewModel.toggleCard(for: row) : self?.viewModel.toggleInclusion(of: row)
+        }
         cell.onTapCategory = { [weak self] in self?.presentCategoryPicker(for: row) }
+        return cell
+    }
+
+    /// Final step: where a group of rows goes. Tap to go back to the step that sets it.
+    private func summaryCell(_ tableView: UITableView, _ indexPath: IndexPath, _ line: ImportSummaryLine) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: Self.plainCell, for: indexPath)
+        var content = UIListContentConfiguration.valueCell()
+        content.text = line.title
+        content.textProperties.font = Fonts.titleSM.font
+        content.textProperties.color = Colors.gray700
+        content.secondaryText = [line.detail, line.amount.map { ($0 >= 0 ? "+" : "-") + abs($0).currencyString }]
+            .compactMap { $0 }.joined(separator: "  ")
+        content.secondaryTextProperties.font = Fonts.textXS.font
+        content.secondaryTextProperties.color = Colors.gray500
+        content.prefersSideBySideTextAndSecondaryText = false
+        cell.contentConfiguration = content
+        cell.accessoryType = .disclosureIndicator
+        cell.selectionStyle = .default
         return cell
     }
 
@@ -291,9 +404,16 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
         let item = sections[indexPath.section]
         if item.kind.isBank { return presentBankPicker() }
         if item.kind.isCard { return presentCardPicker() }
+        if item.kind.isSummary { return viewModel.go(to: viewModel.summaryLines[indexPath.row].step) }
         guard !item.kind.isNotOnBill else { return }
         let row = item.rows[indexPath.row]
         guard !row.disposition.isFailure else { return }
+        if item.kind.isCardStep {
+            guard viewModel.activeCardId != nil else {
+                return flowDelegate?.navigateToAddCreditCardFromImport() ?? ()
+            }
+            return viewModel.toggleCard(for: row)
+        }
 
         switch row.disposition {
         case .needsDecision(.ambiguousSign), .needsDecision(.debitAndCreditBothSet):
@@ -304,7 +424,28 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
         default:
             break
         }
-        presentRowEditor(for: row)
+        // The whole row is the tap target. Rename is in the long-press menu.
+        viewModel.toggleInclusion(of: row)
+    }
+
+    func tableView(
+        _ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        let item = sections[indexPath.section]
+        guard viewModel.step == .transactions, !item.kind.isCard, !item.kind.isBank, !item.kind.isNotOnBill,
+              indexPath.row < item.rows.count else { return nil }
+        let row = item.rows[indexPath.row]
+        guard !row.disposition.isFailure else { return nil }
+        return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
+            UIMenu(children: [
+                UIAction(title: "import.review.edit.title".localized, image: UIImage(systemName: "pencil")) { _ in
+                    self?.presentRowEditor(for: row)
+                },
+                UIAction(title: "import.review.edit.category".localized, image: UIImage(systemName: "tag")) { _ in
+                    self?.presentCategoryPicker(for: row)
+                },
+            ])
+        })
     }
 
     // MARK: - Editors

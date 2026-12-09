@@ -265,6 +265,17 @@ final class ImportRollbackService {
         statements: inout Set<Int>, months: inout Set<Int>
     ) {
         let now = Int(Date().timeIntervalSince1970)
+        // Bills this import marked paid: open again, unless the user reopened it already.
+        for match in db.importMatches(batchUuid: batchUuid)
+        where match.kind == .paidStatement && match.restoredAt == nil {
+            if let id = Int(match.transactionUuid.replacingOccurrences(of: "statement:", with: "")) {
+                let paid = (db.queryRows("SELECT is_paid FROM CreditCardStatements WHERE id = ?;", [id])
+                    .first?["is_paid"] as? Int) == 1
+                if paid { _ = StatementRepository(db: db).markAsUnpaid(statementId: id) }
+                statements.insert(id)
+            }
+            db.markImportMatchRestored(id: match.id, at: now)
+        }
         for match in db.importMatches(batchUuid: batchUuid)
         where match.kind == .matched && match.restoredAt == nil {
             guard let before = match.before, let row = db.importTouchedRow(uuid: match.transactionUuid),

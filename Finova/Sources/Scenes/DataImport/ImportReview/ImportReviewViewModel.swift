@@ -23,6 +23,12 @@ struct ImportReviewSection {
         case couldNotBeRead
         /// Fatura: rows already on the Finova statement that no PDF row covers (plan §6.2b).
         case notOnBill
+        /// "Cartões" step: the expenses the user can put on the card picked at the top.
+        case cardAssign
+        /// "Cartões" step: bill payments the user can tie to a card, to mark its bill paid.
+        case billPaymentAssign
+        /// "Revisão final" step: one line per place the money goes.
+        case summary
     }
 
     let kind: Kind
@@ -50,6 +56,9 @@ struct ImportReviewSection {
         case .statementPayments: return "import.review.section.statementPayments".localized
         case .duplicates: return "import.review.section.duplicates".localized
         case .couldNotBeRead: return "import.review.section.failed".localized
+        case .cardAssign: return "import.review.section.cardAssign".localized
+        case .billPaymentAssign: return "import.review.section.billPaymentAssign".localized
+        case .summary: return "import.review.section.summary".localized
         }
     }
 
@@ -64,7 +73,8 @@ struct ImportReviewSection {
             String(format: "import.review.section.cardMismatch".localized,
                    $0.last4, $0.computedCents.currencyString, $0.printedCents.currencyString)
         }
-        case .willBeAdded, .card, .bank: return nil
+        case .billPaymentAssign: return "import.review.section.billPaymentAssign.footer".localized
+        case .willBeAdded, .card, .bank, .cardAssign, .summary: return nil
         }
     }
 }
@@ -73,6 +83,36 @@ extension ImportReviewSection.Kind {
     var isNotOnBill: Bool { if case .notOnBill = self { return true } else { return false } }
     var isCard: Bool { if case .card = self { return true } else { return false } }
     var isBank: Bool { if case .bank = self { return true } else { return false } }
+    var isSummary: Bool { if case .summary = self { return true } else { return false } }
+    var isCardStep: Bool {
+        switch self {
+        case .cardAssign, .billPaymentAssign: return true
+        default: return false
+        }
+    }
+}
+
+/// The steps of the review, shown as a bar at the top. The bank step only for a PDF or a fatura.
+enum ImportReviewStep: Equatable {
+    case bank, transactions, cards, final
+
+    var titleKey: String {
+        switch self {
+        case .bank: return "import.step.bank"
+        case .transactions: return "import.step.transactions"
+        case .cards: return "import.step.cards"
+        case .final: return "import.step.final"
+        }
+    }
+}
+
+/// One line of the final review: where a group of rows goes, and the step to fix it.
+struct ImportSummaryLine: Equatable {
+    let title: String
+    let detail: String
+    /// Signed cents, or nil for a line with no total.
+    let amount: Int?
+    let step: ImportReviewStep
 }
 
 final class ImportReviewViewModel {
@@ -143,8 +183,12 @@ final class ImportReviewViewModel {
                 transactionRepo: transactionRepo
             ).existingStatement(card: card, due: due)
         }
-        if plan.document?.kind == .fatura { loadFaturaContext() }
+        if plan.document?.kind == .fatura { loadFaturaContext() } else { cards = Self.live(self.cardsProvider()) }
+        step = steps.first ?? .transactions
+        activeCardId = chosenCard?.id ?? cards.first?.id
     }
+
+    private static func live(_ cards: [CreditCard]) -> [CreditCard] { cards.filter { !$0.isDeleted && $0.id != nil } }
 
     var isFatura: Bool { plan.document?.kind == .fatura }
 
@@ -183,7 +227,7 @@ final class ImportReviewViewModel {
 
     /// Reads the cards, statement S and its rows. No writes.
     private func loadFaturaContext() {
-        cards = cardsProvider().filter { !$0.isDeleted && $0.id != nil }
+        cards = Self.live(cardsProvider())
         faturaStatement = nil
         statementRows = []
         guard let card = chosenCard,
@@ -251,11 +295,135 @@ final class ImportReviewViewModel {
 
     /// Back from "Create card": a new card may match the printed digits now.
     func refreshCards() {
-        guard isFatura else { return }
         let before = cards.compactMap(\.id)
-        let now = cardsProvider().filter { !$0.isDeleted }.compactMap(\.id)
+        let now = Self.live(cardsProvider()).compactMap(\.id)
         guard before != now else { return }
+        // A card made from the "Cartões" step is the one the user wants to fill next.
+        if let added = now.first(where: { !before.contains($0) }) { activeCardId = added }
+        guard isFatura else { cards = Self.live(cardsProvider()); onPlanUpdated?(); return }
         if plan.faturaCard?.choice == .automatic { chooseCard(.automatic) } else { loadFaturaContext(); onPlanUpdated?() }
+    }
+
+    // MARK: - Steps
+
+    /// The bank step only when there is something to pick: a PDF's bank, or a fatura's card.
+    var steps: [ImportReviewStep] {
+        (showsBank || isFatura ? [.bank] : []) + [.transactions, .cards, .final]
+    }
+
+    private(set) var step: ImportReviewStep = .transactions
+
+    var stepNumber: Int { (steps.firstIndex(of: step) ?? 0) + 1 }
+    var isFirstStep: Bool { step == steps.first }
+    var isFinalStep: Bool { step == .final }
+
+    func goNext() {
+        guard let index = steps.firstIndex(of: step), index + 1 < steps.count else { return }
+        step = steps[index + 1]
+        onPlanUpdated?()
+    }
+
+    /// False on the first step: there is nothing to go back to.
+    @discardableResult
+    func goBack() -> Bool {
+        guard let index = steps.firstIndex(of: step), index > 0 else { return false }
+        step = steps[index - 1]
+        onPlanUpdated?()
+        return true
+    }
+
+    func go(to target: ImportReviewStep) {
+        guard steps.contains(target) else { return }
+        step = target
+        onPlanUpdated?()
+    }
+
+    // MARK: - Cards step
+
+    /// The card the rows the user taps go on. Picked from the chips at the top of the step.
+    private(set) var activeCardId: Int?
+
+    func setActiveCard(_ id: Int) {
+        activeCardId = id
+        onPlanUpdated?()
+    }
+
+    func card(id: Int?) -> CreditCard? { id.flatMap { id in cards.first { $0.id == id } } }
+
+    /// The card a row goes on: the user's pick, else a fatura's own card, else none (the account).
+    /// A bill payment has a card only when the user tied one.
+    func cardId(for row: ImportRow) -> Int? {
+        if let id = overrides.override(for: row.fingerprint)?.cardId { return id }
+        guard row.disposition != .statementPayment else { return nil }
+        return isFatura ? chosenCard?.id : nil
+    }
+
+    /// Puts the row on the active card, or back off it.
+    func toggleCard(for row: ImportRow) {
+        guard let active = activeCardId else { return }
+        var next: Int? = cardId(for: row) == active ? nil : active
+        // A fatura's rows already sit on its card's bill. Keep them there, not on a bill picked
+        // by purchase date.
+        if isFatura, row.disposition != .statementPayment, next == chosenCard?.id { next = nil }
+        overrides.update(row.fingerprint) { $0.cardId = next }
+        onPlanUpdated?()
+    }
+
+    /// Expenses that will be added: the ones a card can take. Income never goes on a card.
+    private var cardableRows: [ImportRow] {
+        plan.rows.filter { row in
+            guard isIncluded(row), row.disposition != .statementPayment, let parsed = row.parsed else { return false }
+            let typeKey = overrides.override(for: row.fingerprint)?.typeKey
+            return typeKey.map { $0 == TransactionType.expense.key } ?? (parsed.signedCents <= 0)
+        }
+    }
+
+    /// Rows on the active card, for the "Continue · 2 on Nubank" button.
+    var activeCardCount: Int { cardableRows.filter { cardId(for: $0) == activeCardId && activeCardId != nil }.count }
+
+    // MARK: - Final step
+
+    var summaryLines: [ImportSummaryLine] {
+        let resolved = plan.resolve(with: overrides)
+        var lines: [ImportSummaryLine] = []
+        func signed(_ row: ImportableRow) -> Int {
+            row.model.data.type == TransactionType.income.key ? row.model.data.amount : -row.model.data.amount
+        }
+        let fileCard = isFatura ? chosenCard?.id : nil
+        let account = resolved.rows.filter { ($0.cardId ?? fileCard) == nil }
+        if !account.isEmpty {
+            lines.append(.init(
+                title: "import.summary.account".localized,
+                detail: String(format: "import.summary.rows".localized, account.count),
+                amount: account.reduce(0) { $0 + signed($1) }, step: .transactions))
+        }
+        let byCard = Dictionary(grouping: resolved.rows.filter { ($0.cardId ?? fileCard) != nil }) { $0.cardId ?? fileCard! }
+        for (id, rows) in byCard.sorted(by: { $0.key < $1.key }) {
+            let name = card(id: id).map { String(format: "import.review.card.value".localized, $0.name, $0.lastFourDigits) } ?? "—"
+            let others = rows.compactMap(\.installment).reduce(0) { $0 + $1.total - 1 }
+            var detail = String(format: "import.summary.rows".localized, rows.count)
+            if others > 0 { detail += " · " + String(format: "import.summary.installments".localized, others) }
+            lines.append(.init(title: name, detail: detail, amount: rows.reduce(0) { $0 + signed($1) }, step: .cards))
+        }
+        for payment in resolved.billPayments {
+            let name = card(id: payment.cardId)?.name ?? "—"
+            lines.append(.init(
+                title: String(format: "import.summary.billPaid".localized, name),
+                detail: "import.summary.billPaid.detail".localized, amount: nil, step: .cards))
+        }
+        if resolved.skippedCount > 0 {
+            lines.append(.init(
+                title: "import.summary.leftOut".localized,
+                detail: String(format: "import.summary.rows".localized, resolved.skippedCount),
+                amount: nil, step: .transactions))
+        }
+        if resolved.failedCount > 0 {
+            lines.append(.init(
+                title: "import.summary.failed".localized,
+                detail: String(format: "import.summary.rows".localized, resolved.failedCount),
+                amount: nil, step: .transactions))
+        }
+        return lines
     }
 
     deinit { modelTask?.cancel() }
@@ -263,9 +431,28 @@ final class ImportReviewViewModel {
     // MARK: - Presentation
 
     var sections: [ImportReviewSection] {
+        switch step {
+        case .bank:
+            var result: [ImportReviewSection] = []
+            if showsBank { result.append(.init(kind: .bank, rows: [])) }
+            if isFatura { result.append(.init(kind: .card, rows: [])) }
+            return result
+        case .transactions:
+            return transactionSections
+        case .cards:
+            var result: [ImportReviewSection] = []
+            let rows = cardableRows
+            if !rows.isEmpty { result.append(.init(kind: .cardAssign, rows: rows)) }
+            let payments = plan.rows.filter { $0.disposition == .statementPayment && !isIncluded($0) }
+            if !payments.isEmpty { result.append(.init(kind: .billPaymentAssign, rows: payments)) }
+            return result
+        case .final:
+            return [.init(kind: .summary, rows: [])]
+        }
+    }
+
+    private var transactionSections: [ImportReviewSection] {
         var result: [ImportReviewSection] = []
-        if showsBank { result.append(.init(kind: .bank, rows: [])) }
-        if isFatura { result.append(.init(kind: .card, rows: [])) }
         let included = plan.rows.filter { isIncluded($0) }
         if plan.cardSections.count > 1 {
             // One group per card section, in print order; rows outside any section first.
@@ -341,7 +528,10 @@ final class ImportReviewViewModel {
         ("import.review.reconcile.check." + kind.rawValue).localized
     }
 
-    var canApply: Bool { !isApplying && !plan.resolve(with: overrides).rows.isEmpty }
+    var canApply: Bool {
+        let resolved = plan.resolve(with: overrides)
+        return !isApplying && !(resolved.rows.isEmpty && resolved.billPayments.isEmpty)
+    }
 
     var warningMessage: String? {
         if let applyErrorMessage { return applyErrorMessage }
@@ -396,7 +586,8 @@ final class ImportReviewViewModel {
     /// installments n+1…m go on the coming months. Same rule as `ImportPlan.resolve`.
     /// Only for a row that will be added: a skipped or duplicate row writes nothing.
     func installment(for row: ImportRow) -> InstallmentHint? {
-        guard isFatura, isIncluded(row), let parsed = row.parsed, let hint = parsed.title.installmentHint else { return nil }
+        guard isFatura || overrides.override(for: row.fingerprint)?.cardId != nil,
+              isIncluded(row), let parsed = row.parsed, let hint = parsed.title.installmentHint else { return nil }
         let typeKey = overrides.override(for: row.fingerprint)?.typeKey
         let isExpense = typeKey.map { $0 == TransactionType.expense.key } ?? (parsed.signedCents <= 0)
         return isExpense ? hint : nil
@@ -506,6 +697,7 @@ final class ImportReviewViewModel {
             rowsSkipped: resolved.skippedCount,
             rowsFailed: resolved.failedCount,
             rows: resolved.rows)
+        request.billPayments = resolved.billPayments
         if let document = plan.document, document.kind == .fatura {
             request.fatura = ImportFaturaContext(
                 accountLast4: document.accountLast4, dueDate: document.dueDate,

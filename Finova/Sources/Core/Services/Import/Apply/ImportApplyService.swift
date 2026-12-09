@@ -44,6 +44,8 @@ struct ImportApplyRequest {
     /// Set for a card bill (fatura). Its rows go on the matching card, and its "n/m" rows become
     /// real installments. Nil for an extrato or a CSV.
     var fatura: ImportFaturaContext? = nil
+    /// Bill payments tied to a card: each marks that card's bill paid. Undo reopens it.
+    var billPayments: [ImportBillPayment] = []
 }
 
 /// What a fatura's header says, for the card link and the statement month.
@@ -229,6 +231,7 @@ final class ImportApplyService {
                 try failApply(batch: &batch, request: request, error: error)
             }
         }
+        if !outcome.cancelled { markBillsPaid(request.billPayments, batchUuid: batch.uuid, stampedAt: Int(appliedAt.timeIntervalSince1970)) }
         if let id = cardLink?.statement.id { linked.touchedStatements.insert(id) }
         for link in rowLinks.values { if let id = link.statement.id { linked.touchedStatements.insert(id) } }
         linked.touchedStatements.forEach(recalculateStatement)
@@ -295,6 +298,34 @@ final class ImportApplyService {
         }
         NotificationCenter.default.post(name: .importBatchesDidChange, object: nil)
         throw underlying
+    }
+
+    /// The bill a payment on `date` settles: the card's statement whose due date is nearest, within
+    /// 25 days either side (people pay early, or a few days late). Nil when none is that close.
+    static func billPaid(on date: Date, among statements: [CreditCardStatement]) -> CreditCardStatement? {
+        let window: TimeInterval = 25 * 86_400
+        return statements
+            .filter { abs($0.dueDate.timeIntervalSince(date)) <= window }
+            .min { abs($0.dueDate.timeIntervalSince(date)) < abs($1.dueDate.timeIntervalSince(date)) }
+    }
+
+    /// Marks each tied bill paid, once. A bill already paid is left alone and not recorded, so undo
+    /// never reopens a bill the user settled themselves.
+    private func markBillsPaid(_ payments: [ImportBillPayment], batchUuid: String, stampedAt: Int) {
+        guard !payments.isEmpty else { return }
+        let statements = StatementRepository(db: db)
+        for payment in payments {
+            guard let bill = Self.billPaid(on: payment.date, among: statements.fetchStatements(forCardId: payment.cardId)),
+                  let id = bill.id, !bill.isPaid,
+                  statements.markAsPaid(statementId: id, paidAmount: payment.cents, paidDate: payment.date) else { continue }
+            db.recordImportMatch(
+                batchUuid: batchUuid, transactionUuid: "statement:\(id)", kind: .paidStatement,
+                before: nil, ownerBatchUuid: nil, matchedAt: stampedAt)
+            // The file's line is now "imported": a second import of it is a duplicate.
+            try? batchRepo.recordRows([ImportBatchRow(
+                batchUuid: batchUuid, transactionUuid: "paid:\(id)",
+                sourceLine: payment.sourceLine, rowFingerprint: payment.fingerprint)])
+        }
     }
 
     private func recordMembership(

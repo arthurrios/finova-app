@@ -209,6 +209,19 @@ struct ResolvedImport {
     let rows: [ImportableRow]
     let skippedCount: Int
     let failedCount: Int
+    /// Card bill payments the user tied to a card: they mark that card's bill paid, and are not
+    /// written as expenses (the purchases are already on the card; counting both would double it).
+    var billPayments: [ImportBillPayment] = []
+}
+
+/// One "Pagamento de fatura" row the user tied to a card in the "Cartões" step.
+struct ImportBillPayment: Equatable {
+    let cardId: Int
+    let date: Date
+    /// Positive: what was paid.
+    let cents: Int
+    let fingerprint: String
+    let sourceLine: Int?
 }
 
 extension ImportPlan {
@@ -220,6 +233,7 @@ extension ImportPlan {
     /// snapshot rather than a repository.
     func resolve(with overrides: ImportOverrides) -> ResolvedImport {
         var importable: [ImportableRow] = []
+        var payments: [ImportBillPayment] = []
         var skipped = 0
         var failed = 0
 
@@ -230,6 +244,13 @@ extension ImportPlan {
             }
 
             let override = overrides.override(for: row.fingerprint)
+            // A bill payment tied to a card pays that card's bill. It is never an expense row.
+            if row.disposition == .statementPayment, let cardId = override?.cardId {
+                payments.append(ImportBillPayment(
+                    cardId: cardId, date: override?.date ?? parsed.date, cents: abs(parsed.signedCents),
+                    fingerprint: row.fingerprint, sourceLine: row.id))
+                continue
+            }
             if let included = includeDecision(row: row, override: override, overrides: overrides) {
                 guard included else { skipped += 1; continue }
             } else {
@@ -259,7 +280,7 @@ extension ImportPlan {
                 cardId: cardId))
         }
 
-        return ResolvedImport(rows: importable, skippedCount: skipped, failedCount: failed)
+        return ResolvedImport(rows: importable, skippedCount: skipped, failedCount: failed, billPayments: payments)
     }
 
     /// nil means "cannot be imported at all", as distinct from "excluded".
