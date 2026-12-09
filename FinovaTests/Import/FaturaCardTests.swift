@@ -135,6 +135,13 @@ final class FaturaCardTests: XCTestCase {
         XCTAssertNil(try plan(threeSectionFatura(), cards: cards, choice: .none).faturaCard?.cardId)
     }
 
+    func testNoMatchAtReadTimeStaysAutomaticForApply() throws {
+        // The user reads the file before creating the card: apply must still look for it.
+        XCTAssertEqual(try plan(threeSectionFatura()).faturaCard?.applyChoice, .automatic)
+        XCTAssertEqual(try plan(threeSectionFatura(), cards: [card(id: 8, last4: "1111")]).faturaCard?.applyChoice, .card(id: 8))
+        XCTAssertEqual(try plan(threeSectionFatura(), cards: [card(id: 8, last4: "1111")], choice: .none).faturaCard?.applyChoice, FaturaCardChoice.none)
+    }
+
     func testSeveralCardsWithTheSameDigitsPickTheDefault() {
         let cards = [card(id: 3, last4: "1111"), card(id: 5, last4: "1111", isDefault: true)]
         XCTAssertEqual(PDFImportEngine.matchCard(cards, last4: "1111")?.id, 5)

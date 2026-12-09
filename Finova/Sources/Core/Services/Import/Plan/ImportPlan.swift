@@ -310,4 +310,14 @@ struct FaturaCardResolution: Equatable {
     /// The printed last 4 digits that picked the card, when it was matched automatically.
     let matchedLast4: String?
     let choice: FaturaCardChoice
+
+    /// What apply gets. "No card" only when the user picked it: an automatic match that found
+    /// nothing stays automatic, so a card created after the file was read is still found at apply
+    /// (B6 behaviour, plan §6.1 "Create card, then come back").
+    var applyChoice: FaturaCardChoice {
+        switch choice {
+        case .automatic: return cardId.map { .card(id: $0) } ?? .automatic
+        default: return choice
+        }
+    }
 }

@@ -88,12 +88,13 @@ final class ImportInstallmentLinkTests: XCTestCase {
 
     @discardableResult
     private func applyFatura(
-        _ rows: [ImportableRow], due: Date, last4: String? = "4321", file: String
+        _ rows: [ImportableRow], due: Date, last4: String? = "4321", file: String,
+        choice: FaturaCardChoice = .automatic
     ) throws -> ImportBatch {
         var request = ImportApplyRequest(
             sourceFilename: file, fileHash: "sha-\(file)", fileByteCount: 100, bankPresetId: nil,
             columnMapping: "{}", rowsInFile: rows.count, rowsSkipped: 0, rowsFailed: 0, rows: rows)
-        request.fatura = ImportFaturaContext(accountLast4: last4, dueDate: due, periodEnd: nil)
+        request.fatura = ImportFaturaContext(accountLast4: last4, dueDate: due, periodEnd: nil, cardChoice: choice)
         return try applyService.apply(request)
     }
 
@@ -352,6 +353,28 @@ final class ImportInstallmentLinkTests: XCTestCase {
         XCTAssertEqual(kids.map { monthOf($0.date).1 }, [12, 1, 2, 3, 4, 5, 6, 7])
         XCTAssertEqual(kids.map { calendar.component(.day, from: Date(timeIntervalSince1970: TimeInterval($0.date))) },
                        Array(repeating: 10, count: 8))
+    }
+
+    /// Step 4: the file was read before the card existed. The review had no match, so apply gets
+    /// "automatic", and the card created since is found.
+    func testACardCreatedAfterReadingIsLinkedAtApply() throws {
+        let readTime = FaturaCardResolution(cardId: nil, matchedLast4: nil, choice: .automatic)
+        let card = makeCard()
+        try applyFatura([row("PADARIA TESTE", cents: -1234, on: date(25, 11, 2026), line: 2, file: "late.pdf")],
+                        due: date(10, 12, 2026), file: "late.pdf", choice: readTime.applyChoice)
+        let padaria = try XCTUnwrap(db.queryRows(
+            "SELECT credit_card_id FROM Transactions WHERE title = 'PADARIA TESTE';", []).first)
+        XCTAssertEqual(padaria["credit_card_id"] as? Int, card.id)
+    }
+
+    /// Step 4: "No card" picked on the review screen wins over a matching card.
+    func testNoCardPickedIsNotLinked() throws {
+        makeCard()
+        try applyFatura([row("PADARIA TESTE", cents: -1234, on: date(25, 11, 2026), line: 2, file: "none.pdf")],
+                        due: date(10, 12, 2026), file: "none.pdf", choice: .none)
+        let padaria = try XCTUnwrap(db.queryRows(
+            "SELECT credit_card_id FROM Transactions WHERE title = 'PADARIA TESTE';", []).first)
+        XCTAssertNil(padaria["credit_card_id"])
     }
 
     // MARK: - 8. Card bill payment lines

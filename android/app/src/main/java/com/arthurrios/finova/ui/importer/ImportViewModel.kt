@@ -298,8 +298,7 @@ class ImportViewModel(
                         fatura = plan.document?.takeIf { plan.isFatura }?.let {
                             com.arthurrios.finova.domain.importer.FaturaInfo(
                                 it.accountLast4, it.dueDate, it.periodEnd,
-                                plan.faturaCard?.let { c -> c.cardId?.let { id -> com.arthurrios.finova.domain.importer.FaturaCardChoice.Card(id) } ?: com.arthurrios.finova.domain.importer.FaturaCardChoice.None }
-                                    ?: com.arthurrios.finova.domain.importer.FaturaCardChoice.Automatic,
+                                plan.faturaCard?.applyChoice ?: com.arthurrios.finova.domain.importer.FaturaCardChoice.Automatic,
                             )
                         },
                     ),

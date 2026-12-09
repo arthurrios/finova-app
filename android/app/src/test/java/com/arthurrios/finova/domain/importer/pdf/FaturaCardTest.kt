@@ -111,6 +111,19 @@ class FaturaCardTest {
         assertNull(plan(threeSectionFatura(), cards = cards, choice = FaturaCardChoice.None).faturaCard!!.cardId)
     }
 
+    @Test fun noMatchAtReadTimeStaysAutomaticForApply() {
+        // The user reads the file before creating the card: apply must still look for it.
+        assertEquals(FaturaCardChoice.Automatic, plan(threeSectionFatura()).faturaCard!!.applyChoice)
+        assertEquals(FaturaCardChoice.Card(8), plan(threeSectionFatura(), cards = listOf(card(8, "1111"))).faturaCard!!.applyChoice)
+        assertEquals(FaturaCardChoice.None, plan(threeSectionFatura(), cards = listOf(card(8, "1111")), choice = FaturaCardChoice.None).faturaCard!!.applyChoice)
+    }
+
+    @Test fun aCardCreatedAfterReadingIsFoundAtApply() {
+        val info = com.arthurrios.finova.domain.importer.FaturaInfo("1111", LocalDate.of(2026, 10, 10), null, plan(threeSectionFatura()).faturaCard!!.applyChoice)
+        val writes = FaturaApplyPlanner.plan(emptyList(), info, listOf(card(8, "1111")), emptyList(), emptyList(), emptyMap(), com.arthurrios.finova.domain.model.BusinessDayRule.Exact)
+        assertEquals(8L, writes.card?.id)
+    }
+
     @Test fun severalCardsWithTheSameDigitsPickTheDefault() {
         assertEquals(5L, FaturaApplyPlanner.pickCard(listOf(card(3, "1111"), card(5, "1111", isDefault = true)), "1111")!!.id)
         assertEquals(4L, FaturaApplyPlanner.pickCard(listOf(card(6, "1111"), card(4, "1111")), "1111")!!.id)

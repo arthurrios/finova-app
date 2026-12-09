@@ -219,5 +219,12 @@ sealed interface FaturaCardChoice {
 
 /** The card a fatura's rows go on. [cardId] null: no card (plain expenses). */
 data class FaturaCardResolution(val cardId: Long?, val matchedLast4: String?, val choice: FaturaCardChoice) {
+    /**
+     * What apply gets. "No card" only when the user picked it: an automatic match that found nothing
+     * stays automatic, so a card created after the file was read is still found at apply (B6, plan §6.1).
+     */
+    val applyChoice: FaturaCardChoice
+        get() = if (choice == FaturaCardChoice.Automatic) cardId?.let { FaturaCardChoice.Card(it) } ?: FaturaCardChoice.Automatic else choice
+
     override fun toString() = "FaturaCardResolution(card=${cardId != null}, choice=$choice)"
 }
