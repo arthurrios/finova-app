@@ -133,13 +133,19 @@ fun ImportHistoryScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
     LaunchedEffect(viewModel) { viewModel.steps.collect(onStep) }
     LaunchedEffect(viewModel) { viewModel.messages.collect { message = it } }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult // backed out of the picker: not an error
+    // Several files at once: some banks give one month per file. Each file gets its own review.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult // backed out of the picker: not an error
         scope.launch {
-            when (val loaded = withContext(Dispatchers.IO) { readFile(context, uri) }) {
-                is Result.Success -> viewModel.parse(loaded.file)
-                is Result.Failure -> viewModel.reportPickerFailure(loaded.error)
+            val picked = withContext(Dispatchers.IO) {
+                uris.map { uri ->
+                    when (val loaded = readFile(context, uri)) {
+                        is Result.Success -> ImportViewModel.PickedFile.Ready(loaded.file)
+                        is Result.Failure -> ImportViewModel.PickedFile.Unreadable(loaded.error)
+                    }
+                }
             }
+            viewModel.enqueue(picked)
         }
     }
 
@@ -197,12 +203,12 @@ fun ImportHistoryScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
     }
     message?.let { current ->
         if (current is ImportMessage.PdfPassword) {
-            PdfPasswordDialog(current.wrong, onCancel = { message = null }) { password ->
+            PdfPasswordDialog(current.wrong, onCancel = { message = null; viewModel.startNextFile() }) { password ->
                 message = null
                 viewModel.parse(current.file, password)
             }
         } else {
-            MessageDialog(current) { message = null }
+            MessageDialog(current) { message = null; viewModel.startNextFile() }
         }
     }
 }
@@ -581,7 +587,10 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
     val code = state.currencyCode
 
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
-        ScreenHeader(title = stringResource(R.string.import_review_title), subtitle = state.file?.displayName, onBack = { confirmDiscard = true })
+        ScreenHeader(
+            title = state.queuePosition?.let { (current, total) -> stringResource(R.string.import_review_title_queue, current, total) }
+                ?: stringResource(R.string.import_review_title),
+            subtitle = state.file?.displayName, onBack = { confirmDiscard = true })
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(Spacing.S4),
@@ -667,12 +676,20 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
             verticalArrangement = Arrangement.spacedBy(Spacing.S2),
             modifier = Modifier.background(FinovaColors.Gray200).navigationBarsPadding().padding(Spacing.S4),
         ) {
+            // Saved, but no screen shows a month outside the carousel. As iOS.
+            val tooOld = state.newestIncludedDate?.takeIf {
+                com.arthurrios.finova.domain.time.SeriesMonths.carouselIndex(java.time.YearMonth.from(it), java.time.YearMonth.now()) == null
+            }
             val warning = state.applyError?.let { messageText(it) } ?: when {
                 plan.source.wasLossy -> stringResource(R.string.import_review_warning_damaged_file)
                 state.priorImport != null -> stringResource(
                     R.string.import_review_warning_already_imported,
                     DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(state.priorImport!!.createdAt)),
                     state.priorImport!!.rowsAddedFromFile,
+                )
+                tooOld != null -> stringResource(
+                    R.string.import_review_warning_too_old,
+                    java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy").format(tooOld),
                 )
                 else -> null
             }

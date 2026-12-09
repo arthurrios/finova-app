@@ -15,6 +15,8 @@ protocol ImportFlowDelegate: AnyObject {
     /// "Create card" on a fatura review. The review stays below and reads the cards again when
     /// the user comes back (plan §6.1).
     func navigateToAddCreditCardFromImport()
-    func didFinishImport()
+    /// `month`: the newest added row's date. The dashboard opens on its month when it has a card
+    /// for it; otherwise the user goes back to the import history.
+    func didFinishImport(showingMonthOf month: Date?)
     func dismissImport()
 }

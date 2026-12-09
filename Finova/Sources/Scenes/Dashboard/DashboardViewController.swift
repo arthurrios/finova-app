@@ -383,6 +383,16 @@ final class DashboardViewController: UIViewController {
     }
     
     /// Called when a transaction is added to immediately refresh the dashboard
+    /// Moves the carousel to the month holding `date`. Does nothing when the carousel has no card
+    /// for that month.
+    func showMonth(of date: Date) {
+        let anchor = date.monthAnchor
+        guard let index = syncedViewModel.monthData.firstIndex(where: { $0.date.monthAnchor == anchor })
+        else { return }
+        syncedViewModel.selectMonth(at: index, animated: false)
+        CoachMarkCenter.shared.post(.dashboardMonthChanged)
+    }
+
     func refreshAfterTransactionAdd() {
         
         // For transaction addition, we need to be more conservative since we don't know

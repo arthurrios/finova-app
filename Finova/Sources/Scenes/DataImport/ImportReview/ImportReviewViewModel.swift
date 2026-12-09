@@ -352,7 +352,26 @@ final class ImportReviewViewModel {
             return String(format: "import.review.warning.alreadyImported".localized,
                           formatter.string(from: priorImport.createdAt), priorImport.rowsAddedFromFile)
         }
+        if let newest = newestIncludedDate, !Self.dashboardShows(newest) {
+            let formatter = DateFormatter()
+            formatter.setLocalizedDateFormatFromTemplate("MMMMyyyy")
+            return String(format: "import.review.warning.tooOld".localized, formatter.string(from: newest))
+        }
         return nil
+    }
+
+    /// The date of the newest row that will be added. After the import, the dashboard opens on
+    /// this row's month, so the user sees what was added.
+    var newestIncludedDate: Date? {
+        plan.rows.filter(isIncluded).compactMap { $0.parsed?.date }.max()
+    }
+
+    /// Whether the dashboard carousel has a card for this date's month. Rows outside it are saved
+    /// but no screen shows them, so the review warns before they are added.
+    static func dashboardShows(_ date: Date, now: Date = Date()) -> Bool {
+        let month = date.monthAnchor
+        return month >= now.monthAnchor(offsetByMonths: SeriesMonths.carouselRange.lowerBound)
+            && month <= now.monthAnchor(offsetByMonths: SeriesMonths.carouselRange.upperBound)
     }
 
     func isIncluded(_ row: ImportRow) -> Bool {

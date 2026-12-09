@@ -841,7 +841,9 @@
     <string name="import_review_sign_prompt_inverted">Positive is expense</string>
     <string name="import_review_summary">%1$d to add · %2$d skipped · %3$d unreadable</string>
     <string name="import_review_title">Review import</string>
+    <string name="import_review_title_queue">Review file %1$d of %2$d</string>
     <string name="import_review_warning_already_imported">You imported this same file on %1$s (%2$d transactions).</string>
+    <string name="import_review_warning_too_old">These rows are from %1$s. The home screen shows only the last 12 months, so it will not show them.</string>
     <string name="import_review_warning_damaged_file">This file had some damaged characters. Check the descriptions below.</string>
     <string name="import_bill_payment_title">Card bill payment</string>
     <string name="import_untitled">Untitled transaction</string>

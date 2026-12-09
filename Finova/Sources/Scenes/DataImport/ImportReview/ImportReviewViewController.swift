@@ -10,6 +10,8 @@ final class ImportReviewViewController: UIViewController {
     private let contentView: ImportReviewView
     let viewModel: ImportReviewViewModel
     weak var flowDelegate: ImportFlowDelegate?
+    /// "2 of 3" when several files were picked together. Set before the screen loads.
+    var queuePosition: (current: Int, total: Int)?
 
     private var sections: [ImportReviewSection] = []
 
@@ -30,7 +32,9 @@ final class ImportReviewViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "import.review.title".localized
+        title = queuePosition.map {
+            String(format: "import.review.title.queue".localized, $0.current, $0.total)
+        } ?? "import.review.title".localized
         navigationItem.hidesBackButton = true
 
         contentView.delegate = self
@@ -70,6 +74,7 @@ final class ImportReviewViewController: UIViewController {
 
         viewModel.onApplyFinished = { [weak self] batch in
             guard let self else { return }
+            let newest = self.viewModel.newestIncludedDate
             // A single-button acknowledgement, so not `showConfirmation` — there is nothing to
             // cancel once the rows are written.
             let alert = UIAlertController(
@@ -77,7 +82,7 @@ final class ImportReviewViewController: UIViewController {
                 message: String(format: "import.done.message".localized, batch.rowsAddedFromFile),
                 preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "alert.ok".localized, style: .default) { _ in
-                self.flowDelegate?.didFinishImport()
+                self.flowDelegate?.didFinishImport(showingMonthOf: newest)
             })
             self.present(alert, animated: true)
         }

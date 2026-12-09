@@ -836,7 +836,9 @@
     <string name="import_review_sign_prompt_inverted">Positivo é saída</string>
     <string name="import_review_summary">%1$d a adicionar · %2$d ignoradas · %3$d ilegíveis</string>
     <string name="import_review_title">Revisar importação</string>
+    <string name="import_review_title_queue">Revisar arquivo %1$d de %2$d</string>
     <string name="import_review_warning_already_imported">Você importou este mesmo arquivo em %1$s (%2$d transações).</string>
+    <string name="import_review_warning_too_old">Estas transações são de %1$s. A tela inicial mostra só os últimos 12 meses, então elas não vão aparecer lá.</string>
     <string name="import_review_warning_damaged_file">Este arquivo tinha caracteres danificados. Confira as descrições abaixo.</string>
     <string name="import_bill_payment_title">Pagamento de fatura</string>
     <string name="import_untitled">Transação sem descrição</string>

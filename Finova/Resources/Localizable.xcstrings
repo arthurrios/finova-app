@@ -11771,6 +11771,23 @@
         }
       }
     },
+    "import.review.title.queue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review file %1$d of %2$d"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisar arquivo %1$d de %2$d"
+          }
+        }
+      }
+    },
     "import.review.warning.alreadyImported": {
       "extractionState": "manual",
       "localizations": {
@@ -11801,6 +11818,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Este arquivo tinha caracteres danificados. Confira as descrições abaixo."
+          }
+        }
+      }
+    },
+    "import.review.warning.tooOld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These rows are from %@. The home screen shows only the last 12 months, so it will not show them."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estas transações são de %@. A tela inicial mostra só os últimos 12 meses, então elas não vão aparecer lá."
           }
         }
       }

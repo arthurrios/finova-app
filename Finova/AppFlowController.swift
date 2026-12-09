@@ -1018,7 +1018,13 @@ extension AppFlowController: ImportFlowDelegate {
     func navigateToImportReview(file: LoadedFile, plan: ImportPlan) {
         let viewController = viewControllersFactory.makeImportReviewViewController(
             flowDelegate: self, file: file, plan: plan)
+        viewController.queuePosition = importHistory?.importQueue.queuePosition
         navigationController?.pushViewController(viewController, animated: true)
+    }
+
+    /// The import history in the stack: it holds the files of a multi-file pick.
+    private var importHistory: ImportHistoryViewController? {
+        navigationController?.viewControllers.compactMap { $0 as? ImportHistoryViewController }.last
     }
 
     func navigateToImportMapping(file: LoadedFile, plan: ImportPlan) {
@@ -1034,14 +1040,37 @@ extension AppFlowController: ImportFlowDelegate {
         guard let navigationController else { return }
         var stack = navigationController.viewControllers
         if stack.last is ImportMappingViewController { stack.removeLast() }
-        stack.append(viewControllersFactory.makeImportReviewViewController(
-            flowDelegate: self, file: file, plan: plan))
+        let review = viewControllersFactory.makeImportReviewViewController(
+            flowDelegate: self, file: file, plan: plan)
+        review.queuePosition = importHistory?.importQueue.queuePosition
+        stack.append(review)
         navigationController.setViewControllers(stack, animated: true)
     }
 
-    /// Unwinds the whole import stack back to the history, which will refresh and show the new batch.
-    func didFinishImport() {
+    /// Opens the dashboard on the month of the newest added row, so the user sees what was added.
+    /// When the dashboard has no card for that month (a statement older than its range), unwinds
+    /// to the history instead, which will refresh and show the new batch.
+    func didFinishImport(showingMonthOf month: Date?) {
         guard let navigationController else { return }
+        // A multi-file pick: back to the history, which opens the next file. After the last one,
+        // the dashboard opens on the newest row over all the files.
+        var month = month
+        if let queue = importHistory?.importQueue {
+            queue.noteAdded(newest: month)
+            month = queue.newestAddedDate
+            if queue.hasQueuedFiles, let history = importHistory {
+                navigationController.popToViewController(history, animated: true)
+                return
+            }
+        }
+        if let month, ImportReviewViewModel.dashboardShows(month),
+           let dashboard = navigationController.viewControllers
+            .compactMap({ $0 as? DashboardViewController }).last {
+            navigationController.popToViewController(dashboard, animated: true)
+            dashboard.refreshAfterTransactionAdd()
+            dashboard.showMonth(of: month)
+            return
+        }
         if let history = navigationController.viewControllers
             .compactMap({ $0 as? ImportHistoryViewController }).last {
             navigationController.popToViewController(history, animated: true)

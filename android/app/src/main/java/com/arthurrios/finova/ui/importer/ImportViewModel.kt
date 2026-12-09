@@ -96,6 +96,8 @@ data class ImportUiState(
     val statementRows: List<com.arthurrios.finova.domain.model.Transaction> = emptyList(),
     /** PDF only: the bank the user picked on the bank row. Null: the one found in the PDF. */
     val bankChoice: String? = null,
+    /** Several files picked: this file's place in the queue, for "Review file 2 of 4". Null for one file. */
+    val queuePosition: Pair<Int, Int>? = null,
 ) {
     val isFatura: Boolean get() = plan?.isFatura == true
 
@@ -121,6 +123,13 @@ data class ImportUiState(
         }
 
     fun isIncluded(row: ImportRow) = overrides.isIncluded(row)
+
+    /**
+     * The date of the newest row that will be added. After the import, the dashboard opens on this
+     * row's month, so the user sees what was added. As iOS.
+     */
+    val newestIncludedDate: java.time.LocalDate?
+        get() = plan?.rows?.filter(::isIncluded)?.mapNotNull { it.parsed?.date }?.maxOrNull()
 
     fun category(row: ImportRow): TransactionCategory =
         overrides.byFingerprint[row.fingerprint]?.category ?: row.categorySuggestion?.category ?: TransactionCategory.Miscellaneous
@@ -237,7 +246,10 @@ class ImportViewModel(
             result.onSuccess { plan ->
                 val prior = imports.priorImport(plan.source.sha256)
                 _state.update {
-                    ImportUiState(file = file, plan = plan, schema = plan.schema, priorImport = prior, currencyCode = it.currencyCode)
+                    ImportUiState(
+                        file = file, plan = plan, schema = plan.schema, priorImport = prior,
+                        currencyCode = it.currencyCode, queuePosition = currentPosition,
+                    )
                 }
                 if (plan.isFatura) loadFaturaContext()
                 // A file read with low confidence, or with no date or amount found, is checked first;
@@ -253,6 +265,54 @@ class ImportViewModel(
                 )
             }
         }
+    }
+
+    // ---- Several files ---------------------------------------------------------------------------
+
+    /** One picked file: read, or the reason it could not be read. */
+    sealed interface PickedFile {
+        class Ready(val file: LoadedFile) : PickedFile
+        class Unreadable(val error: ImportError) : PickedFile
+    }
+
+    // The queue lives outside the state: [reset] after each file must not forget it.
+    private val queue = ArrayDeque<PickedFile>()
+    private var queueTotal = 0
+    private var currentPosition: Pair<Int, Int>? = null
+
+    /** The newest row date over all files added from this queue. The dashboard opens on its month. */
+    var newestAddedDate: java.time.LocalDate? = null
+        private set
+
+    val hasQueuedFiles: Boolean get() = queue.isNotEmpty()
+
+    /**
+     * Starts the files one by one. Each gets its own review, so a statement of one month is checked
+     * on its own. Port of ImportHistoryViewModel.enqueue on iOS.
+     */
+    fun enqueue(files: List<PickedFile>) {
+        queue.clear()
+        queue.addAll(files)
+        queueTotal = files.size
+        newestAddedDate = null
+        startNextFile()
+    }
+
+    /** Opens the next file. Called after a review ends, an error is closed, or a password is cancelled. */
+    fun startNextFile() {
+        val next = queue.removeFirstOrNull()
+        if (next == null) { currentPosition = null; return }
+        currentPosition = if (queueTotal > 1) (queueTotal - queue.size) to queueTotal else null
+        when (next) {
+            is PickedFile.Ready -> parse(next.file)
+            is PickedFile.Unreadable -> reportPickerFailure(next.error)
+        }
+    }
+
+    /** Remembers the newest row of a file that was added. */
+    fun noteAdded(newest: java.time.LocalDate?) {
+        if (newest == null) return
+        newestAddedDate = newestAddedDate?.let { maxOf(it, newest) } ?: newest
     }
 
     fun reportPickerFailure(error: ImportError) {
