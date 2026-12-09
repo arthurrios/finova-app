@@ -12,14 +12,17 @@ Hard rules:
 
 ## 0. Short answer
 
-- **iPhone and iPad: CloudKit**, in the user's own iCloud. Use Apple's `CKSyncEngine`.
+- **iPhone and iPad: CloudKit** by default, in the user's own iCloud. Use Apple's `CKSyncEngine`.
 - **Android: Google Drive "app data folder"**, in the user's own Google Drive.
   A hidden folder that only our app can read and write.
+- **iPhone and iPad can also pick Google Drive** instead of iCloud. For example: the user has no
+  iCloud space left, or also uses Android. Each account syncs to **one** place at a time (section 5.3).
 - Both cost us US$0. Both keep the data owned by the user. We can not read it.
 - The local database stays the main copy on every device. The cloud only carries changes.
 - The old sync did not fail because of CloudKit. It failed because of its **merge rules**.
   So sections 2 to 4 are the most important part. They are the same on both platforms.
-- iPhone ↔ Android sync is **not** in version 1. Section 8 shows how it can come later.
+- iPhone ↔ Android sync comes free with the Drive option: put every device on Google Drive.
+  It ships after Android sync is stable (step 10).
 
 ---
 
@@ -308,7 +311,7 @@ Settings → **Backups**:
 
 Both options are free for us and keep the data in the user's own account.
 
-| | iPhone / iPad: CloudKit | Android: Google Drive app data folder |
+| | iCloud (CloudKit) — iPhone / iPad | Google Drive app data folder — Android, and iPhone / iPad as an option |
 |---|---|---|
 | Where | User's iCloud, private database | User's Google Drive, hidden app folder |
 | Space used | User's iCloud space | User's Drive space (15 GB free) |
@@ -317,6 +320,7 @@ Both options are free for us and keep the data in the user's own account.
 | Data shape | Records (one per row) | Files (lists of changes) |
 | "Something changed" signal | Push from Apple | None. The app checks when it opens and every 15–30 min in the background. |
 | Login needed | iCloud on the device | Google sign-in with the `drive.appdata` permission |
+| Background on iOS | Push wakes the app | No push. The app checks when it opens, and when iOS gives background time (`BGAppRefreshTask`). |
 
 Our privacy policy must still say that sync uses the user's iCloud or Google Drive, and that we
 do not receive the data. Because we never hold the data, the heavy LGPD duties of a server do not apply.
@@ -331,7 +335,10 @@ do not receive the data. Because we never hold the data, the heavy LGPD duties o
 - The zone holds a small `owner` record with the Finova account id. If a different Finova
   account signs in on a device with the same iCloud, sync stops and asks (case C12).
 
-### 5.2 Android: Google Drive app data folder
+### 5.2 Google Drive app data folder (Android, and iOS as an option)
+
+The same folder layout and the same files on Android and iOS. One set of rules, two apps.
+On iOS the app already has the `GoogleSignIn` pod (for login). Drive calls are plain web requests.
 
 Drive stores files. It has no records and no way to lock a file. So:
 
@@ -358,6 +365,23 @@ Drive stores files. It has no records and no way to lock a file. So:
   Check the quota numbers before step 8.
 
 Note: Android's existing "Auto Backup" to Drive only restores a new phone once. It is not sync.
+
+### 5.3 One sync place at a time
+
+- Each Nituva account syncs to **one** place: iCloud or Google Drive. Never both at once.
+  Two places at once means two copies that can drift apart. That is the kind of risk that
+  lost data before (cause 3).
+- iOS: Settings → Sync → "Sync with: iCloud / Google Drive". iCloud is the default.
+  Android: Google Drive only.
+- The choice is stored in the sync place itself (`owner.json` on Drive, the `owner` record in
+  CloudKit), with the account id. A device that finds the account on the other place asks
+  before it does anything.
+- **Switch place** (for example iCloud → Drive):
+  1. Take a backup.
+  2. Stop the old place. Do not delete its data. The user may switch back.
+  3. Do a first sync to the new place (section 3.5: union, never replace).
+  4. Tell the user to switch their other devices too, and show which devices still use the old place.
+- To sync iPhone with Android, the user puts all devices on Google Drive.
 
 ---
 
@@ -402,9 +426,12 @@ Yes.
    start state of device A, device B, cloud; steps; expected end state. iOS and Android tests
    both run every case. This keeps the two apps' merge code the same.
 3. **Fake cloud per platform.** iOS: a fake behind the same protocol as `CKSyncEngine`'s
-   inputs and outputs. Android: a fake Drive folder (files in a temp directory).
+   inputs and outputs. Drive (Android, and iOS for step 10): a fake Drive folder (files in a
+   temp directory), with the same fake on both platforms.
 4. **Real-cloud runs, by hand.** iPhone + iPad simulators on CloudKit Development with the test
-   Apple ID. The existing Android emulator plus a real Android phone, on the test Google account. A debug menu has:
+   Apple ID. The existing Android emulator plus a real Android phone, on the test Google account.
+   For the iOS Drive option: the iPhone simulator signed in to the same test Google account.
+   A debug menu has:
    **Pause sync / Resume sync**, **Sync now**, **Clock offset** (+1 hour, −1 hour),
    **Seed test ledger** (1,500 rows), **Show sync log**, and **Wipe test sync data**
    (Development / test account only; this button does not exist in Release builds).
@@ -433,6 +460,9 @@ Yes.
 | C18 | Big cloud change | Cloud sends changes to 40 % of rows. | Backup taken before applying. |
 | C19 | Drive cleanup (Android) | A writes a snapshot and old change files age out. B was offline 40 days. | B catches up from A's snapshot. Nothing lost. |
 | C20 | iCloud off (iOS) | User signs out of iCloud on A. | Local data stays. Sync shows "iCloud is off". Nothing deleted. |
+| C21 | iPhone + Android on Drive | iPhone and Android both on Drive. Run C1–C4 between them. | Same end state on both. |
+| C22 | Switch iCloud → Drive | iPhone and iPad on iCloud. iPhone switches to Drive, iPad later. | Backup on both. No row lost or doubled. iCloud data still there. |
+| C23 | Two places by mistake | iPhone on iCloud. iPad tries to pick Drive for the same account. | iPad sees the account's place is iCloud and asks first. Nothing syncs until the user picks. |
 
 ---
 
@@ -498,22 +528,28 @@ New features ship as minor versions (x.y.0).
 - Play internal testing with test accounts, then public, off by default.
 - **Risk: medium.** Same fixes as steps 6 and 7.
 
-### Step 10 — Later, each with its own plan
-- iPhone ↔ Android (section 8).
+### Step 10 — iOS: Google Drive option
+- The Drive transport from section 5.2 on iOS, with the same files as Android.
+- The "Sync with: iCloud / Google Drive" choice and the switch flow (section 5.3).
+- Tests: the Drive fake for every case, C21–C23, then by-hand runs: iPhone simulator on Drive
+  with the test Google account, plus the Android emulator on the same account.
+- Ships hidden first, then as opt-in, like steps 5–7.
+- **Risk: medium.** The switch flow moves a whole ledger to a new place. Fix: backup first,
+  union merge, the old place is kept, and the brake in 3.4.
+
+### Step 11 — Later, each with its own plan
 - Family groups.
 - Tombstone purge.
 
 ---
 
-## 8. Later: iPhone and Android together
+## 8. iPhone and Android together
 
-CloudKit can not be used from Android in a good way. Drive can be used from iPhone.
-So if users ask for iPhone ↔ Android sync:
-- Let the iPhone app **also** read and write the same Drive app data folder, with the same files.
-- The change format is the same on both platforms (step 1), so the merge code needs no change.
-- iPhone then syncs with iCloud (for iPad) **and** Drive (for Android). The merge rules make
-  this safe, because applying the same change twice changes nothing.
-- This is a big step. Do it only if users ask, after steps 1–9 are stable.
+CloudKit can not be used from Android in a good way. Drive works on both.
+- With step 10, a user who has an iPhone and an Android phone puts both on Google Drive.
+  The files and the merge code are the same, so nothing extra is needed.
+- We do **not** build a "bridge" (one iPhone syncing with iCloud and Drive at the same time).
+  Section 5.3 explains why.
 
 ---
 
@@ -529,9 +565,11 @@ In plain words:
    This plan fixes the rules (section 2), adds backups (section 4), uses Apple's
    `CKSyncEngine` instead of hand-written code, and tests on test accounts only (section 6).
 5. **Android gets sync too**, through the user's Google Drive, with the same rules.
+6. **iPhone has a second choice.** Google Drive works on iPhone and iPad too. It helps users
+   with no iCloud space, and it lets iPhone and Android share data.
 
 What we give up:
-- No iPhone ↔ Android sync in version 1 (section 8 shows the way later).
+- iPhone ↔ Android sync only arrives with step 10, and only when all devices use Google Drive.
 - Android checks for changes on a timer, not with an instant push.
 - We do not choose to use a server database such as Firestore. It would cost money as users grow
   and make us responsible for users' money data under LGPD.
