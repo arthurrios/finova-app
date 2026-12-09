@@ -65,8 +65,7 @@ class ImportPlanner(
             // A card-bill payment that would go in is left out by default (R7). Rows already out stay as they are.
             if (disposition.isIncludedByDefault && CardBillPayment.isStatementPayment(parsed.title, type, isFatura)) {
                 disposition = Disposition.StatementPayment
-                // The same category an extrato's bill payment gets from the categorizer.
-                if (isFatura) suggestion = CategorySuggestion(TransactionCategory.CreditCard, CategorySource.Rules, 0.9)
+                if (isFatura) suggestion = CardBillPayment.faturaCategory(suggestion)
             }
             ImportRow(row.line, row.cells, fingerprint, parsed, disposition, suggestion, warnings)
         }

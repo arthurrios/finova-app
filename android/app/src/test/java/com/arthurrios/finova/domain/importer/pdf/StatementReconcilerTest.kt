@@ -107,6 +107,14 @@ class StatementReconcilerTest {
         assertFalse(CardBillPayment.isFaturaPaymentText("estorno loja teste"))
     }
 
+    @Test fun aFaturaBillPaymentKeepsTheUsersOwnCategory() {
+        val history = com.arthurrios.finova.domain.importer.CategorySuggestion(TransactionCategory.Miscellaneous, com.arthurrios.finova.domain.importer.CategorySource.History, 0.95)
+        assertEquals(history, CardBillPayment.faturaCategory(history))
+        val fallback = history.copy(source = com.arthurrios.finova.domain.importer.CategorySource.Fallback)
+        assertEquals(TransactionCategory.CreditCard, CardBillPayment.faturaCategory(fallback).category)
+        assertEquals(TransactionCategory.CreditCard, CardBillPayment.faturaCategory(null).category)
+    }
+
     // ---- Running balance
 
     @Test fun aBreakMarksOnlyTheRowWhereTheBalanceStopsFollowing() {

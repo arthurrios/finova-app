@@ -148,6 +148,14 @@ final class StatementReconcilerTests: XCTestCase {
         XCTAssertNotEqual(plan.rows[1].categorySuggestion?.category, .creditCard)
     }
 
+    func testAFaturaBillPaymentKeepsTheUsersOwnCategory() {
+        let history = CategorySuggestion(category: .miscellaneous, source: .history, confidence: 0.95)
+        XCTAssertEqual(PDFImportEngine.faturaPaymentCategory(history), history)
+        let fallback = CategorySuggestion(category: .miscellaneous, source: .fallback, confidence: 0.1)
+        XCTAssertEqual(PDFImportEngine.faturaPaymentCategory(fallback)?.category, .creditCard)
+        XCTAssertEqual(PDFImportEngine.faturaPaymentCategory(nil)?.category, .creditCard)
+    }
+
     func testTheBannerNamesTheFigureItChecked() {
         XCTAssertFalse(ImportReviewViewModel.checkName(.closingBalance).hasPrefix("import."))
         XCTAssertNotEqual(ImportReviewViewModel.checkName(.closingBalance), ImportReviewViewModel.checkName(.totalDue))

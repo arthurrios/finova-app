@@ -70,6 +70,15 @@ object CardBillPayment {
     /** Nubank prints each bill payment as "Pagamento em 12 SET". */
     private val FaturaDated = Regex("""^pagamento em \d{1,2}( de)? [a-z]{3}""")
 
+    /**
+     * A fatura bill payment is filed as Credit Card, as an extrato's bill payment is. Only a weak guess
+     * (payment rail or fallback) is replaced: the user's own past category (history) and the bank's
+     * column stay, as in the categorizer.
+     */
+    fun faturaCategory(current: CategorySuggestion?): CategorySuggestion =
+        if (current != null && current.source != CategorySource.Rail && current.source != CategorySource.Fallback) current
+        else CategorySuggestion(com.arthurrios.finova.domain.model.TransactionCategory.CreditCard, CategorySource.Rules, 0.9)
+
     /** Whether a fatura credit's folded text names a payment of the card bill. */
     fun isFaturaPaymentText(folded: String): Boolean = FaturaPatterns.any { it in folded } || FaturaDated.containsMatchIn(folded)
 

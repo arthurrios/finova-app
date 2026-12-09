@@ -171,6 +171,14 @@ enum PDFImportEngine {
         return faturaPaymentDated.firstMatch(in: folded, range: NSRange(folded.startIndex..., in: folded)) != nil
     }
 
+    /// A fatura bill payment is filed as Credit Card, as an extrato's bill payment is. Only a weak
+    /// guess (payment rail or fallback) is replaced: the user's own past category (history) and the
+    /// bank's column stay, as in `DeterministicCategorizer`.
+    static func faturaPaymentCategory(_ current: CategorySuggestion?) -> CategorySuggestion? {
+        if let current, current.source != .rail, current.source != .fallback { return current }
+        return CategorySuggestion(category: .creditCard, source: .rules, confidence: 0.9)
+    }
+
     /// Fatura-only row rules:
     /// - money in that pays the bill ("Pagamento recebido") is shown but left out by default: it is
     ///   the payment of the previous bill, not a refund, and the user logged that payment already;
@@ -187,8 +195,7 @@ enum PDFImportEngine {
                 case .insert, .duplicateLikely, .duplicateInFile: disposition = .statementPayment
                 default: break
                 }
-                // The same category an extrato's bill payment gets from the categorizer.
-                suggestion = CategorySuggestion(category: .creditCard, source: .rules, confidence: 0.9)
+                suggestion = faturaPaymentCategory(suggestion)
             }
         } else if parsed.title.installmentHint != nil {
             warnings.removeAll { $0 == .installmentHintIgnored }
