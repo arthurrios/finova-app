@@ -113,6 +113,12 @@ sealed interface ImportWrite {
     /** The rows this unit inserts, parents first. */
     val inserts: List<NewRow>
 
+    /**
+     * True when this unit adds one of the file's rows, as the review screen counts them. A new
+     * series counts once (not its parent or future months); a match adds nothing.
+     */
+    val addsFileRow: Boolean get() = this !is Match
+
     data class Plain(val row: NewRow) : ImportWrite {
         override val inserts get() = listOf(row)
     }
@@ -151,6 +157,8 @@ data class ImportWritePlan(
 ) {
     /** Every row written, parents and future children included: what the batch cap counts. */
     val rowsWritten: Int get() = writes.sumOf { it.inserts.size }
+    /** The file's rows this plan adds: the number the user sees ([ImportWrite.addsFileRow]). */
+    val rowsAdded: Int get() = writes.count { it.addsFileRow }
     val matched: Int get() = writes.count { it is ImportWrite.Match }
     val joined: Int get() = writes.count { it is ImportWrite.Join }
     val seriesCreated: Int get() = writes.count { it is ImportWrite.NewSeries }

@@ -10376,13 +10376,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$d imported, %2$d still in your ledger"
+            "value": "%1$d entries written (future installments included), %2$d still in your ledger"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$d importadas, %2$d ainda no seu histórico"
+            "value": "%1$d lançamentos gravados (com parcelas futuras), %2$d ainda no seu histórico"
           }
         }
       }

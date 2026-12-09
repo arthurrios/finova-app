@@ -132,6 +132,9 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
         )
         val statementsById = db.statements().getAll().associateBy { it.id }
         var inserted = 0
+        // The file's rows that were added, as the review screen counts them: a new series writes a
+        // parent and future months too, and a matched row writes nothing.
+        var added = 0
 
         try {
             // Committed in chunks: a crash keeps whole chunks with their membership, and the bar moves.
@@ -141,9 +144,11 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
                 write = { chunk ->
                     db.withTransaction {
                         var written = 0
+                        var addedHere = 0
                         val members = mutableListOf<ImportBatchRowEntity>()
                         val matched = mutableListOf<ImportMatchedRowEntity>()
                         for (write in chunk) {
+                            if (write.addsFileRow) addedHere++
                             for (row in write.inserts) {
                                 val t = resolve(row.transaction)
                                 val id = db.transactions().insert(t.toEntity())
@@ -176,6 +181,7 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
                         if (members.isNotEmpty()) dao.insertRows(members)
                         if (matched.isNotEmpty()) dao.insertMatched(matched)
                         inserted += written
+                        added += addedHere
                     }
                 },
                 // The rows written so far go through the ordinary undo, so a retry cannot double them.
@@ -190,14 +196,14 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
             // imported (see appliedFingerprints) until the user removes them from history.
             runCatching { finance.settle() }
             val current = dao.batch(batch.uuid)?.toModel() ?: batch
-            val failed = if (current.status == ImportBatchStatus.RolledBack) current.copy(rowsInserted = inserted, finishedAt = System.currentTimeMillis()) else
-                batch.copy(status = ImportBatchStatus.Failed, rowsInserted = inserted, finishedAt = System.currentTimeMillis())
+            val failed = if (current.status == ImportBatchStatus.RolledBack) current.copy(rowsInserted = inserted, rowsAdded = added, finishedAt = System.currentTimeMillis()) else
+                batch.copy(status = ImportBatchStatus.Failed, rowsInserted = inserted, rowsAdded = added, finishedAt = System.currentTimeMillis())
             dao.updateBatch(failed.withNote("Apply failed after ${e.inserted} row(s): ${e.cause.message}").toEntity(batchId))
             throw e.cause
         }
         // Every touched statement's total, S and the ones future parcelas went on.
         finance.settle()
-        batch = batch.copy(status = ImportBatchStatus.Applied, rowsInserted = inserted, finishedAt = System.currentTimeMillis())
+        batch = batch.copy(status = ImportBatchStatus.Applied, rowsInserted = inserted, rowsAdded = added, finishedAt = System.currentTimeMillis())
         dao.updateBatch(batch.toEntity(batchId))
         return batch
     }
@@ -296,7 +302,7 @@ private fun ImportBatchEntity.toModel() = ImportBatch(
     sourceFilename = sourceFilename, fileHash = fileHash, fileByteCount = fileByteCount, columnMapping = columnMapping,
     rowsInFile = rowsInFile, rowsSelected = rowsSelected, rowsInserted = rowsInserted, rowsSkipped = rowsSkipped,
     rowsFailed = rowsFailed, rowsRemoved = rowsRemoved, amountTotal = amountTotal, dateMin = dateMin, dateMax = dateMax,
-    status = ImportBatchStatus.fromKey(status), notes = notes,
+    status = ImportBatchStatus.fromKey(status), notes = notes, rowsAdded = rowsAdded,
 )
 
 private fun ImportBatch.toEntity(id: Long = 0) = ImportBatchEntity(
@@ -304,7 +310,7 @@ private fun ImportBatch.toEntity(id: Long = 0) = ImportBatchEntity(
     sourceFilename = sourceFilename, fileHash = fileHash, fileByteCount = fileByteCount, columnMapping = columnMapping,
     rowsInFile = rowsInFile, rowsSelected = rowsSelected, rowsInserted = rowsInserted, rowsSkipped = rowsSkipped,
     rowsFailed = rowsFailed, rowsRemoved = rowsRemoved, amountTotal = amountTotal, dateMin = dateMin, dateMax = dateMax,
-    status = status.key, notes = notes,
+    status = status.key, notes = notes, rowsAdded = rowsAdded,
 )
 
 private fun ImportMatchedRowEntity.toModel() = MatchedRow(

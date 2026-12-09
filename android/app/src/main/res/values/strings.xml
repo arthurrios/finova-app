@@ -729,7 +729,7 @@
     <string name="import_format_pdf">a PDF</string>
     <string name="import_format_rtf">a rich text document</string>
     <string name="import_format_spreadsheet">an Excel spreadsheet (.xlsx)</string>
-    <string name="import_history_detail_rows">%1$d imported, %2$d still in your ledger</string>
+    <string name="import_history_detail_rows">%1$d entries written (future installments included), %2$d still in your ledger</string>
     <string name="import_history_detail_skipped">%1$d skipped, %2$d could not be read</string>
     <string name="import_history_empty">No imports yet.\nChoose a CSV export from your bank to bring your history in.</string>
     <string name="import_history_footnote">Import history is kept on this phone only.</string>

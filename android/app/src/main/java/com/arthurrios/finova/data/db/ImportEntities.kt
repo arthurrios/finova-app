@@ -35,6 +35,8 @@ data class ImportBatchEntity(
     @ColumnInfo(name = "date_max") val dateMax: LocalDate?,
     val status: String,
     val notes: String? = null,
+    /** See `ImportBatch.rowsAdded`. 0 on batches written before this column (schema 8). */
+    @ColumnInfo(name = "rows_added", defaultValue = "0") val rowsAdded: Int = 0,
 )
 
 /**

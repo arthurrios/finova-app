@@ -234,6 +234,43 @@ final class ImportInstallmentLinkTests: XCTestCase {
         XCTAssertTrue(db.importedRowFingerprints(userId: userUID).contains("fp-jan.pdf-2"))
     }
 
+    // MARK: - 3b. The count the user sees
+
+    /// The done message, the history and the "already imported" warning show the file's rows that
+    /// were added. A new series writes a parent and future months; a matched row writes nothing.
+    func testTheShownCountIsTheFileRowsAddedNotTheDatabaseRows() throws {
+        makeCard()
+        let dec = try applyDecember()
+        XCTAssertEqual(dec.rowsAdded, 2, "one-off + one new series")
+        XCTAssertEqual(dec.rowsAddedFromFile, 2)
+
+        // January: 4/10 matches December's row, a new 1/3 series, and a one-off.
+        let jan = try applyFatura([
+            row("LOJA TESTE", cents: -10000, on: date(20, 9, 2026), hint: (4, 10), line: 2, file: "jan.pdf"),
+            row("OUTRA LOJA", cents: -3000, on: date(2, 12, 2026), hint: (1, 3), line: 3, file: "jan.pdf"),
+            row("MERCADO TESTE", cents: -4500, on: date(5, 12, 2026), line: 4, file: "jan.pdf"),
+        ], due: date(10, 1, 2027), file: "jan.pdf")
+
+        XCTAssertEqual(jan.rowsSelected, 3)
+        XCTAssertEqual(jan.rowsInserted, 1 + 1 + 3, "one-off + parent + children 1…3; the match writes none")
+        XCTAssertEqual(jan.rowsAdded, 2, "the matched row adds nothing")
+        XCTAssertEqual(jan.rowsAddedFromFile, 2, "not min(3, 5) = 3")
+
+        // The number survives a reload from the database.
+        let stored = try XCTUnwrap(db.fetchImportBatch(uuid: jan.uuid))
+        XCTAssertEqual(stored.rowsAdded, 2)
+        XCTAssertEqual(stored.rowsAddedFromFile, 2)
+    }
+
+    /// A batch written before `rows_added` existed stores 0 there and falls back to the estimate.
+    func testABatchWithNoStoredCountFallsBack() {
+        var old = ImportBatch(userId: userUID, sourceFilename: "old.pdf", fileHash: "h",
+                              rowsSelected: 35, rowsInserted: 37)
+        XCTAssertEqual(old.rowsAddedFromFile, 35)
+        old.rowsInserted = 0
+        XCTAssertEqual(old.rowsAddedFromFile, 0, "all matched: nothing added")
+    }
+
     // MARK: - 4. A hand-made series is reused
 
     func testAHandMadeSeriesIsMatched() throws {

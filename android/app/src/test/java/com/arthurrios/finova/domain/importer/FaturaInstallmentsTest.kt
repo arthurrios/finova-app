@@ -155,6 +155,28 @@ class FaturaInstallmentsTest {
         assertEquals(10_050L, ledger.rows.values.single { it.installmentNumber == 4 }.amount)
     }
 
+    /** The done message, the history and the "already imported" warning show the file's rows added. */
+    @Test fun t3_theShownCountIsTheFileRowsAddedNotTheDatabaseRows() {
+        val ledger = FakeLedger(listOf(card))
+        val (_, dec) = fatura(ledger, "dec", decDue, line("Loja 3/10", -10_000), line("Padaria", -1_234))
+        assertEquals(1 + 1 + 8, dec.rowsWritten)
+        assertEquals(2, dec.rowsAdded)
+        // January: 4/10 matches December's row, a new 1/3 series, and a one-off.
+        val (_, jan) = fatura(ledger, "jan", janDue, line("Loja 4/10", -10_000), line("Outra Loja 1/3", -3_000), line("Mercado", -4_500))
+        assertEquals(1, jan.matched)
+        assertEquals(1 + 1 + 3, jan.rowsWritten)
+        assertEquals("the matched row adds nothing; not min(3, 5) = 3", 2, jan.rowsAdded)
+    }
+
+    @Test fun t3_aBatchWithNoStoredCountFallsBack() {
+        val old = ImportBatch(uuid = "u", createdAt = 0, sourceFilename = "old.pdf", fileHash = "h", fileByteCount = 0, columnMapping = "{}",
+            rowsInFile = 35, rowsSelected = 35, rowsInserted = 37, rowsSkipped = 0, rowsFailed = 0, amountTotal = 0,
+            dateMin = null, dateMax = null, status = ImportBatchStatus.Applied)
+        assertEquals(35, old.rowsAddedFromFile)
+        assertEquals(2, old.copy(rowsAdded = 2).rowsAddedFromFile)
+        assertEquals("all matched: nothing added", 0, old.copy(rowsInserted = 0).rowsAddedFromFile)
+    }
+
     @Test fun t3_anAmountFarOffIsNotAMatch() {
         val ledger = FakeLedger(listOf(card))
         fatura(ledger, "dec", decDue, line("Loja 3/10", -10_000))

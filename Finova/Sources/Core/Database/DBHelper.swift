@@ -111,6 +111,8 @@ class DBHelper {
             performPendingModifiedAtMigration()
             performUpdatedAtBackfill()
             createImportTablesV5()
+            // After the CREATE above: on a fresh install the table does not exist any earlier.
+            try? migrateImportRowsAddedColumn()
             createImportMatchedRowsTable()
             //            print("✅ Database initialized successfully")
         } catch {
@@ -5806,7 +5808,7 @@ class DBHelper {
         id, uuid, user_id, created_at, applied_at, finished_at, rolled_back_at,
         source_filename, file_hash, file_byte_count, bank_preset_id, column_mapping,
         rows_in_file, rows_selected, rows_inserted, rows_skipped, rows_failed, rows_removed,
-        amount_total, date_min, date_max, status, schema_version, notes
+        amount_total, date_min, date_max, status, schema_version, notes, rows_added
         """
 
     private func decodeImportBatch(_ s: OpaquePointer?) -> ImportBatch {
@@ -5836,7 +5838,8 @@ class DBHelper {
             // row visible and non-destructive rather than dropping it from history entirely.
             status: ImportBatchStatus(rawValue: optionalText(s, 21) ?? "") ?? .failed,
             schemaVersion: Int(sqlite3_column_int64(s, 22)),
-            notes: optionalText(s, 23)
+            notes: optionalText(s, 23),
+            rowsAdded: Int(sqlite3_column_int64(s, 24))
         )
     }
 
@@ -5848,8 +5851,8 @@ class DBHelper {
                 uuid, user_id, created_at, applied_at, finished_at, rolled_back_at,
                 source_filename, file_hash, file_byte_count, bank_preset_id, column_mapping,
                 rows_in_file, rows_selected, rows_inserted, rows_skipped, rows_failed, rows_removed,
-                amount_total, date_min, date_max, status, schema_version, notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                amount_total, date_min, date_max, status, schema_version, notes, rows_added
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
             """
         var s: OpaquePointer?
         guard sqlite3_prepare_v2(db, query, -1, &s, nil) == SQLITE_OK else {
@@ -5883,6 +5886,7 @@ class DBHelper {
         sqlite3_bind_int64(s, 22, Int64(batch.schemaVersion))
         if let n = batch.notes { sqlite3_bind_text(s, 23, n, -1, SQLITE_TRANSIENT) }
         else { sqlite3_bind_null(s, 23) }
+        sqlite3_bind_int64(s, 24, Int64(batch.rowsAdded))
 
         guard sqlite3_step(s) == SQLITE_DONE else {
             throw DBError.stepFailed(message: String(cString: sqlite3_errmsg(db)))
@@ -5900,7 +5904,7 @@ class DBHelper {
                 rows_in_file = ?, rows_selected = ?, rows_inserted = ?,
                 rows_skipped = ?, rows_failed = ?, rows_removed = ?,
                 amount_total = ?, date_min = ?, date_max = ?,
-                status = ?, notes = ?
+                status = ?, notes = ?, rows_added = ?
              WHERE uuid = ?;
             """
         var s: OpaquePointer?
@@ -5924,7 +5928,8 @@ class DBHelper {
         sqlite3_bind_text(s, 13, batch.status.rawValue, -1, SQLITE_TRANSIENT)
         if let n = batch.notes { sqlite3_bind_text(s, 14, n, -1, SQLITE_TRANSIENT) }
         else { sqlite3_bind_null(s, 14) }
-        sqlite3_bind_text(s, 15, batch.uuid, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_int64(s, 15, Int64(batch.rowsAdded))
+        sqlite3_bind_text(s, 16, batch.uuid, -1, SQLITE_TRANSIENT)
 
         guard sqlite3_step(s) == SQLITE_DONE else {
             throw DBError.stepFailed(message: String(cString: sqlite3_errmsg(db)))
@@ -6115,6 +6120,12 @@ class DBHelper {
     /// Foreign-currency income. All nullable, no backfill: a NULL `fx_currency` is a normal row,
     /// exactly what every existing row already is. `amount` stays in the app currency, so no reader
     /// changes. Not gated on `user_version`, like `migrateBusinessDayColumns`.
+    /// How many of the file's rows an import added (see `ImportBatch.rowsAdded`). 0 on batches
+    /// written before this column, which read the fallback instead.
+    private func migrateImportRowsAddedColumn() throws {
+        try addColumnIfNotExists(table: "ImportBatches", column: "rows_added", definition: "INTEGER NOT NULL DEFAULT 0")
+    }
+
     private func migrateForeignCurrencyColumns() throws {
         try addColumnIfNotExists(table: "Transactions", column: "fx_currency", definition: "TEXT")
         try addColumnIfNotExists(table: "Transactions", column: "fx_amount", definition: "INTEGER")

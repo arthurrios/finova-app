@@ -216,6 +216,9 @@ final class ImportApplyService {
 
         // Step 4: settle.
         batch.rowsInserted = outcome.inserted.count + linked.inserted.count
+        // The file's rows that were added, as the review screen counts them. A created series
+        // writes a parent and future months too, and a matched row writes nothing.
+        batch.rowsAdded = outcome.inserted.count + linked.created + linked.joined
         batch.finishedAt = Date()
         batch.status = outcome.cancelled ? .cancelling : .applied
         try batchRepo.update(batch)

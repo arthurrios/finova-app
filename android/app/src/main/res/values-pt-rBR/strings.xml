@@ -724,7 +724,7 @@
     <string name="import_format_pdf">um PDF</string>
     <string name="import_format_rtf">um documento de texto formatado</string>
     <string name="import_format_spreadsheet">uma planilha do Excel (.xlsx)</string>
-    <string name="import_history_detail_rows">%1$d importadas, %2$d ainda no seu histórico</string>
+    <string name="import_history_detail_rows">%1$d lançamentos gravados (com parcelas futuras), %2$d ainda no seu histórico</string>
     <string name="import_history_detail_skipped">%1$d ignoradas, %2$d não puderam ser lidas</string>
     <string name="import_history_empty">Nenhuma importação ainda.\nEscolha um extrato CSV do seu banco para trazer seu histórico.</string>
     <string name="import_history_footnote">O histórico de importações fica só neste aparelho.</string>

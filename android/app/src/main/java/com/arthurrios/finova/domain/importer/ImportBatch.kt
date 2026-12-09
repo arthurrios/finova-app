@@ -49,15 +49,22 @@ data class ImportBatch(
     val dateMax: LocalDate?,
     val status: ImportBatchStatus,
     val notes: String? = null,
+    /**
+     * How many of the file's rows this import added: plain rows, plus each "n/m" installment row
+     * that created or joined a series. Counted at apply. [rowsInserted] counts database rows, and a
+     * new series writes a hidden parent plus one row per remaining month, so it reads higher. A row
+     * matched to an installment already in the app adds nothing.
+     */
+    val rowsAdded: Int = 0,
 ) {
     fun withNote(note: String) = copy(notes = if (notes.isNullOrEmpty()) note else "$notes\n$note")
 
     /**
-     * The number to show the user: rows of the file that were added, as the review screen counted
-     * them. [rowsInserted] counts database rows, and one "n/m" installment row writes a hidden
-     * parent plus one row per remaining month. Capped so a recovered batch never claims more.
+     * The number to show the user. Batches from before [rowsAdded] existed (and batches recovered
+     * after a crash, which only know the live rows) store 0 there and fall back to an estimate:
+     * never more than the rows chosen, never more than the rows written.
      */
-    val rowsAddedFromFile: Int get() = minOf(rowsSelected, rowsInserted)
+    val rowsAddedFromFile: Int get() = if (rowsAdded > 0) rowsAdded else minOf(rowsSelected, rowsInserted)
 }
 
 /** What an undo did. */
