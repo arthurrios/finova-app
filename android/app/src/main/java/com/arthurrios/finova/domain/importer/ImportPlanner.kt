@@ -35,7 +35,10 @@ class ImportPlanner(
         source: ImportSource,
         columnCount: Int? = null,
         fingerprintOf: ((SourceRow) -> String)? = null,
+        /** A PDF's kind: a fatura's installment rows lose their marker, and payment lines are found per kind. */
+        kind: com.arthurrios.finova.domain.importer.pdf.StatementKind? = null,
     ): ImportPlan {
+        val isFatura = kind == com.arthurrios.finova.domain.importer.pdf.StatementKind.Fatura
         // The first of identical rows wins the slot; the rest are flagged but still imported.
         val seenInFile = HashMap<DuplicateIndex.Key, Int>()
         // How many ledger rows of each key earlier file rows have already matched.
@@ -51,13 +54,18 @@ class ImportPlanner(
                 return@map ImportRow(row.line, row.cells, fingerprint, null, Disposition.Failed(RowError.ShortRow(columnCount, row.cells.size)), null, warnings)
             }
             if (isBalanceLine(row, schema)) return@map ImportRow(row.line, row.cells, fingerprint, null, Disposition.BalanceRow, null, warnings)
-            val parsed = parse(row, schema, warnings)
+            val parsed = parse(row, schema, warnings, isFatura)
                 ?: return@map ImportRow(row.line, row.cells, fingerprint, null, Disposition.Failed(failureReason(row, schema)), null, warnings)
             if (numberUnproven) warnings += RowWarning.AmbiguousNumberFormat
-            if (parsed.title.installmentHint != null) warnings += RowWarning.InstallmentHintIgnored
             val type = if (parsed.signedCents > 0) TransactionType.Income else TransactionType.Expense
+            // A fatura's charge with a marker becomes installments; everywhere else the marker is only shown.
+            if (parsed.title.installmentHint != null && !(isFatura && type == TransactionType.Expense)) warnings += RowWarning.InstallmentHintIgnored
             val suggestion = categorizer.categorize(parsed.title, type, parsed.bankCategory)
-            val disposition = classify(parsed, fingerprint, row.line, seenInFile, consumed, signUnproven, dateUnproven, debitAndCreditBothSet(row, schema))
+            var disposition = classify(parsed, fingerprint, row.line, seenInFile, consumed, signUnproven, dateUnproven, debitAndCreditBothSet(row, schema))
+            // A card-bill payment that would go in is left out by default (R7). Rows already out stay as they are.
+            if (disposition.isIncludedByDefault && CardBillPayment.isStatementPayment(parsed.title, type, isFatura)) {
+                disposition = Disposition.StatementPayment
+            }
             ImportRow(row.line, row.cells, fingerprint, parsed, disposition, suggestion, warnings)
         }
         return ImportPlan(source, schema, confidence, planned)
@@ -65,7 +73,7 @@ class ImportPlanner(
 
     // ---- Parsing one row -----------------------------------------------------------------------
 
-    private fun parse(row: SourceRow, schema: ResolvedSchema, warnings: MutableList<RowWarning>): ParsedRow? {
+    private fun parse(row: SourceRow, schema: ResolvedSchema, warnings: MutableList<RowWarning>, isFatura: Boolean = false): ParsedRow? {
         val rawDate = schema.column(ColumnRole.Date)?.let { row.cells.getOrNull(it) } ?: return null
         // A fused column carries the date and the description; the date is consumed, the rest kept.
         var fusedRemainder: String? = null
@@ -81,7 +89,11 @@ class ImportPlanner(
         // A real description column still wins; the fused remainder is the fallback.
         val rawTitle = schema.column(ColumnRole.Description)?.let { row.cells.getOrNull(it) }?.takeIf { it.isNotEmpty() }
             ?: fusedRemainder ?: ""
-        val cleaned = TitleCleaner.clean(rawTitle, untitled)
+        var cleaned = TitleCleaner.clean(rawTitle, untitled)
+        // R1: a fatura installment's title is the purchase alone ("Loja - Parcela 3/10" → "Loja").
+        if (isFatura && cleaned.installmentHint != null) {
+            InstallmentTitles.stripMarker(cleaned.title).takeIf { it.isNotEmpty() }?.let { cleaned = cleaned.copy(title = it) }
+        }
         if (cleaned.title.isEmpty()) warnings += RowWarning.TitleWasEmpty
         val bankCategory = schema.column(ColumnRole.Category)?.let { row.cells.getOrNull(it) }?.takeIf { it.isNotEmpty() }
         return ParsedRow(date, cents, cleaned, bankCategory)

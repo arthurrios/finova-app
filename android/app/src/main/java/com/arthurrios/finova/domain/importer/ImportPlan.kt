@@ -54,6 +54,11 @@ sealed interface Disposition {
     data object AlreadyImported : Disposition
     /** A balance line ("SALDO DO DIA", "SALDO ANTERIOR"): not a transaction, skipped (iOS `balanceRow`). */
     data object BalanceRow : Disposition
+    /**
+     * The line that pays a card bill (extrato "Pagamento de fatura", fatura "Pagamento recebido").
+     * Shown, left OUT by default: the card purchases already count that money once.
+     */
+    data object StatementPayment : Disposition
     data class NeedsDecision(val decision: RowDecision) : Disposition
     data class Failed(val error: RowError) : Disposition
 
@@ -97,6 +102,8 @@ data class ImportPlan(
     val duplicateRows: List<ImportRow>
         get() = rows.filter { it.disposition is Disposition.DuplicateExact || it.disposition is Disposition.DuplicateLikely || it.disposition is Disposition.AlreadyImported }
     val undecidedRows: List<ImportRow> get() = rows.filter { it.disposition is Disposition.NeedsDecision }
+    val statementPaymentRows: List<ImportRow> get() = rows.filter { it.disposition is Disposition.StatementPayment }
+    val isFatura: Boolean get() = document?.kind == com.arthurrios.finova.domain.importer.pdf.StatementKind.Fatura
 
     /** Applies the user's overrides and gives the final rows. Pure. */
     fun resolve(overrides: ImportOverrides): ResolvedImport {
@@ -114,8 +121,9 @@ data class ImportPlan(
             importable += ImportableRow(
                 transaction = Transaction(
                     // The `n/m` marker stays on the written title: it is what tells next month's
-                    // "2/10" apart from this "1/10" when the next statement is imported.
-                    title = override?.title ?: parsed.title.withInstallment,
+                    // "2/10" apart from this "1/10" when the next statement is imported. A fatura
+                    // row is the exception: its marker becomes the series fields (B6 follow-up, R1).
+                    title = override?.title ?: if (isFatura) parsed.title.title else parsed.title.withInstallment,
                     category = override?.category ?: row.categorySuggestion?.category ?: TransactionCategory.Miscellaneous,
                     type = type,
                     // A POSITIVE magnitude: direction lives in `type`, and every reader applies it.
@@ -127,6 +135,7 @@ data class ImportPlan(
                 ),
                 fingerprint = row.fingerprint,
                 sourceLine = row.id,
+                installment = parsed.title.installmentHint,
             )
         }
         return ResolvedImport(importable, skipped, failed)
@@ -170,6 +179,7 @@ data class ImportOverrides(
             is Disposition.DuplicateExact -> includeExactDuplicates
             Disposition.AlreadyImported -> false
             Disposition.BalanceRow -> false
+            Disposition.StatementPayment -> false
             // Settled by stating the row's direction; otherwise it stays out.
             is Disposition.NeedsDecision -> override?.type != null
             is Disposition.Failed -> false
@@ -178,6 +188,12 @@ data class ImportOverrides(
 }
 
 /** A row that survived review, ready to be written. */
-data class ImportableRow(val transaction: Transaction, val fingerprint: String, val sourceLine: Int)
+data class ImportableRow(
+    val transaction: Transaction,
+    val fingerprint: String,
+    val sourceLine: Int,
+    /** The row's `n/m` marker. Only a fatura acts on it (a series); other rows keep it in the title. */
+    val installment: Pair<Int, Int>? = null,
+)
 
 data class ResolvedImport(val rows: List<ImportableRow>, val skippedCount: Int, val failedCount: Int)

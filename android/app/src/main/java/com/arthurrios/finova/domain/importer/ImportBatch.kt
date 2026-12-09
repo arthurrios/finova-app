@@ -60,6 +60,14 @@ data class ImportRollbackReport(
     val alreadyGone: Int = 0,
     /** Edited after the import, so kept: a later edit is newer intent than the import that made the row. */
     val editedKept: Int = 0,
+    /** Matched rows put back to how they were before this import matched them. */
+    val restored: Int = 0,
+    /**
+     * Not undone: a later import still in force matched or joined rows this one created. Undo goes
+     * newest first. Nothing changed.
+     */
+    val blockedBy: String? = null,
+    val blockedByFilename: String? = null,
 )
 
 object ImportRollback {
@@ -113,10 +121,10 @@ object ImportRollback {
 object ImportApplyLoop {
     class Failed(val inserted: Int, val undone: Boolean, override val cause: Throwable) : Exception(cause.message, cause)
 
-    suspend fun run(
-        rows: List<ImportableRow>,
+    suspend fun <T> run(
+        rows: List<T>,
         chunkSize: Int,
-        write: suspend (List<ImportableRow>) -> Unit,
+        write: suspend (List<T>) -> Unit,
         undo: suspend () -> Unit,
         progress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): Int {
