@@ -10,8 +10,9 @@
 //  a. MATCH  — the series already has a child n (made by hand, or planned by an earlier import):
 //              no new row. Its amount and placement are corrected, with a before-image for undo.
 //  b. JOIN   — a series with total m and the same purchase exists, but has no child n: add only n.
-//  c. CREATE — a new series: a hidden parent plus children n…m. Never 1…n−1 (past bills: old
-//              balances must not change).
+//  c. CREATE — a new series: a hidden parent plus children 1…m. The past ones (1…n−1) go on
+//              the past statements, so old bill totals change. Arthur's call, 2026-12-09 ("All, 1
+//              to 10"): the card's history is complete from one import.
 //
 //  The match rule, exactly:
 //    same card (both none, or the same card id)
@@ -43,6 +44,15 @@ final class ImportInstallmentLinker {
         var created = 0
         var touchedStatements: Set<Int> = []
         var touchedMonths: Set<Int> = []
+
+        mutating func merge(_ other: Outcome) {
+            inserted += other.inserted
+            matched += other.matched
+            joined += other.joined
+            created += other.created
+            touchedStatements.formUnion(other.touchedStatements)
+            touchedMonths.formUnion(other.touchedMonths)
+        }
     }
 
     static let titleSimilarity = 0.8
@@ -74,7 +84,7 @@ final class ImportInstallmentLinker {
     static func maxWrites(for rows: [ImportableRow]) -> Int {
         rows.reduce(0) { sum, row in
             guard let hint = row.installment else { return sum + 1 }
-            return sum + (hint.total - hint.index + 2)
+            return sum + hint.total + 1
         }
     }
 
@@ -124,6 +134,16 @@ final class ImportInstallmentLinker {
         guard let statement = cardService.getOrCreateStatement(
             for: card, transactionDate: cardService.routingDate(forStatementMonthOf: closingFirst),
             userId: userId ?? card.userId), statement.id != nil else { return nil }
+        return CardLink(card: card, statement: statement)
+    }
+
+    /// A row the user put on a card in the "Cartões" step: the statement its own date routes to,
+    /// the same as a purchase added by hand. Made when it does not exist yet.
+    func link(cardId: Int, purchaseDate: Date) -> CardLink? {
+        guard let card = cardRepo.fetchAllCards(userId: userId ?? "").first(where: { $0.id == cardId && !$0.isDeleted }),
+              let statement = cardService.getOrCreateStatement(
+                for: card, transactionDate: purchaseDate, userId: userId ?? card.userId),
+              statement.id != nil else { return nil }
         return CardLink(card: card, statement: statement)
     }
 
@@ -269,7 +289,7 @@ final class ImportInstallmentLinker {
                 continue
             }
 
-            // c. CREATE: a hidden parent plus children n…m.
+            // c. CREATE: a hidden parent plus children 1…m.
             let parentDate = virtualStart(n: n, placementN: placeN, link: link)
             let parentModel = TransactionModel(
                 title: "\(title) - Installment Parent", category: row.model.data.category,
@@ -283,15 +303,16 @@ final class ImportInstallmentLinker {
             guard let parentId = parentRow.first?.localId else { continue }
             outcome.inserted += parentRow
 
+            let past = try placementsBefore(n: n, start: parentDate, placementN: placeN, link: link)
             var kids: [TransactionModel] = []
             var prints: [String] = []
-            for k in n...m {
-                guard let place = placements[k] else { continue }
+            for k in 1...m {
+                guard let place = k < n ? past[k] : placements[k] else { continue }
                 kids.append(childModel(
                     title: title, category: row.model.data.category, type: row.model.data.type,
                     amount: amount, parentId: parentId, number: k, total: m, original: amount * m,
                     cardId: cardId, placement: place))
-                // Child n carries the file line's own fingerprint; the future ones are derived.
+                // Child n carries the file line's own fingerprint; the others are derived.
                 prints.append(k == n ? row.fingerprint : "\(row.fingerprint)#\(k)")
                 if let id = place.statementId { outcome.touchedStatements.insert(id) }
                 outcome.touchedMonths.insert(place.budgetMonth)
@@ -328,6 +349,30 @@ final class ImportInstallmentLinker {
                 let date = calendar.date(byAdding: .month, value: k - n, to: due) ?? due
                 out[k] = Placement(
                     date: Int(date.timeIntervalSince1970), budgetMonth: date.monthAnchor, statementId: nil)
+            }
+        }
+        return out
+    }
+
+    /// Where the past children 1…n−1 go. With a card: the statement the purchase date routes to,
+    /// start + (k − 1) months, made when it does not exist yet. The same rule the repair pass uses,
+    /// so a later pass leaves them where they are. With no card: child n's month, k − n months away.
+    private func placementsBefore(n: Int, start: Date, placementN: Placement, link: CardLink?) throws -> [Int: Placement] {
+        guard n > 1 else { return [:] }
+        var out: [Int: Placement] = [:]
+        for k in 1..<n {
+            if let link, link.card.id != nil {
+                let routed = calendar.date(byAdding: .month, value: k - 1, to: start) ?? start
+                guard let statement = cardService.getOrCreateStatement(
+                    for: link.card, transactionDate: routed, userId: userId ?? link.card.userId),
+                    let id = statement.id else { continue }
+                out[k] = Placement(
+                    date: Int(statement.dueDate.timeIntervalSince1970),
+                    budgetMonth: statement.dueDate.monthAnchor, statementId: id)
+            } else {
+                let placed = Date(timeIntervalSince1970: TimeInterval(placementN.date))
+                let date = calendar.date(byAdding: .month, value: k - n, to: placed) ?? placed
+                out[k] = Placement(date: Int(date.timeIntervalSince1970), budgetMonth: date.monthAnchor, statementId: nil)
             }
         }
         return out

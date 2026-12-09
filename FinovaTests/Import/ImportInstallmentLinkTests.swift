@@ -158,7 +158,16 @@ final class ImportInstallmentLinkTests: XCTestCase {
 
         let extrato = plan.resolve(with: ImportOverrides()).rows.first { $0.model.data.amount == 12345 }
         XCTAssertEqual(extrato?.model.data.title, "Loja Teste 3/10", "an extrato keeps the marker")
-        XCTAssertNil(extrato?.installment, "an extrato never makes installments")
+        XCTAssertNil(extrato?.installment, "an extrato row with no card makes no installments")
+
+        // The same extrato row put on a card in the "Cartões" step is a card charge: 3 of 10.
+        let loja = try XCTUnwrap(plan.rows.first { $0.parsed?.signedCents == -12345 })
+        var onCard = ImportOverrides()
+        onCard.update(loja.fingerprint) { $0.cardId = 7 }
+        let carded = plan.resolve(with: onCard).rows.first { $0.model.data.amount == 12345 }
+        XCTAssertEqual(carded?.installment, InstallmentHint(index: 3, total: 10))
+        XCTAssertEqual(carded?.cardId, 7)
+        XCTAssertEqual(carded?.model.data.title, "Loja Teste")
 
         var info = StatementDocumentInfo()
         info.kind = .fatura
@@ -168,14 +177,21 @@ final class ImportInstallmentLinkTests: XCTestCase {
         XCTAssertEqual(fatura?.installment, InstallmentHint(index: 3, total: 10))
     }
 
-    // MARK: - 2. First fatura creates 3…10
+    // MARK: - 2. First fatura creates 1…10 (Arthur, 2026-12-09: past ones too)
 
-    func testTheFirstFaturaCreatesInstallmentsThreeToTenOnly() throws {
+    func testTheFirstFaturaCreatesAllTenInstallments() throws {
         let card = makeCard()
         let batch = try applyDecember()
 
-        let kids = children()
-        XCTAssertEqual(kids.compactMap(\.number), Array(3...10), "never 1/10 or 2/10")
+        let all = children()
+        XCTAssertEqual(all.compactMap(\.number), Array(1...10), "past installments 1 and 2 too")
+        // Children 1 and 2 are on the October and November statements, one cycle apart.
+        let s1 = try XCTUnwrap(statement(all[0].statement, cardId: card.id!))
+        let s2 = try XCTUnwrap(statement(all[1].statement, cardId: card.id!))
+        XCTAssertEqual(calendar.component(.month, from: s1.dueDate), 10)
+        XCTAssertEqual(calendar.component(.month, from: s2.dueDate), 11)
+        XCTAssertEqual(statement(s1.id, cardId: card.id!)?.totalAmount, 10000, "an old bill's total changes")
+        let kids = Array(all.dropFirst(2))
         XCTAssertEqual(parents().count, 1)
         let parent = try XCTUnwrap(parents().first)
         XCTAssertEqual(parent.amount, 0)
@@ -205,7 +221,7 @@ final class ImportInstallmentLinkTests: XCTestCase {
 
         // S's total counts child 3 and the purchase.
         XCTAssertEqual(statement(s3.id, cardId: card.id!)?.totalAmount, 10000 + 1234)
-        XCTAssertEqual(batch.rowsInserted, 1 + 1 + 8, "one-off + parent + eight children")
+        XCTAssertEqual(batch.rowsInserted, 1 + 1 + 10, "one-off + parent + ten children")
         XCTAssertTrue(reminderMonths.contains(s3.dueDate.monthAnchor), "reminders rebuilt for the touched months")
     }
 
@@ -311,24 +327,67 @@ final class ImportInstallmentLinkTests: XCTestCase {
         XCTAssertEqual(db.importTouchedRow(uuid: match.transactionUuid)?.id, childIds[3])
     }
 
-    // MARK: - 5. An older fatura joins the series
+    // MARK: - 4b. A bank-file row put on a card
 
-    func testAnOlderFaturaJoinsTheSameSeries() throws {
+    /// An extrato row the user put on a card: no fatura context. It goes on the statement its own
+    /// date routes to (closes on the 3rd, so 25 Nov closes 3 Dec, due 10 Dec).
+    private func applyBank(_ rows: [ImportableRow], file: String) throws -> ImportBatch {
+        try applyService.apply(ImportApplyRequest(
+            sourceFilename: file, fileHash: "sha-\(file)", fileByteCount: 100, bankPresetId: nil,
+            columnMapping: "{}", rowsInFile: rows.count, rowsSkipped: 0, rowsFailed: 0, rows: rows))
+    }
+
+    func testABankRowPutOnACardGoesOnTheStatementItsDateRoutesTo() throws {
+        let card = makeCard()
+        var padaria = row("PADARIA TESTE", cents: -1234, on: date(25, 11, 2026), line: 2, file: "extrato.pdf")
+        padaria.cardId = card.id
+        let mercado = row("MERCADO TESTE", cents: -2713, on: date(26, 11, 2026), line: 3, file: "extrato.pdf")
+        try applyBank([padaria, mercado], file: "extrato.pdf")
+
+        let rows = db.queryRows("SELECT id, title, credit_card_id, statement_id FROM Transactions;", [])
+        let p = try XCTUnwrap(rows.first { $0["title"] as? String == "PADARIA TESTE" })
+        let m = try XCTUnwrap(rows.first { $0["title"] as? String == "MERCADO TESTE" })
+        XCTAssertEqual(p["credit_card_id"] as? Int, card.id)
+        let s = try XCTUnwrap(statement(p["statement_id"] as? Int, cardId: card.id!))
+        XCTAssertEqual(calendar.component(.month, from: s.dueDate), 12)
+        XCTAssertEqual(statement(s.id, cardId: card.id!)?.totalAmount, 1234, "the statement total counts it")
+        XCTAssertFalse(db.isStatementOverridden(transactionId: try XCTUnwrap(p["id"] as? Int)),
+                       "placed by its own date, like a purchase added by hand")
+        XCTAssertNil(m["credit_card_id"], "a row left on the account has no card")
+    }
+
+    func testABankInstallmentPutOnACardCreatesTheWholeSeries() throws {
+        let card = makeCard()
+        var loja = row("LOJA TESTE", cents: -10000, on: date(25, 11, 2026), hint: (3, 10), line: 2, file: "extrato.pdf")
+        loja.cardId = card.id
+        try applyBank([loja], file: "extrato.pdf")
+
+        let kids = children()
+        XCTAssertEqual(kids.compactMap(\.number), Array(1...10))
+        XCTAssertTrue(kids.allSatisfy { $0.card == card.id && $0.statement != nil })
+        let months = try kids.map { try XCTUnwrap(statement($0.statement, cardId: card.id!)).dueDate }
+            .map { calendar.component(.month, from: $0) }
+        XCTAssertEqual(months, [10, 11, 12, 1, 2, 3, 4, 5, 6, 7], "3/10 on the December bill, one per month")
+    }
+
+    // MARK: - 5. An older fatura matches the past row December made
+
+    func testAnOlderFaturaMatchesThePastInstallment() throws {
         makeCard()
         let dec = try applyDecember()
-        let parent = try XCTUnwrap(parents().first)
+        let two = try XCTUnwrap(children().first { $0.number == 2 })
 
         let nov = try applyFatura([
             row("LOJA TESTE", cents: -10000, on: date(20, 9, 2026), hint: (2, 10), line: 2, file: "nov.pdf"),
         ], due: date(10, 11, 2026), file: "nov.pdf")
 
         XCTAssertEqual(parents().count, 1, "no second series")
-        XCTAssertEqual(children().compactMap(\.number), Array(2...10))
-        XCTAssertEqual(children().first { $0.number == 2 }?.parent, parent.id)
-        XCTAssertEqual(nov.rowsInserted, 1)
-        let joined = try XCTUnwrap(db.importMatches(batchUuid: nov.uuid).first)
-        XCTAssertEqual(joined.kind, .joined)
-        XCTAssertEqual(joined.ownerBatchUuid, dec.uuid)
+        XCTAssertEqual(children().compactMap(\.number), Array(1...10), "no duplicate of 2/10")
+        XCTAssertEqual(children().first { $0.number == 2 }?.id, two.id)
+        XCTAssertEqual(nov.rowsInserted, 0)
+        let matched = try XCTUnwrap(db.importMatches(batchUuid: nov.uuid).first)
+        XCTAssertEqual(matched.kind, .matched)
+        XCTAssertEqual(matched.ownerBatchUuid, dec.uuid)
     }
 
     // MARK: - 6. Undo
@@ -350,7 +409,7 @@ final class ImportInstallmentLinkTests: XCTestCase {
             return XCTFail("expected .blocked")
         }
         XCTAssertEqual(name, "jan.pdf")
-        XCTAssertEqual(children().count, 8)
+        XCTAssertEqual(children().count, 10)
         XCTAssertEqual(batchRepo.fetch(uuid: dec.uuid)?.status, .applied)
 
         // January: child 4 goes back to what December planned.
@@ -385,11 +444,11 @@ final class ImportInstallmentLinkTests: XCTestCase {
                        "a row with no card is not marked")
 
         let kids = children()
-        XCTAssertEqual(kids.compactMap(\.number), Array(3...10))
+        XCTAssertEqual(kids.compactMap(\.number), Array(1...10))
         XCTAssertTrue(kids.allSatisfy { $0.card == nil && $0.statement == nil })
-        XCTAssertEqual(kids.map { monthOf($0.date).1 }, [12, 1, 2, 3, 4, 5, 6, 7])
+        XCTAssertEqual(kids.map { monthOf($0.date).1 }, [10, 11, 12, 1, 2, 3, 4, 5, 6, 7])
         XCTAssertEqual(kids.map { calendar.component(.day, from: Date(timeIntervalSince1970: TimeInterval($0.date))) },
-                       Array(repeating: 10, count: 8))
+                       Array(repeating: 10, count: 10))
     }
 
     /// Step 4: the file was read before the card existed. The review had no match, so apply gets

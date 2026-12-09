@@ -164,9 +164,12 @@ struct RowOverride: Codable, Equatable {
     var title: String?
     var typeKey: String?
     var date: Date?
+    /// The card the user put this row on, in the "Cartões" step. Nil: the file's own card (a
+    /// fatura), else the account.
+    var cardId: Int?
 
     var isEmpty: Bool {
-        isIncluded == nil && categoryKey == nil && title == nil && typeKey == nil && date == nil
+        isIncluded == nil && categoryKey == nil && title == nil && typeKey == nil && date == nil && cardId == nil
     }
 }
 
@@ -238,7 +241,9 @@ extension ImportPlan {
             let category = resolveCategory(row: row, override: override)
             // B6 (Arthur, 2026-12-09): a fatura charge with "3/10" is saved as "Loja" AND as
             // installment 3 of 10 of a real series. Everything else keeps the marker in its title.
-            let installment = document?.kind == .fatura && type == .expense
+            // A row the user put on a card in the "Cartões" step counts as a card charge too.
+            let cardId = override?.cardId
+            let installment = (document?.kind == .fatura || cardId != nil) && type == .expense
                 ? parsed.title.installmentHint : nil
             let title = override?.title
                 ?? (installment != nil ? parsed.title.title : parsed.title.ledgerTitle)
@@ -250,7 +255,8 @@ extension ImportPlan {
                     date: date, cents: parsed.signedCents),
                 fingerprint: row.fingerprint,
                 sourceLine: row.id,
-                installment: installment))
+                installment: installment,
+                cardId: cardId))
         }
 
         return ResolvedImport(rows: importable, skippedCount: skipped, failedCount: failed)

@@ -24,6 +24,10 @@ struct ImportableRow {
     /// Fatura charges only: "3/10" on the statement. The row is then stored as that installment of a
     /// series (matched, joined or created by `ImportInstallmentLinker`), never as a loose row.
     var installment: InstallmentHint? = nil
+    /// The card the user put this row on. It goes on the statement its own date routes to (the
+    /// card's closing day decides), the same as a purchase added by hand. Nil: the fatura's card,
+    /// else no card.
+    var cardId: Int? = nil
 }
 
 struct ImportApplyRequest {
@@ -162,10 +166,18 @@ final class ImportApplyService {
         let linker = ImportInstallmentLinker(
             db: db, batchRepo: batchRepo, userId: currentUserId(), transactionRepo: transactionRepo)
         let cardLink = request.fatura.flatMap { linker.link(context: $0, rows: request.rows) }
+        // A row the user put on a card: the statement its own date routes to. Made when missing.
+        var rowLinks: [String: ImportInstallmentLinker.CardLink] = [:]
+        for row in request.rows {
+            guard let id = row.cardId,
+                  let link = linker.link(cardId: id, purchaseDate: Date(
+                    timeIntervalSince1970: TimeInterval(row.model.data.dateTimestamp))) else { continue }
+            rowLinks[row.fingerprint] = link
+        }
         let plainRows = request.rows
             .filter { $0.installment == nil }
             .map { ImportableRow(
-                model: ImportInstallmentLinker.onCard($0.model, link: cardLink),
+                model: ImportInstallmentLinker.onCard($0.model, link: rowLinks[$0.fingerprint] ?? cardLink),
                 fingerprint: $0.fingerprint, sourceLine: $0.sourceLine) }
         let installmentRows = request.rows.filter { $0.installment != nil }
 
@@ -190,23 +202,35 @@ final class ImportApplyService {
         // The fatura says which statement these rows are on. Marked as placed by hand, so a card
         // repair pass (`reassignMisplacedTransactions`) never re-routes them by purchase date.
         // Leaves `updated_at` alone, so undo still sees them as untouched.
+        // A row the user put on a card follows its own date, like a hand-made purchase: not marked.
         if cardLink != nil {
-            for row in outcome.inserted { db.setStatementOverridden(transactionId: row.localId, overridden: true) }
+            for (row, source) in zip(outcome.inserted, plainRows) where rowLinks[source.fingerprint] == nil {
+                db.setStatementOverridden(transactionId: row.localId, overridden: true)
+            }
         }
 
         // Step 3b: the installments (match, join or create). Each write is recorded as it happens.
         var linked = ImportInstallmentLinker.Outcome()
         if !outcome.cancelled, !installmentRows.isEmpty {
             do {
+                // The fatura's rows together; each row the user put on a card with its own link.
+                let fileRows = installmentRows.filter { rowLinks[$0.fingerprint] == nil }
                 linked = try linker.linkInstallments(
-                    installmentRows, link: cardLink,
+                    fileRows, link: cardLink,
                     faturaDue: request.fatura.flatMap { ImportInstallmentLinker.dueDate(of: $0, rows: request.rows) },
                     batchUuid: batch.uuid, stampedAt: Int(appliedAt.timeIntervalSince1970))
+                for row in installmentRows {
+                    guard let link = rowLinks[row.fingerprint] else { continue }
+                    linked.merge(try linker.linkInstallments(
+                        [row], link: link, faturaDue: nil,
+                        batchUuid: batch.uuid, stampedAt: Int(appliedAt.timeIntervalSince1970)))
+                }
             } catch {
                 try failApply(batch: &batch, request: request, error: error)
             }
         }
         if let id = cardLink?.statement.id { linked.touchedStatements.insert(id) }
+        for link in rowLinks.values { if let id = link.statement.id { linked.touchedStatements.insert(id) } }
         linked.touchedStatements.forEach(recalculateStatement)
         rebuildReminders(linked.touchedMonths)
         if !linked.inserted.isEmpty || linked.matched > 0 {
