@@ -789,6 +789,7 @@ until step 8. iOS and Android are done in the same step so they do not drift.
 | 7 | Model jobs (§4.4): rescue, second opinion, find sections + accuracy harness | iOS 26+ | — | L |
 | 7b | Same model jobs on Gemini Nano phones, if 7 shows a gain | — | ML Kit GenAI | M |
 | 8 | Turn on the import screen, "Open in Finova" from the share sheet, per-bank rules learned on the phone, opt-in match count, the bank list with accuracy (below), copy, release notes | yes | yes | S–M |
+| 9 | **Next version, not 2.0.** Opt-in layout-rule sharing (Arthur, 2026-12-09): the user can share a bank rule the phone learned. Before sending, the user sees the exact rule. A rule may hold only column positions, date and number formats, and words from a fixed list of bank labels ("Saldo", "Total desta fatura"…); all other text is dropped. We review each rule before shipping it to all users. Needs its own safety check before it starts | yes | yes | M |
 
 Sizes: S = about 1 day, M = 2–3 days, L = about 1 week, with AI help. The real limit is test PDFs
 and Arthur's review time, not code.
@@ -818,11 +819,12 @@ PDFs, so the app never asks them to.
    - **One count per statement.** The phone keeps the content fingerprints (step 2) of the
      statements it already counted, on the phone only. Importing, undoing and importing the same
      statement again sends nothing the second time.
-   - **Where it is sent, two options:**
-     - **Option A (recommended): one small Cloud Function in the repo's existing `functions/`.**
+   - **Where it is sent — DECIDED (Arthur, 2026-12-09): option A.** Option B is kept below only
+     as the reason it was not chosen.
+     - **Option A (chosen): one small Cloud Function in the repo's existing `functions/`.**
        A plain HTTPS POST. It needs no Firebase SDK call and no login. Firebase App Check (it
-       proves the request comes from the real app, with no user id) is required, plus a rate
-       limit per App Check token. The function rejects unknown bank ids, unknown kinds and app
+       proves the request comes from the real app, with no user id) is required, plus a limit
+       per app install (per App Check token). The function rejects unknown bank ids, unknown kinds and app
        versions that do not exist. It adds 1 to an aggregate counter in Firestore,
        `importAccuracy/{bank}_{kind}` (fields: matched, notMatched, and the same two per app
        version), and keeps no row per message. Every request also carries the phone's IP
@@ -833,29 +835,28 @@ PDFs, so the app never asks them to.
        carries the request, as with any request the app makes today (Auth, Remote Config).
        A scheduled function copies the totals into a Remote Config parameter once a day; both
        apps already read Remote Config. No new SDK beyond App Check.
-     - **Option B: Firebase Analytics custom event.** Ready dashboards, but it adds the
+     - **Option B (not chosen): Firebase Analytics custom event.** Ready dashboards, but it adds the
        Analytics SDK to both apps, and that SDK sends its own fields (an app instance id, device
        model, country) on top of ours, and keeps them. More is sent than the user saw. Not
-       recommended.
+       chosen.
 
 4. **The in-app bank list stays.** One list, in alphabetical order, every bank with the same
    weight, each with its accuracy figure. No link to a website and no upload. A gentle line under
    the list: "Fix rows in review to help the app learn your bank." Under it: "Bank not here? Try
    your PDF anyway. The general reader works with most bills." Wording so a low number does not
    look broken:
-   - Which figure shows (proposal): with 30 or more user counts, the user figure ("18 of 20 bills
+   - Which figure shows — DECIDED (Arthur, 2026-12-09): with 30 or more user counts, the user figure ("18 of 20 bills
      matched the total"). With fewer than 30 user counts, our own test-file score from committed
      fakes and variants (§8.2), labelled as tests ("19 of 20 test bills matched"). With fewer
      than 5 test files and fewer than 30 user counts, no number: "New".
    - Show a count, not a bare percent. A count shows how small the sample is.
    - Plain levels: "Tested a lot", "Tested", "Still learning". Never "broken", "poor" or red.
    - pt-BR copy is agreed with Arthur before step 8 ships.
-   **Open question:** where the list shows in the app. Proposal, to confirm with Arthur: a
-   "Supported banks" row on the import start screen, and a "See supported banks" link when a
-   PDF reads no rows.
-5. **Later, not now: "shape-only sharing".** A possible later step where the user could share a
-   bill's layout (where the columns and lines are) with no words or numbers, to help us add a
-   bank. Not designed, not planned for 2.0.
+   **Where the list shows — DECIDED (Arthur, 2026-12-09):** a "Supported banks" row on the start
+   screen of the PDF import. (A "See supported banks" link when a PDF reads no rows is still only
+   a proposal.)
+5. **2.0 ships counts only — DECIDED (Arthur, 2026-12-09).** Rules the phone learns are never
+   shared in 2.0. Sharing them is step 9 below, in the next version.
 
 Step 8 detail — "Open in Finova": bank apps usually SHARE a PDF. iOS: add a PDF document type /
 share extension entry. Android: an `ACTION_VIEW` / `ACTION_SEND` intent filter for
