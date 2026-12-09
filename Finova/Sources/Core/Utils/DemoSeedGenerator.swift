@@ -39,7 +39,11 @@ struct DemoSeedGenerator {
     /// 6: a € salary for the American ledger too, and both rates frozen for the store captures.
     /// 7: made-up merchants and banks, no English in the Portuguese ledger, seeded tags, and budgets
     /// that fit the current month and the months ahead.
-    private static let seedVersion = 9
+    /// 8–9: a foreign wallet with a budget (2.0), and a sixth month ahead planned.
+    /// 10 (2.0): two more user-made categories with Lucide icons from the grouped picker (Café/Coffee,
+    /// Plantas/Plants), Lucide icons on the two tags, and the foreign wallet gets a monthly repeat on
+    /// the previous-business-day rule plus a three-installment purchase.
+    private static let seedVersion = 10
     private static let seedQueue = DispatchQueue(label: "com.finova.demoseed", qos: .userInitiated)
     private static let lock = NSLock()
     private static var _isSeeding = false
@@ -221,9 +225,9 @@ private struct Writer {
         let wallets = WalletService.shared
         do {
             let wallet = try wallets.createWallet(
-                name: "Wise", currency: currency, openingBalanceMinor: 300_000, date: date(day: 1, monthOffset: -4))
+                name: "Wise", currency: currency, openingBalanceMinor: 450_000, date: date(day: 1, monthOffset: -4))
             let start = BudgetsViewModel.monthAnchor(Date().monthAnchor, plusMonths: -3)
-            try wallets.setBudget(currency: currency, month: start, amount: 100_000)
+            try wallets.setBudget(currency: currency, month: start, amount: 130_000)
             try wallets.setAllocation(
                 currency: currency, month: start, categoryKey: TransactionCategory.travel.key, amount: 40_000)
             let spending: [(Int, Int, Int, String, TransactionCategory)] = [
@@ -238,6 +242,19 @@ private struct Writer {
                     walletUuid: wallet.uuid, kind: .expense, amountMinor: amount,
                     date: date(day: day, monthOffset: offset), title: title, category: category.key)
             }
+            // Seed v10: a monthly repeat on the previous-business-day rule, and a purchase in three
+            // installments, both through the same engine the wallet sheet uses.
+            let isBRL = dataset.currency == "BRL"
+            try wallets.addRecurring(WalletService.SeriesDraft(
+                walletUuid: wallet.uuid, kind: .expense, amountMinor: 2_500,
+                pickedDate: date(day: 15, monthOffset: -2), rule: .previousBusinessDay,
+                title: isBRL ? "Coworking – Lisboa" : "Coworking – Berlin",
+                category: TransactionCategory.subscriptions.key))
+            try wallets.addInstallments(WalletService.SeriesDraft(
+                walletUuid: wallet.uuid, kind: .expense, amountMinor: 89_900,
+                pickedDate: date(day: 7, monthOffset: -1),
+                title: isBRL ? "Notebook – loja online" : "Laptop – online store",
+                category: TransactionCategory.miscellaneous.key), count: 3)
         } catch {
             print("Demo seed: foreign wallet failed: \(error)")
         }
@@ -250,6 +267,13 @@ private struct Writer {
         CategoryCatalog.shared.upsertSeeded(
             DemoDataset.pets, name: dataset.petsName, iconAsset: icon, colorIndex: 2,
             language: dataset.petsLanguage)
+        // Seed v10: the other user-made categories, each with an icon from the Lucide set.
+        for custom in dataset.customCategories {
+            let asset = UIImage(named: custom.icon) != nil ? custom.icon : nil
+            CategoryCatalog.shared.upsertSeeded(
+                custom.category, name: custom.name, iconAsset: asset, colorIndex: custom.colorIndex,
+                language: dataset.petsLanguage)
+        }
     }
 
     /// Replaces the tag book with the dataset's tags. A reseed would otherwise keep tags typed for
@@ -262,6 +286,9 @@ private struct Writer {
         }
         for spec in dataset.tags {
             guard let tag = service.createTag(name: spec.name) else { continue }
+            if let icon = spec.icon, UIImage(named: icon) != nil {
+                service.setIconAssetName(icon, forTagId: tag.id)
+            }
             for category in spec.categories {
                 service.assign(categoryKey: category.key, toTagId: tag.id)
             }

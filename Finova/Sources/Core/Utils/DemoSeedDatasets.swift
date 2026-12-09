@@ -58,6 +58,17 @@ struct DemoDataset {
     struct Tag {
         let name: String
         let categories: [TransactionCategory]
+        /// A Lucide asset from the 2.0 icon set (nil = the tag's default glyph).
+        var icon: String? = nil
+    }
+
+    /// A user-made category beyond `pets` (seed v10), with a Lucide icon from the 2.0 set. Fixed
+    /// key, so the static items below can point at it before the seed creates it.
+    struct CustomCategory {
+        let category: TransactionCategory
+        let name: String
+        let icon: String
+        let colorIndex: Int
     }
 
     let currency: String
@@ -75,9 +86,13 @@ struct DemoDataset {
     let petsName: String
     let petsLanguage: String
     let tags: [Tag]
+    /// Seed v10: more user-made categories with icons from the grouped Lucide picker.
+    let customCategories: [CustomCategory]
 
     /// Fixed key, so a static dataset can point at a category the seed creates at run time.
     static let pets = TransactionCategory(key: "custom_demo_pets")
+    static let coffee = TransactionCategory(key: "custom_demo_coffee")
+    static let plants = TransactionCategory(key: "custom_demo_plants")
 
     // MARK: - Lookup
 
@@ -158,6 +173,8 @@ struct DemoDataset {
             // Day to day
             monthly("Supermercado", .market, 620, days: [7]),
             monthly("Ração e petiscos – Thor", pets, 189.90, days: [8], card: 0),
+            monthly("Cafeteria Grão Dourado", coffee, 16.50, days: [3, 10, 17, 24], card: 0),
+            monthly("Floricultura Ipê", plants, 72, days: [15], months: [-5, -3, -1, 0]),
             monthly("Atacado do bairro", .groceries, 480, days: [21]),
             monthly("Feira livre", .groceries, 95, days: [14, 28]),
             monthly("Delivery de comida", .meals, 68, days: [9, 24], card: 0),
@@ -201,11 +218,15 @@ struct DemoDataset {
             Tag(name: "Essenciais", categories: [
                 .homeMaintenance, .bankSlip, .utilities, .market, .groceries, .healthcare,
                 .transportation, .insurance, .communication, .taxes, .loans,
-            ]),
+            ], icon: "lucide_iconHome"),
             Tag(name: "Lazer", categories: [
                 .meals, .entertainment, .clothing, .travel, .personalCare, .gifts, .fitness,
-                .subscriptions,
-            ]),
+                .subscriptions, coffee, plants,
+            ], icon: "lucide_iconParty"),
+        ],
+        customCategories: [
+            CustomCategory(category: coffee, name: "Café", icon: "lucide_iconCoffee", colorIndex: 1),
+            CustomCategory(category: plants, name: "Plantas", icon: "lucide_iconPlant", colorIndex: 4),
         ]
     )
 
@@ -245,7 +266,8 @@ struct DemoDataset {
             monthly("Corner market", .market, 88, days: [13]),
             monthly("Pet food – Biscuit", pets, 64.99, days: [8], card: 0),
             monthly("Warehouse club", .market, 210, days: [27]),
-            monthly("Coffee shop", .meals, 6.75, days: [3, 10, 17], card: 0),
+            monthly("Coffee shop", coffee, 6.75, days: [3, 10, 17], card: 0),
+            monthly("Garden center", plants, 38, days: [15], months: [-5, -3, -1, 0]),
             monthly("Lunch out", .meals, 14.50, days: [8, 22], card: 0),
             monthly("Food delivery", .meals, 38, days: [15], card: 1),
             monthly("Rideshare", .transportation, 24, days: [5, 19], card: 0),
@@ -290,11 +312,15 @@ struct DemoDataset {
             Tag(name: "Essentials", categories: [
                 .homeMaintenance, .bankSlip, .utilities, .market, .groceries, .healthcare,
                 .transportation, .insurance, .communication, .taxes, .loans,
-            ]),
+            ], icon: "lucide_iconHome"),
             Tag(name: "Lifestyle", categories: [
                 .meals, .entertainment, .clothing, .travel, .personalCare, .gifts, .fitness,
-                .subscriptions,
-            ]),
+                .subscriptions, coffee, plants,
+            ], icon: "lucide_iconParty"),
+        ],
+        customCategories: [
+            CustomCategory(category: coffee, name: "Coffee", icon: "lucide_iconCoffee", colorIndex: 1),
+            CustomCategory(category: plants, name: "Plants", icon: "lucide_iconPlant", colorIndex: 4),
         ]
     )
 }
