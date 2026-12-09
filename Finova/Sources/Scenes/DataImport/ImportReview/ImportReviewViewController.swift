@@ -74,7 +74,7 @@ final class ImportReviewViewController: UIViewController {
             // cancel once the rows are written.
             let alert = UIAlertController(
                 title: "import.done.title".localized,
-                message: String(format: "import.done.message".localized, batch.rowsInserted),
+                message: String(format: "import.done.message".localized, batch.rowsAddedFromFile),
                 preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "alert.ok".localized, style: .default) { _ in
                 self.flowDelegate?.didFinishImport()

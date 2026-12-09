@@ -141,7 +141,7 @@ final class ImportHistoryViewModel {
             return String(format: "import.history.status.rolledBack".localized, when)
         case .applied:
             return String(format: "import.history.status.applied".localized,
-                          batch.rowsInserted, abs(batch.amountTotal).currencyString)
+                          batch.rowsAddedFromFile, abs(batch.amountTotal).currencyString)
         case .rollbackDeferred:
             return "import.history.status.undoPending".localized
         case .applying, .rollingBack, .cancelling, .preparing:

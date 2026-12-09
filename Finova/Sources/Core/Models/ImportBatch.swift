@@ -87,6 +87,12 @@ struct ImportBatch: Equatable {
     /// user edited after the import are kept by default.
     var rowsRemoved: Int
 
+    /// The number to show the user: rows of the file that were added, as the review screen counted
+    /// them. `rowsInserted` counts database rows, and one "n/m" installment row writes a hidden
+    /// parent plus one row per remaining month, so it reads higher than the review screen did.
+    /// Capped by `rowsInserted` so a batch recovered after a crash never claims more than it wrote.
+    var rowsAddedFromFile: Int { min(rowsSelected, rowsInserted) }
+
     /// Signed total in cents, denormalized so the history list needs no join.
     var amountTotal: Int
     var dateMin: Date?

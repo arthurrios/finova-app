@@ -304,7 +304,7 @@ final class ImportReviewViewModel {
             let formatter = DateFormatter()
             formatter.dateStyle = .medium
             return String(format: "import.review.warning.alreadyImported".localized,
-                          formatter.string(from: priorImport.createdAt), priorImport.rowsInserted)
+                          formatter.string(from: priorImport.createdAt), priorImport.rowsAddedFromFile)
         }
         return nil
     }

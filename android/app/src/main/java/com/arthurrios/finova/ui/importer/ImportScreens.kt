@@ -232,7 +232,7 @@ private fun BatchRow(batch: ImportBatch, currencyCode: String, onClick: () -> Un
 @Composable
 private fun summary(batch: ImportBatch, currencyCode: String): String = when (batch.status) {
     ImportBatchStatus.RolledBack -> stringResource(R.string.import_history_status_rolled_back, batch.rolledBackAt?.let(::dateTime).orEmpty())
-    ImportBatchStatus.Applied -> stringResource(R.string.import_history_status_applied, batch.rowsInserted, Money.format(kotlin.math.abs(batch.amountTotal), currencyCode))
+    ImportBatchStatus.Applied -> stringResource(R.string.import_history_status_applied, batch.rowsAddedFromFile, Money.format(kotlin.math.abs(batch.amountTotal), currencyCode))
     ImportBatchStatus.Failed -> stringResource(R.string.import_history_status_failed)
     else -> stringResource(R.string.import_history_status_interrupted)
 }
@@ -664,7 +664,7 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
                 state.priorImport != null -> stringResource(
                     R.string.import_review_warning_already_imported,
                     DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(state.priorImport!!.createdAt)),
-                    state.priorImport!!.rowsInserted,
+                    state.priorImport!!.rowsAddedFromFile,
                 )
                 else -> null
             }
@@ -734,7 +734,7 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
         AlertDialog(
             onDismissRequest = onFinished,
             title = { Text(stringResource(R.string.import_done_title)) },
-            text = { Text(stringResource(R.string.import_done_message, batch.rowsInserted)) },
+            text = { Text(stringResource(R.string.import_done_message, batch.rowsAddedFromFile)) },
             confirmButton = { TextButton(onClick = onFinished) { Text(stringResource(R.string.alert_ok)) } },
         )
     }

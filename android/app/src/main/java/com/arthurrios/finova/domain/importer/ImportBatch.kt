@@ -51,6 +51,13 @@ data class ImportBatch(
     val notes: String? = null,
 ) {
     fun withNote(note: String) = copy(notes = if (notes.isNullOrEmpty()) note else "$notes\n$note")
+
+    /**
+     * The number to show the user: rows of the file that were added, as the review screen counted
+     * them. [rowsInserted] counts database rows, and one "n/m" installment row writes a hidden
+     * parent plus one row per remaining month. Capped so a recovered batch never claims more.
+     */
+    val rowsAddedFromFile: Int get() = minOf(rowsSelected, rowsInserted)
 }
 
 /** What an undo did. */
