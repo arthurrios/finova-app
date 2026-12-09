@@ -157,4 +157,26 @@ final class FaturaBillComparisonTests: XCTestCase {
         XCTAssertTrue(kinds.last?.isNotOnBill == true)
         XCTAssertEqual(vm.sections.last?.ledgerRows.compactMap(\.id), [43])
     }
+
+    // MARK: - Installments on the review screen
+
+    /// A fatura "3/10" row says that installments 4 to 10 go on the coming months too.
+    func testAnInstallmentRowSaysTheFutureOnesAreAddedToo() throws {
+        let cards = [card(id: 8, last4: "1111")]
+        let file = LoadedFile(displayName: "fatura.pdf", byteCount: 1, sha256: "sha-inst-\(UUID())", data: Data())
+        let vm = ImportReviewViewModel(
+            file: file, plan: try plan(existing: [], cards: cards), cardsProvider: { cards },
+            statementLookup: { _, _ in nil }, ledgerProvider: { [] })
+        let moveis = try XCTUnwrap(vm.plan.rows.first { vm.title(for: $0).lowercased().hasPrefix("moveis") })
+        let padaria = try XCTUnwrap(vm.plan.rows.first { vm.title(for: $0).lowercased().hasPrefix("padaria") })
+        XCTAssertEqual(vm.installment(for: moveis), InstallmentHint(index: 3, total: 10))
+        XCTAssertNil(vm.installment(for: padaria), "a one-off purchase has no note")
+
+        XCTAssertEqual(ImportRowCell.installmentText(InstallmentHint(index: 3, total: 10)),
+                       String(format: "import.review.installment.more".localized, 3, 10, 4, 10))
+        XCTAssertEqual(ImportRowCell.installmentText(InstallmentHint(index: 11, total: 12)),
+                       String(format: "import.review.installment.oneMore".localized, 11, 12, 12))
+        XCTAssertEqual(ImportRowCell.installmentText(InstallmentHint(index: 12, total: 12)),
+                       String(format: "import.review.installment.last".localized, 12, 12))
+    }
 }

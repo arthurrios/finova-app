@@ -623,6 +623,7 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
                                 category = state.category(row),
                                 type = state.type(row),
                                 included = state.isIncluded(row),
+                                installment = state.installment(row),
                                 currencyCode = code,
                                 onToggle = { viewModel.toggle(row) },
                                 onCategory = { categoryFor = row },
@@ -919,6 +920,7 @@ private fun ReviewRow(
     category: TransactionCategory,
     type: TransactionType,
     included: Boolean,
+    installment: Pair<Int, Int>?,
     currencyCode: String,
     onToggle: () -> Unit,
     onCategory: () -> Unit,
@@ -970,8 +972,19 @@ private fun ReviewRow(
                 if (parsed != null) "${parsed.date.format(DayMonthYear)} · ${category.displayName()}" else row.rawCells.joinToString(" · "),
                 style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            badge(row)?.let { Text(it, style = FinovaType.TextXS, color = if (failed) FinovaColors.MainRed else FinovaColors.Gray500, maxLines = 2) }
+            listOfNotNull(installment?.let { installmentText(it) }, badge(row)).joinToString(" · ").ifEmpty { null }?.let { Text(it, style = FinovaType.TextXS, color = if (failed) FinovaColors.MainRed else FinovaColors.Gray500, maxLines = 2) }
         }
+    }
+}
+
+/** "Installment 11/12 · installment 12 goes on next month": the row alone does not show the future ones. */
+@Composable
+private fun installmentText(hint: Pair<Int, Int>): String {
+    val (index, total) = hint
+    return when {
+        total - index < 1 -> stringResource(R.string.import_review_installment_last, index, total)
+        total - index == 1 -> stringResource(R.string.import_review_installment_one_more, index, total, total)
+        else -> stringResource(R.string.import_review_installment_more, index, total, index + 1, total)
     }
 }
 

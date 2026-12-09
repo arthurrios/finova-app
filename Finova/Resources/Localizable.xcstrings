@@ -109,6 +109,57 @@
         }
       }
     },
+    "import.review.installment.last": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installment %1$d/%2$d (the last)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parcela %1$d/%2$d (a última)"
+          }
+        }
+      }
+    },
+    "import.review.installment.more": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installment %1$d/%2$d · installments %3$d to %4$d go on the coming months"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parcela %1$d/%2$d · as parcelas %3$d a %4$d entram nos próximos meses"
+          }
+        }
+      }
+    },
+    "import.review.installment.oneMore": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installment %1$d/%2$d · installment %3$d goes on next month"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parcela %1$d/%2$d · a parcela %3$d entra no mês seguinte"
+          }
+        }
+      }
+    },
     "profile.header.subtitle": {
       "comment": "Profile tab header subtitle.",
       "extractionState": "manual",

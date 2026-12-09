@@ -780,6 +780,9 @@
     <string name="import_review_badge_duplicate_in_file">Appears twice in this file</string>
     <string name="import_review_badge_duplicate_likely">Looks like one you have (%d%% match)</string>
     <string name="import_review_badge_installment_ignored">Installment marker ignored</string>
+    <string name="import_review_installment_last">Installment %1$d/%2$d (the last)</string>
+    <string name="import_review_installment_more">Installment %1$d/%2$d · installments %3$d to %4$d go on the coming months</string>
+    <string name="import_review_installment_one_more">Installment %1$d/%2$d · installment %3$d goes on next month</string>
     <string name="import_review_badge_no_description">No description</string>
     <string name="import_review_badge_odd_date">Date is far from the others</string>
     <string name="import_review_badge_rounded">Amount rounded to cents</string>

@@ -775,6 +775,9 @@
     <string name="import_review_badge_duplicate_in_file">Aparece duas vezes neste arquivo</string>
     <string name="import_review_badge_duplicate_likely">Parece uma que você já tem (%d%% de semelhança)</string>
     <string name="import_review_badge_installment_ignored">Marcação de parcela ignorada</string>
+    <string name="import_review_installment_last">Parcela %1$d/%2$d (a última)</string>
+    <string name="import_review_installment_more">Parcela %1$d/%2$d · as parcelas %3$d a %4$d entram nos próximos meses</string>
+    <string name="import_review_installment_one_more">Parcela %1$d/%2$d · a parcela %3$d entra no mês seguinte</string>
     <string name="import_review_badge_no_description">Sem descrição</string>
     <string name="import_review_badge_odd_date">Data distante das demais</string>
     <string name="import_review_badge_rounded">Valor arredondado para centavos</string>

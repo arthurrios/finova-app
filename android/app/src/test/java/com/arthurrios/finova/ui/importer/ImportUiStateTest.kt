@@ -52,4 +52,19 @@ class ImportUiStateTest {
         // The written row and the shown row agree.
         assertEquals(TransactionType.Income, flipped.resolved!!.rows.first { it.fingerprint == expense.fingerprint }.transaction.type)
     }
+
+    // ---- Installments on the review screen ----
+
+    /** A fatura "3/10" charge gets the note; an extrato row with a marker does not. */
+    @Test fun installmentNoteOnlyForAFaturaCharge() {
+        val row = plan.rows.first { (it.parsed?.signedCents ?: 0) < 0 }
+        val parsed = row.parsed!!
+        val marked = row.copy(parsed = parsed.copy(title = parsed.title.copy(installmentHint = 3 to 10)))
+        val extrato = ImportUiState(plan = plan.copy(rows = listOf(marked)))
+        assertEquals(null, extrato.installment(marked))
+        val fatura = ImportUiState(plan = plan.copy(rows = listOf(marked), document = com.arthurrios.finova.domain.importer.pdf.StatementDocumentInfo(kind = com.arthurrios.finova.domain.importer.pdf.StatementKind.Fatura)))
+        assertEquals(3 to 10, fatura.installment(marked))
+        val income = fatura.copy(overrides = ImportOverrides().update(marked.fingerprint) { it.copy(type = TransactionType.Income) })
+        assertEquals("money in is never an installment", null, income.installment(marked))
+    }
 }

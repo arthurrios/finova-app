@@ -191,7 +191,8 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
             row: row,
             title: viewModel.title(for: row),
             category: viewModel.category(for: row),
-            isIncluded: viewModel.isIncluded(row))
+            isIncluded: viewModel.isIncluded(row),
+            installment: viewModel.installment(for: row))
 
         cell.onToggleInclusion = { [weak self] in self?.viewModel.toggleInclusion(of: row) }
         cell.onTapCategory = { [weak self] in self?.presentCategoryPicker(for: row) }

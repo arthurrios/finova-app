@@ -132,7 +132,8 @@ final class ImportRowCell: UITableViewCell {
     // MARK: - Configuration
 
     func configure(
-        row: ImportRow, title: String, category: TransactionCategory, isIncluded: Bool
+        row: ImportRow, title: String, category: TransactionCategory, isIncluded: Bool,
+        installment: InstallmentHint? = nil
     ) {
         titleLabel.text = title
         categoryIconView.image = CategoryIconImage.image(category.iconName)
@@ -166,9 +167,26 @@ final class ImportRowCell: UITableViewCell {
         // Dimmed rather than hidden: a row the user chose to skip must stay visible and reversible.
         contentView.alpha = isIncluded || row.disposition.isFailure ? 1.0 : 0.55
 
-        badgeLabel.text = Self.badgeText(for: row)
+        let badge = [installment.map(Self.installmentText), Self.badgeText(for: row)]
+            .compactMap { $0 }.joined(separator: " · ")
+        badgeLabel.text = badge.isEmpty ? nil : badge
         badgeLabel.isHidden = badgeLabel.text == nil
         badgeLabel.textColor = row.disposition.isFailure ? Colors.mainRed : Colors.gray500
+    }
+
+    /// "Installment 11/12 · installment 12 goes to next month". Tells the user the future
+    /// installments are added too, which the row alone does not show.
+    static func installmentText(_ hint: InstallmentHint) -> String {
+        let left = hint.total - hint.index
+        switch left {
+        case ..<1:
+            return String(format: "import.review.installment.last".localized, hint.index, hint.total)
+        case 1:
+            return String(format: "import.review.installment.oneMore".localized, hint.index, hint.total, hint.total)
+        default:
+            return String(format: "import.review.installment.more".localized,
+                          hint.index, hint.total, hint.index + 1, hint.total)
+        }
     }
 
     private static func badgeText(for row: ImportRow) -> String? {

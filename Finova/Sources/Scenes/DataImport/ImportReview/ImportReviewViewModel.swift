@@ -327,6 +327,15 @@ final class ImportReviewViewModel {
         return row.categorySuggestion?.category ?? .miscellaneous
     }
 
+    /// The "n/m" a fatura charge carries: it is saved as installment n of a real series, and
+    /// installments n+1…m go on the coming months. Same rule as `ImportPlan.resolve`.
+    func installment(for row: ImportRow) -> InstallmentHint? {
+        guard isFatura, let parsed = row.parsed, let hint = parsed.title.installmentHint else { return nil }
+        let typeKey = overrides.override(for: row.fingerprint)?.typeKey
+        let isExpense = typeKey.map { $0 == TransactionType.expense.key } ?? (parsed.signedCents <= 0)
+        return isExpense ? hint : nil
+    }
+
     func title(for row: ImportRow) -> String {
         overrides.override(for: row.fingerprint)?.title
             ?? row.parsed?.title.title
