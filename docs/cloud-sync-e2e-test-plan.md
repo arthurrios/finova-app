@@ -175,7 +175,8 @@ Not in CI: the simulators need an iCloud sign-in. The runner works only on Arthu
 1. Sign in the company iCloud account on the three simulators (section 2).
 2. Create two test Nituva logins.
 3. ~~Agree to a new CloudKit container~~ — agreed 2026-12-09. Name picked: `iCloud.com.arthurrios.FinanceApp.sync`.
-   **Create it** (Claude can not log in to the Apple Developer portal):
+   **DONE 2026-12-09:** Arthur registered the container and enabled it on the App ID
+   `com.arthurrios.FinanceApp` (2 containers now: the old one stays ticked). Steps used:
    1. developer.apple.com → Certificates, Identifiers & Profiles → Identifiers → filter
       "iCloud Containers" → **+** → `iCloud.com.arthurrios.FinanceApp.sync`.
    2. Identifiers → App IDs → `com.arthurrios.FinanceApp` → look first: is **iCloud** already on,
