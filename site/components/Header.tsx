@@ -9,10 +9,10 @@ const SECTIONS = ['how', 'novo', 'privacidade'] as const;
 
 /**
  * The header: the app icon as the logo, the links in one pill with a marker that slides to the
- * link under the mouse (or to the section on screen), a PT/EN switch, and a thin magenta line
+ * link under the mouse (or to the section on screen), and a thin magenta line
  * that fills as the page scrolls, the same line that runs down the page.
  */
-export function Header({ d }: { d: Dict }) {
+export function Header({ d, home = '', scrollAt }: { d: Dict; home?: string; scrollAt?: number }) {
   const [scrolled, setScrolled] = useState(false);
   const [active, setActive] = useState(-1);
   const [hover, setHover] = useState(-1);
@@ -23,7 +23,7 @@ export function Header({ d }: { d: Dict }) {
 
   useEffect(() => {
     const on = () => {
-      setScrolled(window.scrollY > window.innerHeight - 80);
+      setScrolled(window.scrollY > (scrollAt ?? window.innerHeight - 80));
       const mid = window.innerHeight * 0.4;
       let at = -1;
       SECTIONS.forEach((id, i) => { const el = document.getElementById(id); if (el && el.getBoundingClientRect().top < mid) at = i; });
@@ -32,6 +32,7 @@ export function Header({ d }: { d: Dict }) {
     on();
     window.addEventListener('scroll', on, { passive: true });
     return () => window.removeEventListener('scroll', on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const target = hover >= 0 ? hover : active;
@@ -41,7 +42,6 @@ export function Header({ d }: { d: Dict }) {
   }, [target]);
 
   const items = [d.nav.how, d.nav.new, d.nav.privacy];
-  const other = d.lang === 'pt' ? 'en' : 'pt';
 
   return (
     <header className="header" data-scrolled={scrolled}>
@@ -53,7 +53,7 @@ export function Header({ d }: { d: Dict }) {
             <a
               key={SECTIONS[i]}
               ref={(el) => { links.current[i] = el; }}
-              href={`#${SECTIONS[i]}`}
+              href={`${home}#${SECTIONS[i]}`}
               data-on={target === i}
               aria-current={active === i ? 'location' : undefined}
               onMouseEnter={() => setHover(i)}
@@ -63,10 +63,6 @@ export function Header({ d }: { d: Dict }) {
           ))}
         </nav>
         <div className="header-actions">
-          <div className="lang-switch" role="group" aria-label={d.lang === 'pt' ? 'Idioma' : 'Language'}>
-            <span className="lang-on" aria-current="true">{d.lang.toUpperCase()}</span>
-            <a href={d.nav.otherHref} hrefLang={other === 'en' ? 'en' : 'pt-BR'} aria-label={d.nav.other}>{other.toUpperCase()}</a>
-          </div>
           <a className="btn btn-dark btn-sm btn-get" href={APP_STORE_URL}>
             {d.nav.download}
             <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">

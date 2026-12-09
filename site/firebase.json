@@ -3,10 +3,24 @@
     "public": "out",
     "cleanUrls": true,
     "trailingSlash": false,
-    "ignore": ["firebase.json", "**/.*"],
+    "ignore": [
+      "firebase.json",
+      "**/.*"
+    ],
     "redirects": [
-      { "source": "/excluir-conta", "destination": "/delete-account", "type": 301 },
-      { "source": "/privacidade", "destination": "https://finova-privacy-policy.vercel.app/", "type": 301 }
-    ]
+      {
+        "source": "/excluir-conta",
+        "destination": "/delete-account",
+        "type": 301
+      },
+      {
+        "source": "/privacidade",
+        "destination": "/privacy",
+        "type": 302
+      }
+    ],
+    "i18n": {
+      "root": "/localized"
+    }
   }
 }
