@@ -3,8 +3,8 @@
  * reads "Saldo no dia N", and the balance rolls to that day's balance, as in the app
  * (MonthBudgetCard + DaySlider). Coordinates are pixels of the 640×1391 screenshot, measured from it.
  *
- * December data: the day-31 balance, used and limit match the screenshot. The day-by-day entries are
- * placeholders that end on the same day-31 balance, until the 2.0 demo seed gives the real ones.
+ * December data is the 2.0 demo database, day by day (screens commit 410f5725), checked against the app
+ * on day 9 and day 31. Card purchases do not move the balance; each card bill moves it on its due date.
  */
 export type LiveDraw = (ctx: CanvasRenderingContext2D, img: HTMLImageElement, t: number, pointer: { x: number; y: number } | null) => void;
 
@@ -12,14 +12,17 @@ type Month = { start: number; moves: [number, number][]; label: (d: number) => s
 
 const MONTH: Record<'pt' | 'en', Month> = {
   pt: {
-    start: 79512.4, locale: 'pt-BR', currency: 'BRL',
+    start: 36489.21, locale: 'pt-BR', currency: 'BRL',
     label: (d) => `Saldo no dia ${d}`,
-    moves: [[3, -1719.62], [5, 12400], [10, -3200], [15, -1150], [18, -890.4], [22, -2054.76]],
+    moves: [[5, 14500], [6, -500], [6, -859.8], [6, -1000], [7, -390], [7, -654.35], [8, -689], [9, -180], [9, -310], [9, -380],
+      [9, -420], [10, -780], [10, -2800], [11, 28825.5], [12, -184], [13, -1799.49], [15, -189.9], [15, -1150], [18, 6100],
+      [20, -212.4], [23, -1697.47]],
   },
   en: {
-    start: 18412.3, locale: 'en-US', currency: 'USD',
+    start: 7325.52, locale: 'en-US', currency: 'USD',
     label: (d) => `Balance on the ${d}${ord(d)}`,
-    moves: [[3, -948.79], [5, 4800], [10, -1850], [15, -620], [18, -286.91], [22, -196.98]],
+    moves: [[1, 3400], [1, -2450], [2, -400], [3, -500], [6, -145.61], [6, -379.8], [9, -48], [9, -96], [9, -120], [9, -140],
+      [11, 4864.5], [13, -1184.41], [15, 3400], [15, -85], [15, -489], [18, 2500], [20, -146.2], [23, -730.31]],
   },
 };
 
@@ -29,17 +32,18 @@ function ord(d: number) {
 }
 
 const DAYS = 31;
-// Measured from the screenshot.
-const TRACK = { x0: 64, x1: 576, y: 605.5, h: 6 };
-const THUMB_R = 19;
-const LABEL = { x: 64, base: 471, widthAt31: { pt: 144, en: 188 } };
-const VALUE = { x: 66, base: 543, digitH: 31 };
-// Card background is a left-to-right gradient; rows 490 and 640 are clean, so they are stretched over the patches.
-const PATCH_TEXT = { x: 56, y: 444, w: 412, h: 114, row: 490 };
-const PATCH_SLIDER = { x: 34, y: 558, w: 578, h: 82, row: 640 };
+// Measured from the screenshot (iPhone 18 Pro Max framing, 2.0 shots). x1 is the thumb centre on day 31.
+const TRACK = { x0: 59, x1: 581, y: 554, h: 5 };
+const THUMB_R = 17;
+const TODAY = 9; // the shots were taken on Dec 9; the app marks today with a small tick
+const LABEL = { x: 60, base: 431, widthAt31: { pt: 130, en: 171 } };
+const VALUE = { x: 61, base: 497, digitH: 29, widthAt31: { pt: 239, en: 205 } };
+// Card background is a left-to-right gradient; rows 447 and 592 are clean, so they are stretched over the patches.
+const PATCH_TEXT = { x: 56, y: 405, w: 412, h: 106, row: 447 };
+const PATCH_SLIDER = { x: 26, y: 518, w: 590, h: 74, row: 592 };
 
 // The demo, as a thumb would do it: [day, seconds to get there, seconds to stay].
-const TOUR: [number, number, number][] = [[31, 0, 1.6], [1, 1.4, 0.8], [5, 0.7, 1.1], [15, 0.9, 0.9], [31, 1.1, 2.0]];
+const TOUR: [number, number, number][] = [[31, 0, 1.6], [1, 1.4, 0.8], [5, 0.6, 0.9], [11, 0.8, 1.0], [13, 0.5, 0.9], [31, 1.1, 2.0]];
 const TOUR_LEN = TOUR.reduce((s, [, a, b]) => s + a + b, 0);
 
 const smooth = (x: number) => x * x * (3 - 2 * x);
@@ -70,12 +74,12 @@ export function liveDashboard(lang: 'pt' | 'en', reduce: boolean, control?: Live
       font = getComputedStyle(document.body).fontFamily || 'Lato, sans-serif';
       // Size the text so the day-31 strings are as wide as in the screenshot.
       valueSize = VALUE.digitH / 0.72;
-      // Pick the weight whose day-31 width is closest to the screenshot's 258px.
-      const want = 258;
+      // Pick the weight whose day-31 width is closest to the screenshot's.
+      const want = VALUE.widthAt31[lang];
       let best = 900, err = Infinity;
       for (const w of [700, 900]) {
         ctx.font = `${w} ${valueSize}px ${font}`;
-        const e = Math.abs(ctx.measureText(money.format(balanceOn(DAYS))).width - want * (lang === 'en' ? 218 / 258 : 1));
+        const e = Math.abs(ctx.measureText(money.format(balanceOn(DAYS))).width - want);
         if (e < err) { err = e; best = w; }
       }
       weight = best;
@@ -132,6 +136,8 @@ export function liveDashboard(lang: 'pt' | 'en', reduce: boolean, control?: Live
       if (i + 1 === day) { ctx.fillStyle = '#DA4BDD'; ctx.fillRect(tx - 2.5, TRACK.y - 5, 5, 10); }
       else { ctx.fillStyle = 'rgba(166,167,166,0.6)'; ctx.fillRect(tx - 1.5, TRACK.y - 1, 3, 2); }
     }
+    const todayX = TRACK.x0 + ((TODAY - 1) / (DAYS - 1)) * (TRACK.x1 - TRACK.x0);
+    ctx.fillStyle = '#F9FBF9'; ctx.fillRect(todayX - 1.5, TRACK.y - 11, 3, 22);
     ctx.save();
     ctx.shadowColor = 'rgba(15,15,15,0.45)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
     ctx.fillStyle = '#F9FBF9';
@@ -141,14 +147,15 @@ export function liveDashboard(lang: 'pt' | 'en', reduce: boolean, control?: Live
     // The day bubble over the thumb while it moves (DaySliderTooltip).
     if (moving) {
       const txt = String(day);
-      ctx.font = `700 24px ${font}`;
-      const w = Math.max(48, ctx.measureText(txt).width + 26), h = 38;
-      const bx = Math.min(TRACK.x1 + 20 - w, Math.max(TRACK.x0 - 20, x - w / 2)), by = TRACK.y - THUMB_R - 12 - h;
+      // Small enough to stay clear of the balance above it (its lowest pixel is at y 502).
+      ctx.font = `700 20px ${font}`;
+      const w = Math.max(40, ctx.measureText(txt).width + 22), h = 30;
+      const bx = Math.min(TRACK.x1 + 18 - w, Math.max(TRACK.x0 - 20, x - w / 2)), by = TRACK.y - THUMB_R - 5 - h;
       ctx.fillStyle = 'rgba(73,74,73,0.95)';
-      round(ctx, bx, by, w, h, 12); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(x - 7, by + h); ctx.lineTo(x + 7, by + h); ctx.lineTo(x, by + h + 7); ctx.fill();
+      round(ctx, bx, by, w, h, 10); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x - 5, by + h); ctx.lineTo(x + 5, by + h); ctx.lineTo(x, by + h + 4); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
-      ctx.fillText(txt, bx + w / 2, by + 27);
+      ctx.fillText(txt, bx + w / 2, by + 22);
       ctx.textAlign = 'left';
     }
   };

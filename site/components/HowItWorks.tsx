@@ -14,8 +14,8 @@ const PhoneCanvas = dynamic(() => import('./three/Phone3D').then((m) => m.PhoneC
 
 // One detail per step, taken from the screen it sits next to.
 const CALLOUTS = {
-  pt: [['Saldo no dia 31', 'R$ 82.897,62'], ['Essenciais', 'R$ 8.2k alocados'], ['Vence 03/12', 'R$ 1.719,62'], ['Celular novo', '5/12'], ['Fevereiro previsto', 'R$ 75.541,13']],
-  en: [['Balance on the 31st', '$19,309.62'], ['Essentials', '$5.3k allocated'], ['Due 12/03', '$948.79'], ['New phone', '5/12'], ['February projected', '$11,269.26']],
+  pt: [['Saldo no dia 31', 'R$ 71.718,30'], ['Essenciais', 'R$ 8.2k alocados'], ['Vence 13/12', 'R$ 1.799,49'], ['Celular novo', '4/12'], ['Fevereiro previsto', 'R$ 68.183,96']],
+  en: [['Balance on the 31st', '$14,575.69'], ['Essentials', '$5.3k allocated'], ['Due 12/13', '$1,184.41'], ['New phone', '4/12'], ['February projected', '$9,000.59']],
 } as const;
 
 const ease = [0.22, 1, 0.36, 1] as const;

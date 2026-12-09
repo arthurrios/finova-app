@@ -5,14 +5,17 @@ import type { Dict } from '@/lib/content';
 import { formatMoney } from '@/lib/content';
 import { Amount } from './Hide';
 
-const PT = ['OUT', 'NOV', 'DEZ', 'JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET'];
-const EN = ['OCT', 'NOV', 'DEC', 'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP'];
+// First installment Sep 13, 2026; December is 4/12; the last is Aug 13, 2027.
+const PT = ['SET', 'OUT', 'NOV', 'DEZ', 'JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO'];
+const EN = ['SEP', 'OCT', 'NOV', 'DEC', 'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG'];
+
+const NOW = 3; // 4/12
 
 function Pip({ p, i, now }: { p: MotionValue<number>; i: number; now: boolean }) {
   const scaleY = useTransform(p, [i / 12, (i + 1) / 12], [0, 1], { clamp: true });
   return (
     <div className={`inst-pip ${now ? 'now' : ''}`}>
-      <motion.i style={{ scaleY, opacity: i <= 2 ? 1 : 0.45 }} />
+      <motion.i style={{ scaleY, opacity: i <= NOW ? 1 : 0.45 }} />
     </div>
   );
 }
@@ -27,7 +30,7 @@ export function Installments({ d }: { d: Dict }) {
   const smooth = useSpring(scrollYProgress, { stiffness: 140, damping: 30, restDelta: 0.001 });
   const full = useTransform(smooth, (v) => (reduce ? 1 : v));
   const months = d.lang === 'pt' ? PT : EN;
-  const total = d.installments.amount * 12;
+  const total = d.installments.total;
 
   return (
     <section className="inst">
@@ -53,7 +56,7 @@ export function Installments({ d }: { d: Dict }) {
             {months.map((m, i) => (
               <div className="inst-cell" key={m}>
                 <span className="inst-frac">{i + 1}/12</span>
-                <Pip p={full} i={i} now={i === 2} />
+                <Pip p={full} i={i} now={i === NOW} />
                 <span className="inst-month">{m}</span>
               </div>
             ))}
