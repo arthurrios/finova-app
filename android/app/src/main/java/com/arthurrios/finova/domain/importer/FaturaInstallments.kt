@@ -67,6 +67,12 @@ object CardBillPayment {
     private val ExtratoPatterns: List<String> = MerchantRuleData.PtBR.first { it.id == "faturacartao" }.patterns
     private val FaturaPatterns = listOf("pagamento recebido", "pagamento de fatura", "pagamento fatura", "pagto fatura")
 
+    /** Nubank prints each bill payment as "Pagamento em 12 SET". */
+    private val FaturaDated = Regex("""^pagamento em \d{1,2}( de)? [a-z]{3}""")
+
+    /** Whether a fatura credit's folded text names a payment of the card bill. */
+    fun isFaturaPaymentText(folded: String): Boolean = FaturaPatterns.any { it in folded } || FaturaDated.containsMatchIn(folded)
+
     /**
      * Read on the RAW description as well as the cleaned title: the title cleaner drops the leading
      * "Pagamento" as a rail, so "Pagamento de fatura" is cleaned to "Fatura".
@@ -74,7 +80,7 @@ object CardBillPayment {
     fun isStatementPayment(title: CleanedTitle, type: TransactionType, isFatura: Boolean): Boolean {
         val texts = listOf(InstallmentTitles.fold(title.raw), InstallmentTitles.fold(title.title))
         return if (isFatura) {
-            type == TransactionType.Income && texts.any { text -> FaturaPatterns.any { it in text } }
+            type == TransactionType.Income && texts.any(::isFaturaPaymentText)
         } else {
             type == TransactionType.Expense && texts.any { text -> ExtratoPatterns.any { it in text } }
         }

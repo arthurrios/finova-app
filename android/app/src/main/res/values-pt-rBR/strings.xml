@@ -791,6 +791,11 @@
     <string name="import_review_section_statement_payments">Pagamentos de fatura</string>
     <string name="import_review_section_statement_payments_footer">Deixados de fora: as compras do cartão já contam esse dinheiro. Inclua um só se essas compras não estiverem no Finova.</string>
     <string name="import_review_badge_statement_payment">Pagamento de fatura</string>
+    <string name="import_review_badge_balance_break">O saldo não bate aqui. Confira esta linha.</string>
+    <string name="import_review_reconcile_match">As linhas batem com o total do documento: %1$s.</string>
+    <string name="import_review_reconcile_mismatch">As linhas somam %1$s. O documento diz %2$s. Diferença de %3$s. Confira as linhas marcadas abaixo.</string>
+    <string name="import_review_reconcile_mismatch_no_marks">As linhas somam %1$s. O documento diz %2$s. Diferença de %3$s. Confira as linhas abaixo.</string>
+    <string name="import_review_reconcile_no_total">Não encontramos um total para conferir.</string>
     <string name="import_history_undo_blocked">Desfaça “%1$s” primeiro. Ela usa transações desta importação.</string>
     <string name="import_review_section_duplicates_footer">Estas já parecem transações que você tem. Toque em uma para adicioná-la mesmo assim.</string>
     <string name="import_review_section_failed">Não puderam ser lidas</string>

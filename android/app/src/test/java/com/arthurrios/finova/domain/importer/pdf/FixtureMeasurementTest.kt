@@ -47,6 +47,13 @@ class FixtureMeasurementTest {
                 "fixture #$index: kind=${info.kind} bank=${info.bank} pages=${document.pages.size} lines=${lines.size} " +
                     "rows=${result.rows.size} (in ${ins.size}, out ${outs.size}) unread=${result.unreadLines.size} ${checks.joinToString(" ")}",
             )
+            // Step 3: the reconciler's verdict, counts only.
+            val plan = PdfImportEngine.makePlan(com.arthurrios.finova.domain.importer.CsvImportEngine.Input(file.name, file.readBytes(), emptySet(), emptyList()))
+            val rec = plan.reconciliation
+            println(
+                "reconcile #$index: status=${rec?.status} checks=${rec?.checks?.size} matched=${rec?.checks?.count { it.matches }} " +
+                    "interestRows=${plan.rows.count { it.rawCells.last().startsWith("Rendimento +") }} breaks=${rec?.balanceBreaks?.size} billPayments=${plan.statementPaymentRows.size}",
+            )
         }
     }
 

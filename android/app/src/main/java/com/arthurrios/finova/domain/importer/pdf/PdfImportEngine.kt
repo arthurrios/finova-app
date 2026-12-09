@@ -5,13 +5,16 @@ import com.arthurrios.finova.domain.importer.CsvDialect
 import com.arthurrios.finova.domain.importer.CsvImportEngine
 import com.arthurrios.finova.domain.importer.DateFormatSpec
 import com.arthurrios.finova.domain.importer.DeterministicIdentity
+import com.arthurrios.finova.domain.importer.Disposition
 import com.arthurrios.finova.domain.importer.ImportError
 import com.arthurrios.finova.domain.importer.ImportPlan
 import com.arthurrios.finova.domain.importer.ImportPlanner
+import com.arthurrios.finova.domain.importer.ImportRow
 import com.arthurrios.finova.domain.importer.ImportSource
 import com.arthurrios.finova.domain.importer.InferenceConfidence
 import com.arthurrios.finova.domain.importer.NumberFormatSpec
 import com.arthurrios.finova.domain.importer.ResolvedSchema
+import com.arthurrios.finova.domain.importer.RowWarning
 import com.arthurrios.finova.domain.importer.SignConvention
 import com.arthurrios.finova.domain.importer.SourceRow
 import com.arthurrios.finova.domain.importer.SubConfidence
@@ -63,9 +66,10 @@ object PdfImportEngine {
         val parsed = StatementLineParser.parse(lines, header, today)
         val info = header.copy(unreadLines = parsed.unreadLines)
         if (parsed.rows.isEmpty()) throw ImportError.PdfNoTransactions
+        val statementRows = withInterestRow(parsed.rows, info)
 
-        val rows = tableRows(parsed.rows, info.kind)
-        val fingerprints = contentFingerprints(parsed.rows, info)
+        val rows = tableRows(statementRows, info.kind)
+        val fingerprints = contentFingerprints(statementRows, info)
         val source = ImportSource(
             filename = input.filename,
             byteCount = input.data.size,
@@ -75,7 +79,39 @@ object PdfImportEngine {
             wasLossy = false,
         )
         val planner = ImportPlanner(input.existing, input.alreadyImported, input.rules, input.categoryNames, input.untitled)
-        return planner.plan(rows, schema(info.kind), confidence, source, COLUMNS, { fingerprints[it.line - 1] }, info.kind).copy(document = info)
+        val plan = planner.plan(rows, schema(info.kind), confidence, source, COLUMNS, { fingerprints[it.line - 1] }, info.kind)
+        // Plan rows are the parsed rows, one for one, in order (row id = index + 1).
+        val payments = plan.rows.indices.filter { plan.rows[it].disposition is Disposition.StatementPayment }.toSet()
+        val reconciliation = StatementReconciler.reconcile(
+            statementRows, info, payments,
+            headerRows = if (statementRows.size > parsed.rows.size) setOf(statementRows.size - 1) else emptySet(),
+        )
+        return plan.copy(document = info, reconciliation = reconciliation, rows = markBalanceBreaks(plan.rows, reconciliation.balanceBreaks))
+    }
+
+    /**
+     * Interest printed only in the extrato header ("Rendimento", Nubank) becomes one income row, dated
+     * the last day of the period, so it is imported (ticked by default) and the balance counts it like
+     * any row (Arthur, 2026-12-09). The categorizer files it under investments. No row is added when
+     * the interest is zero, or when a row with the same title and amount is already listed.
+     */
+    fun withInterestRow(rows: List<StatementRow>, info: StatementDocumentInfo): List<StatementRow> {
+        val interest = info.interestCents ?: return rows
+        if (info.kind != StatementKind.Extrato || interest <= 0) return rows
+        val date = info.periodEnd ?: rows.maxOfOrNull { it.date } ?: return rows
+        if (rows.any { it.signedCents == interest && "rendimento" in StatementText.fold(it.description) }) return rows
+        val text = "Rendimento"
+        val last = rows.lastOrNull()
+        return rows + StatementRow(date, text, interest, null, "$text +${ptBR(interest)}", last?.page ?: 0, last?.y ?: 0.0)
+    }
+
+    /** Adds [RowWarning.BalanceBreak] to the rows where the printed running balance breaks. */
+    fun markBalanceBreaks(rows: List<ImportRow>, breaks: List<Int>): List<ImportRow> {
+        if (breaks.isEmpty()) return rows
+        val marked = breaks.toSet()
+        return rows.mapIndexed { index, row ->
+            if (index in marked && RowWarning.BalanceBreak !in row.warnings) row.copy(warnings = row.warnings + RowWarning.BalanceBreak) else row
+        }
     }
 
     fun tableRows(rows: List<StatementRow>, kind: StatementKind): List<SourceRow> = rows.mapIndexed { index, row ->

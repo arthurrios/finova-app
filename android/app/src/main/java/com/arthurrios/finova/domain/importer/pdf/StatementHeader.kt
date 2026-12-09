@@ -26,6 +26,11 @@ data class StatementDocumentInfo(
     /** "Fatura anterior", signed as printed (Revision 3). */
     val previousDueCents: Long? = null,
     val unreadLines: List<String> = emptyList(),
+    /**
+     * Extrato: interest printed in the header summary only ("Rendimento"), with no row of its own.
+     * The engine imports it as one income row.
+     */
+    val interestCents: Long? = null,
 ) {
     /** The date the line parser takes a missing year from. */
     val yearAnchor: LocalDate? get() = periodEnd ?: dueDate
@@ -76,6 +81,7 @@ object StatementHeaderReader {
         var totalOut: Long? = null
         var totalDue: Long? = null
         var previousDue: Long? = null
+        var interest: Long? = null
         for (index in 0 until firstDatedIndex(lines)) {
             val text = folded[index]
             // Exactly one amount: two on a line is a table (a fatura's installment offer prints
@@ -88,8 +94,12 @@ object StatementHeaderReader {
                 totalOut == null && text.startsWith("total de saidas") -> totalOut = abs(amount)
                 totalDue == null && text.startsWith("total a pagar") -> totalDue = abs(amount)
                 previousDue == null && text.startsWith("fatura anterior") -> previousDue = amount
+                interest == null && text.startsWith("rendimento") -> interest = amount
             }
         }
-        return StatementDocumentInfo(kind, bank, last4, periodStart, periodEnd, dueDate, opening, closing, totalIn, totalOut, totalDue, previousDue)
+        return StatementDocumentInfo(
+            kind, bank, last4, periodStart, periodEnd, dueDate, opening, closing, totalIn, totalOut, totalDue, previousDue,
+            interestCents = interest,
+        )
     }
 }

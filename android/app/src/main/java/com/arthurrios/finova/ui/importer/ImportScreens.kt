@@ -75,6 +75,7 @@ import com.arthurrios.finova.domain.importer.RowDecision
 import com.arthurrios.finova.domain.importer.RowError
 import com.arthurrios.finova.domain.importer.RowWarning
 import com.arthurrios.finova.domain.importer.SignConvention
+import com.arthurrios.finova.domain.importer.pdf.ReconciliationResult
 import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.model.TransactionType
 import com.arthurrios.finova.ui.components.FinovaAccentOutlinedButton
@@ -629,6 +630,7 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
                 )
                 else -> null
             }
+            plan.reconciliation?.let { ReconcileBanner(it, code) }
             warning?.let { Text(it, style = FinovaType.TextXS, color = FinovaColors.MainRed) }
             if (state.needsSignDecision && state.applying == null) SignPrompt(viewModel::resolveAllSigns)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -746,6 +748,35 @@ private val ReviewSection.footer
         ReviewSection.CouldNotBeRead -> R.string.import_review_section_failed_footer
     }
 
+/**
+ * PDF only (plan §5): green when the rows match the printed total, amber when they do not, grey when
+ * the statement prints no total. The user can still import; the difference is never "fixed".
+ */
+@Composable
+private fun ReconcileBanner(result: ReconciliationResult, currencyCode: String) {
+    val shown = result.shown
+    val (text, background, color) = when {
+        result.status == ReconciliationResult.Status.NoTotal || shown == null ->
+            Triple(stringResource(R.string.import_review_reconcile_no_total), FinovaColors.Gray100, FinovaColors.Gray500)
+        result.status == ReconciliationResult.Status.Match ->
+            Triple(stringResource(R.string.import_review_reconcile_match, Money.format(shown.printedCents, currencyCode)), FinovaColors.MainGreen.copy(alpha = 0.05f), FinovaColors.MainGreen)
+        else -> Triple(
+            stringResource(
+                if (result.balanceBreaks.isEmpty()) R.string.import_review_reconcile_mismatch_no_marks else R.string.import_review_reconcile_mismatch,
+                Money.format(shown.computedCents, currencyCode),
+                Money.format(shown.printedCents, currencyCode),
+                Money.format(kotlin.math.abs(result.differenceCents), currencyCode),
+            ),
+            FinovaColors.WarningAmber.copy(alpha = 0.12f),
+            FinovaColors.Gray700,
+        )
+    }
+    Text(
+        text, style = FinovaType.TextXS, color = color,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(CornerRadius.Large)).background(background).padding(horizontal = Spacing.S3, vertical = Spacing.S2),
+    )
+}
+
 @Composable
 private fun SignPrompt(onResolve: (asWritten: Boolean) -> Unit) {
     Column(
@@ -859,6 +890,7 @@ private fun badge(row: ImportRow): String? {
             RowWarning.InstallmentHintIgnored -> R.string.import_review_badge_installment_ignored
             RowWarning.TitleWasEmpty -> R.string.import_review_badge_no_description
             RowWarning.DateFarFromOthers -> R.string.import_review_badge_odd_date
+            RowWarning.BalanceBreak -> R.string.import_review_badge_balance_break
         },
     )
     return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")

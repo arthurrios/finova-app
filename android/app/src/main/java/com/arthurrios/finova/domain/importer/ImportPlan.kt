@@ -27,6 +27,8 @@ enum class RowWarning {
     /** An `n/m` installment marker: shown, not acted on. */
     InstallmentHintIgnored,
     TitleWasEmpty,
+    /** PDF: the printed running balance does not follow from the row before. A row near here is missing or misread. */
+    BalanceBreak,
 }
 
 sealed interface RowError {
@@ -97,6 +99,8 @@ data class ImportPlan(
     val rows: List<ImportRow>,
     /** What a PDF statement said about itself; null for CSV and Excel. Memory only. */
     val document: com.arthurrios.finova.domain.importer.pdf.StatementDocumentInfo? = null,
+    /** PDF only: how the rows compare with the totals the statement prints. */
+    val reconciliation: com.arthurrios.finova.domain.importer.pdf.ReconciliationResult? = null,
 ) {
     val failedRows: List<ImportRow> get() = rows.filter { it.disposition.isFailure }
     val duplicateRows: List<ImportRow>
