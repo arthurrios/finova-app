@@ -803,6 +803,9 @@ user sees "for this bank, I can help improve the accuracy".
    figure (item 3) and its wording (item 4). Under the list: "Bank not here? Try your PDF anyway.
    The general reader works with most bills." The import still detects the bank by itself; the
    list is information, not a step the user must pass.
+   **Where (proposal, to confirm with Arthur):** on the import start screen (import history),
+   a "Supported banks" row under the "Choose file" button opens the list. The same list also
+   shows when a PDF read finds no rows ("We could not read this bill" → "See supported banks").
 2. **"Help improve this bank".** Each row has this action. It opens the website's help page for
    that bank, which links to the `/limpar-pdf` cleaner (both planned in another session). The
    page goes live only after the cleaner's safety gate passes. Until then the action is hidden,
@@ -811,10 +814,14 @@ user sees "for this bank, I can help improve the accuracy".
 3. **How we measure accuracy, with no user data leaving the phone.** Two options:
    - **Option A (recommended): a test-file score, measured by us.** Per bank, the share of our own
      test files that read right. "Read right" means two checks pass: the rows match the total
-     the bill prints (§5), and the rows match the hand-written expected rows. Test files are the
-     fake layout copies and their variants (§8.2) plus the real files we read locally on Arthur's
-     Mac (only the pass count is kept). The score is made by a script before each release and
-     ships as a fixed number in the app (and on the website). Nothing is read from users' phones.
+     the bill prints (§5), and the rows match the hand-written expected rows. **The shipped score
+     counts only committed files:** the fake layout copies and their variants (§8.2). So any
+     machine can rebuild it with the same script, and the number in the app matches the repo.
+     The script runs before each release and the app (and website) ship the result as a fixed
+     number. Nothing is read from users' phones. Real files (Arthur's own, and cleaned files
+     people send) are read locally on Arthur's Mac only to make a new fake copy of a layout;
+     they are not counted in the score. Proposal, to confirm with Arthur: a file someone sent
+     is deleted once its fake copy is committed.
      Weak point: few files per bank, so the number moves in big steps. That is the point of the
      game: each new file from a user (through the cleaner) adds a test.
    - **Option B: a personal score, measured on the phone.** Each phone counts its own imports per
@@ -829,6 +836,9 @@ user sees "for this bank, I can help improve the accuracy".
      more), "Still learning" (below 80%). Never "broken", "poor" or a red colour.
    - Every row ends with the action, so a low number reads as an invitation: "Help improve this
      bank".
+   - Before the cleaner's safety gate passes, the action is hidden (item 2). Until then a
+     "Still learning" or "New" row shows no number, only its label and the line "We are
+     improving this bank." "Tested" and "Tested a lot" rows show their count as usual.
    - pt-BR copy is agreed with Arthur before step 8 ships.
 
 Step 8 detail — "Open in Finova": bank apps usually SHARE a PDF. iOS: add a PDF document type /
