@@ -5,7 +5,7 @@ import type { Dict } from '@/lib/content';
 import { APP_STORE_URL } from '@/lib/content';
 import { Logo } from './Logo';
 
-const SECTIONS = ['how', 'novo', 'privacidade'] as const;
+const SECTIONS = ['how', 'new', 'privacy'] as const;
 
 /**
  * The header: the app icon as the logo, the links in one pill with a marker that slides to the

@@ -171,7 +171,7 @@ function Row({ title, body, art, flip, index }: { title: string; body: string; a
 
 export function V2({ d }: { d: Dict }) {
   return (
-    <section className="v2" id="novo">
+    <section className="v2" id="new">
       <MeshGradient {...PALETTES.night} speed={0.7} />
       <div className="wrap">
         <div className="v2-head">

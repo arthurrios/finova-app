@@ -237,7 +237,7 @@ const pt: Policy = {
       title: '7. Por quanto tempo guardamos e como apagar',
       blocks: [
         { t: 'p', text: 'Os dados no seu aparelho ficam lá até você apagá-los, excluir sua conta ou apagar o app.' },
-        { t: 'p', text: 'Você pode excluir sua conta nos Ajustes do app, ou seguindo os passos em /excluir-conta. Isso apaga sua conta de login. Depois, naquele aparelho, apaga seus lançamentos, orçamentos, foto de perfil e ajustes. Outros dados, como cartões, faturas, alocações e carteiras, ficam no aparelho até você apagar o app. Google e Apple guardam registros de login, notificações e anúncios conforme as próprias políticas.' },
+        { t: 'p', text: 'Você pode excluir sua conta nos Ajustes do app, ou seguindo os passos em /delete-account. Isso apaga sua conta de login. Depois, naquele aparelho, apaga seus lançamentos, orçamentos, foto de perfil e ajustes. Outros dados, como cartões, faturas, alocações e carteiras, ficam no aparelho até você apagar o app. Google e Apple guardam registros de login, notificações e anúncios conforme as próprias políticas.' },
       ],
     },
     {

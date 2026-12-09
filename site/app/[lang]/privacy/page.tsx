@@ -13,7 +13,7 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
   const pt = lang === 'pt';
   return {
     title: pt ? 'Política de privacidade · Nituva' : 'Privacy policy · Nituva',
-    alternates: { canonical: `/${lang}/privacidade`, languages: { 'pt-BR': '/pt/privacidade', en: '/en/privacidade' } },
+    alternates: { canonical: `/${lang}/privacy`, languages: { 'pt-BR': '/pt/privacy', en: '/en/privacy' } },
     robots: SITE_PUBLIC ? { index: true, follow: true } : { index: false, follow: false },
   };
 }
