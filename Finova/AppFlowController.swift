@@ -1011,6 +1011,10 @@ extension AppFlowController: AddAllocationModalFlowDelegate {
 
 extension AppFlowController: ImportFlowDelegate {
 
+    func navigateToAddCreditCardFromImport() {
+        navigateToAddCreditCard()
+    }
+
     func navigateToImportReview(file: LoadedFile, plan: ImportPlan) {
         let viewController = viewControllersFactory.makeImportReviewViewController(
             flowDelegate: self, file: file, plan: plan)

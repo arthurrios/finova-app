@@ -37,6 +37,7 @@ final class ImportReviewViewController: UIViewController {
         contentView.tableView.dataSource = self
         contentView.tableView.delegate = self
         contentView.tableView.register(ImportRowCell.self, forCellReuseIdentifier: ImportRowCell.identifier)
+        contentView.tableView.register(UITableViewCell.self, forCellReuseIdentifier: Self.plainCell)
 
         bindViewModel()
         reload()
@@ -44,6 +45,14 @@ final class ImportReviewViewController: UIViewController {
         // Started only now that the diff is on screen and complete. Nothing waits on it, and it
         // patches in one atomic update rather than mutating rows under the user's finger.
         viewModel.refineCategoriesInBackground(existing: TransactionRepository().fetchAllTransactions())
+    }
+
+    private static let plainCell = "ImportReviewPlainCell"
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        // Back from "Create card": the new card may match the printed digits.
+        viewModel.refreshCards()
     }
 
     private func bindViewModel() {
@@ -120,18 +129,53 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
     func numberOfSections(in tableView: UITableView) -> Int { sections.count }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        sections[section].rows.count
+        sections[section].kind.isCard ? 1 : sections[section].count
     }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        "\(sections[section].title) (\(sections[section].rows.count))"
+        let item = sections[section]
+        return item.kind.isCard ? item.title : "\(item.title) (\(item.count))"
     }
 
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        sections[section].footer
+        let item = sections[section]
+        if item.kind.isCard { return viewModel.cardNote }
+        return item.mismatchedCheck == nil ? item.footer : nil
+    }
+
+    /// A card section whose subtotal does not match gets the amber note, as the totals banner does.
+    func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? {
+        guard sections[section].mismatchedCheck != nil, let text = sections[section].footer else { return nil }
+        let container = UIView()
+        let box = UIView()
+        box.backgroundColor = Colors.warningAmber.withAlphaComponent(0.12)
+        box.layer.cornerRadius = CornerRadius.large
+        box.translatesAutoresizingMaskIntoConstraints = false
+        let label = UILabel()
+        label.text = text
+        label.font = Fonts.textXS.font
+        label.textColor = Colors.gray700
+        label.numberOfLines = 0
+        label.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(box)
+        box.addSubview(label)
+        NSLayoutConstraint.activate([
+            box.topAnchor.constraint(equalTo: container.topAnchor, constant: Metrics.spacing2),
+            box.leadingAnchor.constraint(equalTo: container.layoutMarginsGuide.leadingAnchor),
+            box.trailingAnchor.constraint(equalTo: container.layoutMarginsGuide.trailingAnchor),
+            box.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -Metrics.spacing2),
+            label.topAnchor.constraint(equalTo: box.topAnchor, constant: Metrics.spacing2),
+            label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: Metrics.spacing3),
+            label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -Metrics.spacing3),
+            label.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -Metrics.spacing2),
+        ])
+        return container
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let item = sections[indexPath.section]
+        if item.kind.isCard { return cardCell(tableView, indexPath) }
+        if item.kind.isNotOnBill { return ledgerCell(tableView, indexPath, item.ledgerRows[indexPath.row]) }
         guard let cell = tableView.dequeueReusableCell(
             withIdentifier: ImportRowCell.identifier, for: indexPath) as? ImportRowCell else {
             return UITableViewCell()
@@ -148,9 +192,63 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
         return cell
     }
 
+    private func cardCell(_ tableView: UITableView, _ indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: Self.plainCell, for: indexPath)
+        var content = UIListContentConfiguration.valueCell()
+        content.text = viewModel.cardRowText
+        content.textProperties.font = Fonts.titleSM.font
+        content.textProperties.color = viewModel.chosenCard == nil ? Colors.mainMagenta : Colors.gray700
+        content.image = UIImage(systemName: "creditcard")
+        content.imageProperties.tintColor = Colors.gray500
+        cell.contentConfiguration = content
+        cell.accessoryType = .disclosureIndicator
+        cell.selectionStyle = .default
+        return cell
+    }
+
+    /// A Finova row the bank bill does not list. Read-only: no checkbox, never deleted.
+    private func ledgerCell(_ tableView: UITableView, _ indexPath: IndexPath, _ row: Transaction) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: Self.plainCell, for: indexPath)
+        var content = UIListContentConfiguration.subtitleCell()
+        content.text = row.title
+        content.textProperties.font = Fonts.titleSM.font
+        content.textProperties.color = Colors.gray500
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        content.secondaryText = formatter.string(from: row.date) + " · " + (row.type == .income ? "+" : "-") + row.amount.currencyString
+        content.secondaryTextProperties.font = Fonts.textXS.font
+        content.secondaryTextProperties.color = Colors.gray500
+        cell.contentConfiguration = content
+        cell.accessoryType = .none
+        cell.selectionStyle = .none
+        return cell
+    }
+
+    private func presentCardPicker() {
+        let sheet = UIAlertController(
+            title: "import.review.card.pickerTitle".localized, message: nil, preferredStyle: .actionSheet)
+        for card in viewModel.cards {
+            guard let id = card.id else { continue }
+            sheet.addAction(UIAlertAction(
+                title: String(format: "import.review.card.value".localized, card.name, card.lastFourDigits),
+                style: .default) { [weak self] _ in self?.viewModel.chooseCard(.card(id: id)) })
+        }
+        sheet.addAction(UIAlertAction(title: "import.review.card.create".localized, style: .default) { [weak self] _ in
+            self?.flowDelegate?.navigateToAddCreditCardFromImport()
+        })
+        sheet.addAction(UIAlertAction(title: "import.review.card.noCard".localized, style: .default) { [weak self] _ in
+            self?.viewModel.chooseCard(.none)
+        })
+        sheet.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        presentAsSheetIfNeeded(sheet)
+    }
+
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        let row = sections[indexPath.section].rows[indexPath.row]
+        let item = sections[indexPath.section]
+        if item.kind.isCard { return presentCardPicker() }
+        guard !item.kind.isNotOnBill else { return }
+        let row = item.rows[indexPath.row]
         guard !row.disposition.isFailure else { return }
 
         switch row.disposition {

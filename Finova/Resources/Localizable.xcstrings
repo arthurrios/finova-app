@@ -28316,6 +28316,258 @@
         }
       }
     },
+    "import.review.card.choose": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a card"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha um cartão"
+          }
+        }
+      }
+    },
+    "import.review.card.create": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create card"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar cartão"
+          }
+        }
+      }
+    },
+    "import.review.card.noCard": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No card"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem cartão"
+          }
+        }
+      }
+    },
+    "import.review.card.noneChosen": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No card"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem cartão"
+          }
+        }
+      }
+    },
+    "import.review.card.noneNote": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not linked to a card. Rows are added as plain expenses."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem cartão. As linhas entram como despesas comuns."
+          }
+        }
+      }
+    },
+    "import.review.card.paidMatches": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After import, this bill matches what you paid."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depois da importação, a fatura bate com o que você pagou."
+          }
+        }
+      }
+    },
+    "import.review.card.paidNote": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This bill is marked paid (%1$@). After import its total is %2$@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta fatura está marcada como paga (%1$@). Depois da importação, o total fica %2$@."
+          }
+        }
+      }
+    },
+    "import.review.card.paidOpen": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ stays open."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ fica em aberto."
+          }
+        }
+      }
+    },
+    "import.review.card.pickerTitle": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which card is this?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De qual cartão é esta fatura?"
+          }
+        }
+      }
+    },
+    "import.review.card.section": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Card"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cartão"
+          }
+        }
+      }
+    },
+    "import.review.card.value": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ •••• %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ •••• %2$@"
+          }
+        }
+      }
+    },
+    "import.review.section.cardMismatch": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rows for this card add up to %1$@. The bill says %2$@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As linhas deste cartão somam %1$@. A fatura diz %2$@."
+          }
+        }
+      }
+    },
+    "import.review.section.notOnBill": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Finova, not on the bank bill"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Finova, fora da fatura do banco"
+          }
+        }
+      }
+    },
+    "import.review.section.notOnBill.footer": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These are already in Finova, but the bank bill does not list them. Nothing is deleted."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já estão no Finova, mas a fatura do banco não lista. Nada é apagado."
+          }
+        }
+      }
+    },
     "import.review.reconcile.check.closingBalance": {
       "comment": "Import (PDF step 3): the printed figure the totals banner checked",
       "extractionState": "manual",

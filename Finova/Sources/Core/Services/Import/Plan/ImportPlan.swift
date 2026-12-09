@@ -138,6 +138,9 @@ struct ImportPlan {
     /// Fatura only: the Finova card these rows go on, and how it was chosen. Duplicates were
     /// checked against that card's rows only (plan §6.2b).
     var faturaCard: FaturaCardResolution? = nil
+    /// PDF only: what was read from the file, so a new card pick re-plans without reading (or
+    /// unlocking) the PDF again.
+    var pdfParse: PDFParse? = nil
 
     var insertableRows: [ImportRow] { rows.filter { $0.disposition.isIncludedByDefault } }
     var failedRows: [ImportRow] { rows.filter { $0.disposition.isFailure } }
@@ -320,4 +323,14 @@ struct FaturaCardResolution: Equatable {
         default: return choice
         }
     }
+}
+
+/// A PDF as read, before planning: the rows, the header and the card sections.
+struct PDFParse: Equatable {
+    let statementRows: [StatementRow]
+    let info: StatementDocumentInfo
+    let sections: [StatementCardSection]
+    /// Rows the list printed; more statement rows means a header row (interest) was added.
+    let listedRowCount: Int
+    let source: ImportSource
 }

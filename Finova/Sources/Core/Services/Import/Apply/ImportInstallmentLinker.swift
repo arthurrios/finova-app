@@ -101,15 +101,26 @@ final class ImportInstallmentLinker {
             ?? rows.map(\.model.data.dateTimestamp).max().map { Date(timeIntervalSince1970: TimeInterval($0)) }
     }
 
+    /// The first day of the month statement S closes in: due in the closing month when
+    /// dueDay > closingDay, else in the month after it.
+    static func closingMonthFirst(card: CreditCard, due: Date, calendar: Calendar = .current) -> Date? {
+        guard let firstOfDue = calendar.date(from: calendar.dateComponents([.year, .month], from: due)) else { return nil }
+        return card.dueDay > card.closingDay
+            ? firstOfDue : (calendar.date(byAdding: .month, value: -1, to: firstOfDue) ?? firstOfDue)
+    }
+
+    /// Statement S as it is now, for the review screen. Never creates one.
+    func existingStatement(card: CreditCard, due: Date) -> CreditCardStatement? {
+        guard let closingFirst = Self.closingMonthFirst(card: card, due: due, calendar: calendar) else { return nil }
+        return cardService.existingStatement(
+            for: card, transactionDate: cardService.routingDate(forStatementMonthOf: closingFirst))
+    }
+
     /// Statement S: the card's statement whose due date falls in the fatura's due month.
     func link(context: ImportFaturaContext, rows: [ImportableRow]) -> CardLink? {
         guard let card = card(for: context), card.id != nil,
-              let due = Self.dueDate(of: context, rows: rows) else { return nil }
-        let dueMonth = calendar.dateComponents([.year, .month], from: due)
-        guard let firstOfDue = calendar.date(from: dueMonth) else { return nil }
-        // Due in the closing month when dueDay > closingDay, else in the month after it.
-        let closingFirst = card.dueDay > card.closingDay
-            ? firstOfDue : (calendar.date(byAdding: .month, value: -1, to: firstOfDue) ?? firstOfDue)
+              let due = Self.dueDate(of: context, rows: rows),
+              let closingFirst = Self.closingMonthFirst(card: card, due: due, calendar: calendar) else { return nil }
         guard let statement = cardService.getOrCreateStatement(
             for: card, transactionDate: cardService.routingDate(forStatementMonthOf: closingFirst),
             userId: userId ?? card.userId), statement.id != nil else { return nil }

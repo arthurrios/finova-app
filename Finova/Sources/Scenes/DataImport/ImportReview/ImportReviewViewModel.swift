@@ -10,18 +10,38 @@ import Foundation
 /// One visual grouping in the review list.
 struct ImportReviewSection {
     enum Kind {
+        /// Fatura: the one-row card picker at the top (plan §6.1).
+        case card
         case willBeAdded
+        /// Fatura with more than one card section: the rows to add of one section (plan §6.1b).
+        case cardSection(StatementCardSection, check: ReconciliationResult.SectionCheck?)
         case needsDecision
         case statementPayments
         case duplicates
         case couldNotBeRead
+        /// Fatura: rows already on the Finova statement that no PDF row covers (plan §6.2b).
+        case notOnBill
     }
 
     let kind: Kind
     let rows: [ImportRow]
+    /// `.notOnBill` only: the Finova rows, shown read-only.
+    var ledgerRows: [Transaction] = []
+
+    /// Rows the section lists, for its header count.
+    var count: Int { kind.isNotOnBill ? ledgerRows.count : rows.count }
+
+    /// A card section whose printed subtotal does not match its rows.
+    var mismatchedCheck: ReconciliationResult.SectionCheck? {
+        if case .cardSection(_, let check) = kind, let check, !check.matches { return check }
+        return nil
+    }
 
     var title: String {
         switch kind {
+        case .card: return "import.review.card.section".localized
+        case .cardSection(let section, _): return section.label
+        case .notOnBill: return "import.review.section.notOnBill".localized
         case .willBeAdded: return "import.review.section.willAdd".localized
         case .needsDecision: return "import.review.section.needsDecision".localized
         case .statementPayments: return "import.review.section.statementPayments".localized
@@ -36,9 +56,19 @@ struct ImportReviewSection {
         case .statementPayments: return "import.review.section.statementPayments.footer".localized
         case .duplicates: return "import.review.section.duplicates.footer".localized
         case .couldNotBeRead: return "import.review.section.failed.footer".localized
-        case .willBeAdded: return nil
+        case .notOnBill: return "import.review.section.notOnBill.footer".localized
+        case .cardSection: return mismatchedCheck.map {
+            String(format: "import.review.section.cardMismatch".localized,
+                   $0.computedCents.currencyString, $0.printedCents.currencyString)
+        }
+        case .willBeAdded, .card: return nil
         }
     }
+}
+
+extension ImportReviewSection.Kind {
+    var isNotOnBill: Bool { if case .notOnBill = self { return true } else { return false } }
+    var isCard: Bool { if case .card = self { return true } else { return false } }
 }
 
 final class ImportReviewViewModel {
@@ -68,13 +98,29 @@ final class ImportReviewViewModel {
     private let categorizer: TransactionCategorizing
     private var modelTask: Task<Void, Never>?
 
+    // MARK: - Fatura card (plan §6.1, §6.2b)
+
+    /// The user's live cards, for the card row.
+    private(set) var cards: [CreditCard] = []
+    /// Statement S as it is now, for the card chosen. Nil: no card, or S does not exist yet.
+    private(set) var faturaStatement: CreditCardStatement?
+    /// The rows already on S.
+    private(set) var statementRows: [Transaction] = []
+    private let cardsProvider: () -> [CreditCard]
+    private let statementLookup: (CreditCard, Date) -> CreditCardStatement?
+    private let alreadyImportedProvider: () -> Set<String>
+    private let ledgerProvider: () -> [Transaction]
+
     init(
         file: LoadedFile,
         plan: ImportPlan,
         applyService: ImportApplyService = ImportApplyService(),
         transactionRepo: TransactionRepository = TransactionRepository(),
         batchRepo: ImportBatchRepository = ImportBatchRepository(),
-        categorizer: TransactionCategorizing = TransactionCategorizerFactory.make()
+        categorizer: TransactionCategorizing = TransactionCategorizerFactory.make(),
+        cardsProvider: (() -> [CreditCard])? = nil,
+        statementLookup: ((CreditCard, Date) -> CreditCardStatement?)? = nil,
+        ledgerProvider: (() -> [Transaction])? = nil
     ) {
         self.file = file
         self.plan = plan
@@ -82,6 +128,89 @@ final class ImportReviewViewModel {
         self.transactionRepo = transactionRepo
         self.categorizer = categorizer
         self.priorImport = batchRepo.priorImports(ofFileHash: file.sha256).first
+        self.alreadyImportedProvider = { batchRepo.importedRowFingerprints() }
+        self.ledgerProvider = ledgerProvider ?? { transactionRepo.fetchAllTransactions() }
+        self.cardsProvider = cardsProvider ?? {
+            CreditCardRepository().fetchAllCards(userId: UIDUserDefaultsManager.shared.currentUserUID ?? "")
+        }
+        self.statementLookup = statementLookup ?? { card, due in
+            ImportInstallmentLinker(
+                db: .shared, batchRepo: batchRepo, userId: UIDUserDefaultsManager.shared.currentUserUID,
+                transactionRepo: transactionRepo
+            ).existingStatement(card: card, due: due)
+        }
+        if plan.document?.kind == .fatura { loadFaturaContext() }
+    }
+
+    var isFatura: Bool { plan.document?.kind == .fatura }
+
+    /// The card the rows go on, when there is one.
+    var chosenCard: CreditCard? {
+        guard let id = plan.faturaCard?.cardId else { return nil }
+        return cards.first { $0.id == id }
+    }
+
+    /// The card row's text: "Card name •••• 1234", or "Choose a card".
+    var cardRowText: String {
+        guard let card = chosenCard else {
+            return plan.faturaCard?.choice == FaturaCardChoice.none
+                ? "import.review.card.noneChosen".localized : "import.review.card.choose".localized
+        }
+        return String(format: "import.review.card.value".localized, card.name, card.lastFourDigits)
+    }
+
+    /// The note under the card row: no card, or the paid-bill note.
+    var cardNote: String? {
+        guard isFatura else { return nil }
+        guard chosenCard != nil else { return "import.review.card.noneNote".localized }
+        guard let statement = faturaStatement,
+              let note = FaturaBillComparison.paidNote(
+                statement: statement, included: plan.resolve(with: overrides).rows,
+                statementRows: statementRows, pdfTotalCents: plan.document?.totalDueCents) else { return nil }
+        var text = String(format: "import.review.card.paidNote".localized,
+                          note.paidCents.currencyString, note.totalAfterCents.currencyString)
+        if note.matchesPaid {
+            text += " " + "import.review.card.paidMatches".localized
+        } else if note.stillOpenCents > 0 {
+            text += " " + String(format: "import.review.card.paidOpen".localized, note.stillOpenCents.currencyString)
+        }
+        return text
+    }
+
+    /// Reads the cards, statement S and its rows. No writes.
+    private func loadFaturaContext() {
+        cards = cardsProvider().filter { !$0.isDeleted && $0.id != nil }
+        faturaStatement = nil
+        statementRows = []
+        guard let card = chosenCard,
+              let due = plan.document?.dueDate ?? plan.document?.periodEnd else { return }
+        faturaStatement = statementLookup(card, due)
+        if let id = faturaStatement?.id {
+            statementRows = ledgerProvider().filter { $0.statementId == id }
+        }
+    }
+
+    /// The user picked on the card row: re-plan the same parse, so duplicates are checked against
+    /// the new card's rows. The PDF is not read again.
+    func chooseCard(_ choice: FaturaCardChoice) {
+        guard let parse = plan.pdfParse else { return }
+        var input = CSVImportEngine.Input(
+            filename: file.displayName, data: Data(), alreadyImported: alreadyImportedProvider(),
+            existing: ledgerProvider())
+        input.cards = cardsProvider()
+        input.cardChoice = choice
+        plan = PDFImportEngine.plan(parse, input: input)
+        loadFaturaContext()
+        onPlanUpdated?()
+    }
+
+    /// Back from "Create card": a new card may match the printed digits now.
+    func refreshCards() {
+        guard isFatura else { return }
+        let before = cards.compactMap(\.id)
+        let now = cardsProvider().filter { !$0.isDeleted }.compactMap(\.id)
+        guard before != now else { return }
+        if plan.faturaCard?.choice == .automatic { chooseCard(.automatic) } else { loadFaturaContext(); onPlanUpdated?() }
     }
 
     deinit { modelTask?.cancel() }
@@ -90,8 +219,21 @@ final class ImportReviewViewModel {
 
     var sections: [ImportReviewSection] {
         var result: [ImportReviewSection] = []
+        if isFatura { result.append(.init(kind: .card, rows: [])) }
         let included = plan.rows.filter { isIncluded($0) }
-        if !included.isEmpty { result.append(.init(kind: .willBeAdded, rows: included)) }
+        if plan.cardSections.count > 1 {
+            // One group per card section, in print order; rows outside any section first.
+            let loose = included.filter { plan.rowCardLast4[$0.id] == nil }
+            if !loose.isEmpty { result.append(.init(kind: .willBeAdded, rows: loose)) }
+            for section in plan.cardSections {
+                let rows = included.filter { plan.rowCardLast4[$0.id] == section.last4 }
+                guard !rows.isEmpty else { continue }
+                let check = plan.reconciliation?.sectionChecks.first { $0.last4 == section.last4 }
+                result.append(.init(kind: .cardSection(section, check: check), rows: rows))
+            }
+        } else if !included.isEmpty {
+            result.append(.init(kind: .willBeAdded, rows: included))
+        }
 
         let undecided = plan.undecidedRows.filter { !isIncluded($0) }
         if !undecided.isEmpty { result.append(.init(kind: .needsDecision, rows: undecided)) }
@@ -105,6 +247,10 @@ final class ImportReviewViewModel {
 
         if !plan.failedRows.isEmpty {
             result.append(.init(kind: .couldNotBeRead, rows: plan.failedRows))
+        }
+        let notOnBill = FaturaBillComparison.notOnBill(plan: plan, statementRows: statementRows)
+        if isFatura, !notOnBill.isEmpty {
+            result.append(.init(kind: .notOnBill, rows: [], ledgerRows: notOnBill))
         }
         return result
     }

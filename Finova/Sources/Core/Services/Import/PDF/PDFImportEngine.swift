@@ -43,10 +43,6 @@ enum PDFImportEngine {
         let parsed = StatementLineParser.parse(lines, info: info)
         info.unreadLines = parsed.unreadLines
         guard !parsed.rows.isEmpty else { throw ImportError.pdfNoTransactions }
-        let statementRows = withInterestRow(parsed.rows, info: info)
-
-        let rows = tableRows(statementRows, kind: info.kind)
-        let fingerprints = contentFingerprints(statementRows, info: info)
 
         let source = ImportSource(
             filename: input.filename,
@@ -55,6 +51,21 @@ enum PDFImportEngine {
             encoding: "pdf-text",
             dialect: CSVDialect(delimiter: "\t"),
             wasLossy: false)
+        return plan(PDFParse(
+            statementRows: withInterestRow(parsed.rows, info: info), info: info,
+            sections: parsed.sections, listedRowCount: parsed.rows.count, source: source), input: input)
+    }
+
+    /// Plans a PDF already read. A new card pick on the review screen calls this again with the
+    /// same parse: duplicates are checked against the new card's rows.
+    static func plan(_ parse: PDFParse, input: CSVImportEngine.Input) -> ImportPlan {
+        let statementRows = parse.statementRows
+        let info = parse.info
+        let source = parse.source
+        let parsed = (rows: statementRows.prefix(parse.listedRowCount), sections: parse.sections)
+
+        let rows = tableRows(statementRows, kind: info.kind)
+        let fingerprints = contentFingerprints(statementRows, info: info)
 
         let card = info.kind == .fatura ? resolveCard(input, info: info, sections: parsed.sections) : nil
         let planner = ImportPlanner(
@@ -83,6 +94,7 @@ enum PDFImportEngine {
             sections: parsed.sections)
         plan.reconciliation = reconciliation
         plan.rows = markBalanceBreaks(plan.rows, breaks: reconciliation.balanceBreaks)
+        plan.pdfParse = parse
         return plan
     }
 
