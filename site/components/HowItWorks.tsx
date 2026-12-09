@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useMotionValueEvent, useReducedMotion, useScroll, useTransform, type MotionValue } from 'motion/react';
 import type { Dict } from '@/lib/content';
 import { MonthStrip } from './MonthStrip';
@@ -7,7 +7,7 @@ import dynamic from 'next/dynamic';
 import { MeshGradient, PALETTES } from './MeshGradient';
 import { PillReveal, BudgetRing } from './PillReveal';
 import { useHide } from './Hide';
-import { DaySliderCard } from './DaySliderCard';
+import { liveDashboard } from './three/liveDashboard';
 
 const PhoneCanvas = dynamic(() => import('./three/Phone3D').then((m) => m.PhoneCanvas), { ssr: false });
 
@@ -48,6 +48,8 @@ export function HowItWorks({ d }: { d: Dict }) {
   const activeMonth = Math.max(0, strip.indexOf(steps[step].month));
   const s = steps[step];
   const dur = reduce ? 0 : 0.45;
+  // Step 1's screen is drawn live: its day slider moves inside the phone (and follows the mouse over it).
+  const live = useMemo(() => ({ 0: liveDashboard(d.lang, !!reduce) }), [d.lang, reduce]);
 
   return (
     <section className="how" id="how">
@@ -92,6 +94,7 @@ export function HowItWorks({ d }: { d: Dict }) {
               className="how-canvas"
               fov={27}
               screens={steps.map((x) => `/screens/${d.lang}-${x.screen}.webp`)}
+              live={live}
               screen={step}
               progress={scrollYProgress}
               pose={(p) => ({ rx: 0.06, ry: Math.sin(p * Math.PI * 2.5) * 0.32, rz: Math.sin(p * Math.PI * 1.5) * 0.04, x: 0, y: 0, s: 1.02 })}
@@ -99,24 +102,17 @@ export function HowItWorks({ d }: { d: Dict }) {
               shadow
             />
             <AnimatePresence mode="wait" initial={false}>
-              <motion.div
+              {step > 0 && <motion.div
                 key={s.key}
-                className={step === 0 ? 'callout-card' : `callout callout-${step % 2 ? 'left' : 'right'}`}
+                className={`callout callout-${step % 2 ? 'left' : 'right'}`}
                 initial={{ opacity: 0, y: reduce ? 0 : 16, scale: reduce ? 1 : 0.94 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: reduce ? 0 : -10 }}
                 transition={{ duration: dur + 0.1, delay: reduce ? 0 : 0.25, ease }}
               >
-                {step === 0 ? (
-                  // Step 1 is the main feature: the day slider, live and draggable.
-                  <DaySliderCard d={d} />
-                ) : (
-                  <>
-                    <span className="callout-label">{CALLOUTS[d.lang][step][0]}</span>
-                    <b className="num">{CALLOUTS[d.lang][step][1]}</b>
-                  </>
-                )}
-              </motion.div>
+                <span className="callout-label">{CALLOUTS[d.lang][step][0]}</span>
+                <b className="num">{CALLOUTS[d.lang][step][1]}</b>
+              </motion.div>}
             </AnimatePresence>
           </div>
         </div>

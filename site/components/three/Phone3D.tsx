@@ -4,6 +4,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer, useGLTF, useTexture, ContactShadows } from '@react-three/drei';
 import * as THREE from 'three';
 import type { MotionValue } from 'motion/react';
+import type { LiveDraw } from './liveDashboard';
 
 useGLTF.preload('/models/phone.glb');
 
@@ -17,11 +18,13 @@ export type PhonePose = {
   screens: string[];
   tilt?: boolean;
   idle?: boolean;
+  /** Screens drawn live every frame over their screenshot (index → drawer), so the app moves inside the phone. */
+  live?: Record<number, LiveDraw>;
 };
 
 const ease = (a: number, b: number, k: number) => a + (b - a) * k;
 
-function PhoneModel({ progress, pose, screen, screens, tilt = true, idle = true }: PhonePose) {
+function PhoneModel({ progress, pose, screen, screens, tilt = true, idle = true, live }: PhonePose) {
   const { scene } = useGLTF('/models/phone.glb');
   const model = useMemo(() => scene.clone(true), [scene]);
   const textures = useTexture(screens);
@@ -43,20 +46,40 @@ function PhoneModel({ progress, pose, screen, screens, tilt = true, idle = true 
   const tmp = useMemo(() => new THREE.Vector3(), []);
 
   const screenMat = useMemo(() => new THREE.MeshBasicMaterial({ toneMapped: false }), []);
+  // A canvas per live screen, the same size as its screenshot; its texture replaces the image.
+  const canvases = useMemo(() => {
+    const out: Record<number, { ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture; img: HTMLImageElement; draw: LiveDraw; t0: number }> = {};
+    if (!live) return out;
+    for (const [k, draw] of Object.entries(live)) {
+      const i = Number(k);
+      const img = textures[i]?.image as HTMLImageElement | undefined;
+      if (!img) continue;
+      const c = document.createElement('canvas');
+      c.width = img.width; c.height = img.height;
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+      out[i] = { ctx: c.getContext('2d')!, tex, img, draw, t0: -1 };
+    }
+    return out;
+  }, [live, textures]);
+  const texFor = (i: number) => canvases[i]?.tex ?? textures[i];
+  const pointer = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
     textures.forEach((t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.flipY = true; t.needsUpdate = true; });
     model.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.isMesh && m.name === 'Screen') m.material = screenMat;
     });
-    screenMat.map = textures[spin.current.shown];
+    screenMat.map = texFor(spin.current.shown);
     screenMat.needsUpdate = true;
-  }, [model, textures, screenMat]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model, textures, screenMat, canvases]);
 
   useEffect(() => {
     spin.current.target = screen;
-    if (reduce) { spin.current.shown = screen; screenMat.map = textures[screen]; screenMat.needsUpdate = true; }
-  }, [screen, reduce, screenMat, textures]);
+    if (reduce) { spin.current.shown = screen; screenMat.map = texFor(screen); screenMat.needsUpdate = true; }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, reduce, screenMat, textures, canvases]);
 
   useFrame((state, dt) => {
     const g = group.current; if (!g) return;
@@ -64,7 +87,7 @@ function PhoneModel({ progress, pose, screen, screens, tilt = true, idle = true 
     // Screen change: turn the phone around its long axis; swap the texture while its back faces us.
     if (s.target !== s.shown || s.angle > 0) {
       s.angle = Math.min(Math.PI * 2, s.angle + dt * 7);
-      if (s.angle >= Math.PI && s.target !== s.shown) { s.shown = s.target; screenMat.map = textures[s.shown]; screenMat.needsUpdate = true; }
+      if (s.angle >= Math.PI && s.target !== s.shown) { s.shown = s.target; screenMat.map = texFor(s.shown); screenMat.needsUpdate = true; }
       if (s.angle >= Math.PI * 2) s.angle = 0;
     }
     const p = progress?.get() ?? 0;
@@ -74,6 +97,26 @@ function PhoneModel({ progress, pose, screen, screens, tilt = true, idle = true 
     // then it fades as the mouse moves away, so the phone only reacts when the mouse is near it.
     let tx = 0, ty = 0;
     const m = mouse.current;
+    pointer.current = null;
+    if (m && canvases[s.shown]) {
+      // The mouse over the phone, as 0..1 across and down its face (for live screens).
+      const rect = gl.domElement.getBoundingClientRect();
+      tmp.setFromMatrixPosition(g.matrixWorld).project(camera);
+      const cx = rect.left + ((tmp.x + 1) / 2) * rect.width;
+      const cy = rect.top + ((1 - tmp.y) / 2) * rect.height;
+      const cam = camera as THREE.PerspectiveCamera;
+      const dist = cam.position.distanceTo(g.getWorldPosition(new THREE.Vector3()));
+      const ppu = rect.height / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * dist);
+      const u = (m.x - cx) / (half.w * g.scale.x * ppu), v = (m.y - cy) / (half.h * g.scale.y * ppu);
+      if (Math.abs(u) < 1 && Math.abs(v) < 1) pointer.current = { x: (u + 1) / 2, y: (v + 1) / 2 };
+    }
+    const lv = canvases[s.shown];
+    if (lv) {
+      if (lv.t0 < 0) lv.t0 = state.clock.elapsedTime;
+      lv.draw(lv.ctx, lv.img, state.clock.elapsedTime - lv.t0, pointer.current);
+      lv.tex.needsUpdate = true;
+    }
+    for (const [k, c] of Object.entries(canvases)) if (Number(k) !== s.shown) c.t0 = -1;
     if (tilt && !reduce && m) {
       const rect = gl.domElement.getBoundingClientRect();
       tmp.setFromMatrixPosition(g.matrixWorld).project(camera);
