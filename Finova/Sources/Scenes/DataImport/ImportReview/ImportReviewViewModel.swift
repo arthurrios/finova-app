@@ -133,15 +133,20 @@ final class ImportReviewViewModel {
         case .match:
             guard let check = result.shown else { return nil }
             return (String(format: "import.review.reconcile.match".localized,
-                           check.printedCents.currencyString), .match)
+                           Self.checkName(check.kind), check.printedCents.currencyString), .match)
         case .mismatch:
             guard let check = result.shown else { return nil }
             let key = result.balanceBreaks.isEmpty
                 ? "import.review.reconcile.mismatchNoMarks" : "import.review.reconcile.mismatch"
-            return (String(format: key.localized, check.computedCents.currencyString,
+            return (String(format: key.localized, Self.checkName(check.kind), check.computedCents.currencyString,
                            check.printedCents.currencyString, abs(result.differenceCents).currencyString),
                     .mismatch)
         }
+    }
+
+    /// The printed figure a check compares with, named for the banner ("closing balance").
+    static func checkName(_ kind: ReconciliationResult.CheckKind) -> String {
+        ("import.review.reconcile.check." + kind.rawValue).localized
     }
 
     var canApply: Bool { !isApplying && !plan.resolve(with: overrides).rows.isEmpty }

@@ -161,5 +161,7 @@ class StatementReconcilerTest {
         val plan = PdfImportEngine.makePlan(CsvImportEngine.Input("fatura.pdf", data, emptySet(), emptyList()), null, LocalDate.of(2026, 10, 1))
         assertEquals(Disposition.StatementPayment, plan.rows[0].disposition)
         assertEquals(Disposition.Insert, plan.rows[1].disposition)
+        assertEquals("filed like an extrato's bill payment", TransactionCategory.CreditCard, plan.rows[0].categorySuggestion!!.category)
+        assertTrue(plan.rows[1].categorySuggestion!!.category != TransactionCategory.CreditCard)
     }
 }

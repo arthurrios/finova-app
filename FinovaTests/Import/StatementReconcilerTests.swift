@@ -132,6 +132,27 @@ final class StatementReconcilerTests: XCTestCase {
         XCTAssertFalse(PDFImportEngine.isFaturaPayment("ESTORNO LOJA TESTE"))
     }
 
+    func testAFaturaBillPaymentIsFiledAsCreditCard() throws {
+        let fatura = SyntheticPDF.make(pages: [[
+            PDFText(x: 40, y: 40, text: "BANCO TESTE - Fatura do cartão"),
+            PDFText(x: 40, y: 60, text: "Vencimento: 10/10/2026"),
+            PDFText(x: 40, y: 120, text: "12 SET"), PDFText(x: 110, y: 120, text: "Pagamento em 12 SET"),
+            PDFText(x: 400, y: 120, text: "-321,09"),
+            PDFText(x: 40, y: 136, text: "15 SET"), PDFText(x: 110, y: 136, text: "LOJA TESTE"),
+            PDFText(x: 400, y: 136, text: "123,45"),
+        ]])
+        let plan = try PDFImportEngine.makePlan(CSVImportEngine.Input(
+            filename: "fatura.pdf", data: fatura, alreadyImported: [], existing: []))
+        XCTAssertEqual(plan.rows[0].disposition, .statementPayment)
+        XCTAssertEqual(plan.rows[0].categorySuggestion?.category, .creditCard)
+        XCTAssertNotEqual(plan.rows[1].categorySuggestion?.category, .creditCard)
+    }
+
+    func testTheBannerNamesTheFigureItChecked() {
+        XCTAssertFalse(ImportReviewViewModel.checkName(.closingBalance).hasPrefix("import."))
+        XCTAssertNotEqual(ImportReviewViewModel.checkName(.closingBalance), ImportReviewViewModel.checkName(.totalDue))
+    }
+
     // MARK: - Running balance
 
     func testABreakMarksOnlyTheRowWhereTheBalanceStopsFollowing() {

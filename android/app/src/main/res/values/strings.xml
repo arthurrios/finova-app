@@ -797,9 +797,13 @@
     <string name="import_review_section_statement_payments_footer">Left out: your card purchases already count this money. Include one only if those purchases are not in Finova.</string>
     <string name="import_review_badge_statement_payment">Card bill payment</string>
     <string name="import_review_badge_balance_break">The balance does not match here. Check this row.</string>
-    <string name="import_review_reconcile_match">Rows match the statement total %1$s.</string>
-    <string name="import_review_reconcile_mismatch">Rows add up to %1$s. The statement says %2$s. Difference %3$s. Check the rows marked below.</string>
-    <string name="import_review_reconcile_mismatch_no_marks">Rows add up to %1$s. The statement says %2$s. Difference %3$s. Check the rows below.</string>
+    <string name="import_review_reconcile_check_closing_balance">closing balance</string>
+    <string name="import_review_reconcile_check_total_due">bill total</string>
+    <string name="import_review_reconcile_check_total_out">total out</string>
+    <string name="import_review_reconcile_check_total_in">total in</string>
+    <string name="import_review_reconcile_match">Rows match the statement\'s %1$s: %2$s.</string>
+    <string name="import_review_reconcile_mismatch">From the rows, the %1$s is %2$s. The statement says %3$s. Difference %4$s. Check the rows marked in the list.</string>
+    <string name="import_review_reconcile_mismatch_no_marks">From the rows, the %1$s is %2$s. The statement says %3$s. Difference %4$s. Check the rows in the list.</string>
     <string name="import_review_reconcile_no_total">We could not find a total to check against.</string>
     <string name="import_history_undo_blocked">Undo “%1$s” first. It uses transactions from this import.</string>
     <string name="import_review_section_duplicates_footer">These already look like transactions you have. Tap one to add it anyway.</string>

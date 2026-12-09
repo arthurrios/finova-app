@@ -60,11 +60,13 @@ class ImportPlanner(
             val type = if (parsed.signedCents > 0) TransactionType.Income else TransactionType.Expense
             // A fatura's charge with a marker becomes installments; everywhere else the marker is only shown.
             if (parsed.title.installmentHint != null && !(isFatura && type == TransactionType.Expense)) warnings += RowWarning.InstallmentHintIgnored
-            val suggestion = categorizer.categorize(parsed.title, type, parsed.bankCategory)
+            var suggestion = categorizer.categorize(parsed.title, type, parsed.bankCategory)
             var disposition = classify(parsed, fingerprint, row.line, seenInFile, consumed, signUnproven, dateUnproven, debitAndCreditBothSet(row, schema))
             // A card-bill payment that would go in is left out by default (R7). Rows already out stay as they are.
             if (disposition.isIncludedByDefault && CardBillPayment.isStatementPayment(parsed.title, type, isFatura)) {
                 disposition = Disposition.StatementPayment
+                // The same category an extrato's bill payment gets from the categorizer.
+                if (isFatura) suggestion = CategorySuggestion(TransactionCategory.CreditCard, CategorySource.Rules, 0.9)
             }
             ImportRow(row.line, row.cells, fingerprint, parsed, disposition, suggestion, warnings)
         }

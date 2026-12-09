@@ -180,18 +180,21 @@ enum PDFImportEngine {
         guard let parsed = row.parsed else { return row }
         var disposition = row.disposition
         var warnings = row.warnings
+        var suggestion = row.categorySuggestion
         if parsed.signedCents > 0 {
             if isFaturaPayment(parsed.title.raw) {
                 switch disposition {
                 case .insert, .duplicateLikely, .duplicateInFile: disposition = .statementPayment
                 default: break
                 }
+                // The same category an extrato's bill payment gets from the categorizer.
+                suggestion = CategorySuggestion(category: .creditCard, source: .rules, confidence: 0.9)
             }
         } else if parsed.title.installmentHint != nil {
             warnings.removeAll { $0 == .installmentHintIgnored }
         }
         return ImportRow(
             id: row.id, rawCells: row.rawCells, fingerprint: row.fingerprint, parsed: parsed,
-            disposition: disposition, categorySuggestion: row.categorySuggestion, warnings: warnings)
+            disposition: disposition, categorySuggestion: suggestion, warnings: warnings)
     }
 }

@@ -752,6 +752,15 @@ private val ReviewSection.footer
  * PDF only (plan §5): green when the rows match the printed total, amber when they do not, grey when
  * the statement prints no total. The user can still import; the difference is never "fixed".
  */
+/** The printed figure a check compares with, named for the banner ("closing balance"). */
+private val ReconciliationResult.CheckKind.label
+    get() = when (this) {
+        ReconciliationResult.CheckKind.ClosingBalance -> R.string.import_review_reconcile_check_closing_balance
+        ReconciliationResult.CheckKind.TotalDue -> R.string.import_review_reconcile_check_total_due
+        ReconciliationResult.CheckKind.TotalOut -> R.string.import_review_reconcile_check_total_out
+        ReconciliationResult.CheckKind.TotalIn -> R.string.import_review_reconcile_check_total_in
+    }
+
 @Composable
 private fun ReconcileBanner(result: ReconciliationResult, currencyCode: String) {
     val shown = result.shown
@@ -759,10 +768,11 @@ private fun ReconcileBanner(result: ReconciliationResult, currencyCode: String) 
         result.status == ReconciliationResult.Status.NoTotal || shown == null ->
             Triple(stringResource(R.string.import_review_reconcile_no_total), FinovaColors.Gray100, FinovaColors.Gray500)
         result.status == ReconciliationResult.Status.Match ->
-            Triple(stringResource(R.string.import_review_reconcile_match, Money.format(shown.printedCents, currencyCode)), FinovaColors.MainGreen.copy(alpha = 0.05f), FinovaColors.MainGreen)
+            Triple(stringResource(R.string.import_review_reconcile_match, stringResource(shown.kind.label), Money.format(shown.printedCents, currencyCode)), FinovaColors.MainGreen.copy(alpha = 0.05f), FinovaColors.MainGreen)
         else -> Triple(
             stringResource(
                 if (result.balanceBreaks.isEmpty()) R.string.import_review_reconcile_mismatch_no_marks else R.string.import_review_reconcile_mismatch,
+                stringResource(shown.kind.label),
                 Money.format(shown.computedCents, currencyCode),
                 Money.format(shown.printedCents, currencyCode),
                 Money.format(kotlin.math.abs(result.differenceCents), currencyCode),
