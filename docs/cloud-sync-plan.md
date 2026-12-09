@@ -239,7 +239,8 @@ After the transaction, run the same side jobs a local edit runs: notification re
 - The only full delete of cloud data is "Delete my sync data" in Settings. It needs a typed
   confirmation and takes a local backup first. It never touches local rows.
 - **Brake:** if one inbound batch would set `deleted = true` on more than 50 rows, or on more
-  than 20 % of live rows, sync takes a backup, stops, and asks the user:
+  than 20 % of live rows (counted from 10 deletes up, so a small ledger is not asked about
+  one delete), sync takes a backup, stops, and asks the user:
   "Another device deleted 214 items. Apply this?" Yes / Not now.
 
 ### 3.5 Never replace local with an empty cloud
