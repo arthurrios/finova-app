@@ -8,8 +8,11 @@
  *    ("npa") unless tracking is allowed (Core/Ads/AdsManager.swift).
  *  - Exchange rates: api.frankfurter.dev and economia.awesomeapi.com.br. Version check: itunes.apple.com/lookup.
  *  - Financial data lives in the app's SQLite database on the device. There is no cloud sync.
- *  - Deleting the account removes the Firebase account, then this user's data on the device
- *    (SettingsViewModel.deleteAccount).
+ *  - Deleting the account removes the Firebase account, then only this user's Transactions and Budgets
+ *    rows, profile photo and settings (SettingsViewModel.clearCurrentUserDataForDeletion). Cards,
+ *    statements, allocations, tags and wallets stay on the device: the text says so. App gap, not fixed here.
+ *  - "CloudKit"/"CKRecord" in the code are only column names (ck_record_id...) and comments: no file
+ *    imports CloudKit, the entitlements have no iCloud key, and nothing links Crashlytics.
  * The old policy (finova-privacy-policy.vercel.app, 7/12/2025) claimed cross-device sync, iCloud sync,
  * multi-factor sign-in and crash analytics. None of those is in the app, so they are gone.
  */
@@ -100,7 +103,7 @@ const en: Policy = {
       title: '7. Keeping and deleting your data',
       blocks: [
         { t: 'p', text: 'Data on your device stays there until you delete it, delete your account or delete the app.' },
-        { t: 'p', text: 'You can delete your account in the app’s Settings, or by following the steps at /delete-account. This deletes your sign-in account and then your data on that device. Google and Apple keep sign-in, notification and ad records under their own policies.' },
+        { t: 'p', text: 'You can delete your account in the app’s Settings, or by following the steps at /delete-account. This deletes your sign-in account. Then, on that device, it deletes your entries, budgets, profile photo and settings. Other data, such as cards, statements, allocations and wallets, stays on the device until you delete the app. Google and Apple keep sign-in, notification and ad records under their own policies.' },
       ],
     },
     {
@@ -234,7 +237,7 @@ const pt: Policy = {
       title: '7. Por quanto tempo guardamos e como apagar',
       blocks: [
         { t: 'p', text: 'Os dados no seu aparelho ficam lá até você apagá-los, excluir sua conta ou apagar o app.' },
-        { t: 'p', text: 'Você pode excluir sua conta nos Ajustes do app, ou seguindo os passos em /excluir-conta. Isso apaga sua conta de login e depois seus dados naquele aparelho. Google e Apple guardam registros de login, notificações e anúncios conforme as próprias políticas.' },
+        { t: 'p', text: 'Você pode excluir sua conta nos Ajustes do app, ou seguindo os passos em /excluir-conta. Isso apaga sua conta de login. Depois, naquele aparelho, apaga seus lançamentos, orçamentos, foto de perfil e ajustes. Outros dados, como cartões, faturas, alocações e carteiras, ficam no aparelho até você apagar o app. Google e Apple guardam registros de login, notificações e anúncios conforme as próprias políticas.' },
       ],
     },
     {
