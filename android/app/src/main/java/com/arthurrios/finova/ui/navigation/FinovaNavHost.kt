@@ -507,7 +507,10 @@ fun FinovaNavHost(
                 navController.popBackStack(Routes.IMPORT, inclusive = false)
                 Unit
             }
-            com.arthurrios.finova.ui.importer.ImportReviewScreen(viewModel, onDiscard = backToHistory, onFinished = backToHistory)
+            com.arthurrios.finova.ui.importer.ImportReviewScreen(
+                viewModel, onDiscard = backToHistory, onFinished = backToHistory,
+                onCreateCard = { navController.navigate(Routes.cardForm()) },
+            )
         }
         composable(Routes.NOTIFICATION_SETTINGS) {
             com.arthurrios.finova.ui.notifications.NotificationSettingsScreen(appContext.appContainer.notificationSettings, onBack = { navController.popBackStack() })

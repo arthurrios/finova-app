@@ -70,10 +70,6 @@ object PdfImportEngine {
         val parsed = StatementLineParser.parse(lines, header, today)
         val info = header.copy(unreadLines = parsed.unreadLines)
         if (parsed.rows.isEmpty()) throw ImportError.PdfNoTransactions
-        val statementRows = withInterestRow(parsed.rows, info)
-
-        val rows = tableRows(statementRows, info.kind)
-        val fingerprints = contentFingerprints(statementRows, info)
         val source = ImportSource(
             filename = input.filename,
             byteCount = input.data.size,
@@ -82,7 +78,21 @@ object PdfImportEngine {
             dialect = CsvDialect('\t'),
             wasLossy = false,
         )
-        val card = if (info.kind == StatementKind.Fatura) resolveCard(input, info, parsed.sections) else null
+        return plan(PdfParse(withInterestRow(parsed.rows, info), info, parsed.sections, parsed.rows.size, source), input)
+    }
+
+    /**
+     * Plans a PDF already read. A new card pick on the review screen calls this again with the same
+     * parse: duplicates are checked against the new card's rows. [CsvImportEngine.Input.data] is not used.
+     */
+    fun plan(parse: PdfParse, input: CsvImportEngine.Input): ImportPlan {
+        val statementRows = parse.statementRows
+        val info = parse.info
+        val source = parse.source
+        val sections = parse.sections
+        val rows = tableRows(statementRows, info.kind)
+        val fingerprints = contentFingerprints(statementRows, info)
+        val card = if (info.kind == StatementKind.Fatura) resolveCard(input, info, sections) else null
         val existing = if (card != null) sameCard(input.existing, card.cardId) else input.existing
         val planner = ImportPlanner(existing, input.alreadyImported, input.rules, input.categoryNames, input.untitled, input.billPaymentTitle)
         val plan = planner.plan(rows, schema(info.kind), confidence, source, COLUMNS, { fingerprints[it.line - 1] }, info.kind)
@@ -90,15 +100,15 @@ object PdfImportEngine {
         val payments = plan.rows.indices.filter { plan.rows[it].disposition is Disposition.StatementPayment }.toSet()
         val reconciliation = StatementReconciler.reconcile(
             statementRows, info, payments,
-            headerRows = if (statementRows.size > parsed.rows.size) setOf(statementRows.size - 1) else emptySet(),
-            sections = parsed.sections,
+            headerRows = if (statementRows.size > parse.listedRowCount) setOf(statementRows.size - 1) else emptySet(),
+            sections = sections,
         )
         val marked = markBalanceBreaks(plan.rows, reconciliation.balanceBreaks)
-        if (info.kind != StatementKind.Fatura) return plan.copy(document = info, reconciliation = reconciliation, rows = marked)
+        if (info.kind != StatementKind.Fatura) return plan.copy(document = info, reconciliation = reconciliation, rows = marked, pdfParse = parse)
         val rowCards = statementRows.withIndex().mapNotNull { (index, row) -> row.cardLast4?.let { index + 1 to it } }.toMap()
         return plan.copy(
             document = info, reconciliation = reconciliation, rows = notRepeatsAcrossCards(marked, rowCards),
-            cardSections = parsed.sections, rowCardLast4 = rowCards, faturaCard = card,
+            cardSections = sections, rowCardLast4 = rowCards, faturaCard = card, pdfParse = parse,
         )
     }
 
@@ -184,3 +194,13 @@ object PdfImportEngine {
         }
     }
 }
+
+/** A PDF as read, before planning: the rows, the header and the card sections. Port of iOS `PDFParse`. */
+data class PdfParse(
+    val statementRows: List<StatementRow>,
+    val info: StatementDocumentInfo,
+    val sections: List<StatementCardSection>,
+    /** Rows the list printed; more statement rows means a header row (interest) was added. */
+    val listedRowCount: Int,
+    val source: ImportSource,
+)

@@ -54,7 +54,24 @@ sealed interface ImportMessage {
 enum class ImportStep { Mapping, Review, Finished }
 
 /** The review section a row sits in. Port of ImportReviewSection. */
-enum class ReviewSection { WillBeAdded, NeedsDecision, StatementPayments, Duplicates, CouldNotBeRead }
+enum class ReviewSection { Card, WillBeAdded, CardSection, NeedsDecision, StatementPayments, Duplicates, CouldNotBeRead, NotOnBill }
+
+/**
+ * One block of the review list. [cardSection] and [check] are set for [ReviewSection.CardSection]
+ * (a fatura with more than one card, plan §6.1b); [ledgerRows] for [ReviewSection.NotOnBill].
+ */
+data class ReviewGroup(
+    val kind: ReviewSection,
+    val rows: List<ImportRow> = emptyList(),
+    val cardSection: com.arthurrios.finova.domain.importer.pdf.StatementCardSection? = null,
+    val check: com.arthurrios.finova.domain.importer.pdf.ReconciliationResult.SectionCheck? = null,
+    val ledgerRows: List<com.arthurrios.finova.domain.model.Transaction> = emptyList(),
+) {
+    val count: Int get() = if (kind == ReviewSection.NotOnBill) ledgerRows.size else rows.size
+    val key: String get() = "$kind-${cardSection?.last4.orEmpty()}"
+    /** A card section whose printed subtotal does not match its rows: the amber note. */
+    val mismatch get() = check?.takeIf { !it.matches }
+}
 
 data class ImportUiState(
     val parsing: Boolean = false,
@@ -71,7 +88,29 @@ data class ImportUiState(
     val applyError: ImportMessage? = null,
     val finished: ImportBatch? = null,
     val currencyCode: String = "BRL",
+    /** Fatura only: the user's cards, for the card row (plan §6.1). */
+    val cards: List<com.arthurrios.finova.domain.model.CreditCard> = emptyList(),
+    /** Fatura only: statement S as it is now, for the card chosen. Null: no card, or S does not exist yet. */
+    val faturaStatement: com.arthurrios.finova.domain.model.CreditCardStatement? = null,
+    /** The rows already on S. */
+    val statementRows: List<com.arthurrios.finova.domain.model.Transaction> = emptyList(),
 ) {
+    val isFatura: Boolean get() = plan?.isFatura == true
+
+    /** The card the rows go on, when there is one. */
+    val chosenCard: com.arthurrios.finova.domain.model.CreditCard?
+        get() = plan?.faturaCard?.cardId?.let { id -> cards.firstOrNull { it.id == id } }
+
+    /** S is marked paid: what its total becomes (plan §6.2b). */
+    val paidNote: com.arthurrios.finova.domain.importer.pdf.FaturaBillComparison.PaidNote?
+        get() {
+            val statement = faturaStatement ?: return null
+            val plan = plan ?: return null
+            return com.arthurrios.finova.domain.importer.pdf.FaturaBillComparison.paidNote(
+                statement, plan.resolve(overrides).rows, statementRows, plan.document?.totalDueCents,
+            )
+        }
+
     fun isIncluded(row: ImportRow) = overrides.isIncluded(row)
 
     fun category(row: ImportRow): TransactionCategory =
@@ -86,16 +125,30 @@ data class ImportUiState(
         overrides.byFingerprint[row.fingerprint]?.title ?: row.parsed?.title?.title ?: row.rawCells.firstOrNull().orEmpty()
 
     /** Included rows first, then those waiting on a decision, duplicates, and the unreadable. */
-    val sections: List<Pair<ReviewSection, List<ImportRow>>>
+    val sections: List<ReviewGroup>
         get() {
             val plan = plan ?: return emptyList()
-            return listOf(
-                ReviewSection.WillBeAdded to plan.rows.filter { isIncluded(it) },
-                ReviewSection.NeedsDecision to plan.undecidedRows.filterNot { isIncluded(it) },
-                ReviewSection.StatementPayments to plan.statementPaymentRows.filterNot { isIncluded(it) },
-                ReviewSection.Duplicates to plan.duplicateRows.filterNot { isIncluded(it) },
-                ReviewSection.CouldNotBeRead to plan.failedRows,
-            ).filter { it.second.isNotEmpty() }
+            val included = plan.rows.filter { isIncluded(it) }
+            val added = if (plan.cardSections.size > 1) {
+                // One group per card section, in print order; rows outside any section first.
+                listOf(ReviewGroup(ReviewSection.WillBeAdded, included.filter { plan.rowCardLast4[it.id] == null })) +
+                    plan.cardSections.map { section ->
+                        ReviewGroup(
+                            ReviewSection.CardSection, included.filter { plan.rowCardLast4[it.id] == section.last4 }, section,
+                            plan.reconciliation?.sectionChecks?.firstOrNull { it.last4 == section.last4 },
+                        )
+                    }
+            } else listOf(ReviewGroup(ReviewSection.WillBeAdded, included))
+            val notOnBill = if (isFatura) com.arthurrios.finova.domain.importer.pdf.FaturaBillComparison.notOnBill(plan, statementRows) else emptyList()
+            return listOfNotNull(if (isFatura) ReviewGroup(ReviewSection.Card) else null) + (
+                added + listOf(
+                    ReviewGroup(ReviewSection.NeedsDecision, plan.undecidedRows.filterNot { isIncluded(it) }),
+                    ReviewGroup(ReviewSection.StatementPayments, plan.statementPaymentRows.filterNot { isIncluded(it) }),
+                    ReviewGroup(ReviewSection.Duplicates, plan.duplicateRows.filterNot { isIncluded(it) }),
+                    ReviewGroup(ReviewSection.CouldNotBeRead, plan.failedRows),
+                    ReviewGroup(ReviewSection.NotOnBill, ledgerRows = notOnBill),
+                )
+            ).filter { it.kind == ReviewSection.Card || it.count > 0 }
         }
 
     val resolved get() = plan?.resolve(overrides)
@@ -166,6 +219,7 @@ class ImportViewModel(
                 _state.update {
                     ImportUiState(file = file, plan = plan, schema = plan.schema, priorImport = prior, currencyCode = it.currencyCode)
                 }
+                if (plan.isFatura) loadFaturaContext()
                 // A file read with low confidence, or with no date or amount found, is checked first;
                 // the diff after it is the one step never skipped.
                 _steps.send(if (plan.confidence.band == InferenceConfidence.Band.Low || !plan.schema.isUsable) ImportStep.Mapping else ImportStep.Review)
@@ -239,6 +293,50 @@ class ImportViewModel(
             }.onFailure { error ->
                 _messages.send(ImportMessage.Failure(error as? ImportError ?: ImportError.CannotReadFile))
             }
+        }
+    }
+
+    // ---- Fatura card (plan §6.1, §6.2b) ---------------------------------------------------------
+
+    /** Reads the cards, statement S and its rows. No writes. */
+    private suspend fun loadFaturaContext() {
+        val cards = imports.cards().filter { !it.isDeleted }
+        _state.update { it.copy(cards = cards, faturaStatement = null, statementRows = emptyList()) }
+        val current = _state.value
+        val card = current.chosenCard ?: return
+        val due = current.plan?.document?.let { it.dueDate ?: it.periodEnd } ?: return
+        val (statement, rows) = imports.faturaStatement(card, due)
+        _state.update { it.copy(faturaStatement = statement, statementRows = rows) }
+    }
+
+    /** The user picked on the card row: re-plan the same parse, so duplicates are checked against the new card's rows. */
+    fun chooseCard(choice: com.arthurrios.finova.domain.importer.FaturaCardChoice) {
+        val current = _state.value
+        val file = current.file ?: return
+        val parse = current.plan?.pdfParse ?: return
+        viewModelScope.launch {
+            val replanned = withContext(Dispatchers.Default) {
+                PdfImportEngine.plan(parse, CsvImportEngine.Input(
+                    filename = file.displayName, data = ByteArray(0), alreadyImported = imports.appliedFingerprints(),
+                    existing = finance.storedRows(), categoryNames = categoryNames, untitled = untitled,
+                    billPaymentTitle = billPaymentTitle, cards = imports.cards(), cardChoice = choice,
+                ))
+            }
+            _state.update { it.copy(plan = replanned) }
+            loadFaturaContext()
+        }
+    }
+
+    /** Back from "Create card": a new card may match the printed digits now. */
+    fun refreshCards() {
+        if (!_state.value.isFatura) return
+        viewModelScope.launch {
+            val before = _state.value.cards.map { it.id }
+            val now = imports.cards().filter { !it.isDeleted }.map { it.id }
+            if (before == now) return@launch
+            if (_state.value.plan?.faturaCard?.choice == com.arthurrios.finova.domain.importer.FaturaCardChoice.Automatic) {
+                chooseCard(com.arthurrios.finova.domain.importer.FaturaCardChoice.Automatic)
+            } else loadFaturaContext()
         }
     }
 

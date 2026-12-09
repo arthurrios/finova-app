@@ -30,6 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -551,8 +553,14 @@ private fun OptionSheet(title: String, options: List<Pair<String, () -> Unit>>, 
  * file order by section, failures included, and nothing written until Add.
  */
 @Composable
-fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFinished: () -> Unit) {
+fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFinished: () -> Unit, onCreateCard: () -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var pickCard by remember { mutableStateOf(false) }
+    // Back from "Create card": the new card may match the printed digits.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        viewModel.refreshCards()
+        onPauseOrDispose { }
+    }
     var confirmApply by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ImportRow?>(null) }
@@ -577,15 +585,35 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
             contentPadding = androidx.compose.foundation.layout.PaddingValues(Spacing.S4),
             verticalArrangement = Arrangement.spacedBy(Spacing.S2),
         ) {
-            for ((section, rows) in state.sections) {
-                item(key = "header-$section") {
+            for (group in state.sections) {
+                val section = group.kind
+                val rows = group.rows
+                item(key = "header-${group.key}") {
+                    val title = group.cardSection?.label ?: stringResource(section.title)
                     Text(
-                        "${stringResource(section.title)} (${rows.size})".uppercase(),
+                        (if (section == ReviewSection.Card) title else "$title (${group.count})").uppercase(),
                         style = FinovaType.TextXS, color = FinovaColors.Gray500,
                         modifier = Modifier.padding(start = Spacing.S2, top = Spacing.S2),
                     )
                 }
-                item(key = "rows-$section") {
+                if (section == ReviewSection.Card) {
+                    item(key = "card-row") { CardRow(state, onClick = { pickCard = true }) }
+                    item(key = "card-note") { cardNote(state)?.let { NoteText(it) } }
+                    continue
+                }
+                if (section == ReviewSection.NotOnBill) {
+                    item(key = "not-on-bill") {
+                        Column(Modifier.clip(CardShape).background(FinovaColors.Gray100)) {
+                            group.ledgerRows.forEachIndexed { index, row ->
+                                if (index > 0) HorizontalDivider(color = FinovaColors.Gray300, modifier = Modifier.padding(start = Spacing.S4))
+                                LedgerRow(row, code)
+                            }
+                        }
+                    }
+                    item(key = "not-on-bill-footer") { NoteText(stringResource(R.string.import_review_section_not_on_bill_footer)) }
+                    continue
+                }
+                item(key = "rows-${group.key}") {
                     Column(Modifier.clip(CardShape).background(FinovaColors.Gray100)) {
                         rows.forEachIndexed { index, row ->
                             if (index > 0) HorizontalDivider(color = FinovaColors.Gray300, modifier = Modifier.padding(start = 52.dp))
@@ -609,8 +637,18 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
                         }
                     }
                 }
+                group.mismatch?.let { check ->
+                    item(key = "mismatch-${group.key}") {
+                        Text(
+                            stringResource(R.string.import_review_section_card_mismatch, Money.format(check.computedCents, code), Money.format(check.printedCents, code)),
+                            style = FinovaType.TextXS, color = FinovaColors.Gray700,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(CornerRadius.Large))
+                                .background(FinovaColors.WarningAmber.copy(alpha = 0.12f)).padding(horizontal = Spacing.S3, vertical = Spacing.S2),
+                        )
+                    }
+                }
                 section.footer?.let { footer ->
-                    item(key = "footer-$section") {
+                    item(key = "footer-${group.key}") {
                         Text(stringResource(footer), style = FinovaType.TextXS, color = FinovaColors.Gray500, modifier = Modifier.padding(horizontal = Spacing.S2))
                     }
                 }
@@ -719,6 +757,19 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
             dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(R.string.alert_cancel)) } },
         )
     }
+    if (pickCard) {
+        val choose = { choice: com.arthurrios.finova.domain.importer.FaturaCardChoice -> viewModel.chooseCard(choice) }
+        OptionSheet(
+            title = stringResource(R.string.import_review_card_picker_title),
+            options = state.cards.map { card ->
+                stringResource(R.string.import_review_card_value, card.name, card.lastFourDigits) to { choose(com.arthurrios.finova.domain.importer.FaturaCardChoice.Card(card.id)) }
+            } + listOf(
+                stringResource(R.string.import_review_card_create) to onCreateCard,
+                stringResource(R.string.import_review_card_no_card) to { choose(com.arthurrios.finova.domain.importer.FaturaCardChoice.None) },
+            ),
+            selected = state.chosenCard?.let { stringResource(R.string.import_review_card_value, it.name, it.lastFourDigits) },
+        ) { pickCard = false }
+    }
     categoryFor?.let { row ->
         val current = state.category(row)
         val names = TransactionCategory.entries.map { it to it.displayName() }.sortedBy { it.second }
@@ -730,8 +781,65 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
     }
 }
 
+/** The card row: "Card name •••• 1234", or "Choose a card" (plan §6.1). */
+@Composable
+private fun CardRow(state: ImportUiState, onClick: () -> Unit) {
+    val card = state.chosenCard
+    val text = when {
+        card != null -> stringResource(R.string.import_review_card_value, card.name, card.lastFourDigits)
+        state.plan?.faturaCard?.choice == com.arthurrios.finova.domain.importer.FaturaCardChoice.None -> stringResource(R.string.import_review_card_none_chosen)
+        else -> stringResource(R.string.import_review_card_choose)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.S3),
+        modifier = Modifier.fillMaxWidth().clip(CardShape).background(FinovaColors.Gray100).clickable(onClick = onClick).padding(Spacing.S4),
+    ) {
+        androidx.compose.material3.Icon(
+            androidx.compose.material.icons.Icons.Outlined.CreditCard, contentDescription = null, tint = FinovaColors.Gray500,
+        )
+        Text(text, style = FinovaType.TitleSM, color = if (card == null) FinovaColors.MainMagenta else FinovaColors.Gray700, modifier = Modifier.weight(1f))
+        androidx.compose.material3.Icon(
+            androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = FinovaColors.Gray400,
+        )
+    }
+}
+
+/** The note under the card row: no card, or the paid-bill note (plan §6.1, §6.2b). */
+@Composable
+private fun cardNote(state: ImportUiState): String? {
+    if (state.chosenCard == null) return stringResource(R.string.import_review_card_none_note)
+    val note = state.paidNote ?: return null
+    val code = state.currencyCode
+    var text = stringResource(R.string.import_review_card_paid_note, Money.format(note.paidCents, code), Money.format(note.totalAfterCents, code))
+    if (note.matchesPaid) text += " " + stringResource(R.string.import_review_card_paid_matches)
+    else if (note.stillOpenCents > 0) text += " " + stringResource(R.string.import_review_card_paid_open, Money.format(note.stillOpenCents, code))
+    return text
+}
+
+@Composable
+private fun NoteText(text: String) {
+    Text(text, style = FinovaType.TextXS, color = FinovaColors.Gray500, modifier = Modifier.padding(horizontal = Spacing.S2))
+}
+
+/** A Finova row the bank bill does not list. Read-only: no checkbox, never deleted. */
+@Composable
+private fun LedgerRow(row: com.arthurrios.finova.domain.model.Transaction, currencyCode: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.S4, vertical = Spacing.S3)) {
+        Text(row.title, style = FinovaType.TitleSM, color = FinovaColors.Gray500)
+        Text(
+            DateFormat.getDateInstance(DateFormat.SHORT).format(Date.from(row.date.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant())) +
+                " · " + (if (row.type == TransactionType.Income) "+" else "-") + Money.format(row.amount, currencyCode),
+            style = FinovaType.TextXS, color = FinovaColors.Gray500,
+        )
+    }
+}
+
 private val ReviewSection.title
     get() = when (this) {
+        ReviewSection.Card -> R.string.import_review_card_section
+        ReviewSection.CardSection -> R.string.import_review_section_will_add
+        ReviewSection.NotOnBill -> R.string.import_review_section_not_on_bill
         ReviewSection.WillBeAdded -> R.string.import_review_section_will_add
         ReviewSection.NeedsDecision -> R.string.import_review_section_needs_decision
         ReviewSection.StatementPayments -> R.string.import_review_section_statement_payments
@@ -741,7 +849,7 @@ private val ReviewSection.title
 
 private val ReviewSection.footer
     get() = when (this) {
-        ReviewSection.WillBeAdded -> null
+        ReviewSection.WillBeAdded, ReviewSection.Card, ReviewSection.CardSection, ReviewSection.NotOnBill -> null
         ReviewSection.NeedsDecision -> R.string.import_review_section_needs_decision_footer
         ReviewSection.StatementPayments -> R.string.import_review_section_statement_payments_footer
         ReviewSection.Duplicates -> R.string.import_review_section_duplicates_footer

@@ -107,6 +107,8 @@ data class ImportPlan(
     val rowCardLast4: Map<Int, String> = emptyMap(),
     /** Fatura only: the Finova card these rows go on. Duplicates were checked against that card's rows only (plan §6.2b). */
     val faturaCard: FaturaCardResolution? = null,
+    /** PDF only: what was read from the file, so a new card pick re-plans without reading (or unlocking) the PDF again. */
+    val pdfParse: com.arthurrios.finova.domain.importer.pdf.PdfParse? = null,
 ) {
     val failedRows: List<ImportRow> get() = rows.filter { it.disposition.isFailure }
     val duplicateRows: List<ImportRow>

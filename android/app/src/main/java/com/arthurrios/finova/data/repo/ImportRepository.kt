@@ -60,6 +60,20 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
     /** Every card, deleted ones too: a fatura matches only live ones (plan §6.1). */
     suspend fun cards(): List<com.arthurrios.finova.domain.model.CreditCard> = db.creditCards().getAll().map { it.toModel() }
 
+    /**
+     * The fatura's statement S as it is now, and the rows on it, for the review screen (plan §6.2b).
+     * Never creates S: null when it does not exist yet.
+     */
+    suspend fun faturaStatement(
+        card: com.arthurrios.finova.domain.model.CreditCard,
+        due: java.time.LocalDate,
+    ): Pair<com.arthurrios.finova.domain.model.CreditCardStatement?, List<com.arthurrios.finova.domain.model.Transaction>> {
+        val statement = com.arthurrios.finova.domain.importer.pdf.FaturaBillComparison.existingStatement(
+            db.statements().getAll().map { it.toModel() }, card, due, finance.statementRule(),
+        ) ?: return null to emptyList()
+        return statement to db.transactions().getAll().map { it.toDomain() }.filter { it.statementId == statement.id }
+    }
+
     /** What [apply] will write: plain rows, or for a fatura the card link, matches and new series. */
     suspend fun writePlan(request: Request): ImportWritePlan {
         val fatura = request.fatura ?: return ImportWritePlan.plain(request.rows)
