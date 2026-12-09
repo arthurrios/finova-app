@@ -11,11 +11,11 @@
 //  `DBHelper` filters `is_deleted`. So the rows leave the user's ledger the moment this returns; the
 //  cloud finds out whenever it next can.
 //
-//  Rollback is only closed-form because an import is INSERT-ONLY. If it could modify existing rows,
-//  undoing it would mean merging a stored before-image against a `rev`-ordered conflict resolver that
-//  was never designed to take a third input, and the failure mode of getting that wrong is silently
-//  wrong money. "Re-categorize an existing match" belongs at review time, or as a separate edit the
-//  ordinary undo already covers.
+//  An import is insert-only with ONE exception (B6, 2.0): a fatura's "Loja 4/10" can MATCH the 4/10
+//  an earlier import or the user already planned, and correct its amount and statement. That row is
+//  not the batch's to delete. Its before-image is in `ImportMatchedRows`, and undo writes it back
+//  (unless the user edited the row after the match and asked to keep edits). Undo of a batch whose
+//  rows a later, still-applied batch matched or joined is BLOCKED: undo the later one first.
 //
 
 import Foundation
@@ -28,6 +28,8 @@ final class ImportRollbackService {
     private let isSyncInProgress: () -> Bool
     /// The delete itself. Injected so a failure half way is testable (B13).
     private let deleteRows: ([Int]) throws -> Void
+    private let recalculateStatement: (Int) -> Void
+    private let rebuildReminders: (Set<Int>) -> Void
 
     /// `isSyncInProgress` is injected so the deferral path is testable without a live sync.
     init(
@@ -35,9 +37,15 @@ final class ImportRollbackService {
         transactionRepo: TransactionRepository? = nil,
         batchRepo: ImportBatchRepository? = nil,
         isSyncInProgress: @escaping () -> Bool = { false },
-        deleteRows: (([Int]) throws -> Void)? = nil
+        deleteRows: (([Int]) throws -> Void)? = nil,
+        recalculateStatement: ((Int) -> Void)? = nil,
+        rebuildReminders: ((Set<Int>) -> Void)? = nil
     ) {
         self.db = db
+        self.recalculateStatement = recalculateStatement
+            ?? { CreditCardService().recalculateStatementTotal(statementId: $0) }
+        self.rebuildReminders = rebuildReminders
+            ?? { ImportInstallmentReminders.rebuild(months: $0, db: db) }
         let repo = transactionRepo ?? TransactionRepository(db: db)
         self.transactionRepo = repo
         self.batchRepo = batchRepo ?? ImportBatchRepository(db: db)
@@ -66,6 +74,13 @@ final class ImportRollbackService {
         if batch.status == .rolledBack {
             return .alreadyRolledBack(ImportRollbackReport(hardDeleted: 0, softDeleted: 0,
                                                            alreadyGone: batch.rowsRemoved))
+        }
+
+        // B6: a later import that is still applied matched or joined rows this one created.
+        // Removing them now would pull rows out from under it. Nothing changes.
+        if let blocker = db.blockingImportBatch(forOwner: batchUuid) {
+            let name = batchRepo.fetch(uuid: blocker)?.sourceFilename ?? blocker
+            return .blocked(byFilename: name)
         }
 
         // A row that is mid-push still reads `ck_record_id IS NULL`, because `SyncEngine` only
@@ -152,8 +167,33 @@ final class ImportRollbackService {
         }
         let stamped = Int(appliedAt.timeIntervalSince1970)
         let states = db.fetchImportedRowStates(importBatchUuid: batchUuid)
+        // Stamps written by an undone import's restore: still carrying one = never edited by hand.
+        let restoreStamps = db.importRestoreStamps()
 
         var report = ImportRollbackReport()
+        var touchedStatements: Set<Int> = []
+        var touchedMonths: Set<Int> = []
+        restoreMatches(ofBatch: batchUuid, policy: policy, report: &report,
+                       statements: &touchedStatements, months: &touchedMonths)
+        // Installment rows about to go: their months need new reminders afterwards.
+        for row in db.queryRows("""
+            SELECT DISTINCT date FROM Transactions
+             WHERE import_batch_uuid = ? AND installment_number IS NOT NULL;
+            """, [batchUuid]) {
+            if let date = row["date"] as? Int {
+                touchedMonths.insert(Date(timeIntervalSince1970: TimeInterval(date)).monthAnchor)
+            }
+        }
+        for row in db.queryRows("""
+            SELECT DISTINCT statement_id FROM Transactions
+             WHERE import_batch_uuid = ? AND statement_id IS NOT NULL;
+            """, [batchUuid]) {
+            if let id = row["statement_id"] as? Int { touchedStatements.insert(id) }
+        }
+        defer {
+            touchedStatements.forEach(recalculateStatement)
+            rebuildReminders(touchedMonths)
+        }
         var doomed: [Int] = []
         enum Kind { case hard, soft, edited }
         var kinds: [Int: Kind] = [:]
@@ -167,6 +207,7 @@ final class ImportRollbackService {
             }
 
             let untouched = state.updatedAt == stamped
+                || (state.uuid.flatMap { restoreStamps[$0] }?.contains(state.updatedAt ?? -1) ?? false)
             if untouched {
                 // Classes A and B. Which one it is — hard delete or tombstone — is decided by
                 // `TransactionRepository.deleteRow` from `ck_record_id`, exactly as it is for a row
@@ -216,6 +257,41 @@ final class ImportRollbackService {
         }
 
         return (report, 0)
+    }
+
+    /// Writes back the before-image of every row this batch matched (B6).
+    private func restoreMatches(
+        ofBatch batchUuid: String, policy: EditedRowPolicy, report: inout ImportRollbackReport,
+        statements: inout Set<Int>, months: inout Set<Int>
+    ) {
+        let now = Int(Date().timeIntervalSince1970)
+        for match in db.importMatches(batchUuid: batchUuid)
+        where match.kind == .matched && match.restoredAt == nil {
+            guard let before = match.before, let row = db.importTouchedRow(uuid: match.transactionUuid),
+                  !row.isDeleted else {
+                db.markImportMatchRestored(id: match.id, at: now)
+                continue
+            }
+            if row.updatedAt != match.matchedAt, policy == .keepEdited {
+                // Edited after the match: the user's change is newer intent. Left as it is.
+                report.editedKept += 1
+                continue
+            }
+            let unchanged = row.amount == before.amount && row.date == before.date
+                && row.budgetMonthDate == before.budgetMonthDate
+                && row.statementId == before.statementId && row.creditCardId == before.creditCardId
+            if !unchanged {
+                db.updateImportMatchedRow(
+                    id: row.id, amount: before.amount, date: before.date,
+                    budgetMonthDate: before.budgetMonthDate, creditCardId: before.creditCardId,
+                    statementId: before.statementId, stamp: now)
+                TransactionRepository.invalidateCache()
+            }
+            db.markImportMatchRestored(id: match.id, at: unchanged ? (row.updatedAt ?? now) : now)
+            for id in [row.statementId, before.statementId].compactMap({ $0 }) { statements.insert(id) }
+            months.insert(Date(timeIntervalSince1970: TimeInterval(row.date)).monthAnchor)
+            months.insert(Date(timeIntervalSince1970: TimeInterval(before.date)).monthAnchor)
+        }
     }
 
     private func appendNote(to existing: String?, _ addition: String) -> String {

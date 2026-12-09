@@ -119,6 +119,8 @@ final class ImportHistoryViewModel {
             onError?("import.history.undo.notFound".localized)
         case .incomplete(_, let remaining):
             onError?(String(format: "import.history.undo.incomplete".localized, remaining))
+        case .blocked(let filename):
+            onError?(String(format: "import.history.undo.blocked".localized, filename))
         }
         refresh()
     }

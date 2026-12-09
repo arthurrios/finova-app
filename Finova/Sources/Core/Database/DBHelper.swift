@@ -111,6 +111,7 @@ class DBHelper {
             performPendingModifiedAtMigration()
             performUpdatedAtBackfill()
             createImportTablesV5()
+            createImportMatchedRowsTable()
             //            print("✅ Database initialized successfully")
         } catch {
             //            print("⚠️ Database initialization failed: \(error)")

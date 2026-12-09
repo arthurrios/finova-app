@@ -28244,6 +28244,42 @@
         }
       }
     },
+    "import.history.undo.blocked": {
+      "comment": "Import (2.0 B6 installments)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undo \"%@\" first. It uses rows from this import."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desfaça \"%@\" primeiro. Ela usa linhas desta importação."
+          }
+        }
+      }
+    },
+    "import.review.badge.statementPayment": {
+      "comment": "Import (2.0 B6 installments)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Card bill payment. Left out, because the card purchases already count it."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pagamento de fatura. Fica de fora, porque as compras do cartão já contam esse valor."
+          }
+        }
+      }
+    },
     "import.error.pdfPasswordRequired": {
       "comment": "Import (PDF steps 1-2)",
       "extractionState": "manual",

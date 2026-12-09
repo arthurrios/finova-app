@@ -243,7 +243,7 @@ final class ImportReviewViewModel {
         onPlanUpdated?()
 
         let resolved = plan.resolve(with: overrides)
-        let request = ImportApplyRequest(
+        var request = ImportApplyRequest(
             sourceFilename: file.displayName,
             fileHash: file.sha256,
             fileByteCount: file.byteCount,
@@ -253,6 +253,11 @@ final class ImportReviewViewModel {
             rowsSkipped: resolved.skippedCount,
             rowsFailed: resolved.failedCount,
             rows: resolved.rows)
+        if let document = plan.document, document.kind == .fatura {
+            request.fatura = ImportFaturaContext(
+                accountLast4: document.accountLast4, dueDate: document.dueDate,
+                periodEnd: document.periodEnd)
+        }
 
         // Off the main thread: a thousand rows is ten committed chunks and a CloudKit wake-up.
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in

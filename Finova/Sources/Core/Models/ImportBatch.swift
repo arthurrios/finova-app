@@ -197,4 +197,6 @@ enum ImportRollbackOutcome: Equatable {
     case notFound
     /// The delete stopped part way. `remaining` rows are still live, and the batch can be undone again.
     case incomplete(ImportRollbackReport, remaining: Int)
+    /// A later import that is still applied uses rows this one created (B6). Undo that one first.
+    case blocked(byFilename: String)
 }
