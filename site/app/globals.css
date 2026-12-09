@@ -348,8 +348,21 @@ html, body { overflow-x: clip; }
 .hero > .wrap, .how > .wrap, .how > .how-track, .v2 > .wrap, .download > .wrap { position: relative; z-index: 1; }
 
 /* Header sits on the dark hero first, then turns light once you scroll. */
-.header { position: fixed; left: 0; right: 0; background: transparent; color: #fff; transition: background-color 220ms var(--ease), color 220ms var(--ease), border-color 220ms var(--ease); }
-.header[data-scrolled='true'] { background: rgba(249, 251, 249, 0.82); color: var(--gray700); }
+/* Glass: a thin tinted pane that blurs and saturates what scrolls under it, with a light top edge
+   and a hairline below. Clear over the pink hero, frosted white over the page. */
+.header { position: fixed; left: 0; right: 0; color: #fff;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.03));
+  backdrop-filter: blur(18px) saturate(1.8); -webkit-backdrop-filter: blur(18px) saturate(1.8);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition: background 220ms var(--ease), color 220ms var(--ease), border-color 220ms var(--ease), box-shadow 220ms var(--ease); }
+.header[data-scrolled='true'] { color: var(--gray700);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(249, 251, 249, 0.58));
+  border-bottom-color: rgba(23, 23, 23, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 24px rgba(15, 15, 15, 0.06); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .header[data-scrolled='true'] { background: rgba(249, 251, 249, 0.96); }
+}
 
 /* The logo tile: the app icon's dark squircle, so the pink mark reads on the pink hero. */
 .logo-tile { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none;
@@ -641,3 +654,43 @@ main { position: relative; }
 .dev-tags span.on { background: rgba(218, 75, 221, 0.2); color: #F08BF2; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 899px) { .dev-show { height: 680px; } .dev-copy { padding: 28px 24px 0; } }
+
+/* How it works, step 1: the app's month card with its day slider (MonthBudgetCard + DaySlider). */
+.callout-card { position: absolute; z-index: 2; right: -2%; bottom: 12%; width: min(340px, 82%); }
+.dcard { position: relative; overflow: hidden; color: #fff; border-radius: 16px; padding: 20px 20px 24px;
+  background: linear-gradient(160deg, #262627, #121213 70%);
+  box-shadow: 0 24px 48px rgba(15, 15, 15, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.dcard-head { padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+.dcard-month { font-weight: 700; font-size: 15px; letter-spacing: 0.02em; }
+.dcard-month i { font-style: normal; font-weight: 400; color: var(--gray400); font-size: 13px; margin-left: 2px; }
+.dcard-label { font-size: 13px; color: var(--gray400); }
+.dcard-value { font-size: 28px; line-height: 36px; font-weight: 900; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.dslider { position: relative; height: 40px; margin: 24px 12px 4px; cursor: grab; touch-action: none; outline: none; }
+.dslider[data-drag='true'] { cursor: grabbing; }
+.dslider-track, .dslider-fill { position: absolute; left: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; }
+.dslider-track { right: 0; background: #494A49; }
+.dslider-fill { background: var(--magenta); }
+.dslider-ticks { position: absolute; inset: 0; pointer-events: none; }
+.dslider-ticks i { position: absolute; top: 50%; width: 2px; height: 1px; margin: -0.5px 0 0 -1px; background: #A6A7A6; opacity: 0.6; border-radius: 1px; }
+.dslider-ticks i[data-on='true'] { background: var(--magenta); opacity: 1; height: 4px; margin-top: -2px; transform: scale(1.5); }
+.dslider-thumb { position: absolute; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%; background: #F9FBF9;
+  box-shadow: 0 2px 4px rgba(15, 15, 15, 0.3); transition: transform 150ms var(--ease); }
+.dslider[data-drag='true'] .dslider-thumb, .dslider:focus-visible .dslider-thumb { transform: scale(1.12); }
+.dslider:focus-visible .dslider-thumb { outline: 2px solid var(--magenta); outline-offset: 3px; }
+.dslider-tip { position: absolute; left: 50%; bottom: calc(100% + 8px); translate: -50% 0; min-width: 28px; padding: 3px 8px; border-radius: 8px;
+  background: rgba(23, 23, 23, 0.95); color: #fff; font-size: 12px; font-weight: 700; text-align: center; pointer-events: none; font-variant-numeric: tabular-nums; }
+.dcard-foot { display: flex; justify-content: space-between; margin-top: 8px; }
+.dcard-foot div { display: flex; flex-direction: column; gap: 4px; }
+.dcard-foot span { font-size: 13px; color: var(--gray400); }
+.dcard-foot b { font-size: 15px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.dcard-r { text-align: right; }
+.dcard-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: #494A49; }
+.dcard-bar i { position: absolute; inset: 0 auto 0 0; background: var(--magenta); }
+@media (max-width: 979px) {
+  .callout-card { right: 2%; bottom: 4%; width: min(280px, 78%); }
+  .dcard { padding: 14px 14px 18px; border-radius: 14px; }
+  .dcard-head { padding-bottom: 8px; margin-bottom: 8px; }
+  .dcard-value { font-size: 22px; line-height: 28px; }
+  .dslider { height: 36px; margin: 20px 12px 0; }
+  .dcard-foot span { font-size: 11px; } .dcard-foot b { font-size: 13px; }
+}

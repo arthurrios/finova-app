@@ -7,6 +7,7 @@ import dynamic from 'next/dynamic';
 import { MeshGradient, PALETTES } from './MeshGradient';
 import { PillReveal, BudgetRing } from './PillReveal';
 import { useHide } from './Hide';
+import { DaySliderCard } from './DaySliderCard';
 
 const PhoneCanvas = dynamic(() => import('./three/Phone3D').then((m) => m.PhoneCanvas), { ssr: false });
 
@@ -100,14 +101,21 @@ export function HowItWorks({ d }: { d: Dict }) {
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
                 key={s.key}
-                className={`callout callout-${step % 2 ? 'left' : 'right'}`}
+                className={step === 0 ? 'callout-card' : `callout callout-${step % 2 ? 'left' : 'right'}`}
                 initial={{ opacity: 0, y: reduce ? 0 : 16, scale: reduce ? 1 : 0.94 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: reduce ? 0 : -10 }}
                 transition={{ duration: dur + 0.1, delay: reduce ? 0 : 0.25, ease }}
               >
-                <span className="callout-label">{CALLOUTS[d.lang][step][0]}</span>
-                <b className="num">{CALLOUTS[d.lang][step][1]}</b>
+                {step === 0 ? (
+                  // Step 1 is the main feature: the day slider, live and draggable.
+                  <DaySliderCard d={d} />
+                ) : (
+                  <>
+                    <span className="callout-label">{CALLOUTS[d.lang][step][0]}</span>
+                    <b className="num">{CALLOUTS[d.lang][step][1]}</b>
+                  </>
+                )}
               </motion.div>
             </AnimatePresence>
           </div>

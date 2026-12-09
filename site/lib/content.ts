@@ -57,8 +57,8 @@ const pt = {
       {
         key: 'dashboard',
         month: 'DEZ',
-        title: 'Abra o mês',
-        body: 'O cartão preto mostra o saldo no último dia do mês, quanto você já usou e o limite que você definiu. Passe para o lado e veja outro mês.',
+        title: 'Veja qualquer dia do mês',
+        body: 'Arraste o controle do cartão até qualquer dia e veja quanto vai ter na conta naquele dia, antes de ele chegar. Do dia do salário até o dia 31.',
         screen: 'dashboard',
         alt: 'Tela inicial com o saldo de dezembro e a lista de lançamentos',
       },
@@ -212,8 +212,8 @@ const en: Dict = {
       {
         key: 'dashboard',
         month: 'DEC',
-        title: 'Open the month',
-        body: 'The black card shows your balance on the last day of the month, what you have used and the limit you set. Swipe to see another month.',
+        title: 'See any day of the month',
+        body: 'Drag the slider on the card to any day and see what you will have on that day, before it arrives. From payday to the 31st.',
         screen: 'dashboard',
         alt: 'Home screen with the December balance and the list of entries',
       },
