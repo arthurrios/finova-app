@@ -66,5 +66,9 @@ class ImportUiStateTest {
         assertEquals(3 to 10, fatura.installment(marked))
         val income = fatura.copy(overrides = ImportOverrides().update(marked.fingerprint) { it.copy(type = TransactionType.Income) })
         assertEquals("money in is never an installment", null, income.installment(marked))
+        val skipped = fatura.copy(overrides = ImportOverrides().update(marked.fingerprint) { it.copy(isIncluded = false) })
+        assertEquals("a skipped row writes nothing, so it has no note", null, skipped.installment(marked))
+        val duplicate = fatura.copy(plan = fatura.plan!!.copy(rows = listOf(marked.copy(disposition = com.arthurrios.finova.domain.importer.Disposition.DuplicateExact(1L)))))
+        assertEquals("a duplicate is not added, so it has no note", null, duplicate.installment(marked.copy(disposition = com.arthurrios.finova.domain.importer.Disposition.DuplicateExact(1L))))
     }
 }

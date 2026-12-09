@@ -171,6 +171,10 @@ final class FaturaBillComparisonTests: XCTestCase {
         let padaria = try XCTUnwrap(vm.plan.rows.first { vm.title(for: $0).lowercased().hasPrefix("padaria") })
         XCTAssertEqual(vm.installment(for: moveis), InstallmentHint(index: 3, total: 10))
         XCTAssertNil(vm.installment(for: padaria), "a one-off purchase has no note")
+        vm.toggleInclusion(of: moveis)
+        XCTAssertNil(vm.installment(for: moveis), "a skipped row writes nothing, so it has no note")
+        vm.toggleInclusion(of: moveis)
+        XCTAssertEqual(vm.installment(for: moveis), InstallmentHint(index: 3, total: 10))
 
         XCTAssertEqual(ImportRowCell.installmentText(InstallmentHint(index: 3, total: 10)),
                        String(format: "import.review.installment.more".localized, 3, 10, 4, 10))

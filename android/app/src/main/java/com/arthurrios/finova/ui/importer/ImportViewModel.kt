@@ -124,9 +124,10 @@ data class ImportUiState(
     /**
      * The "n/m" a fatura charge carries: it is saved as installment n of a real series, and
      * installments n+1…m go on the coming months. Same rule as the planner. (index, total).
+     * Only for a row that will be added: a skipped or duplicate row writes nothing.
      */
     fun installment(row: ImportRow): Pair<Int, Int>? =
-        if (isFatura && type(row) == TransactionType.Expense) row.parsed?.title?.installmentHint else null
+        if (isFatura && isIncluded(row) && type(row) == TransactionType.Expense) row.parsed?.title?.installmentHint else null
 
     fun title(row: ImportRow): String =
         overrides.byFingerprint[row.fingerprint]?.title ?: row.parsed?.title?.title ?: row.rawCells.firstOrNull().orEmpty()

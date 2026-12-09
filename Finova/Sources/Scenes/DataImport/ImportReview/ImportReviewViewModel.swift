@@ -329,8 +329,9 @@ final class ImportReviewViewModel {
 
     /// The "n/m" a fatura charge carries: it is saved as installment n of a real series, and
     /// installments n+1…m go on the coming months. Same rule as `ImportPlan.resolve`.
+    /// Only for a row that will be added: a skipped or duplicate row writes nothing.
     func installment(for row: ImportRow) -> InstallmentHint? {
-        guard isFatura, let parsed = row.parsed, let hint = parsed.title.installmentHint else { return nil }
+        guard isFatura, isIncluded(row), let parsed = row.parsed, let hint = parsed.title.installmentHint else { return nil }
         let typeKey = overrides.override(for: row.fingerprint)?.typeKey
         let isExpense = typeKey.map { $0 == TransactionType.expense.key } ?? (parsed.signedCents <= 0)
         return isExpense ? hint : nil
