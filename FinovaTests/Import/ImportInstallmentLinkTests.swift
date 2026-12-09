@@ -196,6 +196,11 @@ final class ImportInstallmentLinkTests: XCTestCase {
         XCTAssertEqual(padaria["credit_card_id"] as? Int, card.id)
         XCTAssertEqual(padaria["statement_id"] as? Int, s3.id)
         XCTAssertEqual(padaria["date"] as? Int, Int(date(25, 11, 2026).timeIntervalSince1970))
+        XCTAssertTrue(db.isStatementOverridden(transactionId: try XCTUnwrap(db.queryRows(
+            "SELECT id FROM Transactions WHERE title = 'PADARIA TESTE';", []).first?["id"] as? Int)),
+            "a repair pass must not re-route a fatura row by its purchase date")
+        XCTAssertFalse(seriesRows().contains { db.isStatementOverridden(transactionId: $0.id) },
+                       "installments follow the statement chain, so they are not marked")
 
         // S's total counts child 3 and the purchase.
         XCTAssertEqual(statement(s3.id, cardId: card.id!)?.totalAmount, 10000 + 1234)
@@ -332,7 +337,14 @@ final class ImportInstallmentLinkTests: XCTestCase {
     func testWithNoCardTheInstallmentsFollowTheDueMonth() throws {
         try applyFatura([
             row("LOJA TESTE", cents: -10000, on: date(20, 9, 2026), hint: (3, 10), line: 2, file: "dez.pdf"),
+            row("PADARIA TESTE", cents: -1234, on: date(25, 11, 2026), line: 3, file: "dez.pdf"),
         ], due: date(10, 12, 2026), last4: "9999", file: "dez.pdf")
+
+        let padaria = try XCTUnwrap(db.queryRows(
+            "SELECT id, credit_card_id FROM Transactions WHERE title = 'PADARIA TESTE';", []).first)
+        XCTAssertNil(padaria["credit_card_id"])
+        XCTAssertFalse(db.isStatementOverridden(transactionId: try XCTUnwrap(padaria["id"] as? Int)),
+                       "a row with no card is not marked")
 
         let kids = children()
         XCTAssertEqual(kids.compactMap(\.number), Array(3...10))

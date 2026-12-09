@@ -185,6 +185,12 @@ final class ImportApplyService {
         // Durable membership, recorded only once the rows have committed. This outlives a hard
         // delete of the transactions, which is what makes a resurrected row recognisable later.
         recordMembership(of: outcome.inserted, batchUuid: batch.uuid, rows: plainRows)
+        // The fatura says which statement these rows are on. Marked as placed by hand, so a card
+        // repair pass (`reassignMisplacedTransactions`) never re-routes them by purchase date.
+        // Leaves `updated_at` alone, so undo still sees them as untouched.
+        if cardLink != nil {
+            for row in outcome.inserted { db.setStatementOverridden(transactionId: row.localId, overridden: true) }
+        }
 
         // Step 3b: the installments (match, join or create). Each write is recorded as it happens.
         var linked = ImportInstallmentLinker.Outcome()
