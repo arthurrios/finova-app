@@ -1,296 +1,291 @@
 /**
- * The app's privacy policy, word for word from the page it replaces
- * (finova-privacy-policy.vercel.app, last updated 7/12/2025). Only the layout is new.
- * The text is English only and still says "Finova"; changing it is Arthur's call.
+ * The Nituva privacy policy, in English and Portuguese. DRAFT for Arthur's approval (2026-12-09).
+ *
+ * Written from the release/v2.0.0 code, not from the old page:
+ *  - Podfile: Firebase Auth, Firebase Messaging, Firebase Remote Config, Google Mobile Ads, Google Sign-In.
+ *    No Firestore, Storage, Analytics or Crashlytics. Sign in with Apple is in AuthenticationManager.
+ *  - Ads: Remote Config switch → Google UMP consent → App Tracking Transparency → non-personalized ads
+ *    ("npa") unless tracking is allowed (Core/Ads/AdsManager.swift).
+ *  - Exchange rates: api.frankfurter.dev and economia.awesomeapi.com.br. Version check: itunes.apple.com/lookup.
+ *  - Financial data lives in the app's SQLite database on the device. There is no cloud sync.
+ *  - Deleting the account removes the Firebase account, then this user's data on the device
+ *    (SettingsViewModel.deleteAccount).
+ * The old policy (finova-privacy-policy.vercel.app, 7/12/2025) claimed cross-device sync, iCloud sync,
+ * multi-factor sign-in and crash analytics. None of those is in the app, so they are gone.
  */
 export type Block = { t: 'p' | 'h3'; text: string } | { t: 'ul'; items: string[] };
 export type Section = { title: string; blocks: Block[] };
+export type Policy = { title: string; updated: string; draft: boolean; sections: Section[] };
 
-export const POLICY = {
-  title: 'Finova - Privacy Policy',
-  updated: '7/12/2025',
-  effective: '7/12/2025',
-  email: 'arthur.rios007@gmail.com',
+export const CONTACT_EMAIL = 'arthur.rios007@gmail.com';
+const DRAFT = true;
+
+const en: Policy = {
+  title: 'Nituva privacy policy',
+  updated: 'December 9, 2026',
+  draft: DRAFT,
   sections: [
-  {
-    "title": "1. Introduction",
-    "blocks": [
-      {
-        "t": "p",
-        "text": "Welcome to Finova (\"App\"), your personal finance management application. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our mobile application. We understand that financial data is highly sensitive, and we are committed to protecting your privacy and securing your personal financial information. Please read this privacy policy carefully. If you do not agree with the terms of this privacy policy, please do not access the application."
-      },
-      {
-        "t": "p",
-        "text": "We reserve the right to make changes to this Privacy Policy at any time and for any reason. We will alert you about any changes by updating the \"Last updated\" date of this Privacy Policy."
-      }
-    ]
-  },
-  {
-    "title": "2. Information We Collect",
-    "blocks": [
-      {
-        "t": "p",
-        "text": "Finova collects various types of information to provide you with our personal finance management services. The information we collect includes:"
-      },
-      {
-        "t": "h3",
-        "text": "Account and Authentication Information"
-      },
-      {
-        "t": "ul",
-        "items": [
-          "Email Address: Used for account creation and authentication",
-          "Name: Display name for your account personalization",
-          "Authentication Data: Firebase authentication tokens and Google Sign-In credentials",
-          "Biometric Preferences: Face ID/Touch ID settings (stored locally on your device)"
-        ]
-      },
-      {
-        "t": "h3",
-        "text": "Financial Information"
-      },
-      {
-        "t": "ul",
-        "items": [
-          "Transaction Data: Income and expense amounts, descriptions, dates, and categories",
-          "Budget Information: Monthly budget amounts and spending limits",
-          "Recurring Transactions: Recurring income and expense patterns",
-          "Installment Data: Payment plans and installment tracking information",
-          "Financial Categories: Spending categories like meals, transportation, salary, etc."
-        ]
-      },
-      {
-        "t": "h3",
-        "text": "Device and Usage Information"
-      },
-      {
-        "t": "ul",
-        "items": [
-          "Device Information: iOS device model, operating system version",
-          "App Usage Data: Features used, session duration, crash reports",
-          "Device Identifiers: Unique device identifiers for data isolation and security"
-        ]
-      },
-      {
-        "t": "h3",
-        "text": "Profile and Preferences"
-      },
-      {
-        "t": "ul",
-        "items": [
-          "Profile Images: Optional profile photos (stored securely on device)",
-          "App Preferences: Currency settings, notification preferences",
-          "Security Settings: Authentication preferences and security features"
-        ]
-      }
-    ]
-  },
-  {
-    "title": "3. How We Use Your Information",
-    "blocks": [
-      {
-        "t": "p",
-        "text": "Finova uses your information solely to provide you with personal finance management services and improve your experience. We use your information for the following purposes:"
-      },
-      {
-        "t": "h3",
-        "text": "Core App Functionality"
-      },
-      {
-        "t": "ul",
-        "items": [
-          "Account Management: Create, maintain, and secure your Finova account",
-          "Financial Tracking: Store and organize your income, expenses, and budget data",
-          "Transaction Processing: Handle recurring transactions and installment tracking",
-          "Data Synchronization: Sync your data securely across your devices",
-          "Budget Analysis: Calculate spending patterns and budget performance"
-        ]
-      },
-      {
-        "t": "h3",
-        "text": "Security and Authentication"
-      },
-      {
-        "t": "ul",
-        "items": [
-          "User Authentication: Verify your identity through Firebase and Google Sign-In",
-          "Data Isolation: Ensure your financial data is accessible only to you",
-          "Biometric Security: Enable Face ID/Touch ID for enhanced security",
-          "Session Management: Maintain secure app sessions and automatic sign-out"
-        ]
-      },
-      {
-        "t": "h3",
-        "text": "App Improvement and Support"
-      },
-      {
-        "t": "ul",
-        "items": [
-          "Performance Monitoring: Analyze app performance and fix technical issues",
-          "Feature Development: Understand usage patterns to improve features",
-          "Customer Support: Provide technical assistance when needed",
-          "Security Monitoring: Detect and prevent unauthorized access attempts"
-        ]
-      }
-    ]
-  },
-  {
-    "title": "4. Information Sharing and Disclosure",
-    "blocks": [
-      {
-        "t": "p",
-        "text": "Finova does NOT sell or rent your personal financial data to third parties. We only share your information in the following limited circumstances:"
-      },
-      {
-        "t": "h3",
-        "text": "Service Providers We Use"
-      },
-      {
-        "t": "ul",
-        "items": [
-          "Firebase (Google): Authentication services and secure cloud infrastructure",
-          "Google Sign-In: Optional authentication method",
-          "Apple iCloud: Device-level data synchronization (when enabled)",
-          "Crash Analytics: Anonymous crash reporting for app improvement"
-        ]
-      },
-      {
-        "t": "h3",
-        "text": "Legal Requirements"
-      },
-      {
-        "t": "p",
-        "text": "We may disclose your information if required by law, court order, or government request, or if we believe disclosure is necessary to protect our rights, your safety, or the safety of others."
-      },
-      {
-        "t": "h3",
-        "text": "Data Isolation and Privacy"
-      },
-      {
-        "t": "p",
-        "text": "Your financial data is isolated using your unique Firebase UID. This means your transactions, budgets, and financial information are stored separately from other users and cannot be accessed by unauthorized parties, including other Finova users."
-      }
-    ]
-  },
-  {
-    "title": "5. Security of Your Financial Information",
-    "blocks": [
-      {
-        "t": "p",
-        "text": "Finova implements multiple layers of security to protect your sensitive financial data:"
-      },
-      {
-        "t": "h3",
-        "text": "Technical Security Measures"
-      },
-      {
-        "t": "ul",
-        "items": [
-          "Data Encryption: All financial data is encrypted both in transit and at rest",
-          "Firebase Security: Utilizes Google Firebase's enterprise-grade security infrastructure",
-          "User Isolation: Each user's data is completely isolated using unique Firebase UIDs",
-          "Secure Authentication: Multi-factor authentication with Firebase and Google Sign-In",
-          "Local Device Security: Biometric authentication (Face ID/Touch ID) when available"
-        ]
-      },
-      {
-        "t": "h3",
-        "text": "Data Storage Security"
-      },
-      {
-        "t": "ul",
-        "items": [
-          "Secure Local Storage: Financial data stored securely on your device using iOS security frameworks",
-          "No Cloud Financial Data: Your transaction details are not stored in third-party cloud services",
-          "Automatic Data Migration: Secure migration of data when switching devices",
-          "Session Management: Automatic logout and session timeout for security"
-        ]
-      },
-      {
-        "t": "h3",
-        "text": "Access Controls"
-      },
-      {
-        "t": "p",
-        "text": "We implement strict access controls and monitoring to ensure that only you can access your financial data. Despite our security measures, no system is completely secure. We recommend using strong passwords and enabling biometric authentication for additional security."
-      }
-    ]
-  },
-  {
-    "title": "6. Policy for Children",
-    "blocks": [
-      {
-        "t": "p",
-        "text": "We do not knowingly solicit information from or market to children under the age of 13. If we learn that we have collected personal information from a child under age 13 without verification of parental consent, we will delete that information as quickly as possible. If you become aware of any data we have collected from children under age 13, please contact us using the contact information provided below."
-      }
-    ]
-  },
-  {
-    "title": "7. Controls for Do-Not-Track Features",
-    "blocks": [
-      {
-        "t": "p",
-        "text": "Most web browsers and some mobile operating systems include a Do-Not-Track (\"DNT\") feature or setting you can activate to signal your privacy preference not to have data about your online browsing activities monitored and collected. No uniform technology standard for recognizing and implementing DNT signals has been finalized. As such, we do not currently respond to DNT browser signals or any other mechanism that automatically communicates your choice not to be tracked online."
-      }
-    ]
-  },
-  {
-    "title": "8. Options Regarding Your Information",
-    "blocks": [
-      {
-        "t": "h3",
-        "text": "Account Information"
-      },
-      {
-        "t": "p",
-        "text": "You may at any time review or change the information in your account or terminate your account by:"
-      },
-      {
-        "t": "ul",
-        "items": [
-          "Logging into your account settings and updating your account",
-          "Contacting us using the contact information provided below"
-        ]
-      },
-      {
-        "t": "h3",
-        "text": "Emails and Communications"
-      },
-      {
-        "t": "p",
-        "text": "If you no longer wish to receive correspondence, emails, or other communications from us, you may opt-out by contacting us using the contact information provided below or by following the unsubscribe instructions included in each communication."
-      }
-    ]
-  },
-  {
-    "title": "9. California Privacy Rights",
-    "blocks": [
-      {
-        "t": "p",
-        "text": "California Civil Code Section 1798.83, also known as the \"Shine The Light\" law, permits our users who are California residents to request and obtain from us, once a year and free of charge, information about categories of personal information (if any) we disclosed to third parties for direct marketing purposes and the names and addresses of all third parties with which we shared personal information in the immediately preceding calendar year."
-      }
-    ]
-  },
-  {
-    "title": "10. Contact Us",
-    "blocks": [
-      {
-        "t": "p",
-        "text": "If you have questions or comments about this Privacy Policy, please contact us at:"
-      },
-      {
-        "t": "p",
-        "text": "Finova Development Team"
-      },
-      {
-        "t": "p",
-        "text": "Arthur Rios - Lead Developer"
-      },
-      {
-        "t": "p",
-        "text": "Email: arthur.rios007@gmail.com"
-      }
-    ]
-  }
-] as Section[],
+    {
+      title: '1. Introduction',
+      blocks: [
+        { t: 'p', text: 'Nituva (formerly Finova) is a personal finance app for iPhone and iPad. This policy explains what information the app handles, where it is kept, who receives it and what you can do about it.' },
+        { t: 'p', text: 'In short: your financial data stays on your device. We do not send it to our servers, because we have none for it, and we never sell it. To sign in, send notifications, show ads and look up exchange rates, the app uses a few outside services, listed below.' },
+      ],
+    },
+    {
+      title: '2. Information that stays on your device',
+      blocks: [
+        { t: 'p', text: 'This information is stored only in the app’s private storage on your device:' },
+        { t: 'ul', items: [
+          'Entries: income and spending, with amounts, descriptions, dates, categories and notes',
+          'Budgets: monthly limits, allocations, tags and your own categories',
+          'Cards and statements: card names, the last four digits you type, closing and due days, limits and statements',
+          'Installments, repeating entries and wallets, including entries in other currencies',
+          'Imported files: when you import a statement, the app reads the file on your device. The file’s contents are not sent anywhere',
+          'Your profile photo, currency and app settings',
+          'Face ID or Touch ID: only the on/off setting. iOS checks your face or finger; the app never receives that data',
+        ] },
+        { t: 'p', text: 'If you use iCloud Backup or a computer backup, iOS can include the app’s data in that backup, under Apple’s terms. The app itself has no cloud sync.' },
+      ],
+    },
+    {
+      title: '3. Information that leaves your device',
+      blocks: [
+        { t: 'h3', text: 'Your account' },
+        { t: 'p', text: 'To create and sign in to your account, the app uses Firebase Authentication (Google). It receives your email address, your name and a user ID. If you choose Sign in with Google or Sign in with Apple, that service also takes part in the sign-in. Sign in with Apple can hide your real email address.' },
+        { t: 'h3', text: 'Notifications' },
+        { t: 'p', text: 'To send you notices, such as news about app updates, the app registers your device with Firebase Cloud Messaging (Google), which gives it a notification token. Reminders about your bills and statements are made on your device and do not use this service.' },
+        { t: 'h3', text: 'Remote settings' },
+        { t: 'p', text: 'The app uses Firebase Remote Config (Google) to turn some features on or off, for example ads. To do this, Google receives basic information about the app and the device, such as the app version.' },
+        { t: 'h3', text: 'Ads' },
+        { t: 'p', text: 'The app shows ads from Google AdMob. Where the law requires it, the app first asks for your consent with Google’s consent form. iOS then asks if the app may track you. If you do not allow tracking, the ads are not personalized. AdMob can collect device identifiers, your IP address and how you interact with ads, as described in Google’s privacy policy. Ads never receive your financial data.' },
+        { t: 'h3', text: 'Exchange rates' },
+        { t: 'p', text: 'When you use another currency, the app gets exchange rates from Frankfurter (api.frankfurter.dev) and AwesomeAPI (economia.awesomeapi.com.br). The request contains only currency codes and dates. Like any website, these services can see your IP address.' },
+        { t: 'h3', text: 'App version' },
+        { t: 'p', text: 'The app asks Apple’s App Store if a newer version is available.' },
+      ],
+    },
+    {
+      title: '4. How we use information',
+      blocks: [
+        { t: 'ul', items: [
+          'To create your account, sign you in and keep your data apart from other accounts on the same device',
+          'To send notifications you agreed to receive',
+          'To show ads, following the choices you made about consent and tracking',
+          'To answer you when you write to us',
+          'To obey the law',
+        ] },
+        { t: 'p', text: 'We do not use your financial data for ads, profiles or any purpose outside the app, because it does not leave your device.' },
+      ],
+    },
+    {
+      title: '5. Sharing',
+      blocks: [
+        { t: 'p', text: 'We do not sell or rent your information. Only these services receive the information described in section 3:' },
+        { t: 'ul', items: [
+          'Google: Firebase Authentication, Firebase Cloud Messaging, Firebase Remote Config, Google AdMob and Google Sign-In',
+          'Apple: Sign in with Apple and the App Store',
+          'Frankfurter and AwesomeAPI: exchange rates',
+        ] },
+        { t: 'p', text: 'Each of these services processes data under its own privacy policy. Some of them process data outside your country, including in the United States. We can also share information if the law, a court order or a public authority requires it.' },
+      ],
+    },
+    {
+      title: '6. Security',
+      blocks: [
+        { t: 'p', text: 'Your data is kept in the app’s private storage, which iOS protects with your device passcode. You can also lock the app with Face ID or Touch ID. The app connects to the services above over encrypted connections (HTTPS). No system is completely secure, so we recommend a strong device passcode.' },
+      ],
+    },
+    {
+      title: '7. Keeping and deleting your data',
+      blocks: [
+        { t: 'p', text: 'Data on your device stays there until you delete it, delete your account or delete the app.' },
+        { t: 'p', text: 'You can delete your account in the app’s Settings, or by following the steps at /delete-account. This deletes your sign-in account and then your data on that device. Google and Apple keep sign-in, notification and ad records under their own policies.' },
+      ],
+    },
+    {
+      title: '8. Your choices',
+      blocks: [
+        { t: 'ul', items: [
+          'Ad consent: open Settings in the app and choose Privacy choices (shown where the law requires it)',
+          'Tracking: iOS Settings, then Privacy & Security, then Tracking',
+          'Notifications: iOS Settings, then Notifications, then Nituva',
+          'Your account: sign out or delete your account at any time',
+        ] },
+      ],
+    },
+    {
+      title: '9. Your rights in Brazil (LGPD)',
+      blocks: [
+        { t: 'p', text: 'If you are in Brazil, the Lei Geral de Proteção de Dados (Law 13.709/2018) gives you the right to: confirm whether we process your data; access it; correct it; have it anonymized, blocked or deleted; move it to another provider; know who we share it with; and withdraw your consent. Most of your data is only on your device, where you control it directly. For the rest, write to us at the email below. You can also complain to the ANPD (Autoridade Nacional de Proteção de Dados).' },
+      ],
+    },
+    {
+      title: '10. California',
+      blocks: [
+        { t: 'p', text: 'We do not sell personal information and do not share it with third parties for their own direct marketing. If you live in California, you can ask us once a year, free of charge, for information about such sharing under Civil Code Section 1798.83.' },
+      ],
+    },
+    {
+      title: '11. Children',
+      blocks: [
+        { t: 'p', text: 'Nituva is not meant for children under 13, and we do not knowingly collect their information. If you think a child under 13 has given us information, write to us and we will delete it.' },
+      ],
+    },
+    {
+      title: '12. Do Not Track',
+      blocks: [
+        { t: 'p', text: 'There is no common standard for Do Not Track signals, so the app does not respond to them. Tracking for ads is controlled by the iOS tracking setting in section 8.' },
+      ],
+    },
+    {
+      title: '13. Changes to this policy',
+      blocks: [
+        { t: 'p', text: 'When we change this policy, we update the date at the top of this page.' },
+      ],
+    },
+    {
+      title: '14. Contact',
+      blocks: [
+        { t: 'p', text: 'Questions or requests about your privacy: Arthur Rios, developer of Nituva.' },
+        { t: 'p', text: `Email: ${CONTACT_EMAIL}` },
+      ],
+    },
+  ],
 };
+
+const pt: Policy = {
+  title: 'Política de privacidade do Nituva',
+  updated: '9 de dezembro de 2026',
+  draft: DRAFT,
+  sections: [
+    {
+      title: '1. Introdução',
+      blocks: [
+        { t: 'p', text: 'O Nituva (antes Finova) é um app de finanças pessoais para iPhone e iPad. Esta política explica quais informações o app usa, onde elas ficam, quem as recebe e o que você pode fazer.' },
+        { t: 'p', text: 'Em resumo: seus dados financeiros ficam no seu aparelho. Não enviamos esses dados para servidores nossos, porque não temos servidores para eles, e nunca os vendemos. Para entrar na conta, enviar notificações, mostrar anúncios e buscar cotações de moedas, o app usa alguns serviços de fora, listados abaixo.' },
+      ],
+    },
+    {
+      title: '2. Informações que ficam no seu aparelho',
+      blocks: [
+        { t: 'p', text: 'Estas informações ficam guardadas só no armazenamento privado do app, no seu aparelho:' },
+        { t: 'ul', items: [
+          'Lançamentos: entradas e gastos, com valores, descrições, datas, categorias e observações',
+          'Orçamentos: limites do mês, alocações, etiquetas e suas próprias categorias',
+          'Cartões e faturas: nome do cartão, os quatro últimos dígitos que você digita, dias de fechamento e vencimento, limites e faturas',
+          'Parcelas, lançamentos que se repetem e carteiras, inclusive lançamentos em outras moedas',
+          'Arquivos importados: quando você importa uma fatura, o app lê o arquivo no seu aparelho. O conteúdo do arquivo não é enviado para lugar nenhum',
+          'Sua foto de perfil, a moeda e os ajustes do app',
+          'Face ID ou Touch ID: só a opção ligada ou desligada. Quem confere seu rosto ou dedo é o iOS; o app nunca recebe esses dados',
+        ] },
+        { t: 'p', text: 'Se você usa o Backup do iCloud ou faz backup no computador, o iOS pode incluir os dados do app nesse backup, conforme as regras da Apple. O app não tem sincronização na nuvem.' },
+      ],
+    },
+    {
+      title: '3. Informações que saem do seu aparelho',
+      blocks: [
+        { t: 'h3', text: 'Sua conta' },
+        { t: 'p', text: 'Para criar sua conta e entrar nela, o app usa o Firebase Authentication (Google). Ele recebe seu e-mail, seu nome e um identificador de usuário. Se você escolher Entrar com Google ou Entrar com a Apple, esse serviço também participa do login. Entrar com a Apple pode esconder seu e-mail real.' },
+        { t: 'h3', text: 'Notificações' },
+        { t: 'p', text: 'Para enviar avisos, como novidades sobre atualizações do app, o app registra seu aparelho no Firebase Cloud Messaging (Google), que gera um código de notificação. Os lembretes de contas e faturas são criados no seu aparelho e não usam esse serviço.' },
+        { t: 'h3', text: 'Ajustes remotos' },
+        { t: 'p', text: 'O app usa o Firebase Remote Config (Google) para ligar ou desligar alguns recursos, por exemplo os anúncios. Para isso, o Google recebe informações básicas do app e do aparelho, como a versão do app.' },
+        { t: 'h3', text: 'Anúncios' },
+        { t: 'p', text: 'O app mostra anúncios do Google AdMob. Onde a lei exige, o app primeiro pede seu consentimento no formulário do Google. Depois, o iOS pergunta se o app pode rastrear você. Se você não permitir, os anúncios não são personalizados. O AdMob pode coletar identificadores do aparelho, seu endereço IP e como você interage com os anúncios, conforme a política de privacidade do Google. Os anúncios nunca recebem seus dados financeiros.' },
+        { t: 'h3', text: 'Cotações de moedas' },
+        { t: 'p', text: 'Quando você usa outra moeda, o app busca cotações no Frankfurter (api.frankfurter.dev) e na AwesomeAPI (economia.awesomeapi.com.br). O pedido leva só os códigos das moedas e as datas. Como qualquer site, esses serviços podem ver seu endereço IP.' },
+        { t: 'h3', text: 'Versão do app' },
+        { t: 'p', text: 'O app pergunta à App Store da Apple se existe uma versão mais nova.' },
+      ],
+    },
+    {
+      title: '4. Como usamos as informações',
+      blocks: [
+        { t: 'ul', items: [
+          'Para criar sua conta, fazer seu login e manter seus dados separados de outras contas no mesmo aparelho',
+          'Para enviar as notificações que você aceitou receber',
+          'Para mostrar anúncios, seguindo suas escolhas de consentimento e rastreamento',
+          'Para responder quando você fala com a gente',
+          'Para cumprir a lei',
+        ] },
+        { t: 'p', text: 'Não usamos seus dados financeiros para anúncios, perfis ou qualquer outro fim fora do app, porque eles não saem do seu aparelho.' },
+      ],
+    },
+    {
+      title: '5. Compartilhamento',
+      blocks: [
+        { t: 'p', text: 'Não vendemos nem alugamos suas informações. Só estes serviços recebem as informações descritas na seção 3:' },
+        { t: 'ul', items: [
+          'Google: Firebase Authentication, Firebase Cloud Messaging, Firebase Remote Config, Google AdMob e Login com Google',
+          'Apple: Entrar com a Apple e App Store',
+          'Frankfurter e AwesomeAPI: cotações de moedas',
+        ] },
+        { t: 'p', text: 'Cada serviço trata os dados conforme a própria política de privacidade. Alguns tratam dados fora do Brasil, inclusive nos Estados Unidos. Também podemos compartilhar informações se a lei, uma ordem judicial ou uma autoridade pública exigir.' },
+      ],
+    },
+    {
+      title: '6. Segurança',
+      blocks: [
+        { t: 'p', text: 'Seus dados ficam no armazenamento privado do app, que o iOS protege com o código do seu aparelho. Você também pode travar o app com Face ID ou Touch ID. O app se conecta aos serviços acima por conexões criptografadas (HTTPS). Nenhum sistema é totalmente seguro, então recomendamos um código forte no aparelho.' },
+      ],
+    },
+    {
+      title: '7. Por quanto tempo guardamos e como apagar',
+      blocks: [
+        { t: 'p', text: 'Os dados no seu aparelho ficam lá até você apagá-los, excluir sua conta ou apagar o app.' },
+        { t: 'p', text: 'Você pode excluir sua conta nos Ajustes do app, ou seguindo os passos em /excluir-conta. Isso apaga sua conta de login e depois seus dados naquele aparelho. Google e Apple guardam registros de login, notificações e anúncios conforme as próprias políticas.' },
+      ],
+    },
+    {
+      title: '8. Suas escolhas',
+      blocks: [
+        { t: 'ul', items: [
+          'Consentimento de anúncios: abra os Ajustes do app e escolha Opções de privacidade (aparece onde a lei exige)',
+          'Rastreamento: Ajustes do iOS, depois Privacidade e Segurança, depois Rastreamento',
+          'Notificações: Ajustes do iOS, depois Notificações, depois Nituva',
+          'Sua conta: saia da conta ou exclua a conta quando quiser',
+        ] },
+      ],
+    },
+    {
+      title: '9. Seus direitos no Brasil (LGPD)',
+      blocks: [
+        { t: 'p', text: 'A Lei Geral de Proteção de Dados (Lei 13.709/2018) garante a você o direito de: confirmar se tratamos seus dados; acessá-los; corrigi-los; pedir anonimização, bloqueio ou exclusão; levá-los para outro fornecedor; saber com quem os compartilhamos; e retirar seu consentimento. A maior parte dos seus dados fica só no seu aparelho, onde você mesmo controla. Para o restante, escreva para o e-mail abaixo. Você também pode reclamar na ANPD (Autoridade Nacional de Proteção de Dados).' },
+      ],
+    },
+    {
+      title: '10. Califórnia',
+      blocks: [
+        { t: 'p', text: 'Não vendemos informações pessoais e não as compartilhamos com terceiros para o marketing direto deles. Quem mora na Califórnia pode pedir, uma vez por ano e sem custo, informações sobre esse tipo de compartilhamento, conforme a Seção 1798.83 do Código Civil da Califórnia.' },
+      ],
+    },
+    {
+      title: '11. Crianças',
+      blocks: [
+        { t: 'p', text: 'O Nituva não é feito para menores de 13 anos, e não coletamos de propósito informações deles. Se você acha que uma criança com menos de 13 anos nos passou informações, escreva para a gente e vamos apagá-las.' },
+      ],
+    },
+    {
+      title: '12. Do Not Track',
+      blocks: [
+        { t: 'p', text: 'Não existe um padrão comum para os sinais de Do Not Track (não rastrear), então o app não responde a eles. O rastreamento para anúncios é controlado pelo ajuste de rastreamento do iOS, na seção 8.' },
+      ],
+    },
+    {
+      title: '13. Mudanças nesta política',
+      blocks: [
+        { t: 'p', text: 'Quando mudarmos esta política, vamos atualizar a data no topo desta página.' },
+      ],
+    },
+    {
+      title: '14. Contato',
+      blocks: [
+        { t: 'p', text: 'Dúvidas ou pedidos sobre sua privacidade: Arthur Rios, desenvolvedor do Nituva.' },
+        { t: 'p', text: `E-mail: ${CONTACT_EMAIL}` },
+      ],
+    },
+  ],
+};
+
+export const POLICY: Record<'pt' | 'en', Policy> = { pt, en };

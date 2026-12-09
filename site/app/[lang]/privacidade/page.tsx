@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { dicts, SITE_PUBLIC, type Lang } from '@/lib/content';
-import { POLICY } from '@/lib/privacy';
+import { POLICY, CONTACT_EMAIL } from '@/lib/privacy';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Closing';
 import { MeshGradient } from '@/components/MeshGradient';
@@ -18,7 +18,7 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
   };
 }
 
-const id = (t: string) => t.toLowerCase().replace(/^\d+\.\s*/, '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+const id = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^\d+\.\s*/, '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 
 /** "Term: text" list items get the term in bold, as a definition. */
 function Item({ text }: { text: string }) {
@@ -31,6 +31,7 @@ export default async function PrivacyPage({ params }: { params: Promise<{ lang: 
   const { lang } = await params;
   const d = dicts[lang as Lang];
   const pt = lang === 'pt';
+  const P = POLICY[pt ? 'pt' : 'en'];
   return (
     <>
       <Header d={d} home={`/${lang}`} scrollAt={220} />
@@ -40,25 +41,23 @@ export default async function PrivacyPage({ params }: { params: Promise<{ lang: 
           <div className="wrap policy-hero-inner">
             <p className="kicker">{pt ? 'Privacidade' : 'Privacy'}</p>
             <h1 className="h2">{pt ? 'Política de privacidade' : 'Privacy policy'}</h1>
-            <p className="lead">{pt ? 'Seus dados financeiros ficam no seu telefone. Esta é a política completa do app.' : 'Your financial data stays on your phone. This is the app’s full policy.'}</p>
-            <p className="policy-dates">
-              {pt ? 'Atualizada em' : 'Last updated'} {POLICY.updated} · {pt ? 'Em vigor desde' : 'Effective'} {POLICY.effective}
-              {pt && <><br />O texto da política está em inglês.</>}
-            </p>
+            <p className="lead">{pt ? 'Seus dados financeiros ficam no seu aparelho. Aqui está, em detalhes, o que sai dele e por quê.' : 'Your financial data stays on your device. Here is, in detail, what leaves it and why.'}</p>
+            <p className="policy-dates">{pt ? 'Atualizada em' : 'Last updated'} {P.updated}</p>
+            {P.draft && <p className="policy-draft">{pt ? 'Rascunho: este texto ainda não foi aprovado.' : 'Draft: this text is not approved yet.'}</p>}
           </div>
         </section>
         <div className="wrap policy-body">
           <nav className="policy-toc" aria-label={pt ? 'Seções' : 'Sections'}>
             <p className="policy-toc-title">{pt ? 'Nesta página' : 'On this page'}</p>
             <ol>
-              {POLICY.sections.map((s) => (
+              {P.sections.map((s) => (
                 <li key={s.title}><a href={`#${id(s.title)}`}>{s.title.replace(/^\d+\.\s*/, '')}</a></li>
               ))}
             </ol>
           </nav>
-          <article className="policy-text" lang="en">
-            <h2 className="policy-doc-title">{POLICY.title}</h2>
-            {POLICY.sections.map((s) => (
+          <article className="policy-text">
+            <h2 className="policy-doc-title">{P.title}</h2>
+            {P.sections.map((s) => (
               <section key={s.title} id={id(s.title)} className="policy-section">
                 <h2>{s.title}</h2>
                 {s.blocks.map((b, i) =>
@@ -66,8 +65,8 @@ export default async function PrivacyPage({ params }: { params: Promise<{ lang: 
                     <ul key={i}>{b.items.map((x) => <Item key={x} text={x} />)}</ul>
                   ) : b.t === 'h3' ? (
                     <h3 key={i}>{b.text}</h3>
-                  ) : b.text.startsWith('Email: ') ? (
-                    <p key={i}>Email: <a href={`mailto:${POLICY.email}`}>{POLICY.email}</a></p>
+                  ) : b.text.endsWith(CONTACT_EMAIL) ? (
+                    <p key={i}>{b.text.slice(0, -CONTACT_EMAIL.length)}<a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></p>
                   ) : (
                     <p key={i}>{b.text}</p>
                   ),

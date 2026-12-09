@@ -681,3 +681,4 @@ main { position: relative; }
 .policy-section li::before { content: ''; position: absolute; left: 4px; top: 11px; width: 6px; height: 6px; border-radius: 50%; background: var(--magenta); }
 .policy-section li b { color: var(--gray700); font-weight: 700; }
 .policy-section a { color: var(--magenta-ink); font-weight: 700; }
+.policy-draft { margin: 4px 0 0; align-self: flex-start; padding: 6px 12px; border-radius: 999px; font-size: 13px; line-height: 18px; font-weight: 700; color: #fff; background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.24); }
