@@ -823,8 +823,15 @@ PDFs, so the app never asks them to.
      as the reason it was not chosen.
      - **Option A (chosen): one small Cloud Function in the repo's existing `functions/`.**
        A plain HTTPS POST. It needs no Firebase SDK call and no login. Firebase App Check (it
-       proves the request comes from the real app, with no user id) is required, plus a limit
-       per app install (per App Check token). The function rejects unknown bank ids, unknown kinds and app
+       proves the request comes from the real app, with no user id) is required. Arthur approved
+       "a per-install limit". An App Check token is NOT an install: it lasts about an hour and
+       refreshes by itself, so a limit per token resets every hour. A real per-install limit
+       would need a device id, which breaks the no-identifier promise. **Proposal, to confirm
+       with Arthur:** (a) App Check limited-use tokens with replay protection: the app gets a
+       fresh one-time token for each count, and the function refuses a token it has seen, so a
+       copied request cannot be sent again; and (b) caps in the function: at most N counts per
+       bank per day across all users (proposal: 500), and a global cap per day. Counts over a cap
+       are dropped, not stored. The function rejects unknown bank ids, unknown kinds and app
        versions that do not exist. It adds 1 to an aggregate counter in Firestore,
        `importAccuracy/{bank}_{kind}` (fields: matched, notMatched, and the same two per app
        version), and keeps no row per message. Every request also carries the phone's IP
@@ -850,7 +857,9 @@ PDFs, so the app never asks them to.
      fakes and variants (§8.2), labelled as tests ("19 of 20 test bills matched"). With fewer
      than 5 test files and fewer than 30 user counts, no number: "New".
    - Show a count, not a bare percent. A count shows how small the sample is.
-   - Plain levels: "Tested a lot", "Tested", "Still learning". Never "broken", "poor" or red.
+   - Never "broken", "poor" or a red colour. The only labels are the ones in the decided rule
+     above: the users' number, the test score marked "tests", or "New". (The earlier levels
+     "Tested a lot / Tested / Still learning" are dropped.)
    - pt-BR copy is agreed with Arthur before step 8 ships.
    **Where the list shows — DECIDED (Arthur, 2026-12-09):** a "Supported banks" row on the start
    screen of the PDF import. (A "See supported banks" link when a PDF reads no rows is still only
@@ -1141,7 +1150,28 @@ marking unseen fields as proven (B11), which brings it back to life. Recommended
 - **Q3 CSV/Excel:** fix every importer bug in step 0. Audit list in §9.
 - **Q4 AI step:** keep it, to raise accuracy (§4.4, steps 7 and 7b).
 
-No open questions now.
+## 10b. Decisions (Arthur, 2026-12-09)
+
+- **Fixtures:** no bank PDF is ever committed, cleaned or not, and no PDF from another person.
+  Committed fixtures are fakes with made-up values (§8.2).
+- **Banks (replaces Q2):** BTG (Arthur's own), then the top banks Nubank, Itaú, Bradesco, Banco
+  do Brasil, Caixa, Santander, Inter and C6, from PDFs of people Arthur knows, kept outside git
+  (step 5, step 8 item 2). Any other bank: the general reader.
+- **Step 4:** one Finova card per fatura; per-section card picking moved to step 4c.
+- **No uploads:** the app never asks users to send bank PDFs. Fixes made in review become
+  per-bank rules on the phone only (step 8 item 1).
+- **Accuracy count:** opt-in, sent to a small Cloud Function with App Check, never logging or
+  storing the IP or device details (step 8 item 3).
+- **Bank list:** a "Supported banks" row on the PDF import start screen, every bank with the
+  same weight (step 8 item 4).
+- **Number rule:** 30+ user counts → the users' number; fewer → our test score marked "tests";
+  fewer than 5 test files and fewer than 30 user counts → "New".
+- **Rule sharing:** 2.0 ships counts only. Opt-in layout-rule sharing is step 9, next version.
+
+Open questions:
+- The rate limit for the count: limited-use App Check tokens plus per-bank and global daily
+  caps (step 8 item 3). To confirm with Arthur.
+- A "See supported banks" link when a PDF reads no rows (step 8 item 4). Proposal only.
 
 ## 11. Risks
 
