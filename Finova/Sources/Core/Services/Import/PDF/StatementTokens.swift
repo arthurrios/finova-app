@@ -97,8 +97,13 @@ enum StatementTokens {
             return gap <= max(6, max(words[left].height, words[right].height))
         }
         var suffix: String?
-        if ["D", "C"].contains(words[index].text), index >= 1, isCore(words[index - 1].text),
-           close(index - 1, index) {
+        // A trailing D/C or (+)/(-) is the sign. Statements print it in its own column (Caixa
+        // "946,90      C", Banco do Brasil "556,87 (-)"), so it may sit a column gap away.
+        func suffixClose(_ left: Int, _ right: Int) -> Bool {
+            words[right].x - words[left].maxX <= max(48, 4 * max(words[left].height, words[right].height))
+        }
+        if ["D", "C", "(+)", "(-)"].contains(words[index].text), index >= 1, isCore(words[index - 1].text),
+           suffixClose(index - 1, index) {
             suffix = words[index].text
             index -= 1
         }
@@ -108,12 +113,14 @@ enum StatementTokens {
         if start >= 1, ["-", "−", "+", "-R$", "−R$", "+R$"].contains(words[start - 1].text),
            close(start - 1, start) { start -= 1 }
 
-        let text = words[start...index].map(\.text).joined() + (suffix ?? "")
+        let core = words[start...index].map(\.text).joined()
+        let text = core + (suffix == "D" || suffix == "C" ? suffix! : "")
         guard let parsed = try? AmountParser.parse(text, format: .ptBR) else { return nil }
         var sign: Int?
-        if text.contains("-") || text.contains("−") || text.contains("(") || suffix == "D" { sign = -1 }
-        else if text.contains("+") || suffix == "C" { sign = 1 }
-        return Amount(cents: parsed.cents, explicitSign: sign, start: start)
+        if core.contains("-") || core.contains("−") || core.contains("(") || suffix == "D" || suffix == "(-)" { sign = -1 }
+        else if core.contains("+") || suffix == "C" || suffix == "(+)" { sign = 1 }
+        let cents = sign == -1 ? -abs(parsed.cents) : parsed.cents
+        return Amount(cents: cents, explicitSign: sign, start: start)
     }
 
     /// For tests and plain text: lays the words out 3 pt apart.

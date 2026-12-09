@@ -54,7 +54,45 @@ object StatementLineParser {
     private val SkipPrefixes = listOf("saldo", "total", "subtotal", "continua", "pagamento minimo", "limite")
     private val FaturaCreditWords = listOf("estorno", "credito", "pagamento recebido")
 
-    private class LastRow(val index: Int, val page: Int, val descriptionX: Double, var bottom: Double, val height: Double)
+    private class LastRow(val index: Int, val page: Int, val descriptionX: Double, var bottom: Double, val height: Double, val mid: Double)
+
+    /** The movement table's column header ("Data … Histórico … Valor"): where a row's date and description start. */
+    data class TableHeader(val dateX: Double, val descriptionX: Double)
+
+    private val DateHeaderWords = setOf("data", "dia")
+    private val DescriptionHeaderWords = listOf("historico", "descricao", "lancamento")
+    /** How far a word may sit left of its column header and still be in that column. */
+    private const val COLUMN_SLACK = 8.0
+
+    /** A column-header line: a date word, a description word and "valor", and no amount. */
+    fun tableHeader(line: StatementLine): TableHeader? {
+        val folded = line.words.map { StatementText.fold(it.text) }
+        if (folded.size > 14 || "valor" !in folded) return null
+        val dateIndex = folded.indexOfFirst { it in DateHeaderWords }
+        val descriptionIndex = folded.indexOfFirst { word -> DescriptionHeaderWords.any { word.startsWith(it) } }
+        if (dateIndex < 0 || descriptionIndex < 0 || dateIndex >= descriptionIndex) return null
+        if (StatementText.trailingAmounts(line.words).isNotEmpty()) return null
+        return TableHeader(line.words[dateIndex].x, line.words[descriptionIndex].x)
+    }
+
+    /** The column header that starts at `lines[index]`, and how many lines it uses. C6 prints it on two lines. */
+    fun tableHeader(lines: List<StatementLine>, index: Int): Pair<TableHeader, Int>? {
+        tableHeader(lines[index])?.let { return it to 1 }
+        val line = lines[index]
+        val next = lines.getOrNull(index + 1) ?: return null
+        if (next.page != line.page || next.y - (line.y + line.height) > max(line.height, next.height)) return null
+        if (StatementText.trailingAmounts(line.words).isNotEmpty()) return null
+        val joined = StatementLine(line.page, line.y, (line.words + next.words).sortedBy { it.x })
+        return tableHeader(joined)?.let { it to 2 }
+    }
+
+    /** A line that is a row of this table: a date in the date column and an amount. */
+    private fun isTableRow(line: StatementLine, table: TableHeader): Boolean {
+        val first = line.words.firstOrNull() ?: return false
+        if (abs(first.x - table.dateX) > 3 * COLUMN_SLACK) return false
+        if (StatementText.leadingDate(line.words.map { it.text }) == null) return false
+        return StatementText.trailingAmounts(line.words).isNotEmpty()
+    }
 
     fun parse(lines: List<StatementLine>, info: StatementDocumentInfo, today: LocalDate = LocalDate.now()): Result {
         val rows = mutableListOf<StatementRow>()
@@ -66,12 +104,39 @@ object StatementLineParser {
         val sections = mutableListOf<StatementCardSection>()
         // Fatura: the card section the next rows belong to.
         var currentCard: String? = null
+        // With a column header, nothing before the first one is a row (a period line such as
+        // "09/11/2026 a 09/12/2026 R$ …" is not), and the header's columns place each row.
+        val firstHeader = lines.indices.firstOrNull { tableHeader(lines, it) != null }
+        var table: TableHeader? = null
+        var skipThrough = -1
+        // Table only: description lines printed ABOVE their row's date line (Banco do Brasil
+        // "Pagamento de Boleto" over "11/05/2023 … FULANO LTDA 146,40 (-)").
+        var pendingPrefix: Pair<String, String>? = null
 
-        for (line in lines) {
+        for ((lineIndex, line) in lines.withIndex()) {
+            if (firstHeader != null && lineIndex < firstHeader) continue
+            if (lineIndex <= skipThrough) continue
+            val header = tableHeader(lines, lineIndex)
+            if (header != null) {
+                table = header.first
+                skipThrough = lineIndex + header.second - 1
+                lastRow = null
+                continue
+            }
+            val heldPrefix = pendingPrefix
+            pendingPrefix = null
             var words = line.words
             var texts = words.map { it.text }
 
-            val dated = StatementText.leadingDate(texts)
+            var dated = StatementText.leadingDate(texts)
+            // A date that is not in the date column is part of a description ("02/05 14:51 Fulano"
+            // under a Banco do Brasil Pix).
+            val first = words.firstOrNull()
+            if (table != null && dated != null && first != null &&
+                abs(first.x - table.dateX) > 3 * COLUMN_SLACK && first.x > table.descriptionX - COLUMN_SLACK
+            ) {
+                dated = null
+            }
             if (info.kind == StatementKind.Fatura && dated == null) {
                 val opened = sectionLine(line, seenFirstDate, currentCard, sections)
                 if (opened != null) { currentCard = opened; lastRow = null; continue }
@@ -86,6 +151,12 @@ object StatementLineParser {
             if (!seenFirstDate) continue
 
             val remainder = StatementText.fold(texts.joinToString(" "))
+            // In a table, what the description column says ("137180 SALDO DIA" is a balance line).
+            if (table != null) {
+                // Spaces out: Banco do Brasil spaces the letters of its last line ("S A L D O").
+                val columnText = StatementText.fold(words.filter { it.x >= table.descriptionX - COLUMN_SLACK }.joinToString("") { it.text })
+                if (SkipPrefixes.any { columnText.startsWith(it.replace(" ", "")) }) { lastRow = null; continue }
+            }
             if (SectionIn.any { remainder.startsWith(it) }) { section = 1; lastRow = null; continue }
             if (SectionOut.any { remainder.startsWith(it) }) { section = -1; lastRow = null; continue }
             if (SkipPrefixes.any { remainder.startsWith(it) }) { lastRow = null; continue }
@@ -93,6 +164,21 @@ object StatementLineParser {
             val amounts = StatementText.trailingAmounts(words)
             val amount = amounts.firstOrNull()
             if (amount == null) {
+                // In a table, a description line closer to the NEXT row's date line than to the last
+                // row's is the first line of the next row.
+                val next = lines.getOrNull(lineIndex + 1)
+                if (table != null && dated == null && texts.isNotEmpty() && abs(line.x - table.descriptionX) <= COLUMN_SLACK &&
+                    next != null && next.page == line.page && isTableRow(next, table)
+                ) {
+                    val mid = line.y + line.height / 2
+                    val toNext = next.y + next.height / 2 - mid
+                    val toLast = lastRow?.takeIf { it.page == line.page }?.let { mid - it.mid } ?: Double.POSITIVE_INFINITY
+                    if (toNext < toLast) {
+                        pendingPrefix = listOfNotNull(heldPrefix?.first, texts.joinToString(" ")).joinToString(" ") to
+                            listOfNotNull(heldPrefix?.second, line.text).joinToString(" ")
+                        continue
+                    }
+                }
                 // No amount: maybe the second line of the row above.
                 val last = lastRow
                 if (dated == null && last != null && last.page == line.page && texts.isNotEmpty() &&
@@ -106,6 +192,13 @@ object StatementLineParser {
                 continue
             }
 
+            // In a table, a line with no date in the date column is a row only when its text starts in
+            // the description column. A month heading ("Novembro 2026 … Entradas: R$ …") or a box
+            // after the table starts at the left edge.
+            if (table != null && dated == null && (words.firstOrNull()?.x ?: 0.0) < table.descriptionX - COLUMN_SLACK) {
+                lastRow = null
+                continue
+            }
             // A fatura's undated amount line is a card subtotal, never a row; an extrato groups rows under a day header.
             val day = currentDate
             val date = if (dated != null || info.kind == StatementKind.Extrato) day?.let { resolve(it, info, today) } else null
@@ -116,6 +209,9 @@ object StatementLineParser {
             }
 
             var descriptionWords = words.subList(0, amount.start)
+            // In a table, only the description column: no document number, no second date, no "type" column.
+            // The title may be only the line above (Banco do Brasil "Pix - Enviado").
+            if (table != null) descriptionWords = descriptionWords.filter { it.x >= table.descriptionX - COLUMN_SLACK }
             // A fatura line names the card first ("•••• 1234"); that is not the description.
             var rowCard = currentCard
             if (descriptionWords.isNotEmpty() && isCardMask(descriptionWords[0].text)) {
@@ -128,7 +224,7 @@ object StatementLineParser {
                     descriptionWords = descriptionWords.drop(1)
                 }
             }
-            val description = descriptionWords.joinToString(" ") { it.text }.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }.joinToString(" ")
+            val description = (listOfNotNull(heldPrefix?.first) + descriptionWords.map { it.text }).joinToString(" ").trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }.joinToString(" ")
             if (description.isEmpty()) {
                 unread += line.text
                 lastRow = null
@@ -140,12 +236,12 @@ object StatementLineParser {
                 description = description,
                 signedCents = signedCents(amount, description, section, info),
                 balanceCents = if (amounts.size == 2) amounts[1].cents else null,
-                raw = line.text,
+                raw = listOfNotNull(heldPrefix?.second, line.text).joinToString(" "),
                 page = line.page,
                 y = line.y,
                 cardLast4 = if (info.kind == StatementKind.Fatura) rowCard else null,
             )
-            lastRow = LastRow(rows.size - 1, line.page, descriptionWords.firstOrNull()?.x ?: line.x, line.y + line.height, line.height)
+            lastRow = LastRow(rows.size - 1, line.page, descriptionWords.firstOrNull()?.x ?: table?.descriptionX ?: line.x, line.y + line.height, line.height, line.y + line.height / 2)
         }
         return Result(rows, unread, sections)
     }

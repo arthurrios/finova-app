@@ -6,8 +6,7 @@ import kotlin.math.abs
 enum class StatementKind { Extrato, Fatura }
 
 /**
- * What a statement says about itself (spec step 2). [bank] is one of nubank, btg, bb, itau, inter,
- * bradesco, santander, caixa, unknown. [unreadLines] are the texts of lines with an amount that were
+ * What a statement says about itself (spec step 2). [bank] is a [StatementBank] id or "unknown". [unreadLines] are the texts of lines with an amount that were
  * not read as rows: memory only, for the review screen, never logged or stored.
  */
 data class StatementDocumentInfo(
@@ -40,11 +39,6 @@ data class StatementDocumentInfo(
 }
 
 object StatementHeaderReader {
-    private val Banks = listOf(
-        "nubank" to "nubank", "nu pagamentos" to "nubank", "btg" to "btg", "banco do brasil" to "bb",
-        "itau" to "itau", "banco inter" to "inter", "bradesco" to "bradesco", "santander" to "santander",
-        "caixa economica" to "caixa",
-    )
     private val Account = Regex("""conta[:\s]+([\d.\-]{4,})""")
     private val CardMask = Regex("""(?:•|\*){2,}\s*(\d{4})""")
     private val Joiner = Regex("""\s(a|ate)\s""")
@@ -53,11 +47,36 @@ object StatementHeaderReader {
     fun firstDatedIndex(lines: List<StatementLine>): Int =
         lines.indexOfFirst { line -> StatementText.leadingDate(line.words.map { it.text }) != null }.let { if (it < 0) lines.size else it }
 
-    fun read(lines: List<StatementLine>): StatementDocumentInfo {
+    /**
+     * @param pageOne page one's lines with its repeated header kept ([StatementLineBuilder.group]).
+     *   Used for the bank and, when [lines] print none, the period.
+     */
+    private val OneMonthPeriod = Regex("""\b(\d{1,2}) a (\d{1,2})/(\d{1,2})/(\d{4})\b""")
+    private val MonthPeriod = Regex("""^(?:mes|mes de referencia)\s*:\s*([a-z]+)\s*/\s*(\d{4})\b""")
+
+    /**
+     * A period printed with one month: "Período: 01 a 31/05/2023" (Banco do Brasil) or
+     * "Mês: Dezembro/2025" (Caixa, the whole month). Folded text.
+     */
+    fun shortPeriod(text: String): Pair<LocalDate, LocalDate>? {
+        OneMonthPeriod.find(text)?.groupValues?.let { g ->
+            val start = StatementText.date(g[4].toInt(), g[3].toInt(), g[1].toInt())
+            val end = StatementText.date(g[4].toInt(), g[3].toInt(), g[2].toInt())
+            if (start != null && end != null) return start to end
+        }
+        MonthPeriod.find(text)?.groupValues?.let { g ->
+            val month = StatementText.month(g[1]) ?: return null
+            val start = StatementText.date(g[2].toInt(), month, 1) ?: return null
+            return start to start.withDayOfMonth(start.lengthOfMonth())
+        }
+        return null
+    }
+
+    fun read(lines: List<StatementLine>, pageOne: List<StatementLine> = emptyList()): StatementDocumentInfo {
         val folded = lines.map { StatementText.fold(it.text) }
         val all = folded.joinToString("\n")
         val kind = if ("fatura" in all && "vencimento" in all) StatementKind.Fatura else StatementKind.Extrato
-        val bank = Banks.firstOrNull { it.first in all }?.second ?: "unknown"
+        val bank = StatementBankDetector.detect(lines, pageOne)
 
         val account = Account.find(all)?.groupValues?.get(1)?.filter(Char::isDigit)?.takeIf { it.length >= 4 }?.takeLast(4)
         val last4 = if (kind == StatementKind.Fatura) CardMask.find(all)?.groupValues?.get(1) ?: account else account
@@ -72,6 +91,11 @@ object StatementHeaderReader {
                 periodEnd = dates[1]
             }
             if (dueDate == null && "vencimento" in text && dates.isNotEmpty()) dueDate = dates[0]
+        }
+        if (periodStart == null) {
+            val headerPart = folded.take(firstDatedIndex(lines)) +
+                pageOne.takeWhile { StatementText.leadingDate(it.words.map { w -> w.text }) == null }.map { StatementText.fold(it.text) }
+            headerPart.firstNotNullOfOrNull { shortPeriod(it) }?.let { periodStart = it.first; periodEnd = it.second }
         }
 
         // Totals come from the header part only: inside the list, "Total de entradas" is a section.

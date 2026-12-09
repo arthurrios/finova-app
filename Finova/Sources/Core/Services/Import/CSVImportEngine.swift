@@ -29,6 +29,9 @@ enum CSVImportEngine {
         var cards: [CreditCard] = []
         /// Fatura only: the card the user picked on the review screen.
         var cardChoice: FaturaCardChoice = .automatic
+        /// PDF only: the bank the user picked on the review screen (a `StatementBank` id). nil
+        /// keeps the detected bank.
+        var bankChoice: String? = nil
     }
 
     /// Reads a file and produces the reviewable plan, or the reason it could not.

@@ -145,7 +145,7 @@ final class FaturaBillComparisonTests: XCTestCase {
         XCTAssertEqual(vm.plan.faturaCard?.applyChoice, FaturaCardChoice.none)
     }
 
-    func testTheCardRowLeadsAndNotOnBillCloses() throws {
+    func testTheBankAndCardRowsLeadAndNotOnBillCloses() throws {
         let ledger = [onStatement(id: 43, "Farmacia Teste", cents: 4_712, day: 18)]
         let cards = [card(id: 8, last4: "1111")]
         let file = LoadedFile(displayName: "fatura.pdf", byteCount: 1, sha256: "sha-sections-\(UUID())", data: Data())
@@ -153,7 +153,8 @@ final class FaturaBillComparisonTests: XCTestCase {
             file: file, plan: try plan(existing: ledger, cards: cards), cardsProvider: { cards },
             statementLookup: { _, _ in self.statement(total: 4_712, paid: false) }, ledgerProvider: { ledger })
         let kinds = vm.sections.map(\.kind)
-        XCTAssertTrue(kinds.first?.isCard == true)
+        XCTAssertTrue(kinds.first?.isBank == true)
+        XCTAssertTrue(kinds.dropFirst().first?.isCard == true)
         XCTAssertTrue(kinds.last?.isNotOnBill == true)
         XCTAssertEqual(vm.sections.last?.ledgerRows.compactMap(\.id), [43])
     }

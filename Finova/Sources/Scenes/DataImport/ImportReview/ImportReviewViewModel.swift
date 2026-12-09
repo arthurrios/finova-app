@@ -10,6 +10,8 @@ import Foundation
 /// One visual grouping in the review list.
 struct ImportReviewSection {
     enum Kind {
+        /// PDF: the one-row bank picker at the top (detected, changeable).
+        case bank
         /// Fatura: the one-row card picker at the top (plan §6.1).
         case card
         case willBeAdded
@@ -39,6 +41,7 @@ struct ImportReviewSection {
 
     var title: String {
         switch kind {
+        case .bank: return "import.review.bank.section".localized
         case .card: return "import.review.card.section".localized
         case .cardSection(let section, _): return section.label
         case .notOnBill: return "import.review.section.notOnBill".localized
@@ -61,7 +64,7 @@ struct ImportReviewSection {
             String(format: "import.review.section.cardMismatch".localized,
                    $0.last4, $0.computedCents.currencyString, $0.printedCents.currencyString)
         }
-        case .willBeAdded, .card: return nil
+        case .willBeAdded, .card, .bank: return nil
         }
     }
 }
@@ -69,6 +72,7 @@ struct ImportReviewSection {
 extension ImportReviewSection.Kind {
     var isNotOnBill: Bool { if case .notOnBill = self { return true } else { return false } }
     var isCard: Bool { if case .card = self { return true } else { return false } }
+    var isBank: Bool { if case .bank = self { return true } else { return false } }
 }
 
 final class ImportReviewViewModel {
@@ -199,8 +203,49 @@ final class ImportReviewViewModel {
             existing: ledgerProvider())
         input.cards = cardsProvider()
         input.cardChoice = choice
+        input.bankChoice = bankChoice
         plan = PDFImportEngine.plan(parse, input: input)
         loadFaturaContext()
+        onPlanUpdated?()
+    }
+
+    // MARK: - Bank
+
+    /// The bank the user picked on the bank row. nil: the one found in the PDF.
+    private(set) var bankChoice: String?
+
+    /// A PDF shows the bank row.
+    var showsBank: Bool { plan.pdfParse != nil }
+
+    /// The banks the picker lists, in order.
+    var banks: [StatementBank] { StatementBank.all }
+
+    var bankRowText: String {
+        StatementBank.named(plan.document?.bank ?? StatementBank.unknownId)?.name
+            ?? "import.review.bank.unknown".localized
+    }
+
+    /// Whether the bank row has no known bank yet (shown in the accent colour).
+    var bankIsUnknown: Bool { StatementBank.named(plan.document?.bank ?? StatementBank.unknownId) == nil }
+
+    var bankNote: String {
+        if bankChoice != nil { return "import.review.bank.chosenNote".localized }
+        return bankIsUnknown ? "import.review.bank.unknownNote".localized : "import.review.bank.detectedNote".localized
+    }
+
+    /// The user picked on the bank row: re-plan the same parse. The bank is part of each row's
+    /// identity, so the duplicate checks follow it. The PDF is not read again.
+    func chooseBank(_ id: String) {
+        guard let parse = plan.pdfParse else { return }
+        bankChoice = id == parse.info.bank ? nil : id
+        var input = CSVImportEngine.Input(
+            filename: file.displayName, data: Data(), alreadyImported: alreadyImportedProvider(),
+            existing: ledgerProvider())
+        input.cards = cardsProvider()
+        input.cardChoice = plan.faturaCard?.choice ?? .automatic
+        input.bankChoice = bankChoice
+        plan = PDFImportEngine.plan(parse, input: input)
+        if isFatura { loadFaturaContext() }
         onPlanUpdated?()
     }
 
@@ -219,6 +264,7 @@ final class ImportReviewViewModel {
 
     var sections: [ImportReviewSection] {
         var result: [ImportReviewSection] = []
+        if showsBank { result.append(.init(kind: .bank, rows: [])) }
         if isFatura { result.append(.init(kind: .card, rows: [])) }
         let included = plan.rows.filter { isIncluded($0) }
         if plan.cardSections.count > 1 {

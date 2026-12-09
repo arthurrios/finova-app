@@ -83,6 +83,7 @@ object StatementText {
     data class Amount(val cents: Long, val explicitSign: Int?, val start: Int)
 
     private val Core = Regex("""^[-−+]?(?:R\$)?[-−+]?\(?(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}\)?[-−]?$""")
+    private val Suffixes = setOf("D", "C", "(+)", "(-)")
     private val SignWords = setOf("-", "−", "+", "-R$", "−R$", "+R$")
 
     /**
@@ -97,8 +98,12 @@ object StatementText {
         fun close(left: Int, right: Int): Boolean =
             words[right].x - (words[left].x + words[left].width) <= maxOf(6.0, words[left].height, words[right].height)
         val texts = words.map { it.text }
+        // A trailing D/C or (+)/(-) is the sign. Statements print it in its own column (Caixa
+        // "946,90      C", Banco do Brasil "556,87 (-)"), so it may sit a column gap away.
+        fun suffixClose(left: Int, right: Int): Boolean =
+            words[right].x - (words[left].x + words[left].width) <= maxOf(48.0, 4 * maxOf(words[left].height, words[right].height))
         var suffix: String? = null
-        if ((texts[index] == "D" || texts[index] == "C") && index >= 1 && Core.matches(texts[index - 1]) && close(index - 1, index)) {
+        if (texts[index] in Suffixes && index >= 1 && Core.matches(texts[index - 1]) && suffixClose(index - 1, index)) {
             suffix = texts[index]
             index -= 1
         }
@@ -107,11 +112,11 @@ object StatementText {
         if (start >= 1 && texts[start - 1] == "R$" && close(start - 1, start)) start -= 1
         if (start >= 1 && texts[start - 1] in SignWords && close(start - 1, start)) start -= 1
 
-        val text = texts.subList(start, index + 1).joinToString("") + (suffix ?: "")
+        val text = texts.subList(start, index + 1).joinToString("")
         val magnitude = texts[index].filter(Char::isDigit).toLongOrNull() ?: return null
         val sign = when {
-            text.contains('-') || text.contains('−') || text.contains('(') || suffix == "D" -> -1
-            text.contains('+') || suffix == "C" -> 1
+            text.contains('-') || text.contains('−') || text.contains('(') || suffix == "D" || suffix == "(-)" -> -1
+            text.contains('+') || suffix == "C" || suffix == "(+)" -> 1
             else -> null
         }
         return Amount(if (sign == -1) -magnitude else magnitude, sign, start)

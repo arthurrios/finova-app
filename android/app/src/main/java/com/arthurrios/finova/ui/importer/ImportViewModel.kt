@@ -54,7 +54,7 @@ sealed interface ImportMessage {
 enum class ImportStep { Mapping, Review, Finished }
 
 /** The review section a row sits in. Port of ImportReviewSection. */
-enum class ReviewSection { Card, WillBeAdded, CardSection, NeedsDecision, StatementPayments, Duplicates, CouldNotBeRead, NotOnBill }
+enum class ReviewSection { Bank, Card, WillBeAdded, CardSection, NeedsDecision, StatementPayments, Duplicates, CouldNotBeRead, NotOnBill }
 
 /**
  * One block of the review list. [cardSection] and [check] are set for [ReviewSection.CardSection]
@@ -94,8 +94,17 @@ data class ImportUiState(
     val faturaStatement: com.arthurrios.finova.domain.model.CreditCardStatement? = null,
     /** The rows already on S. */
     val statementRows: List<com.arthurrios.finova.domain.model.Transaction> = emptyList(),
+    /** PDF only: the bank the user picked on the bank row. Null: the one found in the PDF. */
+    val bankChoice: String? = null,
 ) {
     val isFatura: Boolean get() = plan?.isFatura == true
+
+    /** A PDF shows the bank row. */
+    val showsBank: Boolean get() = plan?.pdfParse != null
+
+    /** The bank the rows are filed under, or null when it is not known. */
+    val bank: com.arthurrios.finova.domain.importer.pdf.StatementBank?
+        get() = com.arthurrios.finova.domain.importer.pdf.StatementBank.named(plan?.document?.bank)
 
     /** The card the rows go on, when there is one. */
     val chosenCard: com.arthurrios.finova.domain.model.CreditCard?
@@ -148,7 +157,10 @@ data class ImportUiState(
                     }
             } else listOf(ReviewGroup(ReviewSection.WillBeAdded, included))
             val notOnBill = if (isFatura) com.arthurrios.finova.domain.importer.pdf.FaturaBillComparison.notOnBill(plan, statementRows) else emptyList()
-            return listOfNotNull(if (isFatura) ReviewGroup(ReviewSection.Card) else null) + (
+            return listOfNotNull(
+                if (showsBank) ReviewGroup(ReviewSection.Bank) else null,
+                if (isFatura) ReviewGroup(ReviewSection.Card) else null,
+            ) + (
                 added + listOf(
                     ReviewGroup(ReviewSection.NeedsDecision, plan.undecidedRows.filterNot { isIncluded(it) }),
                     ReviewGroup(ReviewSection.StatementPayments, plan.statementPaymentRows.filterNot { isIncluded(it) }),
@@ -156,7 +168,7 @@ data class ImportUiState(
                     ReviewGroup(ReviewSection.CouldNotBeRead, plan.failedRows),
                     ReviewGroup(ReviewSection.NotOnBill, ledgerRows = notOnBill),
                 )
-            ).filter { it.kind == ReviewSection.Card || it.count > 0 }
+            ).filter { it.kind == ReviewSection.Bank || it.kind == ReviewSection.Card || it.count > 0 }
         }
 
     val resolved get() = plan?.resolve(overrides)
@@ -318,7 +330,20 @@ class ImportViewModel(
     }
 
     /** The user picked on the card row: re-plan the same parse, so duplicates are checked against the new card's rows. */
-    fun chooseCard(choice: com.arthurrios.finova.domain.importer.FaturaCardChoice) {
+    fun chooseCard(choice: com.arthurrios.finova.domain.importer.FaturaCardChoice) = replan(choice, _state.value.bankChoice)
+
+    /**
+     * The user picked on the bank row: re-plan the same parse. The bank is part of each row's
+     * identity, so the duplicate checks follow it. The PDF is not read again.
+     */
+    fun chooseBank(id: String) {
+        val detected = _state.value.plan?.pdfParse?.info?.bank ?: return
+        val choice = id.takeIf { it != detected }
+        _state.update { it.copy(bankChoice = choice) }
+        replan(_state.value.plan?.faturaCard?.choice ?: com.arthurrios.finova.domain.importer.FaturaCardChoice.Automatic, choice)
+    }
+
+    private fun replan(cardChoice: com.arthurrios.finova.domain.importer.FaturaCardChoice, bankChoice: String?) {
         val current = _state.value
         val file = current.file ?: return
         val parse = current.plan?.pdfParse ?: return
@@ -327,11 +352,11 @@ class ImportViewModel(
                 PdfImportEngine.plan(parse, CsvImportEngine.Input(
                     filename = file.displayName, data = ByteArray(0), alreadyImported = imports.appliedFingerprints(),
                     existing = finance.storedRows(), categoryNames = categoryNames, untitled = untitled,
-                    billPaymentTitle = billPaymentTitle, cards = imports.cards(), cardChoice = choice,
+                    billPaymentTitle = billPaymentTitle, cards = imports.cards(), cardChoice = cardChoice, bankChoice = bankChoice,
                 ))
             }
             _state.update { it.copy(plan = replanned) }
-            loadFaturaContext()
+            if (_state.value.isFatura) loadFaturaContext()
         }
     }
 

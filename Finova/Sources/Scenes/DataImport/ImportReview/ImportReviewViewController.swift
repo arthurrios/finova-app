@@ -135,16 +135,17 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
     func numberOfSections(in tableView: UITableView) -> Int { sections.count }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        sections[section].kind.isCard ? 1 : sections[section].count
+        sections[section].kind.isCard || sections[section].kind.isBank ? 1 : sections[section].count
     }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         let item = sections[section]
-        return item.kind.isCard ? item.title : "\(item.title) (\(item.count))"
+        return item.kind.isCard || item.kind.isBank ? item.title : "\(item.title) (\(item.count))"
     }
 
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         let item = sections[section]
+        if item.kind.isBank { return viewModel.bankNote }
         if item.kind.isCard { return viewModel.cardNote }
         return item.mismatchedCheck == nil ? item.footer : nil
     }
@@ -180,6 +181,7 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let item = sections[indexPath.section]
+        if item.kind.isBank { return bankCell(tableView, indexPath) }
         if item.kind.isCard { return cardCell(tableView, indexPath) }
         if item.kind.isNotOnBill { return ledgerCell(tableView, indexPath, item.ledgerRows[indexPath.row]) }
         guard let cell = tableView.dequeueReusableCell(
@@ -211,6 +213,35 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
         cell.accessoryType = .disclosureIndicator
         cell.selectionStyle = .default
         return cell
+    }
+
+    private func bankCell(_ tableView: UITableView, _ indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: Self.plainCell, for: indexPath)
+        var content = UIListContentConfiguration.valueCell()
+        content.text = viewModel.bankRowText
+        content.textProperties.font = Fonts.titleSM.font
+        content.textProperties.color = viewModel.bankIsUnknown ? Colors.mainMagenta : Colors.gray700
+        content.image = UIImage(systemName: "building.columns")
+        content.imageProperties.tintColor = Colors.gray500
+        cell.contentConfiguration = content
+        cell.accessoryType = .disclosureIndicator
+        cell.selectionStyle = .default
+        return cell
+    }
+
+    private func presentBankPicker() {
+        let sheet = UIAlertController(
+            title: "import.review.bank.pickerTitle".localized, message: nil, preferredStyle: .actionSheet)
+        for bank in viewModel.banks {
+            sheet.addAction(UIAlertAction(title: bank.name, style: .default) { [weak self] _ in
+                self?.viewModel.chooseBank(bank.id)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "import.review.bank.other".localized, style: .default) { [weak self] _ in
+            self?.viewModel.chooseBank(StatementBank.unknownId)
+        })
+        sheet.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        presentAsSheetIfNeeded(sheet)
     }
 
     /// A Finova row the bank bill does not list. Read-only: no checkbox, never deleted.
@@ -253,6 +284,7 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         let item = sections[indexPath.section]
+        if item.kind.isBank { return presentBankPicker() }
         if item.kind.isCard { return presentCardPicker() }
         guard !item.kind.isNotOnBill else { return }
         let row = item.rows[indexPath.row]

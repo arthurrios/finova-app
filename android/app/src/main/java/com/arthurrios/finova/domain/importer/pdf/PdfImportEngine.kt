@@ -66,7 +66,7 @@ object PdfImportEngine {
         if (input.data.size > CsvImportEngine.MAX_FILE_BYTES) throw ImportError.FileTooLarge(input.data.size, CsvImportEngine.MAX_FILE_BYTES)
         val document = PdfTextExtractor.extract(input.data, password)
         val lines = StatementLineBuilder.build(document)
-        val header = StatementHeaderReader.read(lines)
+        val header = StatementHeaderReader.read(lines, document.pages.firstOrNull()?.let(StatementLineBuilder::group).orEmpty())
         val parsed = StatementLineParser.parse(lines, header, today)
         val info = header.copy(unreadLines = parsed.unreadLines)
         if (parsed.rows.isEmpty()) throw ImportError.PdfNoTransactions
@@ -87,7 +87,9 @@ object PdfImportEngine {
      */
     fun plan(parse: PdfParse, input: CsvImportEngine.Input): ImportPlan {
         val statementRows = parse.statementRows
-        val info = parse.info
+        // The bank picked on the review screen wins over the detected one. It is part of each row's
+        // identity, so the fingerprints follow it.
+        val info = input.bankChoice?.let { parse.info.copy(bank = it) } ?: parse.info
         val source = parse.source
         val sections = parse.sections
         val rows = tableRows(statementRows, info.kind)

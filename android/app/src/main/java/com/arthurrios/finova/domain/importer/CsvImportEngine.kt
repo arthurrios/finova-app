@@ -27,6 +27,8 @@ object CsvImportEngine {
         val cards: List<com.arthurrios.finova.domain.model.CreditCard> = emptyList(),
         /** Fatura only: the card the user picked on the review screen. */
         val cardChoice: FaturaCardChoice = FaturaCardChoice.Automatic,
+        /** PDF only: the bank the user picked on the review screen (a StatementBank id). Null keeps the detected bank. */
+        val bankChoice: String? = null,
     )
 
     /** The rows a file holds, how it was decoded, and whether it was a workbook. */

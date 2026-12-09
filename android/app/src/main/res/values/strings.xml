@@ -820,6 +820,13 @@
     <string name="import_review_card_paid_note">This bill is marked paid (%1$s). After import its total is %2$s.</string>
     <string name="import_review_card_paid_open">%1$s stays open.</string>
     <string name="import_review_card_picker_title">Which card is this?</string>
+    <string name="import_review_bank_section">Bank</string>
+    <string name="import_review_bank_unknown">Bank not found</string>
+    <string name="import_review_bank_picker_title">Which bank is this statement from?</string>
+    <string name="import_review_bank_detected_note">Found in the PDF. Tap to change it.</string>
+    <string name="import_review_bank_unknown_note">We could not find the bank in the PDF. Tap to pick it.</string>
+    <string name="import_review_bank_chosen_note">You picked this bank.</string>
+    <string name="import_review_bank_other">Other bank</string>
     <string name="import_review_card_section">Card</string>
     <string name="import_review_card_value">%1$s •••• %2$s</string>
     <string name="import_review_section_card_mismatch">Final %1$s: rows add up to %2$s. The bill says %3$s.</string>

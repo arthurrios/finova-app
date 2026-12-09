@@ -41,19 +41,15 @@ struct StatementDocumentInfo: Equatable {
 
 enum StatementHeaderReader {
 
-    private static let banks: [(String, String)] = [
-        ("nubank", "nubank"), ("nu pagamentos", "nubank"), ("btg", "btg"),
-        ("banco do brasil", "bb"), ("itau", "itau"), ("banco inter", "inter"),
-        ("bradesco", "bradesco"), ("santander", "santander"), ("caixa economica", "caixa"),
-    ]
-
-    static func read(_ lines: [StatementLine]) -> StatementDocumentInfo {
+    /// - Parameter pageOne: page one's lines with its repeated header kept
+    ///   (`StatementLineBuilder.lines(on:)`). Used for the bank and, when `lines` print none, the period.
+    static func read(_ lines: [StatementLine], pageOne: [StatementLine] = []) -> StatementDocumentInfo {
         var info = StatementDocumentInfo()
         let folded = lines.map { StatementTokens.fold($0.text) }
         let all = folded.joined(separator: "\n")
 
         info.kind = all.contains("fatura") && all.contains("vencimento") ? .fatura : .extrato
-        info.bank = banks.first { all.contains($0.0) }?.1 ?? "unknown"
+        info.bank = StatementBankDetector.detect(lines, pageOne: pageOne)
 
         if info.kind == .fatura, let card = firstMatch(#"(?:•|\*){2,}\s*(\d{4})"#, in: all) {
             info.accountLast4 = card
@@ -73,6 +69,10 @@ enum StatementHeaderReader {
                text.contains(" a ") || text.contains(" ate ") {
                 info.periodStart = dates[0]
                 info.periodEnd = dates[1]
+            }
+            if info.periodStart == nil, inHeaderPart, let period = shortPeriod(text) {
+                info.periodStart = period.start
+                info.periodEnd = period.end
             }
             if info.dueDate == nil, text.contains("vencimento"), let due = dates.first {
                 info.dueDate = due
@@ -97,6 +97,16 @@ enum StatementHeaderReader {
                 info.previousDueCents = amount
             } else if info.interestCents == nil, text.hasPrefix("rendimento") {
                 info.interestCents = amount
+            }
+        }
+        if info.periodStart == nil {
+            for line in pageOne {
+                if StatementTokens.leadingDate(line.words.map(\.text)) != nil { break }
+                if let period = shortPeriod(StatementTokens.fold(line.text)) {
+                    info.periodStart = period.start
+                    info.periodEnd = period.end
+                    break
+                }
             }
         }
         return info
@@ -128,6 +138,30 @@ enum StatementHeaderReader {
             }
         }
         return found.sorted { $0.0 < $1.0 }.map(\.1)
+    }
+
+    /// A period printed with one month: "Período: 01 a 31/05/2023" (Banco do Brasil) or
+    /// "Mês: Dezembro/2025" (Caixa, the whole month). Folded text.
+    static func shortPeriod(_ text: String) -> (start: Date, end: Date)? {
+        if let match = groups(#"\b(\d{1,2}) a (\d{1,2})/(\d{1,2})/(\d{4})\b"#, in: text), match.count == 4,
+           let d1 = Int(match[0]), let d2 = Int(match[1]), let m = Int(match[2]), let y = Int(match[3]),
+           let start = makeDate(day: d1, month: m, year: y), let end = makeDate(day: d2, month: m, year: y) {
+            return (start, end)
+        }
+        if let match = groups(#"^(?:mes|mes de referencia)\s*:\s*([a-z]+)\s*/\s*(\d{4})\b"#, in: text), match.count == 2,
+           let m = StatementTokens.month(match[0]), let y = Int(match[1]),
+           let start = makeDate(day: 1, month: m, year: y) {
+            let calendar = Calendar(identifier: .gregorian)
+            let days = calendar.range(of: .day, in: .month, for: start)?.count ?? 28
+            if let end = makeDate(day: days, month: m, year: y) { return (start, end) }
+        }
+        return nil
+    }
+
+    private static func groups(_ pattern: String, in text: String) -> [String]? {
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+        return (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: text).map { String(text[$0]) } }
     }
 
     static func makeDate(day: Int, month: Int, year: Int) -> Date? {

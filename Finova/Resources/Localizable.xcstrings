@@ -11288,6 +11288,132 @@
         }
       }
     },
+    "import.review.bank.chosenNote": {
+      "comment": "Import (PDF): bank row on the review screen",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You picked this bank."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você escolheu este banco."
+          }
+        }
+      }
+    },
+    "import.review.bank.detectedNote": {
+      "comment": "Import (PDF): bank row on the review screen",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Found in the PDF. Tap to change it."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encontrado no PDF. Toque para mudar."
+          }
+        }
+      }
+    },
+    "import.review.bank.other": {
+      "comment": "Import (PDF): bank row on the review screen",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other bank"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outro banco"
+          }
+        }
+      }
+    },
+    "import.review.bank.pickerTitle": {
+      "comment": "Import (PDF): bank row on the review screen",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which bank is this statement from?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De qual banco é este extrato?"
+          }
+        }
+      }
+    },
+    "import.review.bank.section": {
+      "comment": "Import (PDF): bank row on the review screen",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bank"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Banco"
+          }
+        }
+      }
+    },
+    "import.review.bank.unknown": {
+      "comment": "Import (PDF): bank row on the review screen",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bank not found"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Banco não identificado"
+          }
+        }
+      }
+    },
+    "import.review.bank.unknownNote": {
+      "comment": "Import (PDF): bank row on the review screen",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We could not find the bank in the PDF. Tap to pick it."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não encontramos o banco no PDF. Toque para escolher."
+          }
+        }
+      }
+    },
     "import.review.cancel": {
       "extractionState": "manual",
       "localizations": {

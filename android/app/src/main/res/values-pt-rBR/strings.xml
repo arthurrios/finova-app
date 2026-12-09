@@ -815,6 +815,13 @@
     <string name="import_review_card_paid_note">Esta fatura está marcada como paga (%1$s). Depois da importação, o total fica %2$s.</string>
     <string name="import_review_card_paid_open">%1$s fica em aberto.</string>
     <string name="import_review_card_picker_title">De qual cartão é esta fatura?</string>
+    <string name="import_review_bank_section">Banco</string>
+    <string name="import_review_bank_unknown">Banco não identificado</string>
+    <string name="import_review_bank_picker_title">De qual banco é este extrato?</string>
+    <string name="import_review_bank_detected_note">Encontrado no PDF. Toque para mudar.</string>
+    <string name="import_review_bank_unknown_note">Não encontramos o banco no PDF. Toque para escolher.</string>
+    <string name="import_review_bank_chosen_note">Você escolheu este banco.</string>
+    <string name="import_review_bank_other">Outro banco</string>
     <string name="import_review_card_section">Cartão</string>
     <string name="import_review_card_value">%1$s •••• %2$s</string>
     <string name="import_review_section_card_mismatch">Final %1$s: as linhas somam %2$s. A fatura diz %3$s.</string>

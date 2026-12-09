@@ -39,7 +39,8 @@ enum PDFImportEngine {
     static func makePlan(_ input: CSVImportEngine.Input, password: String? = nil) throws -> ImportPlan {
         let document = try PDFTextExtractor.extract(data: input.data, password: password)
         let lines = StatementLineBuilder.build(document)
-        var info = StatementHeaderReader.read(lines)
+        var info = StatementHeaderReader.read(
+            lines, pageOne: document.pages.first.map(StatementLineBuilder.lines(on:)) ?? [])
         let parsed = StatementLineParser.parse(lines, info: info)
         info.unreadLines = parsed.unreadLines
         guard !parsed.rows.isEmpty else { throw ImportError.pdfNoTransactions }
@@ -60,7 +61,10 @@ enum PDFImportEngine {
     /// same parse: duplicates are checked against the new card's rows.
     static func plan(_ parse: PDFParse, input: CSVImportEngine.Input) -> ImportPlan {
         let statementRows = parse.statementRows
-        let info = parse.info
+        var info = parse.info
+        // The bank picked on the review screen wins over the detected one. It is part of each
+        // row's identity, so the fingerprints follow it.
+        if let bank = input.bankChoice { info.bank = bank }
         let source = parse.source
         let parsed = (rows: statementRows.prefix(parse.listedRowCount), sections: parse.sections)
 
@@ -71,8 +75,10 @@ enum PDFImportEngine {
         let planner = ImportPlanner(
             existing: card.map { Self.sameCard(input.existing, cardId: $0.cardId) } ?? input.existing,
             alreadyImported: input.alreadyImported)
+        var schema = schema(for: info.kind)
+        schema.bankPresetId = info.bank == StatementBank.unknownId ? nil : info.bank
         var plan = planner.plan(
-            rows: rows, schema: schema(for: info.kind), confidence: confidence, source: source,
+            rows: rows, schema: schema, confidence: confidence, source: source,
             fingerprint: { fingerprints[$0.line - 1] })
         plan.document = info
         if info.kind == .fatura {
