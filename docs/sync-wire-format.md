@@ -192,7 +192,8 @@ Other UserDefaults values stay local (screen state, coach marks, cache values).
 
 ### iCloud (CloudKit)
 
-- Container: a new one (see the test plan, rule 4). Private database. One zone: `FinovaSync`.
+- Container: `iCloud.com.arthurrios.Nituva` (new; see the test plan, rule 4). Never the old
+  `iCloud.com.arthurrios.Finova`. Private database. One zone: `FinovaSync`.
 - **One record type for every table: `SyncRow`.** Record name: `<t>.<id>`
   (for example `transactions.8F0C…`). Fields:
   - `t` (String), `s` (Int64),
