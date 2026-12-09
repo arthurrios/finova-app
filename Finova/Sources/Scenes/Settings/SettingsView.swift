@@ -135,7 +135,13 @@ final class SettingsView: UIView {
     // Data Section
     /// Statement import is not ready to ship. This row is its only way in, so turning this on brings
     /// the whole feature back; the screens, the engine and their tables stay in the app.
+    /// Nituva Demo (compile flag DEMO, its own sandbox) shows it so PDF import can be tried on a
+    /// throwaway ledger. Every other build, DEBUG included, keeps it hidden.
+    #if DEMO
+    private static let isStatementImportEnabled = true
+    #else
     private static let isStatementImportEnabled = false
+    #endif
 
     private let dataHeaderView = createSectionHeader(title: "settings.section.data".localized)
 
