@@ -43,9 +43,10 @@ enum PDFImportEngine {
         let parsed = StatementLineParser.parse(lines, info: info)
         info.unreadLines = parsed.unreadLines
         guard !parsed.rows.isEmpty else { throw ImportError.pdfNoTransactions }
+        let statementRows = withInterestRow(parsed.rows, info: info)
 
-        let rows = tableRows(parsed.rows, kind: info.kind)
-        let fingerprints = contentFingerprints(parsed.rows, info: info)
+        let rows = tableRows(statementRows, kind: info.kind)
+        let fingerprints = contentFingerprints(statementRows, info: info)
 
         let source = ImportSource(
             filename: input.filename,
@@ -61,7 +62,46 @@ enum PDFImportEngine {
             fingerprint: { fingerprints[$0.line - 1] })
         plan.document = info
         if info.kind == .fatura { plan.rows = plan.rows.map(Self.faturaRow) }
+
+        // Plan rows are the parsed rows, one for one, in order (row id = index + 1).
+        let payments = Set(plan.rows.enumerated().compactMap { index, row in
+            row.disposition == .statementPayment ? index : nil })
+        let reconciliation = StatementReconciler.reconcile(
+            statementRows, info: info, paymentRows: payments,
+            headerRows: statementRows.count > parsed.rows.count ? [statementRows.count - 1] : [])
+        plan.reconciliation = reconciliation
+        plan.rows = markBalanceBreaks(plan.rows, breaks: reconciliation.balanceBreaks)
         return plan
+    }
+
+    /// Interest printed only in the extrato header ("Rendimento", Nubank) becomes one income row, dated
+    /// the last day of the period, so it is imported (ticked by default) and the totals count it like
+    /// any row (Arthur, 2026-12-09). The categorizer files it under investments. No row is added when
+    /// the interest is zero, or when a row with the same title and amount is already in the list.
+    static func withInterestRow(_ rows: [StatementRow], info: StatementDocumentInfo) -> [StatementRow] {
+        guard info.kind == .extrato, let interest = info.interestCents, interest > 0,
+              let date = info.periodEnd ?? rows.map(\.date).max() else { return rows }
+        let alreadyListed = rows.contains {
+            $0.signedCents == interest && StatementTokens.fold($0.description).contains("rendimento")
+        }
+        guard !alreadyListed else { return rows }
+        let text = "Rendimento"
+        return rows + [StatementRow(
+            date: date, description: text, signedCents: interest, balanceCents: nil,
+            raw: "\(text) +\(ptBR(interest))", page: rows.last?.page ?? 0)]
+    }
+
+    /// Adds `.balanceBreak` to the rows where the printed running balance breaks.
+    static func markBalanceBreaks(_ rows: [ImportRow], breaks: [Int]) -> [ImportRow] {
+        guard !breaks.isEmpty else { return rows }
+        let marked = Set(breaks)
+        return rows.enumerated().map { index, row in
+            guard marked.contains(index), !row.warnings.contains(.balanceBreak) else { return row }
+            return ImportRow(
+                id: row.id, rawCells: row.rawCells, fingerprint: row.fingerprint, parsed: row.parsed,
+                disposition: row.disposition, categorySuggestion: row.categorySuggestion,
+                warnings: row.warnings + [.balanceBreak])
+        }
     }
 
     // MARK: - Rows
@@ -121,6 +161,16 @@ enum PDFImportEngine {
     /// Fatura words that name the card bill being paid, folded.
     static let faturaPaymentWords = ["pagamento recebido", "pagamento de fatura", "pagamento fatura", "pagto fatura"]
 
+    /// Nubank prints each bill payment as "Pagamento em 12 SET".
+    static let faturaPaymentDated = try! NSRegularExpression(pattern: #"^pagamento em \d{1,2}( de)? [a-z]{3}"#)
+
+    /// Whether a fatura credit's title names a payment of the card bill.
+    static func isFaturaPayment(_ title: String) -> Bool {
+        let folded = title.normalizedForSearch()
+        if faturaPaymentWords.contains(where: folded.contains) { return true }
+        return faturaPaymentDated.firstMatch(in: folded, range: NSRange(folded.startIndex..., in: folded)) != nil
+    }
+
     /// Fatura-only row rules:
     /// - money in that pays the bill ("Pagamento recebido") is shown but left out by default: it is
     ///   the payment of the previous bill, not a refund, and the user logged that payment already;
@@ -131,8 +181,7 @@ enum PDFImportEngine {
         var disposition = row.disposition
         var warnings = row.warnings
         if parsed.signedCents > 0 {
-            let folded = parsed.title.raw.normalizedForSearch()
-            if faturaPaymentWords.contains(where: folded.contains) {
+            if isFaturaPayment(parsed.title.raw) {
                 switch disposition {
                 case .insert, .duplicateLikely, .duplicateInFile: disposition = .statementPayment
                 default: break

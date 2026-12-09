@@ -5,6 +5,13 @@
 
 import UIKit
 
+/// How the PDF rows compare with the statement's printed totals: the banner's colour.
+enum ImportReconciliationTone: Equatable {
+    case match
+    case mismatch
+    case neutral
+}
+
 protocol ImportReviewViewDelegate: AnyObject {
     func didTapApply()
     func didTapCancel()
@@ -60,6 +67,27 @@ final class ImportReviewView: UIView {
 
     private lazy var signAsWrittenButton = makeSmallButton("import.review.signPrompt.asWritten")
     private lazy var signInvertedButton = makeSmallButton("import.review.signPrompt.inverted")
+
+    /// PDF only: green when the rows match the printed total, amber when they do not, grey when
+    /// the statement prints no total. Hidden for CSV and Excel.
+    private let reconcileContainer: UIView = {
+        let view = UIView()
+        view.layer.cornerRadius = CornerRadius.large
+        view.isHidden = true
+        view.translatesAutoresizingMaskIntoConstraints = false
+        return view
+    }()
+
+    private let reconcileLabel: UILabel = {
+        let label = UILabel()
+        label.font = Fonts.textXS.font
+        label.numberOfLines = 0
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
+
+    private var warningTopToFooter: NSLayoutConstraint?
+    private var warningTopToReconcile: NSLayoutConstraint?
 
     private let summaryLabel: UILabel = {
         let label = UILabel()
@@ -120,12 +148,21 @@ final class ImportReviewView: UIView {
     private func setupLayout() {
         addSubview(tableView)
         addSubview(footerContainer)
-        [warningLabel, signPromptContainer, summaryLabel, netLabel, progressBar,
+        [reconcileContainer, warningLabel, signPromptContainer, summaryLabel, netLabel, progressBar,
          applyButton, cancelButton].forEach(footerContainer.addSubview)
+        reconcileContainer.addSubview(reconcileLabel)
         [signPromptLabel, signAsWrittenButton, signInvertedButton]
             .forEach(signPromptContainer.addSubview)
 
         [applyButton, cancelButton].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
+
+        let toFooter = warningLabel.topAnchor.constraint(
+            equalTo: footerContainer.topAnchor, constant: Metrics.spacing3)
+        let toReconcile = warningLabel.topAnchor.constraint(
+            equalTo: reconcileContainer.bottomAnchor, constant: Metrics.spacing2)
+        toFooter.isActive = true
+        warningTopToFooter = toFooter
+        warningTopToReconcile = toReconcile
 
         NSLayoutConstraint.activate([
             tableView.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
@@ -137,8 +174,19 @@ final class ImportReviewView: UIView {
             footerContainer.trailingAnchor.constraint(equalTo: trailingAnchor),
             footerContainer.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            warningLabel.topAnchor.constraint(
+            reconcileContainer.topAnchor.constraint(
                 equalTo: footerContainer.topAnchor, constant: Metrics.spacing3),
+            reconcileContainer.leadingAnchor.constraint(equalTo: warningLabel.leadingAnchor),
+            reconcileContainer.trailingAnchor.constraint(equalTo: warningLabel.trailingAnchor),
+            reconcileLabel.topAnchor.constraint(
+                equalTo: reconcileContainer.topAnchor, constant: Metrics.spacing2),
+            reconcileLabel.leadingAnchor.constraint(
+                equalTo: reconcileContainer.leadingAnchor, constant: Metrics.spacing3),
+            reconcileLabel.trailingAnchor.constraint(
+                equalTo: reconcileContainer.trailingAnchor, constant: -Metrics.spacing3),
+            reconcileLabel.bottomAnchor.constraint(
+                equalTo: reconcileContainer.bottomAnchor, constant: -Metrics.spacing2),
+
             warningLabel.leadingAnchor.constraint(
                 equalTo: footerContainer.leadingAnchor, constant: Metrics.spacing4),
             warningLabel.trailingAnchor.constraint(
@@ -210,6 +258,32 @@ final class ImportReviewView: UIView {
     @objc private func signInverted() { delegate?.didTapResolveSigns(asWritten: false) }
 
     // MARK: - State
+
+    /// Shows or hides the PDF totals banner. `nil` for CSV and Excel.
+    func setReconciliation(_ value: (text: String, tone: ImportReconciliationTone)?) {
+        reconcileContainer.isHidden = value == nil
+        reconcileLabel.text = value?.text
+        let tone = value?.tone ?? .neutral
+        switch tone {
+        case .match:
+            reconcileContainer.backgroundColor = Colors.lightGreen
+            reconcileLabel.textColor = Colors.mainGreen
+        case .mismatch:
+            reconcileContainer.backgroundColor = Colors.warningAmber.withAlphaComponent(0.12)
+            reconcileLabel.textColor = Colors.gray700
+        case .neutral:
+            reconcileContainer.backgroundColor = Colors.gray100
+            reconcileLabel.textColor = Colors.gray500
+        }
+        // Swap the warning's top anchor so a hidden banner leaves no gap.
+        if value == nil {
+            warningTopToReconcile?.isActive = false
+            warningTopToFooter?.isActive = true
+        } else {
+            warningTopToFooter?.isActive = false
+            warningTopToReconcile?.isActive = true
+        }
+    }
 
     func setState(_ state: State) {
         switch state {

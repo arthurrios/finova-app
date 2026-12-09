@@ -205,6 +205,7 @@ final class ImportRowCell: UITableViewCell {
             case .installmentHintIgnored: parts.append("import.review.badge.installmentIgnored".localized)
             case .titleWasEmpty: parts.append("import.review.badge.noDescription".localized)
             case .dateFarFromOthers: parts.append("import.review.badge.oddDate".localized)
+            case .balanceBreak: parts.append("import.review.badge.balanceBreak".localized)
             }
         }
 

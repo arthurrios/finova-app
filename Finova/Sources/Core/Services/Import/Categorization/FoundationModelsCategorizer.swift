@@ -244,7 +244,9 @@ enum ModelCategoryRefinement {
                 warnings: row.warnings)
         }
 
-        return ImportPlan(source: plan.source, schema: plan.schema,
-                          confidence: plan.confidence, rows: updated)
+        // A copy, so the PDF statement info, its reconciliation and the read table stay.
+        var refined = plan
+        refined.rows = updated
+        return refined
     }
 }

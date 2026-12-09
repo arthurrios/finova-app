@@ -75,6 +75,7 @@ final class ImportReviewViewController: UIViewController {
     private func reload() {
         sections = viewModel.sections
         contentView.tableView.reloadData()
+        contentView.setReconciliation(viewModel.reconciliation)
         guard !viewModel.isApplying else { return }
         contentView.setState(.reviewing(
             summary: viewModel.summary,

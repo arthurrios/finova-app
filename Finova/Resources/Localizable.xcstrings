@@ -28280,6 +28280,132 @@
         }
       }
     },
+    "import.review.badge.balanceBreak": {
+      "comment": "Import (PDF step 3)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The balance does not match here. Check this row."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O saldo não bate aqui. Confira esta linha."
+          }
+        }
+      }
+    },
+    "import.review.reconcile.match": {
+      "comment": "Import (PDF step 3)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rows match the statement total %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As linhas batem com o total do documento: %@."
+          }
+        }
+      }
+    },
+    "import.review.reconcile.mismatch": {
+      "comment": "Import (PDF step 3)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rows add up to %1$@. The statement says %2$@. Difference %3$@. Check the rows marked below."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As linhas somam %1$@. O documento diz %2$@. Diferença de %3$@. Confira as linhas marcadas abaixo."
+          }
+        }
+      }
+    },
+    "import.review.reconcile.mismatchNoMarks": {
+      "comment": "Import (PDF step 3)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rows add up to %1$@. The statement says %2$@. Difference %3$@. Check the rows below."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As linhas somam %1$@. O documento diz %2$@. Diferença de %3$@. Confira as linhas abaixo."
+          }
+        }
+      }
+    },
+    "import.review.reconcile.noTotal": {
+      "comment": "Import (PDF step 3)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We could not find a total to check against."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não encontramos um total para conferir."
+          }
+        }
+      }
+    },
+    "import.review.section.statementPayments": {
+      "comment": "Import (PDF step 3)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Card bill payments"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pagamentos de fatura"
+          }
+        }
+      }
+    },
+    "import.review.section.statementPayments.footer": {
+      "comment": "Import (PDF step 3)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left out: your card purchases already count this money. Include one only if those purchases are not in Finova."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deixados de fora: as compras do cartão já contam esse dinheiro. Inclua um só se essas compras não estiverem no Finova."
+          }
+        }
+      }
+    },
     "import.error.pdfPasswordRequired": {
       "comment": "Import (PDF steps 1-2)",
       "extractionState": "manual",

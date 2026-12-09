@@ -28,6 +28,9 @@ struct StatementDocumentInfo: Equatable {
     var totalDueCents: Int?
     /// Fatura: the balance carried from the previous fatura ("Fatura anterior").
     var previousDueCents: Int?
+    /// Extrato: interest printed in the header summary only ("Rendimento"), with no row of its own.
+    /// The engine imports it as one income row.
+    var interestCents: Int?
     /// Lines with an amount that the parser could not turn into a row. Memory only, for the
     /// review screen; never logged.
     var unreadLines: [String] = []
@@ -92,6 +95,8 @@ enum StatementHeaderReader {
                 info.totalDueCents = abs(amount)
             } else if info.previousDueCents == nil, text.hasPrefix("fatura anterior") {
                 info.previousDueCents = amount
+            } else if info.interestCents == nil, text.hasPrefix("rendimento") {
+                info.interestCents = amount
             }
         }
         return info

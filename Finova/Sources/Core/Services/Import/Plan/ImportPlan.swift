@@ -27,6 +27,9 @@ enum RowWarning: String, Equatable {
     /// The description carried an `n/m` installment marker. Recorded and shown; not acted on.
     case installmentHintIgnored
     case titleWasEmpty
+    /// PDF: the statement's printed running balance does not follow from the row before. A row
+    /// near here is missing or misread.
+    case balanceBreak
 }
 
 enum RowError: Equatable {
@@ -126,6 +129,8 @@ struct ImportPlan {
     var table: ImportTable? = nil
     /// PDF only: what the statement says about itself (kind, bank, period, printed totals).
     var document: StatementDocumentInfo? = nil
+    /// PDF only: how the rows compare with the totals the statement prints.
+    var reconciliation: ReconciliationResult? = nil
 
     var insertableRows: [ImportRow] { rows.filter { $0.disposition.isIncludedByDefault } }
     var failedRows: [ImportRow] { rows.filter { $0.disposition.isFailure } }

@@ -12,6 +12,7 @@ struct ImportReviewSection {
     enum Kind {
         case willBeAdded
         case needsDecision
+        case statementPayments
         case duplicates
         case couldNotBeRead
     }
@@ -23,6 +24,7 @@ struct ImportReviewSection {
         switch kind {
         case .willBeAdded: return "import.review.section.willAdd".localized
         case .needsDecision: return "import.review.section.needsDecision".localized
+        case .statementPayments: return "import.review.section.statementPayments".localized
         case .duplicates: return "import.review.section.duplicates".localized
         case .couldNotBeRead: return "import.review.section.failed".localized
         }
@@ -31,6 +33,7 @@ struct ImportReviewSection {
     var footer: String? {
         switch kind {
         case .needsDecision: return "import.review.section.needsDecision.footer".localized
+        case .statementPayments: return "import.review.section.statementPayments.footer".localized
         case .duplicates: return "import.review.section.duplicates.footer".localized
         case .couldNotBeRead: return "import.review.section.failed.footer".localized
         case .willBeAdded: return nil
@@ -93,6 +96,10 @@ final class ImportReviewViewModel {
         let undecided = plan.undecidedRows.filter { !isIncluded($0) }
         if !undecided.isEmpty { result.append(.init(kind: .needsDecision, rows: undecided)) }
 
+        // Left out by default, but shown: the user may still include one.
+        let payments = plan.rows.filter { $0.disposition == .statementPayment && !isIncluded($0) }
+        if !payments.isEmpty { result.append(.init(kind: .statementPayments, rows: payments)) }
+
         let duplicates = plan.duplicateRows.filter { !isIncluded($0) }
         if !duplicates.isEmpty { result.append(.init(kind: .duplicates, rows: duplicates)) }
 
@@ -114,6 +121,26 @@ final class ImportReviewViewModel {
         plan.resolve(with: overrides).rows.reduce(0) { sum, row in
             let amount = row.model.data.amount
             return sum + (row.model.data.type == TransactionType.income.key ? amount : -amount)
+        }
+    }
+
+    /// PDF only: how the rows compare with the statement's printed totals (plan §5).
+    var reconciliation: (text: String, tone: ImportReconciliationTone)? {
+        guard let result = plan.reconciliation else { return nil }
+        switch result.status {
+        case .noTotal:
+            return ("import.review.reconcile.noTotal".localized, .neutral)
+        case .match:
+            guard let check = result.shown else { return nil }
+            return (String(format: "import.review.reconcile.match".localized,
+                           check.printedCents.currencyString), .match)
+        case .mismatch:
+            guard let check = result.shown else { return nil }
+            let key = result.balanceBreaks.isEmpty
+                ? "import.review.reconcile.mismatchNoMarks" : "import.review.reconcile.mismatch"
+            return (String(format: key.localized, check.computedCents.currencyString,
+                           check.printedCents.currencyString, abs(result.differenceCents).currencyString),
+                    .mismatch)
         }
     }
 

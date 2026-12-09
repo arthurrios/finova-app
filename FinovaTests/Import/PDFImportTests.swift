@@ -261,6 +261,14 @@ final class PDFImportTests: XCTestCase {
                 header has period \(info.periodEnd != nil), due \(info.dueDate != nil), \
                 last4 \(info.accountLast4 != nil), \(checks.joined(separator: ", "))
                 """)
+            // Step 3: the reconciler's verdict, counts only.
+            let rec = plan.reconciliation
+            print("""
+                PDFRECONCILE fixture \(index + 1): status \(rec.map { "\($0.status)" } ?? "none"), \
+                checks \(rec?.checks.count ?? 0) (matched \(rec?.checks.filter(\.matches).count ?? 0)), \
+                interest rows \(plan.rows.filter { $0.rawCells.last?.hasPrefix("Rendimento +") == true }.count), balance breaks \(rec?.balanceBreaks.count ?? 0), \
+                bill payment rows \(plan.rows.filter { $0.disposition == .statementPayment }.count)
+                """)
         }
     }
 }
