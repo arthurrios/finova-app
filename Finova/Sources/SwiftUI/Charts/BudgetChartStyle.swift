@@ -40,6 +40,23 @@ enum BudgetChartStyle {
         return anchors[index]
     }
 
+    /// The font of the percent over a bar.
+    static let percentFont = UIFont.systemFont(ofSize: 10, weight: .semibold)
+
+    /// Whether "`percent`%" fits over its column with a gap to the next one. Decided by measuring the
+    /// text against the column, never by counting columns: twelve columns on an iPad are wide, six on
+    /// a narrow phone are not, and "1250%" needs more room than "98%". Nothing fits before the plot is
+    /// measured.
+    static func percentLabelFits(_ percent: Int, in plotRect: CGRect, columns: Int) -> Bool {
+        guard plotRect.width > 0, columns > 0 else { return false }
+        let column = plotRect.width / CGFloat(columns)
+        let text = ("\(percent)%" as NSString).size(withAttributes: [.font: percentFont]).width
+        return text.rounded(.up) + percentLabelGap <= column
+    }
+
+    /// The least space between two percent labels side by side.
+    static let percentLabelGap: CGFloat = 6
+
     /// Diagonal lines on a pale fill. Drawn for the current appearance, because an image cannot follow
     /// a dynamic colour by itself.
     static func hatch(_ color: UIColor, colorScheme: ColorScheme) -> ImagePaint {
