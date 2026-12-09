@@ -131,6 +131,13 @@ struct ImportPlan {
     var document: StatementDocumentInfo? = nil
     /// PDF only: how the rows compare with the totals the statement prints.
     var reconciliation: ReconciliationResult? = nil
+    /// Fatura only: the card sections (main, adicional, virtual), in print order (plan §6.1b).
+    var cardSections: [StatementCardSection] = []
+    /// Fatura only: row id → the last 4 digits of the card section the row is in.
+    var rowCardLast4: [Int: String] = [:]
+    /// Fatura only: the Finova card these rows go on, and how it was chosen. Duplicates were
+    /// checked against that card's rows only (plan §6.2b).
+    var faturaCard: FaturaCardResolution? = nil
 
     var insertableRows: [ImportRow] { rows.filter { $0.disposition.isIncludedByDefault } }
     var failedRows: [ImportRow] { rows.filter { $0.disposition.isFailure } }
@@ -285,4 +292,22 @@ extension ImportPlan {
         }
         return row.categorySuggestion?.category ?? .miscellaneous
     }
+}
+
+/// What the user picked on the card row of a fatura review (plan §6.1).
+enum FaturaCardChoice: Equatable {
+    /// Match the printed last 4 digits against the user's cards.
+    case automatic
+    case card(id: Int)
+    /// Import as plain expenses, on no card.
+    case none
+}
+
+/// The card a fatura's rows go on.
+struct FaturaCardResolution: Equatable {
+    /// Nil: no card (plain expenses).
+    let cardId: Int?
+    /// The printed last 4 digits that picked the card, when it was matched automatically.
+    let matchedLast4: String?
+    let choice: FaturaCardChoice
 }

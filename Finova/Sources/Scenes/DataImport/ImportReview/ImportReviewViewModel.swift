@@ -288,7 +288,8 @@ final class ImportReviewViewModel {
         if let document = plan.document, document.kind == .fatura {
             request.fatura = ImportFaturaContext(
                 accountLast4: document.accountLast4, dueDate: document.dueDate,
-                periodEnd: document.periodEnd)
+                periodEnd: document.periodEnd,
+                cardChoice: plan.faturaCard.map { $0.cardId.map { .card(id: $0) } ?? .none } ?? .automatic)
         }
 
         // Off the main thread: a thousand rows is ten committed chunks and a CloudKit wake-up.

@@ -82,11 +82,17 @@ final class ImportInstallmentLinker {
 
     /// The user's live card with these last 4 digits. Several: the default one, else the lowest id.
     func card(last4: String?) -> CreditCard? {
-        guard let last4, !last4.isEmpty else { return nil }
-        let cards = cardRepo.fetchAllCards(userId: userId ?? "")
-            .filter { !$0.isDeleted && $0.lastFourDigits == last4 && $0.id != nil }
-        return cards.first(where: \.isDefault)
-            ?? cards.min(by: { ($0.id ?? .max) < ($1.id ?? .max) })
+        PDFImportEngine.matchCard(cardRepo.fetchAllCards(userId: userId ?? ""), last4: last4)
+    }
+
+    /// The card the review screen settled on: the user's pick, no card, or the printed last 4.
+    func card(for context: ImportFaturaContext) -> CreditCard? {
+        switch context.cardChoice {
+        case .none: return nil
+        case .automatic: return card(last4: context.accountLast4)
+        case .card(let id):
+            return cardRepo.fetchAllCards(userId: userId ?? "").first { $0.id == id && !$0.isDeleted }
+        }
     }
 
     /// The fatura's due month: header due date, else period end, else the latest row date.
@@ -97,7 +103,7 @@ final class ImportInstallmentLinker {
 
     /// Statement S: the card's statement whose due date falls in the fatura's due month.
     func link(context: ImportFaturaContext, rows: [ImportableRow]) -> CardLink? {
-        guard let card = card(last4: context.accountLast4), card.id != nil,
+        guard let card = card(for: context), card.id != nil,
               let due = Self.dueDate(of: context, rows: rows) else { return nil }
         let dueMonth = calendar.dateComponents([.year, .month], from: due)
         guard let firstOfDue = calendar.date(from: dueMonth) else { return nil }

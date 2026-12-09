@@ -47,6 +47,8 @@ struct ImportFaturaContext: Equatable {
     var accountLast4: String?
     var dueDate: Date?
     var periodEnd: Date?
+    /// The card row on the review screen. `.automatic` matches `accountLast4`.
+    var cardChoice: FaturaCardChoice = .automatic
 }
 
 enum ImportApplyError: Error {

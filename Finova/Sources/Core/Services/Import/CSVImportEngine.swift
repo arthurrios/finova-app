@@ -25,6 +25,10 @@ enum CSVImportEngine {
         let alreadyImported: Set<String>
         /// The current ledger. Injected, not fetched — see `ImportPlanner`.
         let existing: [Transaction]
+        /// Fatura only: the user's cards, to match the printed last 4 digits (plan §6.1).
+        var cards: [CreditCard] = []
+        /// Fatura only: the card the user picked on the review screen.
+        var cardChoice: FaturaCardChoice = .automatic
     }
 
     /// Reads a file and produces the reviewable plan, or the reason it could not.

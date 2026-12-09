@@ -17,6 +17,18 @@ struct StatementRow: Equatable {
     let balanceCents: Int?
     var raw: String
     let page: Int
+    /// Fatura only: the last 4 digits of the card section this row is in (main, adicional or
+    /// virtual card). Nil when the fatura names no section.
+    var cardLast4: String? = nil
+}
+
+/// Fatura only: one card's part of the bill (plan §6.1b). All sections pay ONE bank bill.
+struct StatementCardSection: Equatable {
+    let last4: String
+    /// The header line as printed ("Cartão virtual final 9876"), for the review screen.
+    let label: String
+    /// The section's own printed subtotal ("Total do cartão final 9876"), when there is one.
+    var subtotalCents: Int?
 }
 
 enum StatementLineParser {
@@ -24,6 +36,23 @@ enum StatementLineParser {
     struct Result: Equatable {
         var rows: [StatementRow] = []
         var unreadLines: [String] = []
+        /// Fatura only: the card sections, in the order the fatura lists them.
+        var sections: [StatementCardSection] = []
+    }
+
+    /// A card named by its last 4 digits: "final 1234", "•••• 1234", "**** 1234". Folded text.
+    private static let cardNumber = try! NSRegularExpression(
+        pattern: #"(?:\bfinal|(?:•|\*){2,})\s*(\d{4})\b"#)
+    /// A subtotal line for one card section. Folded text.
+    private static let sectionTotalWords = ["subtotal", "total do cartao", "total cartao", "total final", "total parcial"]
+    /// Words that make a line a section header even before the first dated row.
+    private static let sectionHeaderWords = ["final", "virtual", "adicional", "cartao"]
+
+    static func cardLast4(in folded: String) -> String? {
+        let range = NSRange(folded.startIndex..., in: folded)
+        guard let match = cardNumber.firstMatch(in: folded, range: range),
+              let digits = Range(match.range(at: 1), in: folded) else { return nil }
+        return String(folded[digits])
     }
 
     private static let sectionIn = ["total de entradas", "entradas", "creditos"]
@@ -38,12 +67,20 @@ enum StatementLineParser {
         var seenFirstDate = false
         /// Where the last row's description starts, for continuation lines.
         var lastRow: (index: Int, page: Int, descriptionX: Double, bottom: Double, height: Double)?
+        /// Fatura: the card section the next rows belong to.
+        var currentCard: String?
 
         for line in lines {
             var words = line.words
             var texts = words.map(\.text)
 
             let dated = StatementTokens.leadingDate(texts)
+            if info.kind == .fatura, dated == nil,
+               let section = sectionLine(line, seenFirstDate: seenFirstDate, current: currentCard, into: &result) {
+                currentCard = section
+                lastRow = nil
+                continue
+            }
             if let dated {
                 currentDate = dated.0
                 seenFirstDate = true
@@ -84,10 +121,14 @@ enum StatementLineParser {
             var descriptionWords = Array(words[..<amount.start])
             var descriptionTexts = Array(texts[..<amount.start])
             // A fatura line names the card first ("•••• 1234"); that is not the description.
+            var rowCard = currentCard
             if let first = descriptionTexts.first, isCardMask(first) {
+                let inWord = String(first.drop { $0 == "•" || $0 == "*" })
                 descriptionWords.removeFirst()
                 descriptionTexts.removeFirst()
+                if inWord.count == 4 { rowCard = inWord }
                 if let next = descriptionTexts.first, next.count == 4, next.allSatisfy(\.isNumber) {
+                    rowCard = next
                     descriptionWords.removeFirst()
                     descriptionTexts.removeFirst()
                 }
@@ -105,7 +146,8 @@ enum StatementLineParser {
 
             result.rows.append(StatementRow(
                 date: date, description: description, signedCents: signed,
-                balanceCents: balance, raw: line.text, page: line.page))
+                balanceCents: balance, raw: line.text, page: line.page,
+                cardLast4: info.kind == .fatura ? rowCard : nil))
             lastRow = (result.rows.count - 1, line.page, descriptionWords.first?.x ?? line.x,
                        line.y + line.height, line.height)
         }
@@ -143,6 +185,34 @@ enum StatementLineParser {
         let endMonth = calendar.component(.month, from: anchor)
         let year = day.month > endMonth ? endYear - 1 : endYear
         return StatementHeaderReader.makeDate(day: day.day, month: day.month, year: year)
+    }
+
+    /// A fatura line with no date that opens a card section ("Cartão virtual final 9876", "MARIA
+    /// •••• 1234") or prints a section's subtotal ("Total do cartão final 9876 1.234,56"). Returns
+    /// the section the next rows belong to, or nil when the line is neither.
+    private static func sectionLine(
+        _ line: StatementLine, seenFirstDate: Bool, current: String?, into result: inout Result
+    ) -> String? {
+        let folded = StatementTokens.fold(line.text)
+        let amounts = StatementTokens.trailingAmounts(line.words)
+        let named = cardLast4(in: folded)
+
+        if amounts.count == 1, let cents = amounts.first?.cents,
+           sectionTotalWords.contains(where: folded.hasPrefix) {
+            guard let last4 = named ?? current,
+                  let index = result.sections.firstIndex(where: { $0.last4 == last4 }) else { return nil }
+            result.sections[index].subtotalCents = abs(cents)
+            return current
+        }
+        guard amounts.isEmpty, let last4 = named else { return nil }
+        // Before the first row only a line that says what it is opens a section; the summary part
+        // prints the main card's number too.
+        if !seenFirstDate, !sectionHeaderWords.contains(where: folded.contains) { return nil }
+        if !result.sections.contains(where: { $0.last4 == last4 }) {
+            let label = line.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            result.sections.append(StatementCardSection(last4: last4, label: label))
+        }
+        return last4
     }
 
     private static func isCardMask(_ word: String) -> Bool {

@@ -46,6 +46,16 @@ struct ReconciliationResult: Equatable {
     var shown: Check? { checks.first { !$0.matches } ?? checks.first }
     /// Indexes (0-based, in parsed-row order) of rows where the printed running balance breaks.
     let balanceBreaks: [Int]
+    /// Fatura: one check per card section that prints its own subtotal (plan §6.1b). A section that
+    /// does not match marks that section only; `status` is the whole bill's.
+    var sectionChecks: [SectionCheck] = []
+
+    struct SectionCheck: Equatable {
+        let last4: String
+        let computedCents: Int
+        let printedCents: Int
+        var matches: Bool { computedCents == printedCents }
+    }
 
     var differenceCents: Int { shown.map { $0.computedCents - $0.printedCents } ?? 0 }
 }
@@ -60,7 +70,7 @@ enum StatementReconciler {
     ///     which lists movements only.
     static func reconcile(
         _ rows: [StatementRow], info: StatementDocumentInfo, paymentRows: Set<Int> = [],
-        headerRows: Set<Int> = []
+        headerRows: Set<Int> = [], sections: [StatementCardSection] = []
     ) -> ReconciliationResult {
         let moneyIn = rows.filter { $0.signedCents > 0 }.reduce(0) { $0 + $1.signedCents }
         let moneyOut = -rows.filter { $0.signedCents < 0 }.reduce(0) { $0 + $1.signedCents }
@@ -99,7 +109,22 @@ enum StatementReconciler {
         let status: ReconciliationResult.Status =
             checks.isEmpty ? .noTotal : (checks.allSatisfy(\.matches) ? .match : .mismatch)
         return ReconciliationResult(
-            status: status, checks: checks, balanceBreaks: balanceBreaks(rows, opening: info.openingBalanceCents))
+            status: status, checks: checks, balanceBreaks: balanceBreaks(rows, opening: info.openingBalanceCents),
+            sectionChecks: sectionChecks(rows, sections: sections, paymentRows: paymentRows))
+    }
+
+    /// Each printed section subtotal against the section's own rows: charges minus credits. A bill
+    /// payment is not part of any card's spending, so it is left out.
+    static func sectionChecks(
+        _ rows: [StatementRow], sections: [StatementCardSection], paymentRows: Set<Int>
+    ) -> [ReconciliationResult.SectionCheck] {
+        sections.compactMap { section in
+            guard let printed = section.subtotalCents else { return nil }
+            let spent = rows.indices
+                .filter { rows[$0].cardLast4 == section.last4 && !paymentRows.contains($0) }
+                .reduce(0) { $0 - rows[$1].signedCents }
+            return .init(last4: section.last4, computedCents: spent, printedCents: printed)
+        }
     }
 
     // MARK: - Running balance

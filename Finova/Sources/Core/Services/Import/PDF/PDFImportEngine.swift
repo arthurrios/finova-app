@@ -56,22 +56,82 @@ enum PDFImportEngine {
             dialect: CSVDialect(delimiter: "\t"),
             wasLossy: false)
 
-        let planner = ImportPlanner(existing: input.existing, alreadyImported: input.alreadyImported)
+        let card = info.kind == .fatura ? resolveCard(input, info: info, sections: parsed.sections) : nil
+        let planner = ImportPlanner(
+            existing: card.map { Self.sameCard(input.existing, cardId: $0.cardId) } ?? input.existing,
+            alreadyImported: input.alreadyImported)
         var plan = planner.plan(
             rows: rows, schema: schema(for: info.kind), confidence: confidence, source: source,
             fingerprint: { fingerprints[$0.line - 1] })
         plan.document = info
-        if info.kind == .fatura { plan.rows = plan.rows.map(Self.faturaRow) }
+        if info.kind == .fatura {
+            plan.rows = plan.rows.map(Self.faturaRow)
+            plan.faturaCard = card
+            plan.cardSections = parsed.sections
+            for (index, row) in statementRows.enumerated() {
+                if let last4 = row.cardLast4 { plan.rowCardLast4[index + 1] = last4 }
+            }
+            plan.rows = Self.notRepeatsAcrossCards(plan.rows, cards: plan.rowCardLast4)
+        }
 
         // Plan rows are the parsed rows, one for one, in order (row id = index + 1).
         let payments = Set(plan.rows.enumerated().compactMap { index, row in
             row.disposition == .statementPayment ? index : nil })
         let reconciliation = StatementReconciler.reconcile(
             statementRows, info: info, paymentRows: payments,
-            headerRows: statementRows.count > parsed.rows.count ? [statementRows.count - 1] : [])
+            headerRows: statementRows.count > parsed.rows.count ? [statementRows.count - 1] : [],
+            sections: parsed.sections)
         plan.reconciliation = reconciliation
         plan.rows = markBalanceBreaks(plan.rows, breaks: reconciliation.balanceBreaks)
         return plan
+    }
+
+    // MARK: - Card (plan §6.1, §6.2b)
+
+    /// The card a fatura goes on. A pick on the review screen wins. Else the printed last 4 digits
+    /// are tried in order: the header's (the main card) first, then each section's.
+    static func resolveCard(
+        _ input: CSVImportEngine.Input, info: StatementDocumentInfo, sections: [StatementCardSection]
+    ) -> FaturaCardResolution {
+        switch input.cardChoice {
+        case .card(let id):
+            return FaturaCardResolution(cardId: id, matchedLast4: nil, choice: input.cardChoice)
+        case .none:
+            return FaturaCardResolution(cardId: nil, matchedLast4: nil, choice: .none)
+        case .automatic:
+            var printed: [String] = info.accountLast4.map { [$0] } ?? []
+            for section in sections where !printed.contains(section.last4) { printed.append(section.last4) }
+            for last4 in printed {
+                if let card = matchCard(input.cards, last4: last4), let id = card.id {
+                    return FaturaCardResolution(cardId: id, matchedLast4: last4, choice: .automatic)
+                }
+            }
+            return FaturaCardResolution(cardId: nil, matchedLast4: nil, choice: .automatic)
+        }
+    }
+
+    /// The user's live card with these last 4 digits. Several: the default one, else the lowest id.
+    static func matchCard(_ cards: [CreditCard], last4: String?) -> CreditCard? {
+        guard let last4, !last4.isEmpty else { return nil }
+        let live = cards.filter { !$0.isDeleted && $0.lastFourDigits == last4 && $0.id != nil }
+        return live.first(where: \.isDefault) ?? live.min(by: { ($0.id ?? .max) < ($1.id ?? .max) })
+    }
+
+    /// The ledger rows a fatura's rows can duplicate: the same card's only. No card: rows on no
+    /// card. A purchase of the same amount on another card, or paid in cash, is another purchase.
+    static func sameCard(_ existing: [Transaction], cardId: Int?) -> [Transaction] {
+        existing.filter { $0.creditCardId == cardId }
+    }
+
+    /// The same amount on the same day on the main card and on an adicional is two purchases, not
+    /// a repeat in the file (plan §6.1b).
+    static func notRepeatsAcrossCards(_ rows: [ImportRow], cards: [Int: String]) -> [ImportRow] {
+        rows.map { row in
+            guard case .duplicateInFile(let first) = row.disposition, cards[first] != cards[row.id] else { return row }
+            return ImportRow(
+                id: row.id, rawCells: row.rawCells, fingerprint: row.fingerprint, parsed: row.parsed,
+                disposition: .insert, categorySuggestion: row.categorySuggestion, warnings: row.warnings)
+        }
     }
 
     /// Interest printed only in the extrato header ("Rendimento", Nubank) becomes one income row, dated
@@ -150,7 +210,10 @@ enum PDFImportEngine {
         var seen: [String: Int] = [:]
         return rows.map { row in
             let title = StatementTokens.fold(TitleCleaner.clean(row.description).title)
-            let key = "\(formatter.string(from: row.date))|\(row.signedCents)|\(title)"
+            // Another card's section is another purchase: its last 4 joins the key (plan §6.1b).
+            // The main card's rows keep the key they always had.
+            let section = row.cardLast4.flatMap { $0 == info.accountLast4 ? nil : "|c\($0)" } ?? ""
+            let key = "\(formatter.string(from: row.date))|\(row.signedCents)|\(title)\(section)"
             let n = (seen[key] ?? 0) + 1
             seen[key] = n
             return DeterministicIdentity.v5(

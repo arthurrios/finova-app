@@ -269,6 +269,14 @@ final class PDFImportTests: XCTestCase {
                 interest rows \(plan.rows.filter { $0.rawCells.last?.hasPrefix("Rendimento +") == true }.count), balance breaks \(rec?.balanceBreaks.count ?? 0), \
                 bill payment rows \(plan.rows.filter { $0.disposition == .statementPayment }.count)
                 """)
+            // Step 4: card sections, counts only (never the digits).
+            print("""
+                PDFCARDS fixture \(index + 1): sections \(plan.cardSections.count), \
+                with subtotal \(plan.cardSections.filter { $0.subtotalCents != nil }.count), \
+                section checks matched \(rec?.sectionChecks.filter(\.matches).count ?? 0)/\(rec?.sectionChecks.count ?? 0), \
+                rows with a card \(plan.rowCardLast4.count) (on the header card \(plan.rowCardLast4.values.filter { $0 == plan.document?.accountLast4 }.count)), distinct cards on rows \(Set(plan.rowCardLast4.values).count), \
+                header card is a section \(plan.document?.accountLast4.map { l in plan.cardSections.contains { $0.last4 == l } } ?? false)
+                """)
         }
     }
 }

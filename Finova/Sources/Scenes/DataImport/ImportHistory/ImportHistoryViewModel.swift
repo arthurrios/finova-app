@@ -71,9 +71,12 @@ final class ImportHistoryViewModel {
             let alreadyImported = self.batchRepo.importedRowFingerprints()
 
             do {
-                let input = CSVImportEngine.Input(
+                var input = CSVImportEngine.Input(
                     filename: file.displayName, data: file.data,
                     alreadyImported: alreadyImported, existing: existing)
+                // A fatura matches its printed last 4 digits against these (plan §6.1).
+                input.cards = CreditCardRepository().fetchAllCards(
+                    userId: UIDUserDefaultsManager.shared.currentUserUID ?? "")
                 let plan = password == nil
                     ? try CSVImportEngine.makePlan(input)
                     : try PDFImportEngine.makePlan(input, password: password)
