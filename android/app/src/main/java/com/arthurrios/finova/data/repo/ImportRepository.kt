@@ -10,6 +10,18 @@ import com.arthurrios.finova.domain.importer.ImportBatchStatus
 import com.arthurrios.finova.domain.importer.ImportRollback
 import com.arthurrios.finova.domain.importer.ImportRollbackReport
 import com.arthurrios.finova.domain.importer.ImportableRow
+import com.arthurrios.finova.domain.importer.FaturaApplyPlanner
+import com.arthurrios.finova.domain.importer.FaturaInfo
+import com.arthurrios.finova.domain.importer.ImportWrite
+import com.arthurrios.finova.domain.importer.ImportWritePlan
+import com.arthurrios.finova.domain.importer.MatchKind
+import com.arthurrios.finova.domain.importer.MatchedBefore
+import com.arthurrios.finova.domain.importer.MatchedRollback
+import com.arthurrios.finova.domain.importer.MatchedRow
+import com.arthurrios.finova.domain.importer.NewRow
+import com.arthurrios.finova.domain.model.CreditCardStatement
+import com.arthurrios.finova.domain.model.Transaction
+import com.arthurrios.finova.data.db.ImportMatchedRowEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
@@ -30,6 +42,8 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
         val rowsSkipped: Int,
         val rowsFailed: Int,
         val rows: List<ImportableRow>,
+        /** Set for a PDF fatura: its rows go on the card's statement and parcelas become series. */
+        val fatura: FaturaInfo? = null,
     )
 
     class TooManyRows(val count: Int, val limit: Int) : Exception()
@@ -43,6 +57,20 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
 
     suspend fun liveCount(uuid: String): Int = dao.liveCount(uuid)
 
+    /** What [apply] will write: plain rows, or for a fatura the card link, matches and new series. */
+    suspend fun writePlan(request: Request): ImportWritePlan {
+        val fatura = request.fatura ?: return ImportWritePlan.plain(request.rows)
+        return FaturaApplyPlanner.plan(
+            rows = request.rows,
+            info = fatura,
+            cards = db.creditCards().getAll().map { it.toModel() },
+            statements = db.statements().getAll().map { it.toModel() },
+            ledger = db.transactions().getAll().map { it.toDomain() },
+            owners = dao.liveRows().associate { it.transactionId to it.batchUuid },
+            rule = finance.statementRule(),
+        )
+    }
+
     /**
      * Writes a reviewed import. The ORDER is the crash safety, as on iOS: the batch is saved on its
      * own first and moved out of `applying` only after the last row, so a batch found in `applying`
@@ -50,6 +78,9 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
      */
     suspend fun apply(request: Request, progress: (done: Int, total: Int) -> Unit = { _, _ -> }): ImportBatch {
         if (request.rows.size > MAX_ROWS_PER_BATCH) throw TooManyRows(request.rows.size, MAX_ROWS_PER_BATCH)
+        val plan = writePlan(request)
+        // Every row written counts, series parents and future parcelas included.
+        if (plan.rowsWritten > MAX_ROWS_PER_BATCH) throw TooManyRows(plan.rowsWritten, MAX_ROWS_PER_BATCH)
         val now = System.currentTimeMillis()
         val dates = request.rows.map { it.transaction.date }
         var batch = ImportBatch(
@@ -72,23 +103,62 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
         )
         val batchId = dao.insertBatch(batch.toEntity())
 
-        val inserted = try {
+        // Statements the fatura needs (S and the cycles its future parcelas land on), before any row.
+        val statementIds = HashMap<Long, Long>()
+        if (plan.newStatements.isNotEmpty()) db.withTransaction {
+            plan.newStatements.forEach { statementIds[it.id] = db.statements().insert(it.copy(id = 0).toEntity()) }
+        }
+        val rowIds = HashMap<Long, Long>()
+        fun resolve(t: Transaction) = t.copy(
+            statementId = t.statementId?.let { if (it < 0) statementIds.getValue(it) else it },
+            parentTransactionId = t.parentTransactionId?.let { if (it < 0) rowIds.getValue(it) else it },
+        )
+        val statementsById = db.statements().getAll().associateBy { it.id }
+        var inserted = 0
+
+        try {
             // Committed in chunks: a crash keeps whole chunks with their membership, and the bar moves.
             ImportApplyLoop.run(
-                rows = request.rows,
+                rows = plan.writes,
                 chunkSize = CHUNK,
                 write = { chunk ->
                     db.withTransaction {
-                        val ids = finance.addAll(chunk.map { it.transaction })
-                        dao.insertRows(ids.zip(chunk).map { (id, row) ->
-                            ImportBatchRowEntity(
-                                batchUuid = batch.uuid,
-                                transactionId = id,
-                                sourceLine = row.sourceLine,
-                                rowFingerprint = row.fingerprint,
-                                snapshot = ImportRollback.snapshot(row.transaction),
-                            )
-                        })
+                        var written = 0
+                        val members = mutableListOf<ImportBatchRowEntity>()
+                        val matched = mutableListOf<ImportMatchedRowEntity>()
+                        for (write in chunk) {
+                            for (row in write.inserts) {
+                                val t = resolve(row.transaction)
+                                val id = db.transactions().insert(t.toEntity())
+                                rowIds[row.tempId] = id
+                                written++
+                                members += ImportBatchRowEntity(
+                                    batchUuid = batch.uuid,
+                                    transactionId = id,
+                                    sourceLine = row.sourceLine,
+                                    rowFingerprint = row.fingerprint,
+                                    snapshot = ImportRollback.snapshot(t.copy(id = id)),
+                                )
+                                if (write is ImportWrite.Join) matched += ImportMatchedRowEntity(
+                                    batchUuid = batch.uuid, transactionId = id, kind = MatchKind.Joined.key, beforeJson = null,
+                                    afterSnapshot = ImportRollback.snapshot(t.copy(id = id)), ownerBatchUuid = write.ownerBatch,
+                                    rowFingerprint = row.fingerprint, matchedAt = System.currentTimeMillis(),
+                                )
+                            }
+                            if (write is ImportWrite.Match) {
+                                val after = resolve(write.after)
+                                if (after != write.before) db.transactions().update(after.toEntity())
+                                val before = MatchedBefore.of(write.before, write.before.statementId?.let { statementsById[it] }?.toModel())
+                                matched += ImportMatchedRowEntity(
+                                    batchUuid = batch.uuid, transactionId = after.id, kind = MatchKind.Matched.key, beforeJson = before.toJson(),
+                                    afterSnapshot = ImportRollback.snapshot(after), ownerBatchUuid = write.ownerBatch,
+                                    rowFingerprint = write.fingerprint, matchedAt = System.currentTimeMillis(),
+                                )
+                            }
+                        }
+                        if (members.isNotEmpty()) dao.insertRows(members)
+                        if (matched.isNotEmpty()) dao.insertMatched(matched)
+                        inserted += written
                     }
                 },
                 // The rows written so far go through the ordinary undo, so a retry cannot double them.
@@ -101,36 +171,80 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
         } catch (e: ImportApplyLoop.Failed) {
             // Undone: the batch is rolled back. Not undone: it stays `failed`, and its rows count as
             // imported (see appliedFingerprints) until the user removes them from history.
+            runCatching { finance.settle() }
             val current = dao.batch(batch.uuid)?.toModel() ?: batch
-            val failed = if (current.status == ImportBatchStatus.RolledBack) current.copy(rowsInserted = e.inserted, finishedAt = System.currentTimeMillis()) else
-                batch.copy(status = ImportBatchStatus.Failed, rowsInserted = e.inserted, finishedAt = System.currentTimeMillis())
+            val failed = if (current.status == ImportBatchStatus.RolledBack) current.copy(rowsInserted = inserted, finishedAt = System.currentTimeMillis()) else
+                batch.copy(status = ImportBatchStatus.Failed, rowsInserted = inserted, finishedAt = System.currentTimeMillis())
             dao.updateBatch(failed.withNote("Apply failed after ${e.inserted} row(s): ${e.cause.message}").toEntity(batchId))
             throw e.cause
         }
+        // Every touched statement's total, S and the ones future parcelas went on.
+        finance.settle()
         batch = batch.copy(status = ImportBatchStatus.Applied, rowsInserted = inserted, finishedAt = System.currentTimeMillis())
         dao.updateBatch(batch.toEntity(batchId))
         return batch
     }
 
     /**
-     * Removes the rows a batch created. A row the user edited since is KEPT: a later edit is newer
-     * intent than the import that made it. Safe to run twice.
+     * Removes the rows a batch created and puts back the rows it matched. A row the user edited since
+     * is KEPT: a later edit is newer intent than the import that made it. Safe to run twice.
+     *
+     * Blocked, changing nothing, while a later import still in force matched or joined a row this
+     * one created: undo goes newest first, or that import's undo would point at rows that are gone.
      */
     suspend fun rollback(uuid: String): ImportRollbackReport? {
         val entity = dao.batch(uuid) ?: return null
         val batch = entity.toModel()
         if (batch.status == ImportBatchStatus.RolledBack) return ImportRollbackReport(alreadyGone = batch.rowsRemoved)
+        dao.dependents(uuid).firstOrNull()?.let { blocker ->
+            return ImportRollbackReport(blockedBy = blocker.batchUuid, blockedByFilename = dao.batch(blocker.batchUuid)?.sourceFilename)
+        }
         dao.updateBatch(batch.copy(status = ImportBatchStatus.RollingBack).toEntity(entity.id))
 
-        val written = dao.rows(uuid).associate { it.transactionId to it.snapshot }
-        val current = db.transactions().getAll().filter { it.id in written }.associate { it.id to it.toDomain() }
-        val (doomed, report) = ImportRollback.plan(written, current)
-        finance.deleteImported(doomed)
+        // 1. Matched rows back to how they were.
+        val records = dao.matched(uuid).map { it.toModel() }
+        val all = db.transactions().getAll().associate { it.id to it.toDomain() }
+        val restore = MatchedRollback.restore(records, all)
+        if (restore.rows.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            db.withTransaction {
+                val beforeById = records.filter { it.kind == MatchKind.Matched }.associate { it.transactionId to it.before }
+                db.transactions().updateAll(restore.rows.map { row -> withLiveStatement(row, beforeById[row.id]).toEntity() })
+                dao.markRestored(uuid, restore.rows.map { it.id }, now)
+            }
+        }
 
-        var done = batch.copy(status = ImportBatchStatus.RolledBack, rowsRemoved = report.removed, rolledBackAt = System.currentTimeMillis())
-        if (report.editedKept > 0) done = done.withNote("${report.editedKept} row(s) kept because they were edited after importing.")
+        // 2. The rows this batch created.
+        val written = dao.rows(uuid).associate { it.transactionId to it.snapshot }
+        val current = db.transactions().getAll().map { it.toDomain() }
+        val (planned, report) = ImportRollback.plan(written, current.filter { it.id in written }.associateBy { it.id })
+        val doomed = MatchedRollback.keepParentsInUse(planned, current)
+        finance.deleteImported(doomed)
+        finance.settle()
+
+        val kept = report.editedKept + (planned.size - doomed.size) + restore.editedKept
+        val full = report.copy(removed = doomed.size, editedKept = kept, restored = restore.rows.size)
+        var done = batch.copy(status = ImportBatchStatus.RolledBack, rowsRemoved = full.removed, rolledBackAt = System.currentTimeMillis())
+        if (kept > 0) done = done.withNote("$kept row(s) kept because they were edited after importing.")
         dao.updateBatch(done.toEntity(entity.id))
-        return report
+        return full
+    }
+
+    /**
+     * A restored row's statement may have emptied after the match moved the row off it, and been
+     * removed: it is brought back (same cycle of the same card, else a new one with the saved dates).
+     */
+    private suspend fun withLiveStatement(row: Transaction, before: MatchedBefore?): Transaction {
+        val statementId = row.statementId ?: return row
+        if (db.statements().getById(statementId) != null) return row
+        val cardId = row.creditCardId ?: return row.copy(statementId = null)
+        val closing = before?.statementClosing ?: return row.copy(statementId = null)
+        val sameCycle = db.statements().forCard(cardId)
+            .filter { java.time.YearMonth.from(it.closingDate) == java.time.YearMonth.from(closing) }.minByOrNull { it.id }
+        val id = sameCycle?.id ?: db.statements().insert(
+            CreditCardStatement(creditCardId = cardId, closingDate = closing, dueDate = before.statementDue ?: closing).toEntity()
+        )
+        return row.copy(statementId = id)
     }
 
     /**
@@ -174,4 +288,10 @@ private fun ImportBatch.toEntity(id: Long = 0) = ImportBatchEntity(
     rowsInFile = rowsInFile, rowsSelected = rowsSelected, rowsInserted = rowsInserted, rowsSkipped = rowsSkipped,
     rowsFailed = rowsFailed, rowsRemoved = rowsRemoved, amountTotal = amountTotal, dateMin = dateMin, dateMax = dateMax,
     status = status.key, notes = notes,
+)
+
+private fun ImportMatchedRowEntity.toModel() = MatchedRow(
+    batchUuid = batchUuid, transactionId = transactionId, kind = MatchKind.fromKey(kind),
+    before = beforeJson?.let(MatchedBefore::fromJson), afterSnapshot = afterSnapshot, ownerBatchUuid = ownerBatchUuid,
+    fingerprint = rowFingerprint, matchedAt = matchedAt, restoredAt = restoredAt,
 )

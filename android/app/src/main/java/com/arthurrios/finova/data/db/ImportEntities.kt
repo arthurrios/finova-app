@@ -54,6 +54,31 @@ data class ImportBatchRowEntity(
     val snapshot: String,
 )
 
+/**
+ * A row an import matched (child n of a planned series, updated in place) or joined (child n added
+ * to someone else's series). B6 follow-up, R5. [beforeJson] is what an undo puts back on a matched
+ * row; [afterSnapshot] is how the match left it, so an undo leaves a row the user edited since.
+ * [ownerBatchUuid] is the import that created the touched row (or the joined series' parent), null
+ * for rows typed by hand: while this batch is in force, that import cannot be undone.
+ * [restoredAt] is when an undo put [beforeJson] back (Android rows carry no updated_at).
+ */
+@Entity(
+    tableName = "import_matched_rows",
+    indices = [Index("batch_uuid"), Index("transaction_id"), Index("owner_batch_uuid"), Index("row_fingerprint")],
+)
+data class ImportMatchedRowEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "batch_uuid") val batchUuid: String,
+    @ColumnInfo(name = "transaction_id") val transactionId: Long,
+    val kind: String,
+    @ColumnInfo(name = "before_json") val beforeJson: String?,
+    @ColumnInfo(name = "after_snapshot") val afterSnapshot: String,
+    @ColumnInfo(name = "owner_batch_uuid") val ownerBatchUuid: String?,
+    @ColumnInfo(name = "row_fingerprint") val rowFingerprint: String,
+    @ColumnInfo(name = "matched_at") val matchedAt: Long,
+    @ColumnInfo(name = "restored_at") val restoredAt: Long? = null,
+)
+
 @Dao
 interface ImportDao {
     @Insert
@@ -84,8 +109,31 @@ interface ImportDao {
      * Rows of imports still in force: an undone import may be imported again. A `failed` batch's
      * rows count too until they are removed, or a retry would bring them in twice.
      */
-    @Query("SELECT r.row_fingerprint FROM import_batch_rows r JOIN import_batches b ON b.uuid = r.batch_uuid WHERE b.status IN ('applied', 'failed')")
+    @Query(
+        "SELECT r.row_fingerprint FROM import_batch_rows r JOIN import_batches b ON b.uuid = r.batch_uuid WHERE b.status IN ('applied', 'failed') " +
+            "UNION ALL SELECT m.row_fingerprint FROM import_matched_rows m JOIN import_batches b ON b.uuid = m.batch_uuid WHERE b.status IN ('applied', 'failed')"
+    )
     suspend fun appliedFingerprints(): List<String>
+
+    /** Transaction id → the import still in force that created it: who owns a row a later import matches. */
+    @Query("SELECT r.* FROM import_batch_rows r JOIN import_batches b ON b.uuid = r.batch_uuid WHERE b.status NOT IN ('rolledBack', 'preparing')")
+    suspend fun liveRows(): List<ImportBatchRowEntity>
+
+    @Insert
+    suspend fun insertMatched(rows: List<ImportMatchedRowEntity>)
+
+    @Query("SELECT * FROM import_matched_rows WHERE batch_uuid = :uuid")
+    suspend fun matched(uuid: String): List<ImportMatchedRowEntity>
+
+    /** Matched or joined records of OTHER imports still in force that point at rows [uuid] created. */
+    @Query(
+        "SELECT m.* FROM import_matched_rows m JOIN import_batches b ON b.uuid = m.batch_uuid " +
+            "WHERE m.owner_batch_uuid = :uuid AND m.batch_uuid != :uuid AND b.status NOT IN ('rolledBack', 'preparing')"
+    )
+    suspend fun dependents(uuid: String): List<ImportMatchedRowEntity>
+
+    @Query("UPDATE import_matched_rows SET restored_at = :at WHERE batch_uuid = :uuid AND transaction_id IN (:ids)")
+    suspend fun markRestored(uuid: String, ids: List<Long>, at: Long)
 
     @Query("SELECT COUNT(*) FROM import_batch_rows r JOIN transactions t ON t.id = r.transaction_id WHERE r.batch_uuid = :uuid")
     suspend fun liveCount(uuid: String): Int

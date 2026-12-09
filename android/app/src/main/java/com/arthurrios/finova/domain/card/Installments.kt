@@ -37,7 +37,9 @@ object Installments {
     /**
      * The series' installments in order. When fewer than expected hang off the parent (a split
      * link), siblings with the same title, count and card join in; duplicates by number keep the
-     * lowest id.
+     * lowest id. Only a sibling whose own parent is gone joins: an imported series starts at the
+     * parcela the bill showed (children 3…10, no 1 and 2), and the twin of a second identical
+     * purchase belongs to its own live parent, not to this one.
      */
     fun children(row: Transaction, rows: List<Transaction>): List<Transaction> {
         val parentId = seriesParentId(row)
@@ -47,8 +49,10 @@ object Installments {
         val all = if (expected == null || linked.size >= expected) linked else {
             val title = linked.firstOrNull()?.title ?: row.title
             val cardId = linked.firstOrNull()?.creditCardId ?: row.creditCardId
+            val ids = rows.map { it.id }.toSet()
             linked + rows.filter {
-                it.installmentNumber != null && it.totalInstallments == expected && it.title == title && it.creditCardId == cardId
+                it.installmentNumber != null && it.totalInstallments == expected && it.title == title && it.creditCardId == cardId &&
+                    (it.parentTransactionId == null || it.parentTransactionId !in ids)
             }
         }
         return all.groupBy { it.installmentNumber!! }.map { (_, same) -> same.minBy { it.id } }.sortedBy { it.installmentNumber }

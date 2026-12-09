@@ -347,6 +347,7 @@ private fun messageText(message: ImportMessage): String = when (message) {
     ImportMessage.MappingIncomplete -> stringResource(R.string.import_mapping_error_incomplete)
     ImportMessage.SignUnsupported -> stringResource(R.string.import_mapping_error_sign_unsupported)
     is ImportMessage.KeptEdited -> stringResource(R.string.import_history_undo_kept_edited, message.count)
+    is ImportMessage.UndoBlocked -> stringResource(R.string.import_history_undo_blocked, message.filename)
     is ImportMessage.PdfPassword -> stringResource(R.string.import_error_pdf_password_required)
 }
 
@@ -731,6 +732,7 @@ private val ReviewSection.title
     get() = when (this) {
         ReviewSection.WillBeAdded -> R.string.import_review_section_will_add
         ReviewSection.NeedsDecision -> R.string.import_review_section_needs_decision
+        ReviewSection.StatementPayments -> R.string.import_review_section_statement_payments
         ReviewSection.Duplicates -> R.string.import_review_section_duplicates
         ReviewSection.CouldNotBeRead -> R.string.import_review_section_failed
     }
@@ -739,6 +741,7 @@ private val ReviewSection.footer
     get() = when (this) {
         ReviewSection.WillBeAdded -> null
         ReviewSection.NeedsDecision -> R.string.import_review_section_needs_decision_footer
+        ReviewSection.StatementPayments -> R.string.import_review_section_statement_payments_footer
         ReviewSection.Duplicates -> R.string.import_review_section_duplicates_footer
         ReviewSection.CouldNotBeRead -> R.string.import_review_section_failed_footer
     }
@@ -831,6 +834,7 @@ private fun badge(row: ImportRow): String? {
         is Disposition.DuplicateLikely -> parts += stringResource(R.string.import_review_badge_duplicate_likely, (disposition.similarity * 100).toInt())
         is Disposition.DuplicateInFile -> parts += stringResource(R.string.import_review_badge_duplicate_in_file)
         Disposition.AlreadyImported -> parts += stringResource(R.string.import_review_badge_already_imported)
+        Disposition.StatementPayment -> parts += stringResource(R.string.import_review_badge_statement_payment)
         is Disposition.NeedsDecision -> parts += stringResource(
             when (disposition.decision) {
                 RowDecision.AmbiguousSign -> R.string.import_review_badge_ambiguous_sign

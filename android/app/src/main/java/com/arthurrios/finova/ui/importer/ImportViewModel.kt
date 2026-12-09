@@ -44,6 +44,8 @@ sealed interface ImportMessage {
     data object MappingIncomplete : ImportMessage
     data object SignUnsupported : ImportMessage
     data class KeptEdited(val count: Int) : ImportMessage
+    /** Undo refused: the later import [filename] still uses rows this one created. Undo that one first. */
+    data class UndoBlocked(val filename: String) : ImportMessage
     /** A locked PDF: ask for its password, then read [file] again. [wrong] after a failed try. */
     class PdfPassword(val file: LoadedFile, val wrong: Boolean) : ImportMessage
 }
@@ -52,7 +54,7 @@ sealed interface ImportMessage {
 enum class ImportStep { Mapping, Review, Finished }
 
 /** The review section a row sits in. Port of ImportReviewSection. */
-enum class ReviewSection { WillBeAdded, NeedsDecision, Duplicates, CouldNotBeRead }
+enum class ReviewSection { WillBeAdded, NeedsDecision, StatementPayments, Duplicates, CouldNotBeRead }
 
 data class ImportUiState(
     val parsing: Boolean = false,
@@ -90,6 +92,7 @@ data class ImportUiState(
             return listOf(
                 ReviewSection.WillBeAdded to plan.rows.filter { isIncluded(it) },
                 ReviewSection.NeedsDecision to plan.undecidedRows.filterNot { isIncluded(it) },
+                ReviewSection.StatementPayments to plan.statementPaymentRows.filterNot { isIncluded(it) },
                 ReviewSection.Duplicates to plan.duplicateRows.filterNot { isIncluded(it) },
                 ReviewSection.CouldNotBeRead to plan.failedRows,
             ).filter { it.second.isNotEmpty() }
@@ -288,6 +291,9 @@ class ImportViewModel(
                         rowsSkipped = resolved.skippedCount,
                         rowsFailed = resolved.failedCount,
                         rows = resolved.rows,
+                        fatura = plan.document?.takeIf { plan.isFatura }?.let {
+                            com.arthurrios.finova.domain.importer.FaturaInfo(it.accountLast4, it.dueDate, it.periodEnd)
+                        },
                     ),
                 ) { done, total -> _state.update { it.copy(applying = done to total) } }
                 _state.update { it.copy(applying = null, finished = batch) }
@@ -307,7 +313,11 @@ class ImportViewModel(
     fun rollback(batch: ImportBatch) {
         viewModelScope.launch {
             val report: ImportRollbackReport? = imports.rollback(batch.uuid)
-            if (report != null && report.editedKept > 0) _messages.send(ImportMessage.KeptEdited(report.editedKept))
+            when {
+                report == null -> Unit
+                report.blockedBy != null -> _messages.send(ImportMessage.UndoBlocked(report.blockedByFilename ?: report.blockedBy))
+                report.editedKept > 0 -> _messages.send(ImportMessage.KeptEdited(report.editedKept))
+            }
         }
     }
 }

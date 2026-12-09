@@ -793,6 +793,10 @@
     <string name="import_review_error_short_row">This row has %1$d columns; the file has %2$d</string>
     <string name="import_review_error_zero_amount">Amount is zero</string>
     <string name="import_review_section_duplicates">Skipped as duplicates</string>
+    <string name="import_review_section_statement_payments">Card bill payments</string>
+    <string name="import_review_section_statement_payments_footer">Left out: your card purchases already count this money. Include one only if those purchases are not in Finova.</string>
+    <string name="import_review_badge_statement_payment">Card bill payment</string>
+    <string name="import_history_undo_blocked">Undo “%1$s” first. It uses transactions from this import.</string>
     <string name="import_review_section_duplicates_footer">These already look like transactions you have. Tap one to add it anyway.</string>
     <string name="import_review_section_failed">Could not be read</string>
     <string name="import_review_section_failed_footer">These rows were skipped. Everything else is unaffected.</string>

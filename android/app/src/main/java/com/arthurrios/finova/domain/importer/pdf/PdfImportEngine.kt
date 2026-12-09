@@ -75,7 +75,7 @@ object PdfImportEngine {
             wasLossy = false,
         )
         val planner = ImportPlanner(input.existing, input.alreadyImported, input.rules, input.categoryNames, input.untitled)
-        return planner.plan(rows, schema(info.kind), confidence, source, COLUMNS) { fingerprints[it.line - 1] }.copy(document = info)
+        return planner.plan(rows, schema(info.kind), confidence, source, COLUMNS, { fingerprints[it.line - 1] }, info.kind).copy(document = info)
     }
 
     fun tableRows(rows: List<StatementRow>, kind: StatementKind): List<SourceRow> = rows.mapIndexed { index, row ->

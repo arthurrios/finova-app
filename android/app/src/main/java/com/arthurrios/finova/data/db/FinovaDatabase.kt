@@ -16,7 +16,8 @@ import java.security.MessageDigest
  * real migration: version 2 adds the card tables, version 3 the budget allocations, version 4 the
  * statement import records (1.6.0), version 5 the foreign-currency
  * columns on transactions (1.7.0, nullable, no backfill), version 6 the user's categories
- * (2.0; a new table, seeded by `CategoryRepository.ensureBuiltIns`).
+ * (2.0; a new table, seeded by `CategoryRepository.ensureBuiltIns`), version 7 the rows an import
+ * matched or joined (`import_matched_rows`, 2.0 installment import; a new table).
  */
 @Database(
     entities = [
@@ -29,11 +30,12 @@ import java.security.MessageDigest
         BudgetAllocationEntity::class,
         ImportBatchEntity::class,
         ImportBatchRowEntity::class,
+        ImportMatchedRowEntity::class,
         CategoryEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7)],
 )
 @TypeConverters(Converters::class)
 abstract class FinovaDatabase : RoomDatabase() {

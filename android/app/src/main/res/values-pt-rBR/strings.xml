@@ -788,6 +788,10 @@
     <string name="import_review_error_short_row">Esta linha tem %1$d colunas; o arquivo tem %2$d</string>
     <string name="import_review_error_zero_amount">Valor é zero</string>
     <string name="import_review_section_duplicates">Ignoradas como duplicadas</string>
+    <string name="import_review_section_statement_payments">Pagamentos de fatura</string>
+    <string name="import_review_section_statement_payments_footer">Deixados de fora: as compras do cartão já contam esse dinheiro. Inclua um só se essas compras não estiverem no Finova.</string>
+    <string name="import_review_badge_statement_payment">Pagamento de fatura</string>
+    <string name="import_history_undo_blocked">Desfaça “%1$s” primeiro. Ela usa transações desta importação.</string>
     <string name="import_review_section_duplicates_footer">Estas já parecem transações que você tem. Toque em uma para adicioná-la mesmo assim.</string>
     <string name="import_review_section_failed">Não puderam ser lidas</string>
     <string name="import_review_section_failed_footer">Estas linhas foram ignoradas. O resto não é afetado.</string>
