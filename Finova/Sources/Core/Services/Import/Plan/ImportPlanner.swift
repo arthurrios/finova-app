@@ -90,12 +90,20 @@ struct ImportPlanner {
             let suggestion = categorizer.categorize(
                 title: parsed.title, type: type, bankCategory: parsed.bankCategory)
 
-            let disposition = bothDebitAndCredit && !alreadyImported.contains(fingerprint)
+            var disposition = bothDebitAndCredit && !alreadyImported.contains(fingerprint)
                 ? .needsDecision(.debitAndCreditBothSet)
                 : classify(
                     parsed: parsed, type: type, fingerprint: fingerprint, line: row.line,
                     seenInFile: &seenInFile, usedLedgerMatches: &usedLedgerMatches,
                     signUnproven: signUnproven, dateUnproven: dateUnproven)
+            // A card bill payment leaving the account. The card purchases already count that money
+            // (hand-entered, or from the fatura), so it is shown but left out by default.
+            if type == .expense, suggestion.category == .creditCard {
+                switch disposition {
+                case .insert, .duplicateLikely, .duplicateInFile: disposition = .statementPayment
+                default: break
+                }
+            }
 
             planned.append(ImportRow(
                 id: row.line, rawCells: row.cells, fingerprint: fingerprint, parsed: parsed,

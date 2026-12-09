@@ -18,15 +18,16 @@ struct CleanedTitle: Equatable {
     /// "PIX", "TED", "Débito automático" — the payment rail, which is a category signal but a poor
     /// title.
     let railHint: String?
-    /// A `3/12` marker found in the description. Recorded and surfaced; NOT acted on, because
-    /// creating real installment rows would hand inferred data to the series machinery.
+    /// A `3/12` marker found in the description. A fatura row with one becomes installment 3 of 12
+    /// of a real series (`ImportInstallmentLinker`). An extrato or CSV row only keeps it in its title.
     let installmentHint: InstallmentHint?
     /// A trailing document or authorisation number, removed from the title but retained so a row can
     /// still be traced back to the statement.
     let strippedDocId: String?
 
-    /// The title written to the ledger. B6: it keeps the " n/m" marker, so a later export of the
-    /// same installment matches it exactly (Android does the same). The review list shows `title`.
+    /// The title written to the ledger for a row that is NOT stored as an installment (extrato, CSV).
+    /// B6: it keeps the " n/m" marker, so a later export of the same installment matches it exactly
+    /// (Android does the same). A fatura installment is saved as `title` with real series fields.
     var ledgerTitle: String {
         guard let hint = installmentHint else { return title }
         return "\(title) \(hint.index)/\(hint.total)"
@@ -134,6 +135,14 @@ enum TitleCleaner {
         else { return nil }
 
         if let full = Range(match.range, in: text) { text.removeSubrange(full) }
+        // What the marker leaves behind: "Loja - Parcela 3/10" → "Loja". The separators are
+        // trimmed by the caller; the word is only dropped when something comes before it.
+        if let word = try? NSRegularExpression(
+            pattern: #"[\s\-–—·:|]+(?:parcela|parcelas|parc\.?)\s*$"#, options: .caseInsensitive),
+           let found = word.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+           let range = Range(found.range, in: text) {
+            text.removeSubrange(range)
+        }
         return InstallmentHint(index: index, total: total)
     }
 

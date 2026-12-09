@@ -60,6 +60,7 @@ enum PDFImportEngine {
             rows: rows, schema: schema(for: info.kind), confidence: confidence, source: source,
             fingerprint: { fingerprints[$0.line - 1] })
         plan.document = info
+        if info.kind == .fatura { plan.rows = plan.rows.map(Self.faturaRow) }
         return plan
     }
 
@@ -115,5 +116,33 @@ enum PDFImportEngine {
             return DeterministicIdentity.v5(
                 "pdfimport|\(info.bank)|\(info.accountLast4 ?? "")|\(key)|\(n)")
         }
+    }
+
+    /// Fatura words that name the card bill being paid, folded.
+    static let faturaPaymentWords = ["pagamento recebido", "pagamento de fatura", "pagamento fatura", "pagto fatura"]
+
+    /// Fatura-only row rules:
+    /// - money in that pays the bill ("Pagamento recebido") is shown but left out by default: it is
+    ///   the payment of the previous bill, not a refund, and the user logged that payment already;
+    /// - a charge with an n/m hint is acted on (stored as a real installment), so the "hint ignored"
+    ///   warning does not apply to it.
+    static func faturaRow(_ row: ImportRow) -> ImportRow {
+        guard let parsed = row.parsed else { return row }
+        var disposition = row.disposition
+        var warnings = row.warnings
+        if parsed.signedCents > 0 {
+            let folded = parsed.title.raw.normalizedForSearch()
+            if faturaPaymentWords.contains(where: folded.contains) {
+                switch disposition {
+                case .insert, .duplicateLikely, .duplicateInFile: disposition = .statementPayment
+                default: break
+                }
+            }
+        } else if parsed.title.installmentHint != nil {
+            warnings.removeAll { $0 == .installmentHintIgnored }
+        }
+        return ImportRow(
+            id: row.id, rawCells: row.rawCells, fingerprint: row.fingerprint, parsed: parsed,
+            disposition: disposition, categorySuggestion: row.categorySuggestion, warnings: warnings)
     }
 }

@@ -58,6 +58,10 @@ enum Disposition: Equatable {
     /// same price is an ordinary Tuesday, and collapsing them silently loses one.
     case duplicateInFile(firstRowId: Int)
     case alreadyImported
+    /// A card bill payment ("Pagamento de fatura" in an extrato, "Pagamento recebido" in a fatura).
+    /// Shown but left out by default: the card purchases already count that money, so importing the
+    /// payment too would count it twice. The user can still include it.
+    case statementPayment
     case needsDecision(RowDecision)
     case failed(RowError)
 
@@ -71,7 +75,7 @@ enum Disposition: Equatable {
         // visible duplicate the user removes in two taps.
         case .duplicateLikely:
             return true
-        case .duplicateExact, .alreadyImported, .needsDecision, .failed:
+        case .duplicateExact, .alreadyImported, .statementPayment, .needsDecision, .failed:
             return false
         }
     }
@@ -117,7 +121,7 @@ struct ImportPlan {
     let confidence: InferenceConfidence
     /// EVERY row in file order, including the ones that failed. A row that vanishes from the review
     /// is a row the user cannot reason about.
-    let rows: [ImportRow]
+    var rows: [ImportRow]
     /// The rows as the engine first read them, kept so a re-plan never re-reads the bytes (B7).
     var table: ImportTable? = nil
     /// PDF only: what the statement says about itself (kind, bank, period, printed totals).
@@ -217,7 +221,12 @@ extension ImportPlan {
 
             let type = resolveType(parsed: parsed, override: override)
             let category = resolveCategory(row: row, override: override)
-            let title = override?.title ?? parsed.title.ledgerTitle
+            // B6 (Arthur, 2026-12-09): a fatura charge with "3/10" is saved as "Loja" AND as
+            // installment 3 of 10 of a real series. Everything else keeps the marker in its title.
+            let installment = document?.kind == .fatura && type == .expense
+                ? parsed.title.installmentHint : nil
+            let title = override?.title
+                ?? (installment != nil ? parsed.title.title : parsed.title.ledgerTitle)
             let date = override?.date ?? parsed.date
 
             importable.append(ImportableRow(
@@ -225,7 +234,8 @@ extension ImportPlan {
                     title: title, category: category, type: type,
                     date: date, cents: parsed.signedCents),
                 fingerprint: row.fingerprint,
-                sourceLine: row.id))
+                sourceLine: row.id,
+                installment: installment))
         }
 
         return ResolvedImport(rows: importable, skippedCount: skipped, failedCount: failed)
@@ -245,7 +255,7 @@ extension ImportPlan {
             return overrides.includeLikelyDuplicates
         case .duplicateExact:
             return overrides.includeExactDuplicates
-        case .alreadyImported:
+        case .alreadyImported, .statementPayment:
             return false
         case .needsDecision:
             // Resolvable by overriding the type; otherwise it stays out.

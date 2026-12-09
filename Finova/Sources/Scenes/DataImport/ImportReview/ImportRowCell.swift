@@ -184,6 +184,8 @@ final class ImportRowCell: UITableViewCell {
             parts.append("import.review.badge.duplicateInFile".localized)
         case .alreadyImported:
             parts.append("import.review.badge.alreadyImported".localized)
+        case .statementPayment:
+            parts.append("import.review.badge.statementPayment".localized)
         case .needsDecision(.ambiguousSign):
             parts.append("import.review.badge.ambiguousSign".localized)
         case .needsDecision(.ambiguousDate):
