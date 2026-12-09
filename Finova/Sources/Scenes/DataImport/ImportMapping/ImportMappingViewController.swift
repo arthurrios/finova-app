@@ -82,6 +82,16 @@ final class ImportMappingViewController: UIViewController {
 
     override func loadView() { view = contentView }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        showImportNavigationBar(animated: animated)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        hideImportNavigationBarIfLeaving(animated: animated)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "import.mapping.title".localized

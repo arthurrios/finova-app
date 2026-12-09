@@ -51,8 +51,14 @@ final class ImportReviewViewController: UIViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        showImportNavigationBar(animated: animated)
         // Back from "Create card": the new card may match the printed digits.
         viewModel.refreshCards()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        hideImportNavigationBarIfLeaving(animated: animated)
     }
 
     private func bindViewModel() {

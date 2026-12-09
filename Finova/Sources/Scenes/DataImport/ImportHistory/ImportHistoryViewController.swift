@@ -48,7 +48,13 @@ final class ImportHistoryViewController: UIViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        showImportNavigationBar(animated: animated)
         viewModel.refresh()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        hideImportNavigationBarIfLeaving(animated: animated)
     }
 
     @objc private func refresh() { viewModel.refresh() }
