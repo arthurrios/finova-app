@@ -806,28 +806,48 @@ PDFs, so the app never asks them to.
    and C6 (plus BTG, Arthur's own bank) get profiles from PDFs of people Arthur knows. Those PDFs
    stay outside git in `~/FinovaPrivateFixtures/<bank>/` and are read only on Arthur's Mac.
    Committed tests use code-made fakes of each layout, as §8.2 says.
-3. **Accuracy per bank: an opt-in, tiny count.** If the user turns it on, after each PDF import
-   the app sends one message with exactly these fields: bank id, "total matched: yes/no", app
-   version. No document, no text, no names, no amounts, no dates, no user id. The setting shows
-   the exact payload before the user turns it on, for example
-   `{"bank":"nubank","matched":true,"app":"2.0.0"}`. Default: off. Where it is sent, two options:
-   - **Option A (recommended): one small Cloud Function in the repo's existing `functions/`.**
-     A plain HTTPS POST, with no Firebase SDK call and no login token attached. The function
-     only adds 1 to an aggregate counter per (bank, matched, app version); it keeps no row per
-     message. The in-app accuracy figures come back through Remote Config, which both apps
-     already use. No new SDK in the apps, and what is sent is exactly what the user saw.
-   - **Option B: Firebase Analytics custom event.** Ready dashboards, but it adds the Analytics
-     SDK to both apps, and that SDK sends its own fields (an app instance id, device model,
-     country) on top of ours. So the user would not see the whole payload. Not recommended.
-   Our own test-file score (committed fakes and variants, §8.2) is shown until a bank has enough
-   counts (proposal: 30).
+3. **Accuracy per bank: an opt-in, tiny count.** If the user turns it on, the app sends one
+   message per statement with exactly these fields: bank id, kind (extrato or fatura), "matched:
+   yes/no", app version. "Matched" is the §5 reconciler's result: yes when its status is Match
+   (for an extrato that is the balance chain or the in/out totals the statement prints; for a
+   fatura, the bill total), no when it is Mismatch. A statement that prints no total sends
+   nothing. No document, no text, no names, no amounts, no dates, no user id. Example:
+   `{"bank":"nubank","kind":"fatura","matched":true,"app":"2.0.0"}`. The setting shows this
+   exact text before the user turns it on, and says that, like any internet request, the
+   phone's IP address goes with it (see below). Default: off.
+   - **One count per statement.** The phone keeps the content fingerprints (step 2) of the
+     statements it already counted, on the phone only. Importing, undoing and importing the same
+     statement again sends nothing the second time.
+   - **Where it is sent, two options:**
+     - **Option A (recommended): one small Cloud Function in the repo's existing `functions/`.**
+       A plain HTTPS POST. It needs no Firebase SDK call and no login. Firebase App Check (it
+       proves the request comes from the real app, with no user id) is required, plus a rate
+       limit per App Check token. The function rejects unknown bank ids, unknown kinds and app
+       versions that do not exist. It adds 1 to an aggregate counter in Firestore,
+       `importAccuracy/{bank}_{kind}` (fields: matched, notMatched, and the same two per app
+       version), and keeps no row per message. Every request also carries the phone's IP
+       address and a User-Agent (OS and app build): that is how the internet works, and under
+       LGPD an IP is personal data. The function never reads, logs or stores them; its own logs
+       write nothing about the request; and the Cloud Run request log for the function is
+       turned off with a Cloud Logging exclusion filter. Google still sees the IP while it
+       carries the request, as with any request the app makes today (Auth, Remote Config).
+       A scheduled function copies the totals into a Remote Config parameter once a day; both
+       apps already read Remote Config. No new SDK beyond App Check.
+     - **Option B: Firebase Analytics custom event.** Ready dashboards, but it adds the
+       Analytics SDK to both apps, and that SDK sends its own fields (an app instance id, device
+       model, country) on top of ours, and keeps them. More is sent than the user saw. Not
+       recommended.
+
 4. **The in-app bank list stays.** One list, in alphabetical order, every bank with the same
    weight, each with its accuracy figure. No link to a website and no upload. A gentle line under
    the list: "Fix rows in review to help the app learn your bank." Under it: "Bank not here? Try
    your PDF anyway. The general reader works with most bills." Wording so a low number does not
    look broken:
-   - Show a count, not a bare percent: "18 of 20 bills matched the total".
-   - Below 5 counts, show no number; show "New" instead.
+   - Which figure shows (proposal): with 30 or more user counts, the user figure ("18 of 20 bills
+     matched the total"). With fewer than 30 user counts, our own test-file score from committed
+     fakes and variants (§8.2), labelled as tests ("19 of 20 test bills matched"). With fewer
+     than 5 test files and fewer than 30 user counts, no number: "New".
+   - Show a count, not a bare percent. A count shows how small the sample is.
    - Plain levels: "Tested a lot", "Tested", "Still learning". Never "broken", "poor" or red.
    - pt-BR copy is agreed with Arthur before step 8 ships.
    **Open question:** where the list shows in the app. Proposal, to confirm with Arthur: a
