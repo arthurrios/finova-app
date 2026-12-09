@@ -39,42 +39,26 @@ final class ImportHistoryViewModel {
 
     // MARK: - Several files
 
-    /// Files picked together, still to review. One at a time: each file is read only when its turn
-    /// comes, so it is checked against the rows the files before it added. Each file is its own
-    /// import, with its own review and its own undo.
-    private var queuedFiles: [LoadedFile] = []
-    private var queueTotal = 0
-    /// The newest added row over all files of this pick. The dashboard opens on its month after
-    /// the last file.
-    private(set) var newestAddedDate: Date?
+    private var queue = ImportFileQueue<LoadedFile>()
 
-    var hasQueuedFiles: Bool { !queuedFiles.isEmpty }
-
+    var newestAddedDate: Date? { queue.newestAddedDate }
+    var hasQueuedFiles: Bool { queue.hasMore }
     /// "2 of 3" for the file under review, nil for a single file.
-    private(set) var queuePosition: (current: Int, total: Int)?
+    var queuePosition: (current: Int, total: Int)? { queue.position }
 
     func enqueue(_ files: [LoadedFile]) {
-        queuedFiles = files
-        queueTotal = files.count
-        queuePosition = nil
-        newestAddedDate = nil
+        queue.start(files)
         startNextFile()
     }
 
     /// Reads the next picked file. Does nothing when none is left.
     func startNextFile() {
-        guard !queuedFiles.isEmpty else {
-            queuePosition = nil
-            return
-        }
-        let file = queuedFiles.removeFirst()
-        queuePosition = queueTotal > 1 ? (queueTotal - queuedFiles.count, queueTotal) : nil
+        guard let file = queue.next() else { return }
         parse(file: file)
     }
 
     func noteAdded(newest: Date?) {
-        guard let newest else { return }
-        newestAddedDate = max(newestAddedDate ?? newest, newest)
+        queue.noteAdded(newest: newest)
     }
 
     func refresh() {

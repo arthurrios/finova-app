@@ -518,8 +518,9 @@ fun FinovaNavHost(
             }
             // Opens the dashboard on the newest added row's month, so the user sees what was added.
             // A month outside the carousel has no card: back to the history instead. As iOS.
-            val onFinished = {
-                viewModel.noteAdded(viewModel.state.value.newestIncludedDate)
+            // Also after a discard: when it was the last file of a pick, earlier files may have
+            // added rows, and the dashboard opens on their month.
+            val afterReview = {
                 val month = viewModel.newestAddedDate?.let { java.time.YearMonth.from(it) }
                 val index = month?.let { com.arthurrios.finova.domain.time.SeriesMonths.carouselIndex(it, java.time.YearMonth.now()) }
                 val dashboard = runCatching { navController.getBackStackEntry(Routes.DASHBOARD) }.getOrNull()
@@ -530,8 +531,12 @@ fun FinovaNavHost(
                     Unit
                 } else backToHistory()
             }
+            val onFinished = {
+                viewModel.noteAdded(viewModel.state.value.newestIncludedDate)
+                afterReview()
+            }
             com.arthurrios.finova.ui.importer.ImportReviewScreen(
-                viewModel, onDiscard = backToHistory, onFinished = onFinished,
+                viewModel, onDiscard = afterReview, onFinished = onFinished,
                 onCreateCard = { navController.navigate(Routes.cardForm()) },
             )
         }

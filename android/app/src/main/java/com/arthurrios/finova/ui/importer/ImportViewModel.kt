@@ -276,44 +276,34 @@ class ImportViewModel(
     }
 
     // The queue lives outside the state: [reset] after each file must not forget it.
-    private val queue = ArrayDeque<PickedFile>()
-    private var queueTotal = 0
-    private var currentPosition: Pair<Int, Int>? = null
+    private val queue = ImportFileQueue<PickedFile>()
+    private val currentPosition: Pair<Int, Int>? get() = queue.position
 
     /** The newest row date over all files added from this queue. The dashboard opens on its month. */
-    var newestAddedDate: java.time.LocalDate? = null
-        private set
+    val newestAddedDate: java.time.LocalDate? get() = queue.newestAddedDate
 
-    val hasQueuedFiles: Boolean get() = queue.isNotEmpty()
+    val hasQueuedFiles: Boolean get() = queue.hasMore
 
     /**
      * Starts the files one by one. Each gets its own review, so a statement of one month is checked
      * on its own. Port of ImportHistoryViewModel.enqueue on iOS.
      */
     fun enqueue(files: List<PickedFile>) {
-        queue.clear()
-        queue.addAll(files)
-        queueTotal = files.size
-        newestAddedDate = null
+        queue.start(files)
         startNextFile()
     }
 
     /** Opens the next file. Called after a review ends, an error is closed, or a password is cancelled. */
     fun startNextFile() {
-        val next = queue.removeFirstOrNull()
-        if (next == null) { currentPosition = null; return }
-        currentPosition = if (queueTotal > 1) (queueTotal - queue.size) to queueTotal else null
-        when (next) {
+        when (val next = queue.next()) {
+            null -> Unit
             is PickedFile.Ready -> parse(next.file)
             is PickedFile.Unreadable -> reportPickerFailure(next.error)
         }
     }
 
     /** Remembers the newest row of a file that was added. */
-    fun noteAdded(newest: java.time.LocalDate?) {
-        if (newest == null) return
-        newestAddedDate = newestAddedDate?.let { maxOf(it, newest) } ?: newest
-    }
+    fun noteAdded(newest: java.time.LocalDate?) = queue.noteAdded(newest)
 
     fun reportPickerFailure(error: ImportError) {
         viewModelScope.launch { _messages.send(ImportMessage.Failure(error)) }

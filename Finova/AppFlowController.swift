@@ -1086,6 +1086,12 @@ extension AppFlowController: ImportFlowDelegate {
     }
 
     func dismissImport() {
+        // The last file of a multi-file pick was discarded, but earlier files were added:
+        // still open the dashboard on their newest month.
+        if let queue = importHistory?.importQueue, !queue.hasQueuedFiles, queue.newestAddedDate != nil {
+            didFinishImport(showingMonthOf: nil)
+            return
+        }
         navigationController?.popViewController(animated: true)
     }
 }
