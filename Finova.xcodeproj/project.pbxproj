@@ -504,7 +504,7 @@
 				FINOVA_AD_UNIT_SETTINGS = "ca-app-pub-3940256099942544/3986624511";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Finova/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Finova Demo";
+				INFOPLIST_KEY_CFBundleDisplayName = "Nituva Demo";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "We need permission to use FaceID for authentication";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UIRequiredDeviceCapabilities = armv7;
@@ -647,7 +647,7 @@
 				FINOVA_AD_UNIT_SETTINGS = "ca-app-pub-3940256099942544/3986624511";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Finova/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Finova;
+				INFOPLIST_KEY_CFBundleDisplayName = Nituva;
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "We need permission to use FaceID for authentication";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UIRequiredDeviceCapabilities = armv7;
@@ -687,7 +687,7 @@
 				FINOVA_AD_UNIT_SETTINGS = "ca-app-pub-8125336490526964/2720112118";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Finova/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Finova;
+				INFOPLIST_KEY_CFBundleDisplayName = Nituva;
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "We need permission to use FaceID for authentication";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UIRequiredDeviceCapabilities = armv7;

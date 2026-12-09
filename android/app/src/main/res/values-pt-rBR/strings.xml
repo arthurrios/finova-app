@@ -60,7 +60,7 @@
     <string name="validation_error_name_required">Nome é obrigatório</string>
     <string name="validation_error_passwords_do_not_match">As senhas não correspondem</string>
 
-    <string name="biometric_prompt_title">Desbloquear o Finova</string>
+    <string name="biometric_prompt_title">Desbloquear o Nituva</string>
     <string name="biometric_prompt_reason">Use a biometria para acessar seus dados financeiros com segurança</string>
     <string name="alert_cancel">Cancelar</string>
 
@@ -549,7 +549,7 @@
     <string name="notif_settings_local">Notificações Locais</string>
     <string name="notif_settings_push">Notificações Push</string>
     <string name="notif_settings_all_title">Desativar Todas</string>
-    <string name="notif_settings_all_description">Desativar todas as notificações do Finova</string>
+    <string name="notif_settings_all_description">Desativar todas as notificações do Nituva</string>
     <string name="notif_settings_transactions_title">Lembretes de Transações</string>
     <string name="notif_settings_transactions_description">Lembretes de transações agendadas (créditos e débitos)</string>
     <string name="notif_settings_negative_title">Aviso de Saldo Negativo</string>
@@ -557,7 +557,7 @@
     <string name="notif_settings_statements_title">Faturas de Cartão</string>
     <string name="notif_settings_statements_description">Lembretes para datas de vencimento de faturas</string>
     <string name="notif_settings_updates_title">Atualizações do App</string>
-    <string name="notif_settings_updates_description">Seja notificado quando uma nova versão do Finova estiver disponível</string>
+    <string name="notif_settings_updates_description">Seja notificado quando uma nova versão do Nituva estiver disponível</string>
     <string name="notif_history_title">Notificações</string>
     <string name="notif_history_clear">Limpar Tudo</string>
     <string name="notif_history_clear_title">Limpar Todas as Notificações</string>
@@ -567,7 +567,7 @@
     <string name="notif_history_yesterday">Ontem</string>
     <string name="details_label_payment_method">Método de pagamento</string>
     <string name="update_title">Atualização Disponível</string>
-    <string name="update_message">Uma nova versão do Finova está disponível com recursos melhorados e correções de bugs.</string>
+    <string name="update_message">Uma nova versão do Nituva está disponível com recursos melhorados e correções de bugs.</string>
     <string name="update_later">Depois</string>
     <string name="update_now">Atualizar</string>
 
@@ -789,7 +789,7 @@
     <string name="import_review_error_zero_amount">Valor é zero</string>
     <string name="import_review_section_duplicates">Ignoradas como duplicadas</string>
     <string name="import_review_section_statement_payments">Pagamentos de fatura</string>
-    <string name="import_review_section_statement_payments_footer">Deixados de fora: as compras do cartão já contam esse dinheiro. Inclua um só se essas compras não estiverem no Finova.</string>
+    <string name="import_review_section_statement_payments_footer">Deixados de fora: as compras do cartão já contam esse dinheiro. Inclua um só se essas compras não estiverem no Nituva.</string>
     <string name="import_review_badge_statement_payment">Pagamento de fatura</string>
     <string name="import_review_badge_balance_break">O saldo não bate aqui. Confira esta linha.</string>
     <string name="import_review_reconcile_check_closing_balance">saldo final</string>
@@ -815,8 +815,8 @@
     <string name="import_review_card_section">Cartão</string>
     <string name="import_review_card_value">%1$s •••• %2$s</string>
     <string name="import_review_section_card_mismatch">Final %1$s: as linhas somam %2$s. A fatura diz %3$s.</string>
-    <string name="import_review_section_not_on_bill">No Finova, fora da fatura do banco</string>
-    <string name="import_review_section_not_on_bill_footer">Já estão no Finova, mas a fatura do banco não lista. Nada é apagado.</string>
+    <string name="import_review_section_not_on_bill">No Nituva, fora da fatura do banco</string>
+    <string name="import_review_section_not_on_bill_footer">Já estão no Nituva, mas a fatura do banco não lista. Nada é apagado.</string>
     <string name="import_review_section_failed_footer">Estas linhas foram ignoradas. O resto não é afetado.</string>
     <string name="import_review_section_needs_decision">Precisa de uma decisão</string>
     <string name="import_review_section_needs_decision_footer">Nada neste arquivo mostra o sentido do dinheiro. Escolha abaixo, ou defina linha a linha.</string>

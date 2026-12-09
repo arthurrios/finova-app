@@ -8,13 +8,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ads keep Finova free"
+            "value": "Ads keep Nituva free"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os anúncios mantêm o Finova gratuito"
+            "value": "Os anúncios mantêm o Nituva gratuito"
           }
         }
       }
@@ -26,13 +26,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finova is free thanks to a few ads. Next, iOS asks if ads may use your activity from other apps and websites. Whatever you choose, Finova never shares your balances or transactions with advertisers."
+            "value": "Nituva is free thanks to a few ads. Next, iOS asks if ads may use your activity from other apps and websites. Whatever you choose, Nituva never shares your balances or transactions with advertisers."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Finova é gratuito graças a alguns anúncios. Em seguida, o iOS pergunta se os anúncios podem usar sua atividade em outros apps e sites. Seja qual for sua escolha, o Finova nunca compartilha seus saldos ou lançamentos com anunciantes."
+            "value": "O Nituva é gratuito graças a alguns anúncios. Em seguida, o iOS pergunta se os anúncios podem usar sua atividade em outros apps e sites. Seja qual for sua escolha, o Nituva nunca compartilha seus saldos ou lançamentos com anunciantes."
           }
         }
       }
@@ -14287,13 +14287,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Get notified when a new version of Finova is available"
+            "value": "Get notified when a new version of Nituva is available"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seja notificado quando uma nova versão do Finova estiver disponível"
+            "value": "Seja notificado quando uma nova versão do Nituva estiver disponível"
           }
         }
       }
@@ -14355,13 +14355,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Turn off all notifications from Finova"
+            "value": "Turn off all notifications from Nituva"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Desativar todas as notificações do Finova"
+            "value": "Desativar todas as notificações do Nituva"
           }
         }
       }
@@ -19921,13 +19921,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A new version of Finova is available with improved features and bug fixes."
+            "value": "A new version of Nituva is available with improved features and bug fixes."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uma nova versão do Finova está disponível com recursos melhorados e correções de bugs."
+            "value": "Uma nova versão do Nituva está disponível com recursos melhorados e correções de bugs."
           }
         }
       }
@@ -28539,13 +28539,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "In Finova, not on the bank bill"
+            "value": "In Nituva, not on the bank bill"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "No Finova, fora da fatura do banco"
+            "value": "No Nituva, fora da fatura do banco"
           }
         }
       }
@@ -28557,13 +28557,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "These are already in Finova, but the bank bill does not list them. Nothing is deleted."
+            "value": "These are already in Nituva, but the bank bill does not list them. Nothing is deleted."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Já estão no Finova, mas a fatura do banco não lista. Nada é apagado."
+            "value": "Já estão no Nituva, mas a fatura do banco não lista. Nada é apagado."
           }
         }
       }
@@ -28737,13 +28737,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Left out: your card purchases already count this money. Include one only if those purchases are not in Finova."
+            "value": "Left out: your card purchases already count this money. Include one only if those purchases are not in Nituva."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deixados de fora: as compras do cartão já contam esse dinheiro. Inclua um só se essas compras não estiverem no Finova."
+            "value": "Deixados de fora: as compras do cartão já contam esse dinheiro. Inclua um só se essas compras não estiverem no Nituva."
           }
         }
       }
