@@ -1,18 +1,25 @@
 # Cloud sync plan
 
-Status: plan only. No app code. Written 2026-12-09.
+Status: plan only. No app code. Written 2026-12-09, updated the same day.
 
-Goal: the same data on iPhone and iPad. Android too, if we can.
-Hard rule: sync must never lose money data.
+Goal: the same data on iPhone and iPad. Android between Android devices too.
+Hard rules:
+- Sync must never lose money data.
+- The data lives on the user's devices and in the **user's own** cloud space. Not on our server.
+- Sync costs Arthur nothing.
 
 ---
 
 ## 0. Short answer
 
-- Pick **B: Firebase Firestore**. Reasons are in section 9.
+- **iPhone and iPad: CloudKit**, in the user's own iCloud. Use Apple's `CKSyncEngine`.
+- **Android: Google Drive "app data folder"**, in the user's own Google Drive.
+  A hidden folder that only our app can read and write.
+- Both cost us US$0. Both keep the data owned by the user. We can not read it.
+- The local database stays the main copy on every device. The cloud only carries changes.
 - The old sync did not fail because of CloudKit. It failed because of its **merge rules**.
-  So the most important part of this plan is the same for A and B: sections 2 to 4.
-- Build in small steps. Each step ships alone. Sync is the last thing to turn on.
+  So sections 2 to 4 are the most important part. They are the same on both platforms.
+- iPhone ↔ Android sync is **not** in version 1. Section 8 shows how it can come later.
 
 ---
 
@@ -35,6 +42,7 @@ iOS:
   `is_deleted`, `updated_at`, `ck_record_id`, `sync_status`, `rev`. Nothing writes sync state now.
 - `DBHelper.snapshotDatabase(tag:)` makes a full copy of the database with `VACUUM INTO`.
   This is a good start for backups. There is no restore screen.
+- Minimum iOS is 17.6, so `CKSyncEngine` (iOS 17+) is available.
 
 Android:
 - Room database, one file per signed-in user (`UserDatabaseProvider`).
@@ -42,9 +50,9 @@ Android:
   `budget_allocations`, `recurring_exclusions`, `user_settings` (balance offset).
 - **No `uuid` column. No `updated_at` on transactions. Most deletes are hard deletes**
   (`DELETE FROM transactions WHERE id IN (...)`). Links between rows use local integer ids.
-- Login has email and Google only. **No Sign in with Apple on Android.**
+- Login has email and Google only.
 
-So both apps need work before any sync can be safe. Android needs more.
+So both apps need local work before any sync can be safe. Android needs more.
 
 ---
 
@@ -73,6 +81,7 @@ What happened:
 - A missing local clock does **not** mean "cloud wins". If the values differ, keep local,
   stamp it with a new clock, and log it.
 - The cloud never writes a whole row over a local row. It only writes the fields it wins.
+  This includes `serverRecordChanged`: merge field by field, then send again.
 
 ### Cause 2. Deletes ran before the device had all the data
 
@@ -106,10 +115,12 @@ What happened:
   group (`5027dacb`).
 
 **Rule R3 — one row, one key, one place.**
-- The key of a row is its `uuid`. The full cloud path is `users/{uid}/{table}/{uuid}`.
-- There is exactly one cloud copy of each row. No zones, no projections, no copies.
-- Every lookup and every delete uses the full key. A tombstone keeps its key forever and is
-  never reused for another row.
+- The key of a row is its `uuid`.
+- CloudKit: **one** private custom zone (`FinovaSync`). Record name = `<table>-<uuid>`.
+  No shared zones, no projections, no copies. Code always uses the full `CKRecord.ID`
+  (zone + name), never the name alone.
+- Drive: one folder per Finova account, and each row's key is its uuid (section 5.2).
+- A tombstone keeps its key forever and is never reused for another row.
 - **Family groups are not in this plan.** They come later, with their own plan.
 
 ### Cause 4. Repair passes fought each other
@@ -157,7 +168,11 @@ What happened:
 
 **Rule R6 — no silent failure.**
 - Every database write checks its result. A failed write stops the batch.
-- The pull position (cursor) is saved in the **same** database transaction as the rows it covers.
+- The sync position (CloudKit engine state, or the Drive read position) is saved in the
+  **same** database transaction as the rows it covers.
+- CloudKit schema: the record types and fields are fixed in the wire format (step 1) and
+  deployed to Production **before** any build writes them. New app fields go inside existing
+  fields where possible (see 3.1), so we almost never need a new CloudKit field.
 - Sync errors show in a "Sync status" screen with a plain message and the last good sync time.
 
 ### Cause 7. Tests ran on real data
@@ -170,7 +185,7 @@ What happened:
 
 ---
 
-## 3. Merge rules
+## 3. Merge rules (same on iOS and Android)
 
 ### 3.1 What a synced row looks like
 
@@ -184,18 +199,22 @@ Each synced row has, next to its normal columns:
 | `dirty_fields` | Fields changed here and not yet sent. |
 | `schema` | Wire format version that wrote the row. |
 
-One cloud document holds the field values, `field_clocks`, `deleted`, `schema`, and
-`server_time` (set by the server on each write, used only for the pull cursor).
+On the wire, one **change** is the same on both platforms:
+`table`, `uuid`, the changed field values, their clocks, `deleted`, `schema`, `device`.
 
-### 3.2 How one inbound row is applied
+- CloudKit: one `CKRecord` per row. Plain fields for values, plus `fieldClocks` (one string)
+  and `deleted` and `schema`.
+- Drive: changes are lines in JSON files (section 5.2).
 
-For each field in the inbound document:
+### 3.2 How one inbound change is applied
+
+For each field in the inbound change:
 1. Read the local clock for that field.
 2. If the inbound clock is newer, write the inbound value and clock.
 3. If the local clock is newer, keep local. Mark the field dirty, so the cloud gets the newer value back.
 4. If the clocks are equal, do nothing.
 
-The whole row is applied in one local database transaction, together with the cursor.
+The whole batch is applied in one local database transaction, together with the sync position.
 After the transaction, run the same side jobs a local edit runs: notification reconcile
 (see the notification lifecycle note), cache reset, balance refresh.
 
@@ -211,10 +230,11 @@ After the transaction, run the same side jobs a local edit runs: notification re
 
 ### 3.4 Never a bulk delete
 
-- The sync code has **no** function that deletes many cloud documents. It also has no
-  function that deletes a cloud document at all. Only tombstones.
-- The only hard delete of cloud data is "Delete my cloud data" or "Delete my account".
-  It runs on the server, needs a typed confirmation, and takes a local backup first.
+- The sync code has **no** function that deletes CloudKit records. Only tombstones.
+- On Drive, a device may delete only its **own old change files**, and only after it wrote a
+  snapshot that holds the same data (section 5.2). It never deletes another device's files.
+- The only full delete of cloud data is "Delete my sync data" in Settings. It needs a typed
+  confirmation and takes a local backup first. It never touches local rows.
 - **Brake:** if one inbound batch would set `deleted = true` on more than 50 rows, or on more
   than 20 % of live rows, sync takes a backup, stops, and asks the user:
   "Another device deleted 214 items. Apply this?" Yes / Not now.
@@ -225,7 +245,7 @@ After the transaction, run the same side jobs a local edit runs: notification re
 - First sync, local empty, cloud has data: download. Push nothing that deletes.
 - First sync, both have data: take a backup, then merge both sides by uuid (union).
   Rows with derived uuids join by themselves. Other rows stay separate.
-  Show the user: "Merged 1,204 items from this device and 980 from the cloud." with a link to the backup.
+  Show the user: "Merged 1,204 items from this device and 980 from iCloud." with a link to the backup.
 - There is no "replace this device with the cloud" button. There is "Restore a backup"
   (section 4), which is local and explicit.
 
@@ -240,8 +260,10 @@ After the transaction, run the same side jobs a local edit runs: notification re
 - **Balance offset.** A synced setting with its own clock. A new device never sends its default `0`.
 - **Statement totals.** These are a cache. Do not sync them. Each device computes them from rows.
 - **Notifications.** Every inbound change runs the same reconcile as a local change.
-- **Older app versions.** A device writes only the fields it knows (`set` with merge).
-  It never removes fields it does not know. So a newer device's data survives an older device.
+- **Older app versions.** A device keeps fields it does not know and never clears them.
+  So a newer device's data survives an older device.
+- **Account switch.** The sync space is tied to the Finova account (section 5).
+  Data of one Finova account never goes to the cloud space of another.
 
 ---
 
@@ -252,7 +274,7 @@ After the transaction, run the same side jobs a local edit runs: notification re
 - Before the first sync on this device.
 - Before a first-sync merge when both sides have data.
 - Before an inbound batch that hits the brake in 3.4.
-- Before a user-run repair, a restore, or "Delete my cloud data".
+- Before a user-run repair, a restore, or "Delete my sync data".
 - Once a day while sync is on, if anything changed.
 
 ### How
@@ -282,69 +304,60 @@ Settings → **Backups**:
 
 ---
 
-## 5. Option A and option B
+## 5. Where the data goes
 
-| | A. CloudKit | B. Firestore |
+Both options are free for us and keep the data in the user's own account.
+
+| | iPhone / iPad: CloudKit | Android: Google Drive app data folder |
 |---|---|---|
-| Devices | iPhone, iPad, Mac | iPhone, iPad, Android, web later |
-| Login | The user's iCloud | Firebase Auth, which the app already uses |
-| Who stores the data | Apple, in the user's iCloud. We can not read it. | Google, in **our** Firebase project. We are responsible for it. |
-| Cost to us | Free. Uses the user's iCloud space. | Free at first. Grows with users (below). |
-| LGPD duties | Small. We do not hold the data. | Real duties (below). |
-| Offline | We write it all, or use `CKSyncEngine` (iOS 17+, our minimum is 17.6). | SDK has an offline cache and an offline write queue. |
-| Schema changes | A new field must be deployed to production **before** any build writes it, or every save fails. This hurt us before. | No schema. Old and new fields live together. |
-| Local test setup | CloudKit **Development** environment. Real Apple servers, test Apple IDs on simulators. Hard to reset or script. | **Firebase Emulator Suite** runs on the Mac. No network. Reset in one command. Easy to script. |
-| Security | Apple handles it. | We must write Security Rules and test them. |
-| Family groups later | CKShare, the hard part of the old code. | Shared paths and rules. Simpler, but still a separate plan. |
+| Where | User's iCloud, private database | User's Google Drive, hidden app folder |
+| Space used | User's iCloud space | User's Drive space (15 GB free) |
+| Cost to us | US$0 | US$0 (Drive API has no charge) |
+| Can we read it? | No | No (only the app on the user's phone, with the user's login) |
+| Data shape | Records (one per row) | Files (lists of changes) |
+| "Something changed" signal | Push from Apple | None. The app checks when it opens and every 15–30 min in the background. |
+| Login needed | iCloud on the device | Google sign-in with the `drive.appdata` permission |
 
-In both options the local database stays the truth. Screens never read from the cloud SDK.
+Our privacy policy must still say that sync uses the user's iCloud or Google Drive, and that we
+do not receive the data. Because we never hold the data, the heavy LGPD duties of a server do not apply.
 
-### Cost of B (check current prices before deciding)
+### 5.1 iPhone and iPad: CloudKit with `CKSyncEngine`
 
-Firestore free quota per day: about 50,000 reads, 20,000 writes, 20,000 deletes, 1 GiB stored.
-Paid prices are about US$0.06 per 100,000 reads, US$0.18 per 100,000 writes, and
-US$0.18 per GiB per month. The São Paulo region costs a bit more.
+- `CKSyncEngine` is Apple's sync helper. It handles change tokens, paging, retries and push.
+  We do not write a sync engine by hand again.
+- We give it our changes (from `dirty_fields`) and apply what it hands us with the merge rules in section 3.
+- Its saved state goes into our database in the same transaction as the rows (R6).
+- One private zone, `FinovaSync`. The old zones from the 1.6.0 sync attempt are not reused.
+- The zone holds a small `owner` record with the Finova account id. If a different Finova
+  account signs in on a device with the same iCloud, sync stops and asks (case C12).
 
-Guess for one active user: 50 writes and 100 reads per day, 2,000 rows (about 2 MB).
-A new device reads all rows once.
+### 5.2 Android: Google Drive app data folder
 
-| Active users | Monthly cost (guess) |
-|---|---|
-| up to ~300 | US$0 (free quota) |
-| 1,000 | under US$10 |
-| 10,000 | about US$50–80 |
+Drive stores files. It has no records and no way to lock a file. So:
 
-Cost risk: a bug that loops writes. Fix: a daily budget alert in Google Cloud, and a remote
-**kill switch** (Remote Config) that pauses sync for all users with no app update.
+- **Each device writes only its own files.** Two devices never write the same file.
+  So one device can never overwrite another device's data.
+- Folder layout inside the app data folder:
+  - `owner.json` — the Finova account id (same check as CloudKit).
+  - `devices/<deviceId>/changes-<number>.json` — a batch of changes. Never edited after it is written.
+    The numbers only go up.
+  - `devices/<deviceId>/snapshot-<number>.json` — the full state this device knew, with clocks,
+    up to change number `<number>`.
+- **Sending:** write a new `changes-<n>.json` with the dirty fields.
+- **Receiving:** for each other device, read its files after the last number we applied.
+  Apply them with the merge rules. Save "last number applied per device" with the rows (R6).
+  Use Drive's change list (`changes.list` with a page token) so we only read new files.
+- **New device:** read the newest snapshot of each device, then the change files after it.
+  Merging a snapshot is safe, because it has clocks like any change.
+- **Cleanup:** a device may delete its own change files only when a newer snapshot of its own
+  covers them, and only when they are older than 30 days. Nothing else is ever deleted.
+- **Login:** Google sign-in with only the `drive.appdata` permission. This permission can not
+  see the user's own Drive files. Users who log in to Finova with email still connect a Google
+  account just for sync. Check with Google if this permission needs their app review before step 8.
+- **Limits:** Drive API has a free quota per minute. One user's sync uses a tiny part of it.
+  Check the quota numbers before step 8.
 
-### LGPD duties for B
-
-With B, Finova stores people's money data on a server we control. So we are the
-*controlador* (the one who decides why and how data is used). Duties:
-
-- **Legal basis:** running the service the user asked for (art. 7, V). Sync is opt-in.
-- **Privacy policy:** say what we store, where (Google Cloud, São Paulo region
-  `southamerica-east1`), why, and for how long. Update the site and the App Store / Play listings.
-- **User rights (art. 18):** in-app **Export my data** and **Delete my cloud data**.
-  Turning sync off asks: "Keep my cloud copy / Delete my cloud copy".
-  Apple and Google already require in-app account deletion; it must also delete the cloud data.
-- **Security (art. 46):** Security Rules (each user reads and writes only `users/{their uid}`),
-  App Check, no admin reads of user data, Google encryption at rest.
-- **Incidents:** tell ANPD and users within 3 working days of a breach that can cause harm
-  (Resolução CD/ANPD 15/2024). Write a one-page incident runbook.
-- **Contact person (encarregado):** a small company can probably use the small-agent rules
-  (Resolução CD/ANPD 2/2022) and give a contact channel instead. **Confirm with a lawyer**,
-  because money data may count as high risk.
-- **International transfer:** keep the database in São Paulo. Google's terms cover the rest.
-
-Money data is not "sensitive data" in LGPD terms (art. 5, II), but a leak would hurt users. Treat it as high risk.
-
-### Login on Android (B)
-
-Android has no Sign in with Apple. An iPhone user who signed up with Apple can not reach the
-same account on Android. Firebase Auth supports Apple on Android through a web flow.
-Add it before Android sync ships. Also test that one person with Google on Android and
-Apple on iPhone ends with **one** account (Firebase account linking).
+Note: Android's existing "Auto Backup" to Drive only restores a new phone once. It is not sync.
 
 ---
 
@@ -352,75 +365,92 @@ Apple on iPhone ends with **one** account (Firebase account linking).
 
 ### Rules
 
-- Development builds can **only** reach the Firebase Emulator or the test project.
-  Release builds can **only** reach the production project.
-  The app checks this at start and refuses to sync if the pair is wrong.
-- The emulator uses a project id that starts with `demo-` (for example `demo-finova`).
-  Firebase never sends a `demo-` project to real servers.
-- Test logins are made-up emulator accounts, stored in a test seed file in the repo.
-- Use the simulators that already exist: one iPhone and one iPad. Do not create new ones.
-  Android: the existing emulator.
+- **Test accounts only:** a separate test Apple ID and a separate test Google account,
+  made only for testing. Never Arthur's real accounts.
+- Use the simulators that already exist: one iPhone and one iPad. Android: the existing emulator.
+  Do not create new ones.
 - No real bank data, no real ledger, in any test or fixture.
+
+### CloudKit environments (important)
+
+- Builds run from Xcode use CloudKit **Development**. Its data is fully separate from Production.
+- **TestFlight and App Store builds use CloudKit Production.** So a TestFlight beta touches
+  Production. In the beta (step 6) use the test Apple ID on the test devices only.
+- Before the first TestFlight build, deploy the schema from Development to Production in the
+  CloudKit Console. No build may write a field that is not in Production (R6).
+
+### Do simulators work with CloudKit?
+
+Yes.
+- Sign the simulator in to the test Apple ID (Settings → Sign in). Sync then works.
+- Sign the iPhone simulator and the iPad simulator in to the **same** test Apple ID.
+  They act as two devices of one user.
+- Push from CloudKit also reaches the simulator on Apple Silicon Macs. If one is late,
+  a debug button starts a sync by hand.
+- The simulators share the Mac's network, so we can not cut the network for only one.
+  Instead, a debug button **pauses sync** on one device. That acts like "offline".
 
 ### Pieces
 
 1. **Two-device unit harness (no network).** Two separate database files, one fake cloud
    that hands out copies (not shared objects), one fake clock per device. Runs in CI on both
    platforms. The old branch's `DeviceSimulator` + `MockCloudStore` show the shape.
+   Most bugs are found here, fast, with no cloud at all.
 2. **Shared conflict fixtures.** One folder of JSON cases (`sync-fixtures/`). Each case:
    start state of device A, device B, cloud; steps; expected end state. iOS and Android tests
    both run every case. This keeps the two apps' merge code the same.
-3. **Emulator integration tests.** Start the emulator:
-   `firebase emulators:start --only auth,firestore --project demo-finova --import ./sync-fixtures/emulator-seed`.
-   iOS connects to `localhost:8080`; the Android emulator connects to `10.0.2.2:8080`.
-   An XCTest target and an Android instrumented test run the same cases against it.
-   Security Rules get their own tests in the emulator.
-4. **Manual two-device runs.** iPhone and iPad simulators plus the Android emulator, all on the
-   Firebase Emulator. A debug menu has: **Go offline / Go online** (Firestore network off/on,
-   because simulators share the Mac's network), **Clock offset** (+1 hour, −1 hour),
-   **Seed test ledger** (1,500 rows), and **Show sync log**.
+3. **Fake cloud per platform.** iOS: a fake behind the same protocol as `CKSyncEngine`'s
+   inputs and outputs. Android: a fake Drive folder (files in a temp directory).
+4. **Real-cloud runs, by hand.** iPhone + iPad simulators on CloudKit Development with the test
+   Apple ID. Android emulator(s) on the test Google account. A debug menu has:
+   **Pause sync / Resume sync**, **Sync now**, **Clock offset** (+1 hour, −1 hour),
+   **Seed test ledger** (1,500 rows), **Show sync log**, and **Wipe test sync data**
+   (Development / test account only; this button does not exist in Release builds).
 
 ### Scripted conflict cases
 
 | # | Case | Steps | Must end with |
 |---|---|---|---|
-| C1 | Same row, different fields, offline | A and B offline. A edits amount. B edits title. Both online. | Both edits on both devices. |
-| C2 | Same row, same field, offline | A sets 50, then B sets 70 (later). Both online in reverse order. | 70 on both devices. |
+| C1 | Same row, different fields, offline | A and B paused. A edits amount. B edits title. Both resume. | Both edits on both devices. |
+| C2 | Same row, same field, offline | A sets 50, then B sets 70 (later). Both resume in reverse order. | 70 on both devices. |
 | C3 | Fast clock | A's clock +1 hour. B edits after A. | B's edit wins (HLC, not wall clock). |
-| C4 | Delete vs edit | A deletes. B edits same row. Both online. | Deleted on both. In Recently deleted with B's edit. Bring back works on both. |
+| C4 | Delete vs edit | A deletes. B edits same row. Both resume. | Deleted on both. In Recently deleted with B's edit. Bring back works on both. |
 | C5 | First sync, both sides have data | A and B both have rows, plus the same recurring series generated on each. | Union. No duplicate months. Backup on both. |
 | C6 | First sync, cloud empty | A has 1,500 rows. Cloud empty. | All rows in the cloud. Nothing deleted. |
 | C7 | New empty device | Cloud has 1,500 rows. B is new. Kill B during the pull. Reopen. | B ends with 1,500 rows. B sent no delete, no balance, no generated row before the pull ended. |
 | C8 | Paging | Cloud has 1,500 rows. | Pull count = 1,500. |
-| C9 | Network drop mid-push | Push 300 rows. Drop network at row 150. Reconnect. | 300 rows in the cloud, no duplicates. |
+| C9 | Drop mid-send | Send 300 rows. Kill the app at about row 150. Reopen. | 300 rows in the cloud, no duplicates. |
 | C10 | Mass delete brake | A deletes 200 rows. B pulls. | B takes a backup and asks before applying. |
 | C11 | Restore to all devices | A restores an old backup, "All devices". | Restored rows win on B. Rows not in the backup still exist. |
-| C12 | Account switch | Sign out of X, sign in as Y on A. | No row of X goes to Y's cloud. |
-| C13 | Recurring on two devices | A creates a series. B, offline, opens future months. Both online. | One row per month. |
+| C12 | Account switch | Sign out of Finova account X, sign in as Y, same iCloud / Google. | No row of X goes to Y. Sync stops and asks. |
+| C13 | Recurring on two devices | A creates a series. B, paused, opens future months. Both resume. | One row per month. |
 | C14 | Notification follow-up | A changes a due date. | B's reminder moves. |
 | C15 | Duplicate cleanup on both | Both devices run it on the same duplicates. | Same survivor. Only one tombstone each. |
 | C16 | Balance offset | B is new, default offset 0. | A's real offset stays. |
 | C17 | Older app | B runs an older build with fewer fields. B edits a row. | A's newer fields keep their values. |
 | C18 | Big cloud change | Cloud sends changes to 40 % of rows. | Backup taken before applying. |
+| C19 | Drive cleanup (Android) | A writes a snapshot and old change files age out. B was offline 40 days. | B catches up from A's snapshot. Nothing lost. |
+| C20 | iCloud off (iOS) | User signs out of iCloud on A. | Local data stays. Sync shows "iCloud is off". Nothing deleted. |
 
 ---
 
 ## 7. Steps
 
-Each step ships on its own, and the app works after each one. Sync is off for users until step 7.
+Each step ships on its own, and the app works after each one. Sync is off for users until it is ready.
 Start after the 2.0 tables (wallets, custom categories) are stable, so they are part of the wire format.
+New features ship as minor versions (x.y.0).
 
 ### Step 1 — Wire format spec
-- Write `docs/sync-wire-format.md`: every synced table, every field, its type, uuid links,
-  derived uuid rules, the HLC format.
-- Ships: a document. **Risk: low.** Risk is a wrong spec. Fix: review it against both apps' tables.
+- Write `docs/sync-wire-format.md`: every synced table and field, uuid links, derived uuid rules,
+  the HLC format, the change format, the CloudKit record types, the Drive file layout.
+- **Risk: low.** Risk is a wrong spec. Fix: review it against both apps' tables.
 
 ### Step 2 — Backups and restore screen (iOS + Android)
 - Section 4, without the sync parts. Useful today, even with no sync.
 - **Risk: medium.** Swapping the database file while the app runs can corrupt it.
   Fix: close the database, swap, restart the data layer. Test on the Demo build.
 
-### Step 3 — Local identity and tombstones
+### Step 3 — Local identity and tombstones (iOS + Android)
 - Android: Room migration to version 5. Add `uuid`, `deleted`, `field_clocks`, `dirty_fields`
   to every synced table. Fill `uuid` for old rows. Links get uuid columns. Hard deletes become
   tombstones. `recurring_exclusions` become tombstones on generated rows.
@@ -430,75 +460,76 @@ Start after the 2.0 tables (wallets, custom categories) are stable, so they are 
 - **Risk: high.** A migration runs on every user's real data. Fix: automatic backup before the
   migration; migration tests on copies of the Demo database; release to a small group first.
 
-### Step 4 — Merge core and two-device harness
-- Pure code, no network: apply inbound row, choose winners, brake check.
+### Step 4 — Merge core and two-device harness (iOS + Android)
+- Pure code, no network: apply inbound changes, choose winners, brake check.
 - All cases C1–C18 in the unit harness, on both platforms, from the shared fixtures.
 - **Risk: none for users.** It is not wired to anything yet.
 
-### Step 5 — Firebase setup and transport, emulator only
-- Two Firebase projects: `test` and `production`. Firestore in `southamerica-east1`.
-- Security Rules and their tests. App Check.
-- Push: send dirty fields with `set(merge: true)`. Pull: query by `server_time`, follow all
-  pages, save the cursor with the rows. Kill switch through Remote Config.
-- Only reachable from a hidden debug switch, only against the emulator.
-- Add Sign in with Apple on Android.
-- **Risk: low for users** (hidden). Risk of wrong rules. Fix: rules tests must pass in CI.
+### Step 5 — iOS: CloudKit with `CKSyncEngine`, Development only
+- Define the zone and record types. Wire `CKSyncEngine` to the merge core.
+- Only reachable from a hidden debug switch.
+- Run all cases on the iPhone + iPad simulators with the test Apple ID.
+- **Risk: low for users** (hidden). Risk: CloudKit behaves differently from the fake.
+  Fix: the by-hand runs in section 6.
 
-### Step 6 — Closed beta with test accounts
-- TestFlight and Play internal testing, test project only, test accounts only.
-- Run every scripted case on real devices. Watch the sync log.
+### Step 6 — iOS: closed beta
+- Deploy the schema to Production. TestFlight, test Apple IDs only.
+- Run every case on real devices for two weeks with no data issue.
 - Then Arthur may try it on his own data, but only after he exports a backup file to his Mac.
-- **Risk: medium.** Real devices show timing bugs the emulator does not. Fix: backups, kill switch,
-  stay in this step until two weeks pass with no data issue.
+- **Risk: medium.** Real devices show timing bugs. Fix: backups, the brake, a remote switch
+  that turns sync off (a small JSON file on the Nituva website that the app reads; free).
 
-### Step 7 — LGPD work, then public opt-in
-- Privacy policy, Export my data, Delete my cloud data, incident runbook, lawyer check.
-- Then release with sync **off by default**, labelled Beta, opt-in from Settings.
-  The opt-in screen shows the first-sync backup.
-- New feature, so it ships as a minor version (x.y.0).
-- **Risk: medium.** Fix: kill switch, budget alert, automatic backups, a "Sync status" screen
-  users can screenshot for support.
+### Step 7 — iOS: public, opt-in
+- Sync **off by default**, labelled Beta, turned on in Settings. The opt-in screen shows the
+  first-sync backup. Privacy policy line added.
+- **Risk: medium.** Fix: same as step 6, plus a "Sync status" screen for support.
 
-### Step 8 — Later, each with its own plan
+### Step 8 — Android: Google Drive, hidden
+- Google sign-in with `drive.appdata`. Drive transport from section 5.2, wired to the same merge core.
+- Fake Drive tests for every case, plus C19. Then by-hand runs on the Android emulator with the
+  test Google account (two emulators or emulator + a spare phone as two devices).
+- Check Google's app review rules for the permission.
+- **Risk: low for users** (hidden). Risk: Drive file listing is slow or late.
+  Fix: the device-owned files make lateness safe; it only delays sync.
+
+### Step 9 — Android: beta, then public opt-in
+- Play internal testing with test accounts, then public, off by default.
+- **Risk: medium.** Same fixes as steps 6 and 7.
+
+### Step 10 — Later, each with its own plan
+- iPhone ↔ Android (section 8).
 - Family groups.
-- A Security Rule that rejects a field write with an older clock (server-side guard).
-- End-to-end encryption of titles and notes.
 - Tombstone purge.
 
 ---
 
-## 8. If we pick A instead
+## 8. Later: iPhone and Android together
 
-Sections 2, 3, 4 and 7 stay the same. Changes:
-- Use `CKSyncEngine` (iOS 17+) instead of a hand-written engine. It handles change tokens,
-  paging and retries.
-- One private custom zone. No shared zones in version 1. Every key is zone + record name.
-- Put `field_clocks` in **one** string field that is deployed to production on day one, so new
-  fields never need a new schema field. Deploy the schema before any build writes to it.
-- Tests use the CloudKit Development environment with test Apple IDs on the simulators.
-  This is slower and harder to reset than the Firebase Emulator.
-- Android gets no sync. Android users keep backups and export only.
+CloudKit can not be used from Android in a good way. Drive can be used from iPhone.
+So if users ask for iPhone ↔ Android sync:
+- Let the iPhone app **also** read and write the same Drive app data folder, with the same files.
+- The change format is the same on both platforms (step 1), so the merge code needs no change.
+- iPhone then syncs with iCloud (for iPad) **and** Drive (for Android). The merge rules make
+  this safe, because applying the same change twice changes nothing.
+- This is a big step. Do it only if users ask, after steps 1–9 are stable.
 
 ---
 
-## 9. My pick: B, Firestore
+## 9. Why this choice
 
 In plain words:
 
-1. **Android too.** Arthur wants Android if possible. Only B does that. One Firebase login
-   already works on iPhone, iPad and Android.
-2. **Safer testing.** The old sync broke on real data because testing on Apple's servers was hard.
-   The Firebase Emulator runs on the Mac, has no real data, resets in one command, and lets us
-   script every conflict case. This is the biggest safety win.
-3. **No schema trap.** CloudKit failed every save when a new field was not deployed first.
-   Firestore has no such trap.
-4. **Same safety rules either way.** The data loss came from the merge rules, not from CloudKit.
-   We must write those rules ourselves in A or B. B does not add risk there.
+1. **It keeps the data with the user.** iCloud and Google Drive are the user's own space.
+   We never hold or read money data.
+2. **It is free for Arthur.** Apple and Google pay for the storage. The user's own plan covers it.
+3. **The data stays local.** The local database is the main copy. The cloud only carries changes.
+4. **It is safer than the old sync.** The data loss came from the merge rules, not from CloudKit.
+   This plan fixes the rules (section 2), adds backups (section 4), uses Apple's
+   `CKSyncEngine` instead of hand-written code, and tests on test accounts only (section 6).
+5. **Android gets sync too**, through the user's Google Drive, with the same rules.
 
-What B costs us:
-- Money: free at first, about US$50–80 a month at 10,000 active users.
-- Duties: we hold users' money data, so LGPD work is required (section 5) before public release.
-- Work: Android needs a bigger data change (step 3) and Sign in with Apple.
-
-If Arthur does not want to hold user data on our server, pick A. It is free and private,
-but iPhone and iPad only.
+What we give up:
+- No iPhone ↔ Android sync in version 1 (section 8 shows the way later).
+- Android checks for changes on a timer, not with an instant push.
+- We do not choose to use a server database such as Firestore. It would cost money as users grow
+  and make us responsible for users' money data under LGPD.
