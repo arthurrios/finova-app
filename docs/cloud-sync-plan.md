@@ -368,19 +368,45 @@ Note: Android's existing "Auto Backup" to Drive only restores a new phone once. 
 
 ### 5.3 One sync place at a time
 
-- Each Nituva account syncs to **one** place: iCloud or Google Drive. Never both at once.
-  Two places at once means two copies that can drift apart. That is the kind of risk that
-  lost data before (cause 3).
+- Each Finova account syncs to **one** place: iCloud or Google Drive. Never both at once.
+  Two places at once means two copies of the ledger that can drift apart.
 - iOS: Settings → Sync → "Sync with: iCloud / Google Drive". iCloud is the default.
   Android: Google Drive only.
-- The choice is stored in the sync place itself (`owner.json` on Drive, the `owner` record in
-  CloudKit), with the account id. A device that finds the account on the other place asks
-  before it does anything.
-- **Switch place** (for example iCloud → Drive):
-  1. Take a backup.
-  2. Stop the old place. Do not delete its data. The user may switch back.
-  3. Do a first sync to the new place (section 3.5: union, never replace).
-  4. Tell the user to switch their other devices too, and show which devices still use the old place.
+- Each place holds an owner marker with the Finova account id: the `owner` record in CloudKit,
+  `owner.json` on Drive. The marker also has `movedTo` and `movedAt` when the account left that place.
+
+**How a device finds the place (no server):**
+- A device can only read the places it can reach. An iPhone can reach iCloud, and Drive only if
+  the user signs in to Google. Android can reach only Drive.
+- **iOS, before it picks a place:** it checks iCloud. If the user picks Drive, it also checks Drive.
+  If the account is already in the other place, it asks: "Your data syncs with iCloud on another
+  device. Move everything to Google Drive?" Nothing syncs until the user answers.
+- **Android can not see iCloud.** So when Android joins Drive and Drive is empty, Android can not
+  know that an iPhone syncs this account with iCloud. Before its first sync, Android asks:
+  "Do you use Nituva on iPhone or iPad with iCloud? Switch them to Google Drive first."
+  This is a known limit. Two places can drift apart if the user ignores the question.
+  Nothing is lost (each place keeps its data, and each device keeps backups), but the devices
+  do not show the same data until the user moves all devices to Drive.
+- If this limit is not good enough, the fix is a tiny record "sync place = iCloud or Drive" on
+  the Finova account. That needs a small server record (no money data). It is not in this plan,
+  because Arthur wants no server.
+
+**Switch place** (for example iCloud → Drive), on the device that switches:
+1. Take a backup.
+2. Send all unsent changes to the old place, if it can be reached.
+3. Write the marker in the old place: `movedTo = drive`, `movedAt = now`. Do not delete the old data.
+   The user may switch back.
+4. Do a first sync to the new place (section 3.5: union, never replace).
+
+**Every other device** reads the old place's marker on its next sync. When it sees `movedTo`:
+1. It stops syncing with the old place and takes a backup.
+2. It pulls the old place one last time, so it has everything.
+3. It moves to the new place with the same first sync (union). Its own unsent edits are still
+   marked dirty in the local database, so they go to the new place. Nothing is lost.
+4. If it can not reach the new place (for example an iPad with no Google login), it shows:
+   "Your data moved to Google Drive. Sign in to Google to keep syncing." Its edits stay local
+   and dirty until then.
+
 - To sync iPhone with Android, the user puts all devices on Google Drive.
 
 ---
@@ -461,8 +487,9 @@ Yes.
 | C19 | Drive cleanup (Android) | A writes a snapshot and old change files age out. B was offline 40 days. | B catches up from A's snapshot. Nothing lost. |
 | C20 | iCloud off (iOS) | User signs out of iCloud on A. | Local data stays. Sync shows "iCloud is off". Nothing deleted. |
 | C21 | iPhone + Android on Drive | iPhone and Android both on Drive. Run C1–C4 between them. | Same end state on both. |
-| C22 | Switch iCloud → Drive | iPhone and iPad on iCloud. iPhone switches to Drive, iPad later. | Backup on both. No row lost or doubled. iCloud data still there. |
-| C23 | Two places by mistake | iPhone on iCloud. iPad tries to pick Drive for the same account. | iPad sees the account's place is iCloud and asks first. Nothing syncs until the user picks. |
+| C22 | Switch iCloud → Drive | iPhone and iPad on iCloud. iPad is paused. iPad edits a row. iPhone switches to Drive. iPad resumes. | iPad sees the marker, takes a backup and moves to Drive. iPad's edit reaches Drive and the iPhone. No row lost or doubled. iCloud data still there. |
+| C23 | Two places by mistake (iOS) | iPhone on iCloud. iPad picks Drive for the same account. | iPad checks iCloud, finds the account there, and asks first. Nothing syncs until the user answers. |
+| C24 | Android joins, iPhone on iCloud | iPhone on iCloud. Android turns on Drive sync. Drive is empty. | Android shows the "switch your iPhone first" question before its first sync. (Known limit: Android can not check iCloud.) |
 
 ---
 
@@ -531,7 +558,7 @@ New features ship as minor versions (x.y.0).
 ### Step 10 — iOS: Google Drive option
 - The Drive transport from section 5.2 on iOS, with the same files as Android.
 - The "Sync with: iCloud / Google Drive" choice and the switch flow (section 5.3).
-- Tests: the Drive fake for every case, C21–C23, then by-hand runs: iPhone simulator on Drive
+- Tests: the Drive fake for every case, C21–C24, then by-hand runs: iPhone simulator on Drive
   with the test Google account, plus the Android emulator on the same account.
 - Ships hidden first, then as opt-in, like steps 5–7.
 - **Risk: medium.** The switch flow moves a whole ledger to a new place. Fix: backup first,
