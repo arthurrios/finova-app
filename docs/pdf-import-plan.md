@@ -788,10 +788,48 @@ until step 8. iOS and Android are done in the same step so they do not drift.
 | 6 | OCR fallback for scanned pages | Vision | ML Kit v2 | M |
 | 7 | Model jobs (§4.4): rescue, second opinion, find sections + accuracy harness | iOS 26+ | — | L |
 | 7b | Same model jobs on Gemini Nano phones, if 7 shows a gain | — | ML Kit GenAI | M |
-| 8 | Turn on the import screen, "Open in Finova" from the share sheet, copy, release notes | yes | yes | S |
+| 8 | Turn on the import screen, "Open in Finova" from the share sheet, the bank list with accuracy (below), copy, release notes | yes | yes | S–M |
 
 Sizes: S = about 1 day, M = 2–3 days, L = about 1 week, with AI help. The real limit is test PDFs
 and Arthur's review time, not code.
+
+Step 8 detail — the bank list with accuracy (Arthur, 2026-12-09). Arthur chose this over both
+earlier options (an info line, or a bank-pick step). The goal is to make the feature a game: a
+user sees "for this bank, I can help improve the accuracy".
+
+1. **One list of banks, the same weight for each.** Every bank with a profile (§9 step 5: BTG,
+   Nubank, Banco do Brasil, and later ones) is shown in one list, in alphabetical order, with the
+   same row style. No bank is "recommended" or put first. Each row shows the bank's accuracy
+   figure (item 3) and its wording (item 4). Under the list: "Bank not here? Try your PDF anyway.
+   The general reader works with most bills." The import still detects the bank by itself; the
+   list is information, not a step the user must pass.
+2. **"Help improve this bank".** Each row has this action. It opens the website's help page for
+   that bank, which links to the `/limpar-pdf` cleaner (both planned in another session). The
+   page goes live only after the cleaner's safety gate passes. Until then the action is hidden,
+   not shown as a dead link. Files that people send stay outside git (§8.2): we read them
+   locally and commit only fake copies of the layout.
+3. **How we measure accuracy, with no user data leaving the phone.** Two options:
+   - **Option A (recommended): a test-file score, measured by us.** Per bank, the share of our own
+     test files that read right. "Read right" means two checks pass: the rows match the total
+     the bill prints (§5), and the rows match the hand-written expected rows. Test files are the
+     fake layout copies and their variants (§8.2) plus the real files we read locally on Arthur's
+     Mac (only the pass count is kept). The score is made by a script before each release and
+     ships as a fixed number in the app (and on the website). Nothing is read from users' phones.
+     Weak point: few files per bank, so the number moves in big steps. That is the point of the
+     game: each new file from a user (through the cleaner) adds a test.
+   - **Option B: a personal score, measured on the phone.** Each phone counts its own imports per
+     bank, and how many matched the printed total. The user sees only their own count ("Your
+     imports: 9 of 10 matched the bill"). It never leaves the phone, so there is no number for
+     all users. Good as a later add-on; it cannot be the main figure.
+4. **Risk: a low number can make a bank look broken.** Wording rules:
+   - Show a count, not a bare percent: "18 of 20 test bills read right". A count shows how small
+     the sample is.
+   - Below 5 test files, show no number. Show the label "New. Help us test it" instead.
+   - Levels with plain labels: "Tested a lot" (95% or more, at least 20 files), "Tested" (80% or
+     more), "Still learning" (below 80%). Never "broken", "poor" or a red colour.
+   - Every row ends with the action, so a low number reads as an invitation: "Help improve this
+     bank".
+   - pt-BR copy is agreed with Arthur before step 8 ships.
 
 Step 8 detail — "Open in Finova": bank apps usually SHARE a PDF. iOS: add a PDF document type /
 share extension entry. Android: an `ACTION_VIEW` / `ACTION_SEND` intent filter for
