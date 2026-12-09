@@ -19,11 +19,12 @@ emulator. They get their own section when we reach plan step 8.
 3. **CloudKit Development only.** Debug builds use the Development environment. Its data is fully
    separate from Production (App Store and TestFlight). A build-time check fails the Debug build
    if its entitlements say Production.
-4. **A new CloudKit container** for the new sync: `iCloud.com.arthurrios.Nituva`
-   (Arthur agreed on 2026-12-09). The old container `iCloud.com.arthurrios.Finova` holds records
-   from the 1.6.0 sync attempt. The new sync never opens the old container, so tests can never
-   read, change or delete those old records. A container can not be renamed or deleted later,
-   so the name uses the new app name.
+4. **A new CloudKit container** for the new sync (Arthur agreed to a new one on 2026-12-09).
+   **Name: pending, Arthur picks.** Choices: `iCloud.com.arthurrios.Nituva` (new app name; the
+   Nituva trademark is not filed yet) or `iCloud.com.arthurrios.FinanceApp.sync` (tied to the
+   bundle id, does not depend on the brand). A container can never be renamed or deleted.
+   The old container `iCloud.com.arthurrios.Finova` holds records from the 1.6.0 sync attempt.
+   The new sync never opens it, so tests can never read, change or delete those old records.
    Debug builds get their own entitlements file with
    `com.apple.developer.icloud-container-environment = Development`; Release keeps Production.
 5. **Test data only.** Each run starts from the seed command (section 4). No real bank data.
@@ -174,11 +175,15 @@ Not in CI: the simulators need an iCloud sign-in. The runner works only on Arthu
 
 1. Sign in the company iCloud account on the three simulators (section 2).
 2. Create two test Nituva logins.
-3. ~~Agree to a new CloudKit container~~ — agreed 2026-12-09. **Create it** (Claude can not log in
-   to the Apple Developer portal):
+3. ~~Agree to a new CloudKit container~~ — agreed 2026-12-09. **Pick its name** (rule 4), then
+   **create it** (Claude can not log in to the Apple Developer portal):
    1. developer.apple.com → Certificates, Identifiers & Profiles → Identifiers → filter
-      "iCloud Containers" → **+** → identifier `iCloud.com.arthurrios.Nituva`.
-   2. Identifiers → App IDs → `com.arthurrios.FinanceApp` → turn on **iCloud** (with CloudKit) →
-      Configure → tick only `iCloud.com.arthurrios.Nituva` → Save.
-   3. Do not tick the old `iCloud.com.arthurrios.Finova` container.
+      "iCloud Containers" → **+** → the chosen identifier.
+   2. Identifiers → App IDs → `com.arthurrios.FinanceApp` → look first: is **iCloud** already on,
+      and is `iCloud.com.arthurrios.Finova` ticked? **Keep the old container ticked.** Add the new
+      one next to it. Turn iCloud (with CloudKit) on if it is off → Configure → tick the new one → Save.
+      Keeping the old one is safe: the new code never opens it, and it avoids breaking signing
+      for any build that still lists it. (Shipping 1.6.2 lists no iCloud container.)
+   3. The Demo App ID `com.arthurrios.FinanceApp.demo` needs **nothing**. The Demo build has no
+      iCloud on purpose (see `Finova/FinovaDemo.entitlements`), so it can never reach real data.
    Claude adds the entitlements in the code (plan step 5), not in Xcode's capability screen.
