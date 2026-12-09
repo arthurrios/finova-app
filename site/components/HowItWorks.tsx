@@ -7,7 +7,7 @@ import dynamic from 'next/dynamic';
 import { MeshGradient, PALETTES } from './MeshGradient';
 import { PillReveal, BudgetRing } from './PillReveal';
 import { useHide } from './Hide';
-import { liveDashboard } from './three/liveDashboard';
+import { liveDashboard, dayText, type LiveControl } from './three/liveDashboard';
 
 const PhoneCanvas = dynamic(() => import('./three/Phone3D').then((m) => m.PhoneCanvas), { ssr: false });
 
@@ -49,7 +49,9 @@ export function HowItWorks({ d }: { d: Dict }) {
   const s = steps[step];
   const dur = reduce ? 0 : 0.45;
   // Step 1's screen is drawn live: its day slider moves inside the phone (and follows the mouse over it).
-  const live = useMemo(() => ({ 0: liveDashboard(d.lang, !!reduce) }), [d.lang, reduce]);
+  const control = useRef<LiveControl>({ day: null });
+  const [kbDay, setKbDay] = useState(31);
+  const live = useMemo(() => ({ 0: liveDashboard(d.lang, !!reduce, control.current) }), [d.lang, reduce]);
 
   return (
     <section className="how" id="how">
@@ -90,6 +92,21 @@ export function HowItWorks({ d }: { d: Dict }) {
             </div>
           </div>
           <div className="how-right">
+            {step === 0 && (
+              // The day slider for keyboards and screen readers; the phone shows what it picks.
+              <input
+                type="range"
+                className="how-day"
+                min={1}
+                max={31}
+                value={kbDay}
+                aria-label={d.lang === 'pt' ? 'Dia do mês no cartão' : 'Day of the month on the card'}
+                aria-valuetext={dayText(d.lang, kbDay)}
+                onChange={(e) => { const v = Number(e.target.value); setKbDay(v); control.current.day = v; }}
+                onFocus={() => { control.current.day = kbDay; }}
+                onBlur={() => { control.current.day = null; }}
+              />
+            )}
             <PhoneCanvas
               className="how-canvas"
               fov={27}

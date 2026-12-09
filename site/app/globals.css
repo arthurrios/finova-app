@@ -646,3 +646,9 @@ main { position: relative; }
 .dev-tags span.on { background: rgba(218, 75, 221, 0.2); color: #F08BF2; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 899px) { .dev-show { height: 680px; } .dev-copy { padding: 28px 24px 0; } }
+
+/* Step 1: keyboard control for the day slider drawn in the phone. Hidden until it has focus. */
+.how-day { position: absolute; z-index: 3; left: 50%; bottom: 2%; width: min(260px, 60%); translate: -50% 0; opacity: 0; pointer-events: none; accent-color: var(--magenta); }
+.how-day:focus-visible { opacity: 1; }
+/* A sideways finger drag over the phone moves the slider; up and down still scrolls the page. */
+.how-right { touch-action: pan-y; }

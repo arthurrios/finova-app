@@ -44,7 +44,17 @@ const TOUR_LEN = TOUR.reduce((s, [, a, b]) => s + a + b, 0);
 
 const smooth = (x: number) => x * x * (3 - 2 * x);
 
-export function liveDashboard(lang: 'pt' | 'en', reduce: boolean): LiveDraw {
+/** Set `day` to drive the slider from outside (the keyboard control); null gives it back to the tour. */
+export type LiveControl = { day: number | null };
+
+/** The label and balance for a day, for the screen reader text of the control. */
+export function dayText(lang: 'pt' | 'en', day: number) {
+  const m = MONTH[lang];
+  const b = m.moves.reduce((s, [at, v]) => (at <= day ? s + v : s), m.start);
+  return `${m.label(day)}: ${new Intl.NumberFormat(m.locale, { style: 'currency', currency: m.currency }).format(b)}`;
+}
+
+export function liveDashboard(lang: 'pt' | 'en', reduce: boolean, control?: LiveControl): LiveDraw {
   const m = MONTH[lang];
   const money = new Intl.NumberFormat(m.locale, { style: 'currency', currency: m.currency, minimumFractionDigits: 2 });
   const balanceOn = (day: number) => m.moves.reduce((b, [at, v]) => (at <= day ? b + v : b), m.start);
@@ -75,10 +85,10 @@ export function liveDashboard(lang: 'pt' | 'en', reduce: boolean): LiveDraw {
 
     // Where the thumb is: the mouse over the phone wins, else the tour.
     let moving = false;
-    if (pointer && !reduce) {
-      const target = Math.min(1, Math.max(0, (pointer.x - 0.1) / 0.8));
-      moving = Math.abs(target - pos) > 0.002;
-      pos += (target - pos) * Math.min(1, dt * 14);
+    // The keyboard control, then a finger or the mouse on the phone, then the tour (not with reduced motion).
+    const held = control?.day != null ? (control.day - 1) / (DAYS - 1) : pointer ? Math.min(1, Math.max(0, (pointer.x - 0.1) / 0.8)) : null;
+    if (held != null) {
+      pos = reduce ? held : pos + (held - pos) * Math.min(1, dt * 14);
       moving = true;
     } else if (!reduce) {
       let k = t % TOUR_LEN, from = 1, target = 1;

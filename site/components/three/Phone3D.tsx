@@ -34,12 +34,26 @@ function PhoneModel({ progress, pose, screen, screens, tilt = true, idle = true,
   const reduce = typeof window !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Mouse in page pixels (null when it leaves the window or on touch).
   const mouse = useRef<{ x: number; y: number } | null>(null);
+  // A finger on the screen (only while it is down), for live screens; it does not tilt the phone.
+  const touch = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
-    const move = (e: PointerEvent) => { mouse.current = e.pointerType === 'touch' ? null : { x: e.clientX, y: e.clientY }; };
+    const move = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') { mouse.current = null; if (touch.current) touch.current = { x: e.clientX, y: e.clientY }; }
+      else mouse.current = { x: e.clientX, y: e.clientY };
+    };
+    const down = (e: PointerEvent) => { if (e.pointerType === 'touch') touch.current = { x: e.clientX, y: e.clientY }; };
+    const up = (e: PointerEvent) => { if (e.pointerType === 'touch') touch.current = null; };
     const out = (e: MouseEvent) => { if (!e.relatedTarget) mouse.current = null; };
     window.addEventListener('pointermove', move, { passive: true });
+    window.addEventListener('pointerdown', down, { passive: true });
+    window.addEventListener('pointerup', up, { passive: true });
+    window.addEventListener('pointercancel', up, { passive: true });
     document.addEventListener('mouseout', out);
-    return () => { window.removeEventListener('pointermove', move); document.removeEventListener('mouseout', out); };
+    return () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerdown', down);
+      window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      document.removeEventListener('mouseout', out);
+    };
   }, []);
   // Half the phone's size at scale 1, to know where its edges are on screen.
   const half = useMemo(() => { const s = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()); return { w: s.x / 2, h: s.y / 2 }; }, [model]);
@@ -98,7 +112,8 @@ function PhoneModel({ progress, pose, screen, screens, tilt = true, idle = true,
     let tx = 0, ty = 0;
     const m = mouse.current;
     pointer.current = null;
-    if (m && canvases[s.shown]) {
+    const at = touch.current ?? m;
+    if (at && canvases[s.shown]) {
       // The mouse over the phone, as 0..1 across and down its face (for live screens).
       const rect = gl.domElement.getBoundingClientRect();
       tmp.setFromMatrixPosition(g.matrixWorld).project(camera);
@@ -107,7 +122,7 @@ function PhoneModel({ progress, pose, screen, screens, tilt = true, idle = true,
       const cam = camera as THREE.PerspectiveCamera;
       const dist = cam.position.distanceTo(g.getWorldPosition(new THREE.Vector3()));
       const ppu = rect.height / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * dist);
-      const u = (m.x - cx) / (half.w * g.scale.x * ppu), v = (m.y - cy) / (half.h * g.scale.y * ppu);
+      const u = (at.x - cx) / (half.w * g.scale.x * ppu), v = (at.y - cy) / (half.h * g.scale.y * ppu);
       if (Math.abs(u) < 1 && Math.abs(v) < 1) pointer.current = { x: (u + 1) / 2, y: (v + 1) / 2 };
     }
     const lv = canvases[s.shown];
