@@ -43,9 +43,15 @@ struct BudgetHistoryChartView: View {
 
     private var anchors: [Int] { months.map(\.monthAnchor) + forecast.map(\.monthAnchor) }
 
-    /// Percent labels over the bars only while they have room. Twelve columns on a phone leave about
-    /// 26pt each - narrower than "112%".
-    private var showsPercentLabels: Bool { !isCompact && anchors.count <= 6 }
+    /// A percent over a bar only where it has room: measured against the column, so it never touches
+    /// the next one (see `BudgetChartStyle.percentLabelFits`).
+    private func showsPercent(_ percent: Int) -> Bool {
+        !isCompact && BudgetChartStyle.percentLabelFits(percent, in: plotRect, columns: anchors.count)
+    }
+
+    private var showsPercentLabels: Bool {
+        months.contains { $0.percentUsed.map(showsPercent) ?? false }
+    }
 
     private var barRatio: CGFloat { anchors.count <= 6 ? 0.5 : 0.62 }
 
@@ -224,7 +230,7 @@ struct BudgetHistoryChartView: View {
                     .accessibilityHidden(true)
                 }
 
-                if showsPercentLabels, let percent = month.percentUsed {
+                if let percent = month.percentUsed, showsPercent(percent) {
                     PointMark(
                         x: .value("Month", x),
                         y: .value("Amount", max(month.planned, month.spent))
@@ -232,7 +238,7 @@ struct BudgetHistoryChartView: View {
                     .opacity(0)
                     .annotation(position: .top, spacing: 4) {
                         Text(verbatim: "\(percent)%")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(Font(BudgetChartStyle.percentFont))
                             .foregroundStyle(
                                 month.status == .over ? Color(Colors.mainRed) : Color(Colors.gray500))
                     }
