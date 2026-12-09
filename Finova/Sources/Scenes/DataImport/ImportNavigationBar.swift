@@ -27,8 +27,6 @@ extension ImportFlowScreen {
             .foregroundColor: Colors.gray700,
             .font: Fonts.titleSM.font,
         ]
-        // A hidden bar turns the edge swipe off; with the bar back, give the swipe back too.
-        navigationController.interactivePopGestureRecognizer?.isEnabled = true
     }
 
     /// Call from `viewWillDisappear`. During a push or a pop `topViewController` is already the
