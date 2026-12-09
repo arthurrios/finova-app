@@ -10410,13 +10410,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No imports yet.\nChoose a CSV export from your bank to bring your history in."
+            "value": "No imports yet.\nChoose a PDF statement or a CSV export from your bank to bring your history in."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nenhuma importação ainda.\nEscolha um extrato CSV do seu banco para trazer seu histórico."
+            "value": "Nenhuma importação ainda.\nEscolha uma fatura em PDF ou um extrato CSV do seu banco para trazer seu histórico."
           }
         }
       }
@@ -10427,13 +10427,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import history is kept on this device only. The transactions themselves sync normally."
+            "value": "Import history is kept on this device only."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O histórico de importações fica só neste aparelho. As transações em si sincronizam normalmente."
+            "value": "O histórico de importações fica só neste aparelho."
           }
         }
       }
@@ -10444,13 +10444,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose a CSV file"
+            "value": "Choose a PDF or CSV file"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escolher arquivo CSV"
+            "value": "Escolher arquivo PDF ou CSV"
           }
         }
       }
