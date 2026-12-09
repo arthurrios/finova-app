@@ -228,6 +228,43 @@ final class SettingsView: UIView {
     }()
     var onPrivacyChoicesTap: (() -> Void)?
     
+    #if DEMO
+    // Demo account section (Nituva Demo only): sample data or an empty account for trying PDF import.
+    // Never compiled into DEBUG or Release: these rows lead to wiping the ledger.
+    private let demoAccountHeaderView = createSectionHeader(title: "settings.section.demoAccount".localized)
+    private let demoSampleContainer: UIView = {
+        let container = createSettingContainer()
+        container.isUserInteractionEnabled = true
+        return container
+    }()
+    private let demoSampleIconView = createIconView(imageName: "square.stack.3d.up")
+    private let demoSampleLabel = createSettingLabel(text: "settings.demoAccount.sample".localized)
+    private let demoSampleCheck = createCheckView()
+    private let demoEmptyContainer: UIView = {
+        let container = createSettingContainer()
+        container.isUserInteractionEnabled = true
+        return container
+    }()
+    private let demoEmptyIconView = createIconView(imageName: "tray")
+    private let demoEmptyLabel = createSettingLabel(text: "settings.demoAccount.empty".localized)
+    private let demoEmptyCheck = createCheckView()
+    private let demoClearContainer: UIView = {
+        let container = createSettingContainer()
+        container.isUserInteractionEnabled = true
+        return container
+    }()
+    private let demoClearIconView = createIconView(imageName: "arrow.counterclockwise", tintColor: Colors.mainRed)
+    private let demoClearLabel: UILabel = {
+        let label = createSettingLabel(text: "settings.demoAccount.clear".localized)
+        label.textColor = Colors.mainRed
+        return label
+    }()
+    private let demoAccountFooterLabel = createSectionFooter()
+    /// The row tapped: `.sample` or `.empty`. Fires only for the mode not already active.
+    var onDemoAccountModeTap: ((DemoSeedGenerator.AccountMode) -> Void)?
+    var onDemoClearEmptyTap: (() -> Void)?
+    #endif
+
     override init(frame: CGRect) {
         super.init(frame: .zero)
         setupView()
@@ -270,10 +307,16 @@ final class SettingsView: UIView {
 
         setupSections()
         setupConstraints()
-        columnSplitter = StackColumnSplitter(
-            stack: contentStackView,
-            sectionStarts: [preferencesHeaderView, walletsHeaderView, dataHeaderView, notificationsHeaderView,
-                            guidesHeaderView, aboutHeaderView, accountHeaderView])
+        #if DEMO
+        let sectionStarts: [UIView] = [preferencesHeaderView, walletsHeaderView, demoAccountHeaderView,
+                                       dataHeaderView, notificationsHeaderView, guidesHeaderView,
+                                       aboutHeaderView, accountHeaderView]
+        #else
+        let sectionStarts: [UIView] = [preferencesHeaderView, walletsHeaderView, dataHeaderView,
+                                       notificationsHeaderView, guidesHeaderView, aboutHeaderView,
+                                       accountHeaderView]
+        #endif
+        columnSplitter = StackColumnSplitter(stack: contentStackView, sectionStarts: sectionStarts)
     }
 
     /// Open iPhone Duo: the sections split into two balanced columns.
@@ -306,6 +349,10 @@ final class SettingsView: UIView {
         contentStackView.addArrangedSubview(walletsHeaderView)
         setupWalletsContainer()
         contentStackView.addArrangedSubview(walletsContainer)
+
+        #if DEMO
+        setupDemoAccountSection()
+        #endif
 
         // Data section
         if Self.isStatementImportEnabled {
@@ -785,6 +832,89 @@ final class SettingsView: UIView {
         let privacyTap = UITapGestureRecognizer(target: self, action: #selector(privacyChoicesTapped))
         privacyChoicesContainer.addGestureRecognizer(privacyTap)
     }
+
+    #if DEMO
+    private func setupDemoAccountSection() {
+        contentStackView.addArrangedSubview(demoAccountHeaderView)
+        let rows: [(UIView, UIImageView, UILabel, UIView?)] = [
+            (demoSampleContainer, demoSampleIconView, demoSampleLabel, demoSampleCheck),
+            (demoEmptyContainer, demoEmptyIconView, demoEmptyLabel, demoEmptyCheck),
+            (demoClearContainer, demoClearIconView, demoClearLabel, nil),
+        ]
+        for (container, icon, label, trailing) in rows {
+            container.addSubview(icon)
+            container.addSubview(label)
+            container.isAccessibilityElement = true
+            container.accessibilityTraits = .button
+            container.accessibilityLabel = label.text
+            var constraints = [
+                icon.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: Metrics.spacing4),
+                icon.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+                label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: Metrics.spacing3),
+                label.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            ]
+            if let trailing {
+                container.addSubview(trailing)
+                constraints += [
+                    trailing.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -Metrics.spacing4),
+                    trailing.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+                ]
+            }
+            NSLayoutConstraint.activate(constraints)
+            contentStackView.addArrangedSubview(container)
+        }
+        contentStackView.addArrangedSubview(demoAccountFooterLabel)
+
+        demoSampleContainer.addGestureRecognizer(
+            UITapGestureRecognizer(target: self, action: #selector(demoSampleTapped)))
+        demoEmptyContainer.addGestureRecognizer(
+            UITapGestureRecognizer(target: self, action: #selector(demoEmptyTapped)))
+        demoClearContainer.addGestureRecognizer(
+            UITapGestureRecognizer(target: self, action: #selector(demoClearTapped)))
+        updateDemoAccountMode(DemoSeedGenerator.accountMode)
+    }
+
+    /// Ticks the active mode, shows "Clear empty account" only in empty mode, and says what it means.
+    func updateDemoAccountMode(_ mode: DemoSeedGenerator.AccountMode) {
+        demoSampleCheck.isHidden = mode != .sample
+        demoEmptyCheck.isHidden = mode != .empty
+        demoSampleContainer.accessibilityTraits = mode == .sample ? [.button, .selected] : .button
+        demoEmptyContainer.accessibilityTraits = mode == .empty ? [.button, .selected] : .button
+        demoClearContainer.isHidden = mode != .empty
+        demoAccountFooterLabel.text = mode == .empty
+            ? "settings.demoAccount.footer.empty".localized
+            : "settings.demoAccount.footer.sample".localized
+    }
+
+    @objc
+    private func demoSampleTapped() {
+        guard DemoSeedGenerator.accountMode != .sample else { return }
+        onDemoAccountModeTap?(.sample)
+    }
+
+    @objc
+    private func demoEmptyTapped() {
+        guard DemoSeedGenerator.accountMode != .empty else { return }
+        onDemoAccountModeTap?(.empty)
+    }
+
+    @objc
+    private func demoClearTapped() {
+        onDemoClearEmptyTap?()
+    }
+
+    private static func createCheckView() -> UIImageView {
+        let imageView = UIImageView(image: UIImage(systemName: "checkmark"))
+        imageView.tintColor = Colors.mainMagenta
+        imageView.contentMode = .scaleAspectFit
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            imageView.heightAnchor.constraint(equalToConstant: 16),
+            imageView.widthAnchor.constraint(equalToConstant: 16),
+        ])
+        return imageView
+    }
+    #endif
 
     @objc
     private func importDataTapped() {

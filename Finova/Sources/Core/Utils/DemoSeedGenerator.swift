@@ -75,6 +75,9 @@ struct DemoSeedGenerator {
     static var needsSeed: Bool {
         #if DEMO
         if CoachMarkFreshUserMode.isActive { return false }
+        // "Empty account" (Settings > Demo account): never reseed, not on first launch, not when
+        // the month turns, not when the currency changes. All three paths come through here.
+        if accountMode == .empty { return false }
         #endif
         return UserDefaults.standard.string(forKey: seededDatasetKey)
             != DemoDataset.forCurrency(AppConfig.currencyCode).currency
@@ -99,7 +102,7 @@ struct DemoSeedGenerator {
         }
     }
 
-    private static func restartAppFlow() {
+    static func restartAppFlow() {
         guard let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene }).first,
               let sceneDelegate = scene.delegate as? SceneDelegate,
@@ -181,6 +184,84 @@ struct DemoSeedGenerator {
         TransactionRepository.invalidateCache()
     }
 }
+
+// MARK: - Demo account (Nituva Demo only)
+
+#if DEMO
+/// Settings > Demo account: sample data or an empty account to try statement (PDF) import on.
+/// Compiled into the DEMO build only — never DEBUG — because every path here deletes the ledger.
+extension DemoSeedGenerator {
+    enum AccountMode: String {
+        case sample
+        case empty
+    }
+
+    private static let accountModeKey = "demoAccountMode"
+
+    static var accountMode: AccountMode {
+        get {
+            UserDefaults.standard.string(forKey: accountModeKey).flatMap(AccountMode.init) ?? .sample
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: accountModeKey) }
+    }
+
+    /// Switches mode and restarts from a fresh splash. Both directions wipe first; `.sample` then
+    /// reseeds on that splash, because the wipe forgets which dataset was on disk (`needsSeed`).
+    static func switchAccount(to mode: AccountMode, completion: (() -> Void)? = nil) {
+        accountMode = mode
+        wipeEverything {
+            completion?()
+            restartAppFlow()
+        }
+    }
+
+    /// "Clear empty account": wipes again and restarts, so the same PDF imports from zero.
+    static func clearEmptyAccount(completion: (() -> Void)? = nil) {
+        guard accountMode == .empty else { return }
+        wipeEverything {
+            completion?()
+            restartAppFlow()
+        }
+    }
+
+    /// Everything the seed clears, plus what an import leaves behind (history, batch rows and the
+    /// matched-row log `ImportMatchedRows`), the user-made categories and tags, and the cached FX
+    /// rates (the seed stores a frozen far-future quote). Pending notifications go in the one bulk
+    /// call inside `clearAll()`; per-row cancelling hangs on a synchronous XPC round-trip.
+    private static func wipeEverything(completion: @escaping () -> Void) {
+        seedQueue.async {
+            setSeeding(true)
+            clearAll()
+            UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+            let db = DBHelper.shared
+            for table in ["ImportMatchedRows", "ImportBatchRows", "ImportBatches", "FxRates", "Categories"] {
+                db.executeSyncUpdate("DELETE FROM \(table);")
+            }
+            let tags = AllocationTagService.shared
+            tags.invalidateCache()
+            for tag in tags.tags {
+                tags.deleteTag(id: tag.id)
+            }
+            for key in [seededDatasetKey, seededMonthKey, seedVersionKey] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+            CategoryCatalog.shared.reload()
+            setSeeding(false)
+            TransactionRepository.invalidateCache()
+            logInfo("[DemoAccount] Wiped the demo ledger (mode: \(accountMode.rawValue))")
+            DispatchQueue.main.async {
+                for name: Notification.Name in [
+                    .transactionDataChanged, .budgetDataChanged, .creditCardDataChanged,
+                    .allocationDataChanged, .categoriesDidChange,
+                ] {
+                    NotificationCenter.default.post(name: name, object: nil)
+                }
+                completion()
+            }
+        }
+    }
+}
+#endif
 
 // MARK: - Writer
 

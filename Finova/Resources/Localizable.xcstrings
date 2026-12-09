@@ -28837,6 +28837,276 @@
           }
         }
       }
+    },
+    "settings.section.demoAccount": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demo account"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conta demo"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.sample": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sample data"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dados de exemplo"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.empty": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty account"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conta vazia"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.clear": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear empty account"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar conta vazia"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.footer.sample": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva Demo is showing sample data. Switch to an empty account to try importing a statement from scratch. Only this demo app changes; Nituva itself is never touched."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Nituva Demo está com dados de exemplo. Mude para uma conta vazia para testar a importação de uma fatura do zero. Só este app demo muda; o Nituva em si nunca é afetado."
+          }
+        }
+      }
+    },
+    "settings.demoAccount.footer.empty": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty account: no sample data is added, not even when the month or the currency changes. Clear it to import the same statement again from scratch."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conta vazia: nenhum dado de exemplo é adicionado, nem quando o mês ou a moeda mudam. Limpe-a para importar a mesma fatura de novo, do zero."
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.empty.title": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to an empty account?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudar para uma conta vazia?"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.empty.message": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletes every transaction, card, budget, wallet, category, tag and import in Nituva Demo. Your Nituva app is not touched."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apaga todas as transações, cartões, orçamentos, carteiras, categorias, tags e importações do Nituva Demo. Seu app Nituva não é afetado."
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.empty.button": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty account"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esvaziar conta"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.clear.title": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear the empty account?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar a conta vazia?"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.clear.message": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletes everything in Nituva Demo again, import history included, so the same statement can be imported from scratch."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apaga tudo no Nituva Demo de novo, inclusive o histórico de importações, para a mesma fatura poder ser importada do zero."
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.clear.button": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.sample.title": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load sample data?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carregar dados de exemplo?"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.sample.message": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletes everything in Nituva Demo, imports included, and fills it with sample data again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apaga tudo no Nituva Demo, inclusive importações, e preenche de novo com dados de exemplo."
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.sample.button": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load sample data"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carregar exemplo"
+          }
+        }
+      }
     }
   },
   "version": "1.1"
