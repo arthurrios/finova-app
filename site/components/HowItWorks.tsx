@@ -8,6 +8,7 @@ import { MeshGradient, PALETTES } from './MeshGradient';
 import { PillReveal, BudgetRing } from './PillReveal';
 import { useHide } from './Hide';
 import { liveDashboard, dayText, type LiveControl } from './three/liveDashboard';
+import { liveCategories } from './three/liveCategories';
 
 const PhoneCanvas = dynamic(() => import('./three/Phone3D').then((m) => m.PhoneCanvas), { ssr: false });
 
@@ -48,10 +49,10 @@ export function HowItWorks({ d }: { d: Dict }) {
   const activeMonth = Math.max(0, strip.indexOf(steps[step].month));
   const s = steps[step];
   const dur = reduce ? 0 : 0.45;
-  // Step 1's screen is drawn live: its day slider moves inside the phone (and follows the mouse over it).
+  // Steps 1 and 2 are drawn live inside the phone: the day slider, and the budget ring picking slices.
   const control = useRef<LiveControl>({ day: null });
   const [kbDay, setKbDay] = useState(31);
-  const live = useMemo(() => ({ 0: liveDashboard(d.lang, !!reduce, control.current) }), [d.lang, reduce]);
+  const live = useMemo(() => ({ 0: liveDashboard(d.lang, !!reduce, control.current), 1: liveCategories(d.lang, !!reduce) }), [d.lang, reduce]);
 
   return (
     <section className="how" id="how">
