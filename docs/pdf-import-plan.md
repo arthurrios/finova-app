@@ -784,65 +784,58 @@ until step 8. iOS and Android are done in the same step so they do not drift.
 | 4 | Fatura: header, year rule, payment line, card sections (adicional/virtual), card picker, statement routing, same-card dedupe, paid-statement note, apply with card link | yes | yes | L |
 | 4c | Per-section card pick (§6.1b, "two DIFFERENT Finova cards"): each card section of one fatura goes on its own Finova card. Moved out of step 4 (Arthur, 2026-12-09): step 4 puts the whole fatura on one card, and only groups the rows by section | yes | yes | M |
 | 4b | Multi-month: series create + match (§6.3), scheduled rows, recurring match (§6.4), apply/undo with `import_matched_rows` (§6.5) | yes | yes | L |
-| 5 | Bank profiles: BTG (Arthur's own PDFs), then Nubank, then Banco do Brasil (friends' cleaned PDFs, §8.3, read locally only; committed tests use fake copies of the layout, §8.2) | yes | yes | S–M each |
+| 5 | Bank profiles: BTG (Arthur's own PDFs), then the top banks: Nubank, Itaú, Bradesco, Banco do Brasil, Caixa, Santander, Inter, C6 (PDFs of people Arthur knows, read locally only; committed tests use code-made fakes of each layout, §8.2) | yes | yes | S–M each |
 | 6 | OCR fallback for scanned pages | Vision | ML Kit v2 | M |
 | 7 | Model jobs (§4.4): rescue, second opinion, find sections + accuracy harness | iOS 26+ | — | L |
 | 7b | Same model jobs on Gemini Nano phones, if 7 shows a gain | — | ML Kit GenAI | M |
-| 8 | Turn on the import screen, "Open in Finova" from the share sheet, the bank list with accuracy (below), copy, release notes | yes | yes | S–M |
+| 8 | Turn on the import screen, "Open in Finova" from the share sheet, per-bank rules learned on the phone, opt-in match count, the bank list with accuracy (below), copy, release notes | yes | yes | S–M |
 
 Sizes: S = about 1 day, M = 2–3 days, L = about 1 week, with AI help. The real limit is test PDFs
 and Arthur's review time, not code.
 
-Step 8 detail — the bank list with accuracy (Arthur, 2026-12-09). Arthur chose this over both
-earlier options (an info line, or a bank-pick step). The goal is to make the feature a game: a
-user sees "for this bank, I can help improve the accuracy".
+Step 8 detail — banks, learning on the phone, and accuracy (Arthur, 2026-12-09). This replaces
+the earlier "Help improve this bank → website cleaner" idea: users will not trust sending bank
+PDFs, so the app never asks them to.
 
-1. **One list of banks, the same weight for each — in the app** (Arthur confirmed, 2026-12-09).
-   Every bank with a profile (§9 step 5: BTG,
-   Nubank, Banco do Brasil, and later ones) is shown in one list, in alphabetical order, with the
-   same row style. No bank is "recommended" or put first. Each row shows the bank's accuracy
-   figure (item 3) and its wording (item 4). Under the list: "Bank not here? Try your PDF anyway.
-   The general reader works with most bills." The import still detects the bank by itself; the
-   list is information, not a step the user must pass.
-   **Where (proposal, to confirm with Arthur):** on the import start screen (import history),
-   a "Supported banks" row under the "Choose file" button opens the list. The same list also
-   shows when a PDF read finds no rows ("We could not read this bill" → "See supported banks").
-2. **"Help improve this bank".** Each row has this action. It opens the website's help page for
-   that bank, where the user cleans and sends their extratos and faturas with the `/limpar-pdf`
-   cleaner (both planned in another session). Nothing is uploaded from the app itself: the app
-   only opens the web page. The
-   page goes live only after the cleaner's safety gate passes. Until then the action is hidden,
-   not shown as a dead link. Files that people send stay outside git (§8.2): we read them
-   locally and commit only fake copies of the layout.
-3. **How we measure accuracy, with no user data leaving the phone.** Two options:
-   - **Option A (recommended): a test-file score, measured by us.** Per bank, the share of our own
-     test files that read right. "Read right" means two checks pass: the rows match the total
-     the bill prints (§5), and the rows match the hand-written expected rows. **The shipped score
-     counts only committed files:** the fake layout copies and their variants (§8.2). So any
-     machine can rebuild it with the same script, and the number in the app matches the repo.
-     The script runs before each release and the app (and website) ship the result as a fixed
-     number. Nothing is read from users' phones. Real files (Arthur's own, and cleaned files
-     people send) are read locally on Arthur's Mac only to make a new fake copy of a layout;
-     they are not counted in the score. Proposal, to confirm with Arthur: a file someone sent
-     is deleted once its fake copy is committed.
-     Weak point: few files per bank, so the number moves in big steps. That is the point of the
-     game: each new file from a user (through the cleaner) adds a test.
-   - **Option B: a personal score, measured on the phone.** Each phone counts its own imports per
-     bank, and how many matched the printed total. The user sees only their own count ("Your
-     imports: 9 of 10 matched the bill"). It never leaves the phone, so there is no number for
-     all users. Good as a later add-on; it cannot be the main figure.
-4. **Risk: a low number can make a bank look broken.** Wording rules:
-   - Show a count, not a bare percent: "18 of 20 test bills read right". A count shows how small
-     the sample is.
-   - Below 5 test files, show no number. Show the label "New. Help us test it" instead.
-   - Levels with plain labels: "Tested a lot" (95% or more, at least 20 files), "Tested" (80% or
-     more), "Still learning" (below 80%). Never "broken", "poor" or a red colour.
-   - Every row ends with the action, so a low number reads as an invitation: "Help improve this
-     bank".
-   - Before the cleaner's safety gate passes, the action is hidden (item 2). Until then a
-     "Still learning" or "New" row shows no number, only its label and the line "We are
-     improving this bank." "Tested" and "Tested a lot" rows show their count as usual.
+1. **A general reader for any bank, and it learns on the phone.** The general reader (§4) tries
+   any bank's PDF. When the user fixes rows in review (title, category, sign, a skipped or
+   unread row), the app saves the fix as a rule for that bank, ON THE PHONE ONLY, and uses it on
+   the next PDF from the same bank. Nothing leaves the phone. (Exact rule shape is designed in
+   step 8; it extends the merchant rules the CSV import already keeps.)
+2. **Top banks covered by us.** Nubank, Itaú, Bradesco, Banco do Brasil, Caixa, Santander, Inter
+   and C6 (plus BTG, Arthur's own bank) get profiles from PDFs of people Arthur knows. Those PDFs
+   stay outside git in `~/FinovaPrivateFixtures/<bank>/` and are read only on Arthur's Mac.
+   Committed tests use code-made fakes of each layout, as §8.2 says.
+3. **Accuracy per bank: an opt-in, tiny count.** If the user turns it on, after each PDF import
+   the app sends one message with exactly these fields: bank id, "total matched: yes/no", app
+   version. No document, no text, no names, no amounts, no dates, no user id. The setting shows
+   the exact payload before the user turns it on, for example
+   `{"bank":"nubank","matched":true,"app":"2.0.0"}`. Default: off. Where it is sent, two options:
+   - **Option A (recommended): one small Cloud Function in the repo's existing `functions/`.**
+     A plain HTTPS POST, with no Firebase SDK call and no login token attached. The function
+     only adds 1 to an aggregate counter per (bank, matched, app version); it keeps no row per
+     message. The in-app accuracy figures come back through Remote Config, which both apps
+     already use. No new SDK in the apps, and what is sent is exactly what the user saw.
+   - **Option B: Firebase Analytics custom event.** Ready dashboards, but it adds the Analytics
+     SDK to both apps, and that SDK sends its own fields (an app instance id, device model,
+     country) on top of ours. So the user would not see the whole payload. Not recommended.
+   Our own test-file score (committed fakes and variants, §8.2) is shown until a bank has enough
+   counts (proposal: 30).
+4. **The in-app bank list stays.** One list, in alphabetical order, every bank with the same
+   weight, each with its accuracy figure. No link to a website and no upload. A gentle line under
+   the list: "Fix rows in review to help the app learn your bank." Under it: "Bank not here? Try
+   your PDF anyway. The general reader works with most bills." Wording so a low number does not
+   look broken:
+   - Show a count, not a bare percent: "18 of 20 bills matched the total".
+   - Below 5 counts, show no number; show "New" instead.
+   - Plain levels: "Tested a lot", "Tested", "Still learning". Never "broken", "poor" or red.
    - pt-BR copy is agreed with Arthur before step 8 ships.
+   **Open question:** where the list shows in the app. Proposal, to confirm with Arthur: a
+   "Supported banks" row on the import start screen, and a "See supported banks" link when a
+   PDF reads no rows.
+5. **Later, not now: "shape-only sharing".** A possible later step where the user could share a
+   bill's layout (where the columns and lines are) with no words or numbers, to help us add a
+   bank. Not designed, not planned for 2.0.
 
 Step 8 detail — "Open in Finova": bank apps usually SHARE a PDF. iOS: add a PDF document type /
 share extension entry. Android: an `ACTION_VIEW` / `ACTION_SEND` intent filter for
