@@ -125,6 +125,7 @@ class ImportViewModel(
     settings: UserSettingsStore,
     private val categoryNames: Map<TransactionCategory, String>,
     private val untitled: String,
+    private val billPaymentTitle: String = "Card bill payment",
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ImportUiState(currencyCode = settings.currencyCode))
@@ -191,6 +192,7 @@ class ImportViewModel(
         existing = finance.storedRows(),
         categoryNames = categoryNames,
         untitled = untitled,
+        billPaymentTitle = billPaymentTitle,
     )
 
     // ---- Mapping -------------------------------------------------------------------------------

@@ -18,6 +18,8 @@ class ImportPlanner(
     rules: MerchantRuleSet = MerchantRuleSet(),
     categoryNames: Map<TransactionCategory, String> = emptyMap(),
     private val untitled: String = "Untitled transaction",
+    /** The one title every card bill payment row gets ("Pagamento de fatura"). */
+    private val billPaymentTitle: String = "Card bill payment",
 ) {
     private val duplicates = DuplicateIndex(existing)
     private val categorizer = DeterministicCategorizer(existing, rules, categoryNames)
@@ -67,7 +69,9 @@ class ImportPlanner(
                 disposition = Disposition.StatementPayment
                 if (isFatura) suggestion = CardBillPayment.faturaCategory(suggestion)
             }
-            ImportRow(row.line, row.cells, fingerprint, parsed, disposition, suggestion, warnings)
+            // One plain title, whatever the bank prints ("Pagamento em 12 SET"). The raw text stays.
+            val shown = if (disposition == Disposition.StatementPayment) parsed.copy(title = parsed.title.copy(title = billPaymentTitle)) else parsed
+            ImportRow(row.line, row.cells, fingerprint, shown, disposition, suggestion, warnings)
         }
         return ImportPlan(source, schema, confidence, planned)
     }

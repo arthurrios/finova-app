@@ -106,11 +106,24 @@ struct ImportPlanner {
             }
 
             planned.append(ImportRow(
-                id: row.line, rawCells: row.cells, fingerprint: fingerprint, parsed: parsed,
+                id: row.line, rawCells: row.cells, fingerprint: fingerprint,
+                parsed: disposition == .statementPayment ? Self.billPaymentTitled(parsed) : parsed,
                 disposition: disposition, categorySuggestion: suggestion, warnings: warnings))
         }
 
         return ImportPlan(source: source, schema: schema, confidence: confidence, rows: planned)
+    }
+
+    /// A card bill payment has one plain title ("Pagamento de fatura"), whatever the bank prints
+    /// ("Pagamento em 12 SET", "PAG FATURA CARTAO"). The raw text stays for tracing.
+    static func billPaymentTitled(_ parsed: ParsedRow) -> ParsedRow {
+        let title = parsed.title
+        return ParsedRow(
+            date: parsed.date, signedCents: parsed.signedCents,
+            title: CleanedTitle(
+                title: "import.billPaymentTitle".localized, raw: title.raw, railHint: title.railHint,
+                installmentHint: title.installmentHint, strippedDocId: title.strippedDocId),
+            bankCategory: parsed.bankCategory)
     }
 
     // MARK: - Identity

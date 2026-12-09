@@ -21,6 +21,7 @@ object CsvImportEngine {
         val existing: List<Transaction>,
         val categoryNames: Map<TransactionCategory, String> = emptyMap(),
         val untitled: String = "Untitled transaction",
+        val billPaymentTitle: String = "Card bill payment",
         val rules: MerchantRuleSet = MerchantRuleSet(),
     )
 
@@ -98,7 +99,7 @@ object CsvImportEngine {
     }
 
     private fun planner(input: Input) =
-        ImportPlanner(input.existing, input.alreadyImported, input.rules, input.categoryNames, input.untitled)
+        ImportPlanner(input.existing, input.alreadyImported, input.rules, input.categoryNames, input.untitled, input.billPaymentTitle)
 
     private fun source(input: Input, table: Table) = ImportSource(
         filename = input.filename,

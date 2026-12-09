@@ -814,6 +814,7 @@
     <string name="import_review_title">Revisar importação</string>
     <string name="import_review_warning_already_imported">Você importou este mesmo arquivo em %1$s (%2$d transações).</string>
     <string name="import_review_warning_damaged_file">Este arquivo tinha caracteres danificados. Confira as descrições abaixo.</string>
+    <string name="import_bill_payment_title">Pagamento de fatura</string>
     <string name="import_untitled">Transação sem descrição</string>
     <string name="settings_import_title">Importar extrato</string>
     <string name="settings_section_data">Dados</string>

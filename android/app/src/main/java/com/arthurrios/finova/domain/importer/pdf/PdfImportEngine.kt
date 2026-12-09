@@ -78,7 +78,7 @@ object PdfImportEngine {
             dialect = CsvDialect('\t'),
             wasLossy = false,
         )
-        val planner = ImportPlanner(input.existing, input.alreadyImported, input.rules, input.categoryNames, input.untitled)
+        val planner = ImportPlanner(input.existing, input.alreadyImported, input.rules, input.categoryNames, input.untitled, input.billPaymentTitle)
         val plan = planner.plan(rows, schema(info.kind), confidence, source, COLUMNS, { fingerprints[it.line - 1] }, info.kind)
         // Plan rows are the parsed rows, one for one, in order (row id = index + 1).
         val payments = plan.rows.indices.filter { plan.rows[it].disposition is Disposition.StatementPayment }.toSet()

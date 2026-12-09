@@ -11628,6 +11628,24 @@
         }
       }
     },
+    "import.billPaymentTitle": {
+      "comment": "Import: the title of a card bill payment row, whatever the bank prints",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Card bill payment"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pagamento de fatura"
+          }
+        }
+      }
+    },
     "import.untitled": {
       "extractionState": "manual",
       "localizations": {

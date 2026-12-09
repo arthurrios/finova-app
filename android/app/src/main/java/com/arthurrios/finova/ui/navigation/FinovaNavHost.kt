@@ -579,13 +579,14 @@ private fun importViewModel(owner: androidx.navigation.NavBackStackEntry, appCon
         it.displayName()
     }
     val untitled = androidx.compose.ui.res.stringResource(R.string.import_untitled)
+    val billPaymentTitle = androidx.compose.ui.res.stringResource(R.string.import_bill_payment_title)
     return viewModel(
         viewModelStoreOwner = owner,
         factory = viewModelFactory {
             initializer {
                 val container = appContext.appContainer
                 com.arthurrios.finova.ui.importer.ImportViewModel(
-                    container.importRepository(), container.financeRepository(), container.settings, names, untitled,
+                    container.importRepository(), container.financeRepository(), container.settings, names, untitled, billPaymentTitle,
                 )
             }
         },

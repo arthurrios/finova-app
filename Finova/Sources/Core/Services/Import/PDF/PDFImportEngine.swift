@@ -201,7 +201,8 @@ enum PDFImportEngine {
             warnings.removeAll { $0 == .installmentHintIgnored }
         }
         return ImportRow(
-            id: row.id, rawCells: row.rawCells, fingerprint: row.fingerprint, parsed: parsed,
+            id: row.id, rawCells: row.rawCells, fingerprint: row.fingerprint,
+            parsed: disposition == .statementPayment ? ImportPlanner.billPaymentTitled(parsed) : parsed,
             disposition: disposition, categorySuggestion: suggestion, warnings: warnings)
     }
 }

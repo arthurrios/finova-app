@@ -145,6 +145,8 @@ final class StatementReconcilerTests: XCTestCase {
             filename: "fatura.pdf", data: fatura, alreadyImported: [], existing: []))
         XCTAssertEqual(plan.rows[0].disposition, .statementPayment)
         XCTAssertEqual(plan.rows[0].categorySuggestion?.category, .creditCard)
+        XCTAssertEqual(plan.rows[0].parsed?.title.title, "import.billPaymentTitle".localized)
+        XCTAssertEqual(plan.rows[1].parsed?.title.title, "Loja Teste")
         XCTAssertNotEqual(plan.rows[1].categorySuggestion?.category, .creditCard)
     }
 
