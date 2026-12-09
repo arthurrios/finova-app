@@ -5,6 +5,10 @@ import com.arthurrios.finova.domain.importer.CsvDialect
 import com.arthurrios.finova.domain.importer.CsvImportEngine
 import com.arthurrios.finova.domain.importer.DateFormatSpec
 import com.arthurrios.finova.domain.importer.DeterministicIdentity
+import com.arthurrios.finova.domain.importer.FaturaApplyPlanner
+import com.arthurrios.finova.domain.importer.FaturaCardChoice
+import com.arthurrios.finova.domain.importer.FaturaCardResolution
+import com.arthurrios.finova.domain.model.Transaction
 import com.arthurrios.finova.domain.importer.Disposition
 import com.arthurrios.finova.domain.importer.ImportError
 import com.arthurrios.finova.domain.importer.ImportPlan
@@ -78,15 +82,50 @@ object PdfImportEngine {
             dialect = CsvDialect('\t'),
             wasLossy = false,
         )
-        val planner = ImportPlanner(input.existing, input.alreadyImported, input.rules, input.categoryNames, input.untitled, input.billPaymentTitle)
+        val card = if (info.kind == StatementKind.Fatura) resolveCard(input, info, parsed.sections) else null
+        val existing = if (card != null) sameCard(input.existing, card.cardId) else input.existing
+        val planner = ImportPlanner(existing, input.alreadyImported, input.rules, input.categoryNames, input.untitled, input.billPaymentTitle)
         val plan = planner.plan(rows, schema(info.kind), confidence, source, COLUMNS, { fingerprints[it.line - 1] }, info.kind)
         // Plan rows are the parsed rows, one for one, in order (row id = index + 1).
         val payments = plan.rows.indices.filter { plan.rows[it].disposition is Disposition.StatementPayment }.toSet()
         val reconciliation = StatementReconciler.reconcile(
             statementRows, info, payments,
             headerRows = if (statementRows.size > parsed.rows.size) setOf(statementRows.size - 1) else emptySet(),
+            sections = parsed.sections,
         )
-        return plan.copy(document = info, reconciliation = reconciliation, rows = markBalanceBreaks(plan.rows, reconciliation.balanceBreaks))
+        val marked = markBalanceBreaks(plan.rows, reconciliation.balanceBreaks)
+        if (info.kind != StatementKind.Fatura) return plan.copy(document = info, reconciliation = reconciliation, rows = marked)
+        val rowCards = statementRows.withIndex().mapNotNull { (index, row) -> row.cardLast4?.let { index + 1 to it } }.toMap()
+        return plan.copy(
+            document = info, reconciliation = reconciliation, rows = notRepeatsAcrossCards(marked, rowCards),
+            cardSections = parsed.sections, rowCardLast4 = rowCards, faturaCard = card,
+        )
+    }
+
+    // ---- Card (plan §6.1, §6.2b) ----------------------------------------------------------------
+
+    /**
+     * The card a fatura goes on. A pick on the review screen wins. Else the printed last 4 digits are
+     * tried in order: the header's (the main card) first, then each section's.
+     */
+    fun resolveCard(input: CsvImportEngine.Input, info: StatementDocumentInfo, sections: List<StatementCardSection>): FaturaCardResolution =
+        when (val choice = input.cardChoice) {
+            is FaturaCardChoice.Card -> FaturaCardResolution(choice.id, null, choice)
+            FaturaCardChoice.None -> FaturaCardResolution(null, null, choice)
+            FaturaCardChoice.Automatic -> {
+                val printed = (listOfNotNull(info.accountLast4) + sections.map { it.last4 }).distinct()
+                printed.firstNotNullOfOrNull { last4 -> FaturaApplyPlanner.pickCard(input.cards, last4)?.let { FaturaCardResolution(it.id, last4, choice) } }
+                    ?: FaturaCardResolution(null, null, choice)
+            }
+        }
+
+    /** The ledger rows a fatura's rows can duplicate: the same card's only. No card: rows on no card. */
+    fun sameCard(existing: List<Transaction>, cardId: Long?): List<Transaction> = existing.filter { it.creditCardId == cardId }
+
+    /** The same amount on the same day on the main card and on an adicional is two purchases, not a repeat in the file (§6.1b). */
+    fun notRepeatsAcrossCards(rows: List<ImportRow>, cards: Map<Int, String>): List<ImportRow> = rows.map { row ->
+        val d = row.disposition
+        if (d is Disposition.DuplicateInFile && cards[d.firstRowId] != cards[row.id]) row.copy(disposition = Disposition.Insert) else row
     }
 
     /**
@@ -136,7 +175,9 @@ object PdfImportEngine {
         val seen = HashMap<String, Int>()
         return rows.map { row ->
             val title = StatementText.fold(TitleCleaner.clean(row.description).title)
-            val key = "${row.date.format(IsoDay)}|${row.signedCents}|$title"
+            // Another card's section is another purchase: its last 4 joins the key (plan §6.1b). The main card keeps its key.
+            val section = row.cardLast4?.takeIf { it != info.accountLast4 }?.let { "|c$it" } ?: ""
+            val key = "${row.date.format(IsoDay)}|${row.signedCents}|$title$section"
             val n = (seen[key] ?: 0) + 1
             seen[key] = n
             DeterministicIdentity.v5("pdfimport|${info.bank}|${info.accountLast4 ?: ""}|$key|$n")

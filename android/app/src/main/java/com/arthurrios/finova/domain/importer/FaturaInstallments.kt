@@ -97,7 +97,13 @@ object CardBillPayment {
 }
 
 /** What the fatura's header says about where it belongs. */
-data class FaturaInfo(val accountLast4: String?, val dueDate: LocalDate?, val periodEnd: LocalDate?)
+data class FaturaInfo(
+    val accountLast4: String?,
+    val dueDate: LocalDate?,
+    val periodEnd: LocalDate?,
+    /** The card row on the review screen. [FaturaCardChoice.Automatic] matches [accountLast4]. */
+    val cardChoice: FaturaCardChoice = FaturaCardChoice.Automatic,
+)
 
 /** A row to insert. [tempId] is negative; rows and series children point at it until it is written. */
 data class NewRow(val tempId: Long, val transaction: Transaction, val fingerprint: String, val sourceLine: Int)
@@ -187,7 +193,11 @@ object FaturaApplyPlanner {
         owners: Map<Long, String>,
         rule: BusinessDayRule,
     ): ImportWritePlan {
-        val card = pickCard(cards, info.accountLast4)
+        val card = when (val choice = info.cardChoice) {
+            FaturaCardChoice.Automatic -> pickCard(cards, info.accountLast4)
+            FaturaCardChoice.None -> null
+            is FaturaCardChoice.Card -> cards.firstOrNull { it.id == choice.id && !it.isDeleted }
+        }
         val due = dueDate(info, rows)
         var nextStatementId = -1L
         var nextRowId = -1L

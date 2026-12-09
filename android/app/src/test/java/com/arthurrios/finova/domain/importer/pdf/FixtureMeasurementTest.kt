@@ -54,6 +54,12 @@ class FixtureMeasurementTest {
                 "reconcile #$index: status=${rec?.status} checks=${rec?.checks?.size} matched=${rec?.checks?.count { it.matches }} " +
                     "interestRows=${plan.rows.count { it.rawCells.last().startsWith("Rendimento +") }} breaks=${rec?.balanceBreaks?.size} billPayments=${plan.statementPaymentRows.size}",
             )
+            // Step 4: card sections, counts only (never the digits).
+            println(
+                "cards #$index: sections=${plan.cardSections.size} withSubtotal=${plan.cardSections.count { it.subtotalCents != null }} " +
+                    "sectionChecksMatched=${rec?.sectionChecks?.count { it.matches }}/${rec?.sectionChecks?.size} rowsWithCard=${plan.rowCardLast4.size} " +
+                    "onHeaderCard=${plan.rowCardLast4.values.count { it == plan.document?.accountLast4 }} distinct=${plan.rowCardLast4.values.toSet().size}",
+            )
         }
     }
 

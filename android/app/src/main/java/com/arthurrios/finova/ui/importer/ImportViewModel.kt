@@ -193,6 +193,8 @@ class ImportViewModel(
         categoryNames = categoryNames,
         untitled = untitled,
         billPaymentTitle = billPaymentTitle,
+        // A fatura matches its printed last 4 digits against these (plan §6.1).
+        cards = imports.cards(),
     )
 
     // ---- Mapping -------------------------------------------------------------------------------
@@ -294,7 +296,11 @@ class ImportViewModel(
                         rowsFailed = resolved.failedCount,
                         rows = resolved.rows,
                         fatura = plan.document?.takeIf { plan.isFatura }?.let {
-                            com.arthurrios.finova.domain.importer.FaturaInfo(it.accountLast4, it.dueDate, it.periodEnd)
+                            com.arthurrios.finova.domain.importer.FaturaInfo(
+                                it.accountLast4, it.dueDate, it.periodEnd,
+                                plan.faturaCard?.let { c -> c.cardId?.let { id -> com.arthurrios.finova.domain.importer.FaturaCardChoice.Card(id) } ?: com.arthurrios.finova.domain.importer.FaturaCardChoice.None }
+                                    ?: com.arthurrios.finova.domain.importer.FaturaCardChoice.Automatic,
+                            )
                         },
                     ),
                 ) { done, total -> _state.update { it.copy(applying = done to total) } }

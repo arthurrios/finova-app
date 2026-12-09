@@ -57,6 +57,9 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
 
     suspend fun liveCount(uuid: String): Int = dao.liveCount(uuid)
 
+    /** Every card, deleted ones too: a fatura matches only live ones (plan §6.1). */
+    suspend fun cards(): List<com.arthurrios.finova.domain.model.CreditCard> = db.creditCards().getAll().map { it.toModel() }
+
     /** What [apply] will write: plain rows, or for a fatura the card link, matches and new series. */
     suspend fun writePlan(request: Request): ImportWritePlan {
         val fatura = request.fatura ?: return ImportWritePlan.plain(request.rows)

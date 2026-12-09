@@ -23,6 +23,10 @@ object CsvImportEngine {
         val untitled: String = "Untitled transaction",
         val billPaymentTitle: String = "Card bill payment",
         val rules: MerchantRuleSet = MerchantRuleSet(),
+        /** Fatura only: the user's cards, to match the printed last 4 digits (plan §6.1). */
+        val cards: List<com.arthurrios.finova.domain.model.CreditCard> = emptyList(),
+        /** Fatura only: the card the user picked on the review screen. */
+        val cardChoice: FaturaCardChoice = FaturaCardChoice.Automatic,
     )
 
     /** The rows a file holds, how it was decoded, and whether it was a workbook. */

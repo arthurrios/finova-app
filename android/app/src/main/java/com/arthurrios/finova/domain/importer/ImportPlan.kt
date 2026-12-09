@@ -101,6 +101,12 @@ data class ImportPlan(
     val document: com.arthurrios.finova.domain.importer.pdf.StatementDocumentInfo? = null,
     /** PDF only: how the rows compare with the totals the statement prints. */
     val reconciliation: com.arthurrios.finova.domain.importer.pdf.ReconciliationResult? = null,
+    /** Fatura only: the card sections (main, adicional, virtual), in print order (plan §6.1b). */
+    val cardSections: List<com.arthurrios.finova.domain.importer.pdf.StatementCardSection> = emptyList(),
+    /** Fatura only: row id → the last 4 digits of the card section the row is in. */
+    val rowCardLast4: Map<Int, String> = emptyMap(),
+    /** Fatura only: the Finova card these rows go on. Duplicates were checked against that card's rows only (plan §6.2b). */
+    val faturaCard: FaturaCardResolution? = null,
 ) {
     val failedRows: List<ImportRow> get() = rows.filter { it.disposition.isFailure }
     val duplicateRows: List<ImportRow>
@@ -201,3 +207,17 @@ data class ImportableRow(
 )
 
 data class ResolvedImport(val rows: List<ImportableRow>, val skippedCount: Int, val failedCount: Int)
+
+/** What the user picked on the card row of a fatura review (plan §6.1). */
+sealed interface FaturaCardChoice {
+    /** Match the printed last 4 digits against the user's cards. */
+    data object Automatic : FaturaCardChoice
+    data class Card(val id: Long) : FaturaCardChoice
+    /** Import as plain expenses, on no card. */
+    data object None : FaturaCardChoice
+}
+
+/** The card a fatura's rows go on. [cardId] null: no card (plain expenses). */
+data class FaturaCardResolution(val cardId: Long?, val matchedLast4: String?, val choice: FaturaCardChoice) {
+    override fun toString() = "FaturaCardResolution(card=${cardId != null}, choice=$choice)"
+}

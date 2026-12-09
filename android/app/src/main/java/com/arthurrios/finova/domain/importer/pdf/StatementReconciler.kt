@@ -9,7 +9,17 @@ data class ReconciliationResult(
     val status: Status,
     val checks: List<Check>,
     val balanceBreaks: List<Int>,
+    /**
+     * Fatura: one check per card section that prints its own subtotal (plan §6.1b). A section that
+     * does not match marks that section only; [status] is the whole bill's.
+     */
+    val sectionChecks: List<SectionCheck> = emptyList(),
 ) {
+    data class SectionCheck(val last4: String, val computedCents: Long, val printedCents: Long) {
+        val matches: Boolean get() = computedCents == printedCents
+        override fun toString() = "SectionCheck(matches=$matches)"
+    }
+
     enum class Status {
         /** Every printed figure we found agrees with the rows, to the cent. */
         Match,
@@ -59,6 +69,7 @@ object StatementReconciler {
         info: StatementDocumentInfo,
         paymentRows: Set<Int> = emptySet(),
         headerRows: Set<Int> = emptySet(),
+        sections: List<StatementCardSection> = emptyList(),
     ): ReconciliationResult {
         val moneyIn = rows.filter { it.signedCents > 0 }.sumOf { it.signedCents }
         val moneyOut = -rows.filter { it.signedCents < 0 }.sumOf { it.signedCents }
@@ -96,8 +107,19 @@ object StatementReconciler {
             checks.all { it.matches } -> ReconciliationResult.Status.Match
             else -> ReconciliationResult.Status.Mismatch
         }
-        return ReconciliationResult(status, checks, balanceBreaks(rows, info.openingBalanceCents))
+        return ReconciliationResult(status, checks, balanceBreaks(rows, info.openingBalanceCents), sectionChecks(rows, sections, paymentRows))
     }
+
+    /**
+     * Each printed section subtotal against the section's own rows: charges minus credits. A bill
+     * payment is not part of any card's spending, so it is left out.
+     */
+    fun sectionChecks(rows: List<StatementRow>, sections: List<StatementCardSection>, paymentRows: Set<Int>): List<ReconciliationResult.SectionCheck> =
+        sections.mapNotNull { section ->
+            val printed = section.subtotalCents ?: return@mapNotNull null
+            val spent = rows.indices.filter { rows[it].cardLast4 == section.last4 && it !in paymentRows }.sumOf { -rows[it].signedCents }
+            ReconciliationResult.SectionCheck(section.last4, spent, printed)
+        }
 
     /**
      * Rows whose printed balance does not follow from the balance before it. Banks list rows oldest
