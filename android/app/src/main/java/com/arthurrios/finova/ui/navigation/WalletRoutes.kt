@@ -25,7 +25,7 @@ import com.arthurrios.finova.ui.wallets.WalletsScreen
 import com.arthurrios.finova.ui.wallets.WalletsViewModel
 
 @Composable
-private fun walletsViewModel(appContext: Context): WalletsViewModel = viewModel(
+internal fun walletsViewModel(appContext: Context): WalletsViewModel = viewModel(
     factory = viewModelFactory {
         initializer {
             val container = appContext.appContainer

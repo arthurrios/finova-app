@@ -281,6 +281,19 @@ fun FinovaNavHost(
                 coachMarks.dashboardDidAppear()
                 onPauseOrDispose { }
             }
+            // 2.0: the account chip. A wallet takes the card and list's place, like iOS selectAccount.
+            val wallets = walletsViewModel(appContext)
+            val walletRevision by wallets.revision.collectAsStateWithLifecycle()
+            var activeWallet by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+            var addToWallet by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            val accounts by androidx.compose.runtime.produceState(emptyList<com.arthurrios.finova.ui.wallets.SwitcherAccount>(), walletRevision) {
+                value = wallets.switcherAccounts()
+            }
+            // An archived or deleted wallet falls back to the main balance.
+            androidx.compose.runtime.LaunchedEffect(accounts) {
+                if (activeWallet != null && accounts.isNotEmpty() && accounts.none { it.walletUuid == activeWallet }) activeWallet = null
+            }
+            val walletUuid = activeWallet
             androidx.compose.foundation.layout.Box {
             DashboardScreen(
                 state.copy(unreadNotifications = unread.count { !it.isRead }),
@@ -298,7 +311,39 @@ fun FinovaNavHost(
                 onOpenHistory = { navController.navigate(Routes.history(it)) },
                 addRequests = addRequests,
                 showAddButton = false,
+                accountChip = {
+                    com.arthurrios.finova.ui.wallets.AccountSwitcherChip(
+                        accounts = accounts,
+                        selected = walletUuid,
+                        hidden = state.valuesHidden,
+                        onSelect = { activeWallet = it },
+                        onManage = { selectTab(FinovaTab.Wallets) },
+                    )
+                },
+                walletPage = walletUuid?.let { uuid ->
+                    { month ->
+                        com.arthurrios.finova.ui.wallets.WalletMonthPage(
+                            viewModel = wallets,
+                            walletUuid = uuid,
+                            month = month,
+                            hidden = state.valuesHidden,
+                            showsChart = state.showsDailyChart,
+                            onToggleChart = viewModel::onToggleDailyChart,
+                            onToggleValues = viewModel::onToggleValues,
+                            onOpenEntry = { navController.navigate(Routes.walletEntry(it)) },
+                            onOpenBudget = { navController.navigate(Routes.walletBudget(it)) },
+                        )
+                    }
+                },
+                onAddToWallet = walletUuid?.let { { addToWallet = true } },
             )
+            if (addToWallet && walletUuid != null) {
+                com.arthurrios.finova.ui.wallets.WalletEntrySheet(
+                    wallets, walletUuid, com.arthurrios.finova.domain.wallet.WalletEntryKind.Expense,
+                    defaultRule = state.defaultBusinessDayRule,
+                    onDismiss = { addToWallet = false },
+                )
+            }
             // The "App updates" switch also governs this in-app prompt (Android has no update push).
             com.arthurrios.finova.ui.update.UpdatePrompt(enabled = notificationPrefs.appUpdates && !notificationPrefs.allDisabled)            // "Rate updated: US$ 1 = R$ 5,7651", once, only when a refresh really moved live income.
             com.arthurrios.finova.ui.fx.FxRateHintHost(viewModel.rateHints, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))

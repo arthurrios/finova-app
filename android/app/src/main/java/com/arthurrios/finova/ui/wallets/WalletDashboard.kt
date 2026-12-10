@@ -1,0 +1,246 @@
+package com.arthurrios.finova.ui.wallets
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.arthurrios.finova.R
+import com.arthurrios.finova.ui.dashboard.AdjustBalanceSheet
+import com.arthurrios.finova.ui.dashboard.DeleteTransactionDialog
+import com.arthurrios.finova.ui.dashboard.MonthCard
+import com.arthurrios.finova.ui.dashboard.TransactionEmptyState
+import com.arthurrios.finova.ui.dashboard.TransactionListBox
+import com.arthurrios.finova.ui.dashboard.TransactionListHeader
+import com.arthurrios.finova.ui.dashboard.TransactionRow
+import com.arthurrios.finova.ui.dashboard.TransactionRowUi
+import com.arthurrios.finova.ui.dashboard.TransactionSearchBar
+import com.arthurrios.finova.ui.filter.TransactionFilterSheet
+import com.arthurrios.finova.ui.filter.TransactionFilters
+import com.arthurrios.finova.ui.filter.filtered
+import com.arthurrios.finova.ui.filter.filteredTotal
+import com.arthurrios.finova.ui.fx.FxFormat
+import com.arthurrios.finova.ui.theme.FinovaColors
+import com.arthurrios.finova.ui.theme.FinovaType
+import com.arthurrios.finova.ui.theme.Spacing
+import java.time.YearMonth
+
+/**
+ * The account chip in the dashboard header (iOS AccountSwitcher, compact): the main balance and
+ * each wallet, with "Manage wallets" last. Hidden with no wallet (nothing to switch).
+ */
+@Composable
+fun AccountSwitcherChip(
+    accounts: List<SwitcherAccount>,
+    selected: String?,
+    hidden: Boolean,
+    onSelect: (String?) -> Unit,
+    onManage: () -> Unit,
+) {
+    if (accounts.size < 2) return
+    var open by remember { mutableStateOf(false) }
+    val item = accounts.firstOrNull { it.walletUuid == selected } ?: accounts.first()
+    val shared = accounts.count { it.currency == item.currency } > 1
+    val mainName = stringResource(R.string.wallet_balances_main)
+    val title = FxFormat.symbol(item.currency) + if (shared) " " + (item.name ?: mainName).substringBefore(" ") else ""
+    val label = stringResource(R.string.wallet_switcher_accessibility)
+    Box {
+        Row(
+            Modifier
+                .heightIn(min = 36.dp)
+                .clip(CircleShape)
+                .background(FinovaColors.Gray200)
+                .border(1.dp, FinovaColors.Gray300, CircleShape)
+                .semantics { role = Role.DropdownList; contentDescription = "$label, ${item.name ?: mainName}" }
+                .clickable { open = true }
+                .padding(horizontal = Spacing.S3, vertical = Spacing.S2),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.S1),
+        ) {
+            Text(title, style = FinovaType.TextSMBold, color = FinovaColors.Gray700, maxLines = 1)
+            Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, null, tint = FinovaColors.Gray500, modifier = Modifier.size(12.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (a in accounts) {
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(a.name ?: mainName, style = FinovaType.TextSMBold, color = FinovaColors.Gray700)
+                            Text(WalletText.money(a.balance, a.currency, hidden), style = FinovaType.TextXS, color = FinovaColors.Gray500)
+                        }
+                    },
+                    leadingIcon = {
+                        Text(FxFormat.symbol(a.currency), style = FinovaType.TitleXS, color = FinovaColors.MainMagenta)
+                    },
+                    trailingIcon = if (a.walletUuid == selected) {
+                        { Icon(androidx.compose.material.icons.Icons.Filled.Check, null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(16.dp)) }
+                    } else null,
+                    onClick = { open = false; onSelect(a.walletUuid) },
+                )
+            }
+            HorizontalDivider(color = FinovaColors.Gray300)
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.wallet_switcher_manage), style = FinovaType.TextSM, color = FinovaColors.Gray700) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_lucide_icon_wallet), null, tint = FinovaColors.Gray600, modifier = Modifier.size(18.dp)) },
+                onClick = { open = false; onManage() },
+            )
+        }
+    }
+}
+
+/**
+ * A wallet's month on the dashboard (iOS WalletAccountView): the dashboard's own month card in the
+ * wallet's currency, then the search, the filter and the entries of the month. A row opens the
+ * entry; the gear, "Set budget" and the card's budget side open the currency's budget.
+ */
+@Composable
+fun WalletMonthPage(
+    viewModel: WalletsViewModel,
+    walletUuid: String,
+    month: YearMonth,
+    hidden: Boolean,
+    showsChart: Boolean,
+    onToggleChart: () -> Unit,
+    onToggleValues: () -> Unit,
+    onOpenEntry: (String) -> Unit,
+    onOpenBudget: (String) -> Unit,
+) {
+    val revision by viewModel.revision.collectAsStateWithLifecycle()
+    val data by produceState<WalletDashboardPage?>(null, walletUuid, month, revision) {
+        value = viewModel.dashboardPage(walletUuid, month)
+    }
+    val d = data ?: return
+    val page = d.page
+    var query by rememberSaveable(month, walletUuid) { mutableStateOf("") }
+    var filters by remember(walletUuid) { mutableStateOf(TransactionFilters()) }
+    var filterOpen by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<TransactionRowUi?>(null) }
+    var adjustFrom by remember { mutableStateOf<Long?>(null) }
+    // Transfer and adjustment rows take the same names as on the wallet's own screen.
+    val titled = page.transactions.map { row ->
+        val e = d.entries[row.id]
+        if (e == null || row.title.isNotBlank() && e.kind != com.arthurrios.finova.domain.wallet.WalletEntryKind.TransferIn &&
+            e.kind != com.arthurrios.finova.domain.wallet.WalletEntryKind.TransferOut
+        ) row else row.copy(title = walletEntryTitle(e))
+    }
+    val rows = remember(titled, query, filters) { titled.filtered(query, filters) }
+    val filterActive = !filters.isEmpty(month.lengthOfMonth())
+    val filteredTotal = if (filterActive || query.isNotBlank()) rows.filteredTotal() else null
+    val currency = d.wallet.currency
+    Column(
+        Modifier.fillMaxSize()
+            .padding(start = Spacing.S4, end = Spacing.S4, top = Spacing.S4)
+            .navigationBarsPadding()
+            .padding(bottom = Spacing.S2),
+    ) {
+        MonthCard(
+            page = page,
+            currencyCode = currency,
+            valuesHidden = hidden,
+            balanceForDay = { day -> d.daily.getOrNull(day - 1) ?: (page.finalBalance ?: 0) },
+            showsChart = showsChart,
+            onToggleChart = onToggleChart,
+            dailyBalances = { d.daily },
+            onToggleValues = onToggleValues,
+            onAdjustBalance = { adjustFrom = page.currentBalance ?: page.finalBalance ?: 0 },
+            onBudgetView = { onOpenBudget(currency) },
+            onHistory = { onOpenBudget(currency) },
+            onSettings = { onOpenBudget(currency) },
+            onDefineBudget = { onOpenBudget(currency) },
+            filteredTotal = filteredTotal,
+        )
+        Spacer(Modifier.height(Spacing.S4))
+        TransactionSearchBar(query = query, onQueryChange = { query = it }, onFilter = { filterOpen = true }, filterActive = filterActive)
+        Spacer(Modifier.height(Spacing.S3))
+        TransactionListHeader(count = rows.size)
+        if (rows.isEmpty()) {
+            TransactionEmptyState()
+        } else {
+            TransactionListBox(modifier = Modifier.weight(1f)) {
+                LazyColumn(contentPadding = PaddingValues(bottom = 72.dp), modifier = Modifier.fillMaxSize()) {
+                    itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
+                        if (index > 0) HorizontalDivider(color = FinovaColors.Gray300)
+                        TransactionRow(
+                            row = row,
+                            currencyCode = currency,
+                            valuesHidden = hidden,
+                            showsFullDate = false,
+                            onClick = { d.entries[row.id]?.let { onOpenEntry(it.uuid) } },
+                            onDelete = { pendingDelete = row },
+                        )
+                    }
+                }
+            }
+        }
+    }
+    if (filterOpen) {
+        val days = month.lengthOfMonth()
+        TransactionFilterSheet(
+            current = filters,
+            daysInMonth = days,
+            onApply = { filterOpen = false; filters = it },
+            onClear = { filterOpen = false; filters = TransactionFilters() },
+            onDismiss = { filterOpen = false },
+        )
+    }
+    pendingDelete?.let { row ->
+        DeleteTransactionDialog(
+            kind = row.seriesKind,
+            onDelete = { option ->
+                pendingDelete = null
+                d.entries[row.id]?.let { viewModel.deleteRow(it, option) }
+            },
+            onDismiss = { pendingDelete = null },
+        )
+    }
+    adjustFrom?.let { appBalance ->
+        AdjustBalanceSheet(
+            currentBalance = appBalance,
+            currencyCode = currency,
+            onConfirm = { real ->
+                adjustFrom = null
+                viewModel.adjustBalance(walletUuid, real, appBalance)
+            },
+            onDismiss = { adjustFrom = null },
+        )
+    }
+}

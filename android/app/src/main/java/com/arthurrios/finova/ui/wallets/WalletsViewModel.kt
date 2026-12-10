@@ -10,6 +10,7 @@ import com.arthurrios.finova.domain.ledger.LedgerCalculator
 import com.arthurrios.finova.domain.wallet.Wallet
 import com.arthurrios.finova.domain.wallet.WalletEntry
 import com.arthurrios.finova.domain.wallet.WalletService
+import com.arthurrios.finova.ui.dashboard.icon
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -35,6 +36,17 @@ data class BalancesUiState(
     val totals: List<Long>? = null,
     /** "Income this month": every account's income in [incomeMonth]. Null with no wallet. */
     val income: com.arthurrios.finova.domain.wallet.WalletMonthIncome? = null,
+)
+
+/** One account in the dashboard switcher. [walletUuid] and [name] are null for the main balance. */
+data class SwitcherAccount(val walletUuid: String?, val currency: String, val name: String?, val balance: Long)
+
+/** A wallet's month as the dashboard shows it. [entries] maps each row id to its entry. */
+data class WalletDashboardPage(
+    val wallet: Wallet,
+    val page: com.arthurrios.finova.ui.dashboard.MonthPageUi,
+    val daily: List<Long>,
+    val entries: Map<Long, WalletEntry>,
 )
 
 data class WalletAccountUi(
@@ -63,6 +75,10 @@ class WalletsViewModel(
 ) : ViewModel() {
     private val _balances = MutableStateFlow(BalancesUiState(mainCurrency = settings.currencyCode, hidden = settings.hideValues))
     val balances: StateFlow<BalancesUiState> = _balances
+
+    /** Goes up after every read: screens that read the service themselves (the dashboard's wallet page) read again. */
+    private val _revision = MutableStateFlow(0)
+    val revision: StateFlow<Int> = _revision
 
     private val _account = MutableStateFlow<WalletAccountUi?>(null)
     val account: StateFlow<WalletAccountUi?> = _account
@@ -145,6 +161,7 @@ class WalletsViewModel(
             aheadMonths = aheadMonths, totals = totals,
             income = if (groups.isEmpty()) null else monthIncome(),
         )
+        _revision.update { it + 1 }
         reloadAccount()
     }
 
@@ -210,7 +227,90 @@ class WalletsViewModel(
         }
     }
 
+    /**
+     * One month of a wallet, dressed as the dashboard's page (iOS WalletAccountView): the month
+     * card's figures in the wallet's currency and its entries as list rows. Row ids are negative
+     * and map back to entries through [WalletDashboardPage.entries].
+     */
+    suspend fun dashboardPage(walletUuid: String, month: YearMonth): WalletDashboardPage? {
+        val wallet = service.wallet(walletUuid) ?: return null
+        val day = today()
+        val current = YearMonth.from(day)
+        val monthEntries = service.entries(walletUuid).filter { it.monthAnchor == month }
+        val ids = monthEntries.mapIndexed { i, e -> (WALLET_ROW_ID_BASE - i) to e }.toMap()
+        val rows = ids.map { (id, e) ->
+            val isIncome = e.signedAmount >= 0
+            val category = WalletText.category(e.category, isIncome)
+            val series = e.series
+            com.arthurrios.finova.ui.dashboard.TransactionRowUi(
+                id = id,
+                title = e.title.orEmpty(),
+                date = e.date,
+                amount = kotlin.math.abs(e.signedAmount),
+                isIncome = isIncome,
+                icon = category.icon(if (isIncome) com.arthurrios.finova.domain.model.TransactionType.Income else com.arthurrios.finova.domain.model.TransactionType.Expense),
+                category = category,
+                mode = when (series?.kind) {
+                    com.arthurrios.finova.domain.wallet.WalletSeriesKind.Recurring -> com.arthurrios.finova.ui.dashboard.TransactionModeUi.Recurring
+                    com.arthurrios.finova.domain.wallet.WalletSeriesKind.Installments -> com.arthurrios.finova.ui.dashboard.TransactionModeUi.Installments
+                    null -> com.arthurrios.finova.ui.dashboard.TransactionModeUi.Normal
+                },
+                installmentNumber = series?.installmentNumber,
+                totalInstallments = series?.totalInstallments,
+                seriesKind = when (series?.kind) {
+                    com.arthurrios.finova.domain.wallet.WalletSeriesKind.Recurring -> com.arthurrios.finova.domain.series.SeriesKind.Recurring
+                    com.arthurrios.finova.domain.wallet.WalletSeriesKind.Installments -> com.arthurrios.finova.domain.series.SeriesKind.Installments
+                    null -> com.arthurrios.finova.domain.series.SeriesKind.Simple
+                },
+            )
+        }
+        val daily = (1..month.lengthOfMonth()).map { service.balance(walletUuid, month.atDay(it)) }
+        val page = com.arthurrios.finova.ui.dashboard.MonthPageUi(
+            month = month,
+            isCurrentMonth = month == current,
+            isPastMonth = month < current,
+            usedValue = service.usedTotal(wallet.currency, month),
+            budgetLimit = service.budgetAmount(wallet.currency, month),
+            finalBalance = daily.lastOrNull(),
+            currentBalance = if (month == current) service.balance(walletUuid, day) else null,
+            transactions = rows,
+        )
+        return WalletDashboardPage(wallet, page, daily, ids)
+    }
+
+    /** "Adjust balance" on a wallet's card: one adjustment entry today for the difference. */
+    fun adjustBalance(walletUuid: String, realBalance: Long, appBalance: Long) {
+        val diff = realBalance - appBalance
+        if (diff == 0L) return
+        write({ addEntry(walletUuid, com.arthurrios.finova.domain.wallet.WalletEntryKind.Adjustment, diff, today(), null, null) })
+    }
+
+    /** Deletes a dashboard row: a transfer with both legs, a series with the chosen scope, else the entry. */
+    fun deleteRow(entry: WalletEntry, option: com.arthurrios.finova.domain.series.SeriesDeleteOption) {
+        write({
+            val transfer = entry.transferUuid
+            when {
+                transfer != null -> deleteTransfer(transfer)
+                entry.series != null -> deleteSeries(entry.uuid, option)
+                else -> deleteEntry(entry.uuid)
+            }
+        })
+    }
+
+    /** The accounts the dashboard switcher lists: the main balance, then each wallet by currency. Balances today. */
+    suspend fun switcherAccounts(): List<SwitcherAccount> {
+        val day = today()
+        val items = mutableListOf(SwitcherAccount(null, service.mainCurrency, null, LedgerCalculator.balanceOn(mainRows, mainOffset, day)))
+        for (group in service.balancesByCurrency(day)) for (w in group.wallets) {
+            items += SwitcherAccount(w.uuid, w.currency, w.name, service.balance(w.uuid, day))
+        }
+        return items
+    }
+
     companion object {
+        /** Wallet rows on the dashboard use ids from here down, clear of every real (positive) id. */
+        const val WALLET_ROW_ID_BASE = -1_000_000_000L
+
         /** The slider's right end: the end of the 12th month ahead. */
         const val MAX_AHEAD_MONTHS = 12
     }

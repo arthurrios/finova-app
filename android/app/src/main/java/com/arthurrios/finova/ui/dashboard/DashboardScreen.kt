@@ -113,6 +113,12 @@ fun DashboardScreen(
     addRequests: Int = 0,
     /** False while the tab bar shows its own +. */
     showAddButton: Boolean = true,
+    /** The account chip in the header (2.0). */
+    accountChip: @Composable () -> Unit = {},
+    /** Set while a wallet is chosen in the chip: draws that wallet's month in place of the card and list. */
+    walletPage: (@Composable (YearMonth) -> Unit)? = null,
+    /** Set while a wallet is chosen: the + adds to that wallet. */
+    onAddToWallet: (() -> Unit)? = null,
 ) {
     val pagerState = rememberPagerState(initialPage = state.selectedMonth) { state.months.size }
     val scope = rememberCoroutineScope()
@@ -174,6 +180,7 @@ fun DashboardScreen(
                 onProfile = onOpenProfile,
                 onNotifications = onOpenNotifications,
                 avatar = avatar,
+                accountChip = accountChip,
             )
             if (state.months.isNotEmpty()) {
                 Spacer(Modifier.height(Spacing.S3))
@@ -184,6 +191,10 @@ fun DashboardScreen(
                     modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardMonthSelector),
                 )
                 HorizontalPager(state = pagerState, modifier = Modifier.weight(1f)) { index ->
+                    if (walletPage != null) {
+                        walletPage(state.months[index].month)
+                        return@HorizontalPager
+                    }
                     MonthPage(
                         page = state.months[index],
                         state = state,
@@ -209,7 +220,8 @@ fun DashboardScreen(
         }
         // On the budget face the add button adds an allocation, as on iOS.
         val onAdd = {
-            if (showingBudget) addAllocationFor = state.months.getOrNull(pagerState.currentPage)?.month
+            if (onAddToWallet != null) onAddToWallet()
+            else if (showingBudget) addAllocationFor = state.months.getOrNull(pagerState.currentPage)?.month
             else showAddSheet = true
         }
         androidx.compose.runtime.LaunchedEffect(addRequests) { if (addRequests > 0) onAdd() }
