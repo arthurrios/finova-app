@@ -21,6 +21,7 @@ import CloudKit
 import CryptoKit
 import FirebaseAuth
 import Foundation
+import UIKit
 
 final class SyncController {
     static let shared = SyncController()
@@ -79,6 +80,12 @@ final class SyncController {
                 guard let self, Date() > self.applyingUntil else { return }
                 self.requestSync(reason: "local edit", delay: 3)
             }
+        }
+        // Back in front: look for the other device's changes now, not at the next 30 s poll.
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            self?.requestSync(reason: "foreground", delay: 0.5)
         }
         requestSync(reason: "launch", delay: 2)
     }
