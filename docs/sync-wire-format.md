@@ -240,8 +240,17 @@ Recommended design, to decide in plan step 3:
   `now_ms` is `CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)`.
   Every trigger has `WHEN (SELECT applying FROM SyncClock) = 0`; the inbound path sets
   `applying = 1` and writes the arriving clocks itself.
-- Use `INSERT OR REPLACE` into `SyncFieldState`, not `ON CONFLICT … DO UPDATE`: upsert needs
-  SQLite 3.24 (Android 11), and the app supports Android 8 (SQLite 3.19).
-- Proven in a scratch SQLite 3.54 run: order is right across fast edits, a far-future clock
-  keeps winning (so the 24-hour guard of section 2 runs in the inbound path, not the trigger),
-  and `applying = 1` stops stamping. To prove again on an Android 8 emulator in step 3.
+- The trigger writes `SyncFieldState` with **no conflict clause**: first a plain
+  `UPDATE SyncFieldState SET clock = …, dirty = 1 WHERE tbl = … AND uuid = NEW.uuid AND field = …`,
+  then `INSERT INTO SyncFieldState SELECT … WHERE NOT EXISTS (same row)`.
+  - Not upsert (`ON CONFLICT … DO UPDATE`): it needs SQLite 3.24 (Android 11). minSdk is 26,
+    Android 8.0, which ships SQLite 3.18.
+  - Not `INSERT OR REPLACE`: SQLite uses the conflict clause of the statement that fires the
+    trigger instead of the one inside it. Room sends `UPDATE OR ABORT` and `INSERT OR ABORT`, so
+    a REPLACE inside the trigger turns into ABORT, and the second edit of a field fails with
+    "UNIQUE constraint failed: SyncFieldState". Proven in a scratch run (2026-12-09).
+- Proven in a scratch SQLite 3.54 run with the UPDATE-then-INSERT form: five edits of one field
+  through `UPDATE OR ABORT`, `UPDATE OR ROLLBACK` and plain `UPDATE` keep one row with rising
+  clocks; a far-future clock keeps winning (so the 24-hour guard of section 2 runs in the inbound
+  path, not the trigger); `applying = 1` stops stamping. To prove again on an Android 8 emulator
+  in step 3.
