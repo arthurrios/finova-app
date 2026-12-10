@@ -88,7 +88,21 @@ final class SyncController {
         ) { [weak self] _ in
             self?.syncBeforeSuspend()
         }
+        // Silent pushes need a device token even when the user said no to alerts.
+        DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() }
         requestSync(reason: "launch", delay: 2)
+    }
+
+    /// A silent iCloud push: another device changed the data. Pull at once. iOS also wakes a
+    /// suspended app for this and gives it about 30 s; `done` tells iOS the run ended.
+    func handlePush(done: @escaping () -> Void) {
+        queue.async { [weak self] in
+            defer { DispatchQueue.main.async(execute: done) }
+            guard let self, self.isEnabled else { return }
+            self.pendingRun?.cancel()
+            self.pendingRun = nil
+            self.runNow(reason: "push")
+        }
     }
 
     /// Runs at once (no 3 s wait) inside the extra time iOS gives an app that just went to the
@@ -151,6 +165,9 @@ final class SyncController {
             }
             // Settings this device had before sync get their row now, with no clock.
             SyncedSettings.backfill(uid: account, db: db)
+            // Real-time: iCloud pushes this device when another device changes the data.
+            // A failure only means changes wait for the 30 s check.
+            do { try cloud.ensureSubscription() } catch { logWarning("[Sync] Push subscription failed: \(error)") }
             let store = DatabaseSyncStore(db: db, account: account)
             if cloud.zoneWasDeleted {
                 logWarning("[Sync] The iCloud zone was deleted; sending every row again")

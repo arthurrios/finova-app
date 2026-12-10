@@ -147,6 +147,29 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         try wait { try await self.container.accountStatus() }
     }
 
+    // MARK: - Push
+
+    static let subscriptionId = "nituva-sync-changes"
+    private var subscribed = false
+
+    /// Asks iCloud for a silent push to this device whenever the sync database changes, so an open
+    /// app pulls another device's edit at once. Saving the same id again is harmless; it is saved
+    /// once per launch.
+    func ensureSubscription() throws {
+        guard !lock.withLock({ subscribed }) else { return }
+        let subscription = CKDatabaseSubscription(subscriptionID: Self.subscriptionId)
+        let info = CKSubscription.NotificationInfo()
+        info.shouldSendContentAvailable = true
+        subscription.notificationInfo = info
+        _ = try wait { try await self.database.modifySubscriptions(saving: [subscription], deleting: []) }
+        lock.withLock { subscribed = true }
+    }
+
+    /// True for a push from this sync container.
+    static func isSyncPush(_ userInfo: [AnyHashable: Any]) -> Bool {
+        CKNotification(fromRemoteNotificationDictionary: userInfo)?.containerIdentifier == SyncCloudRecordFormat.containerId
+    }
+
     // MARK: - Owner marker
 
     private var ownerID: CKRecord.ID { CKRecord.ID(recordName: SyncCloudRecordFormat.ownerName, zoneID: zoneID) }

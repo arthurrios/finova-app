@@ -203,6 +203,21 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     subscribeToAppUpdatesTopic()
   }
 
+  /// Silent pushes. Cloud sync (Debug, step 6): iCloud says another device changed the data.
+  func application(
+    _ application: UIApplication,
+    didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+    fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+  ) {
+#if DEBUG
+    if CloudKitSyncCloud.isSyncPush(userInfo) {
+      SyncController.shared.handlePush { completionHandler(.newData) }
+      return
+    }
+#endif
+    completionHandler(.noData)
+  }
+
   func application(
     _ application: UIApplication,
     didFailToRegisterForRemoteNotificationsWithError error: Error
