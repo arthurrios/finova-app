@@ -1,0 +1,79 @@
+{
+  "case": "C10",
+  "title": "Mass delete brake: back up and ask before applying",
+  "devices": {
+    "A": {
+      "account": "acct-x",
+      "synced": true
+    },
+    "B": {
+      "account": "acct-x",
+      "synced": true
+    }
+  },
+  "cloudAccount": "acct-x",
+  "steps": [
+    {
+      "op": "seed",
+      "on": "A",
+      "t": "transactions",
+      "prefix": "S",
+      "count": 300
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    },
+    {
+      "op": "deleteMany",
+      "on": "A",
+      "t": "transactions",
+      "prefix": "S",
+      "count": 200
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "sync",
+      "on": "B",
+      "result": "needsConfirmation"
+    },
+    {
+      "op": "check",
+      "expect": [
+        {
+          "on": "B",
+          "t": "transactions",
+          "live": 300
+        },
+        {
+          "on": "B",
+          "backups": 1
+        }
+      ]
+    },
+    {
+      "op": "sync",
+      "on": "B",
+      "confirmDeletes": true
+    }
+  ],
+  "expect": [
+    {
+      "on": "B",
+      "t": "transactions",
+      "live": 100
+    },
+    {
+      "on": "B",
+      "t": "transactions",
+      "deleted": 200
+    }
+  ]
+}

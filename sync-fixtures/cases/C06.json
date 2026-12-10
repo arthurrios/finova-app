@@ -1,0 +1,41 @@
+{
+  "case": "C6",
+  "title": "First sync, cloud empty: everything goes up, nothing is deleted",
+  "devices": {
+    "A": {
+      "account": "acct-x",
+      "synced": false
+    }
+  },
+  "cloudAccount": null,
+  "steps": [
+    {
+      "op": "seed",
+      "on": "A",
+      "t": "transactions",
+      "prefix": "S",
+      "count": 1500
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    }
+  ],
+  "expect": [
+    {
+      "on": "cloud",
+      "t": "transactions",
+      "all": 1500
+    },
+    {
+      "on": "cloud",
+      "t": "transactions",
+      "deleted": 0
+    },
+    {
+      "on": "A",
+      "t": "transactions",
+      "live": 1500
+    }
+  ]
+}

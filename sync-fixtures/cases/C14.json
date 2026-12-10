@@ -1,0 +1,61 @@
+{
+  "case": "C14",
+  "title": "Follow-up jobs (notifications) run for every row an inbound change touches",
+  "devices": {
+    "A": {
+      "account": "acct-x",
+      "synced": true
+    },
+    "B": {
+      "account": "acct-x",
+      "synced": true
+    }
+  },
+  "cloudAccount": "acct-x",
+  "shared": [
+    {
+      "t": "transactions",
+      "id": "T1",
+      "v": {
+        "title": "Coffee",
+        "amount": 500,
+        "date": 20261210
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "edit",
+      "on": "A",
+      "t": "transactions",
+      "id": "T1",
+      "set": {
+        "date": 20261215
+      }
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    }
+  ],
+  "expect": [
+    {
+      "on": "B",
+      "sideJobs": [
+        "T1"
+      ]
+    },
+    {
+      "on": "B",
+      "t": "transactions",
+      "id": "T1",
+      "v": {
+        "date": 20261215
+      }
+    }
+  ]
+}

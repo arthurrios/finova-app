@@ -1,0 +1,90 @@
+{
+  "case": "C1",
+  "title": "Same row, different fields, offline",
+  "devices": {
+    "A": {
+      "account": "acct-x",
+      "synced": true
+    },
+    "B": {
+      "account": "acct-x",
+      "synced": true
+    }
+  },
+  "cloudAccount": "acct-x",
+  "shared": [
+    {
+      "t": "transactions",
+      "id": "T1",
+      "v": {
+        "title": "Coffee",
+        "amount": 500,
+        "date": 20261210
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "edit",
+      "on": "A",
+      "t": "transactions",
+      "id": "T1",
+      "set": {
+        "amount": 600
+      }
+    },
+    {
+      "op": "edit",
+      "on": "B",
+      "t": "transactions",
+      "id": "T1",
+      "set": {
+        "title": "Tea"
+      }
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    }
+  ],
+  "expect": [
+    {
+      "on": "A",
+      "t": "transactions",
+      "id": "T1",
+      "v": {
+        "title": "Tea",
+        "amount": 600
+      },
+      "deleted": false
+    },
+    {
+      "on": "B",
+      "t": "transactions",
+      "id": "T1",
+      "v": {
+        "title": "Tea",
+        "amount": 600
+      },
+      "deleted": false
+    },
+    {
+      "on": "cloud",
+      "t": "transactions",
+      "id": "T1",
+      "v": {
+        "title": "Tea",
+        "amount": 600
+      },
+      "deleted": false
+    }
+  ]
+}

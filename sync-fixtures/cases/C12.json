@@ -1,0 +1,61 @@
+{
+  "case": "C12",
+  "title": "Account switch: no row of the new account goes to the old account's cloud",
+  "devices": {
+    "A": {
+      "account": "acct-x",
+      "synced": true
+    }
+  },
+  "cloudAccount": "acct-x",
+  "shared": [
+    {
+      "t": "transactions",
+      "id": "T1",
+      "v": {
+        "title": "Coffee",
+        "amount": 500,
+        "date": 20261210
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "switchAccount",
+      "on": "A",
+      "account": "acct-y",
+      "rows": [
+        {
+          "t": "transactions",
+          "id": "Y1",
+          "v": {
+            "title": "Belongs to Y"
+          }
+        }
+      ]
+    },
+    {
+      "op": "sync",
+      "on": "A",
+      "result": "accountMismatch"
+    }
+  ],
+  "expect": [
+    {
+      "on": "cloud",
+      "t": "transactions",
+      "missing": "Y1"
+    },
+    {
+      "on": "cloud",
+      "t": "transactions",
+      "all": 1
+    },
+    {
+      "on": "cloud",
+      "writesBy": {
+        "A": 0
+      }
+    }
+  ]
+}

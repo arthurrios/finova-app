@@ -1,0 +1,118 @@
+{
+  "case": "C15",
+  "title": "Duplicate cleanup on both devices keeps the same row",
+  "devices": {
+    "A": {
+      "account": "acct-x",
+      "synced": true
+    },
+    "B": {
+      "account": "acct-x",
+      "synced": true
+    }
+  },
+  "cloudAccount": "acct-x",
+  "shared": [
+    {
+      "t": "transactions",
+      "id": "D2",
+      "v": {
+        "title": "Coffee",
+        "amount": 500
+      }
+    },
+    {
+      "t": "transactions",
+      "id": "D1",
+      "v": {
+        "title": "Coffee",
+        "amount": 500
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "dedupe",
+      "on": "A",
+      "t": "transactions",
+      "ids": [
+        "D2",
+        "D1"
+      ]
+    },
+    {
+      "op": "dedupe",
+      "on": "B",
+      "t": "transactions",
+      "ids": [
+        "D1",
+        "D2"
+      ]
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    }
+  ],
+  "expect": [
+    {
+      "on": "A",
+      "t": "transactions",
+      "id": "D1",
+      "deleted": false
+    },
+    {
+      "on": "B",
+      "t": "transactions",
+      "id": "D1",
+      "deleted": false
+    },
+    {
+      "on": "cloud",
+      "t": "transactions",
+      "id": "D1",
+      "deleted": false
+    },
+    {
+      "on": "A",
+      "t": "transactions",
+      "id": "D2",
+      "deleted": true
+    },
+    {
+      "on": "B",
+      "t": "transactions",
+      "id": "D2",
+      "deleted": true
+    },
+    {
+      "on": "cloud",
+      "t": "transactions",
+      "id": "D2",
+      "deleted": true
+    },
+    {
+      "on": "A",
+      "t": "transactions",
+      "deleted": 1
+    },
+    {
+      "on": "B",
+      "t": "transactions",
+      "deleted": 1
+    },
+    {
+      "on": "cloud",
+      "t": "transactions",
+      "deleted": 1
+    }
+  ]
+}

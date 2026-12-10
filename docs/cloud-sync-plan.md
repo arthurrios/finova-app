@@ -530,6 +530,18 @@ New features ship as minor versions (x.y.0).
 - Pure code, no network: apply inbound changes, choose winners, brake check.
 - All cases C1–C18 in the unit harness, on both platforms, from the shared fixtures.
 - **Risk: none for users.** It is not wired to anything yet.
+- **As built (2026-12-10).** `SyncSession` (iOS `Core/Sync/SyncSession.swift`, Android
+  `domain/sync/SyncSession.kt`) over two interfaces, `SyncLocalStore` and `SyncCloud`. One run:
+  check the cloud's account, fetch every page, merge in memory, check (delete brake, backup on a
+  first sync with local data or when ≥ 30 % of live rows change), apply one transaction per page
+  with its pull position, run the follow-up jobs, then send in batches (only after the first full
+  pull). Android got ports of the clock and the field merge. The shared cases are in
+  `sync-fixtures/cases` (C1–C18); both apps run them with an in-memory store and a fake cloud that
+  overwrites in arrival order. Breaking the merge or the brake on purpose fails the same cases on
+  both apps.
+- **Left for step 5:** the `SyncLocalStore` on the real database (reads `SyncFieldState`, writes
+  with `applying = 1`, wire values and uuid links ↔ local columns and ids); clocks of a row's `*`
+  insert row count for every field.
 
 ### Step 5 — iOS: CloudKit with `CKSyncEngine`, Development only
 - Define the zone and record types. Wire `CKSyncEngine` to the merge core.

@@ -1,0 +1,104 @@
+{
+  "case": "C5",
+  "title": "First sync, both sides have data and the same generated months",
+  "devices": {
+    "A": {
+      "account": "acct-x",
+      "synced": false,
+      "rows": [
+        {
+          "t": "transactions",
+          "id": "TA1",
+          "v": {
+            "title": "Only on A"
+          }
+        },
+        {
+          "t": "transactions",
+          "id": "RENT|202612",
+          "v": {
+            "title": "Rent",
+            "amount": 2400
+          }
+        },
+        {
+          "t": "transactions",
+          "id": "RENT|202701",
+          "v": {
+            "title": "Rent",
+            "amount": 2400
+          }
+        }
+      ]
+    },
+    "B": {
+      "account": "acct-x",
+      "synced": false,
+      "rows": [
+        {
+          "t": "transactions",
+          "id": "TB1",
+          "v": {
+            "title": "Only on B"
+          }
+        },
+        {
+          "t": "transactions",
+          "id": "RENT|202612",
+          "v": {
+            "title": "Rent",
+            "amount": 2400
+          }
+        },
+        {
+          "t": "transactions",
+          "id": "RENT|202701",
+          "v": {
+            "title": "Rent",
+            "amount": 2400
+          }
+        }
+      ]
+    }
+  },
+  "cloudAccount": null,
+  "steps": [
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    }
+  ],
+  "expect": [
+    {
+      "on": "A",
+      "t": "transactions",
+      "live": 4
+    },
+    {
+      "on": "B",
+      "t": "transactions",
+      "live": 4
+    },
+    {
+      "on": "cloud",
+      "t": "transactions",
+      "all": 4
+    },
+    {
+      "on": "A",
+      "backups": 1
+    },
+    {
+      "on": "B",
+      "backups": 1
+    }
+  ]
+}

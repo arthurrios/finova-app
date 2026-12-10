@@ -1,0 +1,93 @@
+{
+  "case": "C3",
+  "title": "Fast clock: an edit made after seeing it still wins",
+  "devices": {
+    "A": {
+      "account": "acct-x",
+      "synced": true
+    },
+    "B": {
+      "account": "acct-x",
+      "synced": true
+    }
+  },
+  "cloudAccount": "acct-x",
+  "shared": [
+    {
+      "t": "transactions",
+      "id": "T1",
+      "v": {
+        "title": "Coffee",
+        "amount": 500,
+        "date": 20261210
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "clockOffset",
+      "on": "A",
+      "ms": 3600000
+    },
+    {
+      "op": "edit",
+      "on": "A",
+      "t": "transactions",
+      "id": "T1",
+      "set": {
+        "amount": 50
+      }
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    },
+    {
+      "op": "edit",
+      "on": "B",
+      "t": "transactions",
+      "id": "T1",
+      "set": {
+        "amount": 70
+      }
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    }
+  ],
+  "expect": [
+    {
+      "on": "A",
+      "t": "transactions",
+      "id": "T1",
+      "v": {
+        "amount": 70
+      }
+    },
+    {
+      "on": "B",
+      "t": "transactions",
+      "id": "T1",
+      "v": {
+        "amount": 70
+      }
+    },
+    {
+      "on": "cloud",
+      "t": "transactions",
+      "id": "T1",
+      "v": {
+        "amount": 70
+      }
+    }
+  ]
+}

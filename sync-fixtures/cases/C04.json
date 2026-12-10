@@ -1,0 +1,130 @@
+{
+  "case": "C4",
+  "title": "Delete against edit: deleted, keeps the edit, and comes back with one undelete",
+  "devices": {
+    "A": {
+      "account": "acct-x",
+      "synced": true
+    },
+    "B": {
+      "account": "acct-x",
+      "synced": true
+    }
+  },
+  "cloudAccount": "acct-x",
+  "shared": [
+    {
+      "t": "transactions",
+      "id": "T1",
+      "v": {
+        "title": "Coffee",
+        "amount": 500,
+        "date": 20261210
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "delete",
+      "on": "A",
+      "t": "transactions",
+      "id": "T1"
+    },
+    {
+      "op": "edit",
+      "on": "B",
+      "t": "transactions",
+      "id": "T1",
+      "set": {
+        "title": "Lunch"
+      }
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "check",
+      "expect": [
+        {
+          "on": "A",
+          "t": "transactions",
+          "id": "T1",
+          "v": {
+            "title": "Lunch"
+          },
+          "deleted": true
+        },
+        {
+          "on": "B",
+          "t": "transactions",
+          "id": "T1",
+          "v": {
+            "title": "Lunch"
+          },
+          "deleted": true
+        },
+        {
+          "on": "cloud",
+          "t": "transactions",
+          "id": "T1",
+          "v": {
+            "title": "Lunch"
+          },
+          "deleted": true
+        }
+      ]
+    },
+    {
+      "op": "undelete",
+      "on": "B",
+      "t": "transactions",
+      "id": "T1"
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    }
+  ],
+  "expect": [
+    {
+      "on": "A",
+      "t": "transactions",
+      "id": "T1",
+      "v": {
+        "title": "Lunch"
+      },
+      "deleted": false
+    },
+    {
+      "on": "B",
+      "t": "transactions",
+      "id": "T1",
+      "v": {
+        "title": "Lunch"
+      },
+      "deleted": false
+    },
+    {
+      "on": "cloud",
+      "t": "transactions",
+      "id": "T1",
+      "v": {
+        "title": "Lunch"
+      },
+      "deleted": false
+    }
+  ]
+}

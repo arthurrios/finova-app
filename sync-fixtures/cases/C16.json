@@ -1,0 +1,73 @@
+{
+  "case": "C16",
+  "title": "Balance offset: a new device never sends its default",
+  "devices": {
+    "A": {
+      "account": "acct-x",
+      "synced": true,
+      "rows": [
+        {
+          "t": "settings",
+          "id": "balanceOffset",
+          "v": {
+            "value": 125000
+          }
+        }
+      ]
+    },
+    "B": {
+      "account": "acct-x",
+      "synced": false
+    }
+  },
+  "cloudAccount": "acct-x",
+  "steps": [
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "generate",
+      "on": "B",
+      "t": "settings",
+      "id": "balanceOffset",
+      "v": {
+        "value": 0
+      }
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    }
+  ],
+  "expect": [
+    {
+      "on": "A",
+      "t": "settings",
+      "id": "balanceOffset",
+      "v": {
+        "value": 125000
+      }
+    },
+    {
+      "on": "B",
+      "t": "settings",
+      "id": "balanceOffset",
+      "v": {
+        "value": 125000
+      }
+    },
+    {
+      "on": "cloud",
+      "t": "settings",
+      "id": "balanceOffset",
+      "v": {
+        "value": 125000
+      }
+    }
+  ]
+}

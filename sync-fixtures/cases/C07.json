@@ -1,0 +1,94 @@
+{
+  "case": "C7",
+  "title": "New empty device stops during the first pull; it sends nothing until the pull ends",
+  "devices": {
+    "A": {
+      "account": "acct-x",
+      "synced": true
+    },
+    "B": {
+      "account": "acct-x",
+      "synced": false
+    }
+  },
+  "cloudAccount": "acct-x",
+  "steps": [
+    {
+      "op": "seed",
+      "on": "A",
+      "t": "transactions",
+      "prefix": "S",
+      "count": 1500
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "sync",
+      "on": "B",
+      "stopAfterPages": 1,
+      "result": "interrupted"
+    },
+    {
+      "op": "generate",
+      "on": "B",
+      "t": "settings",
+      "id": "balanceOffset",
+      "v": {
+        "value": 0
+      }
+    },
+    {
+      "op": "check",
+      "expect": [
+        {
+          "on": "B",
+          "firstPullDone": false
+        },
+        {
+          "on": "B",
+          "t": "transactions",
+          "live": 500
+        },
+        {
+          "on": "cloud",
+          "writesBy": {
+            "B": 0
+          }
+        },
+        {
+          "on": "B",
+          "t": "settings",
+          "missing": "balanceOffset"
+        }
+      ]
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    }
+  ],
+  "expect": [
+    {
+      "on": "B",
+      "t": "transactions",
+      "live": 1500
+    },
+    {
+      "on": "B",
+      "firstPullDone": true
+    },
+    {
+      "on": "cloud",
+      "writesBy": {
+        "B": 0
+      }
+    },
+    {
+      "on": "cloud",
+      "t": "settings",
+      "missing": "balanceOffset"
+    }
+  ]
+}
