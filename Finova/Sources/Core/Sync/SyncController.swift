@@ -61,8 +61,9 @@ final class SyncController {
         if ProcessInfo.processInfo.arguments.contains("-syncTestStartOff") {
             defaults.set(false, forKey: enabledKey)
         }
-        // Sync off: nothing is downloading, so the waiting passes may run.
-        if !isEnabled { setFirstDownloadRunning(false) }
+        // Before any screen loads: a device whose first download has not ended holds the passes
+        // from the first screen on, not only once the run starts 2 s later.
+        markFirstDownloadIfPending()
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 1, repeating: 1)
         timer.setEventHandler { [weak self] in self?.readCommandFile() }
@@ -179,8 +180,11 @@ final class SyncController {
                 let stillDownloading = !store.firstPullDone
                 setFirstDownloadRunning(stillDownloading)
                 if wasDownloading, !stillDownloading {
-                    // The whole ledger is here now: let the screens reload, which runs the waiting passes.
+                    // The whole ledger is here now. The dashboard reload runs the repeat and wallet
+                    // top-ups (DashboardViewModel.loadMonthlyCards); the FX pass runs only at launch and
+                    // on return to the front, so start it here.
                     DispatchQueue.main.async { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }
+                    Task { await ForeignCurrencyService.shared.refresh() }
                 }
             }
             if cloud.zoneWasDeleted {
@@ -246,6 +250,13 @@ final class SyncController {
             lastError = "\(error)"
             logError("[Sync] Run (\(reason)) failed: \(error)")
         }
+    }
+
+    /// On when sync is on for a test login and this device's first full download has not ended.
+    /// Off otherwise: a device that will not sync must not hold the passes forever.
+    private func markFirstDownloadIfPending() {
+        guard isEnabled, let account = testAccount() else { setFirstDownloadRunning(false); return }
+        setFirstDownloadRunning(!DatabaseSyncStore(db: .shared, account: account).firstPullDone)
     }
 
     private func setFirstDownloadRunning(_ running: Bool) {
@@ -344,6 +355,7 @@ final class SyncController {
         switch name {
         case "enable":
             defaults.set(true, forKey: enabledKey)
+            markFirstDownloadIfPending()
             runNow(reason: "enable")
             return (true, status.rawValue)
         case "disable":
