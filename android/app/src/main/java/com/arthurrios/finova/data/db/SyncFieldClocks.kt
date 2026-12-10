@@ -245,6 +245,21 @@ object SyncFieldClocks {
         }
     }
 
+    /**
+     * A freshly seeded default (a built-in category) gets the oldest clock there is, as iOS
+     * `CategoryRepository.ensureBuiltIns` does: a seed is not an edit, so a device that joins later
+     * never undoes a hide or a rename made on another device before it.
+     */
+    fun markSeeded(db: SupportSQLiteDatabase, table: String, uuids: List<String>) {
+        for (uuid in uuids) {
+            db.execSQL(
+                "UPDATE SyncFieldState SET clock = (SELECT printf('%016d-%04x-%s', 0, 0, device) FROM SyncClock WHERE id = 1) " +
+                    "WHERE tbl = ? AND uuid = ? AND field = ?",
+                arrayOf(table, uuid, ALL_FIELDS),
+            )
+        }
+    }
+
     fun columnNames(db: SupportSQLiteDatabase, table: String): Set<String> =
         db.query("SELECT name FROM pragma_table_info('$table')").use { c ->
             buildSet { while (c.moveToNext()) add(c.getString(0)) }

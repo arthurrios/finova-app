@@ -238,7 +238,7 @@ interface CategoryDao {
 
     /** The seed: never overwrites a row that is already there (a rename, a hide, a new order). */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertIfMissing(rows: List<CategoryEntity>)
+    suspend fun insertIfMissing(rows: List<CategoryEntity>): List<Long>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(row: CategoryEntity)
