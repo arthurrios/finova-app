@@ -42,6 +42,8 @@ class DashboardViewModel(
     private val fx: com.arthurrios.finova.data.fx.ForeignCurrencyService? = null,
     /** Keeps "budget follows income" months in step with income after every change. */
     private val followIncome: com.arthurrios.finova.data.BudgetFollowsIncomeService? = null,
+    /** Saves an income's parts in wallets ("Split across wallets"). */
+    private val wallets: com.arthurrios.finova.domain.wallet.WalletService? = null,
 ) : ViewModel(), DashboardActions {
 
     /** "Rate updated: US$ 1 = R$ 5,7651", at most once an hour. */
@@ -175,7 +177,7 @@ class DashboardViewModel(
             when (request.mode) {
                 AddMode.Normal -> {
                     val date = BusinessDayAdjuster.adjust(draft.date, draft.rule)
-                    repository.add(
+                    val id = repository.add(
                         Transaction(
                             title = draft.title,
                             category = draft.category,
@@ -190,6 +192,11 @@ class DashboardViewModel(
                             foreign = draft.foreign,
                         )
                     )
+                    val parts = request.split
+                    if (parts != null && parts.isNotEmpty() && draft.type == com.arthurrios.finova.domain.model.TransactionType.Income) {
+                        runCatching { wallets?.saveSplit(id, parts) { fx?.cachedLatestMicros(it) } }
+                            .onFailure { android.util.Log.w("Wallet", "Split parts not saved", it) }
+                    }
                 }
                 AddMode.Recurring -> repository.addRecurring(draft, today())
                 AddMode.Installments -> repository.addInstallments(draft, request.installments)
@@ -225,5 +232,17 @@ class DashboardViewModel(
 
     override fun onDeleteTransaction(row: TransactionRowUi, option: SeriesDeleteOption) {
         viewModelScope.launch { repository.delete(row.id, option) }
+    }
+
+    override fun checkSplit(id: Long, onResult: (Boolean) -> Unit) {
+        val service = wallets ?: return onResult(false)
+        viewModelScope.launch { onResult(service.splitEntries(id).isNotEmpty()) }
+    }
+
+    override fun onDeleteSplitIncome(row: TransactionRowUi, option: SeriesDeleteOption, deleteParts: Boolean) {
+        viewModelScope.launch {
+            runCatching { wallets?.releaseSplit(row.id, deleteParts) }
+            repository.delete(row.id, option)
+        }
     }
 }

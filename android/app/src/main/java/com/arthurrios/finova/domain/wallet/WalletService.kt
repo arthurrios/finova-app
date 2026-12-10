@@ -650,7 +650,7 @@ class WalletService(
             val parts = splitParts(id)
             if (parts.isEmpty()) continue
             try {
-                saveSplit(id, parts, cachedRate)
+                saveSplit(id, parts, cachedRate = cachedRate)
             } catch (e: WalletException) {
                 runCatching { android.util.Log.w("Wallet", "Split resync failed for $id: ${e.reason}") }
             }
@@ -698,37 +698,110 @@ class WalletService(
 
     /**
      * Writes the parts of an income. Every part is quoted first, so a part that cannot be priced
-     * stops the save before anything changes. A part is written again only when it changed or its
-     * legs no longer match the income. New transfers go first, removed ones last.
+     * stops the save before anything changes. A part is written again only when it changed, when the
+     * income moved to another day ([previousDate]), or when its legs no longer match the income. New
+     * transfers go first, removed ones last. [dayRate] is a currency's cached closing rate of a day.
      */
-    suspend fun saveSplit(incomeId: Long, parts: List<IncomeSplitPart>, cachedRate: (String) -> Long?) {
+    suspend fun saveSplit(
+        incomeId: Long,
+        parts: List<IncomeSplitPart>,
+        previousDate: LocalDate? = null,
+        dayRate: (String, LocalDate) -> Long? = { _, _ -> null },
+        cachedRate: (String) -> Long?,
+    ) {
+        val plan = planSplit(incomeId, parts, cachedRate, previousDate, dayRate)
+        store.inTransaction { deleteTransfersNow(writeSplit(plan)) }
+        changed()
+    }
+
+    private class SplitPlan(val incomeId: Long, val row: Transaction, val items: List<Triple<IncomeSplitPart, SplitQuote, Boolean>>, val doomed: Set<String>)
+
+    /** Prices every part of one income and says which to write again. Throws before any write. */
+    private suspend fun planSplit(
+        incomeId: Long,
+        parts: List<IncomeSplitPart>,
+        cachedRate: (String) -> Long?,
+        previousDate: LocalDate?,
+        dayRate: (String, LocalDate) -> Long?,
+    ): SplitPlan {
         val (income, row) = splitIncome(incomeId) ?: throw WalletException(WalletException.Reason.NotFound)
         if (parts.sumOf { it.sourceMinor } > income.sourceMinor) throw WalletException(WalletException.Reason.InvalidAmount)
+        val moved = previousDate != null && previousDate != row.date
         val saved = splitParts(incomeId)
         val savedEntries = splitEntries(incomeId)
-        val plan = parts.map { part ->
+        val items = parts.map { original ->
+            val wallet = wallet(original.walletUuid) ?: throw WalletException(WalletException.Reason.NotFound)
+            // A move to another day reads that day's closing rate when it is cached; otherwise the
+            // part keeps its own rate (never today's rate for a past day).
+            val part = if (moved && wallet.currency != income.currency) {
+                dayRate(wallet.currency, row.date)?.let { original.copy(rateMicros = it) } ?: original
+            } else original
             val q = quote(part, income, cachedRate)?.takeIf { it.mainMinor > 0 && it.receivedMinor > 0 }
                 ?: throw WalletException(WalletException.Reason.InvalidAmount)
             val uuid = part.transferUuid
-            val unchanged = uuid != null && saved.any { it.transferUuid == uuid && it == part } &&
+            val unchanged = !moved && uuid != null && saved.any { it.transferUuid == uuid && it == part } &&
                 mainLeg(uuid)?.amount == q.mainMinor && savedEntries.firstOrNull { it.transferUuid == uuid }?.amountMinor == q.receivedMinor
             Triple(part, q, !unchanged)
         }
+        val keep = parts.mapNotNull { it.transferUuid }.toSet()
+        val removed = saved.mapNotNull { it.transferUuid }.filter { it !in keep }.toSet()
+        return SplitPlan(incomeId, row, items, removed)
+    }
+
+    /** Writes the new and changed parts; returns the transfers to remove after every write. */
+    private suspend fun writeSplit(plan: SplitPlan): Set<String> {
+        val doomed = plan.doomed.toMutableSet()
+        for ((part, q, rewrite) in plan.items) {
+            if (!rewrite) continue
+            val wallet = wallet(part.walletUuid)!!
+            transfer(
+                WalletTransferSide.Main, WalletTransferSide.Of(part.walletUuid), q.mainMinor, q.receivedMinor, plan.row.date,
+                marketRateMicros = q.breakdown?.marketRateMicros,
+                costs = q.breakdown?.let { WalletCosts(fixedFeeMinor = part.feeMinor, fixedFeeCurrency = wallet.currency) },
+                breakdown = q.breakdown, split = SplitLink(plan.incomeId, part.sourceMinor, plan.row.title),
+            )
+            part.transferUuid?.let(doomed::add)
+        }
+        return doomed
+    }
+
+    /**
+     * A recurring income split for "this and later" ([futureOnly]) or "all". Port of iOS
+     * applySplitToSeries: the edited month keeps [parts]; every other month of the series gets the
+     * same parts, in the income's currency, at that month's cached closing rate when there is one.
+     * Every month is checked before any write: one month that cannot take the parts stops it all.
+     */
+    suspend fun applySplitToSeries(
+        editedIncomeId: Long,
+        parts: List<IncomeSplitPart>,
+        futureOnly: Boolean,
+        cachedRate: (String) -> Long?,
+        previousDate: LocalDate? = null,
+        dayRate: (String, LocalDate) -> Long? = { _, _ -> null },
+    ) {
+        val rows = store.mainRows()
+        val edited = rows.firstOrNull { it.id == editedIncomeId } ?: throw WalletException(WalletException.Reason.NotFound)
+        val parent = edited.parentTransactionId ?: edited.id
+        val period = edited.seriesPeriod ?: edited.budgetMonth
+        val months = rows.filter {
+            it.parentTransactionId == parent && it.id != editedIncomeId && it.type == TransactionType.Income &&
+                (!futureOnly || (it.seriesPeriod ?: it.budgetMonth) >= period)
+        }
+        val plans = mutableListOf(planSplit(editedIncomeId, parts, cachedRate, previousDate, dayRate))
+        for (month in months) {
+            val template = parts.map { part ->
+                val currency = wallet(part.walletUuid)?.currency
+                val rate = currency?.let { dayRate(it, month.date) }
+                part.copy(transferUuid = null, rateMicros = rate ?: part.rateMicros)
+            }
+            // The month's old parts (if any) are replaced by the new ones.
+            val old = splitParts(month.id).mapNotNull { it.transferUuid }.toSet()
+            val plan = planSplit(month.id, template, cachedRate, null, dayRate)
+            plans += SplitPlan(plan.incomeId, plan.row, plan.items, plan.doomed + old)
+        }
         store.inTransaction {
             val doomed = mutableSetOf<String>()
-            for ((part, q, rewrite) in plan) {
-                if (!rewrite) continue
-                val wallet = wallet(part.walletUuid)!!
-                transfer(
-                    WalletTransferSide.Main, WalletTransferSide.Of(part.walletUuid), q.mainMinor, q.receivedMinor, row.date,
-                    marketRateMicros = q.breakdown?.marketRateMicros,
-                    costs = q.breakdown?.let { WalletCosts(fixedFeeMinor = part.feeMinor, fixedFeeCurrency = wallet.currency) },
-                    breakdown = q.breakdown, split = SplitLink(incomeId, part.sourceMinor, row.title),
-                )
-                part.transferUuid?.let(doomed::add)
-            }
-            val keep = parts.mapNotNull { it.transferUuid }.toSet()
-            saved.mapNotNull { it.transferUuid }.filter { it !in keep }.forEach(doomed::add)
+            for (plan in plans) doomed += writeSplit(plan)
             deleteTransfersNow(doomed)
         }
         changed()

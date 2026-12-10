@@ -246,7 +246,7 @@ fun FinovaNavHost(
                         val container = appContext.appContainer
                         // Seeds the categories and starts the catalog for this account.
                         container.categoryRepository()
-                        DashboardViewModel(container.financeRepository(), container.settings, container.cardRepository(), container.allocationRepository(), container.tagRepository(), fx = container.fx, followIncome = container.followIncome)
+                        DashboardViewModel(container.financeRepository(), container.settings, container.cardRepository(), container.allocationRepository(), container.tagRepository(), fx = container.fx, followIncome = container.followIncome, wallets = container.wallets)
                     }
                 }
             )
@@ -471,7 +471,7 @@ fun FinovaNavHost(
                 factory = viewModelFactory {
                     initializer {
                         val container = appContext.appContainer
-                        TransactionDetailsViewModel(container.financeRepository(), container.settings, id, container.cardRepository(), fx = container.fx)
+                        TransactionDetailsViewModel(container.financeRepository(), container.settings, id, container.cardRepository(), fx = container.fx, splits = container.wallets)
                     }
                 }
             )
@@ -481,6 +481,7 @@ fun FinovaNavHost(
                 onCreateCard = { navController.navigate(Routes.cardForm()) },
                 onPayEarly = { navController.navigate(Routes.early(id)) },
                 onOpenTransaction = { navController.navigate(Routes.details(it)) },
+                onOpenWalletEntry = { navController.navigate(Routes.walletEntry(it)) },
             )
         }
         composable(Routes.EARLY, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->

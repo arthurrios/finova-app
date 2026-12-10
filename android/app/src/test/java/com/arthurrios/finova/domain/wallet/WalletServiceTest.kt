@@ -358,4 +358,52 @@ class WalletServiceTest {
         }
         assertTrue(store.entryRows.isEmpty())
     }
+
+    // ---- Split: a moved income, and a split for a whole series (iOS applySplitToSeries) ----
+
+    @Test fun aMovedIncomeTakesTheNewDaysRate() = runBlocking {
+        val w = wallets.createWallet("Higlobe", "USD", 0)
+        val income = addMainIncome(1_000_000, day(0, 1))
+        wallets.saveSplit(income, listOf(IncomeSplitPart(w.uuid, 560_000, 5_600_000))) { null }
+        assertEquals(100_000L, wallets.balance(w.uuid))
+        val i = store.main.indexOfFirst { it.id == income }
+        store.main[i] = store.main[i].copy(date = day(0, 5))
+        val parts = wallets.splitParts(income)
+        wallets.saveSplit(income, parts, previousDate = day(0, 1), dayRate = { _, d -> if (d == day(0, 5)) 7_000_000L else null }) { null }
+        assertEquals(80_000L, wallets.balance(w.uuid))
+        assertEquals(day(0, 5), wallets.splitEntries(income).single().date)
+    }
+
+    private suspend fun addSeries(amounts: List<Long>): List<Long> {
+        val ids = amounts.mapIndexed { n, amount -> addMainIncome(amount, day(n, 5)) }
+        for ((n, id) in ids.withIndex()) {
+            val i = store.main.indexOfFirst { it.id == id }
+            store.main[i] = store.main[i].copy(parentTransactionId = ids.first(), seriesPeriod = month(n), isRecurring = n == 0)
+        }
+        return ids
+    }
+
+    @Test fun aSeriesSplitReachesThisAndLaterMonths() = runBlocking {
+        val w = wallets.createWallet("Higlobe", "USD", 0)
+        val ids = addSeries(listOf(1_000_000, 1_000_000, 1_000_000))
+        wallets.applySplitToSeries(ids[1], listOf(IncomeSplitPart(w.uuid, 500_000, 5_000_000)), futureOnly = true, cachedRate = { null })
+        assertTrue(wallets.splitEntries(ids[0]).isEmpty())
+        assertEquals(1, wallets.splitEntries(ids[1]).size)
+        assertEquals(1, wallets.splitEntries(ids[2]).size)
+        assertEquals(200_000L, wallets.balance(w.uuid))
+
+        // "All" again: every month has one part, the old ones replaced.
+        wallets.applySplitToSeries(ids[1], wallets.splitParts(ids[1]), futureOnly = false, cachedRate = { null })
+        assertEquals(listOf(1, 1, 1), ids.map { wallets.splitEntries(it).size })
+        assertEquals(300_000L, wallets.balance(w.uuid))
+    }
+
+    @Test fun aMonthTooSmallStopsTheWholeSeriesSplit() = runBlocking {
+        val w = wallets.createWallet("Higlobe", "USD", 0)
+        val ids = addSeries(listOf(1_000_000, 1_000_000, 300_000))
+        expectReason(WalletException.Reason.InvalidAmount) {
+            wallets.applySplitToSeries(ids[0], listOf(IncomeSplitPart(w.uuid, 500_000, 5_000_000)), futureOnly = false, cachedRate = { null })
+        }
+        assertTrue(store.entryRows.isEmpty())
+    }
 }

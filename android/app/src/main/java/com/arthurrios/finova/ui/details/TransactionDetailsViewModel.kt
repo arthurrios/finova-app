@@ -12,6 +12,7 @@ import com.arthurrios.finova.domain.card.StatementBook
 import com.arthurrios.finova.domain.model.CreditCardStatement
 import com.arthurrios.finova.domain.model.CreditCard
 import com.arthurrios.finova.domain.model.Transaction
+import com.arthurrios.finova.domain.model.TransactionType
 import com.arthurrios.finova.domain.series.SeriesDeleteOption
 import com.arthurrios.finova.domain.series.SeriesEditOption
 import com.arthurrios.finova.domain.series.SeriesKind
@@ -52,11 +53,30 @@ data class TransactionDetailsUiState(
     val refundedInstallments: List<Transaction>? = null,
     /** For a card purchase: the due date of the statement it is on. */
     val statementDue: LocalDate? = null,
+    /** How many wallet parts this income has (0: not split). */
+    val splitCount: Int = 0,
+    /** "SPLIT ACROSS WALLETS": what stayed here, then one line per part (iOS configureSplit). */
+    val split: SplitCardUi? = null,
     /** For a card transaction: "Nubank ****1234" (deleted cards too). */
     val paymentMethod: String? = null,
     /** Where it can be moved: a closing month and that statement's due date (6 back, 2 ahead). */
     val moveOptions: List<Pair<java.time.YearMonth, LocalDate>> = emptyList(),
 )
+
+/** One wallet part of a split income, on the details screen. */
+data class SplitLineUi(
+    val entryUuid: String?,
+    val walletName: String,
+    val walletCurrency: String,
+    /** The part in the income's currency. */
+    val sourceMinor: Long,
+    /** What arrived, when the wallet has another currency. */
+    val receivedMinor: Long?,
+    val feeMinor: Long,
+)
+
+/** The split card: the income's currency, what stayed in the main account (and in main money). */
+data class SplitCardUi(val incomeCurrency: String, val mainCurrency: String, val restMinor: Long, val restInMainMinor: Long?, val parts: List<SplitLineUi>)
 
 /** Port of TransactionDetailsViewModel.swift (cards, early payment and cancellation come later). */
 class TransactionDetailsViewModel(
@@ -69,6 +89,8 @@ class TransactionDetailsViewModel(
     val fx: com.arthurrios.finova.data.fx.ForeignCurrencyService? = null,
     /** Set for a wallet income or expense (2.0): rows, edits and deletes go to the wallet instead. */
     val wallet: WalletDetailsSource? = null,
+    /** An income's parts in wallets ("Split across wallets"): read for the edit sheet, saved with it. */
+    private val splits: com.arthurrios.finova.domain.wallet.WalletService? = null,
 ) : ViewModel() {
 
     /** The cards the edit sheet offers. */
@@ -101,6 +123,7 @@ class TransactionDetailsViewModel(
             rows.filter { it.parentTransactionId == seriesId && it.installmentNumber != null }.sortedBy { it.installmentNumber }
         } else emptyList()
         val parent = rows.firstOrNull { it.id == seriesId }
+        val splitParts = if (wallet == null && row.type == TransactionType.Income) splits?.splitParts(row.id).orEmpty() else emptyList()
         val refundable = if (kind == SeriesKind.Installments) Installments.refundable(row, rows, statements, today()) else emptyList()
         TransactionDetailsUiState(
             row = row,
@@ -110,7 +133,9 @@ class TransactionDetailsViewModel(
             installments = installments,
             totalValue = if (kind == SeriesKind.Installments) row.originalAmount else null,
             lastInstallment = installments.lastOrNull()?.date,
-            editRequest = editRequestFor(row, kind, parent, installments),
+            editRequest = editRequestFor(row, kind, parent, installments)?.copy(split = splitParts),
+            splitCount = splitParts.size,
+            split = if (splitParts.isEmpty()) null else splitCard(row.id),
             // Paying ahead and cancelling are main-account card features.
             payableCount = if (kind == SeriesKind.Installments && wallet == null) Installments.payable(row, rows, statements, today()).size else 0,
             cancelAmount = if (wallet == null) refundable.sumOf { it.amount } else 0,
@@ -181,6 +206,14 @@ class TransactionDetailsViewModel(
         valuesHidden.value = hidden
     }
 
+    /** A split income is deleted with its parts ([deleteParts]) or leaves them as plain transfers. */
+    fun deleteSplit(deleteParts: Boolean, option: SeriesDeleteOption) {
+        viewModelScope.launch {
+            runCatching { splits?.releaseSplit(transactionId, deleteParts) }
+            repository.delete(transactionId, option)
+        }
+    }
+
     fun delete(option: SeriesDeleteOption) {
         val w = wallet
         if (w != null) {
@@ -235,6 +268,7 @@ class TransactionDetailsViewModel(
         viewModelScope.launch {
             repository.update(SeriesRules.editOneOff(row, request.draft))
             if (request.draft.foreign != null) fx?.refresh()
+            saveSplit(row, request)
         }
     }
 
@@ -261,6 +295,24 @@ class TransactionDetailsViewModel(
         viewModelScope.launch {
             repository.applyEdit(edit)
             if (draft.foreign != null) fx?.refresh()
+            val parts = request.split
+            val service = splits
+            if (service != null && parts != null && row.type == TransactionType.Income) {
+                if (option == SeriesEditOption.ThisOnly) {
+                    // "Only this one": the split goes with this month (its id does not change).
+                    saveSplit(row, request)
+                } else if (request.splitEdited) {
+                    // A split set in this edit goes to every month in the scope, or to none.
+                    runCatching {
+                        service.applySplitToSeries(
+                            row.id, parts, option == SeriesEditOption.ThisAndLater, { fx?.cachedLatestMicros(it) },
+                            previousDate = row.date, dayRate = ::closeRate,
+                        )
+                    }.onFailure { _failure.value = com.arthurrios.finova.R.string.wallet_split_series_failed_body }
+                }
+                // A series edit changes months in place; a month that was split gets its parts re-priced.
+                service.resyncSplits(service.splitIncomeIds()) { fx?.cachedLatestMicros(it) }
+            }
         }
     }
 
@@ -270,6 +322,37 @@ class TransactionDetailsViewModel(
         val old = row.foreign ?: return
         val result = FxEditPlanner.received(old, typedAmount, settings.currencyCode) ?: return
         viewModelScope.launch { fx?.save(row.id, result.foreign, result.amount) }
+    }
+
+    private suspend fun splitCard(incomeId: Long): SplitCardUi? {
+        val service = splits ?: return null
+        val income = service.splitIncome(incomeId)?.first ?: return null
+        val main = service.mainCurrency
+        val parts = service.splitEntries(incomeId).mapNotNull { e ->
+            val w = service.wallet(e.walletUuid) ?: return@mapNotNull null
+            SplitLineUi(
+                e.uuid, w.name, w.currency, service.splitSource(e, income),
+                e.amountMinor.takeIf { w.currency != income.currency }, e.costs?.fixedFeeMinor ?: 0,
+            )
+        }
+        val rest = income.sourceMinor - parts.sumOf { it.sourceMinor }
+        val restInMain = if (income.currency == main) null else income.rateMicros?.let {
+            com.arthurrios.finova.domain.fx.FxConversion.convert(rest, income.currency, it, main)
+        }
+        return SplitCardUi(income.currency, main, rest, restInMain, parts)
+    }
+
+    private fun closeRate(currency: String, day: LocalDate): Long? = fx?.cachedClose(currency, day.toString())?.rateMicros
+
+    /** Writes this income's parts after the income itself is saved (iOS saveSplitIfNeeded). */
+    private suspend fun saveSplit(row: Transaction, request: AddTransactionRequest) {
+        val service = splits ?: return
+        val parts = request.split ?: return
+        if (request.draft.type != TransactionType.Income) return
+        if (parts.isEmpty() && service.splitEntries(row.id).isEmpty()) return
+        runCatching {
+            service.saveSplit(row.id, parts, previousDate = row.date, dayRate = ::closeRate) { fx?.cachedLatestMicros(it) }
+        }.onFailure { android.util.Log.w("Wallet", "Split parts not saved", it) }
     }
 
     fun saveInstallments(request: AddTransactionRequest) {

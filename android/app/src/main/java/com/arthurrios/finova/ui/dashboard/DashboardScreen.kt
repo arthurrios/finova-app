@@ -57,6 +57,7 @@ import com.arthurrios.finova.R
 import com.arthurrios.finova.ui.addtransaction.AddTransactionRequest
 import com.arthurrios.finova.ui.addtransaction.AddTransactionSheet
 import com.arthurrios.finova.domain.series.SeriesDeleteOption
+import com.arthurrios.finova.domain.series.SeriesKind
 import com.arthurrios.finova.ui.filter.TransactionFilterSheet
 import com.arthurrios.finova.ui.filter.TransactionFilters
 import com.arthurrios.finova.ui.filter.filtered
@@ -89,6 +90,10 @@ interface DashboardActions : com.arthurrios.finova.ui.budget.AllocationSheetActi
     fun onConfirmAdjustBalance(realBalance: Long, appBalance: Long) {}
     fun onTransaction(row: TransactionRowUi) {}
     fun onDeleteTransaction(row: TransactionRowUi, option: SeriesDeleteOption = SeriesDeleteOption.ThisOnly) {}
+    /** Says whether this income has wallet parts (the delete then asks about them). */
+    fun checkSplit(id: Long, onResult: (Boolean) -> Unit) = onResult(false)
+    /** Deletes a split income with its parts, or leaves them as plain transfers. */
+    fun onDeleteSplitIncome(row: TransactionRowUi, option: SeriesDeleteOption, deleteParts: Boolean) = onDeleteTransaction(row, option)
 }
 
 /** Port of DashboardView / DashboardViewController layout on iOS. */
@@ -124,6 +129,7 @@ fun DashboardScreen(
     val scope = rememberCoroutineScope()
     // iOS always asks before deleting; a swipe or the trash icon only opens the question.
     var pendingDelete by remember { mutableStateOf<TransactionRowUi?>(null) }
+    var pendingSplitDelete by remember { mutableStateOf<Pair<TransactionRowUi, SeriesDeleteOption>?>(null) }
     var showAddSheet by rememberSaveable { mutableStateOf(false) }
     // The budget face, shown on every month at once (iOS isGlobalBudgetViewActive).
     var showingBudget by rememberSaveable { mutableStateOf(false) }
@@ -201,7 +207,12 @@ fun DashboardScreen(
                         actions = actions,
                         filters = filtersFor(state.months[index]),
                         onOpenFilter = { filterFor = it },
-                        onRequestDelete = { pendingDelete = it },
+                        onRequestDelete = { row ->
+                            // A split one-time income asks about its parts instead (iOS SplitDeleteAlert).
+                            if (row.isIncome && row.seriesKind == SeriesKind.Simple) {
+                                actions.checkSplit(row.id) { split -> if (split) pendingSplitDelete = row to SeriesDeleteOption.ThisOnly else pendingDelete = row }
+                            } else pendingDelete = row
+                        },
                         onAdjustBalance = { adjustFrom = actions.currentBalanceToday() },
                         onOpenBudgets = onOpenBudgets,
                         onOpenTransaction = onOpenTransaction,
@@ -319,6 +330,13 @@ fun DashboardScreen(
                 actions.onDeleteTransaction(row, option)
             },
             onDismiss = { pendingDelete = null },
+        )
+    }
+    pendingSplitDelete?.let { (row, option) ->
+        com.arthurrios.finova.ui.wallets.SplitDeleteDialog(
+            onDeleteAll = { pendingSplitDelete = null; actions.onDeleteSplitIncome(row, option, true) },
+            onDeleteIncomeOnly = { pendingSplitDelete = null; actions.onDeleteSplitIncome(row, option, false) },
+            onDismiss = { pendingSplitDelete = null },
         )
     }
 }
