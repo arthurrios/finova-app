@@ -50,6 +50,7 @@ fun TransactionEntity.toDomain() = Transaction(
             spreadMicros = fxSpreadMicros,
         )
     },
+    walletTransferUuid = walletTransferUuid,
 )
 
 fun Transaction.toEntity() = TransactionEntity(
@@ -90,6 +91,7 @@ fun Transaction.toEntity() = TransactionEntity(
     fxRateSource = foreign?.rateSource,
     fxFeeBps = foreign?.feeBps,
     fxSpreadMicros = foreign?.spreadMicros,
+    walletTransferUuid = walletTransferUuid,
 )
 
 fun BudgetEntity.toDomain() = Budget(month, amount)

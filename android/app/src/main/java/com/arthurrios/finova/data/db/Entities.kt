@@ -24,6 +24,7 @@ import java.time.YearMonth
         Index("settled_by_transaction_id"),
         Index("cancelled_by_transaction_id"),
         Index("statement_payment_id"),
+        Index("wallet_transfer_uuid"),
     ],
 )
 data class TransactionEntity(
@@ -69,6 +70,8 @@ data class TransactionEntity(
     @ColumnInfo(name = "fx_rate_source") val fxRateSource: String? = null,
     @ColumnInfo(name = "fx_fee_bps") val fxFeeBps: Long? = null,
     @ColumnInfo(name = "fx_spread_micros") val fxSpreadMicros: Long? = null,
+    /** The main leg of a wallet transfer (2.0). Null on every other row, and on every row before 2.0. */
+    @ColumnInfo(name = "wallet_transfer_uuid") val walletTransferUuid: String? = null,
 )
 
 /** The iOS `Budgets` table: one cap per month. */

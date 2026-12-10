@@ -137,6 +137,14 @@ class ForeignCurrencyService(
         return saved.quote
     }
 
+    /** The saved closing rate of [day], or null. Never the network (the Budgets tab's first draw). */
+    fun cachedClose(currency: String, day: String): FxQuote? =
+        store.cached(currency, appCurrency, "close:$day")?.quote?.takeIf { currency != appCurrency }
+
+    /** The closing rate of [day], downloaded when not saved yet. Null offline. */
+    suspend fun close(currency: String, day: String): FxQuote? =
+        if (currency == appCurrency) null else withContext(Dispatchers.IO) { historical(currency, day) }
+
     /** The closing rate of [day]. Only past days are saved: today's close keeps moving. */
     private suspend fun historical(currency: String, day: String): FxQuote? {
         val key = "close:$day"

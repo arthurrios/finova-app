@@ -47,7 +47,14 @@ data class Transaction(
     val isCreditCardStatement: Boolean = false,
     /** Received in another currency (1.7.0); [amount] is then the converted value. */
     val foreign: com.arthurrios.finova.domain.fx.ForeignAmount? = null,
+    /**
+     * The main-currency leg of a wallet transfer (2.0, docs/usd-wallet-plan.md §2). It moves the
+     * balance like any row, but it is never spending or income in a budget or a chart.
+     */
+    val walletTransferUuid: String? = null,
 ) {
+    val isWalletTransfer: Boolean get() = walletTransferUuid != null
+
     val signedAmount: Long get() = if (type == TransactionType.Income) amount else -amount
     val slot: YearMonth get() = seriesPeriod ?: budgetMonth
     val unadjusted: LocalDate get() = unadjustedDate ?: date

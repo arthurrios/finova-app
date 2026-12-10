@@ -17,7 +17,8 @@ import java.security.MessageDigest
  * statement import records (1.6.0), version 5 the foreign-currency
  * columns on transactions (1.7.0, nullable, no backfill), version 6 the user's categories
  * (2.0; a new table, seeded by `CategoryRepository.ensureBuiltIns`), version 7 the rows an import
- * matched or joined (`import_matched_rows`, 2.0 installment import; a new table).
+ * matched or joined (`import_matched_rows`, 2.0 installment import; a new table), version 9 the
+ * wallets (2.0: four new tables and the nullable `transactions.wallet_transfer_uuid`; no backfill).
  */
 @Database(
     entities = [
@@ -32,10 +33,14 @@ import java.security.MessageDigest
         ImportBatchRowEntity::class,
         ImportMatchedRowEntity::class,
         CategoryEntity::class,
+        WalletEntity::class,
+        WalletEntryEntity::class,
+        CurrencyBudgetEntity::class,
+        CurrencyBudgetAllocationEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9)],
 )
 @TypeConverters(Converters::class)
 abstract class FinovaDatabase : RoomDatabase() {
@@ -48,6 +53,7 @@ abstract class FinovaDatabase : RoomDatabase() {
     abstract fun allocations(): AllocationDao
     abstract fun imports(): ImportDao
     abstract fun categories(): CategoryDao
+    abstract fun wallets(): WalletDao
 
     companion object {
         fun open(context: Context, uid: String): FinovaDatabase =

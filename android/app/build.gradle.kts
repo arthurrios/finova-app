@@ -42,6 +42,7 @@ android {
         // Kept in step with the iOS feature line this build ports (release/v1.6.0).
         versionCode = 13
         versionName = "2.0.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Ads: Google's test ids by default (they show "Test Ad" and never pay). See the top of file.
         manifestPlaceholders["admobAppId"] = admobTestAppId
@@ -95,6 +96,8 @@ kotlin {
     jvmToolchain(17)
 }
 
+android.sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
+
 ksp {
     // Room writes the schema here so later migrations can be checked against it.
     arg("room.schemaLocation", "$projectDir/schemas")
@@ -135,6 +138,10 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    // The Room migration test runs on a device (androidTest/WalletMigrationTest) against the exported schemas.
+    androidTestImplementation(libs.androidx.room.testing)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }
 
 // PDF import tests: pdfbox-android reads its fonts and glyph lists from the AAR's assets, which a

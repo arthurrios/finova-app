@@ -31,7 +31,7 @@ class BudgetsViewModel(
 
     /** Counted income per month, for each row's "80% of income" note. */
     val incomeByMonth: StateFlow<Map<YearMonth, Long>> = repository.transactions
-        .map(BudgetFollowsIncome::incomeByMonth)
+        .map(BudgetFollowsIncome::availableByMonth)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     init {

@@ -72,7 +72,7 @@ object Allocations {
      * included, installments paid early left out (calculateUsageByCategory).
      */
     fun usage(rows: List<Transaction>, month: YearMonth): Map<TransactionCategory, Long> =
-        rows.filter { it.budgetMonth == month && it.type == TransactionType.Expense && !it.isSettledEarly && !it.isCreditCardStatement && !it.isStatementPayment }
+        rows.filter { it.budgetMonth == month && it.type == TransactionType.Expense && !it.isSettledEarly && !it.isCreditCardStatement && !it.isStatementPayment && !it.isWalletTransfer }
             .groupBy { it.category }
             .mapValues { (_, list) -> list.sumOf { it.amount } }
 

@@ -100,9 +100,23 @@ class FinanceRepository(
         }
         db.withTransaction {
             // Nothing points at a plain row, so nothing needs releasing first.
-            if (plain.isNotEmpty()) db.transactions().deleteByIds(plain.map { it.id })
+            if (plain.isNotEmpty()) {
+                releaseWalletLinks(plain)
+                db.transactions().deleteByIds(plain.map { it.id })
+            }
         }
         linked.forEach { delete(it.id, SeriesDeleteOption.ThisOnly) }
+    }
+
+    /**
+     * Rows about to be deleted: a wallet transfer's main leg takes its wallet leg with it (deleting
+     * either leg deletes both), and a split income's parts stay as plain transfers (iOS `deleteBatch`).
+     * Call inside the delete's DB transaction.
+     */
+    private suspend fun releaseWalletLinks(rows: List<Transaction>) {
+        val transfers = rows.mapNotNull { it.walletTransferUuid }
+        if (transfers.isNotEmpty()) db.wallets().deleteTransferEntries(transfers)
+        db.wallets().releaseSplits(rows.map { it.id })
     }
 
     /** A recurring series: the parent, linked to itself, and the months ahead. */
@@ -254,7 +268,10 @@ class FinanceRepository(
                 )
             }
         if (released.isNotEmpty()) db.transactions().updateAll(released.map { it.toEntity() })
-        if (plan.deleteIds.isNotEmpty()) db.transactions().deleteByIds(plan.deleteIds.toList())
+        if (plan.deleteIds.isNotEmpty()) {
+            releaseWalletLinks(rows.filter { it.id in plan.deleteIds })
+            db.transactions().deleteByIds(plan.deleteIds.toList())
+        }
         settleCardRows()
         // A statement that owes money again stops reading "paid".
         if (touchedStatements.isNotEmpty()) {

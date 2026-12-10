@@ -46,6 +46,26 @@ class AppContainer(private val context: Context) {
         )
     }
 
+    /**
+     * Wallets in other currencies (2.0). One service for the app: it reads the signed-in account's
+     * database on every call, and its [com.arthurrios.finova.domain.wallet.WalletService.changes]
+     * tells every screen to read again.
+     */
+    val wallets: com.arthurrios.finova.domain.wallet.WalletService by lazy {
+        com.arthurrios.finova.domain.wallet.WalletService(
+            store = com.arthurrios.finova.data.repo.RoomWalletStore(
+                database = { currentDatabase() },
+                prefs = context.getSharedPreferences("finova_wallets", Context.MODE_PRIVATE),
+                uid = ::currentUid,
+            ),
+            mainCurrencyProvider = { settings.currencyCode },
+            savedDefaults = { code -> fx.store.providerDiffMicros(code) to fx.store.providerFeeBps(code) },
+            legTitle = { toWallet, name ->
+                context.getString(if (toWallet) R.string.wallet_leg_to else R.string.wallet_leg_from, name)
+            },
+        )
+    }
+
     fun cardRepository(): CardRepository = CardRepository(currentDatabase())
 
     fun allocationRepository(): AllocationRepository = AllocationRepository(currentDatabase())
