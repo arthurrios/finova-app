@@ -1163,3 +1163,8 @@ a.fm-item:hover { background: var(--gray100); }
 .fv-inst i.past { background: rgba(218, 75, 221, 0.55); }
 .fv-inst i.now { background: var(--magenta); box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--magenta); }
 .fv-hint { font-size: 13px; }
+
+/* "New in 2.0" sits on a purple mesh: magenta and grey text lose contrast there */
+.v2 .kicker { color: #F6D0F7; }
+.v2 .lead { color: rgba(255, 255, 255, 0.86); }
+.v2 .feature-index { color: #F6D0F7; }
