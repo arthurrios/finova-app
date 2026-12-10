@@ -93,9 +93,9 @@ struct AllCurrenciesBudgetChartView: View {
         .animation(.snappy(duration: 0.3), value: months)
     }
 
-    /// Narrowest column that still fits a three-letter month ("Aug") beside its neighbours. Below
-    /// it (a narrow iPad window) every other month keeps its label, the selected one always.
-    private static let minLabelColumnWidth: CGFloat = 20
+    /// Narrowest column that fits a three-letter month ("Ago") with a gap to its neighbours. Below
+    /// it (the open Duo, a narrow iPad window) every other month keeps its label, the selected one always.
+    private static let minLabelColumnWidth: CGFloat = 26
 
     private func showsLabel(for anchor: Int) -> Bool {
         guard anchors.count > 6, plotRect.width > 0,
