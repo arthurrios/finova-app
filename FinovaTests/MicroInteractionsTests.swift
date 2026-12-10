@@ -46,6 +46,36 @@ final class MicroInteractionsTests: XCTestCase {
         super.tearDown()
     }
 
+    // MARK: Folding
+
+    /// A tap on the folded Wallet card's slim bar opens it with one tick.
+    func testWalletSlimBarTapTicksOnce() {
+        let view = WalletAccountView(walletUuid: "test-wallet-\(UUID().uuidString)", month: 0)
+        view.setFolded(true, animated: false)
+        XCTAssertTrue(spy.played.isEmpty, "a fold by itself stays silent")
+        let bar = try? XCTUnwrap(firstSubview(of: CollapsedCardBar.self, in: view))
+        bar?.sendActions(for: .touchUpInside)
+        XCTAssertEqual(spy.played, [.selection])
+        XCTAssertFalse(view.isFolded)
+    }
+
+    /// The arrow on a notification row ("show more" / "show less") gives one tick.
+    func testNotificationExpandArrowTicks() {
+        let cell = NotificationHistoryCell(style: .default, reuseIdentifier: nil)
+        let arrow = firstSubview(of: UIButton.self, in: cell.contentView)
+        XCTAssertNotNil(arrow)
+        arrow?.sendActions(for: .touchUpInside)
+        XCTAssertEqual(spy.played, [.selection])
+    }
+
+    private func firstSubview<T: UIView>(of type: T.Type, in root: UIView) -> T? {
+        for sub in root.subviews {
+            if let match = sub as? T { return match }
+            if let match = firstSubview(of: type, in: sub) { return match }
+        }
+        return nil
+    }
+
     // MARK: Event → feel
 
     func testEveryEventHasItsPattern() {

@@ -1846,7 +1846,9 @@ extension WalletAccountView: UITextFieldDelegate {
     }
   }
 
+  /// A tap on the slim bar gives one tick. Folds that come from a scroll stay silent.
   @objc private func foldBarTapped() {
+    if isFolded { Haptics.play(.selection) }
     if isSearchOpen { closeSearch(animated: true) }
     table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
     setFolded(false, animated: true)

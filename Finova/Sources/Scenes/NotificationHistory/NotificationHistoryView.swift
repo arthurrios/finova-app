@@ -441,7 +441,9 @@ final class NotificationHistoryCell: UITableViewCell {
     expandButton.isHidden = !wouldBeTruncated && !isExpanded
   }
 
+  /// One tick for "show more" or "show less".
   @objc private func expandButtonTapped() {
+    Haptics.play(.selection)
     delegate?.cellDidRequestExpand(self)
   }
 
