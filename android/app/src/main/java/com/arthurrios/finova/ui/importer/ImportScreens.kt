@@ -6,7 +6,10 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,12 +32,23 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -58,6 +72,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -556,15 +571,16 @@ private fun OptionSheet(title: String, options: List<Pair<String, () -> Unit>>, 
 // ---- Review ----------------------------------------------------------------------------------------
 
 /**
- * The diff the user signs off on, then the apply. Port of ImportReviewViewController: every row in
- * file order by section, failures included, and nothing written until Add.
+ * The diff the user signs off on, then the apply. Port of ImportReviewViewController: a step bar at
+ * the top, then (bank and card, for a PDF) → transactions → cards → final review. Nothing is written
+ * until "Add transactions" on the last step.
  */
 @Composable
 fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFinished: () -> Unit, onCreateCard: () -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var pickCard by remember { mutableStateOf(false) }
     var pickBank by remember { mutableStateOf(false) }
-    // Back from "Create card": the new card may match the printed digits.
+    // Back from "Create card": the new card may match the printed digits, or is the one to fill next.
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
         viewModel.refreshCards()
         onPauseOrDispose { }
@@ -575,8 +591,9 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
     var signFor by remember { mutableStateOf<ImportRow?>(null) }
     var categoryFor by remember { mutableStateOf<ImportRow?>(null) }
 
-    // Nothing is written yet, but laying out the diff is work: leaving asks first.
-    BackHandler(enabled = state.applying == null && state.plan != null) { confirmDiscard = true }
+    // Nothing is written yet, but laying out the diff is work. Back goes one step back; from the
+    // first step, leaving asks first.
+    BackHandler(enabled = state.applying == null && state.plan != null) { if (!viewModel.goBack()) confirmDiscard = true }
     val plan = state.plan
     if (plan == null) {
         // Restored after the process died: the plan lived in memory only. Back to history, not a blank dead end.
@@ -585,24 +602,36 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
     }
     val resolved = state.resolved
     val code = state.currencyCode
+    val step = state.step
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // A new step starts at its top.
+    LaunchedEffect(step) { listState.scrollToItem(0) }
 
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         ScreenHeader(
             title = state.queuePosition?.let { (current, total) -> stringResource(R.string.import_review_title_queue, current, total) }
                 ?: stringResource(R.string.import_review_title),
-            subtitle = state.file?.displayName, onBack = { confirmDiscard = true })
+            subtitle = state.file?.displayName, onBack = { if (!viewModel.goBack()) confirmDiscard = true })
+        StepBar(state)
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(Spacing.S4),
             verticalArrangement = Arrangement.spacedBy(Spacing.S2),
         ) {
+            if (step == ReviewStep.Cards) {
+                item(key = "card-chips") {
+                    CardChips(state, onPick = viewModel::setActiveCard, onNew = onCreateCard)
+                }
+            }
             for (group in state.sections) {
                 val section = group.kind
                 val rows = group.rows
                 item(key = "header-${group.key}") {
                     val title = group.cardSection?.label ?: stringResource(section.title)
+                    val plain = section == ReviewSection.Card || section == ReviewSection.Bank || section == ReviewSection.Summary
                     Text(
-                        (if (section == ReviewSection.Card || section == ReviewSection.Bank) title else "$title (${group.count})").uppercase(),
+                        (if (plain) title else "$title (${group.count})").uppercase(),
                         style = FinovaType.TextXS, color = FinovaColors.Gray500,
                         modifier = Modifier.padding(start = Spacing.S2, top = Spacing.S2),
                     )
@@ -615,6 +644,10 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
                 if (section == ReviewSection.Card) {
                     item(key = "card-row") { CardRow(state, onClick = { pickCard = true }) }
                     item(key = "card-note") { cardNote(state)?.let { NoteText(it) } }
+                    continue
+                }
+                if (section == ReviewSection.Summary) {
+                    item(key = "summary") { SummaryList(state, onLine = { viewModel.goTo(it.step) }) }
                     continue
                 }
                 if (section == ReviewSection.NotOnBill) {
@@ -633,6 +666,7 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
                     Column(Modifier.clip(CardShape).background(FinovaColors.Gray100)) {
                         rows.forEachIndexed { index, row ->
                             if (index > 0) HorizontalDivider(color = FinovaColors.Gray300, modifier = Modifier.padding(start = 52.dp))
+                            val onCards = section.isCardStep
                             ReviewRow(
                                 row = row,
                                 title = state.title(row),
@@ -641,15 +675,20 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
                                 included = state.isIncluded(row),
                                 installment = state.installment(row),
                                 currencyCode = code,
-                                onToggle = { viewModel.toggle(row) },
+                                mark = if (onCards) CardMark(state.card(state.cardId(row))?.name) else null,
+                                onToggle = { if (onCards) viewModel.toggleCard(row) else viewModel.toggle(row) },
                                 onCategory = { categoryFor = row },
                                 onTap = {
                                     when {
                                         row.disposition.isFailure -> Unit
+                                        // No card yet: the tap opens "New card".
+                                        onCards -> if (state.activeCardId == null) onCreateCard() else viewModel.toggleCard(row)
                                         row.disposition is Disposition.NeedsDecision && row.disposition.decision != RowDecision.AmbiguousDate -> signFor = row
-                                        else -> editing = row
+                                        // The whole row is the tap target. Rename is in the long-press menu.
+                                        else -> viewModel.toggle(row)
                                     }
                                 },
+                                onRename = if (onCards) null else ({ editing = row }),
                             )
                         }
                     }
@@ -693,17 +732,22 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
                 )
                 else -> null
             }
-            plan.reconciliation?.let { ReconcileBanner(it, code) }
-            warning?.let { Text(it, style = FinovaType.TextXS, color = FinovaColors.MainRed) }
-            if (state.needsSignDecision && state.applying == null) SignPrompt(viewModel::resolveAllSigns)
+            // The totals banner and the sign question belong to the rows: shown only where the rows are.
+            if (step == ReviewStep.Transactions) plan.reconciliation?.let { ReconcileBanner(it, code) }
+            if (step == ReviewStep.Transactions || step == ReviewStep.Final) warning?.let { Text(it, style = FinovaType.TextXS, color = FinovaColors.MainRed) }
+            if (step == ReviewStep.Transactions && state.needsSignDecision && state.applying == null) SignPrompt(viewModel::resolveAllSigns)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val applying = state.applying
+                val activeCard = state.card(state.activeCardId)
                 Text(
-                    if (applying != null) stringResource(R.string.import_review_applying, applying.first, applying.second)
-                    else stringResource(R.string.import_review_summary, resolved?.rows?.size ?: 0, resolved?.skippedCount ?: 0, resolved?.failedCount ?: 0),
+                    when {
+                        applying != null -> stringResource(R.string.import_review_applying, applying.first, applying.second)
+                        step == ReviewStep.Cards && activeCard != null -> stringResource(R.string.import_step_cards_count, state.activeCardCount, activeCard.name)
+                        else -> stringResource(R.string.import_review_summary, resolved?.rows?.size ?: 0, resolved?.skippedCount ?: 0, resolved?.failedCount ?: 0)
+                    },
                     style = FinovaType.TextSM, color = FinovaColors.Gray600, modifier = Modifier.weight(1f),
                 )
-                if (applying == null) {
+                if (applying == null && step != ReviewStep.Cards) {
                     val net = state.netTotal
                     Text(
                         (if (net >= 0) "+" else "-") + Money.format(kotlin.math.abs(net), code),
@@ -718,16 +762,18 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                 )
             }
+            // Last step: apply. Other steps: go on to the next one.
             FinovaButton(
-                text = stringResource(R.string.import_review_apply),
-                onClick = { confirmApply = true },
-                enabled = state.canApply,
+                text = stringResource(if (state.isFinalStep) R.string.import_review_apply else R.string.import_step_next),
+                onClick = { if (state.isFinalStep) confirmApply = true else viewModel.goNext() },
+                enabled = if (state.isFinalStep) state.canApply else state.applying == null,
                 loading = state.applying != null,
                 modifier = Modifier.fillMaxWidth(),
             )
+            // First step: discard. Other steps: go back.
             FinovaAccentOutlinedButton(
-                text = stringResource(R.string.import_review_cancel),
-                onClick = { confirmDiscard = true },
+                text = stringResource(if (state.isFirstStep) R.string.import_review_cancel else R.string.import_step_back),
+                onClick = { if (!viewModel.goBack()) confirmDiscard = true },
                 enabled = state.applying == null,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -811,6 +857,126 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
             options = names.map { (category, name) -> name to { viewModel.setCategory(row, category) } },
             selected = names.first { it.first == current }.second,
         ) { categoryFor = null }
+    }
+}
+
+private val ReviewStep.title
+    get() = when (this) {
+        ReviewStep.Bank -> R.string.import_step_bank
+        ReviewStep.Transactions -> R.string.import_step_transactions
+        ReviewStep.Cards -> R.string.import_step_cards
+        ReviewStep.Final -> R.string.import_step_final
+    }
+
+private val ReviewStep.hint
+    get() = when (this) {
+        ReviewStep.Bank -> R.string.import_step_bank_hint
+        ReviewStep.Transactions -> R.string.import_step_transactions_hint
+        ReviewStep.Cards -> R.string.import_step_cards_hint
+        ReviewStep.Final -> R.string.import_step_final_hint
+    }
+
+/** "Step 2 of 4 · Cards", one short bar per step (magenta up to this one), and what to do here. */
+@Composable
+private fun StepBar(state: ImportUiState) {
+    val total = state.steps.size
+    val number = state.stepNumber
+    val label = stringResource(R.string.import_step_counter, number, total) + " · " + stringResource(state.step.title)
+    Column(
+        verticalArrangement = Arrangement.spacedBy(Spacing.S1),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.S4).padding(top = Spacing.S2)
+            .semantics(mergeDescendants = true) { },
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S1), modifier = Modifier.fillMaxWidth()) {
+            repeat(total) { index ->
+                Box(
+                    Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp))
+                        .background(if (index < number) FinovaColors.MainMagenta else FinovaColors.Gray300),
+                )
+            }
+        }
+        Spacer(Modifier.height(Spacing.S1))
+        Text(label, style = FinovaType.TextSMBold, color = FinovaColors.Gray700)
+        Text(stringResource(state.step.hint), style = FinovaType.TextXS, color = FinovaColors.Gray500)
+    }
+}
+
+/** One chip per card, then "+ New card". The chip picked is the card a row tap puts rows on. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CardChips(state: ImportUiState, onPick: (Long) -> Unit, onNew: () -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(Spacing.S2),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    ) {
+        for (card in state.cards) {
+            val picked = card.id == state.activeCardId
+            FilterChip(
+                selected = picked,
+                onClick = { onPick(card.id) },
+                label = { Text(stringResource(R.string.import_review_card_value, card.name, card.lastFourDigits), style = FinovaType.TextSMBold) },
+                leadingIcon = {
+                    Icon(if (picked) Icons.Filled.Check else Icons.Outlined.CreditCard, contentDescription = null, modifier = Modifier.size(18.dp))
+                },
+                shape = RoundedCornerShape(50),
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = FinovaColors.Gray100,
+                    labelColor = FinovaColors.Gray700,
+                    iconColor = FinovaColors.Gray700,
+                    selectedContainerColor = FinovaColors.MainMagenta,
+                    selectedLabelColor = FinovaColors.Gray100,
+                    selectedLeadingIconColor = FinovaColors.Gray100,
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true, selected = picked, borderColor = FinovaColors.Gray300, selectedBorderWidth = 0.dp,
+                ),
+                modifier = Modifier.height(40.dp),
+            )
+        }
+        AssistChip(
+            onClick = onNew,
+            label = { Text(stringResource(R.string.import_step_cards_new), style = FinovaType.TextSMBold) },
+            leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            shape = RoundedCornerShape(50),
+            colors = AssistChipDefaults.assistChipColors(
+                containerColor = FinovaColors.Gray100, labelColor = FinovaColors.MainMagenta, leadingIconContentColor = FinovaColors.MainMagenta,
+            ),
+            border = BorderStroke(1.dp, FinovaColors.MainMagenta),
+            modifier = Modifier.height(40.dp),
+        )
+    }
+}
+
+/** The final step: where each group of rows goes. A tap goes back to the step that sets it. */
+@Composable
+private fun SummaryList(state: ImportUiState, onLine: (SummaryLine) -> Unit) {
+    val code = state.currencyCode
+    Column(Modifier.clip(CardShape).background(FinovaColors.Gray100)) {
+        state.summaryLines.forEachIndexed { index, line ->
+            if (index > 0) HorizontalDivider(color = FinovaColors.Gray300, modifier = Modifier.padding(start = Spacing.S4))
+            val card = state.card(line.cardId)
+            val title = when (line.kind) {
+                SummaryLine.Kind.Account -> stringResource(R.string.import_summary_account)
+                SummaryLine.Kind.Card -> card?.let { stringResource(R.string.import_review_card_value, it.name, it.lastFourDigits) } ?: "—"
+                SummaryLine.Kind.BillPaid -> stringResource(R.string.import_summary_bill_paid, card?.name ?: "—")
+                SummaryLine.Kind.LeftOut -> stringResource(R.string.import_summary_left_out)
+                SummaryLine.Kind.Failed -> stringResource(R.string.import_summary_failed)
+            }
+            var detail = if (line.kind == SummaryLine.Kind.BillPaid) stringResource(R.string.import_summary_bill_paid_detail)
+            else stringResource(R.string.import_summary_rows, line.rows)
+            if (line.otherInstallments > 0) detail += " · " + stringResource(R.string.import_summary_installments, line.otherInstallments)
+            val amount = line.amount?.let { (if (it >= 0) "+" else "-") + Money.format(kotlin.math.abs(it), code) }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable { onLine(line) }.padding(horizontal = Spacing.S4, vertical = Spacing.S3),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, style = FinovaType.TitleSM, color = FinovaColors.Gray700)
+                    Text(listOfNotNull(detail, amount).joinToString("  "), style = FinovaType.TextXS, color = FinovaColors.Gray500)
+                }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = FinovaColors.Gray400)
+            }
+        }
     }
 }
 
@@ -911,11 +1077,16 @@ private val ReviewSection.title
         ReviewSection.StatementPayments -> R.string.import_review_section_statement_payments
         ReviewSection.Duplicates -> R.string.import_review_section_duplicates
         ReviewSection.CouldNotBeRead -> R.string.import_review_section_failed
+        ReviewSection.CardAssign -> R.string.import_review_section_card_assign
+        ReviewSection.BillPaymentAssign -> R.string.import_review_section_bill_payment_assign
+        ReviewSection.Summary -> R.string.import_review_section_summary
     }
 
 private val ReviewSection.footer
     get() = when (this) {
-        ReviewSection.WillBeAdded, ReviewSection.Bank, ReviewSection.Card, ReviewSection.CardSection, ReviewSection.NotOnBill -> null
+        ReviewSection.WillBeAdded, ReviewSection.Bank, ReviewSection.Card, ReviewSection.CardSection, ReviewSection.NotOnBill,
+        ReviewSection.CardAssign, ReviewSection.Summary -> null
+        ReviewSection.BillPaymentAssign -> R.string.import_review_section_bill_payment_assign_footer
         ReviewSection.NeedsDecision -> R.string.import_review_section_needs_decision_footer
         ReviewSection.StatementPayments -> R.string.import_review_section_statement_payments_footer
         ReviewSection.Duplicates -> R.string.import_review_section_duplicates_footer
@@ -977,7 +1148,14 @@ private fun SignPrompt(onResolve: (asWritten: Boolean) -> Unit) {
     }
 }
 
-/** One proposed transaction. A skipped row is dimmed, never hidden: it must stay visible and reversible. */
+/** The "Cartões" step mark: the card the row is on ([name]), or null for none. */
+private data class CardMark(val name: String?)
+
+/**
+ * One proposed transaction. A skipped row is dimmed, never hidden: it must stay visible and reversible.
+ * With a [mark] (the "Cartões" step) the round button is a card: filled when the row is on the card.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ReviewRow(
     row: ImportRow,
@@ -987,74 +1165,118 @@ private fun ReviewRow(
     included: Boolean,
     installment: Pair<Int, Int>?,
     currencyCode: String,
+    mark: CardMark? = null,
     onToggle: () -> Unit,
     onCategory: () -> Unit,
     onTap: () -> Unit,
+    /** The long-press menu: rename and category. Null: no menu. */
+    onRename: (() -> Unit)? = null,
 ) {
     val failed = row.disposition.isFailure
     val parsed = row.parsed
     // The resolved direction: after the user flips a row, its sign and colour follow.
     val isIncome = type == TransactionType.Income
-    Row(
-        verticalAlignment = Alignment.Top,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onTap).padding(horizontal = Spacing.S4, vertical = Spacing.S3)
-            .alpha(if (included || failed) 1f else 0.55f),
-    ) {
-        if (!failed) {
-            Icon(
-                if (included) Icons.Filled.CheckCircle else Icons.Outlined.Circle,
-                contentDescription = stringResource(if (included) R.string.import_review_a11y_included else R.string.import_review_a11y_excluded),
-                tint = if (included) FinovaColors.MainMagenta else FinovaColors.Gray400,
-                modifier = Modifier.size(24.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggle),
-            )
-        } else {
-            Icon(Icons.Outlined.ErrorOutline, null, tint = FinovaColors.MainRed, modifier = Modifier.size(24.dp))
-        }
-        Spacer(Modifier.width(Spacing.S3))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painterResource(category.icon(type)), contentDescription = category.displayName(),
-                    tint = if (included) FinovaColors.MainMagenta else FinovaColors.Gray400,
-                    modifier = Modifier.size(20.dp).clickable(enabled = !failed, onClick = onCategory),
+    val onCard = mark?.name != null
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            verticalAlignment = Alignment.Top,
+            modifier = Modifier.fillMaxWidth()
+                .background(if (onCard) FinovaColors.MainMagenta.copy(alpha = 0.08f) else Color.Transparent)
+                .combinedClickable(
+                    onClick = onTap,
+                    onLongClick = if (onRename != null && !failed) ({ menu = true }) else null,
                 )
-                Spacer(Modifier.width(Spacing.S2))
-                Text(title.uppercase(), style = FinovaType.TitleSM, color = FinovaColors.Gray700, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (parsed != null) {
+                .padding(horizontal = Spacing.S4, vertical = Spacing.S3)
+                .alpha(if (mark != null || included || failed) 1f else 0.55f),
+        ) {
+            when {
+                failed -> Icon(Icons.Outlined.ErrorOutline, null, tint = FinovaColors.MainRed, modifier = Modifier.size(24.dp))
+                mark != null -> Icon(
+                    if (onCard) Icons.Filled.CreditCard else Icons.Outlined.CreditCard,
+                    contentDescription = mark.name ?: stringResource(R.string.import_review_a11y_not_on_card),
+                    tint = if (onCard) FinovaColors.MainMagenta else FinovaColors.Gray400,
+                    modifier = Modifier.size(24.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggle),
+                )
+                else -> Icon(
+                    if (included) Icons.Filled.CheckCircle else Icons.Outlined.Circle,
+                    contentDescription = stringResource(if (included) R.string.import_review_a11y_included else R.string.import_review_a11y_excluded),
+                    tint = if (included) FinovaColors.MainMagenta else FinovaColors.Gray400,
+                    modifier = Modifier.size(24.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggle),
+                )
+            }
+            Spacer(Modifier.width(Spacing.S3))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        painterResource(category.icon(type)), contentDescription = category.displayName(),
+                        tint = if (included || mark != null) FinovaColors.MainMagenta else FinovaColors.Gray400,
+                        modifier = Modifier.size(20.dp).clickable(enabled = !failed && mark == null, onClick = onCategory),
+                    )
                     Spacer(Modifier.width(Spacing.S2))
+                    Text(title.uppercase(), style = FinovaType.TitleSM, color = FinovaColors.Gray700, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    if (parsed != null) {
+                        Spacer(Modifier.width(Spacing.S2))
+                        Text(
+                            (if (isIncome) "+" else "-") + Money.format(kotlin.math.abs(parsed.signedCents), currencyCode),
+                            style = FinovaType.TextSMBold,
+                            color = when {
+                                !included && mark == null -> FinovaColors.Gray400
+                                isIncome -> FinovaColors.MainGreen
+                                else -> FinovaColors.Gray700
+                            },
+                        )
+                    }
+                }
+                Text(
+                    if (parsed != null) "${parsed.date.format(DayMonthYear)} · ${category.displayName()}" else row.rawCells.joinToString(" · "),
+                    style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                val plain = listOfNotNull(installment?.let { installmentText(it) }, badge(row, usesInstallment = installment != null)).joinToString(" · ").ifEmpty { null }
+                val text = when {
+                    !onCard -> plain
+                    // A tied bill payment pays that card's bill; the "left out" note no longer fits.
+                    row.disposition is Disposition.StatementPayment -> stringResource(R.string.import_review_bill_paid_on_card, mark!!.name!!)
+                    else -> listOfNotNull(stringResource(R.string.import_review_on_card, mark!!.name!!), plain).joinToString(" · ")
+                }
+                text?.let {
                     Text(
-                        (if (isIncome) "+" else "-") + Money.format(kotlin.math.abs(parsed.signedCents), currencyCode),
-                        style = FinovaType.TextSMBold,
+                        it, style = FinovaType.TextXS, maxLines = 2,
                         color = when {
-                            !included -> FinovaColors.Gray400
-                            isIncome -> FinovaColors.MainGreen
-                            else -> FinovaColors.Gray700
+                            failed -> FinovaColors.MainRed
+                            onCard -> FinovaColors.MainMagenta
+                            else -> FinovaColors.Gray500
                         },
                     )
                 }
             }
-            Text(
-                if (parsed != null) "${parsed.date.format(DayMonthYear)} · ${category.displayName()}" else row.rawCells.joinToString(" · "),
-                style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            listOfNotNull(installment?.let { installmentText(it) }, badge(row)).joinToString(" · ").ifEmpty { null }?.let { Text(it, style = FinovaType.TextXS, color = if (failed) FinovaColors.MainRed else FinovaColors.Gray500, maxLines = 2) }
+        }
+        if (onRename != null) {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.import_review_edit_title)) },
+                    leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                    onClick = { menu = false; onRename() },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.import_review_edit_category)) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Label, contentDescription = null) },
+                    onClick = { menu = false; onCategory() },
+                )
+            }
         }
     }
 }
 
-/** "Installment 11/12 · installment 12 goes on next month": the row alone does not show the future ones. */
+/**
+ * "Parcela 3/10 · cria as parcelas 1 a 10, cada uma na sua fatura": the whole series is written,
+ * past bills too, which the row alone does not show.
+ */
 @Composable
-private fun installmentText(hint: Pair<Int, Int>): String {
-    val (index, total) = hint
-    return when {
-        total - index < 1 -> stringResource(R.string.import_review_installment_last, index, total)
-        total - index == 1 -> stringResource(R.string.import_review_installment_one_more, index, total, total)
-        else -> stringResource(R.string.import_review_installment_more, index, total, index + 1, total)
-    }
-}
+private fun installmentText(hint: Pair<Int, Int>): String = stringResource(R.string.import_review_installment_series, hint.first, hint.second)
 
 @Composable
-private fun badge(row: ImportRow): String? {
+private fun badge(row: ImportRow, usesInstallment: Boolean = false): String? {
     val parts = mutableListOf<String>()
     when (val disposition = row.disposition) {
         is Disposition.DuplicateExact -> parts += stringResource(R.string.import_review_badge_duplicate_exact)
@@ -1083,7 +1305,8 @@ private fun badge(row: ImportRow): String? {
         when (warning) {
             RowWarning.AmountRounded -> R.string.import_review_badge_rounded
             RowWarning.AmbiguousNumberFormat -> R.string.import_review_badge_ambiguous_number
-            RowWarning.InstallmentHintIgnored -> R.string.import_review_badge_installment_ignored
+            // On a card the "n/m" mark is used (the series is created), so "ignored" would be false.
+            RowWarning.InstallmentHintIgnored -> if (usesInstallment) continue else R.string.import_review_badge_installment_ignored
             RowWarning.TitleWasEmpty -> R.string.import_review_badge_no_description
             RowWarning.DateFarFromOthers -> R.string.import_review_badge_odd_date
             RowWarning.BalanceBreak -> R.string.import_review_badge_balance_break

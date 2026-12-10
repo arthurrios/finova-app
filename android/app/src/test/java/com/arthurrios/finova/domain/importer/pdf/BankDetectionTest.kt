@@ -169,10 +169,12 @@ class BankDetectionTest {
     }
 
     @Test fun theReviewScreenLeadsWithTheBankRow() {
-        val state = com.arthurrios.finova.ui.importer.ImportUiState(plan = plan(c6()))
+        // A PDF's review starts on the "Arquivo" step, which holds the bank row.
+        val state = com.arthurrios.finova.ui.importer.ImportUiState(plan = plan(c6())).let { it.copy(step = it.steps.first()) }
+        assertEquals(com.arthurrios.finova.ui.importer.ReviewStep.Bank, state.step)
         assertEquals(com.arthurrios.finova.ui.importer.ReviewSection.Bank, state.sections.first().kind)
         assertEquals("C6 Bank", state.bank?.name)
-        val unknown = com.arthurrios.finova.ui.importer.ImportUiState(plan = plan(c6(), bankChoice = StatementBank.UNKNOWN), bankChoice = StatementBank.UNKNOWN)
+        val unknown = com.arthurrios.finova.ui.importer.ImportUiState(plan = plan(c6(), bankChoice = StatementBank.UNKNOWN), bankChoice = StatementBank.UNKNOWN, step = com.arthurrios.finova.ui.importer.ReviewStep.Bank)
         assertNull(unknown.bank)
         assertEquals(com.arthurrios.finova.ui.importer.ReviewSection.Bank, unknown.sections.first().kind)
     }

@@ -54,7 +54,36 @@ sealed interface ImportMessage {
 enum class ImportStep { Mapping, Review, Finished }
 
 /** The review section a row sits in. Port of ImportReviewSection. */
-enum class ReviewSection { Bank, Card, WillBeAdded, CardSection, NeedsDecision, StatementPayments, Duplicates, CouldNotBeRead, NotOnBill }
+enum class ReviewSection {
+    Bank, Card, WillBeAdded, CardSection, NeedsDecision, StatementPayments, Duplicates, CouldNotBeRead, NotOnBill,
+    /** "Cartões" step: the expenses the user can put on the card picked at the top. */
+    CardAssign,
+    /** "Cartões" step: bill payments the user can tie to a card, to mark its bill paid. */
+    BillPaymentAssign,
+    /** "Revisão final" step: one line per place the money goes. */
+    Summary;
+
+    /** A row tap on these puts the row on the picked card, or takes it off. */
+    val isCardStep: Boolean get() = this == CardAssign || this == BillPaymentAssign
+}
+
+/** The steps of the review, shown as a bar at the top. The bank step only for a PDF or a fatura. */
+enum class ReviewStep { Bank, Transactions, Cards, Final }
+
+/** One line of the final review: where a group of rows goes, and the step to fix it. */
+data class SummaryLine(
+    val kind: Kind,
+    /** The card of a [Kind.Card] or [Kind.BillPaid] line. */
+    val cardId: Long? = null,
+    val rows: Int = 0,
+    /** A card's installments past the file's own rows: "+N outras parcelas". */
+    val otherInstallments: Int = 0,
+    /** Signed cents, or null for a line with no total. */
+    val amount: Long? = null,
+    val step: ReviewStep,
+) {
+    enum class Kind { Account, Card, BillPaid, LeftOut, Failed }
+}
 
 /**
  * One block of the review list. [cardSection] and [check] are set for [ReviewSection.CardSection]
@@ -98,6 +127,9 @@ data class ImportUiState(
     val bankChoice: String? = null,
     /** Several files picked: this file's place in the queue, for "Review file 2 of 4". Null for one file. */
     val queuePosition: Pair<Int, Int>? = null,
+    val step: ReviewStep = ReviewStep.Transactions,
+    /** The card the rows the user taps go on, in the "Cartões" step. Picked from the chips at the top. */
+    val activeCardId: Long? = null,
 ) {
     val isFatura: Boolean get() = plan?.isFatura == true
 
@@ -145,13 +177,117 @@ data class ImportUiState(
      * Only for a row that will be added: a skipped or duplicate row writes nothing.
      */
     fun installment(row: ImportRow): Pair<Int, Int>? =
-        if (isFatura && isIncluded(row) && type(row) == TransactionType.Expense) row.parsed?.title?.installmentHint else null
+        if ((isFatura || overrides.byFingerprint[row.fingerprint]?.cardId != null) && isIncluded(row) && type(row) == TransactionType.Expense) {
+            row.parsed?.title?.installmentHint
+        } else null
 
     fun title(row: ImportRow): String =
         overrides.byFingerprint[row.fingerprint]?.title ?: row.parsed?.title?.title ?: row.rawCells.firstOrNull().orEmpty()
 
-    /** Included rows first, then those waiting on a decision, duplicates, and the unreadable. */
+    // ---- Steps ----
+
+    /** The bank step only when there is something to pick: a PDF's bank, or a fatura's card. */
+    val steps: List<ReviewStep>
+        get() = (if (showsBank || isFatura) listOf(ReviewStep.Bank) else emptyList()) +
+            listOf(ReviewStep.Transactions, ReviewStep.Cards, ReviewStep.Final)
+
+    val stepNumber: Int get() = steps.indexOf(step).coerceAtLeast(0) + 1
+    val isFirstStep: Boolean get() = step == steps.first()
+    val isFinalStep: Boolean get() = step == ReviewStep.Final
+
+    /** The step after this one; the last step stays. */
+    fun next(): ImportUiState = steps.getOrNull(steps.indexOf(step) + 1)?.let { copy(step = it) } ?: this
+
+    /** The step before this one; null on the first step, where there is nothing to go back to. */
+    fun back(): ImportUiState? = steps.getOrNull(steps.indexOf(step) - 1)?.let { copy(step = it) }
+
+    fun goTo(target: ReviewStep): ImportUiState = if (target in steps) copy(step = target) else this
+
+    // ---- Cards step ----
+
+    fun card(id: Long?): com.arthurrios.finova.domain.model.CreditCard? = id?.let { cards.firstOrNull { card -> card.id == it } }
+
+    /**
+     * The card a row goes on: the user's pick, else a fatura's own card, else none (the account).
+     * A bill payment has a card only when the user tied one.
+     */
+    fun cardId(row: ImportRow): Long? {
+        overrides.byFingerprint[row.fingerprint]?.cardId?.let { return it }
+        if (row.disposition is com.arthurrios.finova.domain.importer.Disposition.StatementPayment) return null
+        return if (isFatura) chosenCard?.id else null
+    }
+
+    /** Puts the row on the active card, or back off it. */
+    fun withCardToggled(row: ImportRow): ImportUiState {
+        val active = activeCardId ?: return this
+        var next: Long? = if (cardId(row) == active) null else active
+        // A fatura's rows already sit on its card's bill. Keep them there, not on a bill picked by purchase date.
+        if (isFatura && row.disposition !is com.arthurrios.finova.domain.importer.Disposition.StatementPayment && next == chosenCard?.id) next = null
+        return copy(overrides = overrides.update(row.fingerprint) { it.copy(cardId = next) })
+    }
+
+    /** Expenses that will be added: the ones a card can take. Money in never goes on a card. */
+    val cardableRows: List<ImportRow>
+        get() = plan?.rows.orEmpty().filter {
+            isIncluded(it) && it.disposition !is com.arthurrios.finova.domain.importer.Disposition.StatementPayment &&
+                it.parsed != null && type(it) == TransactionType.Expense
+        }
+
+    /** Rows on the active card, for the footer "2 no Nubank". */
+    val activeCardCount: Int get() = activeCardId?.let { active -> cardableRows.count { cardId(it) == active } } ?: 0
+
+    /** The cards to pick from have changed: keep the pick if it is still there, else the fatura's card or the first. */
+    fun withCards(cards: List<com.arthurrios.finova.domain.model.CreditCard>): ImportUiState {
+        val live = cards.filter { !it.isDeleted }
+        val keep = activeCardId?.takeIf { id -> live.any { it.id == id } }
+        val withList = copy(cards = live)
+        return withList.copy(activeCardId = keep ?: withList.chosenCard?.id ?: live.firstOrNull()?.id)
+    }
+
+    // ---- Final step ----
+
+    val summaryLines: List<SummaryLine>
+        get() {
+            val resolved = resolved ?: return emptyList()
+            val fileCard = if (isFatura) chosenCard?.id else null
+            val lines = mutableListOf<SummaryLine>()
+            val account = resolved.rows.filter { (it.cardId ?: fileCard) == null }
+            if (account.isNotEmpty()) {
+                lines += SummaryLine(SummaryLine.Kind.Account, rows = account.size, amount = account.sumOf { it.transaction.signedAmount }, step = ReviewStep.Transactions)
+            }
+            resolved.rows.filter { (it.cardId ?: fileCard) != null }.groupBy { it.cardId ?: fileCard!! }.toSortedMap().forEach { (id, rows) ->
+                lines += SummaryLine(
+                    SummaryLine.Kind.Card, cardId = id, rows = rows.size,
+                    otherInstallments = rows.mapNotNull { it.installment }.sumOf { it.second - 1 },
+                    amount = rows.sumOf { it.transaction.signedAmount }, step = ReviewStep.Cards,
+                )
+            }
+            resolved.billPayments.forEach { lines += SummaryLine(SummaryLine.Kind.BillPaid, cardId = it.cardId, step = ReviewStep.Cards) }
+            if (resolved.skippedCount > 0) lines += SummaryLine(SummaryLine.Kind.LeftOut, rows = resolved.skippedCount, step = ReviewStep.Transactions)
+            if (resolved.failedCount > 0) lines += SummaryLine(SummaryLine.Kind.Failed, rows = resolved.failedCount, step = ReviewStep.Transactions)
+            return lines
+        }
+
+    /** What the current step shows. */
     val sections: List<ReviewGroup>
+        get() {
+            val plan = plan ?: return emptyList()
+            return when (step) {
+                ReviewStep.Bank -> listOfNotNull(
+                    if (showsBank) ReviewGroup(ReviewSection.Bank) else null,
+                    if (isFatura) ReviewGroup(ReviewSection.Card) else null,
+                )
+                ReviewStep.Transactions -> transactionSections
+                ReviewStep.Cards -> listOf(
+                    ReviewGroup(ReviewSection.CardAssign, cardableRows),
+                    ReviewGroup(ReviewSection.BillPaymentAssign, plan.statementPaymentRows.filterNot { isIncluded(it) }),
+                ).filter { it.count > 0 }
+                ReviewStep.Final -> listOf(ReviewGroup(ReviewSection.Summary))
+            }
+        }
+
+    /** Included rows first, then those waiting on a decision, duplicates, and the unreadable. */
+    private val transactionSections: List<ReviewGroup>
         get() {
             val plan = plan ?: return emptyList()
             val included = plan.rows.filter { isIncluded(it) }
@@ -166,10 +302,7 @@ data class ImportUiState(
                     }
             } else listOf(ReviewGroup(ReviewSection.WillBeAdded, included))
             val notOnBill = if (isFatura) com.arthurrios.finova.domain.importer.pdf.FaturaBillComparison.notOnBill(plan, statementRows) else emptyList()
-            return listOfNotNull(
-                if (showsBank) ReviewGroup(ReviewSection.Bank) else null,
-                if (isFatura) ReviewGroup(ReviewSection.Card) else null,
-            ) + (
+            return (
                 added + listOf(
                     ReviewGroup(ReviewSection.NeedsDecision, plan.undecidedRows.filterNot { isIncluded(it) }),
                     ReviewGroup(ReviewSection.StatementPayments, plan.statementPaymentRows.filterNot { isIncluded(it) }),
@@ -177,7 +310,7 @@ data class ImportUiState(
                     ReviewGroup(ReviewSection.CouldNotBeRead, plan.failedRows),
                     ReviewGroup(ReviewSection.NotOnBill, ledgerRows = notOnBill),
                 )
-            ).filter { it.kind == ReviewSection.Bank || it.kind == ReviewSection.Card || it.count > 0 }
+            ).filter { it.count > 0 }
         }
 
     val resolved get() = plan?.resolve(overrides)
@@ -185,7 +318,7 @@ data class ImportUiState(
     /** The signed total of what will actually be written. */
     val netTotal: Long get() = resolved?.rows?.sumOf { it.transaction.signedAmount } ?: 0
 
-    val canApply: Boolean get() = applying == null && (resolved?.rows?.isNotEmpty() == true)
+    val canApply: Boolean get() = applying == null && resolved?.let { it.rows.isNotEmpty() || it.billPayments.isNotEmpty() } == true
 
     /**
      * Nothing in memory to show: the process was killed in the background and the screen restored
@@ -246,12 +379,14 @@ class ImportViewModel(
             result.onSuccess { plan ->
                 val prior = imports.priorImport(plan.source.sha256)
                 _state.update {
-                    ImportUiState(
+                    val fresh = ImportUiState(
                         file = file, plan = plan, schema = plan.schema, priorImport = prior,
                         currencyCode = it.currencyCode, queuePosition = currentPosition,
                     )
+                    fresh.copy(step = fresh.steps.first())
                 }
-                if (plan.isFatura) loadFaturaContext()
+                // Every review has a "Cartões" step: the cards come first.
+                if (plan.isFatura) loadFaturaContext() else imports.cards().let { cards -> _state.update { it.withCards(cards) } }
                 // A file read with low confidence, or with no date or amount found, is checked first;
                 // the diff after it is the one step never skipped.
                 _steps.send(if (plan.confidence.band == InferenceConfidence.Band.Low || !plan.schema.isUsable) ImportStep.Mapping else ImportStep.Review)
@@ -370,8 +505,8 @@ class ImportViewModel(
 
     /** Reads the cards, statement S and its rows. No writes. */
     private suspend fun loadFaturaContext() {
-        val cards = imports.cards().filter { !it.isDeleted }
-        _state.update { it.copy(cards = cards, faturaStatement = null, statementRows = emptyList()) }
+        val cards = imports.cards()
+        _state.update { it.withCards(cards).copy(faturaStatement = null, statementRows = emptyList()) }
         val current = _state.value
         val card = current.chosenCard ?: return
         val due = current.plan?.document?.let { it.dueDate ?: it.periodEnd } ?: return
@@ -410,18 +545,42 @@ class ImportViewModel(
         }
     }
 
-    /** Back from "Create card": a new card may match the printed digits now. */
+    /**
+     * Back from "Create card": a new card may match the printed digits now. A card made from the
+     * "Cartões" step is the one the user wants to fill next: it is picked.
+     */
     fun refreshCards() {
-        if (!_state.value.isFatura) return
+        if (_state.value.plan == null) return
         viewModelScope.launch {
             val before = _state.value.cards.map { it.id }
-            val now = imports.cards().filter { !it.isDeleted }.map { it.id }
+            val all = imports.cards()
+            val now = all.filter { !it.isDeleted }.map { it.id }
             if (before == now) return@launch
+            val added = now.firstOrNull { it !in before }
+            _state.update { state -> state.withCards(all).let { if (added != null) it.copy(activeCardId = added) else it } }
+            if (!_state.value.isFatura) return@launch
             if (_state.value.plan?.faturaCard?.choice == com.arthurrios.finova.domain.importer.FaturaCardChoice.Automatic) {
                 chooseCard(com.arthurrios.finova.domain.importer.FaturaCardChoice.Automatic)
             } else loadFaturaContext()
         }
     }
+
+    // ---- Steps -----------------------------------------------------------------------------------
+
+    fun goNext() = _state.update { it.next() }
+
+    /** False on the first step: there is nothing to go back to. */
+    fun goBack(): Boolean {
+        val back = _state.value.back() ?: return false
+        _state.value = back
+        return true
+    }
+
+    fun goTo(step: ReviewStep) = _state.update { it.goTo(step) }
+
+    fun setActiveCard(id: Long) = _state.update { it.copy(activeCardId = id) }
+
+    fun toggleCard(row: ImportRow) = _state.update { it.withCardToggled(row) }
 
     // ---- Review edits --------------------------------------------------------------------------
 
@@ -476,6 +635,7 @@ class ImportViewModel(
                         rowsSkipped = resolved.skippedCount,
                         rowsFailed = resolved.failedCount,
                         rows = resolved.rows,
+                        billPayments = resolved.billPayments,
                         fatura = plan.document?.takeIf { plan.isFatura }?.let {
                             com.arthurrios.finova.domain.importer.FaturaInfo(
                                 it.accountLast4, it.dueDate, it.periodEnd,

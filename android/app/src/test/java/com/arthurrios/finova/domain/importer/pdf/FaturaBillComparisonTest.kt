@@ -124,5 +124,48 @@ class FaturaBillComparisonTest {
         assertEquals(70L, FaturaBillComparison.existingStatement(listOf(s), c, LocalDate.of(2026, 10, 10), BusinessDayRule.Exact)?.id)
     }
 
+    // ---- Review steps on a fatura ----
+
+    /** Step 1 holds the bank and card rows; step 2 the rows, with "not on the bill" last. */
+    @Test fun theFileStepHoldsBankAndCardAndTheRowsComeNext() {
+        val ledger = listOf(onStatement(43, "Farmacia Teste", 4_712, 18))
+        val cards = listOf(card(8, "1111"))
+        val state = com.arthurrios.finova.ui.importer.ImportUiState(plan = plan(ledger, cards), statementRows = ledger)
+            .withCards(cards).let { it.copy(step = it.steps.first()) }
+        assertEquals(com.arthurrios.finova.ui.importer.ReviewStep.Bank, state.step)
+        assertEquals(
+            listOf(com.arthurrios.finova.ui.importer.ReviewSection.Bank, com.arthurrios.finova.ui.importer.ReviewSection.Card),
+            state.sections.map { it.kind },
+        )
+        val rows = state.next()
+        assertEquals(com.arthurrios.finova.ui.importer.ReviewStep.Transactions, rows.step)
+        assertEquals(com.arthurrios.finova.ui.importer.ReviewSection.NotOnBill, rows.sections.last().kind)
+        assertEquals(listOf(43L), rows.sections.last().ledgerRows.map { it.id })
+    }
+
+    /**
+     * A fatura row is on its own card's bill already. Tapping it with that card picked must not move
+     * it to a bill picked by purchase date. Another card still takes it, and back again returns it
+     * to the file's bill.
+     */
+    @Test fun aFaturaRowStaysOnItsOwnBillWhenTappedWithItsOwnCard() {
+        val cards = listOf(card(8, "1111"), card(9, "2222"))
+        var state = com.arthurrios.finova.ui.importer.ImportUiState(plan = plan(emptyList(), cards)).withCards(cards)
+        assertEquals(8L, state.chosenCard?.id)
+        assertEquals(8L, state.activeCardId)
+        val loja = state.plan!!.rows.first { state.title(it).lowercase().startsWith("loja") }
+        assertEquals("on the file's card to start", 8L, state.cardId(loja))
+
+        state = state.withCardToggled(loja)
+        assertNull("never a per-row card for its own card", state.overrides.byFingerprint[loja.fingerprint]?.cardId)
+        assertEquals(8L, state.cardId(loja))
+
+        state = state.copy(activeCardId = 9).withCardToggled(loja)
+        assertEquals(9L, state.cardId(loja))
+        state = state.copy(activeCardId = 8).withCardToggled(loja)
+        assertNull(state.overrides.byFingerprint[loja.fingerprint]?.cardId)
+        assertEquals(8L, state.cardId(loja))
+    }
+
     private fun <T> assertNotNullAndGet(value: T?): T { assertNotNull(value); return value!! }
 }
