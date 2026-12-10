@@ -229,11 +229,9 @@ extension ImportHistoryViewController: UITableViewDataSource, UITableViewDelegat
     }
 
     private func confirmUndo(of batch: ImportBatch) {
-        let live = viewModel.liveRowCount(for: batch)
         showConfirmation(
             title: "import.history.undo.confirm.title".localized,
-            message: String(format: "import.history.undo.confirm.message".localized,
-                            live, batch.sourceFilename),
+            message: viewModel.undoConfirmMessage(for: batch),
             okTitle: "import.history.undo".localized,
             onOk: { [weak self] in self?.viewModel.rollback(batch) })
     }

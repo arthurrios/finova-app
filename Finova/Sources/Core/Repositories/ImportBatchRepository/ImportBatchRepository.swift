@@ -60,6 +60,11 @@ final class ImportBatchRepository: ImportBatchRepositoryProtocol {
         db.liveTransactionCount(importBatchUuid: batchUuid)
     }
 
+    /// Live rows minus the hidden installment parents: what the user can see in their ledger.
+    func liveVisibleTransactionCount(batchUuid: String) -> Int {
+        db.liveVisibleTransactionCount(importBatchUuid: batchUuid)
+    }
+
     // MARK: - Crash recovery
 
     /// Settles batches that a crash left mid-write, and returns the ones that still need a rollback

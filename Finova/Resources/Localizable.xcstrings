@@ -9898,15 +9898,39 @@
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d transaction(s) will be added to your ledger. You can undo this import later."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transaction will be added to your ledger. You can undo this import later."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transactions will be added to your ledger. You can undo this import later."
+                }
+              }
+            }
           }
         },
         "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d transação(ões) serão adicionadas ao seu histórico. Você pode desfazer esta importação depois."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transação será adicionada ao seu histórico. Você pode desfazer esta importação depois."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transações serão adicionadas ao seu histórico. Você pode desfazer esta importação depois."
+                }
+              }
+            }
           }
         }
       }
@@ -10000,15 +10024,39 @@
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d transaction(s) added."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transaction added."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transactions added."
+                }
+              }
+            }
           }
         },
         "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d transação(ões) adicionadas."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transação adicionada."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transações adicionadas."
+                }
+              }
+            }
           }
         }
       }
@@ -10461,13 +10509,57 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$d transactions · %2$@"
+            "value": "%#@count@ · %2$@"
+          },
+          "substitutions": {
+            "count": {
+              "argNum": 1,
+              "formatSpecifier": "d",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg transaction"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg transactions"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$d transações · %2$@"
+            "value": "%#@count@ · %2$@"
+          },
+          "substitutions": {
+            "count": {
+              "argNum": 1,
+              "formatSpecifier": "d",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg transação"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg transações"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -10597,13 +10689,57 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This removes the %1$d transaction(s) still in your ledger from “%2$@”. Anything you edited afterwards is kept."
+            "value": "This removes %#@count@ from “%2$@”."
+          },
+          "substitutions": {
+            "count": {
+              "argNum": 1,
+              "formatSpecifier": "d",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "the %arg transaction imported"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "the %arg transactions imported"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Isso remove as %1$d transação(ões) ainda no seu histórico vindas de “%2$@”. O que você editou depois é mantido."
+            "value": "Isso remove %#@count@ de “%2$@”."
+          },
+          "substitutions": {
+            "count": {
+              "argNum": 1,
+              "formatSpecifier": "d",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "a %arg transação importada"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "as %arg transações importadas"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -10646,15 +10782,39 @@
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d transaction(s) were kept because you edited them after importing."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transaction was kept because you edited it after importing."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transactions were kept because you edited them after importing."
+                }
+              }
+            }
           }
         },
         "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d transação(ões) foram mantidas porque você as editou depois de importar."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transação foi mantida porque você a editou depois de importar."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transações foram mantidas porque você as editou depois de importar."
+                }
+              }
+            }
           }
         }
       }
@@ -27799,13 +27959,57 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ is used %2$ld times"
+            "value": "%1$@ is used %#@count@"
+          },
+          "substitutions": {
+            "count": {
+              "argNum": 2,
+              "formatSpecifier": "ld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg time"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg times"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ é usada %2$ld vezes"
+            "value": "%1$@ é usada %#@count@"
+          },
+          "substitutions": {
+            "count": {
+              "argNum": 2,
+              "formatSpecifier": "ld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg vez"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg vezes"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -28409,15 +28613,39 @@
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The undo stopped. %d row(s) are still there. Try Undo again."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "The undo stopped. %d row is still there. Try Undo again."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "The undo stopped. %d rows are still there. Try Undo again."
+                }
+              }
+            }
           }
         },
         "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O desfazer parou. %d linha(s) ainda estão lá. Tente desfazer de novo."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "O desfazer parou. %d linha ainda está lá. Tente desfazer de novo."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "O desfazer parou. %d linhas ainda estão lá. Tente desfazer de novo."
+                }
+              }
+            }
           }
         }
       }
@@ -29478,15 +29706,39 @@
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d rows"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d row"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d rows"
+                }
+              }
+            }
           }
         },
         "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d linhas"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d linha"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d linhas"
+                }
+              }
+            }
           }
         }
       }
@@ -29757,6 +30009,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "Carregar exemplo"
+          }
+        }
+      }
+    },
+    "import.history.undo.confirm.installments": {
+      "extractionState": "manual",
+      "comment": "Undo-import alert: installments an \"n/m\" row created beyond the file's own row",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "And %d other installment the import created."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "And %d other installments the import created."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "E também %d outra parcela que a importação criou."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "E também %d outras parcelas que a importação criou."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "import.history.undo.confirm.keptEdited": {
+      "extractionState": "manual",
+      "comment": "Undo-import alert, last sentence",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anything you edited afterwards is kept."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que você editou depois é mantido."
           }
         }
       }
