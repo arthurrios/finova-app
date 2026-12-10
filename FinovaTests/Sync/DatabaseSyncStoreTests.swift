@@ -272,6 +272,53 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertEqual(value(b, "title", uuid: uuid) as? String, "Legacy")
     }
 
+    /// Old rows whose link exists only as a local integer, and one with a dead link. The repairs
+    /// before sending write single fields; they used to run before the whole-row stamp, so these rows
+    /// went out with one field and the other device dropped them as incomplete (real-copy run,
+    /// 2026-12-10: 613 transactions never arrived).
+    func testOldRowsThatTheRepairsTouchArriveWhole() throws {
+        let head = try addTransaction(on: a, title: "Rent", amount: 90_000)
+        let month = try addTransaction(on: a, title: "Rent", amount: 90_000)
+        let lost = try addTransaction(on: a, title: "Lost", amount: 1_500)
+        let headId = a.scalar("SELECT id FROM Transactions WHERE uuid = ?;", [head]) as! Int
+        a.db.runStatement("UPDATE Transactions SET is_recurring = 1 WHERE uuid = ?;", [head])
+        a.db.runStatement("UPDATE Transactions SET parent_transaction_id = ?, parent_transaction_uuid = NULL WHERE uuid = ?;", [headId, month])
+        a.db.runStatement("UPDATE Transactions SET is_recurring = 1, parent_transaction_id = 99999, parent_transaction_uuid = NULL WHERE uuid = ?;", [lost])
+        a.db.runStatement("DELETE FROM SyncFieldState;", [])
+
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+
+        for uuid in [head, month, lost] {
+            XCTAssertNotNil(value(b, "title", uuid: uuid), "\(uuid) arrived whole")
+            XCTAssertNotNil(value(b, "amount", uuid: uuid))
+        }
+        XCTAssertEqual(value(b, "parent_transaction_uuid", uuid: month) as? String, head, "the integer link travelled as a uuid")
+        XCTAssertEqual(value(b, "is_recurring", uuid: lost) as? Int, 0, "a dead link arrives as a one-off")
+    }
+
+    /// The months of a stopped series (its first row lost its own parent, so the repair keeps it
+    /// but stops it) are still repeat months for the edit and delete choices, not installments.
+    func testMonthsOfAStoppedSeriesStayRepeatMonths() throws {
+        let head = try addTransaction(on: a, title: "Gym")
+        let month = try addTransaction(on: a, title: "Gym")
+        let headId = a.scalar("SELECT id FROM Transactions WHERE uuid = ?;", [head]) as! Int
+        a.db.runStatement("UPDATE Transactions SET is_recurring = 1, parent_transaction_id = 88888 WHERE uuid = ?;", [head])
+        a.db.runStatement("UPDATE Transactions SET parent_transaction_id = ? WHERE uuid = ?;", [headId, month])
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+
+        for device in [a!, b!] {
+            TransactionRepository.invalidateCache()
+            let all = TransactionRepository(db: device.db).fetchAllTransactions()
+            let childId = device.scalar("SELECT id FROM Transactions WHERE uuid = ?;", [month]) as? Int
+            let child = try XCTUnwrap(all.first { $0.id == childId })
+            let parent = try XCTUnwrap(all.first { $0.id == child.parentTransactionId })
+            XCTAssertEqual(TransactionComplexityType.instance(of: child, parent: parent), .recurringInstance)
+            XCTAssertEqual(child.mode, .recurring)
+        }
+    }
+
     func testAFieldThisAppDoesNotKnowIsKeptAndSentAgain() throws {
         let uuid = try addTransaction(on: a, title: "Future")
         _ = try a.sync(cloud)
