@@ -44,21 +44,25 @@ class WalletFormViewController: UIViewController {
     saveButton.addTarget(self, action: #selector(didTapSave), for: .touchUpInside)
     view.addSubview(saveButton)
 
+    // Sides on the safe area, not the edges: on the closed iPhone Duo a sheet runs under the status
+    // column on the right, which covered the close button and the end of each field. Every other
+    // phone and the iPad have no side inset here, so nothing moves there.
+    let sides = view.safeAreaLayoutGuide
     NSLayoutConstraint.activate([
       header.topAnchor.constraint(equalTo: view.topAnchor, constant: Metrics.spacing7),
-      header.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Metrics.spacing6),
-      header.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Metrics.spacing6),
+      header.leadingAnchor.constraint(equalTo: sides.leadingAnchor, constant: Metrics.spacing6),
+      header.trailingAnchor.constraint(equalTo: sides.trailingAnchor, constant: -Metrics.spacing6),
       close.widthAnchor.constraint(equalToConstant: Metrics.spacing5), close.heightAnchor.constraint(equalToConstant: Metrics.spacing5),
       scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: Metrics.spacing5),
-      scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      scroll.leadingAnchor.constraint(equalTo: sides.leadingAnchor),
+      scroll.trailingAnchor.constraint(equalTo: sides.trailingAnchor),
       scroll.bottomAnchor.constraint(equalTo: saveButton.topAnchor, constant: -Metrics.spacing4),
       stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
       stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
       stack.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: Metrics.spacing6),
       stack.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -Metrics.spacing6),
-      saveButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Metrics.spacing6),
-      saveButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Metrics.spacing6),
+      saveButton.leadingAnchor.constraint(equalTo: sides.leadingAnchor, constant: Metrics.spacing6),
+      saveButton.trailingAnchor.constraint(equalTo: sides.trailingAnchor, constant: -Metrics.spacing6),
       saveButton.heightAnchor.constraint(equalToConstant: Metrics.buttonHeight),
       saveButton.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -Metrics.spacing4),
     ])
