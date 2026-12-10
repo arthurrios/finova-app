@@ -2,33 +2,30 @@
 //  GroupRules.swift
 //  Finova
 //
-//  Who may do what in a family group. Pure code, the one place every screen and every automatic
-//  pass asks. Rules kept from the old groups code (they came from real data loss):
+//  Who may do what in a family group. Pure code: the one function that screens, the data layer and
+//  automatic passes are meant to ask (none calls it yet; the group screens and group sync will).
 //
-//  - Ownership: a device never deletes or repairs a group row it does not own. It owns a row when
-//    `created_by_uid` is this login, or when this login is the group owner. A row with no
-//    `created_by_uid` belongs to nobody we can prove, so only the owner may delete it (the old code
-//    treated it as "mine", and 822 old rows with no creator moved into a group that way).
+//  Arthur's model (2026-12-10): group data belongs to the GROUP, not to the member who made it.
+//  The owner can do everything. Every other member has their own switches (`GroupPermissions`).
+//
+//  Safety rules kept from the old groups code (they came from real data loss):
 //  - Hydration: before this device finished a verified full pull of the group space, it deletes
 //    nothing there, generates nothing and repairs nothing. It may add rows the user typed.
-//  - Permissions (the old presets) narrow what a member may do. They never widen the ownership rule.
+//  - Delete is allowed by permission only: "own" for rows this login made, "all" for everyone
+//    else's. A row with no known maker is never "own" (822 old rows with no maker once moved into
+//    a group because the old code called them "mine").
+//  - Automatic passes (duplicate cleanup, repairs) need the "delete all" switch for the kind.
+//  - Rows are always found by zone + uuid (see `SyncSpace`), never by record name alone.
 //
 
 import Foundation
 
-enum GroupRowKind: Equatable {
-    case transaction
-    case budget
-    case allocation
-    case card
-}
-
 enum GroupAction: Equatable {
-    case create(GroupRowKind)
-    case edit(GroupRowKind, createdBy: String?)
-    case delete(GroupRowKind, createdBy: String?)
+    case create(GroupDataKind)
+    case edit(GroupDataKind, createdBy: String?)
+    case delete(GroupDataKind, createdBy: String?)
     /// Duplicate cleanup, generated-row repair, any pass the user did not tap.
-    case automaticPass(createdBy: String?)
+    case automaticPass(GroupDataKind)
     /// Recurring months, installments, statements made by the app.
     case generateRows
     case invite
@@ -52,12 +49,12 @@ enum GroupDenial: Equatable {
     case notAMember
     /// The group space's first full pull is not done on this device yet.
     case notHydrated
-    /// The row belongs to another member (ownership rule).
-    case notYourRow
-    case onlyOwner
+    /// The owner did not give this member the switch.
     case noPermission
+    case onlyOwner
     /// The owner can not leave: the group lives in the owner's cloud space. Delete it instead.
     case ownerCanNotLeave
+    case cannotRemoveOwner
 }
 
 enum GroupRules {
@@ -68,37 +65,39 @@ enum GroupRules {
         let isOwner = group.isOwner(me)
         let can = member.permissions
 
-        func owns(_ createdBy: String?) -> Bool {
-            isOwner || (createdBy != nil && createdBy == me)
+        func dataSwitch(_ kind: GroupDataKind, own: GroupDataAction, all: GroupDataAction,
+                        createdBy: String?) -> GroupDecision {
+            if isOwner { return .allowed }
+            let mine = createdBy != nil && createdBy == me
+            let ok = can.allows(all, on: kind) || (mine && can.allows(own, on: kind))
+            return ok ? .allowed : .denied(.noPermission)
         }
 
         switch action {
         case .create(let kind):
-            return allowedIf(mayCreate(kind, can))
+            return isOwner || can.allows(.create, on: kind) ? .allowed : .denied(.noPermission)
 
         case .edit(let kind, let createdBy):
-            let mine = createdBy != nil && createdBy == me
-            return allowedIf(isOwner || mayEdit(kind, mine: mine, can))
+            return dataSwitch(kind, own: .editOwn, all: .editAll, createdBy: createdBy)
 
         case .delete(let kind, let createdBy):
             guard hydrated else { return .denied(.notHydrated) }
-            guard owns(createdBy) else { return .denied(.notYourRow) }
-            let mine = createdBy != nil && createdBy == me
-            return allowedIf(isOwner || mayDelete(kind, mine: mine, can))
+            return dataSwitch(kind, own: .deleteOwn, all: .deleteAll, createdBy: createdBy)
 
-        case .automaticPass(let createdBy):
+        case .automaticPass(let kind):
             guard hydrated else { return .denied(.notHydrated) }
-            return owns(createdBy) ? .allowed : .denied(.notYourRow)
+            return isOwner || can.allows(.deleteAll, on: kind) ? .allowed : .denied(.noPermission)
 
         case .generateRows:
             return hydrated ? .allowed : .denied(.notHydrated)
 
         case .invite:
-            return allowedIf(isOwner || can.canInviteMembers)
+            return isOwner || can.canInvite ? .allowed : .denied(.noPermission)
 
         case .removeMember(let uid):
-            guard isOwner else { return .denied(.onlyOwner) }
-            return uid == me ? .denied(.ownerCanNotLeave) : .allowed
+            if group.isOwner(uid) { return .denied(isOwner ? .ownerCanNotLeave : .cannotRemoveOwner) }
+            if uid == me { return .denied(.noPermission) }  // leaving is `.leave`
+            return isOwner || can.canRemoveMembers ? .allowed : .denied(.noPermission)
 
         case .rename, .deleteGroup:
             return isOwner ? .allowed : .denied(.onlyOwner)
@@ -112,39 +111,6 @@ enum GroupRules {
 
         case .setPublishesPersonalLedger(let uid):
             return uid == me ? .allowed : .denied(.noPermission)
-        }
-    }
-
-    private static func allowedIf(_ ok: Bool) -> GroupDecision {
-        ok ? .allowed : .denied(.noPermission)
-    }
-
-    private static func mayCreate(_ kind: GroupRowKind, _ can: GroupPermissions) -> Bool {
-        switch kind {
-        case .transaction: return can.canCreateTransactions
-        case .budget: return can.canEditBudgets || can.canEditOwnBudgets
-        case .allocation: return can.canEditAllocations || can.canEditOwnAllocations
-        case .card: return can.canManageCreditCards
-        }
-    }
-
-    private static func mayEdit(_ kind: GroupRowKind, mine: Bool, _ can: GroupPermissions) -> Bool {
-        switch kind {
-        case .transaction: return can.canEditTransactions || (mine && can.canEditOwnTransactions)
-        case .budget: return can.canEditBudgets || (mine && can.canEditOwnBudgets)
-        case .allocation: return can.canEditAllocations || (mine && can.canEditOwnAllocations)
-        case .card: return can.canManageCreditCards
-        }
-    }
-
-    /// Only for rows the ownership rule already allows (`mine`, since owners return earlier).
-    private static func mayDelete(_ kind: GroupRowKind, mine: Bool, _ can: GroupPermissions) -> Bool {
-        guard mine else { return false }
-        switch kind {
-        case .transaction: return can.canDeleteTransactions || can.canDeleteOwnTransactions
-        case .budget: return can.canEditBudgets || can.canEditOwnBudgets
-        case .allocation: return can.canEditAllocations || can.canEditOwnAllocations
-        case .card: return can.canManageCreditCards
         }
     }
 }

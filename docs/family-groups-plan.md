@@ -175,14 +175,15 @@ A = account 1 (Arthur's iPhone, test app). B = account 2 (second device). B2 = a
   `SyncSpace` (personal or group; zone name `Group-<id>`; per-space state suffix, personal keeps
   today's keys), `GroupIdentity` (derived uuid of a Transparent copy; built-in categories never
   sent in a group space).
-- `Finova/Sources/Core/Groups/GroupPermissions.swift`: the old presets, ported.
-- `Finova/Sources/Core/Groups/GroupRules.swift`: one `decide(action, me, group, hydrated)` for
-  every screen and automatic pass: ownership, hydration, owner-only actions, Transparent Mode.
-  Stricter than the old code in two places: a row with no `created_by_uid` is nobody's (only the
-  owner may delete it), and "Full access" never lets a member delete another member's row.
+- `Finova/Sources/Core/Groups/GroupPermissions.swift`: per member, one switch per kind x action
+  (section 9, with the own/everyone's split), invite, remove, Transparent Mode; presets View only,
+  Member (default), Manage money, Full access. Wire: flat JSON, a missing key is OFF.
+- `Finova/Sources/Core/Groups/GroupRules.swift`: one `decide(action, me, group, hydrated)`:
+  permissions, hydration, owner-only actions, Transparent Mode. **Nothing calls it yet**; the
+  group screens and group sync will. A row with no `created_by_uid` is never "own".
 - Tests: `FinovaTests/Groups/GroupRulesTests.swift`.
 
-## 8. Account deletion and groups (open, 2026-12-10)
+## 8. Account deletion and groups (Arthur picked A and A, 2026-12-10)
 
 Arthur's rule: deleting a Nituva account deletes that user's own sync copy. For groups:
 
@@ -204,3 +205,69 @@ Arthur's rule: deleting a Nituva account deletes that user's own sync copy. For 
   **My pick.**
 - B) Tombstone every row the user made in every group. The creator may delete own rows, so the
   rules allow it, but it changes other members' balances and history without their action.
+
+## 9. Permissions (Arthur's model, 2026-12-10; design sent, picks open)
+
+Arthur: group data belongs to the GROUP, not to the member who made it. Removed members' and
+deleted accounts' rows stay ("Former member"). A member who may delete, deletes for everyone.
+The owner can do everything. Every other member has their own set of switches.
+
+### 9.1 The list
+
+Data, per kind x action. Edit and delete have two switches: "own rows" (rows I made) and
+"everyone's rows" (all others, and rows with no known maker).
+
+| Kind | Create | Edit own | Edit everyone's | Delete own | Delete everyone's |
+|---|---|---|---|---|---|
+| Transactions | x | x | x | x | x |
+| Budgets and allocations | x | x | x | x | x |
+| Credit cards and statements (incl. paying a statement) | x | x | x | x | x |
+
+Members:
+- Invite members.
+- Remove members (never the owner).
+- Owner only, never a switch: change permissions, rename, delete the group. (If a member could
+  change permissions, they could give themselves everything.)
+- Transparent Mode: the member's own choice, not a permission.
+
+There is no "view" switch: every member's phone holds the whole group, so hiding would only be
+cosmetic. The old "View credit cards" switch is dropped.
+
+### 9.2 Presets (quick starts; every switch can be changed after)
+
+| Preset | What it allows |
+|---|---|
+| View only | nothing |
+| Member (**default for a new member**) | transactions: create, edit own, delete own; budgets and cards: none |
+| Manage money | every data switch, own and everyone's |
+| Full access | every data switch + invite + remove |
+
+### 9.3 Open choices
+
+1. Own / everyone's split. A) two switches for edit and delete, as above, 15 data switches
+   (**pick**: lets "add and fix my own spending" exist without "delete my partner's").
+   B) one switch per kind x action, 9 data switches (simpler screen).
+2. A denied action in the app. A) the button shows with a lock; a tap says
+   "Ana did not give you access to delete transactions." (**pick**: no hunting for a missing
+   button). B) the button is hidden.
+3. Enforcement. There is no server, so every phone checks.
+   A) (**pick**) three layers:
+      - The phone that edits refuses what the member may not do (screens and the data layer).
+      - Every phone checks every change that comes in. Each member row lists the device ids of
+        that member, and every field clock already ends with the device id, so each phone knows
+        who made each field change. A change the maker was not allowed to make is not applied,
+        and the owner's phones put the old value back. Data from unknown devices is refused.
+      - A member set to View only is also made read-only in the iCloud share or the Drive folder.
+        Apple or Google enforce that one, so even a changed app can not write.
+   B) only the first layer (about 2 days less). A changed app could change anything; backups and
+      Recently deleted are the only safety net.
+   Limit of A: a changed app with write access can fake a device id, so only View only is a hard
+   guarantee. Backups and Recently deleted stay the safety net.
+
+### 9.4 Ownership rule, updated
+
+- Delete is allowed by permission (own or everyone's), not by "I made it" alone.
+- Never before the space's first full pull on this device.
+- Always by zone + uuid, never by record name alone.
+- Automatic passes (duplicate cleanup, repairs) need the delete-everyone's permission for the
+  kind, besides the full pull. A row with no known maker counts as "everyone's".

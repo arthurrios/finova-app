@@ -16,7 +16,7 @@ enum GroupRole: String, Codable, Equatable {
     case member
 }
 
-struct GroupMember: Codable, Equatable {
+struct GroupMember: Equatable {
     /// The member's Nituva login (Firebase uid). The identity everywhere in groups.
     let uid: String
     var name: String

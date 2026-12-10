@@ -2,7 +2,8 @@
 //  GroupRulesTests.swift
 //  FinovaTests
 //
-//  Family groups, local model: the ownership and hydration rules, roles, and space identity.
+//  Family groups, local model: per-member permissions, the hydration rule, owner-only actions,
+//  and space identity.
 //
 
 import XCTest
@@ -13,94 +14,174 @@ final class GroupRulesTests: XCTestCase {
     private let owner = "uid-owner"
     private let bia = "uid-bia"
     private let cadu = "uid-cadu"
+    private let dani = "uid-dani"
 
-    private func group(biaPermissions: GroupPermissions = .memberDefault) -> FamilyGroup {
+    private func group(bia biaPermissions: GroupPermissions = .member) -> FamilyGroup {
         var group = FamilyGroup(name: "Casa", ownerUid: owner, ownerName: "Ana")
         group.members.append(GroupMember(uid: bia, name: "Bia", permissions: biaPermissions))
         group.members.append(GroupMember(uid: cadu, name: "Cadu", isRemoved: true))
+        group.members.append(GroupMember(uid: dani, name: "Dani"))
         return group
     }
 
     private func decide(_ action: GroupAction, me: String, hydrated: Bool = true,
-                        biaPermissions: GroupPermissions = .memberDefault) -> GroupDecision {
-        GroupRules.decide(action, me: me, in: group(biaPermissions: biaPermissions), hydrated: hydrated)
+                        bia biaPermissions: GroupPermissions = .member) -> GroupDecision {
+        GroupRules.decide(action, me: me, in: group(bia: biaPermissions), hydrated: hydrated)
     }
 
-    // MARK: - Ownership
-
-    func testMemberDeletesOwnRowOnly() {
-        XCTAssertEqual(decide(.delete(.transaction, createdBy: bia), me: bia), .allowed)
-        XCTAssertEqual(decide(.delete(.transaction, createdBy: owner), me: bia), .denied(.notYourRow))
+    private func only(_ action: GroupDataAction, on kind: GroupDataKind) -> GroupPermissions {
+        var permissions = GroupPermissions.viewOnly
+        permissions.set(action, on: kind, true)
+        return permissions
     }
 
-    func testFullAccessNeverWidensOwnership() {
-        XCTAssertEqual(decide(.delete(.transaction, createdBy: owner), me: bia, biaPermissions: .fullAccess),
-                       .denied(.notYourRow))
-        XCTAssertEqual(decide(.automaticPass(createdBy: owner), me: bia, biaPermissions: .fullAccess),
-                       .denied(.notYourRow))
+    // MARK: - Default member
+
+    func testDefaultMemberHandlesOwnTransactionsOnly() {
+        XCTAssertEqual(decide(.create(.transactions), me: bia), .allowed)
+        XCTAssertEqual(decide(.edit(.transactions, createdBy: bia), me: bia), .allowed)
+        XCTAssertEqual(decide(.delete(.transactions, createdBy: bia), me: bia), .allowed)
+        XCTAssertEqual(decide(.edit(.transactions, createdBy: owner), me: bia), .denied(.noPermission))
+        XCTAssertEqual(decide(.delete(.transactions, createdBy: owner), me: bia), .denied(.noPermission))
+        XCTAssertEqual(decide(.create(.budgets), me: bia), .denied(.noPermission))
+        XCTAssertEqual(decide(.create(.cards), me: bia), .denied(.noPermission))
+        XCTAssertEqual(decide(.invite, me: bia), .denied(.noPermission))
     }
 
-    func testOwnerDeletesAnyRow() {
-        XCTAssertEqual(decide(.delete(.transaction, createdBy: bia), me: owner), .allowed)
-        XCTAssertEqual(decide(.delete(.card, createdBy: nil), me: owner), .allowed)
+    // MARK: - Every switch on its own
+
+    func testEachSwitchAllowsOnlyItself() {
+        for kind in GroupDataKind.allCases {
+            for action in GroupDataAction.allCases {
+                let permissions = only(action, on: kind)
+                for otherKind in GroupDataKind.allCases {
+                    let sameKind = otherKind == kind
+                    XCTAssertEqual(decide(.create(otherKind), me: bia, bia: permissions).isAllowed,
+                                   sameKind && action == .create, "\(kind).\(action) create \(otherKind)")
+                    XCTAssertEqual(decide(.edit(otherKind, createdBy: bia), me: bia, bia: permissions).isAllowed,
+                                   sameKind && (action == .editOwn || action == .editAll), "\(kind).\(action) edit own")
+                    XCTAssertEqual(decide(.edit(otherKind, createdBy: dani), me: bia, bia: permissions).isAllowed,
+                                   sameKind && action == .editAll, "\(kind).\(action) edit others")
+                    XCTAssertEqual(decide(.delete(otherKind, createdBy: bia), me: bia, bia: permissions).isAllowed,
+                                   sameKind && (action == .deleteOwn || action == .deleteAll), "\(kind).\(action) delete own")
+                    XCTAssertEqual(decide(.delete(otherKind, createdBy: dani), me: bia, bia: permissions).isAllowed,
+                                   sameKind && action == .deleteAll, "\(kind).\(action) delete others")
+                }
+            }
+        }
     }
 
-    func testRowWithNoCreatorIsNotMine() {
-        XCTAssertEqual(decide(.delete(.transaction, createdBy: nil), me: bia), .denied(.notYourRow))
-        XCTAssertEqual(decide(.automaticPass(createdBy: nil), me: bia), .denied(.notYourRow))
-        XCTAssertEqual(decide(.edit(.transaction, createdBy: nil), me: bia), .denied(.noPermission))
+    func testDeleteAllLetsAMemberDeleteOthersRows() {
+        let permissions = only(.deleteAll, on: .transactions)
+        XCTAssertEqual(decide(.delete(.transactions, createdBy: owner), me: bia, bia: permissions), .allowed)
     }
 
-    func testPermissionsStillNarrowOwnRows() {
-        XCTAssertEqual(decide(.delete(.transaction, createdBy: bia), me: bia, biaPermissions: .viewOnly),
-                       .denied(.noPermission))
-        XCTAssertEqual(decide(.create(.transaction), me: bia, biaPermissions: .viewOnly), .denied(.noPermission))
+    func testRowWithNoMakerIsNeverOwn() {
+        XCTAssertEqual(decide(.delete(.transactions, createdBy: nil), me: bia), .denied(.noPermission))
+        XCTAssertEqual(decide(.edit(.transactions, createdBy: nil), me: bia), .denied(.noPermission))
+        XCTAssertEqual(decide(.delete(.transactions, createdBy: nil), me: bia, bia: .manageMoney), .allowed)
     }
 
-    func testEditOthersRowsNeedsAllDataPermission() {
-        XCTAssertEqual(decide(.edit(.transaction, createdBy: owner), me: bia), .denied(.noPermission))
-        XCTAssertEqual(decide(.edit(.transaction, createdBy: owner), me: bia, biaPermissions: .fullAccess), .allowed)
-        XCTAssertEqual(decide(.edit(.transaction, createdBy: bia), me: bia), .allowed)
+    func testOwnerDoesEverything() {
+        for kind in GroupDataKind.allCases {
+            XCTAssertEqual(decide(.create(kind), me: owner), .allowed)
+            XCTAssertEqual(decide(.edit(kind, createdBy: bia), me: owner), .allowed)
+            XCTAssertEqual(decide(.delete(kind, createdBy: nil), me: owner), .allowed)
+            XCTAssertEqual(decide(.automaticPass(kind), me: owner), .allowed)
+        }
     }
 
     // MARK: - Hydration
 
     func testNothingDestructiveBeforeFullPull() {
-        XCTAssertEqual(decide(.delete(.transaction, createdBy: owner), me: owner, hydrated: false), .denied(.notHydrated))
-        XCTAssertEqual(decide(.automaticPass(createdBy: owner), me: owner, hydrated: false), .denied(.notHydrated))
+        XCTAssertEqual(decide(.delete(.transactions, createdBy: owner), me: owner, hydrated: false), .denied(.notHydrated))
+        XCTAssertEqual(decide(.delete(.transactions, createdBy: bia), me: bia, hydrated: false), .denied(.notHydrated))
+        XCTAssertEqual(decide(.automaticPass(.transactions), me: owner, hydrated: false), .denied(.notHydrated))
         XCTAssertEqual(decide(.generateRows, me: owner, hydrated: false), .denied(.notHydrated))
     }
 
     func testTypedRowsAllowedBeforeFullPull() {
-        XCTAssertEqual(decide(.create(.transaction), me: bia, hydrated: false), .allowed)
+        XCTAssertEqual(decide(.create(.transactions), me: bia, hydrated: false), .allowed)
+        XCTAssertEqual(decide(.edit(.transactions, createdBy: bia), me: bia, hydrated: false), .allowed)
     }
 
-    // MARK: - Membership
+    func testAutomaticPassNeedsDeleteAll() {
+        XCTAssertEqual(decide(.automaticPass(.transactions), me: bia), .denied(.noPermission))
+        XCTAssertEqual(decide(.automaticPass(.transactions), me: bia, bia: only(.deleteAll, on: .transactions)), .allowed)
+        XCTAssertEqual(decide(.automaticPass(.budgets), me: bia, bia: only(.deleteAll, on: .transactions)),
+                       .denied(.noPermission))
+    }
+
+    // MARK: - Members
 
     func testRemovedAndUnknownLoginsMayDoNothing() {
-        XCTAssertEqual(decide(.create(.transaction), me: cadu), .denied(.notAMember))
+        XCTAssertEqual(decide(.create(.transactions), me: cadu), .denied(.notAMember))
         XCTAssertEqual(decide(.leave, me: "stranger"), .denied(.notAMember))
     }
 
     func testOnlyOwnerManagesTheGroup() {
-        XCTAssertEqual(decide(.deleteGroup, me: bia), .denied(.onlyOwner))
-        XCTAssertEqual(decide(.rename, me: bia), .denied(.onlyOwner))
-        XCTAssertEqual(decide(.removeMember(uid: owner), me: bia), .denied(.onlyOwner))
-        XCTAssertEqual(decide(.editPermissions(memberUid: bia), me: bia), .denied(.onlyOwner))
+        XCTAssertEqual(decide(.deleteGroup, me: bia, bia: .fullAccess), .denied(.onlyOwner))
+        XCTAssertEqual(decide(.rename, me: bia, bia: .fullAccess), .denied(.onlyOwner))
+        XCTAssertEqual(decide(.editPermissions(memberUid: bia), me: bia, bia: .fullAccess), .denied(.onlyOwner))
+        XCTAssertEqual(decide(.editPermissions(memberUid: dani), me: bia, bia: .fullAccess), .denied(.onlyOwner))
         XCTAssertEqual(decide(.deleteGroup, me: owner), .allowed)
-        XCTAssertEqual(decide(.removeMember(uid: bia), me: owner), .allowed)
+        XCTAssertEqual(decide(.editPermissions(memberUid: bia), me: owner), .allowed)
     }
 
-    func testOwnerCanNotLeaveOrRemoveThemself() {
-        XCTAssertEqual(decide(.leave, me: owner), .denied(.ownerCanNotLeave))
+    func testRemoveMembers() {
+        XCTAssertEqual(decide(.removeMember(uid: dani), me: owner), .allowed)
+        XCTAssertEqual(decide(.removeMember(uid: dani), me: bia), .denied(.noPermission))
+        XCTAssertEqual(decide(.removeMember(uid: dani), me: bia, bia: .fullAccess), .allowed)
+        XCTAssertEqual(decide(.removeMember(uid: owner), me: bia, bia: .fullAccess), .denied(.cannotRemoveOwner))
         XCTAssertEqual(decide(.removeMember(uid: owner), me: owner), .denied(.ownerCanNotLeave))
+    }
+
+    func testLeave() {
+        XCTAssertEqual(decide(.leave, me: owner), .denied(.ownerCanNotLeave))
         XCTAssertEqual(decide(.leave, me: bia), .allowed)
     }
 
-    func testInviteNeedsOwnerOrPermission() {
-        XCTAssertEqual(decide(.invite, me: bia), .denied(.noPermission))
-        XCTAssertEqual(decide(.invite, me: bia, biaPermissions: .fullAccess), .allowed)
+    func testInviteNeedsOwnerOrSwitch() {
+        XCTAssertEqual(decide(.invite, me: bia, bia: .manageMoney), .denied(.noPermission))
+        XCTAssertEqual(decide(.invite, me: bia, bia: .fullAccess), .allowed)
         XCTAssertEqual(decide(.invite, me: owner), .allowed)
+    }
+
+    // MARK: - Presets and wire
+
+    func testPresets() {
+        XCTAssertEqual(GroupPermissions.memberDefault, .member)
+        for kind in GroupDataKind.allCases {
+            for action in GroupDataAction.allCases {
+                XCTAssertFalse(GroupPermissions.viewOnly.allows(action, on: kind))
+                XCTAssertTrue(GroupPermissions.manageMoney.allows(action, on: kind))
+                XCTAssertTrue(GroupPermissions.fullAccess.allows(action, on: kind))
+            }
+        }
+        XCTAssertFalse(GroupPermissions.manageMoney.canInvite)
+        XCTAssertTrue(GroupPermissions.fullAccess.canInvite && GroupPermissions.fullAccess.canRemoveMembers)
+    }
+
+    func testWireRoundTripAndMissingKeysAreOff() {
+        var custom = only(.editOwn, on: .budgets)
+        custom.set(.create, on: .cards, true)
+        custom.canRemoveMembers = true
+        custom.publishesPersonalLedger = true
+        XCTAssertEqual(GroupPermissions.fromJSON(custom.asJSON), custom)
+        for preset in [GroupPermissions.viewOnly, .member, .manageMoney, .fullAccess] {
+            XCTAssertEqual(GroupPermissions.fromJSON(preset.asJSON), preset)
+        }
+        XCTAssertEqual(GroupPermissions.fromJSON(#"{"transactions.create":true,"future.switch":true}"#),
+                       only(.create, on: .transactions))
+        XCTAssertEqual(GroupPermissions.fromJSON("not json"), .viewOnly)
+    }
+
+    func testSwitchOffRemovesIt() {
+        var permissions = GroupPermissions.member
+        permissions.set(.create, on: .transactions, false)
+        permissions.set(.editOwn, on: .transactions, false)
+        permissions.set(.deleteOwn, on: .transactions, false)
+        XCTAssertEqual(permissions, .viewOnly)
     }
 
     // MARK: - Transparent Mode
@@ -111,11 +192,10 @@ final class GroupRulesTests: XCTestCase {
     }
 
     func testTransparentModeDefaultsOff() {
-        XCTAssertFalse(GroupPermissions.memberDefault.publishesPersonalLedger)
-        XCTAssertFalse(GroupPermissions.fullAccess.publishesPersonalLedger)
-        let old = #"{"canCreateTransactions":true,"canEditTransactions":false,"canDeleteTransactions":false,"canEditBudgets":false,"canEditAllocations":false,"canViewCreditCards":false,"canManageCreditCards":false,"canInviteMembers":false}"#
-        XCTAssertFalse(GroupPermissions.fromJSON(old).publishesPersonalLedger)
-        XCTAssertEqual(GroupPermissions.fromJSON(GroupPermissions.canAdd.asJSON), .canAdd)
+        for preset in [GroupPermissions.viewOnly, .member, .manageMoney, .fullAccess] {
+            XCTAssertFalse(preset.publishesPersonalLedger)
+        }
+        XCTAssertFalse(GroupPermissions.fromJSON("{}").publishesPersonalLedger)
     }
 
     func testOwnerAlwaysHasFullAccess() {
