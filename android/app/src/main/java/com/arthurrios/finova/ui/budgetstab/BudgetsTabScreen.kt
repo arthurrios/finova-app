@@ -272,7 +272,7 @@ private fun AllCurrenciesContent(state: BudgetsTabUiState, viewModel: BudgetsTab
                     verticalArrangement = Arrangement.spacedBy(Spacing.S1),
                 ) {
                     Text(
-                        stringResource(R.string.budgets_tab_all_rates_today, longMonth(state.summary.current).substringBefore(" ").lowercase(), rateLines.joinToString(" · ")),
+                        stringResource(R.string.budgets_tab_all_rates_today, longMonth(state.summary.current).substringBefore(" ").let { if (java.util.Locale.getDefault().language == "en") it else it.lowercase() }, rateLines.joinToString(" · ")),
                         style = FinovaType.TextXS, color = FinovaColors.Gray600,
                     )
                     Text(stringResource(R.string.budgets_tab_all_rates_past), style = FinovaType.TextXS, color = FinovaColors.Gray600)

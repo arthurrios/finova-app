@@ -69,9 +69,15 @@ object WalletText {
         maximumFractionDigits = 4
     }.format(BigDecimal.valueOf(rateMicros, 6))
 
-    fun shortDate(date: LocalDate): String =
-        date.format(DateTimeFormatter.ofPattern(if (Locale.getDefault().language == "en") "MMM d" else "d MMM", Locale.getDefault()))
-            .replace(".", "")
+    /** "Dec 15"; another year adds it ("Dec 15, 2029"), so a far repeat month never looks current. */
+    fun shortDate(date: LocalDate, today: LocalDate = LocalDate.now()): String {
+        val en = Locale.getDefault().language == "en"
+        val pattern = when {
+            date.year == today.year -> if (en) "MMM d" else "d MMM"
+            else -> if (en) "MMM d, yyyy" else "d MMM yyyy"
+        }
+        return date.format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault())).replace(".", "")
+    }
 
     fun monthShort(month: YearMonth): String =
         month.month.getDisplayName(TextStyle.SHORT, Locale.getDefault()).replace(".", "")
