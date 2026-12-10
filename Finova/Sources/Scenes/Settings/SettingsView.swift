@@ -148,6 +148,16 @@ final class SettingsView: UIView {
     private let importDataLabel = createSettingLabel(text: "settings.import.title".localized)
     private let importDataChevron = createChevronView()
 
+    // Backups row (Data): make, restore, share and import local backups
+    private let backupsContainer: UIView = {
+        let container = createSettingContainer()
+        container.isUserInteractionEnabled = true
+        return container
+    }()
+    private let backupsIconView = createIconView(imageName: "externaldrive")
+    private let backupsLabel = createSettingLabel(text: "settings.backups.title".localized)
+    private let backupsChevron = createChevronView()
+
     // Categories row (Preferences): create, rename, hide and reorder categories
     private let categoriesContainer: UIView = {
         let container = createSettingContainer()
@@ -302,8 +312,10 @@ final class SettingsView: UIView {
         contentStackView.addArrangedSubview(walletsContainer)
 
         // Data section
+        contentStackView.addArrangedSubview(dataHeaderView)
+        setupBackupsContainer()
+        contentStackView.addArrangedSubview(backupsContainer)
         if Self.isStatementImportEnabled {
-            contentStackView.addArrangedSubview(dataHeaderView)
             setupImportDataContainer()
             contentStackView.addArrangedSubview(importDataContainer)
         }
@@ -583,6 +595,23 @@ final class SettingsView: UIView {
         ])
     }
 
+    private func setupBackupsContainer() {
+        backupsContainer.addSubview(backupsIconView)
+        backupsContainer.addSubview(backupsLabel)
+        backupsContainer.addSubview(backupsChevron)
+        backupsContainer.isAccessibilityElement = true
+        backupsContainer.accessibilityTraits = .button
+        backupsContainer.accessibilityLabel = backupsLabel.text
+        NSLayoutConstraint.activate([
+            backupsIconView.leadingAnchor.constraint(equalTo: backupsContainer.leadingAnchor, constant: Metrics.spacing4),
+            backupsIconView.centerYAnchor.constraint(equalTo: backupsContainer.centerYAnchor),
+            backupsLabel.leadingAnchor.constraint(equalTo: backupsIconView.trailingAnchor, constant: Metrics.spacing3),
+            backupsLabel.centerYAnchor.constraint(equalTo: backupsContainer.centerYAnchor),
+            backupsChevron.trailingAnchor.constraint(equalTo: backupsContainer.trailingAnchor, constant: -Metrics.spacing4),
+            backupsChevron.centerYAnchor.constraint(equalTo: backupsContainer.centerYAnchor)
+        ])
+    }
+
     private func setupNotificationsContainer() {
         notificationsContainer.addSubview(notificationsIconView)
         notificationsContainer.addSubview(notificationsLabel)
@@ -767,6 +796,9 @@ final class SettingsView: UIView {
         let importDataTap = UITapGestureRecognizer(target: self, action: #selector(importDataTapped))
         importDataContainer.addGestureRecognizer(importDataTap)
 
+        let backupsTap = UITapGestureRecognizer(target: self, action: #selector(backupsTapped))
+        backupsContainer.addGestureRecognizer(backupsTap)
+
         let categoriesTap = UITapGestureRecognizer(target: self, action: #selector(categoriesTapped))
         categoriesContainer.addGestureRecognizer(categoriesTap)
 
@@ -783,6 +815,11 @@ final class SettingsView: UIView {
     @objc
     private func importDataTapped() {
         delegate?.didTapImportData()
+    }
+
+    @objc
+    private func backupsTapped() {
+        delegate?.didTapBackups()
     }
 
     @objc

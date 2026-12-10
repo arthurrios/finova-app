@@ -32,6 +32,9 @@ class DBHelper {
 
     private init() {
         self.overridePath = nil
+        // A restore the user chose is applied here, before the file is opened, so no connection
+        // ever sees the swap. It saves the current database as a "pre-restore" backup first.
+        BackupService.shared.applyPendingRestoreIfNeeded()
         initializeDatabase()
     }
 
@@ -3220,6 +3223,7 @@ class DBHelper {
                 .dropFirst(Self.snapshotsToKeepPerTag)
             for url in doomed {
                 try? FileManager.default.removeItem(at: url)
+                try? FileManager.default.removeItem(at: BackupService.sidecarURL(for: url))
                 logWarning("[Migration] Pruned old '\(tag)' snapshot: \(url.lastPathComponent)")
             }
         }

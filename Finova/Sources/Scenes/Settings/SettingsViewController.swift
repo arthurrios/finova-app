@@ -208,6 +208,10 @@ extension SettingsViewController: SettingsViewDelegate {
         WalletNavigator.showWallets(from: self)
     }
 
+    func didTapBackups() {
+        BackupsViewController.present(from: self)
+    }
+
     func didTapImportData() {
         flowDelegate?.navigateToImportData()
     }
