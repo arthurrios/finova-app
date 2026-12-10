@@ -14,7 +14,11 @@ class UserDatabaseProvider(private val context: Context) {
         current?.let { (openUid, db) -> if (openUid == uid) return db else db.close() }
         // A restore the user asked for must run before Room opens the file (Settings → Backups).
         // MainActivity runs it off the main thread at launch; this is the safety net for any other path.
-        com.arthurrios.finova.data.backup.BackupService.forUser(context, uid).applyPendingRestoreIfNeeded()
+        val backups = com.arthurrios.finova.data.backup.BackupService.forUser(context, uid)
+        backups.applyPendingRestoreIfNeeded()
+        // A copy before a schema migration rewrites the rows. A failed copy does not stop the app.
+        runCatching { backups.savePreMigrationCopyIfNeeded() }
+            .onFailure { android.util.Log.e("UserDatabaseProvider", "Pre-migration backup failed", it) }
         return FinovaDatabase.open(context, uid).also { current = uid to it }
     }
 

@@ -38,7 +38,8 @@ class AllocationRepository(private val db: FinovaDatabase) {
         val id = dao.insert(AllocationRow(month = month, category = category, amount = amount, isRecurring = repeating).toEntity())
         if (repeating) {
             val rows = dao.getAll().map { it.toModel() }
-            dao.insertAll(Allocations.missingSeriesMonths(rows, id, endMonth, YearMonth.from(today)).map { it.toEntity() })
+            val months = Allocations.missingSeriesMonths(rows, id, endMonth, YearMonth.from(today))
+            SyncIdentity(db).assignAllocations(dao.insertAll(months.map { it.toEntity() }), months)
             if (endMonth != null) dao.setRecurring(id, false)
         }
         true
@@ -48,7 +49,7 @@ class AllocationRepository(private val db: FinovaDatabase) {
     suspend fun materializeAll(today: LocalDate = LocalDate.now()) = db.withTransaction {
         val rows = dao.getAll().map { it.toModel() }
         val missing = Allocations.seriesParents(rows).flatMap { Allocations.missingSeriesMonths(rows, it.id, null, YearMonth.from(today)) }
-        if (missing.isNotEmpty()) dao.insertAll(missing.map { it.toEntity() })
+        if (missing.isNotEmpty()) SyncIdentity(db).assignAllocations(dao.insertAll(missing.map { it.toEntity() }), missing)
     }
 
     suspend fun edit(id: Long, amount: Long, scope: AllocationEditScope, through: YearMonth? = null) = db.withTransaction {
@@ -72,10 +73,11 @@ class AllocationRepository(private val db: FinovaDatabase) {
 
 internal fun BudgetAllocationEntity.toModel() = AllocationRow(
     id = id, month = month, category = TransactionCategory.fromKey(category), amount = amount,
-    isRecurring = isRecurring, parentId = parentAllocationId, isDeleted = isDeleted,
+    isRecurring = isRecurring, parentId = parentAllocationId, isDeleted = isDeleted, uuid = uuid,
 )
 
 internal fun AllocationRow.toEntity() = BudgetAllocationEntity(
     id = id, month = month, category = category.key, amount = amount,
     isRecurring = isRecurring, parentAllocationId = parentId, isDeleted = isDeleted,
+    uuid = uuid.takeIf { id != 0L },
 )

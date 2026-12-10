@@ -6,6 +6,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.sqlite.db.SupportSQLiteDatabase
 import java.security.MessageDigest
 
 /**
@@ -17,7 +18,9 @@ import java.security.MessageDigest
  * statement import records (1.6.0), version 5 the foreign-currency
  * columns on transactions (1.7.0, nullable, no backfill), version 6 the user's categories
  * (2.0; a new table, seeded by `CategoryRepository.ensureBuiltIns`), version 7 the rows an import
- * matched or joined (`import_matched_rows`, 2.0 installment import; a new table).
+ * matched or joined (`import_matched_rows`, 2.0 installment import; a new table), version 9 the
+ * sync identity: uuids and tombstones (`Migration8To9`, cloud sync plan step 3), plus the clock
+ * tables and triggers every open installs (`SyncFieldClocks`).
  */
 @Database(
     entities = [
@@ -49,12 +52,31 @@ abstract class FinovaDatabase : RoomDatabase() {
     abstract fun imports(): ImportDao
     abstract fun categories(): CategoryDao
 
+    /**
+     * The signed-in account this file belongs to. Budgets derive their uuid from it, the same way on
+     * every device (`DeterministicIdentity.budget`). Set by [open].
+     */
+    @Volatile
+    var accountId: String = ""
+        internal set
+
     companion object {
         /** The schema version. A backup made by a newer schema is refused (BackupService.validate). */
-        const val VERSION = 8
+        const val VERSION = 9
 
-        fun open(context: Context, uid: String): FinovaDatabase =
-            Room.databaseBuilder(context.applicationContext, FinovaDatabase::class.java, fileName(uid)).build()
+        fun open(context: Context, uid: String): FinovaDatabase {
+            val deviceId = SyncDeviceId.current(context.applicationContext)
+            return Room.databaseBuilder(context.applicationContext, FinovaDatabase::class.java, fileName(uid))
+                .addMigrations(Migration8To9(uid))
+                .addCallback(syncClocks(deviceId))
+                .build()
+                .also { it.accountId = uid }
+        }
+
+        /** Installs the clock tables and triggers on every open, after any migration (sync plan step 3c). */
+        fun syncClocks(deviceId: String) = object : Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) = SyncFieldClocks.install(db, deviceId)
+        }
 
         /** A hash, so the file name does not expose the account id. */
         fun fileName(uid: String): String {

@@ -47,6 +47,11 @@ data class Transaction(
     val isCreditCardStatement: Boolean = false,
     /** Received in another currency (1.7.0); [amount] is then the converted value. */
     val foreign: com.arthurrios.finova.domain.fx.ForeignAmount? = null,
+    /**
+     * Identity on every device (sync plan step 3c), carried so an edit never clears it. A row with
+     * no id yet is new: it never keeps a uuid copied from the row it was made from (see `toEntity`).
+     */
+    val uuid: String? = null,
 ) {
     val signedAmount: Long get() = if (type == TransactionType.Income) amount else -amount
     val slot: YearMonth get() = seriesPeriod ?: budgetMonth

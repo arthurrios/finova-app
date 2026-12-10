@@ -99,12 +99,18 @@ Travels: `title`, `category`, `type`, `amount`, `date`, `budget_month_date`, `is
 Local only, rebuilt from uuids: `credit_card_id`, `statement_id`, `parent_transaction_id`,
 `settled_by_transaction_id`, `cancelled_by_transaction_id`, `statement_payment_id`.
 
-Derived uuid: recurring month `txinstance|<parentUuid>|<series_period>`,
+Derived uuid: recurring month `txinstance|<parentUuid>|<yyyymm>`,
 installment `installment|<parentUuid>|<installment_number>`.
+
+**Month keys in every derived name are `yyyymm`** (for example `202612`), on both apps. Not the
+iOS month anchor: the anchor is a time stamp that depends on the time zone, and Android stores
+`yyyymm`. The value of a month field on the wire is a separate question (step 4).
 
 ### budgets (iOS `Budgets`)
 
-Travels: `month_date`, `amount`. Derived uuid: `budget|<month_date>`.
+Travels: `month_date`, `amount`. Derived uuid: `budget|<accountId>|<sharedGroupId or "">|<yyyymm>`.
+The account is in the name because a budget month is unique per account. Currency budgets:
+`currencybudget|<accountId>|<currency>|<yyyymm>`.
 
 ### credit_cards (iOS `CreditCards`)
 
@@ -116,12 +122,12 @@ Travels: `name`, `last_four_digits`, `card_brand`, `closing_day`, `due_day`, `cr
 Travels: `credit_card_uuid`, `closing_date`, `due_date`, `is_paid`, `paid_date`, `paid_amount`,
 `is_dates_overridden`, `created_at`.
 Local only: `total_amount` (a cache; each device adds up its own rows).
-Derived uuid: `statement|<cardUuid>|<closing month>`.
+Derived uuid: `statement|<cardUuid>|<closing yyyymm>`.
 
 ### budget_allocations (iOS `BudgetAllocations`)
 
 Travels: `month_date`, `category_key`, `allocated_amount`, `is_recurring`, `parent_allocation_uuid`.
-Derived uuid: allocation month `allocinstance|<parentUuid>|<month_date>`.
+Derived uuid: allocation month `allocinstance|<parentUuid>|<yyyymm>`.
 
 ### wallets (iOS `Wallets`)
 
@@ -153,8 +159,9 @@ Travels: `currency`, `month_date`, `category_key`, `allocated_amount`, `is_recur
 
 Travels: `key`, `is_builtin`, `name`, `name_language`, `icon_asset`, `color_index`, `sort_order`,
 `is_hidden`, `created_at`.
-Derived uuid for built-in categories: `category|<key>`. Every device has the built-ins from the
-start, so they must get the same uuid everywhere. Custom categories use a random uuid.
+Built-in categories use the literal uuid `builtin.<key>` on both apps (not a UUIDv5). Every
+device has the built-ins from the start, so they get the same uuid everywhere. Custom categories
+use a random uuid.
 
 ### settings (no table today)
 
@@ -289,3 +296,48 @@ the same SQL in step 3c.
   `trg_sync_*` triggers of that table first.** SQLite refuses to drop a column that a trigger
   uses. The next start-up rebuilds the triggers. (Found when two `WalletTests` that drop columns
   to fake an old database failed.)
+
+### 7.2 As built on iOS (step 3b, 2026-12-09)
+
+- **Deletes are tombstones.** A delete sets `is_deleted = 1`; the row stays, so the delete can
+  travel. Transactions, budgets, statements and allocations changed from hard deletes. Every read
+  filters `is_deleted = 0`.
+- **A row made again for the same slot takes over its tombstone's uuid.** Before the derived uuid
+  is set, a local-only tombstone that holds it is removed (with `applying = 1`, so no clock). A
+  budget month set again revives its tombstone row instead.
+- **One exception:** the cleanup of recurring months past a series' end still hard-deletes
+  (`leaveTombstone: false`), so a longer series can make the month again.
+- `WalletEntries.split_of_tx_uuid` added and filled; triggers keep it in step with `split_of_tx_id`.
+- **One-time re-key** (`SyncState` key `natural_key_uuids_v1`): budgets and live currency budgets
+  get their derived uuid. A snapshot `pre-sync-identity` is taken first, only when a row changes.
+- Rows generated before 3b keep their old derived uuids (they were made from the month anchor).
+  Nothing was ever sent, so this is safe; step 4 may re-key them before the first upload.
+
+### 7.3 As built on Android (steps 3c/3d, 2026-12-09)
+
+Room version 9, `Migration8To9`. Code: `data/db/SyncFieldClocks.kt`, `Migration8To9.kt`,
+`data/repo/SyncIdentity.kt`.
+
+- **Columns:** `uuid` on transactions, budgets, credit_cards, credit_card_statements,
+  budget_allocations (categories had one). `is_deleted` on transactions, budgets, statements.
+- **Old rows:** random uuid, except names every device must make the same way: budgets, statements,
+  recurring months, installments, allocation months. Android never sent a row, so this is safe.
+  A derived uuid another row already holds stays random on the later row.
+- **Deleted recurring months:** each `recurring_exclusions` row with no transaction becomes a
+  tombstone row (a copy of the series head, `is_deleted = 1`, the derived uuid), so the delete can
+  travel. The exclusions stay: they still hide the head's own month.
+- **Clocks:** the same SQL as iOS, installed on every open by a Room `onOpen` callback (also for a
+  new database). Two more triggers per table: `trg_<table>_uuid_fill` gives a random uuid to a row
+  inserted without one; `trg_<table>_uuid_keep` stops an update from setting the uuid to NULL
+  (a mapper that drops it). Device id: file `noBackupFilesDir/sync-device-id`.
+- **Links stay local ids.** Android stores `statement_id`, `credit_card_id` and the other links as
+  ids only. The trigger stamps the wire field name (`statement_uuid`), and the step 4 sender looks
+  up the uuid when it sends. This differs from "links get uuid columns" in the plan.
+- **Backup first:** `BackupService.savePreMigrationCopyIfNeeded()` saves a `pre-migration` copy
+  before Room opens a file with an older schema. A failed copy does not stop the app.
+- **Checked on a read-only `Finova_Play_API_36` emulator:** a 2.0 debug build seeded with Demo
+  data (version 8: 107 transactions, 8 budgets, 129 allocations), then this build installed over
+  it. Result: version 9, all rows kept with the same total, every row has a uuid, no duplicates,
+  49 child rows derived, 0 clock rows, 36 triggers, one `pre-migration` backup.
+  Device test `SyncMigrationDeviceTest` (5 tests) builds a version 8 file from `8.json`.
+- **Not proven:** SQLite 3.18 (Android 8, minSdk 26). There is no API 26 emulator here.

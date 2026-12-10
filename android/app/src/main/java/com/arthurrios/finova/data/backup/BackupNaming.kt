@@ -8,6 +8,8 @@ object BackupNaming {
     const val MANUAL = "manual"
     const val IMPORTED = "imported"
     const val PRE_RESTORE = "pre-restore"
+    /** Made before the app migrates the database to a newer schema. Listed as an automatic backup. */
+    const val PRE_MIGRATION = "pre-migration"
 
     /** Backups kept per tag. The oldest go first. */
     const val KEEP_PER_TAG = 5

@@ -16,6 +16,8 @@ data class CreditCard(
     val color: CardColor = CardColor.Blue,
     val isDefault: Boolean = false,
     val isDeleted: Boolean = false,
+    /** Identity on every device; carried so an edit never clears it. */
+    val uuid: String? = null,
 )
 
 /** Same cases and order as iOS; unknown keys read as [Other]. */
@@ -48,6 +50,8 @@ data class CreditCardStatement(
     val paidDate: LocalDate? = null,
     val paidAmount: Long? = null,
     val isDatesOverridden: Boolean = false,
+    /** Identity on every device; carried so an edit never clears it. */
+    val uuid: String? = null,
 ) {
     /**
      * Derived, never stored, as on iOS. A payment dated in the future reads as scheduled until

@@ -90,6 +90,11 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // The exported Room schemas, so a device test can build an old database (SyncMigrationDeviceTest).
+    sourceSets {
+        getByName("androidTest") { assets.srcDirs(files("$projectDir/schemas")) }
+    }
 }
 
 kotlin {

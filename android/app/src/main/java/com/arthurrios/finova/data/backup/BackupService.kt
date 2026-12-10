@@ -144,9 +144,26 @@ class BackupService(
         return runCatching { RestoreOutcome.valueOf(raw) }.getOrNull()
     }
 
-    private fun savePreRestoreCopy() {
+    /**
+     * Saves a copy of the database before Room migrates it to a newer schema (cloud sync plan
+     * step 3, risk fix: a migration rewrites the user's rows). Nothing happens for a new account (no
+     * file yet) or a file already at the newest schema. Call it before the database is opened.
+     */
+    fun savePreMigrationCopyIfNeeded() {
+        if (!databaseFile.exists()) return
+        val version = runCatching {
+            SQLiteDatabase.openDatabase(databaseFile.path, null, SQLiteDatabase.OPEN_READONLY).use { it.version }
+        }.getOrNull() ?: return
+        if (version == 0 || version >= newestSchema) return
+        saveCopyOfClosedDatabase(BackupNaming.PRE_MIGRATION)
+        prune()
+    }
+
+    private fun savePreRestoreCopy() = saveCopyOfClosedDatabase(BackupNaming.PRE_RESTORE)
+
+    private fun saveCopyOfClosedDatabase(tag: String) {
         directory.mkdirs()
-        val target = newBackupFile(BackupNaming.PRE_RESTORE)
+        val target = newBackupFile(tag)
         val temp = File(directory, target.name + ".tmp")
         try {
             // Nothing else has the file open yet. Opening it folds in the WAL; closing checkpoints it.

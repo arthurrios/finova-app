@@ -69,6 +69,10 @@ data class TransactionEntity(
     @ColumnInfo(name = "fx_rate_source") val fxRateSource: String? = null,
     @ColumnInfo(name = "fx_fee_bps") val fxFeeBps: Long? = null,
     @ColumnInfo(name = "fx_spread_micros") val fxSpreadMicros: Long? = null,
+    /** The row's identity on every device (sync plan step 3c). Null only until the insert trigger fills it. */
+    val uuid: String? = null,
+    /** A tombstone: deleted, kept so the delete can reach other devices (sync plan step 3d). */
+    @ColumnInfo(name = "is_deleted", defaultValue = "0") val isDeleted: Boolean = false,
 )
 
 /** The iOS `Budgets` table: one cap per month. */
@@ -76,6 +80,10 @@ data class TransactionEntity(
 data class BudgetEntity(
     @PrimaryKey val month: YearMonth,
     val amount: Long,
+    /** Derived from (account, month), the same on every device: `DeterministicIdentity.budget`. */
+    val uuid: String? = null,
+    /** A tombstone: deleted, kept so the delete can reach other devices (sync plan step 3d). */
+    @ColumnInfo(name = "is_deleted", defaultValue = "0") val isDeleted: Boolean = false,
 )
 
 /**
@@ -117,6 +125,8 @@ data class CreditCardEntity(
     @ColumnInfo(name = "is_default") val isDefault: Boolean = false,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis(),
+    /** The row's identity on every device (sync plan step 3c). Null only until the insert trigger fills it. */
+    val uuid: String? = null,
 )
 
 /**
@@ -140,6 +150,10 @@ data class StatementEntity(
     @ColumnInfo(name = "is_dates_overridden") val isDatesOverridden: Boolean = false,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis(),
+    /** The row's identity on every device (sync plan step 3c). Null only until the insert trigger fills it. */
+    val uuid: String? = null,
+    /** A tombstone: deleted, kept so the delete can reach other devices (sync plan step 3d). */
+    @ColumnInfo(name = "is_deleted", defaultValue = "0") val isDeleted: Boolean = false,
 )
 
 /**
@@ -157,6 +171,8 @@ data class BudgetAllocationEntity(
     @ColumnInfo(name = "parent_allocation_id") val parentAllocationId: Long? = null,
     /** A deleted month of a series, kept so the series does not recreate it. */
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false,
+    /** The row's identity on every device (sync plan step 3c). Null only until the insert trigger fills it. */
+    val uuid: String? = null,
 )
 
 /**

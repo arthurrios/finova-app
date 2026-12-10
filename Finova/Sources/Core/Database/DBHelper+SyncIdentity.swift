@@ -54,31 +54,36 @@ extension DBHelper {
     func rekeyNaturalKeyRowsIfNeeded() {
         let doneKey = "natural_key_uuids_v1"
         guard queryRows("SELECT 1 AS done FROM SyncState WHERE key = ?;", [doneKey]).isEmpty else { return }
+
+        var changes: [(sql: String, bindings: [Any?])] = []
+        for row in queryRows("SELECT rowid AS rid, uuid, user_id, shared_group_id, month_date FROM Budgets;", []) {
+            guard let rid = row["rid"] as? Int, let month = row["month_date"] as? Int else { continue }
+            let derived = DeterministicIdentity.budget(
+                userId: row["user_id"] as? String ?? "",
+                sharedGroupId: row["shared_group_id"] as? String ?? "", monthDate: month)
+            if row["uuid"] as? String != derived {
+                changes.append(("UPDATE Budgets SET uuid = ? WHERE rowid = ?;", [derived, rid]))
+            }
+        }
+        for row in queryRows("""
+            SELECT id, uuid, user_id, currency, month_date FROM CurrencyBudgets WHERE is_deleted = 0;
+            """, []) {
+            guard let id = row["id"] as? Int, let currency = row["currency"] as? String,
+                  let month = row["month_date"] as? Int else { continue }
+            let derived = DeterministicIdentity.currencyBudget(
+                userId: row["user_id"] as? String ?? "", currency: currency, monthDate: month)
+            if row["uuid"] as? String != derived {
+                changes.append(("UPDATE CurrencyBudgets SET uuid = ? WHERE id = ?;", [derived, id]))
+            }
+        }
+        // Plan step 3, risk fix: a copy of the database before a migration rewrites user rows.
+        if !changes.isEmpty { snapshotDatabase(tag: "pre-sync-identity") }
+
         do {
             try inTransaction {
                 runStatement("UPDATE SyncClock SET applying = 1 WHERE id = 1;", [])
                 defer { runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", []) }
-
-                for row in queryRows("SELECT rowid AS rid, uuid, user_id, shared_group_id, month_date FROM Budgets;", []) {
-                    guard let rid = row["rid"] as? Int, let month = row["month_date"] as? Int else { continue }
-                    let derived = DeterministicIdentity.budget(
-                        userId: row["user_id"] as? String ?? "",
-                        sharedGroupId: row["shared_group_id"] as? String ?? "", monthDate: month)
-                    if row["uuid"] as? String != derived {
-                        runStatement("UPDATE Budgets SET uuid = ? WHERE rowid = ?;", [derived, rid])
-                    }
-                }
-                for row in queryRows("""
-                    SELECT id, uuid, user_id, currency, month_date FROM CurrencyBudgets WHERE is_deleted = 0;
-                    """, []) {
-                    guard let id = row["id"] as? Int, let currency = row["currency"] as? String,
-                          let month = row["month_date"] as? Int else { continue }
-                    let derived = DeterministicIdentity.currencyBudget(
-                        userId: row["user_id"] as? String ?? "", currency: currency, monthDate: month)
-                    if row["uuid"] as? String != derived {
-                        runStatement("UPDATE CurrencyBudgets SET uuid = ? WHERE id = ?;", [derived, id])
-                    }
-                }
+                for change in changes { runStatement(change.sql, change.bindings) }
                 runStatement("INSERT OR REPLACE INTO SyncState (key, value) VALUES (?, '1');", [doneKey])
             }
         } catch {

@@ -41,6 +41,8 @@ class FinanceRepository(
     private val appCurrency: () -> String = { "BRL" },
 ) {
 
+    private val identity = SyncIdentity(db)
+
     private val exclusions: Flow<Set<SeriesExclusion>> =
         db.recurringExclusions().observeAll().map { rows -> rows.map { SeriesExclusion(it.parentId, it.seriesPeriod) }.toSet() }
 
@@ -123,7 +125,8 @@ class FinanceRepository(
         val parentId = db.transactions().insert(parent.toEntity())
         val card = draft.creditCardId?.let { db.creditCards().getById(it)?.toModel() }
         val placed = if (card == null) children else chainOnStatements(card, children)
-        db.transactions().insertAll(placed.map { it.copy(parentTransactionId = parentId).toEntity() })
+        val linked = placed.map { it.copy(parentTransactionId = parentId) }
+        identity.assignTransactions(db.transactions().insertAll(linked.map { it.toEntity() }), linked)
         settleCardRows()
         parentId
     }
@@ -191,12 +194,15 @@ class FinanceRepository(
     /** Fills in recurring months missing from the horizon. iOS runs this after every dashboard load. */
     suspend fun materializeRecurring(today: LocalDate = LocalDate.now()): Int = db.withTransaction {
         val rows = db.transactions().getAll().map { it.toDomain() }
-        val excluded = db.recurringExclusions().getAll().map { SeriesExclusion(it.parentId, it.seriesPeriod) }.toSet()
+        // A deleted month is a tombstone row now (sync plan step 3d); the stored exclusions still
+        // cover the months deleted before, and a series head's own month.
+        val excluded = db.recurringExclusions().getAll().map { SeriesExclusion(it.parentId, it.seriesPeriod) }.toSet() +
+            db.transactions().deletedSlots().map { SeriesExclusion(it.parentId, it.slot) }
         val missing = SeriesRules.missingOccurrences(rows, excluded, today) { fx ->
             fxLatestMicros(fx.currency)?.let { com.arthurrios.finova.domain.fx.FxConversion.convert(fx, it, appCurrency()) }
         }
         if (missing.isNotEmpty()) {
-            db.transactions().insertAll(missing.map { it.toEntity() })
+            identity.assignTransactions(db.transactions().insertAll(missing.map { it.toEntity() }), missing)
             settleCardRows()
         }
         missing.size
@@ -392,18 +398,18 @@ class FinanceRepository(
         )
     }
 
-    suspend fun setBudget(budget: Budget) = db.budgets().upsert(budget.toEntity())
+    suspend fun setBudget(budget: Budget) = db.budgets().upsert(budget.toEntity(db.accountId))
 
     /** The same amount for several months, in one transaction: a failure writes none of them. */
     suspend fun setBudgets(months: List<java.time.YearMonth>, amount: Long) = BudgetRange.write(
         months, amount,
         transaction = { block -> db.withTransaction { block() } },
-        upsert = { db.budgets().upsert(it.toEntity()) },
+        upsert = { db.budgets().upsert(it.toEntity(db.accountId)) },
     )
 
     /** A different amount per month ("budget follows income"), all or nothing. */
     suspend fun setBudgetAmounts(amounts: Map<java.time.YearMonth, Long>) = db.withTransaction {
-        amounts.forEach { (month, amount) -> db.budgets().upsert(Budget(month, amount).toEntity()) }
+        amounts.forEach { (month, amount) -> db.budgets().upsert(Budget(month, amount).toEntity(db.accountId)) }
     }
 
     suspend fun deleteBudget(month: java.time.YearMonth) = db.budgets().delete(month)
