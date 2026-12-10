@@ -246,6 +246,14 @@ final class SyncController {
             } catch { return (false, "\(error)") }
         case "edit", "delete":
             return edit(args, delete: name == "delete")
+        case "backup":
+            guard testAccount() != nil else { return (false, "not a test login") }
+            let info = BackupService.shared.createBackup(tag: "debug")
+            return (info != nil, info?.url.lastPathComponent ?? "backup failed")
+        case "seed":
+            return seed(rows: Int(args["rows"] ?? "") ?? 100)
+        case "wipe-local":
+            return wipeLocal()
         default:
             return (false, "unknown command \(name)")
         }
@@ -270,6 +278,65 @@ final class SyncController {
             NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
         }
         return (true, "changed")
+    }
+
+    /// Adds made-up transactions (test data only), spread over the last 12 months.
+    private func seed(rows: Int) -> (Bool, String) {
+        guard testAccount() != nil else { return (false, "not a test login") }
+        guard (1...5_000).contains(rows) else { return (false, "rows must be 1…5000") }
+        let repo = TransactionRepository(db: .shared)
+        let categories = ["market", "food", "transport", "utilities", "salary"]
+        let now = Date()
+        var added = 0
+        do {
+            try DBHelper.shared.inTransaction {
+                for index in 0..<rows {
+                    let date = Calendar.current.date(byAdding: .day, value: -(index % 365), to: now) ?? now
+                    let category = categories[index % categories.count]
+                    try repo.insertTransaction(TransactionModel(
+                        title: "Seed \(index + 1)", category: category,
+                        amount: 1_000 + (index * 37) % 50_000,
+                        type: category == "salary" ? "income" : "expense",
+                        dateTimestamp: Int(date.timeIntervalSince1970),
+                        budgetMonthDate: date.monthAnchor))
+                    added += 1
+                }
+            }
+        } catch {
+            return (false, "seed failed after \(added): \(error)")
+        }
+        TransactionRepository.invalidateCache()
+        DispatchQueue.main.async { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }
+        return (true, "\(added) rows")
+    }
+
+    /// Debug only: removes this test account's synced rows and their sync state from THIS device,
+    /// after a backup, without writing a delete clock (so nothing is sent as a delete).
+    private func wipeLocal() -> (Bool, String) {
+        guard let account = testAccount() else { return (false, "not a test login") }
+        guard BackupService.shared.createBackup(tag: "pre-wipe-local") != nil else { return (false, "backup failed") }
+        let db = DBHelper.shared
+        do {
+            try db.inTransaction {
+                db.runStatement("UPDATE SyncClock SET applying = 1 WHERE id = 1;", [])
+                defer { db.runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", []) }
+                for table in SyncFieldClocks.tables {
+                    db.runStatement("""
+                        DELETE FROM SyncFieldState WHERE tbl = ? AND uuid IN (SELECT uuid FROM \(table.local) WHERE user_id = ?);
+                        """, [table.wire, account])
+                    db.runStatement("DELETE FROM \(table.local) WHERE user_id = ?;", [account])
+                }
+                db.runStatement("DELETE FROM SyncExtraFields;", [])
+                db.runStatement("DELETE FROM SyncCloudRecords;", [])
+                db.runStatement("DELETE FROM SyncState WHERE key LIKE ?;", ["sync_%:\(account)"])
+            }
+        } catch {
+            return (false, "\(error)")
+        }
+        cloud = nil
+        TransactionRepository.invalidateCache()
+        DispatchQueue.main.async { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }
+        return (true, "local data of the test account removed (backup taken)")
     }
 
     private func writeDump() -> (Bool, String) {
