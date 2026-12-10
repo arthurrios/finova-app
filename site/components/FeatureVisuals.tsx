@@ -1,0 +1,287 @@
+'use client';
+import { useId, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import { Check, Cloud, File, X } from './icons';
+import { Mark } from './Logo';
+
+/**
+ * Drawn visuals for the feature pages. All numbers are the Demo build's fake data (the same
+ * account as the screenshots), never a real account and never anything from a bank PDF.
+ */
+export type VisualName = 'scope' | 'alloc' | 'income' | 'fx' | 'currencies' | 'businessday' | 'pdf-file' | 'pdf-review' | 'icons' | 'cloud-choice' | 'sync';
+type L = 'pt' | 'en';
+
+const fmt = (l: L, v: number, cur?: string) => {
+  const c = cur ?? (l === 'pt' ? 'BRL' : 'USD');
+  const s = new Intl.NumberFormat(l === 'pt' ? 'pt-BR' : 'en-US', { style: 'currency', currency: c }).format(v);
+  return s.replace(/\u00a0/g, ' ');
+};
+
+function Panel({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+  return <div className={`fv-panel ${className}`}>{children}</div>;
+}
+
+/* Repeating bills: change one month, or this one and the rest. */
+function Scope({ l }: { l: L }) {
+  const t = l === 'pt'
+    ? { title: 'Editar transação recorrente', body: 'Internet + celular passa de R$ 189,90 para R$ 199,90.', a: 'Editar apenas esta', b: 'Esta e as próximas' }
+    : { title: 'Edit repeating transaction', body: 'Phone + internet goes from $85.00 to $90.00.', a: 'Edit only this one', b: 'This one and the next ones' };
+  return (
+    <Panel className="fv-scope">
+      <p className="fv-label">{t.title}</p>
+      <p className="fv-sub">{t.body}</p>
+      <span className="fv-opt">{t.a}</span>
+      <span className="fv-opt on">{t.b}</span>
+    </Panel>
+  );
+}
+
+/* Budgets: move money to one allocation and watch "unallocated" change. */
+function Alloc({ l }: { l: L }) {
+  const D = l === 'pt'
+    ? { total: 18000, rows: [['Essenciais', 8200, '#7B6CF6'], ['Sem etiqueta', 2868, '#A1A2A1']] as [string, number, string][], move: 'Lazer', start: 1500, free: 'Não alocado', label: 'Orçamento de dezembro', hint: 'Arraste para dar mais ao lazer' }
+    : { total: 8100, rows: [['Essentials', 5300, '#7B6CF6'], ['Untagged', 1422, '#A1A2A1']] as [string, number, string][], move: 'Lifestyle', start: 1000, free: 'Unallocated', label: 'December budget', hint: 'Drag to give more to lifestyle' };
+  const fixed = D.rows.reduce((a, r) => a + r[1], 0);
+  const max = D.total - fixed;
+  const [v, setV] = useState(D.start);
+  const free = D.total - fixed - v;
+  const id = useId();
+  const seg = (x: number) => `${(x / D.total) * 100}%`;
+  return (
+    <Panel className="fv-alloc">
+      <div className="fv-row fv-between"><span className="fv-label">{D.label}</span><b>{fmt(l, D.total)}</b></div>
+      <div className="fv-stack" aria-hidden="true">
+        {D.rows.map(([n, x, c]) => <i key={n} style={{ width: seg(x), background: c }} />)}
+        <i className="fv-move" style={{ width: seg(v) }} />
+        <i className="fv-free" style={{ width: seg(free) }} />
+      </div>
+      <ul className="fv-legend">
+        {D.rows.map(([n, x, c]) => <li key={n}><span style={{ background: c }} />{n}<b>{fmt(l, x)}</b></li>)}
+        <li className="on"><span className="fv-dot-move" />{D.move}<b>{fmt(l, v)}</b></li>
+        <li className={free < D.total * 0.05 ? 'warn' : ''}><span className="fv-dot-free" />{D.free}<b>{fmt(l, free)}</b></li>
+      </ul>
+      <label className="fv-range" htmlFor={id}>
+        <span>{D.hint}</span>
+        <input id={id} type="range" min={0} max={max} step={l === 'pt' ? 50 : 10} value={v} onChange={(e) => setV(Number(e.target.value))} />
+      </label>
+    </Panel>
+  );
+}
+
+/* Budgets: the budget follows the month's income; a month can keep a fixed budget. */
+function Income({ l }: { l: L }) {
+  const rows = l === 'pt'
+    ? [['Dezembro', 18000, 18000, false], ['Janeiro', 16500, 16500, false], ['Fevereiro', 17200, 15000, true]] as const
+    : [['December', 8100, 8100, false], ['January', 7900, 7900, false], ['February', 8250, 8400, true]] as const;
+  return (
+    <Panel className="fv-income">
+      <div className="fv-row fv-between">
+        <span className="fv-label">{l === 'pt' ? 'Orçamento segue a renda' : 'Budget follows income'}</span>
+        <span className="fv-switch on" aria-hidden="true"><i /></span>
+      </div>
+      <p className="fv-sub">{l === 'pt' ? '100% da renda de cada mês' : '100% of each month’s income'}</p>
+      <ul className="fv-months">
+        {rows.map(([m, inc, bud, fixed]) => (
+          <li key={m}>
+            <span className="fv-m">{m}</span>
+            <span className="fv-inc">{l === 'pt' ? 'Renda' : 'Income'} {fmt(l, inc)}</span>
+            <span className="fv-arrow" aria-hidden="true">→</span>
+            <b>{fmt(l, bud)}</b>
+            {fixed && <span className="fv-tag">{l === 'pt' ? 'fixo' : 'fixed'}</span>}
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+/* Wallets: a transfer with your own rate and fee. */
+function Fx({ l }: { l: L }) {
+  const D = l === 'pt'
+    ? { from: 'Principal', to: 'Wise', out: fmt(l, 5000), fee: fmt(l, 12.9), got: 'US$ 854,39', mine: 'US$ 1 = R$ 5,8370', market: 'US$ 1 = R$ 5,7651' }
+    : { from: 'Main', to: 'Wise', out: '$1,000.00', fee: '$4.50', got: '€909.13', mine: '€1 = $1.0950', market: '€1 = $1.0810' };
+  const t = l === 'pt'
+    ? { title: 'Transferência', send: 'Sai', rec: 'Chega', fee: 'Taxa', mine: 'Sua cotação', market: 'Mercado hoje' }
+    : { title: 'Transfer', send: 'Sent', rec: 'Received', fee: 'Fee', mine: 'Your rate', market: 'Market today' };
+  return (
+    <Panel className="fv-fx">
+      <p className="fv-label">{t.title}</p>
+      <div className="fv-fx-legs">
+        <div><span>{t.send} · {D.from}</span><b>{D.out}</b></div>
+        <span className="fv-fx-arrow" aria-hidden="true">→</span>
+        <div><span>{t.rec} · {D.to}</span><b className="fv-accent">{D.got}</b></div>
+      </div>
+      <dl className="fv-dl">
+        <div><dt>{t.mine}</dt><dd>{D.mine}</dd></div>
+        <div><dt>{t.fee}</dt><dd>{D.fee}</dd></div>
+        <div className="muted"><dt>{t.market}</dt><dd>{D.market}</dd></div>
+      </dl>
+    </Panel>
+  );
+}
+
+/* Wallets: one budget per currency, never mixed. */
+function Currencies({ l }: { l: L }) {
+  const rows = l === 'pt'
+    ? [['R$', 'R$ 13.965,23', 'R$ 18.000,00', 78, '#DA4BDD'], ['US$', 'US$ 622,56', 'US$ 1.300,00', 48, '#1E9AA8']] as const
+    : [['$', '$6,427.64', '$8,100.00', 79, '#DA4BDD'], ['€', '€622.56', '€1,300.00', 48, '#1E9AA8']] as const;
+  return (
+    <Panel className="fv-cur">
+      <p className="fv-label">{l === 'pt' ? 'Dezembro por moeda' : 'December by currency'}</p>
+      {rows.map(([c, used, of, p, col]) => (
+        <div key={c} className="fv-cur-row">
+          <div className="fv-row fv-between"><b><span className="fv-dot" style={{ background: col }} />{c}</b><span className="fv-muted">{p}%</span></div>
+          <p className="fv-cur-amt"><b>{used}</b> {l === 'pt' ? 'de' : 'of'} {of}</p>
+          <div className="fv-bar"><i style={{ width: `${p}%`, background: col }} /></div>
+        </div>
+      ))}
+      <p className="fv-note">{l === 'pt' ? 'Cada moeda tem seu próprio orçamento. Nada é convertido.' : 'Each currency has its own budget. Nothing is converted.'}</p>
+    </Panel>
+  );
+}
+
+/* Repeating bills: the 15th falls on a Saturday, so the bill moves to Monday the 17th. */
+function BusinessDay({ l }: { l: L }) {
+  // May 2027 starts on a Saturday.
+  const days = Array.from({ length: 31 }, (_, i) => i + 1);
+  const lead = 6; // Sunday-first grid: Sat is column 7
+  const wk = l === 'pt' ? ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'] : ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  return (
+    <Panel className="fv-cal">
+      <div className="fv-row fv-between">
+        <span className="fv-label">{l === 'pt' ? 'Maio 2027' : 'May 2027'}</span>
+        <span className="fv-chip">{l === 'pt' ? 'Próximo dia útil' : 'Next business day'}</span>
+      </div>
+      <div className="fv-grid" aria-hidden="true">
+        {wk.map((w, i) => <span key={i} className="fv-wk">{w}</span>)}
+        {Array.from({ length: lead }, (_, i) => <span key={`e${i}`} />)}
+        {days.map((d) => {
+          const dow = (lead + d - 1) % 7;
+          const cls = d === 15 ? 'from' : d === 17 ? 'to' : dow === 0 || dow === 6 ? 'we' : '';
+          return <span key={d} className={`fv-day ${cls}`}>{d}</span>;
+        })}
+      </div>
+      <p className="fv-note">{l === 'pt' ? 'Internet + celular vence dia 15, um sábado. O Nituva lança na segunda, dia 17.' : 'Phone + internet is due on the 15th, a Saturday. Nituva puts it on Monday the 17th.'}</p>
+    </Panel>
+  );
+}
+
+/* PDF import, step 1: pick the statement PDF; a protected file asks for its password. */
+function PdfFile({ l }: { l: L }) {
+  return (
+    <div className="fv-pdffile">
+      <Panel className="fv-file">
+        <span className="fv-file-icon"><File size={28} /></span>
+        <div><b>{l === 'pt' ? 'fatura-dezembro.pdf' : 'statement-december.pdf'}</b><span className="fv-muted">{l === 'pt' ? 'PDF · 214 KB' : 'PDF · 214 KB'}</span></div>
+      </Panel>
+      <Panel className="fv-pass">
+        <p className="fv-label">{l === 'pt' ? 'Senha necessária' : 'Password needed'}</p>
+        <div className="fv-input" aria-hidden="true">••••••</div>
+        <span className="fv-btn">{l === 'pt' ? 'Abrir' : 'Open'}</span>
+      </Panel>
+      <p className="fv-note fv-center"><Check size={14} /> {l === 'pt' ? 'Aberto e lido no telefone' : 'Opened and read on the phone'}</p>
+    </div>
+  );
+}
+
+/* PDF import, step 2: the review, with the bank found and the total checked. */
+function PdfReview({ l }: { l: L }) {
+  const reduce = useReducedMotion();
+  const D = l === 'pt'
+    ? { bank: 'Banco Horizonte Black', rows: [['Celular novo', '4/12', 'R$ 799,91'], ['Passagens – Florianópolis', '3/6', 'R$ 230,00'], ['Fone de ouvido', '2/5', 'R$ 89,98'], ['Academia', '', 'R$ 129,90']], more: '+ 3 linhas', ok: 'Bate com o total da fatura', total: 'R$ 1.799,49', head: 'Revisar fatura', change: 'Trocar' }
+    : { bank: 'Northwind Gold', rows: [['New phone', '4/12', '$99.91'], ['Flights – NYC ⇄ Miami', '3/3', '$228.00'], ['Headphones', '2/5', '$69.80'], ['Gym membership', '', '$24.99']], more: '+ 3 rows', ok: 'Matches the statement total', total: '$1,184.41', head: 'Review statement', change: 'Change' };
+  return (
+    <Panel className="fv-review">
+      <div className="fv-row fv-between"><span className="fv-label">{D.head}</span><span className="fv-chip">{D.bank} · {D.change}</span></div>
+      <ul className="fv-rows">
+        {D.rows.map(([n, f, a], i) => (
+          <motion.li key={n} initial={reduce ? false : { opacity: 0, x: -8 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ delay: 0.1 + i * 0.12, duration: 0.4 }}>
+            <span className="fv-check"><Check size={12} /></span><span className="fv-n">{n}{f && <small> {f}</small>}</span><b>{a}</b>
+          </motion.li>
+        ))}
+        <li className="fv-more">{D.more}</li>
+      </ul>
+      <motion.div className="fv-ok" initial={reduce ? false : { opacity: 0, y: 6 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: 0.7, duration: 0.4 }}>
+        <span><Check size={14} /> {D.ok}</span><b>{D.total}</b>
+      </motion.div>
+    </Panel>
+  );
+}
+
+/* Categories: real category icons from the app's set, one picked. */
+function Icons({ l }: { l: L }) {
+  const names = ['Pet', 'Groceries', 'Meals', 'Gifts', 'Utilities', 'Entertainment', 'Transportation', 'Travel', 'Healthcare', 'Fitness', 'Education', 'Subscriptions', 'HomeMaintenance'];
+  return (
+    <Panel className="fv-icons">
+      <div className="fv-row fv-between"><span className="fv-label">{l === 'pt' ? 'Nova categoria' : 'New category'}</span><span className="fv-btn">{l === 'pt' ? 'Salvar' : 'Save'}</span></div>
+      <div className="fv-input fv-name">{l === 'pt' ? 'Pet' : 'Pets'}</div>
+      <div className="fv-icon-grid" aria-hidden="true">
+        {names.map((n, i) => (
+          <span key={n} className={i === 0 ? 'on' : ''}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`/icons/${n}.svg`} alt="" width={22} height={22} />
+          </span>
+        ))}
+      </div>
+      <div className="fv-colors" aria-hidden="true">
+        {['#1E7A6E', '#C2622D', '#5A8A2E', '#DA4BDD', '#4F6BD8', '#8A8F98'].map((c, i) => <span key={c} className={i === 0 ? 'on' : ''} style={{ background: c }} />)}
+      </div>
+      <p className="fv-note">{l === 'pt' ? '180 ícones em grupos, e uma cor para cada categoria' : '180 icons in groups, and a color for each category'}</p>
+    </Panel>
+  );
+}
+
+/* Sync (coming soon): where to keep the copy. */
+function CloudChoice({ l }: { l: L }) {
+  const opts = l === 'pt'
+    ? [['iCloud', 'iPhone e iPad', false], ['Google Drive', 'iPhone, iPad e Android', true], ['Desligada', 'Tudo fica só no telefone', false]] as const
+    : [['iCloud', 'iPhone and iPad', false], ['Google Drive', 'iPhone, iPad and Android', true], ['Off', 'Everything stays on the phone', false]] as const;
+  return (
+    <Panel className="fv-choice">
+      <p className="fv-label">{l === 'pt' ? 'Onde guardar a cópia' : 'Where to keep the copy'}</p>
+      <ul>
+        {opts.map(([t, s, on]) => (
+          <li key={t} className={on ? 'on' : ''}>
+            <span className="fv-radio" aria-hidden="true" />
+            <span><b>{t}</b><small>{s}</small></span>
+          </li>
+        ))}
+      </ul>
+      <p className="fv-note">{l === 'pt' ? 'Desenho do recurso. Ainda não está no app.' : 'A sketch of the feature. It is not in the app yet.'}</p>
+    </Panel>
+  );
+}
+
+/* Sync (coming soon): iPhone and Android, one copy in your own account. */
+function Sync({ l }: { l: L }) {
+  return (
+    <div className="fv-sync">
+      <div className="yd-sync" aria-hidden="true">
+        <div className="yd-sync-phone"><span>iPhone</span></div>
+        <div className="yd-sync-cloud"><Cloud size={30} /><small>{l === 'pt' ? 'Seu Google Drive' : 'Your Google Drive'}</small></div>
+        <div className="yd-sync-phone android"><span>Android</span></div>
+      </div>
+      <div className="fv-sync-no" aria-hidden="true">
+        <span className="fv-sync-mark"><Mark size={20} tone="dark" /></span>
+        <X size={14} />
+        <span>{l === 'pt' ? 'Nenhum servidor do Nituva no meio' : 'No Nituva server in between'}</span>
+      </div>
+    </div>
+  );
+}
+
+export function FeatureVisual({ name, lang }: { name: VisualName; lang: L }) {
+  switch (name) {
+    case 'scope': return <Scope l={lang} />;
+    case 'alloc': return <Alloc l={lang} />;
+    case 'income': return <Income l={lang} />;
+    case 'fx': return <Fx l={lang} />;
+    case 'currencies': return <Currencies l={lang} />;
+    case 'businessday': return <BusinessDay l={lang} />;
+    case 'pdf-file': return <PdfFile l={lang} />;
+    case 'pdf-review': return <PdfReview l={lang} />;
+    case 'icons': return <Icons l={lang} />;
+    case 'cloud-choice': return <CloudChoice l={lang} />;
+    case 'sync': return <Sync l={lang} />;
+  }
+}

@@ -1,0 +1,418 @@
+import type { FeaturePage, L } from './features';
+
+/**
+ * The other seven feature pages (2026-12-10), in the cards-installments template.
+ * Facts checked on the code: budgets, follows-income, business days, reminders, history and projection are in
+ * release/v1.7.0; wallets, PDF import and custom categories only in release/v2.0.0; sync is not built.
+ * Numbers are the Demo build's fake data, as in the screenshots.
+ */
+export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
+  budgets: {
+    pt: {
+      kicker: 'Orçamento e alocações',
+      title: 'Cada real do mês já tem um lugar',
+      problem: 'Um orçamento só com o total não diz se dá para jantar fora na sexta. Você precisa saber quanto ainda cabe em cada parte do mês.',
+      heroShot: 'allocations',
+      heroAlt: 'Orçamento de dezembro no Nituva: R$ 18.000 no total, R$ 13.965,23 usados, R$ 5.432,00 não alocados e 29 alocações com etiquetas',
+      story: {
+        title: 'Um caso real',
+        body: [
+          'Dezembro tem R$ 18.000,00 para gastar. Casa, mercado e contas levam a maior parte. O que sobra para presentes e lazer?',
+          'Sem um plano, a resposta só aparece no fim do mês, quando o dinheiro já acabou.',
+        ],
+      },
+      stepsTitle: 'Como o Nituva resolve',
+      steps: [
+        { visual: 'drawn', drawn: 'alloc', title: 'Divida o mês em partes', body: 'Crie alocações para o que importa, como casa, mercado e lazer. O Nituva mostra na hora quanto ainda não tem lugar. Experimente: arraste o controle.' },
+        { visual: 'drawn', drawn: 'income', title: 'Deixe o orçamento seguir a renda', body: 'Ligue uma opção e o orçamento de cada mês passa a ser a renda daquele mês, ou uma parte dela. Um mês pode ficar com um valor fixo.' },
+      ],
+      extras: {
+        title: 'Também aqui',
+        items: [
+          'Etiquetas como Essenciais e Lazer, com o total de cada uma',
+          'Alocações que se repetem todo mês, até quando você quiser',
+          'Planeje vários meses de uma vez',
+          'O painel mostra quanto sobra no dia 31 se você usar tudo',
+        ],
+      },
+    },
+    en: {
+      kicker: 'Budgets and allocations',
+      title: 'Every dollar of the month already has a place',
+      problem: 'A budget with only a total does not tell you if you can eat out on Friday. You need to know how much still fits in each part of the month.',
+      heroShot: 'allocations',
+      heroAlt: 'The December budget in Nituva: $8,100 in total, $6,427.64 used, $378.00 unallocated and 29 allocations with tags',
+      story: {
+        title: 'A real case',
+        body: [
+          'December has $8,100 to spend. The home, groceries and bills take most of it. What is left for gifts and fun?',
+          'Without a plan, you only find out at the end of the month, when the money is already gone.',
+        ],
+      },
+      stepsTitle: 'How Nituva solves it',
+      steps: [
+        { visual: 'drawn', drawn: 'alloc', title: 'Split the month into parts', body: 'Create allocations for what matters, like the home, groceries and fun. Nituva shows at once how much has no place yet. Try it: drag the control.' },
+        { visual: 'drawn', drawn: 'income', title: 'Let the budget follow your income', body: 'Turn on one option and each month’s budget becomes that month’s income, or a part of it. A month can keep a fixed amount.' },
+      ],
+      extras: {
+        title: 'Also here',
+        items: [
+          'Tags like Essentials and Lifestyle, with a total for each',
+          'Allocations that repeat every month, until the date you pick',
+          'Plan several months at once',
+          'The dashboard shows what is left on the 31st if you use it all',
+        ],
+      },
+    },
+  },
+
+  'recurring-bills': {
+    pt: {
+      kicker: 'Contas que se repetem e lembretes',
+      title: 'Lance a conta uma vez. O Nituva lembra todo mês',
+      problem: 'Internet, seguro, academia, salário. Eles voltam todo mês, e lançar cada um de novo é o jeito mais fácil de esquecer um.',
+      heroShot: 'dashboard',
+      heroAlt: 'Lançamentos de dezembro no Nituva: seguro do carro e internet + celular se repetem todo mês, e o financiamento do carro está na parcela 21 de 48',
+      story: {
+        title: 'Um caso real',
+        body: [
+          'A internet vence todo dia 15. Em maio de 2027, o dia 15 cai num sábado, e o banco só debita na segunda.',
+          'Se o app lança no sábado, o saldo do fim de semana fica errado. Se você não recebe o aviso, paga juros.',
+        ],
+      },
+      stepsTitle: 'Como o Nituva resolve',
+      steps: [
+        { visual: 'drawn', drawn: 'businessday', title: 'Fim de semana? Vai para o dia útil', body: 'Para cada conta, escolha a data exata, o próximo dia útil ou o dia útil anterior. O Nituva move a conta quando o dia cai num fim de semana.' },
+        { visual: 'shot', shot: 'notifications', callouts: ['Lembretes', 'Faturas de cartão'], title: 'Receba o aviso antes de vencer', body: 'Ligue os lembretes das contas e das faturas. O Nituva também avisa quando o saldo do mês vai ficar negativo.', alt: 'Ajustes de notificações do Nituva: lembretes de transações, aviso de saldo negativo e faturas de cartão ligados' },
+        { visual: 'drawn', drawn: 'scope', title: 'O valor mudou? Mude só daqui para frente', body: 'Edite só este mês, ou este e os próximos. Os meses que já passaram ficam como estão.' },
+      ],
+      extras: {
+        title: 'Também aqui',
+        items: [
+          'Salário e outras entradas que se repetem',
+          'Compras parceladas, como o financiamento do carro, com a parcela de cada mês',
+          'Os avisos são feitos no telefone, não num servidor',
+          'Exclua só uma vez, as próximas ou todas',
+        ],
+      },
+    },
+    en: {
+      kicker: 'Repeating bills and reminders',
+      title: 'Add the bill once. Nituva reminds you every month',
+      problem: 'Internet, insurance, the gym, your salary. They come back every month, and adding each one again is the easiest way to forget one.',
+      heroShot: 'dashboard',
+      heroAlt: 'December transactions in Nituva: auto insurance and phone + internet repeat every month, and the auto loan is on installment 21 of 60',
+      story: {
+        title: 'A real case',
+        body: [
+          'The internet bill is due on the 15th. In May 2027, the 15th is a Saturday, and the bank only takes the money on Monday.',
+          'If the app puts it on Saturday, the weekend balance is wrong. If you get no reminder, you pay a late fee.',
+        ],
+      },
+      stepsTitle: 'How Nituva solves it',
+      steps: [
+        { visual: 'drawn', drawn: 'businessday', title: 'A weekend? It moves to a business day', body: 'For each bill, pick the exact date, the next business day or the business day before. Nituva moves the bill when the day is on a weekend.' },
+        { visual: 'shot', shot: 'notifications', callouts: ['Reminders', 'Card statements'], title: 'Get a reminder before it is due', body: 'Turn on reminders for bills and card statements. Nituva also tells you when the month’s balance will go below zero.', alt: 'Nituva notification settings: transaction reminders, negative balance warning and card statements turned on' },
+        { visual: 'drawn', drawn: 'scope', title: 'The amount changed? Change it from now on', body: 'Edit only this month, or this one and the next ones. Past months stay as they are.' },
+      ],
+      extras: {
+        title: 'Also here',
+        items: [
+          'Your salary and other income that repeats',
+          'Installment purchases, like a car loan, with the payment of each month',
+          'Reminders are made on the phone, not on a server',
+          'Delete only one, the next ones, or all of them',
+        ],
+      },
+    },
+  },
+
+  'month-ahead': {
+    pt: {
+      kicker: 'O mês que vem, hoje',
+      title: 'Saiba hoje quanto vai sobrar em fevereiro',
+      problem: 'O saldo do banco mostra o passado. Ele não conta a fatura que fecha semana que vem, nem o seguro de janeiro.',
+      heroShot: 'ahead',
+      heroAlt: 'Orçamentos de fevereiro de 2027 no Nituva: saldo previsto de R$ 68.183,96 e R$ 1.264,19 restantes do plano',
+      story: {
+        title: 'Um caso real',
+        body: [
+          'Você quer viajar em fevereiro. Até lá, vêm o 13º, o IPVA, três faturas e as contas de todo mês.',
+          'Dá para ir? Sem somar tudo numa planilha, você só descobre quando fevereiro chega.',
+        ],
+      },
+      stepsTitle: 'Como o Nituva resolve',
+      steps: [
+        { visual: 'shot', shot: 'budgets-tab', crop: true, callouts: ['69% do plano', 'Meses projetados'], title: 'Compare cada mês com o plano', body: 'As barras mostram o que você gastou nos meses que passaram. As listradas mostram os próximos meses, com as contas e parcelas que já estão lançadas.', alt: 'Aba Orçamentos: gasto de julho a dezembro comparado ao plano, e os meses de janeiro a junho projetados' },
+        { visual: 'shot', shot: 'dashboard', callouts: ['Saldo no dia 31', 'Limite R$ 18.000,00'], title: 'Veja o saldo do último dia', body: 'O painel de cada mês mostra o saldo do dia 31, já com as contas e as faturas que ainda vão vencer. Vá para o mês que quiser.', alt: 'Painel de dezembro: saldo de R$ 71.718,30 no dia 31 e limite de R$ 18.000,00' },
+      ],
+      extras: {
+        title: 'Também aqui',
+        items: [
+          'Veja 6 ou 12 meses',
+          'Quanto você economizou em relação ao plano, só com meses fechados',
+          'Toque numa categoria para ver como ela foi em outros meses',
+          'Moeda estrangeira na cotação de hoje e de cada mês (na versão 2.0)',
+        ],
+      },
+    },
+    en: {
+      kicker: 'Next month, today',
+      title: 'Know today what is left in February',
+      problem: 'Your bank balance shows the past. It does not count the statement that closes next week, or the insurance in January.',
+      heroShot: 'ahead',
+      heroAlt: 'Budgets for February 2027 in Nituva: an expected balance of $9,000.59 and $373.63 left in the plan',
+      story: {
+        title: 'A real case',
+        body: [
+          'You want to travel in February. Before that come the holiday bonus, two card statements and the bills of every month.',
+          'Can you go? Unless you add it all up in a spreadsheet, you only find out when February comes.',
+        ],
+      },
+      stepsTitle: 'How Nituva solves it',
+      steps: [
+        { visual: 'shot', shot: 'budgets-tab', crop: true, callouts: ['75% of plan', 'Projected months'], title: 'Compare every month with the plan', body: 'The bars show what you spent in past months. The striped bars show the next months, with the bills and installments you already added.', alt: 'The Budgets tab: spending from July to December against the plan, and January to June projected' },
+        { visual: 'shot', shot: 'dashboard', callouts: ['Balance on the 31st', 'Limit $8,100.00'], title: 'See the balance on the last day', body: 'Each month’s dashboard shows the balance on the 31st, with the bills and statements still to come. Go to any month you want.', alt: 'The December dashboard: a balance of $14,575.69 on the 31st and a limit of $8,100.00' },
+      ],
+      extras: {
+        title: 'Also here',
+        items: [
+          'See 6 or 12 months',
+          'How much you saved against the plan, closed months only',
+          'Tap a category to see how it went in other months',
+          'Foreign currency at today’s rate and at each month’s rate (in version 2.0)',
+        ],
+      },
+    },
+  },
+
+  wallets: {
+    pt: {
+      kicker: 'Carteiras em outra moeda',
+      title: 'Seu dinheiro em dólar, sem misturar com o real',
+      problem: 'Quem recebe em dólar ou guarda dinheiro fora sabe: converter tudo para reais esconde quanto você tem de verdade em cada moeda.',
+      heroShot: 'wallets',
+      heroAlt: 'Carteiras no Nituva: Principal com R$ 41.120,75 e Wise com US$ 1.702,76, total aproximado de R$ 50.937,33',
+      story: {
+        title: 'Um caso real',
+        body: [
+          'Você recebe parte do salário em dólar, numa conta Wise. Todo mês, manda uma parte para o Brasil.',
+          'Quanto chegou depois da taxa? A cotação do seu banco foi boa? E quanto ainda tem em dólar?',
+        ],
+      },
+      stepsTitle: 'Como o Nituva resolve',
+      steps: [
+        { visual: 'drawn', drawn: 'fx', title: 'Transfira com a sua cotação', body: 'Lance a transferência com o valor que saiu, o que chegou e a taxa. O Nituva guarda a sua cotação e mostra a do mercado do lado.' },
+        { visual: 'drawn', drawn: 'currencies', title: 'Um orçamento para cada moeda', body: 'Gastos em dólar saem do orçamento em dólar. Nada é convertido sem você pedir. O total em reais é só uma estimativa.' },
+      ],
+      extras: {
+        title: 'Também aqui',
+        items: [
+          'O total aproximado em reais, na cotação de hoje',
+          'Trave a cotação de um lançamento',
+          'Cada carteira tem o próprio saldo e histórico',
+          'A cotação vem de serviços públicos e não leva dados seus',
+        ],
+      },
+    },
+    en: {
+      kicker: 'Wallets in other currencies',
+      title: 'Your money in euros, kept apart from your dollars',
+      problem: 'If you earn or save in another currency, you know: converting everything into one currency hides how much you really have in each.',
+      heroShot: 'wallets',
+      heroAlt: 'Wallets in Nituva: Main with $6,338.48 and Wise with €1,702.76, an approximate total of $8,179.16',
+      story: {
+        title: 'A real case',
+        body: [
+          'You keep part of your money in euros, in a Wise account. Every month, you move some of it.',
+          'How much arrived after the fee? Was your provider’s rate good? And how much is still in euros?',
+        ],
+      },
+      stepsTitle: 'How Nituva solves it',
+      steps: [
+        { visual: 'drawn', drawn: 'fx', title: 'Transfer at your own rate', body: 'Add the transfer with the amount sent, the amount received and the fee. Nituva keeps your rate and shows the market rate next to it.' },
+        { visual: 'drawn', drawn: 'currencies', title: 'One budget for each currency', body: 'Spending in euros comes out of the euro budget. Nothing is converted unless you ask. The total in dollars is only an estimate.' },
+      ],
+      extras: {
+        title: 'Also here',
+        items: [
+          'The approximate total in your currency, at today’s rate',
+          'Lock the rate of a transaction',
+          'Each wallet has its own balance and history',
+          'Rates come from public services and carry none of your data',
+        ],
+      },
+    },
+  },
+
+  'pdf-import': {
+    pt: {
+      kicker: 'Fatura em PDF',
+      title: 'A fatura do banco entra no Nituva em um minuto',
+      problem: 'Lançar uma fatura de cartão à mão leva meia hora, e um número trocado estraga o mês inteiro.',
+      heroVisual: 'pdf-review',
+      story: {
+        title: 'Um caso real',
+        body: [
+          'A fatura de dezembro do Banco Horizonte Black tem sete compras, três delas parceladas. O total é R$ 1.799,49.',
+          'Digitar cada linha cansa. E se o total não bater, onde está o erro?',
+        ],
+      },
+      stepsTitle: 'Como o Nituva resolve',
+      steps: [
+        { visual: 'drawn', drawn: 'pdf-file', title: 'Escolha o PDF que o banco te deu', body: 'Baixe a fatura em PDF no app do banco e abra no Nituva. Se o PDF tem senha, digite a senha. O arquivo é lido no telefone e não vai para lugar nenhum.' },
+        { visual: 'shot', shot: 'statement', callouts: ['Celular 4/12', 'Total R$ 1.799,49'], title: 'Confira e importe', body: 'O Nituva acha o banco e as compras, soma as linhas e compara com o total da fatura. Uma compra em 4/12 cria todas as 12 parcelas.', alt: 'A fatura importada no cartão Banco Horizonte Black, com o total de R$ 1.799,49' },
+      ],
+      extras: {
+        title: 'Também aqui',
+        items: [
+          'Faturas de cartão e extratos de conta',
+          'Toque numa linha para deixar de fora, segure para renomear',
+          'O telefone aprende com as suas correções',
+          'Nada é enviado: nem o PDF, nem as compras',
+        ],
+      },
+    },
+    en: {
+      kicker: 'PDF statements',
+      title: 'Your bank statement in Nituva in a minute',
+      problem: 'Typing a card statement by hand takes half an hour, and one wrong number spoils the whole month.',
+      heroVisual: 'pdf-review',
+      story: {
+        title: 'A real case',
+        body: [
+          'The December statement from Northwind Gold has many rows, three of them installments. The total is $1,184.41.',
+          'Typing every row is tiring. And if the total does not match, where is the mistake?',
+        ],
+      },
+      stepsTitle: 'How Nituva solves it',
+      steps: [
+        { visual: 'drawn', drawn: 'pdf-file', title: 'Pick the PDF your bank gave you', body: 'Download the statement as a PDF from your bank’s app and open it in Nituva. If the PDF has a password, type it. The file is read on the phone and goes nowhere.' },
+        { visual: 'shot', shot: 'statement', callouts: ['Phone 4/12', 'Total $1,184.41'], title: 'Check it and import', body: 'Nituva finds the bank and the purchases, adds up the rows and compares them with the statement total. A purchase marked 4/12 creates all 12 installments.', alt: 'The imported statement on the Northwind Gold card, with a total of $1,184.41' },
+      ],
+      extras: {
+        title: 'Also here',
+        items: [
+          'Card statements and bank account statements',
+          'Tap a row to leave it out, hold it to rename it',
+          'The phone learns from your fixes',
+          'Nothing is sent: not the PDF, not the purchases',
+        ],
+      },
+    },
+  },
+
+  categories: {
+    pt: {
+      kicker: 'Categorias suas',
+      title: 'As categorias da sua vida, não as de um app',
+      problem: 'Ração, café da padaria, plantas. Se nenhuma categoria serve, tudo vai para “Outros”, e “Outros” não diz nada.',
+      heroShot: 'category-picker',
+      heroAlt: 'Seletor de categorias do Nituva: as suas categorias Pet, Café e Plantas acima das categorias padrão',
+      story: {
+        title: 'Um caso real',
+        body: [
+          'Você tem dois gatos. Ração, areia e veterinário custam mais de R$ 400,00 por mês.',
+          'Sem uma categoria “Pet”, esse dinheiro some entre Mercado e Saúde, e você nunca vê o total.',
+        ],
+      },
+      stepsTitle: 'Como o Nituva resolve',
+      steps: [
+        { visual: 'drawn', drawn: 'icons', title: 'Crie a categoria com nome, ícone e cor', body: 'Escolha entre 180 ícones, em grupos e com busca. A categoria nova aparece no topo da lista, acima das padrão.' },
+        { visual: 'shot', shot: 'categories', callouts: ['Alocações', 'Etiquetas'], title: 'Use em tudo, como as padrão', body: 'Use a categoria nova nos lançamentos e nas alocações do orçamento. Os totais e o histórico contam com ela.', alt: 'Painel do Nituva com as alocações de dezembro agrupadas por etiqueta' },
+      ],
+      extras: {
+        title: 'Também aqui',
+        items: [
+          'Oculte as categorias que você não usa',
+          'Uma categoria com lançamentos não é excluída por engano',
+          'Ícones e cores iguais no iPhone e no Android',
+          'Busca por nome na lista de categorias',
+        ],
+      },
+    },
+    en: {
+      kicker: 'Your own categories',
+      title: 'The categories of your life, not of an app',
+      problem: 'Pet food, the coffee shop, plants. If no category fits, it all goes into “Other”, and “Other” tells you nothing.',
+      heroShot: 'category-picker',
+      heroAlt: 'The Nituva category picker: your own categories Pets, Coffee and Plants above the default ones',
+      story: {
+        title: 'A real case',
+        body: [
+          'You have two cats. Food, litter and the vet cost more than $80 a month.',
+          'Without a “Pets” category, that money hides between Groceries and Healthcare, and you never see the total.',
+        ],
+      },
+      stepsTitle: 'How Nituva solves it',
+      steps: [
+        { visual: 'drawn', drawn: 'icons', title: 'Create a category with a name, icon and color', body: 'Pick from 180 icons, in groups and with search. The new category goes to the top of the list, above the default ones.' },
+        { visual: 'shot', shot: 'categories', callouts: ['Allocations', 'Tags'], title: 'Use it everywhere, like the default ones', body: 'Use the new category in transactions and in budget allocations. The totals and the history count it.', alt: 'The Nituva dashboard with December allocations grouped by tag' },
+      ],
+      extras: {
+        title: 'Also here',
+        items: [
+          'Hide the categories you do not use',
+          'A category with transactions cannot be deleted by mistake',
+          'The same icons and colors on iPhone and Android',
+          'Search by name in the category list',
+        ],
+      },
+    },
+  },
+
+  sync: {
+    pt: {
+      kicker: 'Sincronização',
+      title: 'Seu iPhone e seu Android com os mesmos dados, na sua nuvem',
+      problem: 'Quase todo app sincroniza guardando seus dados num servidor da empresa. O Nituva não tem servidor, e não quer ter.',
+      story: {
+        title: 'Como vai ser',
+        body: [
+          'Você usa o Nituva no iPhone, e alguém da casa usa no Android. Ou você troca de telefone.',
+          'A cópia dos seus dados vai ficar na sua própria conta, no iCloud ou no Google Drive. O Nituva não vê essa cópia.',
+        ],
+      },
+      stepsTitle: 'O plano',
+      steps: [
+        { visual: 'drawn', drawn: 'sync', title: 'iPhone e Android, sem servidor no meio', body: 'Com o Google Drive, um iPhone e um Android usam a mesma cópia. Ela fica numa pasta do app na sua conta.' },
+        { visual: 'drawn', drawn: 'cloud-choice', title: 'Você escolhe onde guardar', body: 'iCloud, Google Drive, ou nenhum dos dois. Sem sincronização, tudo continua só no telefone, como hoje.' },
+      ],
+      extras: {
+        title: 'O que já está decidido',
+        items: [
+          'Vai fazer parte do Nituva Plus',
+          'Uma nuvem por conta do Nituva',
+          'Nenhum servidor do Nituva guarda os seus dados',
+          'A cópia fica numa pasta só do app, longe dos seus arquivos',
+        ],
+      },
+    },
+    en: {
+      kicker: 'Sync',
+      title: 'Your iPhone and your Android with the same data, in your own cloud',
+      problem: 'Almost every app syncs by keeping your data on the company’s server. Nituva has no server, and does not want one.',
+      story: {
+        title: 'How it will work',
+        body: [
+          'You use Nituva on an iPhone, and someone at home uses it on Android. Or you get a new phone.',
+          'The copy of your data will stay in your own account, in iCloud or Google Drive. Nituva cannot see that copy.',
+        ],
+      },
+      stepsTitle: 'The plan',
+      steps: [
+        { visual: 'drawn', drawn: 'sync', title: 'iPhone and Android, no server in between', body: 'With Google Drive, an iPhone and an Android phone use the same copy. It stays in an app folder in your account.' },
+        { visual: 'drawn', drawn: 'cloud-choice', title: 'You choose where to keep it', body: 'iCloud, Google Drive, or neither. Without sync, everything stays only on the phone, as it does today.' },
+      ],
+      extras: {
+        title: 'What is already decided',
+        items: [
+          'It will be part of Nituva Plus',
+          'One cloud for each Nituva account',
+          'No Nituva server keeps your data',
+          'The copy stays in a folder for the app only, away from your files',
+        ],
+      },
+    },
+  },
+};

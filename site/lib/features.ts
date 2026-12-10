@@ -20,31 +20,31 @@ export type FeatureMeta = {
 };
 
 export const FEATURES: FeatureMeta[] = [
-  { slug: 'budgets', icon: 'pie', status: 'store', ready: false,
+  { slug: 'budgets', icon: 'pie', status: 'store', ready: true,
     title: { pt: 'Orçamento e alocações', en: 'Budgets and allocations' },
     blurb: { pt: 'Divida o mês em partes e veja o resto se ajustar', en: 'Split the month into parts and watch the rest adjust' } },
   { slug: 'cards-installments', icon: 'card', status: 'store', ready: true,
     title: { pt: 'Cartões, faturas e parcelas', en: 'Cards, statements and installments' },
     blurb: { pt: 'Cada parcela no mês certo, a fatura antes de fechar', en: 'Every installment in the right month, the statement before it closes' } },
-  { slug: 'recurring-bills', icon: 'repeat', status: 'store', ready: false,
+  { slug: 'recurring-bills', icon: 'repeat', status: 'store', ready: true,
     title: { pt: 'Contas que se repetem e lembretes', en: 'Repeating bills and reminders' },
     blurb: { pt: 'Lance uma vez, receba o aviso antes de vencer', en: 'Add it once, get a reminder before it is due' } },
-  { slug: 'month-ahead', icon: 'chart', status: 'store', ready: false,
+  { slug: 'month-ahead', icon: 'chart', status: 'store', ready: true,
     title: { pt: 'O mês que vem, hoje', en: 'Next month, today' },
     blurb: { pt: 'Quanto sobra no último dia, e o histórico de cada mês', en: 'What is left on the last day, and the history of every month' } },
-  { slug: 'wallets', icon: 'globe', status: 'v2', ready: false,
+  { slug: 'wallets', icon: 'globe', status: 'v2', ready: true,
     title: { pt: 'Carteiras em outra moeda', en: 'Wallets in other currencies' },
     blurb: { pt: 'Salário em dólar, saldo em reais, cotação real', en: 'A salary in dollars, the balance at home, the real rate' } },
-  { slug: 'pdf-import', icon: 'file', status: 'v2', ready: false,
+  { slug: 'pdf-import', icon: 'file', status: 'v2', ready: true,
     title: { pt: 'Fatura em PDF', en: 'PDF statements' },
     blurb: { pt: 'O telefone lê a fatura e confere o total', en: 'The phone reads the statement and checks the total' } },
-  { slug: 'categories', icon: 'tag', status: 'v2', ready: false,
+  { slug: 'categories', icon: 'tag', status: 'v2', ready: true,
     title: { pt: 'Categorias suas', en: 'Your own categories' },
     blurb: { pt: 'Crie as categorias e escolha os ícones', en: 'Create categories and pick their icons' } },
   { slug: 'your-data', icon: 'shield', status: 'store', ready: true, href: 'your-data',
     title: { pt: 'Privacidade', en: 'Privacy' },
     blurb: { pt: 'Seus dados financeiros ficam no telefone', en: 'Your financial data stays on your phone' } },
-  { slug: 'sync', icon: 'cloud', status: 'plus', ready: false,
+  { slug: 'sync', icon: 'cloud', status: 'plus', ready: true,
     title: { pt: 'Sincronização', en: 'Sync' },
     blurb: { pt: 'Na sua própria nuvem, iPhone e Android', en: 'In your own cloud, iPhone and Android' } },
 ];
@@ -55,13 +55,18 @@ export const STATUS_LABEL: Record<Status, Record<L, string>> = {
   plus: { pt: 'Em breve no Nituva Plus', en: 'Coming soon with Nituva Plus' },
 };
 
-export type Step = { title: string; body: string; visual: 'shot' | 'installments'; shot?: string; alt?: string; callouts?: string[] };
+import type { VisualName } from '@/components/FeatureVisuals';
+import { MORE_PAGES } from './featurePages';
+
+/** A step shows an app screenshot ('shot'), the 12-month card ('installments'), or a drawn visual ('drawn'). */
+export type Step = { title: string; body: string; visual: 'shot' | 'installments' | 'drawn'; shot?: string; alt?: string; callouts?: string[]; crop?: boolean; drawn?: VisualName };
 export type FeaturePage = {
   kicker: string;
   title: string;
   problem: string;
-  heroShot: string;
-  heroAlt: string;
+  heroShot?: string; // a screenshot in the hero; or heroVisual (drawn); or neither (text only)
+  heroAlt?: string;
+  heroVisual?: VisualName;
   story: { title: string; body: string[] };
   stepsTitle: string;
   steps: Step[];
@@ -69,6 +74,7 @@ export type FeaturePage = {
 };
 
 export const PAGES: Record<string, Record<L, FeaturePage>> = {
+  ...MORE_PAGES,
   'cards-installments': {
     pt: {
       kicker: 'Cartões, faturas e parcelas',
