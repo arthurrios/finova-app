@@ -267,8 +267,12 @@ final class SyncController {
             runNow(reason: "resume")
             return (true, status.rawValue)
         case "sync-now":
+            lastReport = nil
             runNow(reason: "command")
-            return (status == .idle, lastError ?? status.rawValue)
+            let numbers = lastReport.map {
+                ", \($0.status.rawValue), pulled \($0.pulledChanges), sent \($0.pushedChanges)"
+            } ?? ", no run"
+            return (status == .idle, (lastError ?? status.rawValue) + numbers)
         case "confirm-deletes":
             confirmDeletesOnce = true
             runNow(reason: "confirm deletes")

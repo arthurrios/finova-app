@@ -44,6 +44,25 @@ enum SyncedSettings {
         }
     }
 
+    /// Adjust balance. The offset was calibrated against this device's balance start, so the two
+    /// travel as a pair: the start is re-stamped in the same edit (even "all history"). Whichever
+    /// device's offset wins by clock, its start wins too, and no device gets one device's offset
+    /// with another device's start.
+    static func recordOffsetEdit(_ offset: Int, uid: String,
+                                 defaults: UserDefaults = .standard, db: DBHelper = .shared) {
+        try? db.inTransaction {
+            recordEdit(balanceOffset, value: offset, uid: uid, db: db)
+            if let start = defaults.object(forKey: defaultsKey(balanceHistoryStart, uid: uid)) as? Int {
+                // The UPDATE trigger stamps only a changed value; force a new clock on the start.
+                if rowExists(balanceHistoryStart, uid: uid, db: db) {
+                    db.runStatement("UPDATE SyncSettings SET value = NULL WHERE uuid = ? AND user_id = ?;",
+                                    [uuid(balanceHistoryStart), uid])
+                }
+                recordEdit(balanceHistoryStart, value: start, uid: uid, db: db)
+            }
+        }
+    }
+
     /// A value this device holds but the user did not edit here. Written with no clock, and only
     /// when the row does not exist yet.
     static func recordUnclocked(_ name: String, value: Int, uid: String, db: DBHelper = .shared) {

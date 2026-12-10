@@ -375,6 +375,10 @@ final class DatabaseSyncStore: SyncLocalStore {
     // MARK: - Send
 
     func dirtyChanges() -> [SyncChange] {
+        // Links that exist only as a local integer (rows from before step 3, the demo seeder,
+        // older write paths) get their uuid twin first: only the uuid travels. Without it the other
+        // device gets series months with no series, rebuilds every month and sends the copies back.
+        db.deriveUuidForeignKeys()
         stampRowsWithoutClocks()
         let keys = db.queryRows("SELECT DISTINCT tbl, uuid FROM SyncFieldState WHERE dirty = 1;", [])
         return keys.compactMap { entry -> SyncChange? in
@@ -389,8 +393,13 @@ final class DatabaseSyncStore: SyncLocalStore {
     /// Rows from before sync have no clock. After the first full pull they get one `*` clock and
     /// are sent (plan step 3a: "the first sync uploads them").
     private func stampRowsWithoutClocks() {
-        guard firstPullDone, let clock = newSQLClock() else { return }
+        guard firstPullDone, let fresh = newSQLClock() else { return }
         for table in SyncFieldClocks.tables {
+            // A setting with no clock was decided by the app, never edited by the user here: it
+            // gets the oldest clock there is, so any real edit on any device beats it (SyncedSettings).
+            let clock = table.wire == "settings"
+                ? HybridLogicalClock(millis: 0, counter: 0, device: db.syncDeviceId).description
+                : fresh
             db.runStatement("""
                 INSERT INTO SyncFieldState (tbl, uuid, field, clock, dirty)
                 SELECT ?, r.uuid, ?, ?, 1 FROM \(table.local) r

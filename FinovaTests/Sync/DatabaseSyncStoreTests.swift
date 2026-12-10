@@ -334,6 +334,33 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertTrue(syncBlock?.contains("CODE_SIGN_ENTITLEMENTS = Finova/FinovaSyncTest.entitlements;") == true)
     }
 
+    // MARK: - Links
+
+    /// Real-device bug (2026-12-10): demo-seeded series months linked to their series only by
+    /// the local integer id. The uuid twin was empty, so the other device got months with no series,
+    /// rebuilt every month and sent 611 copies back. The send path must fill the uuid first.
+    func testASeriesLinkKeptOnlyAsALocalIdTravelsAsAUuid() throws {
+        XCTAssertTrue(a.db.runStatement("""
+            INSERT INTO Transactions (title, category, type, amount, date, budget_month_date, is_recurring, user_id)
+            VALUES ('Rent', 'housing', 0, 100000, 1796000000, 1795000000, 1, ?);
+            """, [account]))
+        let parentId = a.scalar("SELECT id FROM Transactions WHERE title = 'Rent';") as! Int
+        XCTAssertTrue(a.db.runStatement("""
+            INSERT INTO Transactions (title, category, type, amount, date, budget_month_date, parent_transaction_id, user_id)
+            VALUES ('Rent', 'housing', 0, 100000, 1798600000, 1798000000, ?, ?);
+            """, [parentId, account]))
+        let parentUuid = a.scalar("SELECT uuid FROM Transactions WHERE id = ?;", [parentId]) as! String
+        XCTAssertNil(a.scalar("SELECT parent_transaction_uuid FROM Transactions WHERE parent_transaction_id = ?;", [parentId]))
+
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+
+        let childOnB = b.db.queryRows("SELECT parent_transaction_uuid, parent_transaction_id FROM Transactions WHERE budget_month_date = 1798000000;", []).first
+        XCTAssertEqual(childOnB?["parent_transaction_uuid"] as? String, parentUuid)
+        let parentOnB = b.scalar("SELECT id FROM Transactions WHERE uuid = ?;", [parentUuid]) as? Int
+        XCTAssertEqual(childOnB?["parent_transaction_id"] as? Int, parentOnB, "B links the month to its series")
+    }
+
     // MARK: - Settings (balance offset, balance start)
 
     private func setting(_ device: Device, _ name: String) -> Int? {
@@ -412,6 +439,50 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertNil(row(), "a reset writes no synced row")
         UIDUserDefaultsManager.shared.setCurrentUserBalanceOffset(300)
         XCTAssertEqual(row()?["value"] as? Int, 300, "Adjust balance writes the synced row")
+    }
+
+    /// Both devices adjusted their balance before sync and decided different start months. Each
+    /// offset was calibrated against its own start, so the pair must travel together: both devices
+    /// end with the offset AND start of the same device (the latest edit), never a mix.
+    func testTwoDevicesThatDecidedDifferentStartsEndWithOnePair() throws {
+        let defaultsA = UserDefaults(suiteName: "SyncedSettingsTests-\(UUID().uuidString)")!
+        let defaultsB = UserDefaults(suiteName: "SyncedSettingsTests-\(UUID().uuidString)")!
+        let startKey = SyncedSettings.defaultsKey(SyncedSettings.balanceHistoryStart, uid: account)
+        defaultsA.set(1_780_000_000, forKey: startKey)
+        defaultsB.set(1_790_000_000, forKey: startKey)
+        SyncedSettings.recordUnclocked(SyncedSettings.balanceHistoryStart, value: 1_780_000_000, uid: account, db: a.db)
+        SyncedSettings.recordUnclocked(SyncedSettings.balanceHistoryStart, value: 1_790_000_000, uid: account, db: b.db)
+        SyncedSettings.recordOffsetEdit(111, uid: account, defaults: defaultsA, db: a.db)
+        Thread.sleep(forTimeInterval: 0.01)
+        SyncedSettings.recordOffsetEdit(222, uid: account, defaults: defaultsB, db: b.db)   // the latest edit
+
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+        _ = try a.sync(cloud)
+
+        for device in [a!, b!] {
+            XCTAssertEqual(setting(device, SyncedSettings.balanceOffset), 222)
+            XCTAssertEqual(setting(device, SyncedSettings.balanceHistoryStart), 1_790_000_000,
+                           "the start of the device whose offset won")
+        }
+        // And in the other order of joining, the same pair wins.
+        XCTAssertEqual(SyncedSettings.applyToDefaults(uid: account, defaults: defaultsA, db: a.db), true)
+        XCTAssertEqual(defaultsA.integer(forKey: startKey), 1_790_000_000)
+    }
+
+    /// An offset edit with start "all history" still sends the start, so the other device's fixed
+    /// start can not pair with this offset.
+    func testAnOffsetEditSendsTheAllHistoryStartWithIt() throws {
+        let defaultsA = UserDefaults(suiteName: "SyncedSettingsTests-\(UUID().uuidString)")!
+        defaultsA.set(BalanceHistoryStart.allHistory,
+                      forKey: SyncedSettings.defaultsKey(SyncedSettings.balanceHistoryStart, uid: account))
+        SyncedSettings.recordUnclocked(SyncedSettings.balanceHistoryStart, value: 1_790_000_000, uid: account, db: b.db)
+        SyncedSettings.recordOffsetEdit(333, uid: account, defaults: defaultsA, db: a.db)
+        _ = try b.sync(cloud)
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+        XCTAssertEqual(setting(b, SyncedSettings.balanceOffset), 333)
+        XCTAssertEqual(setting(b, SyncedSettings.balanceHistoryStart), BalanceHistoryStart.allHistory)
     }
 
     func testPulledSettingsReachUserDefaults() throws {
