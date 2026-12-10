@@ -1,0 +1,119 @@
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { dicts, LANGS, SITE_PUBLIC, type Lang } from '@/lib/content';
+import { FEATURES, PAGES, STATUS_LABEL, type L } from '@/lib/features';
+import { Header } from '@/components/Header';
+import { Footer } from '@/components/Closing';
+import { Download } from '@/components/Download';
+import { HideProvider } from '@/components/Hide';
+import { MeshGradient } from '@/components/MeshGradient';
+import { InstallmentsCard } from '@/components/Installments';
+import { FeatureIcon } from '@/components/FeatureIcon';
+import { Check } from '@/components/icons';
+
+// The hero's "night" colours (PALETTES.night). Copied: a server page cannot read a value from a client file.
+const NIGHT = { base: '#0F0F0F', colors: ['#DA4BDD', '#6E1F70', '#2D2D2D', '#B23BB5', '#160816'] };
+
+export const dynamicParams = false;
+export function generateStaticParams() {
+  return LANGS.flatMap((lang) => Object.keys(PAGES).map((slug) => ({ lang, slug })));
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ lang: string; slug: string }> }): Promise<Metadata> {
+  const { lang, slug } = await params;
+  const P = PAGES[slug]?.[lang as L];
+  if (!P) return {};
+  return {
+    title: `${P.kicker} · Nituva`,
+    description: P.problem,
+    alternates: { canonical: `/${lang}/features/${slug}`, languages: { 'pt-BR': `/pt/features/${slug}`, en: `/en/features/${slug}` } },
+    robots: SITE_PUBLIC ? { index: true, follow: true } : { index: false, follow: false },
+  };
+}
+
+function Shot({ lang, name, alt, className = '' }: { lang: string; name: string; alt: string; className?: string }) {
+  return (
+    <figure className={`fp-phone ${className}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={`/screens/${lang}-${name}.webp`} alt={alt} width={640} height={1391} loading="lazy" />
+    </figure>
+  );
+}
+
+/** One feature: the problem, a real-life case, three steps with the app's own screens, then download. */
+export default async function FeaturePage({ params }: { params: Promise<{ lang: string; slug: string }> }) {
+  const { lang, slug } = await params;
+  const l = lang as L;
+  const P = PAGES[slug]?.[l];
+  const meta = FEATURES.find((f) => f.slug === slug);
+  if (!P || !meta) notFound();
+  const d = dicts[lang as Lang];
+  const pt = l === 'pt';
+  const status = STATUS_LABEL[meta.status][l];
+  const others = FEATURES.filter((f) => f.slug !== slug && (f.ready || f.href)).slice(0, 3);
+
+  return (
+    <HideProvider>
+      <Header d={d} home={`/${lang}`} scrollAt={220} />
+      <main className="fp">
+        <section className="fp-hero">
+          <MeshGradient {...NIGHT} speed={0.6} />
+          <div className="wrap fp-hero-inner">
+            <div className="fp-hero-copy">
+              <p className="kicker"><FeatureIcon name={meta.icon} size={16} /> {P.kicker}{status && <span className="safe-badge">{status}</span>}</p>
+              <h1 className="h2">{P.title}</h1>
+              <p className="lead">{P.problem}</p>
+            </div>
+            <Shot lang={lang} name={P.heroShot} alt={P.heroAlt} className="fp-hero-shot" />
+          </div>
+        </section>
+
+        <section className="wrap fp-story">
+          <p className="kicker">{P.story.title}</p>
+          {P.story.body.map((t) => <p key={t} className="fp-story-text">{t}</p>)}
+        </section>
+
+        <section className="wrap fp-steps" aria-labelledby="fp-steps-title">
+          <h2 className="h2" id="fp-steps-title">{P.stepsTitle}</h2>
+          <ol>
+            {P.steps.map((s, i) => (
+              <li key={s.title} className="fp-step">
+                <div className="fp-step-copy">
+                  <span className="fp-num" aria-hidden="true">{i + 1}</span>
+                  <h3>{s.title}</h3>
+                  <p>{s.body}</p>
+                </div>
+                <div className="fp-step-visual">
+                  {s.visual === 'installments' ? <InstallmentsCard d={d} /> : <Shot lang={lang} name={s.shot!} alt={s.alt ?? ''} />}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="wrap fp-extras">
+          <h2>{P.extras.title}</h2>
+          <ul>{P.extras.items.map((t) => <li key={t}><span className="safe-check"><Check size={14} /></span>{t}</li>)}</ul>
+        </section>
+
+        {others.length > 0 && (
+          <nav className="wrap fp-more" aria-label={pt ? 'Outros recursos' : 'Other features'}>
+            <p className="kicker">{pt ? 'Veja também' : 'See also'}</p>
+            <div className="fp-more-grid">
+              {others.map((f) => (
+                <a key={f.slug} href={f.href ? `/${lang}/${f.href}` : `/${lang}/features/${f.slug}`} className="fp-more-card">
+                  <span className="fm-icon"><FeatureIcon name={f.icon} /></span>
+                  <span className="fm-title">{f.title[l]}</span>
+                  <span className="fm-blurb">{f.blurb[l]}</span>
+                </a>
+              ))}
+            </div>
+          </nav>
+        )}
+
+        <Download d={d} />
+      </main>
+      <Footer d={d} />
+    </HideProvider>
+  );
+}

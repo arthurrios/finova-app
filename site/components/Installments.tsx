@@ -68,3 +68,36 @@ export function Installments({ d }: { d: Dict }) {
     </section>
   );
 }
+
+/** The same 12-month card on its own (feature page): it fills as it scrolls into view. */
+export function InstallmentsCard({ d }: { d: Dict }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const reduce = useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start 85%', 'center 45%'] });
+  const smooth = useSpring(scrollYProgress, { stiffness: 140, damping: 30, restDelta: 0.001 });
+  const full = useTransform(smooth, (v) => (reduce ? 1 : v));
+  const months = d.lang === 'pt' ? PT : EN;
+  return (
+    <div className="inst-card" ref={ref}>
+      <div className="inst-head">
+        <div>
+          <div className="inst-title">{d.installments.title}</div>
+          <div className="inst-note"><Amount text={formatMoney(d.installments.total, d)} /> {d.installments.note}</div>
+        </div>
+        <div className="inst-amount">
+          <Amount value={d.installments.amount} d={d} />
+          <span style={{ color: 'var(--gray500)', fontWeight: 400 }}>{d.lang === 'pt' ? ' / mês' : ' / month'}</span>
+        </div>
+      </div>
+      <div className="inst-grid">
+        {months.map((m, i) => (
+          <div className="inst-cell" key={m}>
+            <span className="inst-frac">{i + 1}/12</span>
+            <Pip p={full} i={i} now={i === NOW} />
+            <span className="inst-month">{m}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
