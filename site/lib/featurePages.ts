@@ -331,7 +331,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'Como o Nituva resolve',
       steps: [
-        { visual: 'drawn', drawn: 'icons', title: 'Crie a categoria com nome, ícone e cor', body: 'Escolha entre 180 ícones, em grupos e com busca. A categoria nova aparece no topo da lista, acima das padrão.' },
+        { visual: 'shot', shot: 'category-new', alt: 'Tela Nova categoria: nome Pet, ícone de pata e a cor laranja escolhida.', title: 'Crie a categoria com nome, ícone e cor', body: 'Escolha entre 180 ícones, em grupos e com busca. A categoria nova aparece no topo da lista, acima das padrão.' },
         { visual: 'drawn', drawn: 'catuse', title: 'Use em tudo, como as padrão', body: 'Use a categoria nova nos lançamentos e nas alocações do orçamento. Agora o gasto com o gato tem um total só dele.' },
       ],
       extras: {
@@ -360,7 +360,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'How Nituva solves it',
       steps: [
-        { visual: 'drawn', drawn: 'icons', title: 'Create a category with a name, icon and color', body: 'Pick from 180 icons, in groups and with search. The new category goes to the top of the list, above the default ones.' },
+        { visual: 'shot', shot: 'category-new', alt: 'New category screen: the name Pets, a paw icon and the orange color picked.', title: 'Create a category with a name, icon and color', body: 'Pick from 180 icons, in groups and with search. The new category goes to the top of the list, above the default ones.' },
         { visual: 'drawn', drawn: 'catuse', title: 'Use it everywhere, like the default ones', body: 'Use the new category in transactions and in budget allocations. Now the cats have a total of their own.' },
       ],
       extras: {
