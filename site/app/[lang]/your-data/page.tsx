@@ -38,7 +38,7 @@ const LEAVE_ICONS = [
   <svg key="count" {...sv}><path d="M4 19V5" /><path d="M4 19h16" /><path d="M8 15v-4M12 15V8M16 15v-6" /></svg>,
 ];
 
-/** Privacy as a reason to pick Nituva: what stays on the phone, what leaves and why, sync (coming soon), FAQ. */
+/** Privacy as a reason to pick Nituva: what stays on the phone, what leaves and why, sync (Nituva Plus, 2.0), FAQ. */
 export default async function YourDataPage({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params;
   const d = dicts[lang as Lang];
@@ -105,7 +105,7 @@ export default async function YourDataPage({ params }: { params: Promise<{ lang:
           </div>
         </section>
 
-        {/* Sync, coming soon: two phones, one cloud that is yours. */}
+        {/* Sync (Nituva Plus, 2.0): two phones, one cloud that is yours. */}
         <section className="wrap yd-cloud-wrap">
           <div className="yd-cloud">
             <MeshGradient {...NIGHT} speed={0.4} />

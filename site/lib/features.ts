@@ -2,7 +2,7 @@
  * Feature pages (/[lang]/features/[slug]) and the header's Features menu. DRAFT (2026-12-10).
  *
  * Status, checked on the code: 'store' = in release/v1.7.0 (what the App Store has now);
- * 'v2' = only in release/v2.0.0 (not in the stores yet); 'plus' = not built yet, coming with Nituva Plus.
+ * 'v2' = only in release/v2.0.0 (not in the stores yet); 'plus' = in release/v2.0.0, part of the Nituva Plus subscription.
  * Every number on a page comes from the Demo build's seeded fake data ("Banco Horizonte", the R$ 9.599 phone),
  * never from a real account or a bank PDF.
  */
@@ -52,7 +52,7 @@ export const FEATURES: FeatureMeta[] = [
 export const STATUS_LABEL: Record<Status, Record<L, string>> = {
   store: { pt: '', en: '' },
   v2: { pt: 'Na versão 2.0', en: 'In version 2.0' },
-  plus: { pt: 'Em breve no Nituva Plus', en: 'Coming soon with Nituva Plus' },
+  plus: { pt: 'Nituva Plus, na versão 2.0', en: 'Nituva Plus, in version 2.0' },
 };
 
 import type { VisualName } from '@/components/FeatureVisuals';

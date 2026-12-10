@@ -319,7 +319,7 @@ function Icons({ l }: { l: L }) {
   );
 }
 
-/* Sync (coming soon): where to keep the copy. */
+/* Sync: where to keep the copy. Drawn until the Sync settings screen exists. */
 function CloudChoice({ l }: { l: L }) {
   const opts = l === 'pt'
     ? [['iCloud', 'iPhone e iPad', false], ['Google Drive', 'iPhone, iPad e Android', true], ['Desligada', 'Tudo fica só no telefone', false]] as const
@@ -335,12 +335,12 @@ function CloudChoice({ l }: { l: L }) {
           </li>
         ))}
       </ul>
-      <p className="fv-note">{l === 'pt' ? 'Desenho do recurso. Ainda não está no app.' : 'A sketch of the feature. It is not in the app yet.'}</p>
+      <p className="fv-note">{l === 'pt' ? 'Desenho. A tela no app pode ser diferente.' : 'A drawing. The screen in the app may look different.'}</p>
     </Panel>
   );
 }
 
-/* Sync (coming soon): iPhone and Android, one copy in your own account. */
+/* Sync: iPhone and Android, one copy in your own account. */
 function Sync({ l }: { l: L }) {
   return (
     <div className="fv-sync">

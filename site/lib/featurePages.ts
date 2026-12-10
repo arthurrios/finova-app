@@ -3,7 +3,7 @@ import type { FeaturePage, L } from './features';
 /**
  * The other seven feature pages (2026-12-10), in the cards-installments template.
  * Facts checked on the code: budgets, follows-income, business days, reminders, history and projection are in
- * release/v1.7.0; wallets, PDF import and custom categories only in release/v2.0.0; sync is not built.
+ * release/v1.7.0; wallets, PDF import, custom categories and sync (Nituva Plus) in 2.0.
  * Numbers are the Demo build's fake data, as in the screenshots.
  */
 export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
@@ -380,22 +380,24 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       kicker: 'Sincronização',
       title: 'Seu iPhone e seu Android com os mesmos dados, na sua nuvem',
       problem: 'Quase todo app sincroniza guardando seus dados num servidor da empresa. O Nituva não tem servidor, e não quer ter.',
+      heroShot: 'sync-first',
+      heroAlt: 'Tela Trazendo seus dados do iCloud: 1.200 de 2.347 itens, com a barra de progresso e o aviso para manter o Nituva aberto.',
       story: {
-        title: 'Como vai ser',
+        title: 'Um caso real',
         body: [
           'Você usa o Nituva no iPhone, e alguém da casa usa no Android. Ou você troca de telefone.',
-          'A cópia dos seus dados vai ficar na sua própria conta, no iCloud ou no Google Drive. O Nituva não vê essa cópia.',
+          'A cópia dos seus dados fica na sua própria conta, no iCloud ou no Google Drive. O Nituva não vê essa cópia.',
         ],
       },
-      stepsTitle: 'O plano',
+      stepsTitle: 'Como o Nituva resolve',
       steps: [
         { visual: 'drawn', drawn: 'sync', title: 'iPhone e Android, sem servidor no meio', body: 'Com o Google Drive, um iPhone e um Android usam a mesma cópia. Ela fica numa pasta do app na sua conta.' },
-        { visual: 'drawn', drawn: 'cloud-choice', title: 'Você escolhe onde guardar', body: 'iCloud, Google Drive, ou nenhum dos dois. Sem sincronização, tudo continua só no telefone, como hoje.' },
+        { visual: 'drawn', drawn: 'cloud-choice', title: 'Você escolhe onde guardar', body: 'iCloud, Google Drive, ou nenhum dos dois. Sem sincronização, tudo fica só no telefone.' },
       ],
       extras: {
-        title: 'O que já está decidido',
+        title: 'Também aqui',
         items: [
-          'Vai fazer parte do Nituva Plus',
+          'Faz parte do Nituva Plus',
           'Uma nuvem por conta do Nituva',
           'Nenhum servidor do Nituva guarda os seus dados',
           'A cópia fica numa pasta só do app, longe dos seus arquivos',
@@ -407,22 +409,24 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       kicker: 'Sync',
       title: 'Your iPhone and your Android with the same data, in your own cloud',
       problem: 'Almost every app syncs by keeping your data on the company’s server. Nituva has no server, and does not want one.',
+      heroShot: 'sync-first',
+      heroAlt: 'Bringing your data from iCloud screen: 1,200 of 2,347 items, with a progress bar and a note to keep Nituva open.',
       story: {
-        title: 'How it will work',
+        title: 'A real case',
         body: [
           'You use Nituva on an iPhone, and someone at home uses it on Android. Or you get a new phone.',
-          'The copy of your data will stay in your own account, in iCloud or Google Drive. Nituva cannot see that copy.',
+          'The copy of your data stays in your own account, in iCloud or Google Drive. Nituva cannot see that copy.',
         ],
       },
-      stepsTitle: 'The plan',
+      stepsTitle: 'How Nituva solves it',
       steps: [
         { visual: 'drawn', drawn: 'sync', title: 'iPhone and Android, no server in between', body: 'With Google Drive, an iPhone and an Android phone use the same copy. It stays in an app folder in your account.' },
-        { visual: 'drawn', drawn: 'cloud-choice', title: 'You choose where to keep it', body: 'iCloud, Google Drive, or neither. Without sync, everything stays only on the phone, as it does today.' },
+        { visual: 'drawn', drawn: 'cloud-choice', title: 'You choose where to keep it', body: 'iCloud, Google Drive, or neither. Without sync, everything stays only on the phone.' },
       ],
       extras: {
-        title: 'What is already decided',
+        title: 'Also here',
         items: [
-          'It will be part of Nituva Plus',
+          'Part of Nituva Plus',
           'One cloud for each Nituva account',
           'No Nituva server keeps your data',
           'The copy stays in a folder for the app only, away from your files',
