@@ -1,0 +1,87 @@
+//
+//  SyncProgressTests.swift
+//  FinovaTests
+//
+//  The first-sync progress screen (Arthur, 2026-12-10): shown on a device's first sync, or when
+//  a run brings in more than 200 records; never on a small day-to-day sync.
+//
+
+import XCTest
+@testable import Finova
+
+final class SyncProgressTests: XCTestCase {
+
+    // MARK: - When the screen shows
+
+    func testAFirstSyncShowsTheScreenFromTheStartToTheEnd() {
+        var presenter = SyncProgressPresenter()
+        let checking = presenter.handle(.started(firstSync: true))
+        XCTAssertEqual(checking?.title, "sync.progress.title".localized)
+        XCTAssertNil(checking?.fraction, "no total yet: a spinner")
+        XCTAssertNotNil(presenter.handle(.downloading(received: 5)))
+        XCTAssertEqual(presenter.handle(.saving(saved: 3, total: 5))?.fraction ?? -1, 0.6, accuracy: 0.001)
+        let sending = presenter.handle(.sending(sent: 1, total: 2))
+        XCTAssertEqual(sending?.title, "sync.progress.sendingTitle".localized)
+        XCTAssertEqual(sending?.fraction ?? -1, 0.5, accuracy: 0.001)
+        XCTAssertNil(presenter.handle(.finished))
+    }
+
+    func testASmallDayToDaySyncNeverShowsTheScreen() {
+        var presenter = SyncProgressPresenter()
+        XCTAssertNil(presenter.handle(.started(firstSync: false)))
+        XCTAssertNil(presenter.handle(.downloading(received: 200)))
+        XCTAssertNil(presenter.handle(.saving(saved: 200, total: 200)))
+        XCTAssertNil(presenter.handle(.sending(sent: 50, total: 50)))
+        XCTAssertNil(presenter.handle(.finished))
+    }
+
+    func testMoreThan200IncomingRecordsShowTheScreenUntilTheRunEnds() {
+        var presenter = SyncProgressPresenter()
+        XCTAssertNil(presenter.handle(.started(firstSync: false)))
+        XCTAssertNotNil(presenter.handle(.downloading(received: 201)))
+        XCTAssertNotNil(presenter.handle(.saving(saved: 201, total: 201)))
+        XCTAssertNotNil(presenter.handle(.sending(sent: 1, total: 1)), "stays up while this device sends")
+        XCTAssertNil(presenter.handle(.finished))
+        XCTAssertNil(presenter.handle(.started(firstSync: false)), "the next small run starts hidden")
+    }
+
+    func testCountsUseThePhonesNumberFormat() {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.locale = .current
+        XCTAssertEqual(SyncProgressPresenter.number(2347), formatter.string(from: 2347))
+    }
+
+    // MARK: - What a run reports
+
+    func testARunReportsEveryPageItDownloadsAndSaves() throws {
+        let cloud = FakeSyncCloud()
+        let first = InMemorySyncStore(account: "acct-p", firstPullDone: false, pullToken: nil)
+        let firstClock = HybridLogicalClockGenerator(device: "0000000a")
+        for n in 1...3 {
+            first.write(SyncRowKey(table: "transactions", id: "T\(n)"),
+                        ["title": .text("Row \(n)"), "amount": .int(Int64(n))], clock: firstClock.next())
+        }
+        var sent: [SyncProgress] = []
+        let sender = SyncSession(store: first, cloud: cloud, clock: firstClock, pageSize: 2)
+        sender.onProgress = { sent.append($0) }
+        _ = try sender.run()
+        XCTAssertEqual(sent.first, .started(firstSync: true))
+        XCTAssertTrue(sent.contains(.sending(sent: 3, total: 3)))
+        XCTAssertEqual(sent.last, .finished)
+
+        let empty = InMemorySyncStore(account: "acct-p", firstPullDone: false, pullToken: nil)
+        var received: [SyncProgress] = []
+        let receiver = SyncSession(store: empty, cloud: cloud, clock: HybridLogicalClockGenerator(device: "0000000b"),
+                                   pageSize: 2)
+        receiver.onProgress = { received.append($0) }
+        let report = try receiver.run()
+        XCTAssertEqual(received, [
+            .started(firstSync: true),
+            .downloading(received: 2), .downloading(received: 3),
+            .saving(saved: 2, total: 3), .saving(saved: 3, total: 3),
+            .finished,
+        ])
+        XCTAssertGreaterThanOrEqual(report.seconds.download, 0)
+    }
+}

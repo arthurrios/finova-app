@@ -134,6 +134,11 @@ final class SyncController {
             let session = SyncSession(store: store, cloud: cloud, clock: clock) { [weak self] changed in
                 self?.afterApply(changed, db: db)
             }
+            var presenter = SyncProgressPresenter()
+            session.onProgress = { progress in
+                let display = presenter.handle(progress)
+                DispatchQueue.main.async { SyncProgressWindow.shared.update(display) }
+            }
             var options = SyncRunOptions()
             options.confirmDeletes = confirmDeletesOnce
             confirmDeletesOnce = false
@@ -157,7 +162,7 @@ final class SyncController {
                 lastError = "Skipped \(store.skippedRows.count) rows: " +
                     store.skippedRows.prefix(3).map { "\($0.key.table) \($0.key.id): \($0.reason)" }.joined(separator: "; ")
             }
-            logInfo("[Sync] Run (\(reason)): \(report.status.rawValue), pulled \(report.pulledChanges), sent \(report.pushedChanges)")
+            logInfo("[Sync] Run (\(reason)): \(report.status.rawValue), pulled \(report.pulledChanges), sent \(report.pushedChanges) (\(report.seconds.summary))")
         } catch {
             status = .error
             lastError = "\(error)"

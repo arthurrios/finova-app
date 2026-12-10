@@ -96,6 +96,38 @@ struct SyncRunReport {
     var deletesAwaitingConfirmation = 0
     /// Rows an inbound change wrote. The follow-up jobs (notifications, caches) ran for them.
     var changed: Set<SyncRowKey> = []
+    /// Seconds per stage, to see where a long first sync spends its time.
+    var seconds = SyncStageSeconds()
+}
+
+struct SyncStageSeconds {
+    var download = 0.0
+    var merge = 0.0
+    var save = 0.0
+    var send = 0.0
+    var summary: String {
+        String(format: "download %.1fs, merge %.1fs, save %.1fs, send %.1fs", download, merge, save, send)
+    }
+}
+
+/// Where a run is, for the first-sync progress screen.
+enum SyncProgress: Equatable {
+    /// Started before the first full pull of this device.
+    case started(firstSync: Bool)
+    case downloading(received: Int)
+    case saving(saved: Int, total: Int)
+    case sending(sent: Int, total: Int)
+    case finished
+}
+
+/// When the full progress screen shows (Arthur, 2026-12-10): a device's first sync, or a run that
+/// brings in more than 200 records. Day-to-day syncs keep the skeletons.
+enum SyncProgressScreen {
+    static let minIncoming = 200
+
+    static func shows(firstSync: Bool, incoming: Int?) -> Bool {
+        firstSync || (incoming ?? 0) > minIncoming
+    }
 }
 
 /// When an inbound change is big enough to take a backup first (plan case C18).
@@ -117,6 +149,8 @@ final class SyncSession {
     let pushBatchSize: Int
     /// Runs the same follow-up jobs as a local edit: notification reconcile, cache reset, balances.
     var onApplied: (Set<SyncRowKey>) -> Void
+    /// Called on the sync queue as the run moves on.
+    var onProgress: (SyncProgress) -> Void = { _ in }
 
     init(store: SyncLocalStore, cloud: SyncCloud, clock: HybridLogicalClockGenerator,
          pageSize: Int = 500, pushBatchSize: Int = 100,
@@ -138,16 +172,28 @@ final class SyncSession {
             return report
         }
 
+        onProgress(.started(firstSync: !store.firstPullDone))
+        defer { onProgress(.finished) }
+        var stageStart = Date()
+        func endStage(_ keyPath: WritableKeyPath<SyncStageSeconds, Double>) {
+            report.seconds[keyPath: keyPath] += Date().timeIntervalSince(stageStart)
+            stageStart = Date()
+        }
+
         // 1. Fetch every page first, so the checks below see the whole inbound batch.
         var pages: [SyncPullPage] = []
         var token = store.pullToken
+        var received = 0
         repeat {
             let page = try cloud.pull(after: token, limit: pageSize)
             pages.append(page)
             token = page.nextToken
+            received += page.changes.count
+            onProgress(.downloading(received: received))
         } while pages.last?.hasMore == true
         report.pulledPages = pages.count
-        report.pulledChanges = pages.reduce(0) { $0 + $1.changes.count }
+        report.pulledChanges = received
+        endStage(\.download)
 
         // 2. Merge in memory, page by page.
         var working: [SyncRowKey: SyncRowState] = [:]
@@ -173,6 +219,7 @@ final class SyncSession {
             pageWrites.append(writes)
             pageChanged.append(changed)
         }
+        endStage(\.merge)
 
         // 3. Checks before anything is written.
         let liveRows = store.liveRowCount()
@@ -194,11 +241,14 @@ final class SyncSession {
         }
 
         // 4. Apply, one transaction per page, each with its pull position.
+        var saved = 0
         for (index, page) in pages.enumerated() {
             let isLast = index == pages.count - 1
             try store.commit(pageWrites[index], pullToken: page.nextToken,
                              firstPullDone: store.firstPullDone || isLast)
             report.changed.formUnion(pageChanged[index])
+            saved += page.changes.count
+            onProgress(.saving(saved: saved, total: received))
             if !isLast, let stop = options.stopAfterPages, index + 1 >= stop {
                 onApplied(report.changed)
                 report.status = .interrupted
@@ -206,6 +256,7 @@ final class SyncSession {
             }
         }
         if !report.changed.isEmpty { onApplied(report.changed) }
+        endStage(\.save)
 
         // 5. Send. Only now: the first full pull is done.
         guard store.firstPullDone else { return report }
@@ -217,13 +268,16 @@ final class SyncSession {
             try cloud.push(batch, from: clock.device)
             try store.markSent(batch)
             report.pushedChanges += batch.count
+            onProgress(.sending(sent: report.pushedChanges, total: outbound.count))
             batchCount += 1
             if let stop = options.stopAfterPushBatches, batchCount >= stop,
                start + pushBatchSize < outbound.count {
+                endStage(\.send)
                 report.status = .interrupted
                 return report
             }
         }
+        endStage(\.send)
         return report
     }
 

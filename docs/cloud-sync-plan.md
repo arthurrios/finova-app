@@ -250,6 +250,10 @@ After the transaction, run the same side jobs a local edit runs: notification re
 - First sync, both have data: take a backup, then merge both sides by uuid (union).
   Rows with derived uuids join by themselves. Other rows stay separate.
   Show the user: "Merged 1,204 items from this device and 980 from iCloud." with a link to the backup.
+- First-sync progress screen (Arthur, 2026-12-10): on a device's first sync, or when more than
+  200 records come in, show a full screen "Bringing your data from iCloud… 1,200 of 2,347" and
+  block edits until it ends. Day-to-day syncs keep the skeletons. Strings in pt-BR and en. Build
+  it right after the step 5 edits/deletes run; do not push.
 - There is no "replace this device with the cloud" button. There is "Restore a backup"
   (section 4), which is local and explicit.
 

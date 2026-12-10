@@ -18792,6 +18792,114 @@
         }
       }
     },
+    "sync.progress.checking": {
+      "comment": "Sync progress screen: before the first count is known",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking iCloud…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificando o iCloud…"
+          }
+        }
+      }
+    },
+    "sync.progress.count": {
+      "comment": "Sync progress screen: e.g. 1,200 of 2,347",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ of %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ de %@"
+          }
+        }
+      }
+    },
+    "sync.progress.note": {
+      "comment": "Sync progress screen: note under the bar",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Nituva open until it ends."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantenha o Nituva aberto até terminar."
+          }
+        }
+      }
+    },
+    "sync.progress.received": {
+      "comment": "Sync progress screen: items downloaded so far",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ items received"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ itens recebidos"
+          }
+        }
+      }
+    },
+    "sync.progress.sendingTitle": {
+      "comment": "Sync progress screen: title while this device sends its data",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving your data to iCloud…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvando seus dados no iCloud…"
+          }
+        }
+      }
+    },
+    "sync.progress.title": {
+      "comment": "Sync progress screen: title while data comes in",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bringing your data from iCloud…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trazendo seus dados do iCloud…"
+          }
+        }
+      }
+    },
     "sync.status.error": {
       "extractionState": "manual",
       "localizations": {
