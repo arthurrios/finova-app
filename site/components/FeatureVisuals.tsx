@@ -1,4 +1,5 @@
 'use client';
+import { SYNC_LIVE } from '@/lib/flags';
 import { useId, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { Check, Cloud, File, X } from './icons';
@@ -335,7 +336,7 @@ function CloudChoice({ l }: { l: L }) {
           </li>
         ))}
       </ul>
-      <p className="fv-note">{l === 'pt' ? 'Desenho. A tela no app pode ser diferente.' : 'A drawing. The screen in the app may look different.'}</p>
+      <p className="fv-note">{l === 'pt' ? (SYNC_LIVE ? 'Desenho. A tela no app pode ser diferente.' : 'Desenho do recurso. Ainda não está no app.') : (SYNC_LIVE ? 'A drawing. The screen in the app may look different.' : 'A sketch of the feature. It is not in the app yet.')}</p>
     </Panel>
   );
 }

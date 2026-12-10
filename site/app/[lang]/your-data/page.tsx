@@ -1,3 +1,4 @@
+import { SYNC_LIVE } from '@/lib/flags';
 import { Thread } from '@/components/Thread';
 import { HeroIn } from '@/components/HeroIn';
 import type { Metadata } from 'next';
@@ -29,7 +30,7 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
 const sv = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
 /** One icon per row of "what leaves", in the order of SAFETY_PAGE.leaves.rows (+ the bank count). */
 const LEAVE_ICONS = [
-  <svg key="cloud" {...sv}><path d="M7 18a5 5 0 0 1-.6-9.96A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z" /></svg>,
+  ...(SYNC_LIVE ? [<svg key="cloud" {...sv}><path d="M7 18a5 5 0 0 1-.6-9.96A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z" /></svg>] : []),
   <svg key="user" {...sv}><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>,
   <svg key="ads" {...sv}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 15V9l3 6V9" /><path d="M14 9h3M14 12h2M14 15h3" /></svg>,
   <svg key="switch" {...sv}><rect x="2" y="7" width="20" height="10" rx="5" /><circle cx="16" cy="12" r="3" /></svg>,

@@ -1,3 +1,4 @@
+import { SYNC_LIVE } from '@/lib/flags';
 /**
  * Feature pages (/[lang]/features/[slug]) and the header's Features menu. DRAFT (2026-12-10).
  *
@@ -52,7 +53,7 @@ export const FEATURES: FeatureMeta[] = [
 export const STATUS_LABEL: Record<Status, Record<L, string>> = {
   store: { pt: '', en: '' },
   v2: { pt: 'Na versão 2.0', en: 'In version 2.0' },
-  plus: { pt: 'Nituva Plus, na versão 2.0', en: 'Nituva Plus, in version 2.0' },
+  plus: { pt: (SYNC_LIVE ? 'Nituva Plus, na versão 2.0' : 'Em breve no Nituva Plus'), en: (SYNC_LIVE ? 'Nituva Plus, in version 2.0' : 'Coming soon with Nituva Plus') },
 };
 
 import type { VisualName } from '@/components/FeatureVisuals';

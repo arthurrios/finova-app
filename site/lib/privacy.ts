@@ -341,8 +341,8 @@ export const SYNC_POLICY_DRAFT: Record<'pt' | 'en', Block[]> = {
     { t: 'p', text: 'Desligar a sincronização ou encerrar o Nituva Plus não apaga a cópia no seu iCloud ou Google Drive. Você pode apagar essa cópia quando quiser.' },
   ],
 };
-// Shown at the end of section 3 so Arthur and the lawyer can read it in place. Set to false to hide it.
-const SHOW_SYNC_POLICY_DRAFT = true;
+// Off by default: section 2 still says the app has no cloud sync. Set to true to read the draft in place.
+const SHOW_SYNC_POLICY_DRAFT = false;
 if (SHOW_SYNC_POLICY_DRAFT) {
   for (const l of ['pt', 'en'] as const) POLICY[l].sections[2].blocks.push(...SYNC_POLICY_DRAFT[l]);
 }
