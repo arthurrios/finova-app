@@ -76,5 +76,6 @@ export function MeshGradient({ colors, base, speed = 1, className }: { colors: s
 export const PALETTES = {
   night: { base: '#0F0F0F', colors: ['#DA4BDD', '#6E1F70', '#2D2D2D', '#B23BB5', '#160816'] },
   dawn: { base: '#F9FBF9', colors: ['#F5D9F6', '#EFF0EF', '#FBEAFB', '#E8F7EF', '#FFFFFF'] },
+  blush: { base: '#F4E2F5', colors: ['#EBC2EE', '#F8ECF9', '#E2A9E6', '#FBF4FB', '#F0D3F2'] },
   bloom: { base: '#1A0A1B', colors: ['#DA4BDD', '#F08BF2', '#5A175C', '#0F0F0F', '#34D399'] },
 };

@@ -1,3 +1,5 @@
+import { Thread } from '@/components/Thread';
+import { HeroIn } from '@/components/HeroIn';
 import type { Metadata } from 'next';
 import { dicts, SITE_PUBLIC, type Lang } from '@/lib/content';
 import { SAFETY_PAGE, BANK_COUNT_LIVE, BANK_COUNT_ROW } from '@/lib/dataSafety';
@@ -54,22 +56,22 @@ export default async function YourDataPage({ params }: { params: Promise<{ lang:
           <MeshGradient {...NIGHT} speed={0.6} />
           <div className="wrap yd-hero-inner">
             <div className="yd-hero-copy">
-              <p className="kicker">{pt ? 'Privacidade' : 'Privacy'}</p>
-              <h1 className="h2">{P.h1}</h1>
-              <p className="lead">{P.lead}</p>
+              <HeroIn i={0}><p className="kicker" data-th-start>{pt ? 'Privacidade' : 'Privacy'}</p></HeroIn>
+              <HeroIn i={1}><h1 className="h2">{P.h1}</h1></HeroIn>
+              <HeroIn i={2}><p className="lead">{P.lead}</p></HeroIn>
             </div>
-            <SafeMap lang={l} />
+            <HeroIn i={3} drift><SafeMap lang={l} /></HeroIn>
           </div>
         </section>
 
         {/* What stays: the phone in the middle, the kinds of data pinned around it. */}
         <section className="wrap yd-stays">
           <div className="yd-stays-copy">
-            <h2 className="h2">{P.stays.title}</h2>
+            <h2 className="h2" data-th>{P.stays.title}</h2>
             <p className="lead">{P.stays.intro}</p>
           </div>
           <div className="yd-stays-stage">
-            <figure className="yd-phone">
+            <figure className="yd-phone" data-th-branch>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={`/screens/${lang}-dashboard.webp`} alt="" width={640} height={1391} loading="lazy" />
               <span className="yd-lock" aria-hidden="true"><Mark size={22} tone="dark" /></span>
@@ -86,7 +88,7 @@ export default async function YourDataPage({ params }: { params: Promise<{ lang:
         <section className="yd-leaves">
           <div className="wrap">
             <div className="yd-head">
-              <h2 className="h2">{P.leaves.title}</h2>
+              <h2 className="h2" data-th>{P.leaves.title}</h2>
               <p className="lead">{P.leaves.intro}</p>
             </div>
             <ul className="yd-cards">
@@ -109,7 +111,7 @@ export default async function YourDataPage({ params }: { params: Promise<{ lang:
             <MeshGradient {...NIGHT} speed={0.4} />
             <div className="yd-cloud-copy">
               <span className="safe-badge">{P.cloud.badge}</span>
-              <h2 className="h2">{P.cloud.title}</h2>
+              <h2 className="h2" data-th>{P.cloud.title}</h2>
               <ul>{P.cloud.items.map((t) => <li key={t}>{t}</li>)}</ul>
             </div>
             <div className="yd-sync" aria-hidden="true">
@@ -123,7 +125,7 @@ export default async function YourDataPage({ params }: { params: Promise<{ lang:
         {/* FAQ: intro on the left (sticky), questions on the right. */}
         <section className="wrap yd-faq">
           <div className="yd-faq-intro">
-            <h2 className="h2">{P.faq.title}</h2>
+            <h2 className="h2" data-th>{P.faq.title}</h2>
             <p className="lead">{P.faq.intro}</p>
             <p className="yd-faq-contact">{P.faq.contact} <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></p>
           </div>
@@ -131,13 +133,14 @@ export default async function YourDataPage({ params }: { params: Promise<{ lang:
         </section>
 
         <section className="wrap yd-links">
-          <a className="yd-link" href={`/${lang}/privacy`}>
+          <a className="yd-link" href={`/${lang}/privacy`} data-th-end>
             <span>{P.policy}</span><Arrow size={20} />
           </a>
           <a className="yd-link" href="/delete-account">
             <span>{d.footer.deleteAccount}</span><Arrow size={20} />
           </a>
         </section>
+        <Thread kind="page" />
       </main>
       <Footer d={d} />
     </>

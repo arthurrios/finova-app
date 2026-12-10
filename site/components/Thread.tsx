@@ -118,7 +118,49 @@ function route(main: HTMLElement): Geo | null {
   return { w: W, h: main.scrollHeight, paths: paths.map((p) => ({ d: roundedPath(p.pts), nodes: p.nodes, main: p.main })) };
 }
 
-export function Thread() {
+/**
+ * Inner pages (feature pages, /your-data): the same wire, routed by data attributes.
+ * [data-th-start] starts it (the hero kicker), every [data-th] puts a dot on the rail at its middle,
+ * every [data-th-branch] gets a short branch into its top (wide screens only), and the line ends
+ * turning right into [data-th-end] or the App Store button.
+ */
+function pageRoute(main: HTMLElement): Geo | null {
+  const W = main.clientWidth;
+  const wide = W >= 980;
+  const start = box(main, main.querySelector('[data-th-start]'));
+  const hero = box(main, main.querySelector('[data-th-start]')?.closest('section') ?? null);
+  const end = box(main, main.querySelector('[data-th-end]') ?? main.querySelector('.download .btn'));
+  const wrap = main.querySelector('.wrap') as HTMLElement | null;
+  if (!start || !hero || !end || !wrap) return null;
+  const cl = wrap.getBoundingClientRect().left + parseFloat(getComputedStyle(wrap).paddingLeft);
+  const rail = Math.round(wide ? Math.max(cl / 2, cl - 48) : Math.max(8, cl / 2));
+
+  const main_: Pt[] = wide ? [{ x: start.left - 14, y: start.cy }, { x: rail, y: start.cy }] : [{ x: rail, y: hero.bottom }];
+  const mainNodes: Pt[] = [main_[0]];
+  const marks: { y: number; node: boolean }[] = [];
+  main.querySelectorAll('[data-th]').forEach((e) => { const b = box(main, e); if (b) marks.push({ y: b.cy, node: true }); });
+  const paths: PathSpec[] = [];
+  if (wide) {
+    main.querySelectorAll('[data-th-branch]').forEach((e) => {
+      const b = box(main, e);
+      if (!b) return;
+      const y = b.top - 32;
+      marks.push({ y, node: false });
+      paths.push({ pts: [{ x: rail, y }, { x: b.cx, y }, { x: b.cx, y: b.top }], nodes: [{ x: b.cx, y: b.top }] });
+    });
+  }
+  marks.sort((a, b) => a.y - b.y).forEach((m) => {
+    if (m.y <= main_[main_.length - 1].y || m.y >= end.cy) return;
+    main_.push({ x: rail, y: m.y });
+    if (m.node) mainNodes.push({ x: rail, y: m.y });
+  });
+  main_.push({ x: rail, y: end.cy }, { x: end.left - 10, y: end.cy });
+  mainNodes.push({ x: end.left - 10, y: end.cy });
+  paths.unshift({ pts: main_, nodes: mainNodes, main: true });
+  return { w: W, h: main.scrollHeight, paths: paths.map((p) => ({ d: roundedPath(p.pts), nodes: p.nodes, main: p.main })) };
+}
+
+export function Thread({ kind = 'home' }: { kind?: 'home' | 'page' }) {
   const svg = useRef<SVGSVGElement>(null);
   const [geo, setGeo] = useState<Geo | null>(null);
 
@@ -127,13 +169,13 @@ export function Thread() {
     const main = svg.current?.parentElement as HTMLElement | null;
     if (!main) return;
     let raf = 0;
-    const measure = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setGeo(route(main))); };
+    const measure = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setGeo(kind === 'page' ? pageRoute(main) : route(main))); };
     measure();
     const ro = new ResizeObserver(measure); ro.observe(main);
     window.addEventListener('resize', measure);
     document.fonts?.ready.then(measure);
     return () => { cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener('resize', measure); };
-  }, []);
+  }, [kind]);
 
   // Draw with scroll.
   useEffect(() => {

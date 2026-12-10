@@ -1,3 +1,4 @@
+import { HeroIn } from '@/components/HeroIn';
 import type { Metadata } from 'next';
 import { dicts, SITE_PUBLIC, type Lang } from '@/lib/content';
 import { POLICY, CONTACT_EMAIL } from '@/lib/privacy';
@@ -47,8 +48,8 @@ export default async function PrivacyPage({ params }: { params: Promise<{ lang: 
           <MeshGradient {...NIGHT} speed={0.6} />
           <div className="wrap policy-hero-inner">
             <div className="policy-hero-copy">
-              <p className="kicker">{pt ? 'Privacidade' : 'Privacy'}</p>
-              <h1 className="h2">{pt ? 'Política de privacidade' : 'Privacy policy'}</h1>
+              <HeroIn i={0}><p className="kicker">{pt ? 'Privacidade' : 'Privacy'}</p></HeroIn>
+              <HeroIn i={1}><h1 className="h2">{pt ? 'Política de privacidade' : 'Privacy policy'}</h1></HeroIn>
               <p className="lead">{pt ? 'Seus dados financeiros ficam no seu aparelho. Aqui está, em detalhes, o que sai dele e por quê.' : 'Your financial data stays on your device. Here is, in detail, what leaves it and why.'}</p>
               <div className="policy-meta">
                 <p className="policy-dates">{pt ? 'Atualizada em' : 'Last updated'} {P.updated}</p>
@@ -56,11 +57,11 @@ export default async function PrivacyPage({ params }: { params: Promise<{ lang: 
               </div>
             </div>
             {summary && (
-              <aside className="policy-summary">
+              <HeroIn i={3} drift className="policy-summary-wrap"><aside className="policy-summary">
                 <span className="policy-summary-mark" aria-hidden="true"><Mark size={26} tone="dark" /></span>
                 <p>{summary}</p>
                 <a href={`/${lang}/your-data`}>{pt ? 'Ver o resumo visual' : 'See the visual summary'} <Arrow size={16} /></a>
-              </aside>
+              </aside></HeroIn>
             )}
           </div>
         </section>

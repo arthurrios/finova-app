@@ -1090,3 +1090,55 @@ a.fm-item:hover { background: var(--gray100); }
 .fv-sync-mark { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); opacity: 0.6; }
 .fp-hero-visual .fv-panel { box-shadow: 0 32px 80px rgba(0, 0, 0, 0.35); }
 @media (max-width: 520px) { .fv-panel { padding: 18px; } .fv-fx-legs { grid-template-columns: minmax(0, 1fr); } .fv-fx-arrow { transform: rotate(90deg); justify-self: center; } .fp-hero-visual { padding-bottom: 40px; } }
+
+/* Home privacy section on a light background, so it does not merge with the dark "New in 2.0" below it */
+.safe.is-light { background: #F4E2F5; color: var(--gray700); }
+.safe.is-light .kicker { color: var(--magenta-ink); opacity: 1; }
+.safe.is-light .lead { color: var(--gray500); }
+.safe.is-light .safe-map, .safe.is-light .safe-pillars li { background: rgba(255, 255, 255, 0.78); border-color: var(--line); box-shadow: 0 24px 60px rgba(15, 15, 15, 0.06); }
+.safe.is-light .safe-pillars p { color: var(--gray500); }
+.safe.is-light .safe-tag { border-color: rgba(165, 47, 168, 0.35); color: var(--magenta-ink); }
+.safe.is-light .safe-soon { background: rgba(218, 75, 221, 0.06); }
+.safe.is-light .safe-soon p { color: var(--gray600); }
+.safe.is-light .safe-leaves { color: var(--gray500); }
+.safe.is-light .safe-leaves a { color: var(--magenta-ink); }
+.safe.is-light .sm-node { color: var(--gray600); }
+.safe.is-light .sm-node small { color: var(--gray400); }
+.safe.is-light .sm-box { background: var(--gray100); border-color: var(--line); color: var(--gray700); }
+.safe.is-light .sm-box.on { background: #fff; }
+.safe.is-light .sm-box.off { background: transparent; border-color: var(--gray300); }
+.safe.is-light .sm-box.soon { background: transparent; border-color: rgba(218, 75, 221, 0.6); color: var(--magenta-ink); }
+.safe.is-light .sm-phone, .safe.is-light .sm-cut { color: var(--gray700); }
+.safe.is-light .sm-in i { background: linear-gradient(90deg, var(--gray300), #DA4BDD); }
+.safe.is-light .sm-in em, .safe.is-light .sm-soon { color: var(--magenta-ink) !important; }
+.safe.is-light .sm-cut i { border-top-color: var(--gray300); }
+.safe.is-light .sm-cut svg { background: #fff; }
+
+/* The data map moves: the PDF flows into the phone; data heading to a server stops at the X; the line to your own cloud flows. */
+.sm-box { position: relative; }
+.sm-packet { position: absolute; top: 50%; left: 0; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: #DA4BDD; box-shadow: 0 0 0 4px rgba(218, 75, 221, 0.22); animation: sm-flow 2.6s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+@keyframes sm-flow { 0% { left: 0; opacity: 0; } 15% { opacity: 1; } 80% { opacity: 1; } 100% { left: calc(100% - 8px); opacity: 0; } }
+.sm-cut .sm-packet { background: #A1A2A1; box-shadow: 0 0 0 4px rgba(161, 162, 161, 0.2); animation: sm-block 2.6s 1.3s ease-in infinite; opacity: 0; }
+.sm-cut svg { z-index: 1; }
+@keyframes sm-block { 0% { left: 0; opacity: 0; transform: scale(1); } 15% { opacity: 1; } 50% { left: calc(50% - 12px); opacity: 1; transform: scale(1); } 65% { left: calc(50% - 12px); opacity: 0; transform: scale(0.2); } 100% { left: calc(50% - 12px); opacity: 0; } }
+.sm-box.on::after { content: ''; position: absolute; inset: -8px; border-radius: 28px; border: 2px solid rgba(218, 75, 221, 0.45); animation: sm-ping 2.6s 1.9s ease-out infinite; opacity: 0; }
+@keyframes sm-ping { 0% { transform: scale(0.9); opacity: 0.9; } 100% { transform: scale(1.35); opacity: 0; } }
+.sm-down i { border: 0; width: 2px; margin-left: -1px; background: repeating-linear-gradient(180deg, rgba(218, 75, 221, 0.75) 0 6px, transparent 6px 12px); background-size: 2px 12px; animation: sm-dash 0.9s linear infinite; }
+@keyframes sm-dash { to { background-position: 0 12px; } }
+@media (prefers-reduced-motion: reduce) { .sm-packet, .sm-box.on::after, .sm-down i { animation: none; } .sm-packet { display: none; } }
+
+/* Sync drawing: data flows between each phone and your own cloud */
+.yd-sync-cloud::before, .yd-sync-cloud::after { border-top: 0; height: 2px; margin-top: -1px; background: repeating-linear-gradient(90deg, rgba(230, 138, 232, 0.85) 0 6px, transparent 6px 12px); background-size: 12px 2px; animation: yd-flow-r 0.9s linear infinite; }
+.yd-sync-cloud::after { animation-name: yd-flow-l; }
+@keyframes yd-flow-r { to { background-position: 12px 0; } }
+@keyframes yd-flow-l { to { background-position: -12px 0; } }
+.yd-sync-cloud svg { animation: yd-float 4s ease-in-out infinite; }
+@keyframes yd-float { 50% { transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .yd-sync-cloud::before, .yd-sync-cloud::after, .yd-sync-cloud svg { animation: none; } }
+
+/* Inner-page heroes: the picture floats gently; wrappers keep the grid placement of what they hold */
+.fp-hero-shot-wrap { justify-self: center; align-self: end; }
+.fp-hero-shot { animation: fp-float 7s ease-in-out infinite; }
+@keyframes fp-float { 50% { transform: translateY(-10px) rotate(-0.6deg); } }
+.policy-summary-wrap { min-width: 0; align-self: center; }
+@media (prefers-reduced-motion: reduce) { .fp-hero-shot { animation: none; } }

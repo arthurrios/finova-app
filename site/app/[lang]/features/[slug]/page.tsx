@@ -12,6 +12,8 @@ import { FeatureIcon } from '@/components/FeatureIcon';
 import { Check } from '@/components/icons';
 import { Reveal } from '@/components/Reveal';
 import { FeatureVisual } from '@/components/FeatureVisuals';
+import { Thread } from '@/components/Thread';
+import { HeroIn } from '@/components/HeroIn';
 
 // The hero's "night" colours (PALETTES.night). Copied: a server page cannot read a value from a client file.
 const NIGHT = { base: '#0F0F0F', colors: ['#DA4BDD', '#6E1F70', '#2D2D2D', '#B23BB5', '#160816'] };
@@ -63,31 +65,31 @@ export default async function FeaturePage({ params }: { params: Promise<{ lang: 
           <MeshGradient {...NIGHT} speed={0.6} />
           <div className={`wrap fp-hero-inner ${P.heroShot || P.heroVisual ? '' : 'fp-hero-text'}`}>
             <div className="fp-hero-copy">
-              <p className="kicker"><FeatureIcon name={meta.icon} size={16} /> {P.kicker}{status && <span className="safe-badge">{status}</span>}</p>
-              <h1 className="h2">{P.title}</h1>
-              <p className="lead">{P.problem}</p>
+              <HeroIn i={0}><p className="kicker" data-th-start><FeatureIcon name={meta.icon} size={16} /> {P.kicker}{status && <span className="safe-badge">{status}</span>}</p></HeroIn>
+              <HeroIn i={1}><h1 className="h2">{P.title}</h1></HeroIn>
+              <HeroIn i={2}><p className="lead">{P.problem}</p></HeroIn>
             </div>
-            {P.heroShot && <Shot lang={lang} name={P.heroShot} alt={P.heroAlt ?? ''} className="fp-hero-shot" />}
-            {P.heroVisual && <div className="fp-hero-visual"><FeatureVisual name={P.heroVisual} lang={l} /></div>}
+            {P.heroShot && <HeroIn i={3} drift className="fp-hero-shot-wrap"><Shot lang={lang} name={P.heroShot} alt={P.heroAlt ?? ''} className="fp-hero-shot" /></HeroIn>}
+            {P.heroVisual && <HeroIn i={3} drift className="fp-hero-visual"><FeatureVisual name={P.heroVisual} lang={l} /></HeroIn>}
           </div>
         </section>
 
         <Reveal className="wrap fp-story">
-          <p className="kicker">{P.story.title}</p>
+          <p className="kicker" data-th>{P.story.title}</p>
           {P.story.body.map((t) => <p key={t} className="fp-story-text">{t}</p>)}
         </Reveal>
 
         <section className="wrap fp-steps" aria-labelledby="fp-steps-title">
-          <h2 className="h2" id="fp-steps-title">{P.stepsTitle}</h2>
+          <h2 className="h2" id="fp-steps-title" data-th>{P.stepsTitle}</h2>
           <ol>
             {P.steps.map((s, i) => (
               <Reveal as="li" key={s.title} className="fp-step">
                 <div className="fp-step-copy">
-                  <span className="fp-num" aria-hidden="true">{i + 1}</span>
+                  <span className="fp-num" aria-hidden="true" data-th>{i + 1}</span>
                   <h3>{s.title}</h3>
                   <p>{s.body}</p>
                 </div>
-                <div className="fp-step-visual">
+                <div className="fp-step-visual" data-th-branch>
                   {s.visual === 'installments' ? <InstallmentsCard d={d} />
                     : s.visual === 'drawn' ? <div className="fp-drawn"><FeatureVisual name={s.drawn!} lang={l} /></div>
                     : <Shot lang={lang} name={s.shot!} alt={s.alt ?? ''} callouts={s.callouts} crop={s.crop} />}
@@ -100,14 +102,14 @@ export default async function FeaturePage({ params }: { params: Promise<{ lang: 
         <section className="fp-extras">
           <MeshGradient {...NIGHT} speed={0.4} />
           <div className="wrap">
-            <h2 className="h2">{P.extras.title}</h2>
+            <h2 className="h2" data-th>{P.extras.title}</h2>
             <ul>{P.extras.items.map((t, i) => <Reveal as="li" key={t} delay={i * 0.06}><span className="safe-check"><Check size={14} /></span>{t}</Reveal>)}</ul>
           </div>
         </section>
 
         {others.length > 0 && (
           <nav className="wrap fp-more" aria-label={pt ? 'Outros recursos' : 'Other features'}>
-            <p className="kicker">{pt ? 'Veja também' : 'See also'}</p>
+            <p className="kicker" data-th>{pt ? 'Veja também' : 'See also'}</p>
             <div className="fp-more-grid">
               {others.map((f) => (
                 <a key={f.slug} href={f.href ? `/${lang}/${f.href}` : `/${lang}/features/${f.slug}`} className="fp-more-card">
@@ -121,6 +123,7 @@ export default async function FeaturePage({ params }: { params: Promise<{ lang: 
         )}
 
         <Download d={d} />
+        <Thread kind="page" />
       </main>
       <Footer d={d} />
     </HideProvider>

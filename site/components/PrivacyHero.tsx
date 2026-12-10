@@ -24,8 +24,8 @@ export function PrivacyHero({ d }: { d: Dict }) {
   });
 
   return (
-    <section className="safe" id="privacy">
-      <MeshGradient {...PALETTES.night} speed={0.5} />
+    <section className="safe is-light" id="privacy">
+      <MeshGradient {...PALETTES.blush} speed={0.5} />
       <div className="wrap safe-inner">
         <div className="safe-top">
           <motion.div className="safe-copy" {...rise(0)}>
@@ -73,12 +73,12 @@ export function SafeMap({ lang }: { lang: 'pt' | 'en' }) {
         <div className="sm-box"><File size={22} /></div>
         <span>{c.diagram.bank}</span>
       </div>
-      <div className="sm-link sm-in"><i /><em>{c.diagram.pdf}</em></div>
+      <div className="sm-link sm-in"><i /><b className="sm-packet" /><em>{c.diagram.pdf}</em></div>
       <div className="sm-node sm-phone">
         <div className="sm-box on"><Mark size={36} tone="dark" /></div>
         <span>{c.diagram.phone}</span>
       </div>
-      <div className="sm-link sm-cut"><i /><X size={16} /></div>
+      <div className="sm-link sm-cut"><i /><b className="sm-packet" /><X size={16} /></div>
       <div className="sm-node sm-server">
         <div className="sm-box off" />
         <span>{c.diagram.server}<br /><small>{c.diagram.none}</small></span>
