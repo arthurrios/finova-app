@@ -73,22 +73,16 @@ final class SyncProgressWindow {
 }
 
 private final class SyncProgressViewController: UIViewController {
-    private let icon = UIImageView()
+    private let hero = SyncCloudHero()
     private let titleLabel = UILabel()
     private let detailLabel = UILabel()
-    private let progressBar = UIProgressView(progressViewStyle: .default)
-    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let progressBar = SyncProgressBar()
     private let noteLabel = UILabel()
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = Colors.gray100
         view.accessibilityViewIsModal = true
-
-        icon.image = UIImage(systemName: "icloud.and.arrow.down")
-        icon.tintColor = Colors.mainMagenta
-        icon.contentMode = .scaleAspectFit
-        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 44, weight: .regular)
 
         titleLabel.font = Fonts.titleMD.font
         titleLabel.textColor = Colors.gray700
@@ -100,49 +94,286 @@ private final class SyncProgressViewController: UIViewController {
         detailLabel.textAlignment = .center
         detailLabel.numberOfLines = 0
 
-        progressBar.progressTintColor = Colors.mainMagenta
-        progressBar.trackTintColor = Colors.gray300
-
-        spinner.color = Colors.mainMagenta
-        spinner.hidesWhenStopped = true
-
         noteLabel.font = Fonts.textXS.font
         noteLabel.textColor = Colors.gray400
         noteLabel.textAlignment = .center
         noteLabel.numberOfLines = 0
         noteLabel.text = "sync.progress.note".localized
 
-        let stack = UIStackView(arrangedSubviews: [icon, titleLabel, detailLabel, progressBar, spinner, noteLabel])
+        let stack = UIStackView(arrangedSubviews: [hero, titleLabel, detailLabel, progressBar, noteLabel])
         stack.axis = .vertical
         stack.alignment = .fill
         stack.spacing = Metrics.spacing3
-        stack.setCustomSpacing(Metrics.spacing5, after: icon)
+        stack.setCustomSpacing(Metrics.spacing6, after: hero)
         stack.setCustomSpacing(Metrics.spacing5, after: detailLabel)
-        stack.setCustomSpacing(Metrics.spacing5, after: spinner)
+        stack.setCustomSpacing(Metrics.spacing5, after: progressBar)
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
             stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             stack.widthAnchor.constraint(equalToConstant: 280),
-            progressBar.heightAnchor.constraint(equalToConstant: 6),
+            hero.heightAnchor.constraint(equalToConstant: 132),
+            progressBar.heightAnchor.constraint(equalToConstant: 8),
         ])
-        progressBar.layer.cornerRadius = 3
-        progressBar.clipsToBounds = true
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        hero.startAnimating()
+        progressBar.startAnimating()
     }
 
     func apply(_ display: SyncProgressDisplay) {
         loadViewIfNeeded()
-        titleLabel.text = display.title
-        detailLabel.text = display.detail
-        if let fraction = display.fraction {
-            spinner.stopAnimating()
-            progressBar.isHidden = false
-            progressBar.setProgress(Float(fraction), animated: true)
-        } else {
-            progressBar.isHidden = true
-            spinner.startAnimating()
+        if titleLabel.text != display.title {
+            titleLabel.fade(to: display.title)
         }
+        if detailLabel.text != display.detail {
+            // The count rolls up like a ticker instead of jumping.
+            detailLabel.roll(to: display.detail)
+        }
+        progressBar.setFraction(display.fraction)
         UIAccessibility.post(notification: .layoutChanged, argument: detailLabel)
+    }
+}
+
+private extension UILabel {
+    func fade(to text: String) {
+        let transition = CATransition()
+        transition.type = .fade
+        transition.duration = 0.25
+        layer.add(transition, forKey: "text")
+        self.text = text
+    }
+
+    func roll(to text: String) {
+        guard !UIAccessibility.isReduceMotionEnabled, self.text != nil else { self.text = text; return }
+        let transition = CATransition()
+        transition.type = .push
+        transition.subtype = .fromTop
+        transition.duration = 0.18
+        transition.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.add(transition, forKey: "text")
+        self.text = text
+    }
+}
+
+/// The cloud at the top: a breathing magenta glow, a comet ring that orbits the cloud, and the
+/// cloud's arrow bouncing down. Everything stays still with Reduce Motion on.
+private final class SyncCloudHero: UIView {
+    private let glow = CAGradientLayer()
+    private let track = CAShapeLayer()
+    private let comet = CAShapeLayer()
+    private let cometHead = CAShapeLayer()
+    private let orbit = CALayer()
+    private let icon = UIImageView()
+    private let ringSize: CGFloat = 112
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isAccessibilityElement = false
+
+        glow.type = .radial
+        glow.colors = [Colors.mainMagenta.withAlphaComponent(0.28).cgColor,
+                       Colors.mainMagenta.withAlphaComponent(0.08).cgColor,
+                       Colors.mainMagenta.withAlphaComponent(0).cgColor]
+        glow.locations = [0, 0.55, 1]
+        glow.startPoint = CGPoint(x: 0.5, y: 0.5)
+        glow.endPoint = CGPoint(x: 1, y: 1)
+        layer.addSublayer(glow)
+
+        track.fillColor = UIColor.clear.cgColor
+        track.strokeColor = Colors.mainMagenta.withAlphaComponent(0.12).cgColor
+        track.lineWidth = 2
+        layer.addSublayer(track)
+
+        comet.fillColor = UIColor.clear.cgColor
+        comet.strokeColor = Colors.mainMagenta.cgColor
+        comet.lineWidth = 2.5
+        comet.lineCap = .round
+        comet.strokeStart = 0
+        comet.strokeEnd = 0.22
+        cometHead.fillColor = Colors.mainMagenta.cgColor
+        cometHead.shadowColor = Colors.mainMagenta.cgColor
+        cometHead.shadowOpacity = 0.9
+        cometHead.shadowRadius = 4
+        cometHead.shadowOffset = .zero
+        orbit.addSublayer(comet)
+        orbit.addSublayer(cometHead)
+        layer.addSublayer(orbit)
+
+        icon.image = UIImage(systemName: "icloud.and.arrow.down")
+        icon.tintColor = Colors.mainMagenta
+        icon.contentMode = .scaleAspectFit
+        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 44, weight: .regular)
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(icon)
+        NSLayoutConstraint.activate([
+            icon.centerXAnchor.constraint(equalTo: centerXAnchor),
+            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let glowSize = ringSize * 1.7
+        glow.frame = CGRect(x: center.x - glowSize / 2, y: center.y - glowSize / 2, width: glowSize, height: glowSize)
+
+        let ringRect = CGRect(x: center.x - ringSize / 2, y: center.y - ringSize / 2, width: ringSize, height: ringSize)
+        orbit.frame = ringRect
+        let local = CGRect(origin: .zero, size: ringRect.size)
+        track.frame = ringRect
+        track.path = UIBezierPath(ovalIn: local).cgPath
+        let circle = UIBezierPath(arcCenter: CGPoint(x: local.midX, y: local.midY), radius: ringSize / 2,
+                                  startAngle: -.pi / 2, endAngle: 1.5 * .pi, clockwise: true)
+        comet.frame = local
+        comet.path = circle.cgPath
+        // The head sits where the comet's stroke ends (22 % of the way round).
+        let headAngle = -CGFloat.pi / 2 + 0.22 * 2 * .pi
+        let head = CGPoint(x: local.midX + cos(headAngle) * ringSize / 2, y: local.midY + sin(headAngle) * ringSize / 2)
+        cometHead.path = UIBezierPath(ovalIn: CGRect(x: head.x - 3, y: head.y - 3, width: 6, height: 6)).cgPath
+    }
+
+    func startAnimating() {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+        spin.toValue = Double.pi * 2
+        spin.duration = 1.8
+        spin.repeatCount = .infinity
+        spin.isRemovedOnCompletion = false
+        orbit.add(spin, forKey: "spin")
+
+        // The comet's tail stretches and shrinks as it goes round.
+        let tail = CABasicAnimation(keyPath: "strokeStart")
+        tail.fromValue = 0.16
+        tail.toValue = 0
+        tail.duration = 0.9
+        tail.autoreverses = true
+        tail.repeatCount = .infinity
+        tail.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        tail.isRemovedOnCompletion = false
+        comet.add(tail, forKey: "tail")
+
+        let breathe = CAAnimationGroup()
+        let scale = CABasicAnimation(keyPath: "transform.scale")
+        scale.fromValue = 0.86
+        scale.toValue = 1.08
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.55
+        fade.toValue = 1
+        breathe.animations = [scale, fade]
+        breathe.duration = 1.6
+        breathe.autoreverses = true
+        breathe.repeatCount = .infinity
+        breathe.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        breathe.isRemovedOnCompletion = false
+        glow.add(breathe, forKey: "breathe")
+
+        if #available(iOS 18.0, *) {
+            icon.addSymbolEffect(.bounce.down.byLayer, options: .repeat(.periodic(delay: 0.7)))
+        } else {
+            icon.addSymbolEffect(.pulse.byLayer, options: .repeating)
+        }
+    }
+}
+
+/// A rounded bar with a magenta gradient fill that springs to each new value and a light sheen
+/// that sweeps across it. With no total yet it shows a gliding segment instead.
+private final class SyncProgressBar: UIView {
+    private let fill = CAGradientLayer()
+    private let sheen = CAGradientLayer()
+    private var fraction: Double?
+    private var animating = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = Colors.gray300
+        clipsToBounds = true
+        isAccessibilityElement = true
+        accessibilityTraits = .updatesFrequently
+
+        fill.colors = [Colors.mainMagenta.withAlphaComponent(0.75).cgColor, Colors.mainMagenta.cgColor]
+        fill.startPoint = CGPoint(x: 0, y: 0.5)
+        fill.endPoint = CGPoint(x: 1, y: 0.5)
+        fill.masksToBounds = true
+        layer.addSublayer(fill)
+
+        sheen.colors = [UIColor.white.withAlphaComponent(0).cgColor,
+                        UIColor.white.withAlphaComponent(0.55).cgColor,
+                        UIColor.white.withAlphaComponent(0).cgColor]
+        sheen.startPoint = CGPoint(x: 0, y: 0.5)
+        sheen.endPoint = CGPoint(x: 1, y: 0.5)
+        sheen.locations = [-0.6, -0.3, 0]
+        fill.addSublayer(sheen)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.cornerRadius = bounds.height / 2
+        fill.cornerRadius = bounds.height / 2
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layoutFill()
+        CATransaction.commit()
+    }
+
+    func startAnimating() {
+        animating = true
+        restartLoops()
+    }
+
+    func setFraction(_ value: Double?) {
+        let wasIndeterminate = fraction == nil
+        fraction = value.map { min(1, max(0, $0)) }
+        accessibilityValue = fraction.map { "\(Int($0 * 100))%" }
+        if wasIndeterminate != (fraction == nil) { restartLoops() }
+        guard bounds.width > 0 else { return }
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.45)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1))
+        layoutFill()
+        CATransaction.commit()
+    }
+
+    private func layoutFill() {
+        let width = bounds.width
+        if let fraction {
+            fill.frame = CGRect(x: 0, y: 0, width: max(bounds.height, width * fraction), height: bounds.height)
+        } else {
+            fill.frame = CGRect(x: 0, y: 0, width: width * 0.32, height: bounds.height)
+        }
+        sheen.frame = fill.bounds
+    }
+
+    private func restartLoops() {
+        fill.removeAnimation(forKey: "glide")
+        sheen.removeAnimation(forKey: "sweep")
+        guard animating, !UIAccessibility.isReduceMotionEnabled else { return }
+
+        let sweep = CABasicAnimation(keyPath: "locations")
+        sweep.fromValue = [-0.6, -0.3, 0]
+        sweep.toValue = [1, 1.3, 1.6]
+        sweep.duration = 1.4
+        sweep.repeatCount = .infinity
+        sweep.isRemovedOnCompletion = false
+        sheen.add(sweep, forKey: "sweep")
+
+        if fraction == nil {
+            // No total yet: the segment glides from edge to edge.
+            let glide = CABasicAnimation(keyPath: "transform.translation.x")
+            glide.fromValue = -bounds.width * 0.32
+            glide.toValue = bounds.width
+            glide.duration = 1.3
+            glide.repeatCount = .infinity
+            glide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            glide.isRemovedOnCompletion = false
+            fill.add(glide, forKey: "glide")
+        }
     }
 }
