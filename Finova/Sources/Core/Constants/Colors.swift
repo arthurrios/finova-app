@@ -16,7 +16,18 @@ enum Colors {
     static let lowAmber = UIColor(hex: "#F59E0B").withAlphaComponent(0.05)
     static let mainGreen = UIColor(hex: "#1FA342")
     static let brightGreen = UIColor(hex: "#34D399")  // Brighter green for dark backgrounds
-    
+
+    /// The colour of an amount in a place that shows a positive amount green.
+    ///
+    /// Arthur's rule (2026-12-10): wherever a positive amount is green, a negative amount in the
+    /// same place is red, never black or grey. Zero is `neutral`. Places whose amounts are neutral
+    /// for both signs do not use this.
+    static func signedAmount<T: BinaryInteger>(_ value: T, neutral: UIColor = Colors.gray700) -> UIColor {
+        if value > 0 { return mainGreen }
+        if value < 0 { return mainRed }
+        return neutral
+    }
+
     static let lowMagenta = UIColor(red: 220/255, green: 84/255, blue: 222/255, alpha: 0.05)
     static let opaqueWhite = UIColor(red: 249/255, green: 251/255, blue: 249/255, alpha: 0.05)
     

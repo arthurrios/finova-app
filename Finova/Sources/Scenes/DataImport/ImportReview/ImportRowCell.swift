@@ -166,8 +166,9 @@ final class ImportRowCell: UITableViewCell {
 
             let isIncome = parsed.signedCents > 0
             amountLabel.text = (isIncome ? "+" : "-") + abs(parsed.signedCents).currencyString
+            // Income green, so an expense is red (Colors.signedAmount). A skipped row stays grey.
             amountLabel.textColor = isIncluded
-                ? (isIncome ? Colors.mainGreen : Colors.gray700)
+                ? Colors.signedAmount(parsed.signedCents)
                 : Colors.gray400
         } else {
             subtitleLabel.text = row.rawCells.joined(separator: " · ")

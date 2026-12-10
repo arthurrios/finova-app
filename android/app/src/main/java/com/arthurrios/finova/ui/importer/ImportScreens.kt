@@ -765,7 +765,8 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
                     val net = state.netTotal
                     Text(
                         (if (net >= 0) "+" else "-") + Money.format(kotlin.math.abs(net), code),
-                        style = FinovaType.TextSMBold, color = if (net >= 0) FinovaColors.MainGreen else FinovaColors.Gray700,
+                        // Green when the import adds money, red when it takes money out, neutral at zero.
+                        style = FinovaType.TextSMBold, color = FinovaColors.signedAmount(net),
                     )
                 }
             }
@@ -1238,8 +1239,8 @@ private fun ReviewRow(
                             style = FinovaType.TextSMBold,
                             color = when {
                                 !included && mark == null -> FinovaColors.Gray400
-                                isIncome -> FinovaColors.MainGreen
-                                else -> FinovaColors.Gray700
+                                // Income green, so an expense is red. A skipped row stays grey.
+                                else -> FinovaColors.signedAmount(parsed.signedCents)
                             },
                         )
                     }

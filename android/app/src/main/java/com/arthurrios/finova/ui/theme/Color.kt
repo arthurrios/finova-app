@@ -27,4 +27,17 @@ object FinovaColors {
 
     /** The end stop of iOS `Colors.gradientBlack` (Gray700 → this, at 102°). */
     val GradientBlackEnd = Color(0xFF2D2D2D)
+
+    /**
+     * The colour of an amount in a place that shows a positive amount green (iOS `Colors.signedAmount`).
+     *
+     * Arthur's rule (2026-12-10): wherever a positive amount is green, a negative amount in the same
+     * place is red, never black or grey. Zero is [neutral]. Places whose amounts are neutral for both
+     * signs do not use this.
+     */
+    fun signedAmount(value: Long, neutral: Color = Gray700): Color = when {
+        value > 0 -> MainGreen
+        value < 0 -> MainRed
+        else -> neutral
+    }
 }

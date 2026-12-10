@@ -400,7 +400,8 @@ final class ImportReviewView: UIView {
         case .reviewing(let summary, let net, let canApply, let warning, let needsSignDecision):
             summaryLabel.text = summary
             netLabel.text = net.map { ($0 >= 0 ? "+" : "-") + abs($0).currencyString }
-            netLabel.textColor = (net ?? 0) >= 0 ? Colors.mainGreen : Colors.gray700
+            // Green when the import adds money, red when it takes money out, neutral at zero.
+            netLabel.textColor = Colors.signedAmount(net ?? 0)
 
             warningLabel.text = warning
             warningLabel.isHidden = warning == nil
