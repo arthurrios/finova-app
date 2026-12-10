@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.arthurrios.finova.R
@@ -273,7 +274,7 @@ fun DeleteCategoryFlow(category: TransactionCategory, onDone: () -> Unit) {
     inUse?.let { count ->
         AlertDialog(
             onDismissRequest = onDone,
-            title = { Text(stringResource(R.string.categories_delete_inUse_title, categoryName(category, CategoryCatalog.entry(category), context), count)) },
+            title = { Text(pluralStringResource(R.plurals.categories_delete_inUse_title, count, categoryName(category, CategoryCatalog.entry(category), context), count)) },
             text = { Text(stringResource(R.string.categories_delete_inUse_body)) },
             confirmButton = {
                 TextButton(onClick = {

@@ -1096,7 +1096,10 @@
     <string name="categories_hide">Hide</string>
     <string name="categories_show">Show</string>
     <string name="categories_delete">Delete</string>
-    <string name="categories_delete_inUse_title">%1$s is used %2$d times</string>
+    <plurals name="categories_delete_inUse_title">
+        <item quantity="one">%1$s is used once</item>
+        <item quantity="other">%1$s is used %2$d times</item>
+    </plurals>
     <string name="categories_delete_inUse_body">You can\'t delete a category that has transactions or budgets. Hide it instead? Your totals stay the same.</string>
     <string name="categories_unknown">Unknown category</string>
     <string name="categories_edit_nameIn_format">Name in %s</string>

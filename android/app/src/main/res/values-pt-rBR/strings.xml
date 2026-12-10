@@ -1091,7 +1091,11 @@
     <string name="categories_hide">Ocultar</string>
     <string name="categories_show">Mostrar</string>
     <string name="categories_delete">Excluir</string>
-    <string name="categories_delete_inUse_title">%1$s é usada %2$d vezes</string>
+    <plurals name="categories_delete_inUse_title">
+        <item quantity="one">%1$s é usada %2$d vez</item>
+        <item quantity="many">%1$s é usada %2$d vezes</item>
+        <item quantity="other">%1$s é usada %2$d vezes</item>
+    </plurals>
     <string name="categories_delete_inUse_body">Não é possível excluir uma categoria com transações ou orçamentos. Ocultar? Seus totais continuam iguais.</string>
     <string name="categories_unknown">Categoria desconhecida</string>
     <string name="categories_edit_nameIn_format">Nome em %s</string>
