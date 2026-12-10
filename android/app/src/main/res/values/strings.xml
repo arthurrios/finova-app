@@ -1043,6 +1043,8 @@
     <string name="budgets_follow_income_fixed_month_rejoin">Follow income again</string>
     <string name="budgets_follow_income_hint">Each month\'s budget is %d%% of its income. A budget you save below stays fixed for that month.</string>
     <string name="budgets_follow_income_no_income">Add your income to set this budget</string>
+    <string name="fx_day_today">today</string>
+    <string name="fx_day_yesterday">yesterday</string>
     <string name="budgets_follow_income_percent">Percent of income</string>
     <string name="budgets_follow_income_percent_other">Other…</string>
     <string name="budgets_follow_income_percent_range">Type a whole number from %1$d to %2$d.</string>

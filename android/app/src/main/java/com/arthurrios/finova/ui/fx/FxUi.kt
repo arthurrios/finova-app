@@ -102,14 +102,33 @@ object FxFormat {
     fun shortTime(epochSeconds: Long): String =
         Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault())
             .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(Locale.getDefault()))
+
+    /** "hoje 08:30", "ontem 08:30", or "26/11 08:30" for an older quote. Port of iOS dayAndTime. */
+    fun dayAndTime(
+        epochSeconds: Long,
+        today: String,
+        yesterday: String,
+        now: java.time.LocalDate = java.time.LocalDate.now(),
+    ): String {
+        val day = Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).toLocalDate()
+        val label = when (day) {
+            now -> today
+            now.minusDays(1) -> yesterday
+            else -> shortDate(epochSeconds)
+        }
+        return label + " " + shortTime(epochSeconds)
+    }
 }
 
-/** "Market rate · 18:59" for a live quote, "ECB, 26/11" for the fallback. */
+/** "Market rate · today 18:59" for a live quote, "ECB, 26/11" for the fallback. */
 @Composable
 fun fxSourceText(quote: FxQuote): String {
     val at = quote.quotedAt
     return if (quote.source == FxSource.Market && at != null) {
-        stringResource(R.string.fx_source_market, FxFormat.shortTime(at))
+        stringResource(
+            R.string.fx_source_market,
+            FxFormat.dayAndTime(at, stringResource(R.string.fx_day_today), stringResource(R.string.fx_day_yesterday)),
+        )
     } else {
         stringResource(R.string.fx_hint_ecb, FxDay.epoch(quote.date)?.let(FxFormat::shortDate) ?: quote.date)
     }
