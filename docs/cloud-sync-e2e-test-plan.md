@@ -40,11 +40,13 @@ Use simulators that already exist and that other sessions are not using:
 
 | Role | Simulator | Id |
 |---|---|---|
-| Device A | iPhone 18 Pro Max | `E6706A50-3226-47CB-A725-8A61252473CF` |
+| Device A | iPhone Air | `33BCFEB2-DB7C-4EA5-97CA-3FB4E6F70290` |
 | Device B | iPad Pro 11-inch (M5) | `819CC087-40D6-4623-B7FA-6BA4C5B80363` |
-| Device C (3-device cases only) | iPhone Air | `33BCFEB2-DB7C-4EA5-97CA-3FB4E6F70290` |
+| Device C (3-device cases only) | iPad mini (A20 Pro) | `C7E1A0AB-F3CD-4F3F-BCD8-FD712C6FC27C` |
 
-Do not use the booted Duo simulators or the iPad Pro 13-inch. Other sessions use them.
+Do not use the iPhone 18 Pro Max `E6706A50…`, the two Duo simulators or the iPad Pro 13-inch
+`C7259E88…`. Other sessions use them (changed 2026-12-10 on the coordinator's request).
+Shut down every simulator you booted when a run ends: the Mac is shared and often overloaded.
 
 ### One-time setup (Arthur, about 15 minutes)
 
