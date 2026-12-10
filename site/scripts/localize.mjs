@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 const out = new URL('../out/', import.meta.url).pathname;
-const pages = { 'index.html': 'pt.html', 'privacy.html': join('pt', 'privacy.html'), 'your-data.html': join('pt', 'your-data.html') };
+const pages = { 'index.html': 'pt.html', 'privacy.html': join('pt', 'privacy.html'), 'your-data.html': join('pt', 'your-data.html'), '404.html': '404.html' };
 const root = join(out, 'localized');
 rmSync(root, { recursive: true, force: true });
 for (const folder of ['ALL_br', 'ALL_pt', 'pt_ALL']) {
