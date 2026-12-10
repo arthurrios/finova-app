@@ -2,8 +2,10 @@ package com.arthurrios.finova.ads
 
 import android.app.Activity
 import android.content.Context
+import android.os.Bundle
 import android.util.Log
 import com.arthurrios.finova.BuildConfig
+import com.google.ads.mediation.admob.AdMobAdapter
 import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdLoader
 import com.google.android.gms.ads.AdRequest
@@ -114,8 +116,18 @@ class AdsController(
                     .build(),
             )
             .build()
-            .loadAd(AdRequest.Builder().build())
+            .loadAd(nonPersonalizedRequest())
     }
+
+    /**
+     * Every ad request asks Google for NON-personalized ads ("npa" = 1), on every Android phone
+     * (Arthur, 2026-12-10). It matches iOS without tracking permission. For US state privacy
+     * laws, [startSdk] also turns on Google's restricted data processing ("gad_rdp").
+     */
+    private fun nonPersonalizedRequest(): AdRequest =
+        AdRequest.Builder()
+            .addNetworkExtrasBundle(AdMobAdapter::class.java, Bundle().apply { putString("npa", "1") })
+            .build()
 
     /** Opens the UMP privacy options form (the Settings "Privacy choices" row). */
     fun showPrivacyOptions(activity: Activity) {
@@ -175,6 +187,11 @@ class AdsController(
     private fun startSdk() {
         if (sdkStarting) return
         sdkStarting = true
+        // Restricted data processing, read by the Mobile Ads SDK when it loads ads. Google's
+        // documented US-state privacy signal (developers.google.com/admob/android/privacy/us-states).
+        // It must be the app's DEFAULT shared preferences ("<package>_preferences").
+        context.getSharedPreferences("${context.packageName}_preferences", Context.MODE_PRIVATE)
+            .edit().putInt("gad_rdp", 1).apply()
         scope.launch {
             withContext(Dispatchers.IO) { MobileAds.initialize(context) {} }
             _ready.value = true
