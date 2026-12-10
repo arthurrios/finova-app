@@ -18,15 +18,30 @@ class MainActivity : FragmentActivity() {
     /** What a tapped notification asked to open; the nav host opens it once signed in. */
     private val notificationTarget = androidx.compose.runtime.mutableStateOf<String?>(null)
 
+    /** True while a restore from Settings → Backups runs. No screen opens the database until it ends. */
+    private val restoring = androidx.compose.runtime.mutableStateOf(false)
+    private var restoreJob: kotlinx.coroutines.Job? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Drop the system launch screen the moment the app draws, with no fade: the Compose
         // splash shows the same picture, and a fade would dim the logo for a moment.
         installSplashScreen().setOnExitAnimationListener { it.remove() }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // A staged restore swaps the database file. That is disk work, so it runs on a background
+        // thread, and every screen waits for it (the dashboard then shows the result).
+        if (appContainer.backupService().hasPendingRestore) {
+            restoring.value = true
+            restoreJob = lifecycleScope.launch {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    appContainer.databases.runPendingRestore(appContainer.currentUid())
+                }
+                restoring.value = false
+            }
+        }
         if (isDebuggable() && savedInstanceState == null) DebugEntry.applyLaunchExtras(intent, appContainer)
         if (isDebuggable() && intent.getBooleanExtra("finova.debug.seed", false)) {
-            lifecycleScope.launch { DebugSeeder.seedIfEmpty(appContainer.financeRepository(), appContainer.allocationRepository(), fx = appContainer.fx, categories = appContainer.categoryRepository()) }
+            lifecycleScope.launch { restoreJob?.join(); DebugSeeder.seedIfEmpty(appContainer.financeRepository(), appContainer.allocationRepository(), fx = appContainer.fx, categories = appContainer.categoryRepository()) }
         }
         // `--ez finova.debug.notify true` runs the morning reminder job now (debug builds).
         if (isDebuggable() && intent.getBooleanExtra("finova.debug.notify", false)) {
@@ -37,7 +52,7 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) readNotificationTap(intent)
         setContent {
             FinovaTheme {
-                FinovaNavHost(
+                if (!restoring.value) FinovaNavHost(
                     startRoute = debugStartRoute(),
                     notificationTarget = notificationTarget.value,
                     onNotificationTargetOpened = { notificationTarget.value = null },
@@ -50,7 +65,7 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         // Foreign-currency income: lock what reached payday (with that day's rate, even after days
         // closed) and move live rows to the newest rate. Also runs on a cold launch.
-        lifecycleScope.launch { appContainer.fx.refresh() }
+        lifecycleScope.launch { restoreJob?.join(); appContainer.fx.refresh() }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
