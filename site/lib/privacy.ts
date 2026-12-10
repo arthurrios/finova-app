@@ -331,6 +331,7 @@ export const SYNC_POLICY_DRAFT: Record<'pt' | 'en', Block[]> = {
     { t: 'p', text: 'Sync is linked to your Nituva account (your Firebase user ID). Your Apple ID or Google account is used only to store the copy. The app’s Sync settings show which account is used.' },
     { t: 'p', text: 'So that Nituva Plus works on both iPhone and Android, the app can keep a small record in your Google Drive space that says your Plus plan is active until a date.' },
     { t: 'p', text: 'Turning sync off or ending Nituva Plus does not delete the copy in your iCloud or Google Drive. You can delete it yourself.' },
+    { t: 'p', text: 'Deleting your Nituva account also deletes the sync copy in your iCloud or Google Drive.' },
   ],
   pt: [
     { t: 'h3', text: 'Sincronização com o Nituva Plus (rascunho)' },
@@ -339,6 +340,7 @@ export const SYNC_POLICY_DRAFT: Record<'pt' | 'en', Block[]> = {
     { t: 'p', text: 'A sincronização é ligada à sua conta do Nituva (o seu identificador no Firebase). O seu Apple ID ou a sua conta Google serve só para guardar a cópia. Os ajustes de sincronização do app mostram qual conta é usada.' },
     { t: 'p', text: 'Para o Nituva Plus funcionar no iPhone e no Android, o app pode guardar um pequeno registro no espaço do seu Google Drive, dizendo até que data o seu plano Plus está ativo.' },
     { t: 'p', text: 'Desligar a sincronização ou encerrar o Nituva Plus não apaga a cópia no seu iCloud ou Google Drive. Você pode apagar essa cópia quando quiser.' },
+    { t: 'p', text: 'Excluir a sua conta do Nituva também apaga a cópia da sincronização no seu iCloud ou Google Drive.' },
   ],
 };
 // Off by default: section 2 still says the app has no cloud sync. Set to true to read the draft in place.
