@@ -55,7 +55,7 @@ export const STATUS_LABEL: Record<Status, Record<L, string>> = {
   plus: { pt: 'Em breve no Nituva Plus', en: 'Coming soon with Nituva Plus' },
 };
 
-export type Step = { title: string; body: string; visual: 'shot' | 'installments'; shot?: string; alt?: string };
+export type Step = { title: string; body: string; visual: 'shot' | 'installments'; shot?: string; alt?: string; callouts?: string[] };
 export type FeaturePage = {
   kicker: string;
   title: string;
@@ -85,9 +85,9 @@ export const PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'Como o Nituva resolve',
       steps: [
-        { visual: 'shot', shot: 'installments', title: 'Lance a compra uma vez', body: 'Escolha o cartão e o número de parcelas. O Nituva cria as 12 parcelas, mostra o valor total e a data da última.', alt: 'Detalhes do celular novo: R$ 799,91, parcela 4 de 12, valor total R$ 9.599,00, última parcela em 13/08/2027' },
+        { visual: 'shot', shot: 'installments', callouts: ['Parcela 4 de 12', 'Última em 13/08/2027'], title: 'Lance a compra uma vez', body: 'Escolha o cartão e o número de parcelas. O Nituva cria as 12 parcelas, mostra o valor total e a data da última.', alt: 'Detalhes do celular novo: R$ 799,91, parcela 4 de 12, valor total R$ 9.599,00, última parcela em 13/08/2027' },
         { visual: 'installments', title: 'Cada parcela cai no mês certo', body: 'Cada parcela entra na fatura do mês dela, de setembro a agosto. Você vê o que já passou e o que ainda vem.' },
-        { visual: 'shot', shot: 'statement', title: 'Veja a fatura antes de fechar', body: 'A fatura junta as parcelas e os outros gastos do cartão, com fechamento, vencimento e total. Pague ou marque como paga quando quiser.', alt: 'Fatura com o celular 4/12, as passagens 3/6, o fone 2/5 e a academia, que se repete todo mês' },
+        { visual: 'shot', shot: 'statement', callouts: ['Vence 13/12', 'Total R$ 1.799,49'], title: 'Veja a fatura antes de fechar', body: 'A fatura junta as parcelas e os outros gastos do cartão, com fechamento, vencimento e total. Pague ou marque como paga quando quiser.', alt: 'Fatura com o celular 4/12, as passagens 3/6, o fone 2/5 e a academia, que se repete todo mês' },
       ],
       extras: {
         title: 'Também aqui',
@@ -114,9 +114,9 @@ export const PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'How Nituva solves it',
       steps: [
-        { visual: 'shot', shot: 'installments', title: 'Add the purchase once', body: 'Pick the card and the number of installments. Nituva creates all 12, and shows the total and the date of the last one.', alt: 'The new phone in detail: $99.91, installment 4 of 12, the total amount and the last installment date' },
+        { visual: 'shot', shot: 'installments', callouts: ['Installment 4 of 12', '$1,199 in total'], title: 'Add the purchase once', body: 'Pick the card and the number of installments. Nituva creates all 12, and shows the total and the date of the last one.', alt: 'The new phone in detail: $99.91, installment 4 of 12, the total amount and the last installment date' },
         { visual: 'installments', title: 'Every installment lands in the right month', body: 'Each installment goes on its own month’s statement, from September to August. You see what is paid and what is still coming.' },
-        { visual: 'shot', shot: 'statement', title: 'See the statement before it closes', body: 'The statement puts the installments and the card’s other spending together, with the closing date, due date and total. Pay it or mark it paid when you want.', alt: 'A statement with the phone 4/12, the flights 3/3, the headphones 2/5 and the gym, which repeats every month' },
+        { visual: 'shot', shot: 'statement', callouts: ['Due 12/13', 'Total $1,184.41'], title: 'See the statement before it closes', body: 'The statement puts the installments and the card’s other spending together, with the closing date, due date and total. Pay it or mark it paid when you want.', alt: 'A statement with the phone 4/12, the flights 3/3, the headphones 2/5 and the gym, which repeats every month' },
       ],
       extras: {
         title: 'Also here',

@@ -4,6 +4,9 @@ import { POLICY, CONTACT_EMAIL } from '@/lib/privacy';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Closing';
 import { MeshGradient } from '@/components/MeshGradient';
+import { PolicyToc } from '@/components/PolicyToc';
+import { Mark } from '@/components/Logo';
+import { Arrow } from '@/components/icons';
 
 // The hero's "night" colours (PALETTES.night). Copied: a server page cannot read a value from a client file.
 const NIGHT = { base: '#0F0F0F', colors: ['#DA4BDD', '#6E1F70', '#2D2D2D', '#B23BB5', '#160816'] };
@@ -18,6 +21,7 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
   };
 }
 
+const n = (t: string) => Number(/^(\d+)\./.exec(t)?.[1] ?? 0);
 const id = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^\d+\.\s*/, '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 
 /** "Term: text" list items get the term in bold, as a definition. */
@@ -32,6 +36,9 @@ export default async function PrivacyPage({ params }: { params: Promise<{ lang: 
   const d = dicts[lang as Lang];
   const pt = lang === 'pt';
   const P = POLICY[pt ? 'pt' : 'en'];
+  // The policy's own one-paragraph summary (section 1, "In short" / "Em resumo"), shown again in the hero.
+  const first = P.sections[0]?.blocks.find((b) => b.t === 'p' && /^(In short|Em resumo)/.test(b.text));
+  const summary = first && first.t === 'p' ? first.text : null;
   return (
     <>
       <Header d={d} home={`/${lang}`} scrollAt={220} />
@@ -39,27 +46,31 @@ export default async function PrivacyPage({ params }: { params: Promise<{ lang: 
         <section className="policy-hero">
           <MeshGradient {...NIGHT} speed={0.6} />
           <div className="wrap policy-hero-inner">
-            <p className="kicker">{pt ? 'Privacidade' : 'Privacy'}</p>
-            <h1 className="h2">{pt ? 'Política de privacidade' : 'Privacy policy'}</h1>
-            <p className="lead">{pt ? 'Seus dados financeiros ficam no seu aparelho. Aqui está, em detalhes, o que sai dele e por quê.' : 'Your financial data stays on your device. Here is, in detail, what leaves it and why.'}</p>
-            <p className="policy-dates">{pt ? 'Atualizada em' : 'Last updated'} {P.updated}</p>
-            {P.draft && <p className="policy-draft">{pt ? 'Rascunho: este texto ainda não foi aprovado.' : 'Draft: this text is not approved yet.'}</p>}
+            <div className="policy-hero-copy">
+              <p className="kicker">{pt ? 'Privacidade' : 'Privacy'}</p>
+              <h1 className="h2">{pt ? 'Política de privacidade' : 'Privacy policy'}</h1>
+              <p className="lead">{pt ? 'Seus dados financeiros ficam no seu aparelho. Aqui está, em detalhes, o que sai dele e por quê.' : 'Your financial data stays on your device. Here is, in detail, what leaves it and why.'}</p>
+              <div className="policy-meta">
+                <p className="policy-dates">{pt ? 'Atualizada em' : 'Last updated'} {P.updated}</p>
+                {P.draft && <p className="policy-draft">{pt ? 'Rascunho: este texto ainda não foi aprovado.' : 'Draft: this text is not approved yet.'}</p>}
+              </div>
+            </div>
+            {summary && (
+              <aside className="policy-summary">
+                <span className="policy-summary-mark" aria-hidden="true"><Mark size={26} tone="dark" /></span>
+                <p>{summary}</p>
+                <a href={`/${lang}/your-data`}>{pt ? 'Ver o resumo visual' : 'See the visual summary'} <Arrow size={16} /></a>
+              </aside>
+            )}
           </div>
         </section>
         <div className="wrap policy-body">
-          <nav className="policy-toc" aria-label={pt ? 'Seções' : 'Sections'}>
-            <p className="policy-toc-title">{pt ? 'Nesta página' : 'On this page'}</p>
-            <ol>
-              {P.sections.map((s) => (
-                <li key={s.title}><a href={`#${id(s.title)}`}>{s.title.replace(/^\d+\.\s*/, '')}</a></li>
-              ))}
-            </ol>
-          </nav>
+          <PolicyToc title={pt ? 'Nesta página' : 'On this page'} items={P.sections.map((s) => ({ id: id(s.title), label: s.title.replace(/^\d+\.\s*/, '') }))} />
           <article className="policy-text">
             <h2 className="policy-doc-title">{P.title}</h2>
             {P.sections.map((s) => (
               <section key={s.title} id={id(s.title)} className="policy-section">
-                <h2>{s.title}</h2>
+                <h2><span className="policy-num" aria-hidden="true">{String(n(s.title)).padStart(2, '0')}</span><span className="sr-only">{n(s.title)}. </span>{s.title.replace(/^\d+\.\s*/, '')}</h2>
                 {s.blocks.map((b, i) =>
                   b.t === 'ul' ? (
                     <ul key={i}>{b.items.map((x) => <Item key={x} text={x} />)}</ul>

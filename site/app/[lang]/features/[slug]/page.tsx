@@ -10,6 +10,7 @@ import { MeshGradient } from '@/components/MeshGradient';
 import { InstallmentsCard } from '@/components/Installments';
 import { FeatureIcon } from '@/components/FeatureIcon';
 import { Check } from '@/components/icons';
+import { Reveal } from '@/components/Reveal';
 
 // The hero's "night" colours (PALETTES.night). Copied: a server page cannot read a value from a client file.
 const NIGHT = { base: '#0F0F0F', colors: ['#DA4BDD', '#6E1F70', '#2D2D2D', '#B23BB5', '#160816'] };
@@ -31,11 +32,12 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
   };
 }
 
-function Shot({ lang, name, alt, className = '' }: { lang: string; name: string; alt: string; className?: string }) {
+function Shot({ lang, name, alt, className = '', callouts = [] }: { lang: string; name: string; alt: string; className?: string; callouts?: string[] }) {
   return (
     <figure className={`fp-phone ${className}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={`/screens/${lang}-${name}.webp`} alt={alt} width={640} height={1391} loading="lazy" />
+      {callouts.map((c, i) => <span key={c} className={`fp-callout k${i}`} aria-hidden="true">{c}</span>)}
     </figure>
   );
 }
@@ -68,32 +70,35 @@ export default async function FeaturePage({ params }: { params: Promise<{ lang: 
           </div>
         </section>
 
-        <section className="wrap fp-story">
+        <Reveal className="wrap fp-story">
           <p className="kicker">{P.story.title}</p>
           {P.story.body.map((t) => <p key={t} className="fp-story-text">{t}</p>)}
-        </section>
+        </Reveal>
 
         <section className="wrap fp-steps" aria-labelledby="fp-steps-title">
           <h2 className="h2" id="fp-steps-title">{P.stepsTitle}</h2>
           <ol>
             {P.steps.map((s, i) => (
-              <li key={s.title} className="fp-step">
+              <Reveal as="li" key={s.title} className="fp-step">
                 <div className="fp-step-copy">
                   <span className="fp-num" aria-hidden="true">{i + 1}</span>
                   <h3>{s.title}</h3>
                   <p>{s.body}</p>
                 </div>
                 <div className="fp-step-visual">
-                  {s.visual === 'installments' ? <InstallmentsCard d={d} /> : <Shot lang={lang} name={s.shot!} alt={s.alt ?? ''} />}
+                  {s.visual === 'installments' ? <InstallmentsCard d={d} /> : <Shot lang={lang} name={s.shot!} alt={s.alt ?? ''} callouts={s.callouts} />}
                 </div>
-              </li>
+              </Reveal>
             ))}
           </ol>
         </section>
 
-        <section className="wrap fp-extras">
-          <h2>{P.extras.title}</h2>
-          <ul>{P.extras.items.map((t) => <li key={t}><span className="safe-check"><Check size={14} /></span>{t}</li>)}</ul>
+        <section className="fp-extras">
+          <MeshGradient {...NIGHT} speed={0.4} />
+          <div className="wrap">
+            <h2 className="h2">{P.extras.title}</h2>
+            <ul>{P.extras.items.map((t, i) => <Reveal as="li" key={t} delay={i * 0.06}><span className="safe-check"><Check size={14} /></span>{t}</Reveal>)}</ul>
+          </div>
         </section>
 
         {others.length > 0 && (

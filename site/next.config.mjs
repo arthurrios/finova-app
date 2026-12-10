@@ -8,5 +8,6 @@ const nextConfig = {
   trailingSlash: false,
   images: { unoptimized: true },
   poweredByHeader: false,
+  experimental: { globalNotFound: true },
 };
 export default nextConfig;
