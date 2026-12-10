@@ -78,8 +78,12 @@ final class ImportHistoryViewModel {
         onBatchesUpdated?()
     }
 
-    func liveRowCount(for batch: ImportBatch) -> Int {
-        batchRepo.liveTransactionCount(batchUuid: batch.uuid)
+    /// The history detail's two numbers, in rows the user can see: what the import wrote and what
+    /// of it is still in the ledger. The hidden parent of an installment series is in neither, as
+    /// on Android. `rowsInserted` itself still counts it, and undo still removes it.
+    func detailCounts(for batch: ImportBatch) -> (written: Int, live: Int) {
+        let parents = batchRepo.hiddenParentCount(batchUuid: batch.uuid)
+        return (max(0, batch.rowsInserted - parents), batchRepo.liveVisibleTransactionCount(batchUuid: batch.uuid))
     }
 
     /// What an undo removes, in the user's terms: the file's rows still in the ledger (the number

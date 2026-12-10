@@ -204,9 +204,9 @@ extension ImportHistoryViewController: UITableViewDataSource, UITableViewDelegat
         tableView.deselectRow(at: indexPath, animated: true)
         let batch = viewModel.batches[indexPath.row]
 
-        let live = viewModel.liveRowCount(for: batch)
+        let counts = viewModel.detailCounts(for: batch)
         let details = [
-            String(format: "import.history.detail.rows".localized, batch.rowsInserted, live),
+            String(format: "import.history.detail.rows".localized, counts.written, counts.live),
             String(format: "import.history.detail.skipped".localized, batch.rowsSkipped, batch.rowsFailed),
             batch.notes,
         ].compactMap { $0 }.joined(separator: "\n\n")

@@ -192,7 +192,8 @@ final class ImportApplyService {
                 appliedAt: appliedAt,
                 isCancelled: isCancelled,
                 beforeChunk: beforeChunk,
-                progress: progress
+                // Out of every row being added: the installment rows are written after these.
+                progress: { done, _ in progress(done, request.rows.count) }
             )
         } catch {
             try failApply(batch: &batch, request: request, error: error)
@@ -231,6 +232,7 @@ final class ImportApplyService {
                 try failApply(batch: &batch, request: request, error: error)
             }
         }
+        if !outcome.cancelled, !installmentRows.isEmpty { progress(request.rows.count, request.rows.count) }
         if !outcome.cancelled { markBillsPaid(request.billPayments, batchUuid: batch.uuid, stampedAt: Int(appliedAt.timeIntervalSince1970)) }
         if let id = cardLink?.statement.id { linked.touchedStatements.insert(id) }
         for link in rowLinks.values { if let id = link.statement.id { linked.touchedStatements.insert(id) } }

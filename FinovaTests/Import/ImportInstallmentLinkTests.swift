@@ -89,13 +89,14 @@ final class ImportInstallmentLinkTests: XCTestCase {
     @discardableResult
     private func applyFatura(
         _ rows: [ImportableRow], due: Date, last4: String? = "4321", file: String,
-        choice: FaturaCardChoice = .automatic
+        choice: FaturaCardChoice = .automatic,
+        progress: (Int, Int) -> Void = { _, _ in }
     ) throws -> ImportBatch {
         var request = ImportApplyRequest(
             sourceFilename: file, fileHash: "sha-\(file)", fileByteCount: 100, bankPresetId: nil,
             columnMapping: "{}", rowsInFile: rows.count, rowsSkipped: 0, rowsFailed: 0, rows: rows)
         request.fatura = ImportFaturaContext(accountLast4: last4, dueDate: due, periodEnd: nil, cardChoice: choice)
-        return try applyService.apply(request)
+        return try applyService.apply(request, progress: progress)
     }
 
     private struct Row {
@@ -223,6 +224,37 @@ final class ImportInstallmentLinkTests: XCTestCase {
         XCTAssertEqual(statement(s3.id, cardId: card.id!)?.totalAmount, 10000 + 1234)
         XCTAssertEqual(batch.rowsInserted, 1 + 1 + 10, "one-off + parent + ten children")
         XCTAssertTrue(reminderMonths.contains(s3.dueDate.monthAnchor), "reminders rebuilt for the touched months")
+    }
+
+    /// "Adicionando n de N": N is every row being added, the installment row included, and the
+    /// last report is N of N. The history detail counts rows the user sees: no hidden parent.
+    func testProgressAndHistoryCountsLeaveTheHiddenParentOut() throws {
+        makeCard()
+        var reports: [(Int, Int)] = []
+        let batch = try applyFatura([
+            row("LOJA TESTE", cents: -10000, on: date(20, 9, 2026), hint: (3, 10), line: 2, file: "dez.pdf"),
+            row("PADARIA TESTE", cents: -1234, on: date(25, 11, 2026), line: 3, file: "dez.pdf"),
+            row("POSTO TESTE", cents: -5000, on: date(26, 11, 2026), line: 4, file: "dez.pdf"),
+        ], due: date(10, 12, 2026), file: "dez.pdf", progress: { reports.append(($0, $1)) })
+
+        XCTAssertFalse(reports.isEmpty)
+        XCTAssertTrue(reports.allSatisfy { $0.1 == 3 }, "\(reports)")
+        XCTAssertEqual(reports.last?.0, 3)
+
+        XCTAssertEqual(batch.rowsInserted, 2 + 1 + 10, "two one-offs + parent + ten children")
+        XCTAssertEqual(batchRepo.hiddenParentCount(batchUuid: batch.uuid), 1)
+        XCTAssertEqual(batchRepo.liveVisibleTransactionCount(batchUuid: batch.uuid), 12)
+        XCTAssertEqual(batchRepo.liveTransactionCount(batchUuid: batch.uuid), 13, "undo still removes the parent")
+
+        let history = ImportHistoryViewModel(
+            batchRepo: batchRepo,
+            rollbackService: ImportRollbackService(
+                db: db, transactionRepo: txRepo, batchRepo: batchRepo, isSyncInProgress: { false },
+                recalculateStatement: { _ in }, rebuildReminders: { _ in }),
+            transactionRepo: txRepo, orphanSweep: {})
+        let counts = history.detailCounts(for: batch)
+        XCTAssertEqual(counts.written, 12)
+        XCTAssertEqual(counts.live, 12)
     }
 
     // MARK: - 3. Next fatura matches 4/10
