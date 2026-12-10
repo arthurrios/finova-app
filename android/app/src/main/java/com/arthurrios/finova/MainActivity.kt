@@ -37,6 +37,9 @@ class MainActivity : FragmentActivity() {
         if (isDebuggable() && intent.getBooleanExtra("finova.debug.seed", false)) {
             lifecycleScope.launch { DebugSeeder.seedIfEmpty(appContainer.financeRepository(), appContainer.allocationRepository(), fx = appContainer.fx, categories = appContainer.categoryRepository()) }
         }
+        if (isDebuggable() && intent.getBooleanExtra("finova.debug.wallets", false)) {
+            lifecycleScope.launch { DebugSeeder.seedWallets(appContainer.wallets, appContainer.fx) }
+        }
         // `--ez finova.debug.notify true` runs the morning reminder job now (debug builds).
         if (isDebuggable() && intent.getBooleanExtra("finova.debug.notify", false)) {
             androidx.work.WorkManager.getInstance(this).enqueue(

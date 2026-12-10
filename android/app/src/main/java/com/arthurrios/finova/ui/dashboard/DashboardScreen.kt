@@ -109,6 +109,10 @@ fun DashboardScreen(
     onOpenNotifications: () -> Unit = actions::onNotifications,
     /** The budget history, with this month selected. */
     onOpenHistory: (YearMonth) -> Unit = {},
+    /** 2.0: the + lives in the tab bar, which bumps this to press it. 0 is never pressed. */
+    addRequests: Int = 0,
+    /** False while the tab bar shows its own +. */
+    showAddButton: Boolean = true,
 ) {
     val pagerState = rememberPagerState(initialPage = state.selectedMonth) { state.months.size }
     val scope = rememberCoroutineScope()
@@ -203,12 +207,14 @@ fun DashboardScreen(
                 }
             }
         }
-        FloatingActionButton(
-            // On the budget face the add button adds an allocation, as on iOS.
-            onClick = {
-                if (showingBudget) addAllocationFor = state.months.getOrNull(pagerState.currentPage)?.month
-                else showAddSheet = true
-            },
+        // On the budget face the add button adds an allocation, as on iOS.
+        val onAdd = {
+            if (showingBudget) addAllocationFor = state.months.getOrNull(pagerState.currentPage)?.month
+            else showAddSheet = true
+        }
+        androidx.compose.runtime.LaunchedEffect(addRequests) { if (addRequests > 0) onAdd() }
+        if (showAddButton) FloatingActionButton(
+            onClick = onAdd,
             shape = CircleShape,
             containerColor = FinovaColors.Gray100,
             contentColor = FinovaColors.MainMagenta,

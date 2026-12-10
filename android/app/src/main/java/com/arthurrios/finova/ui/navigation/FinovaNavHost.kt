@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -104,6 +106,15 @@ object Routes {
     const val IMPORT_MAPPING = "import/mapping"
     const val IMPORT_REVIEW = "import/review"
     fun budgets(month: java.time.YearMonth?) = "budgets?month=" + (month?.let { it.year * 100 + it.monthValue } ?: 0)
+    /** 2.0 tabs and wallet screens. */
+    const val BUDGETS_TAB = "budgetsTab"
+    const val WALLETS = "wallets"
+    const val WALLET = "wallet/{uuid}"
+    fun wallet(uuid: String) = "wallet/$uuid"
+    const val WALLET_ENTRY = "wallet/entry/{uuid}"
+    fun walletEntry(uuid: String) = "wallet/entry/$uuid"
+    const val WALLET_BUDGET = "wallet/budget/{currency}"
+    fun walletBudget(currency: String) = "wallet/budget/$currency"
 }
 
 @Composable
@@ -127,6 +138,23 @@ fun FinovaNavHost(
     val coachMarks = androidx.compose.runtime.remember { appContext.appContainer.coachMarks }
     androidx.compose.runtime.CompositionLocalProvider(com.arthurrios.finova.ui.coachmarks.LocalCoachMarks provides coachMarks) {
     com.arthurrios.finova.ui.coachmarks.CoachMarkRoot(coachMarks, navController, Routes.DASHBOARD)
+    // 2.0: Home, Budgets, +, Wallets and Profile in a tab bar under the tab roots.
+    val currentTab = FinovaTab.entries.firstOrNull { it.route == currentEntry?.destination?.route }
+    var addRequests by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    fun selectTab(tab: FinovaTab) {
+        if (tab == FinovaTab.Home) navController.popBackStack(Routes.DASHBOARD, inclusive = false)
+        else navController.navigate(tab.route) {
+            popUpTo(Routes.DASHBOARD) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+    androidx.compose.foundation.layout.Box(
+        Modifier.weight(1f).then(
+            if (currentTab != null) Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.navigationBars) else Modifier
+        )
+    ) {
     NavHost(navController = navController, startDestination = startRoute ?: Routes.SPLASH) {
         composable(
             Routes.SPLASH,
@@ -247,6 +275,8 @@ fun FinovaNavHost(
             }
             val notificationPrefs by appContext.appContainer.notificationSettings.preferences.collectAsStateWithLifecycle()
             // Asks here, on every return: the only place an automatic guide can begin.
+            // Wallet repeats are written a year ahead; this tops them up, like the main ledger's pass.
+            androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { appContext.appContainer.wallets.topUpSeries() } }
             androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
                 coachMarks.dashboardDidAppear()
                 onPauseOrDispose { }
@@ -266,6 +296,8 @@ fun FinovaNavHost(
                 onOpenTags = { navController.navigate(Routes.TAGS) },
                 onEditTag = { navController.navigate(Routes.tagEdit(it)) },
                 onOpenHistory = { navController.navigate(Routes.history(it)) },
+                addRequests = addRequests,
+                showAddButton = false,
             )
             // The "App updates" switch also governs this in-app prompt (Android has no update push).
             com.arthurrios.finova.ui.update.UpdatePrompt(enabled = notificationPrefs.appUpdates && !notificationPrefs.allDisabled)            // "Rate updated: US$ 1 = R$ 5,7651", once, only when a refresh really moved live income.
@@ -588,6 +620,17 @@ fun FinovaNavHost(
                 },
             )
         }
+        walletRoutes(navController, appContext, ::selectTab)
+    }
+    }
+    if (currentTab != null) FinovaTabBar(
+        current = currentTab,
+        onSelect = ::selectTab,
+        onAdd = {
+            if (currentTab != FinovaTab.Home) navController.popBackStack(Routes.DASHBOARD, inclusive = false)
+            addRequests++
+        },
+    )
     }
     }
 }

@@ -1,0 +1,130 @@
+package com.arthurrios.finova.ui.wallets
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.arthurrios.finova.R
+import com.arthurrios.finova.domain.wallet.WalletTransferSide
+import com.arthurrios.finova.ui.components.RoundIconButton
+import com.arthurrios.finova.ui.components.ScreenHeader
+import com.arthurrios.finova.ui.fx.FxFormat
+import com.arthurrios.finova.ui.theme.FinovaColors
+import com.arthurrios.finova.ui.theme.FinovaType
+import com.arthurrios.finova.ui.theme.Spacing
+
+/**
+ * The Wallets tab: every balance by currency, the approximate total and the actions. Port of
+ * BalancesViewController (mockup b). A tab root: no back button.
+ */
+@Composable
+fun WalletsScreen(
+    viewModel: WalletsViewModel,
+    onOpenMain: () -> Unit,
+    onOpenWallet: (String) -> Unit,
+    onNewWallet: () -> Unit,
+) {
+    val state by viewModel.balances.collectAsStateWithLifecycle()
+    var transferFrom by remember { mutableStateOf<String?>(null) }
+    val hidden = state.hidden
+    Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
+        ScreenHeader(
+            title = stringResource(R.string.wallet_list_title),
+            subtitle = stringResource(R.string.wallet_balances_subtitle),
+            onBack = null,
+            trailing = {
+                RoundIconButton(onClick = viewModel::toggleValues) {
+                    Icon(
+                        painterResource(if (hidden) R.drawable.ic_eye else R.drawable.ic_eye_closed),
+                        contentDescription = stringResource(if (hidden) R.string.month_card_show_values else R.string.month_card_hide_values),
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            },
+        )
+        if (!state.isLoaded) return@Column
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Spacing.S4),
+            verticalArrangement = Arrangement.spacedBy(Spacing.S4),
+        ) {
+            WalletListCard(stringResource(R.string.wallet_balances_by_currency), count = null) {
+                WalletRow(
+                    title = stringResource(R.string.wallet_balances_main),
+                    subtitle = state.mainCurrency,
+                    amount = WalletText.money(state.mainBalance, state.mainCurrency, hidden),
+                    iconText = FxFormat.symbol(state.mainCurrency),
+                    chevron = true,
+                    onClick = onOpenMain,
+                )
+                for (group in state.groups) {
+                    val several = group.wallets.size > 1
+                    WalletRow(
+                        title = if (several) stringResource(R.string.wallet_balances_currency_group, group.currency) else group.wallets.first().first.name,
+                        subtitle = if (several) stringResource(R.string.wallet_balances_wallet_count, group.currency, group.wallets.size) else group.currency,
+                        amount = WalletText.money(group.total, group.currency, hidden),
+                        iconText = FxFormat.symbol(group.currency),
+                        chevron = true,
+                        onClick = { onOpenWallet(group.wallets.first().first.uuid) },
+                    )
+                    if (several) for ((wallet, balance) in group.wallets) {
+                        WalletRow(
+                            title = wallet.name, subtitle = null, amount = WalletText.money(balance, wallet.currency, hidden),
+                            chevron = true, background = FinovaColors.Gray200, indent = true,
+                            onClick = { onOpenWallet(wallet.uuid) },
+                        )
+                    }
+                }
+            }
+            if (state.groups.isNotEmpty()) {
+                WalletCard {
+                    WalletCaption(stringResource(R.string.wallet_balances_total_title))
+                    Text(
+                        state.totalInMain?.let { "≈ " + WalletText.money(it, state.mainCurrency, hidden) }
+                            ?: stringResource(R.string.wallet_balances_no_rate),
+                        style = if (state.totalInMain != null) FinovaType.TitleLG else FinovaType.TextSM,
+                        color = FinovaColors.Gray700,
+                    )
+                    state.groups.mapNotNull { it.rateLine }.forEach { Text(it, style = FinovaType.TextXS, color = FinovaColors.Gray500) }
+                    Text(stringResource(R.string.wallet_balances_estimate_note), style = FinovaType.TextXS, color = FinovaColors.Gray500)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S2)) {
+                    WalletGhostButton(stringResource(R.string.wallet_screen_transfer), { transferFrom = state.groups.first().wallets.first().first.uuid }, Modifier.weight(1f))
+                    WalletGhostButton(stringResource(R.string.wallet_balances_new_wallet), onNewWallet, Modifier.weight(1f))
+                }
+            } else {
+                WalletCard {
+                    Text(stringResource(R.string.wallet_intro_title), style = FinovaType.TextSMBold, color = FinovaColors.Gray700)
+                    Text(stringResource(R.string.wallet_balances_empty_body), style = FinovaType.TextSM, color = FinovaColors.Gray500)
+                    Text(stringResource(R.string.wallet_intro_body2), style = FinovaType.TextSM, color = FinovaColors.Gray500)
+                    Text(stringResource(R.string.wallet_intro_body3), style = FinovaType.TextSM, color = FinovaColors.Gray500)
+                }
+                WalletGhostButton(stringResource(R.string.wallet_balances_new_wallet), onNewWallet)
+            }
+        }
+    }
+    transferFrom?.let { uuid ->
+        WalletTransferSheet(
+            viewModel = viewModel,
+            initialFrom = WalletTransferSide.Main,
+            initialTo = WalletTransferSide.Of(uuid),
+            onDismiss = { transferFrom = null },
+        )
+    }
+}

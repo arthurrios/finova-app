@@ -314,6 +314,13 @@ class BudgetHistoryViewModel(
     filter: BudgetHistoryFilter = BudgetHistoryFilter.WholeMonth,
     month: YearMonth? = null,
     today: () -> LocalDate = LocalDate::now,
+    /**
+     * A wallet currency's history (2.0) instead of the main ledger's: its past, its months ahead and
+     * its expense rows. Null reads the main ledger.
+     */
+    source: kotlinx.coroutines.flow.Flow<Triple<com.arthurrios.finova.domain.history.BudgetHistory, com.arthurrios.finova.domain.history.BudgetForecast, List<com.arthurrios.finova.domain.model.Transaction>>>? = null,
+    /** The money the figures are in. Null is the app currency. */
+    currencyCode: String? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -323,18 +330,22 @@ class BudgetHistoryViewModel(
             today = today(),
             savingsStart = settings.budgetHistorySavingsStart(uid),
             valuesHidden = settings.hideValues,
-            currencyCode = settings.currencyCode,
+            currencyCode = currencyCode ?: settings.currencyCode,
         )
     )
     val state: StateFlow<BudgetHistoryUiState> = _state
 
     init {
-        viewModelScope.launch {
+        if (source != null) viewModelScope.launch {
+            source.collect { (history, forecast, expenses) ->
+                _state.update { it.withHistory(history, firstLoad = !it.isLoaded, newForecast = forecast).copy(expenses = expenses, today = today()) }
+            }
+        } else viewModelScope.launch {
             combine(repository.ledgerRows, repository.budgets, repository.balanceOffset, allocations.all, repository.statements) { rows, budgets, offset, allocationRows, statements ->
                 Triple(
                     BudgetHistoryReader.read(rows, budgets, offset, allocationRows, today()),
                     BudgetHistoryReader.forecast(rows, budgets, offset, allocationRows, statements, today()),
-                    rows.filter { it.type == TransactionType.Expense && !it.isCreditCardStatement && !it.isSettledEarly && !it.isStatementPayment },
+                    rows.filter { it.type == TransactionType.Expense && !it.isCreditCardStatement && !it.isSettledEarly && !it.isStatementPayment && !it.isWalletTransfer },
                 )
             }.collect { (history, forecast, expenses) ->
                 _state.update { it.withHistory(history, firstLoad = !it.isLoaded, newForecast = forecast).copy(expenses = expenses, today = today()) }

@@ -34,7 +34,8 @@ import com.arthurrios.finova.ui.theme.Spacing
 fun ScreenHeader(
     title: String,
     subtitle: String?,
-    onBack: () -> Unit,
+    /** Null on a tab root (2.0): no back button. */
+    onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     backModifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
@@ -47,11 +48,13 @@ fun ScreenHeader(
             .padding(start = Spacing.S5, end = Spacing.S5, top = Spacing.S3, bottom = Spacing.S6),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RoundIconButton(onClick = onBack, modifier = backModifier) {
-            Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = stringResource(R.string.back),
-                tint = FinovaColors.Gray700, modifier = Modifier.size(16.dp))
+        if (onBack != null) {
+            RoundIconButton(onClick = onBack, modifier = backModifier) {
+                Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = stringResource(R.string.back),
+                    tint = FinovaColors.Gray700, modifier = Modifier.size(16.dp))
+            }
+            Spacer(Modifier.width(Spacing.S4))
         }
-        Spacer(Modifier.width(Spacing.S4))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.S1)) {
             Text(title.uppercase(), style = FinovaType.TitleSM, color = FinovaColors.Gray700)
             if (subtitle != null) Text(subtitle, style = FinovaType.TextSM, color = FinovaColors.Gray500)

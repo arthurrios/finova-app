@@ -1,0 +1,149 @@
+package com.arthurrios.finova.ui.wallets
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.arthurrios.finova.data.UserSettingsStore
+import com.arthurrios.finova.data.fx.ForeignCurrencyService
+import com.arthurrios.finova.data.repo.FinanceRepository
+import com.arthurrios.finova.domain.fx.FxConversion
+import com.arthurrios.finova.domain.ledger.LedgerCalculator
+import com.arthurrios.finova.domain.wallet.Wallet
+import com.arthurrios.finova.domain.wallet.WalletEntry
+import com.arthurrios.finova.domain.wallet.WalletService
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
+
+/** One currency on the Balances screen: its total and, with several wallets, each wallet. */
+data class BalanceGroupUi(val currency: String, val total: Long, val wallets: List<Pair<Wallet, Long>>, val rateLine: String?)
+
+data class BalancesUiState(
+    val isLoaded: Boolean = false,
+    val mainCurrency: String = "BRL",
+    val mainBalance: Long = 0,
+    val groups: List<BalanceGroupUi> = emptyList(),
+    /** Main + every wallet in the main currency at today's rate. Null while a rate is missing. */
+    val totalInMain: Long? = null,
+    val hidden: Boolean = false,
+)
+
+data class WalletAccountUi(
+    val wallet: Wallet,
+    val balance: Long,
+    val approxInMain: Long?,
+    val entries: List<WalletEntry>,
+    val month: YearMonth,
+    val used: Long,
+    val budget: Long?,
+    val followsPercent: Int?,
+)
+
+/**
+ * The Wallets tab and a wallet's screen. Port of BalancesViewController and WalletViewController.
+ * Reads again whenever a wallet, the main ledger or a saved rate changes.
+ */
+class WalletsViewModel(
+    val service: WalletService,
+    private val repository: FinanceRepository,
+    val fx: ForeignCurrencyService,
+    private val settings: UserSettingsStore,
+    /** After a write: the main budget follows income net of transfers, so it is computed again. */
+    private val afterWrite: suspend () -> Unit = {},
+    private val today: () -> LocalDate = LocalDate::now,
+) : ViewModel() {
+    private val _balances = MutableStateFlow(BalancesUiState(mainCurrency = settings.currencyCode, hidden = settings.hideValues))
+    val balances: StateFlow<BalancesUiState> = _balances
+
+    private val _account = MutableStateFlow<WalletAccountUi?>(null)
+    val account: StateFlow<WalletAccountUi?> = _account
+    private var accountUuid: String? = null
+
+    /** The wallet a screen asked for no longer exists (deleted): it closes. */
+    private val _accountGone = MutableStateFlow(false)
+    val accountGone: StateFlow<Boolean> = _accountGone
+
+    private var mainRows = emptyList<com.arthurrios.finova.domain.model.Transaction>()
+    private var mainOffset = 0L
+
+    init {
+        viewModelScope.launch {
+            combine(service.changes, repository.ledgerRows, repository.balanceOffset, fx.quotesVersion) { _, rows, offset, _ -> rows to offset }
+                .collect { (rows, offset) ->
+                    mainRows = rows
+                    mainOffset = offset
+                    reload()
+                }
+        }
+    }
+
+    fun open(walletUuid: String) {
+        accountUuid = walletUuid
+        _accountGone.value = false
+        viewModelScope.launch { reloadAccount() }
+    }
+
+    private suspend fun reload() {
+        val main = service.mainCurrency
+        val day = today()
+        val mainBalance = LedgerCalculator.balanceOn(mainRows, mainOffset, day)
+        var missing = false
+        val groups = service.balancesByCurrency(day).map { group ->
+            val quote = fx.cachedLatest(group.currency)
+            if (quote == null) {
+                missing = true
+                viewModelScope.launch { fx.latest(group.currency) }
+            }
+            BalanceGroupUi(
+                group.currency, group.totalMinor,
+                group.wallets.map { it to service.balance(it.uuid, day) },
+                quote?.let { com.arthurrios.finova.ui.fx.FxFormat.rate(it.rateMicros, group.currency, main) },
+            )
+        }
+        val total = if (missing) null else mainBalance + groups.sumOf { g ->
+            FxConversion.convert(g.total, g.currency, fx.cachedLatest(g.currency)!!.rateMicros, main)
+        }
+        _balances.value = BalancesUiState(true, main, mainBalance, groups, total, settings.hideValues)
+        reloadAccount()
+    }
+
+    private suspend fun reloadAccount() {
+        val uuid = accountUuid ?: return
+        val wallet = service.wallet(uuid)
+        if (wallet == null) {
+            _account.value = null
+            _accountGone.value = true
+            return
+        }
+        val balance = service.balance(uuid, today())
+        val month = YearMonth.from(today())
+        val follow = service.followSettings(wallet.currency)
+        _account.value = WalletAccountUi(
+            wallet = wallet,
+            balance = balance,
+            approxInMain = fx.cachedLatest(wallet.currency)?.let { FxConversion.convert(balance, wallet.currency, it.rateMicros, service.mainCurrency) },
+            entries = service.entries(uuid),
+            month = month,
+            used = service.usedTotal(wallet.currency, month),
+            budget = service.budgetAmount(wallet.currency, month),
+            followsPercent = follow.percent.takeIf { follow.isEnabled },
+        )
+    }
+
+    fun toggleValues() {
+        settings.hideValues = !settings.hideValues
+        _balances.update { it.copy(hidden = settings.hideValues) }
+    }
+
+    /** Runs a write; [onDone] gets null on success or the error. */
+    fun write(block: suspend WalletService.() -> Unit, onDone: (Throwable?) -> Unit = {}) {
+        viewModelScope.launch {
+            val error = runCatching { service.block() }.exceptionOrNull()
+            if (error == null) runCatching { afterWrite() }
+            onDone(error)
+        }
+    }
+}

@@ -128,7 +128,13 @@ private enum class ScrollTarget { Top, Why }
  * Every control that changes the readout sits in or above the card it changes.
  */
 @Composable
-fun BudgetHistoryScreen(viewModel: BudgetHistoryViewModel, onBack: () -> Unit, onOpenTransaction: (Long) -> Unit = {}) {
+fun BudgetHistoryScreen(
+    viewModel: BudgetHistoryViewModel,
+    onBack: () -> Unit,
+    onOpenTransaction: (Long) -> Unit = {},
+    /** Inside the Budgets tab (2.0): the tab draws the header, and the tab bar sits below. */
+    embedded: Boolean = false,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
@@ -153,7 +159,7 @@ fun BudgetHistoryScreen(viewModel: BudgetHistoryViewModel, onBack: () -> Unit, o
     }
 
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
-        ScreenHeader(
+        if (!embedded) ScreenHeader(
             title = stringResource(R.string.history_title),
             subtitle = stringResource(R.string.history_subtitle_personal),
             onBack = onBack,
@@ -179,7 +185,7 @@ fun BudgetHistoryScreen(viewModel: BudgetHistoryViewModel, onBack: () -> Unit, o
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(scroll)
-                .navigationBarsPadding()
+                .then(if (embedded) Modifier else Modifier.navigationBarsPadding())
                 .padding(Spacing.S4),
         ) {
             // Grouped, so a hidden back button leaves no gap above the controls.

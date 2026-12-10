@@ -519,7 +519,7 @@ fun AddTransactionSheet(
 /** Normal / Recurring / Installments. iOS uses the system segmented control; this is Android's. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ModeSelector(mode: AddMode, onSelect: (AddMode) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
+internal fun ModeSelector(mode: AddMode, onSelect: (AddMode) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
     val labels = listOf(R.string.transaction_mode_normal, R.string.transaction_mode_recurring, R.string.transaction_mode_installments)
     SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth().height(Spacing.InputHeight)) {
         AddMode.entries.forEachIndexed { index, option ->
@@ -564,7 +564,7 @@ private fun CategoryField(selected: TransactionCategory?, isError: Boolean, onSe
 
 /** "Exact date ▾" under the date, opening a menu of the three rules (a UIMenu on iOS). */
 @Composable
-private fun BusinessDayRuleButton(rule: BusinessDayRule, onSelect: (BusinessDayRule) -> Unit, modifier: Modifier = Modifier) {
+internal fun BusinessDayRuleButton(rule: BusinessDayRule, onSelect: (BusinessDayRule) -> Unit, modifier: Modifier = Modifier) {
     var open by rememberSaveable { mutableStateOf(false) }
     Box(modifier) {
         Text(
