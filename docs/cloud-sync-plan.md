@@ -511,12 +511,18 @@ New features ship as minor versions (x.y.0).
   Fix: close the database, swap, restart the data layer. Test on the Demo build.
 
 ### Step 3 — Local identity and tombstones (iOS + Android)
-- Android: Room migration to version 5. Add `uuid`, `deleted`, `field_clocks`, `dirty_fields`
-  to every synced table. Fill `uuid` for old rows. Links get uuid columns. Hard deletes become
-  tombstones. `recurring_exclusions` become tombstones on generated rows.
-- iOS: reuse the existing `uuid` and `is_deleted`. Add `field_clocks` and `dirty_fields`.
+- Clocks live in their own tables, `SyncClock` and `SyncFieldState`, stamped by SQL triggers
+  (decided 2026-12-09, see `sync-wire-format.md` section 7). No `field_clocks` or
+  `dirty_fields` columns on the app tables, so app code keeps its shape.
+- Android: Room migration to version 9 (2.0 is at 8). Add `uuid` and `deleted` to every synced
+  table. Fill `uuid` for old rows. Links get uuid columns. Hard deletes become tombstones.
+  `recurring_exclusions` become tombstones on generated rows.
+- iOS: reuse the existing `uuid` and `is_deleted`. Add `split_of_tx_uuid` on `WalletEntries`.
   Switch generation to derived uuids. Make duplicate cleanup tombstone-based and deterministic.
 - Every change to a synced field records its clock. Nothing is sent anywhere yet.
+- Order: (a) iOS clock tables and triggers; (b) iOS derived uuids and tombstones;
+  (c) Android migration 9 with the same triggers; (d) Android tombstones.
+  Each part ships with migration tests on a copy of the Demo database.
 - **Risk: high.** A migration runs on every user's real data. Fix: automatic backup before the
   migration; migration tests on copies of the Demo database; release to a small group first.
 

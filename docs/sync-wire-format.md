@@ -179,10 +179,11 @@ Other UserDefaults values stay local (screen state, coach marks, cache values).
    `split_of_tx_uuid`, fill it, and send that.
 2. Generated rows must use the derived uuids above: recurring months, installments, statements,
    allocation months, wallet series rows, built-in categories, budgets. Today some use random uuids.
-3. A default wallet that each device makes by itself (if there is one) needs a derived uuid:
-   `wallet|default|<currency>`. **To check** in the wallet code.
-4. Transactions made from a statement (`is_credit_card_statement = 1`): check if they are
-   generated on each device. If so, they need a derived uuid too. **To check.**
+3. Default wallet: **checked 2026-12-09, there is none.** Wallets are made only by the user
+   (`WalletForms`) or the Demo seed. A random uuid is right.
+4. Statement transactions (`is_credit_card_statement = 1`): **checked 2026-12-09.** The
+   statement row in the list is built in memory (`CreditCardService`, negative ids) and is
+   never stored, so it does not sync. Each device builds it from its synced card rows.
 5. Android has fewer columns than iOS (no uuid, no fx, no wallets yet). Android maps what it has
    to the same wire names and keeps all other fields as they arrive (section 1).
 
@@ -231,6 +232,16 @@ Recommended design, to decide in plan step 3:
   inbound clock and leave `dirty = 0`.
 - **Table `SyncState`** (key, value): first full pull done, the CloudKit engine state, the Drive
   read positions per device, the chosen place. Saved in the same transaction as the rows.
-- Android: Room supports triggers through a migration. Registering `hlc_next()` needs a SQLite
-  build that allows app functions; if that is not possible, the DAO layer stamps clocks instead.
-  **To check** in plan step 3.
+- **No app function is needed (checked 2026-12-09).** Android's built-in SQLite can not take
+  app functions, so the clock is made in plain SQL inside the trigger, the same on both apps:
+  a one-row table `SyncClock (last_ms, counter, device, applying)`. The trigger first moves the
+  clock (`last_ms = MAX(last_ms, now_ms)`, `counter` back to 0 when `now_ms` is newer, else
+  `+ 1`), then writes `printf('%016d-%04x-%s', last_ms, counter, device)` into `SyncFieldState`.
+  `now_ms` is `CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)`.
+  Every trigger has `WHEN (SELECT applying FROM SyncClock) = 0`; the inbound path sets
+  `applying = 1` and writes the arriving clocks itself.
+- Use `INSERT OR REPLACE` into `SyncFieldState`, not `ON CONFLICT … DO UPDATE`: upsert needs
+  SQLite 3.24 (Android 11), and the app supports Android 8 (SQLite 3.19).
+- Proven in a scratch SQLite 3.54 run: order is right across fast edits, a far-future clock
+  keeps winning (so the 24-hour guard of section 2 runs in the inbound path, not the trigger),
+  and `applying = 1` stops stamping. To prove again on an Android 8 emulator in step 3.
