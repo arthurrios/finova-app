@@ -114,6 +114,9 @@ object Routes {
     const val WALLET_ENTRY = "wallet/entry/{uuid}"
     fun walletEntry(uuid: String) = "wallet/entry/$uuid"
     const val WALLET_BUDGET = "wallet/budget/{currency}"
+    /** A wallet currency's budgets on the main Budgets screen (iOS WalletNavigator.showBudget). */
+    const val WALLET_BUDGETS = "wallet/budgets/{currency}"
+    fun walletBudgets(currency: String) = "wallet/budgets/$currency"
     fun walletBudget(currency: String) = "wallet/budget/$currency"
 }
 
@@ -333,6 +336,7 @@ fun FinovaNavHost(
                             onToggleValues = viewModel::onToggleValues,
                             onOpenEntry = { navController.navigate(Routes.walletEntry(it)) },
                             onOpenBudget = { navController.navigate(Routes.walletBudget(it)) },
+                            onOpenBudgets = { navController.navigate(Routes.walletBudgets(it)) },
                         )
                     }
                 },

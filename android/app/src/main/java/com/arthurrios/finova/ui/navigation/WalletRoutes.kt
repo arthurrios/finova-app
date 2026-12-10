@@ -63,7 +63,7 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
         BudgetsTabScreen(
             viewModel,
             onOpenMainSettings = { navController.navigate(Routes.budgets(null)) },
-            onOpenWalletSettings = { navController.navigate(Routes.walletBudget(it)) },
+            onOpenWalletSettings = { navController.navigate(Routes.walletBudgets(it)) },
             currencyContent = { code -> CurrencyHistory(viewModel, code, navController, appContext) },
         )
     }
@@ -95,6 +95,23 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
             onBack = { navController.popBackStack() },
             onOpenTransaction = { navController.navigate(Routes.details(it)) },
         )
+    }
+    composable(Routes.WALLET_BUDGETS) { entry ->
+        val code = entry.arguments?.getString("currency").orEmpty()
+        val budgets: com.arthurrios.finova.ui.budgets.BudgetsViewModel = viewModel(
+            key = "wallet-budgets-$code",
+            factory = viewModelFactory {
+                initializer {
+                    val container = appContext.appContainer
+                    com.arthurrios.finova.ui.budgets.BudgetsViewModel(
+                        com.arthurrios.finova.ui.budgets.WalletBudgetsSource(code, container.wallets),
+                        container.settings,
+                        initialMonth = null,
+                    )
+                }
+            },
+        )
+        com.arthurrios.finova.ui.budgets.BudgetsScreen(budgets, onBack = { navController.popBackStack() }, onManageTags = { navController.navigate(Routes.TAGS) })
     }
     composable(Routes.WALLET_BUDGET) { entry ->
         CurrencyBudgetScreen(

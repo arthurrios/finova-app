@@ -142,7 +142,10 @@ fun WalletMonthPage(
     onToggleChart: () -> Unit,
     onToggleValues: () -> Unit,
     onOpenEntry: (String) -> Unit,
+    /** The currency's plan by category (the card's budget side and history). */
     onOpenBudget: (String) -> Unit,
+    /** The currency's budgets on the main Budgets screen (the gear and "Set budget"). */
+    onOpenBudgets: (String) -> Unit = onOpenBudget,
 ) {
     val revision by viewModel.revision.collectAsStateWithLifecycle()
     val data by produceState<WalletDashboardPage?>(null, walletUuid, month, revision) {
@@ -184,8 +187,8 @@ fun WalletMonthPage(
             onAdjustBalance = { adjustFrom = page.currentBalance ?: page.finalBalance ?: 0 },
             onBudgetView = { onOpenBudget(currency) },
             onHistory = { onOpenBudget(currency) },
-            onSettings = { onOpenBudget(currency) },
-            onDefineBudget = { onOpenBudget(currency) },
+            onSettings = { onOpenBudgets(currency) },
+            onDefineBudget = { onOpenBudgets(currency) },
             filteredTotal = filteredTotal,
         )
         Spacer(Modifier.height(Spacing.S4))
