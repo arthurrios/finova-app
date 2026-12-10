@@ -287,6 +287,10 @@ final class ForeignCurrencyService {
   /// Locks every due row and moves every live row to the newest rate. Runs at launch, on return to
   /// the foreground, and after a foreign income is saved.
   func refresh(force: Bool = false) async {
+    // During sync's first download the rows arrive in batches: repricing them (and remaking their
+    // split transfers) would stamp newer edits over what is still on its way. The next launch or
+    // return to the front runs the pass on the whole ledger.
+    guard !LegacySyncState.isFirstDownloadRunning else { return }
     let rows: [FxRowPlanner.Row] = await MainActor.run {
       guard !isRunning else { return [] }
       isRunning = true

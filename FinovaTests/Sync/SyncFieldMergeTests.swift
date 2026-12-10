@@ -42,6 +42,28 @@ final class SyncFieldMergeTests: XCTestCase {
         XCTAssertEqual(outcome, SyncMergeOutcome())
     }
 
+    /// Real-device run 4: two app-decided values (oldest clocks) must not be ordered by device id.
+    /// The cloud's value wins either way round, and nothing is sent back.
+    func testTwoOldestClocksTakeTheCloudValue() {
+        for (localDevice, cloudDevice) in [("2d0f37b5", "fffe7874"), ("fffe7874", "2d0f37b5")] {
+            let local = SyncRowState(values: ["value": .int(-1)], clocks: ["value": clock(0, localDevice)])
+            let outcome = SyncFieldMerge.merge(
+                local: local, inbound: change(["value": .int(23)], ["value": clock(0, cloudDevice)]))
+            XCTAssertEqual(outcome.apply["value"]?.value, .int(23))
+            XCTAssertTrue(outcome.resend.isEmpty)
+        }
+    }
+
+    func testRealEditBeatsOldestClockInBothDirections() {
+        let seeded = SyncRowState(values: ["value": .int(-1)], clocks: ["value": clock(0, "fffe7874")])
+        let edit = SyncFieldMerge.merge(local: seeded, inbound: change(["value": .int(5)], ["value": clock(1, "00000001")]))
+        XCTAssertEqual(edit.apply["value"]?.value, .int(5))
+        let edited = SyncRowState(values: ["value": .int(5)], clocks: ["value": clock(1, "00000001")])
+        let old = SyncFieldMerge.merge(local: edited, inbound: change(["value": .int(-1)], ["value": clock(0, "fffe7874")]))
+        XCTAssertTrue(old.apply.isEmpty)
+        XCTAssertEqual(old.resend, ["value"])
+    }
+
     func testDifferentFieldsBothSurvive() {
         let local = SyncRowState(
             values: ["amount": .int(10), "title": .text("Coffee")],

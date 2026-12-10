@@ -78,6 +78,9 @@ extension WalletService {
   /// Returns how many rows were written.
   @discardableResult
   func topUpSeries() -> Int {
+    // Not on half a ledger: during sync's first download a series may be missing months that are
+    // still on their way (LegacySyncState.isFirstDownloadRunning).
+    guard !LegacySyncState.isFirstDownloadRunning else { return 0 }
     let raw = db.queryRows("SELECT * FROM WalletEntries WHERE series_kind = 'recurring';", [])
     var groups: [String: [[String: Any]]] = [:]
     for r in raw { if let s = r["series_uuid"] as? String { groups[s, default: []].append(r) } }

@@ -61,6 +61,8 @@ final class SyncController {
         if ProcessInfo.processInfo.arguments.contains("-syncTestStartOff") {
             defaults.set(false, forKey: enabledKey)
         }
+        // Sync off: nothing is downloading, so the waiting passes may run.
+        if !isEnabled { setFirstDownloadRunning(false) }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 1, repeating: 1)
         timer.setEventHandler { [weak self] in self?.readCommandFile() }
@@ -169,6 +171,18 @@ final class SyncController {
             // A failure only means changes wait for the 30 s check.
             do { try cloud.ensureSubscription() } catch { logWarning("[Sync] Push subscription failed: \(error)") }
             let store = DatabaseSyncStore(db: db, account: account)
+            // Until the first full download ends, the repeat generator and the repairs wait
+            // (LegacySyncState.isFirstDownloadRunning): they must not decide on half the ledger.
+            let wasDownloading = !store.firstPullDone
+            setFirstDownloadRunning(wasDownloading)
+            defer {
+                let stillDownloading = !store.firstPullDone
+                setFirstDownloadRunning(stillDownloading)
+                if wasDownloading, !stillDownloading {
+                    // The whole ledger is here now: let the screens reload, which runs the waiting passes.
+                    DispatchQueue.main.async { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }
+                }
+            }
             if cloud.zoneWasDeleted {
                 logWarning("[Sync] The iCloud zone was deleted; sending every row again")
                 try store.markAllForResend()
@@ -232,6 +246,10 @@ final class SyncController {
             lastError = "\(error)"
             logError("[Sync] Run (\(reason)) failed: \(error)")
         }
+    }
+
+    private func setFirstDownloadRunning(_ running: Bool) {
+        defaults.set(running, forKey: LegacySyncState.firstDownloadRunningKey)
     }
 
     /// The same follow-up jobs as a local edit: caches, screens and reminders.
@@ -330,6 +348,7 @@ final class SyncController {
             return (true, status.rawValue)
         case "disable":
             defaults.set(false, forKey: enabledKey)
+            setFirstDownloadRunning(false)
             status = .off
             return (true, "off")
         case "pause":

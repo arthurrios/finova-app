@@ -22,6 +22,16 @@ class SyncFieldMergeTest {
         assertEquals(clocks.sorted().map { it.toString() }, clocks.map { it.toString() }.sorted())
     }
 
+    /** Real-device run 4: two app-decided values must not be ordered by device id; the cloud wins. */
+    @Test fun twoOldestClocksTakeTheCloudValue() {
+        for ((localDevice, cloudDevice) in listOf("2d0f37b5" to "fffe7874", "fffe7874" to "2d0f37b5")) {
+            val local = SyncRowState(mapOf("value" to SyncValue.Int(-1)), mapOf("value" to clock(0, localDevice)))
+            val out = SyncFieldMerge.merge(local, change(mapOf("value" to SyncValue.Int(23)), mapOf("value" to clock(0, cloudDevice))))
+            assertEquals(SyncValue.Int(23), out.apply["value"]?.first)
+            assertTrue(out.resend.isEmpty())
+        }
+    }
+
     @Test fun damagedTextIsRejected() {
         listOf("", "1-0000-0000000a", "0001765300000000-0000-ABCDEF12", "0001765300000000-00G0-0000000a", "0001765300000000-0000-0000000a-x")
             .forEach { assertNull(it, HybridLogicalClock.parse(it)) }

@@ -85,6 +85,11 @@ object SyncFieldMerge {
                 continue
             }
             when {
+                // Two "oldest" clocks (a setting the app decided, a seeded built-in): neither was
+                // edited, so the device id must not decide. The cloud keeps the value it has
+                // (iOS SyncFieldMerge; real-device run 4, 2026-12-10).
+                localClock.millis == 0L && inboundClock.millis == 0L && inboundClock != localClock ->
+                    apply[field] = value to inboundClock
                 inboundClock > localClock -> apply[field] = value to inboundClock
                 inboundClock < localClock -> resend += field
                 // Equal clocks: the same change seen twice. Nothing to do.

@@ -130,7 +130,13 @@ enum SyncFieldMerge {
                 continue
             }
 
-            if inboundClock > localClock {
+            if localClock.millis == 0, inboundClock.millis == 0, inboundClock != localClock {
+                // Two "oldest" clocks (a setting the app decided, a seeded built-in): neither was
+                // edited, so they can not be ordered. The cloud keeps the value it already has;
+                // the device id must not decide (real-device run 4, 2026-12-10: a wiped Mac's old
+                // offset beat the phone's copied offset on the device-id tie-break).
+                outcome.apply[field] = (value, inboundClock)
+            } else if inboundClock > localClock {
                 outcome.apply[field] = (value, inboundClock)
             } else if inboundClock < localClock {
                 outcome.resend.insert(field)
