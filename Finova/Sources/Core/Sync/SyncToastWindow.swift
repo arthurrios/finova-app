@@ -91,7 +91,10 @@ private final class SyncToastPill: UIView {
     init() {
         if #available(iOS 26.0, *) {
             // Not interactive: the toast takes no touches (an interactive glass would).
-            background = UIVisualEffectView(effect: UIGlassEffect(style: .clear))
+            // Regular glass with a light tint: clear glass let busy rows show through the text.
+            let glass = UIGlassEffect(style: .regular)
+            glass.tintColor = UIColor.systemBackground.withAlphaComponent(0.6)
+            background = UIVisualEffectView(effect: glass)
         } else {
             background = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
         }
