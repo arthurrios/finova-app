@@ -826,6 +826,11 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       if newValue != month, !isSliding { outgoingPage = snapshotPage() }
     }
     didSet {
+      // A new month's list starts at its top. The old month's scroll offset was kept, so a short
+      // month opened with its first rows scrolled out of sight above the header.
+      if month != oldValue {
+        table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
+      }
       reload()
       // A new month slides in from its side, like the main account's pages.
       if month != oldValue, !isSliding { slide(direction: month > oldValue ? 1 : -1, from: 0) }
@@ -1342,7 +1347,11 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       self.searchRow.isHidden = budget || !self.isSearchOpen
       self.foldBar.isHidden = budget
       self.budgetCard.isHidden = !budget
-      if !budget { [self.allocEmpty, self.allocHeader, self.tagStrip].forEach { $0.isHidden = true } }
+      // The allocation list too: left out, it stayed on screen under the "Lançamentos" header
+      // after flipping back, in place of the transactions.
+      if !budget {
+        [self.allocEmpty, self.allocHeader, self.tagStrip, self.allocTable].forEach { $0.isHidden = true }
+      }
       if budget {
         self.table.isHidden = true
         self.emptyState.isHidden = true
