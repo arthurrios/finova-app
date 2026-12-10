@@ -1218,7 +1218,7 @@ private fun ReviewRow(
                         modifier = Modifier.size(20.dp).clickable(enabled = !failed && mark == null, onClick = onCategory),
                     )
                     Spacer(Modifier.width(Spacing.S2))
-                    Text(title.uppercase(), style = FinovaType.TitleSM, color = FinovaColors.Gray700, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(title, style = FinovaType.TitleSM, color = FinovaColors.Gray700, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     if (parsed != null) {
                         Spacer(Modifier.width(Spacing.S2))
                         Text(
