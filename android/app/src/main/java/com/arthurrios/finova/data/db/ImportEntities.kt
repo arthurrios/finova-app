@@ -134,8 +134,12 @@ interface ImportDao {
     )
     suspend fun dependents(uuid: String): List<ImportMatchedRowEntity>
 
-    @Query("UPDATE import_matched_rows SET restored_at = :at WHERE batch_uuid = :uuid AND transaction_id IN (:ids)")
+    @Query("UPDATE import_matched_rows SET restored_at = :at WHERE batch_uuid = :uuid AND kind = 'matched' AND transaction_id IN (:ids)")
     suspend fun markRestored(uuid: String, ids: List<Long>, at: Long)
+
+    /** A bill this import marked paid is open again. Its record's transaction id is the statement id. */
+    @Query("UPDATE import_matched_rows SET restored_at = :at WHERE batch_uuid = :uuid AND kind = 'paidStatement' AND transaction_id = :statementId")
+    suspend fun markBillReopened(uuid: String, statementId: Long, at: Long)
 
     @Query("SELECT COUNT(*) FROM import_batch_rows r JOIN transactions t ON t.id = r.transaction_id WHERE r.batch_uuid = :uuid")
     suspend fun liveCount(uuid: String): Int

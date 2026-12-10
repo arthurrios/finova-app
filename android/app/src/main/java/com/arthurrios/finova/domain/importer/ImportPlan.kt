@@ -120,6 +120,7 @@ data class ImportPlan(
     /** Applies the user's overrides and gives the final rows. Pure. */
     fun resolve(overrides: ImportOverrides): ResolvedImport {
         val importable = mutableListOf<ImportableRow>()
+        val payments = mutableListOf<ImportBillPayment>()
         var skipped = 0
         var failed = 0
         for (row in rows) {
@@ -127,15 +128,24 @@ data class ImportPlan(
             val parsed = row.parsed
             if (parsed == null) { failed++; continue }
             val override = overrides.byFingerprint[row.fingerprint]
+            // A bill payment tied to a card pays that card's bill. It is never an expense row.
+            val cardId = override?.cardId
+            if (row.disposition is Disposition.StatementPayment && cardId != null) {
+                payments += ImportBillPayment(cardId, override?.date ?: parsed.date, abs(parsed.signedCents), row.fingerprint, row.id)
+                continue
+            }
             if (!overrides.isIncluded(row)) { skipped++; continue }
             val type = override?.type ?: if (parsed.signedCents > 0) TransactionType.Income else TransactionType.Expense
             val date = override?.date ?: parsed.date
+            // A fatura charge with "3/10", or a row the user put on a card in the "Cartões" step, is
+            // saved as "Loja" AND as installment 3 of 10 of a real series. Else the marker stays.
+            val installment = if ((isFatura || cardId != null) && type == TransactionType.Expense) parsed.title.installmentHint else null
             importable += ImportableRow(
                 transaction = Transaction(
                     // The `n/m` marker stays on the written title: it is what tells next month's
                     // "2/10" apart from this "1/10" when the next statement is imported. A fatura
                     // row is the exception: its marker becomes the series fields (B6 follow-up, R1).
-                    title = override?.title ?: if (isFatura) parsed.title.title else parsed.title.withInstallment,
+                    title = override?.title ?: if (isFatura || installment != null) parsed.title.title else parsed.title.withInstallment,
                     category = override?.category ?: row.categorySuggestion?.category ?: TransactionCategory.Miscellaneous,
                     type = type,
                     // A POSITIVE magnitude: direction lives in `type`, and every reader applies it.
@@ -147,10 +157,11 @@ data class ImportPlan(
                 ),
                 fingerprint = row.fingerprint,
                 sourceLine = row.id,
-                installment = parsed.title.installmentHint,
+                installment = installment,
+                cardId = cardId,
             )
         }
-        return ResolvedImport(importable, skipped, failed)
+        return ResolvedImport(importable, skipped, failed, payments)
     }
 }
 
@@ -161,8 +172,10 @@ data class RowOverride(
     val title: String? = null,
     val type: TransactionType? = null,
     val date: LocalDate? = null,
+    /** The card the user put this row on, in the "Cartões" step. Null: a fatura's own card, else the account. */
+    val cardId: Long? = null,
 ) {
-    val isEmpty: Boolean get() = isIncluded == null && category == null && title == null && type == null && date == null
+    val isEmpty: Boolean get() = isIncluded == null && category == null && title == null && type == null && date == null && cardId == null
 }
 
 /**
@@ -204,11 +217,50 @@ data class ImportableRow(
     val transaction: Transaction,
     val fingerprint: String,
     val sourceLine: Int,
-    /** The row's `n/m` marker. Only a fatura acts on it (a series); other rows keep it in the title. */
+    /** The row's `n/m` marker: a fatura charge or a row put on a card becomes a series. Else null. */
     val installment: Pair<Int, Int>? = null,
+    /**
+     * The card the user put this row on. It goes on the statement its own date routes to (the card's
+     * closing day decides), as a purchase added by hand. Null: the fatura's card, else no card.
+     */
+    val cardId: Long? = null,
 )
 
-data class ResolvedImport(val rows: List<ImportableRow>, val skippedCount: Int, val failedCount: Int)
+data class ResolvedImport(
+    val rows: List<ImportableRow>,
+    val skippedCount: Int,
+    val failedCount: Int,
+    /**
+     * Card bill payments the user tied to a card: each marks that card's bill paid, and is not
+     * written as an expense (the purchases are already on the card; both would count it twice).
+     */
+    val billPayments: List<ImportBillPayment> = emptyList(),
+)
+
+/** One "Pagamento de fatura" row the user tied to a card in the "Cartões" step. */
+data class ImportBillPayment(
+    val cardId: Long,
+    val date: LocalDate,
+    /** Positive: what was paid. */
+    val cents: Long,
+    val fingerprint: String,
+    val sourceLine: Int,
+) {
+    companion object {
+        /** How far from a due date a payment still counts for that bill: people pay early, or a little late. */
+        const val WINDOW_DAYS = 25L
+
+        /**
+         * The bill a payment on [date] settles: the statement whose due date is nearest, within
+         * [WINDOW_DAYS] either side. Null when none is that close.
+         */
+        fun billPaid(date: LocalDate, statements: List<com.arthurrios.finova.domain.model.CreditCardStatement>) =
+            statements.map { it to abs(java.time.temporal.ChronoUnit.DAYS.between(date, it.dueDate)) }
+                .filter { it.second <= WINDOW_DAYS }
+                .minWithOrNull(compareBy<Pair<com.arthurrios.finova.domain.model.CreditCardStatement, Long>> { it.second }.thenBy { it.first.id })
+                ?.first
+    }
+}
 
 /** What the user picked on the card row of a fatura review (plan §6.1). */
 sealed interface FaturaCardChoice {

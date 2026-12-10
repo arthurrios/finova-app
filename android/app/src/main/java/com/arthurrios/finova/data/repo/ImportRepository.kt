@@ -44,6 +44,8 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
         val rows: List<ImportableRow>,
         /** Set for a PDF fatura: its rows go on the card's statement and parcelas become series. */
         val fatura: FaturaInfo? = null,
+        /** Bill payments tied to a card: each marks that card's bill paid. Undo reopens it. */
+        val billPayments: List<com.arthurrios.finova.domain.importer.ImportBillPayment> = emptyList(),
     )
 
     class TooManyRows(val count: Int, val limit: Int) : Exception()
@@ -74,12 +76,15 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
         return statement to db.transactions().getAll().map { it.toDomain() }.filter { it.statementId == statement.id }
     }
 
-    /** What [apply] will write: plain rows, or for a fatura the card link, matches and new series. */
+    /**
+     * What [apply] will write: plain rows, or the card links, matches and new series for a fatura
+     * and for rows the user put on a card.
+     */
     suspend fun writePlan(request: Request): ImportWritePlan {
-        val fatura = request.fatura ?: return ImportWritePlan.plain(request.rows)
+        if (request.fatura == null && request.rows.none { it.cardId != null }) return ImportWritePlan.plain(request.rows)
         return FaturaApplyPlanner.plan(
             rows = request.rows,
-            info = fatura,
+            info = request.fatura,
             cards = db.creditCards().getAll().map { it.toModel() },
             statements = db.statements().getAll().map { it.toModel() },
             ledger = db.transactions().getAll().map { it.toDomain() },
@@ -203,9 +208,26 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
         }
         // Every touched statement's total, S and the ones future parcelas went on.
         finance.settle()
+        markBillsPaid(request.billPayments, batch.uuid)
         batch = batch.copy(status = ImportBatchStatus.Applied, rowsInserted = inserted, rowsAdded = added, finishedAt = System.currentTimeMillis())
         dao.updateBatch(batch.toEntity(batchId))
         return batch
+    }
+
+    /**
+     * Marks each tied bill paid, once, and records it so undo reopens it. The record also makes the
+     * file's line "imported" (see appliedFingerprints): a second import of it is a duplicate.
+     */
+    private suspend fun markBillsPaid(payments: List<com.arthurrios.finova.domain.importer.ImportBillPayment>, uuid: String) {
+        if (payments.isEmpty()) return
+        val bills = com.arthurrios.finova.domain.importer.ImportBillPayments.bills(payments, db.statements().getAll().map { it.toModel() })
+        for ((payment, bill) in bills) {
+            finance.markStatementPaid(bill.id, payment.cents, payment.date)
+            dao.insertMatched(listOf(ImportMatchedRowEntity(
+                batchUuid = uuid, transactionId = bill.id, kind = MatchKind.PaidStatement.key, beforeJson = null,
+                afterSnapshot = "", ownerBatchUuid = null, rowFingerprint = payment.fingerprint, matchedAt = System.currentTimeMillis(),
+            )))
+        }
     }
 
     /**
@@ -224,8 +246,16 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
         }
         dao.updateBatch(batch.copy(status = ImportBatchStatus.RollingBack).toEntity(entity.id))
 
-        // 1. Matched rows back to how they were.
+        // 0. Bills this import marked paid: open again, unless the user reopened them already.
         val records = dao.matched(uuid).map { it.toModel() }
+        for (record in records.filter { it.kind == MatchKind.PaidStatement && it.restoredAt == null }) {
+            db.statements().getById(record.transactionId)?.takeIf { it.isPaid }?.let {
+                db.statements().update(it.copy(isPaid = false, paidDate = null, paidAmount = null, updatedAt = System.currentTimeMillis()))
+            }
+            dao.markBillReopened(uuid, record.transactionId, System.currentTimeMillis())
+        }
+
+        // 1. Matched rows back to how they were.
         val all = db.transactions().getAll().associate { it.id to it.toDomain() }
         val restore = MatchedRollback.restore(records, all)
         if (restore.rows.isNotEmpty()) {

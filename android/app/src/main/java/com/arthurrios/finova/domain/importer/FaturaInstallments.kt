@@ -96,6 +96,22 @@ object CardBillPayment {
     }
 }
 
+/** Bill payments tied to a card in the "Cartões" step: which bill each one marks paid. */
+object ImportBillPayments {
+    /**
+     * Each payment's bill: its card's statement with the nearest due date ([ImportBillPayment.billPaid]).
+     * A bill already paid is left alone (undo must never reopen a bill the user settled), and a bill
+     * is marked once.
+     */
+    fun bills(payments: List<ImportBillPayment>, statements: List<CreditCardStatement>): List<Pair<ImportBillPayment, CreditCardStatement>> {
+        val taken = mutableSetOf<Long>()
+        return payments.mapNotNull { payment ->
+            val bill = ImportBillPayment.billPaid(payment.date, statements.filter { it.creditCardId == payment.cardId }) ?: return@mapNotNull null
+            if (bill.isPaid || !taken.add(bill.id)) null else payment to bill
+        }
+    }
+}
+
 /** What the fatura's header says about where it belongs. */
 data class FaturaInfo(
     val accountLast4: String?,
@@ -123,7 +139,7 @@ sealed interface ImportWrite {
         override val inserts get() = listOf(row)
     }
 
-    /** A new series from parcela n/m: the hidden parent and children n…m only. */
+    /** A new series from parcela n/m: the hidden parent and children 1…m. */
     data class NewSeries(val parent: NewRow, val children: List<NewRow>) : ImportWrite {
         override val inserts get() = listOf(parent) + children
     }
@@ -191,9 +207,14 @@ object FaturaApplyPlanner {
     fun closingMonth(card: CreditCard, dueMonth: YearMonth): YearMonth =
         if (card.dueDay > card.closingDay) dueMonth else dueMonth.minusMonths(1)
 
+    /**
+     * @param info the fatura's header, or null for a bank file (CSV, Excel, extrato). Rows the user
+     *   put on a card ([ImportableRow.cardId]) go on the statement their own date routes to, in
+     *   either case; an "n/m" one becomes a series there.
+     */
     fun plan(
         rows: List<ImportableRow>,
-        info: FaturaInfo,
+        info: FaturaInfo?,
         cards: List<CreditCard>,
         statements: List<CreditCardStatement>,
         ledger: List<Transaction>,
@@ -201,44 +222,70 @@ object FaturaApplyPlanner {
         owners: Map<Long, String>,
         rule: BusinessDayRule,
     ): ImportWritePlan {
-        val card = when (val choice = info.cardChoice) {
-            FaturaCardChoice.Automatic -> pickCard(cards, info.accountLast4)
-            FaturaCardChoice.None -> null
-            is FaturaCardChoice.Card -> cards.firstOrNull { it.id == choice.id && !it.isDeleted }
+        val faturaCard = info?.let {
+            when (val choice = it.cardChoice) {
+                FaturaCardChoice.Automatic -> pickCard(cards, it.accountLast4)
+                FaturaCardChoice.None -> null
+                is FaturaCardChoice.Card -> cards.firstOrNull { c -> c.id == choice.id && !c.isDeleted }
+            }
         }
-        val due = dueDate(info, rows)
+        val faturaDue = info?.let { dueDate(it, rows) }
         var nextStatementId = -1L
         var nextRowId = -1L
-        val working = statements.filter { it.creditCardId == card?.id }.toMutableList()
+        val working = statements.toMutableList()
         val created = mutableListOf<CreditCardStatement>()
         fun materialize(s: CreditCardStatement): CreditCardStatement =
             if (s.id != 0L) s else s.copy(id = nextStatementId--).also { working += it; created += it }
-
-        val s = card?.let { materialize(StatementBook.route(working, it, CardCycle.routingDate(closingMonth(it, YearMonth.from(due))), rule)) }
-        // chain[i] is S shifted by i cycles, along the same "next statement" chain the add screen uses.
-        val chain = mutableListOf<CreditCardStatement>().apply { s?.let(::add) }
-        fun shifted(offset: Int): CreditCardStatement {
-            while (chain.size <= offset) chain += materialize(StatementBook.next(working, card!!, chain.last(), rule))
-            return chain[offset]
-        }
+        val statementById = statements.associateBy { it.id }
 
         /** Child (n + offset)'s date, budget month and statement. */
         data class Placement(val date: LocalDate, val statementId: Long?) {
             val month: YearMonth get() = YearMonth.from(date)
         }
-        fun placement(offset: Int): Placement =
-            if (card != null) shifted(offset).let { Placement(it.dueDate, it.id) }
-            else Placement(due.plusMonths(offset.toLong()), null)
 
-        val statementById = statements.associateBy { it.id }
-        val dueMonth = YearMonth.from(due)
-        /** How many months [row] sits from where child (n + offset) belongs. */
-        fun distance(row: Transaction, offset: Int): Long? = if (card != null) {
-            val own = row.statementId?.let { statementById[it] }
-            if (own == null) null
-            else abs(ChronoUnit.MONTHS.between(YearMonth.from(s!!.closingDate).plusMonths(offset.toLong()), YearMonth.from(own.closingDate)))
-        } else {
-            abs(ChronoUnit.MONTHS.between(dueMonth.plusMonths(offset.toLong()), YearMonth.from(row.date)))
+        /**
+         * Where one group of rows goes: a card and its statement S, or no card and a due date.
+         * [byHand] is false for a row the user put on a card: it follows its own date, like a
+         * purchase typed by hand, so it is not flagged as placed on purpose.
+         */
+        class Link(val card: CreditCard?, val s: CreditCardStatement?, val due: LocalDate, val byHand: Boolean) {
+            // chain[i] is S shifted by i cycles, along the same "next statement" chain the add screen uses.
+            private val chain = mutableListOf<CreditCardStatement>().apply { s?.let(::add) }
+            private val before = mutableMapOf<Int, CreditCardStatement>()
+
+            fun shifted(offset: Int): CreditCardStatement {
+                if (offset < 0) {
+                    // A past bill: the cycle that closes |offset| months before S.
+                    return before.getOrPut(offset) {
+                        materialize(StatementBook.route(working, card!!, CardCycle.routingDate(YearMonth.from(s!!.closingDate).plusMonths(offset.toLong())), rule))
+                    }
+                }
+                while (chain.size <= offset) chain += materialize(StatementBook.next(working, card!!, chain.last(), rule))
+                return chain[offset]
+            }
+
+            fun placement(offset: Int): Placement =
+                if (card != null) shifted(offset).let { Placement(it.dueDate, it.id) }
+                else Placement(due.plusMonths(offset.toLong()), null)
+
+            /** How many months [row] sits from where child (n + offset) belongs. */
+            fun distance(row: Transaction, offset: Int): Long? = if (card != null) {
+                val own = row.statementId?.let { statementById[it] }
+                if (own == null) null
+                else abs(ChronoUnit.MONTHS.between(YearMonth.from(s!!.closingDate).plusMonths(offset.toLong()), YearMonth.from(own.closingDate)))
+            } else {
+                abs(ChronoUnit.MONTHS.between(YearMonth.from(due).plusMonths(offset.toLong()), YearMonth.from(row.date)))
+            }
+        }
+
+        val faturaS = faturaCard?.let { materialize(StatementBook.route(working, it, CardCycle.routingDate(closingMonth(it, YearMonth.from(faturaDue!!))), rule)) }
+        val fileLink = if (info != null) Link(faturaCard, faturaS, faturaDue!!, byHand = true) else null
+        /** The link for a row the user put on a card: the statement its own date routes to. */
+        fun linkFor(row: ImportableRow): Link? {
+            val id = row.cardId ?: return fileLink
+            val own = cards.firstOrNull { it.id == id && !it.isDeleted } ?: return fileLink
+            val statement = materialize(StatementBook.route(working, own, row.transaction.date, rule))
+            return Link(own, statement, statement.dueDate, byHand = false)
         }
 
         val parents = ledger.filter { it.hasInstallments && (it.parentTransactionId == null || it.parentTransactionId == it.id) }
@@ -252,30 +299,34 @@ object FaturaApplyPlanner {
         val writes = rows.map { row ->
             val t = row.transaction
             val hint = row.installment
-            if (hint == null || t.type != TransactionType.Expense || t.amount <= 0 || hint.second < 2 || hint.first !in 1..hint.second) {
-                // A one-off (or money in): its own date and month, on the fatura's statement. Flagged
-                // as placed on purpose, so a card-cycle change never re-routes it by its date.
-                val placed = if (card != null) t.copy(creditCardId = card.id, statementId = s!!.id, isStatementOverridden = true) else t
+            val link = linkFor(row)
+            if (link == null || hint == null || t.type != TransactionType.Expense || t.amount <= 0 || hint.second < 2 || hint.first !in 1..hint.second) {
+                // A one-off (or money in): its own date and month. A fatura's row goes on the fatura's
+                // statement, flagged as placed on purpose, so a card-cycle change never re-routes it by
+                // its date. A row the user put on a card goes on the statement its date routes to.
+                val linkCard = link?.card
+                val placed = if (linkCard != null) t.copy(creditCardId = linkCard.id, statementId = link!!.s!!.id, isStatementOverridden = link.byHand) else t
                 return@map ImportWrite.Plain(NewRow(nextRowId--, placed, row.fingerprint, row.sourceLine))
             }
+            val linkCard = link.card
             val (n, m) = hint
             val amount = t.amount
             val title = t.title
             fun amountClose(other: Long) = abs(other - amount).toDouble() <= maxOf(100.0, amount * 0.05)
-            fun sameCard(cardId: Long?) = cardId == card?.id
+            fun sameCard(cardId: Long?) = cardId == linkCard?.id
 
             // a. MATCH an existing child n.
             val match = ledger.asSequence()
                 .filter { it.installmentNumber == n && it.totalInstallments == m && it.parentTransactionId in parentIds && it.parentTransactionId != it.id }
                 .filter { it.id !in used && sameCard(it.creditCardId) && InstallmentTitles.sameTitle(it.title, title) && amountClose(it.amount) }
-                .mapNotNull { child -> distance(child, 0)?.takeIf { it <= 1 }?.let { child to it } }
+                .mapNotNull { child -> link.distance(child, 0)?.takeIf { it <= 1 }?.let { child to it } }
                 .minWithOrNull(compareBy<Pair<Transaction, Long>> { it.second }.thenBy { it.first.id })
                 ?.first
             if (match != null) {
                 used += match.id
-                val place = placement(0)
+                val place = link.placement(0)
                 var after = match.copy(amount = amount)
-                if (card != null) {
+                if (linkCard != null) {
                     if (after.statementId != place.statementId || after.date != place.date || after.budgetMonth != place.month) {
                         after = after.copy(statementId = place.statementId, date = place.date, budgetMonth = place.month)
                     }
@@ -286,7 +337,7 @@ object FaturaApplyPlanner {
             }
 
             fun child(k: Int, parentId: Long, originalAmount: Long, fingerprint: String): NewRow {
-                val place = placement(k - n)
+                val place = link.placement(k - n)
                 return NewRow(
                     nextRowId--,
                     t.copy(
@@ -299,7 +350,7 @@ object FaturaApplyPlanner {
                         installmentNumber = k,
                         totalInstallments = m,
                         originalAmount = originalAmount,
-                        creditCardId = card?.id,
+                        creditCardId = linkCard?.id,
                         statementId = place.statementId,
                         isStatementOverridden = false,
                         unadjustedDate = place.date,
@@ -318,7 +369,7 @@ object FaturaApplyPlanner {
                     if (kids.any { it.installmentNumber == n } || n in addedNumbers[parent.id].orEmpty()) return@mapNotNull null
                     if (kids.isEmpty() || !sameCard(kids.firstNotNullOfOrNull { it.creditCardId })) return@mapNotNull null
                     kids.filter { it.installmentNumber != n && it.totalInstallments == m && amountClose(it.amount) }
-                        .mapNotNull { kid -> distance(kid, kid.installmentNumber!! - n)?.takeIf { it <= 1 } }
+                        .mapNotNull { kid -> link.distance(kid, kid.installmentNumber!! - n)?.takeIf { it <= 1 } }
                         .minOrNull()?.let { parent to it }
                 }
                 .minWithOrNull(compareBy<Pair<Transaction, Long>> { it.second }.thenBy { it.first.id })
@@ -328,9 +379,11 @@ object FaturaApplyPlanner {
                 return@map ImportWrite.Join(child(n, join.id, join.originalAmount ?: (amount * m), row.fingerprint), owners[join.id])
             }
 
-            // c. CREATE: the parent and children n…m. Children 1…n−1 are past bills: never created.
-            // The parent's date is a virtual purchase start, placement(n) − (n − 1) months.
-            val start = placement(0).date.minusMonths(n - 1L)
+            // c. CREATE: the parent and children 1…m. The past ones (1…n−1) go on the past bills, so
+            // old bill totals change. Arthur's call, 2026-12-09 ("All, 1 to 10"): the card's history
+            // is complete from one import. The parent's date is a virtual purchase start,
+            // placement(n) − (n − 1) months.
+            val start = link.placement(0).date.minusMonths(n - 1L)
             val parent = NewRow(
                 nextRowId--,
                 Transaction(
@@ -347,17 +400,23 @@ object FaturaApplyPlanner {
                 "${row.fingerprint}#parent",
                 row.sourceLine,
             )
-            val children = (n..m).map { k -> child(k, parent.tempId, amount * m, if (k == n) row.fingerprint else "${row.fingerprint}#$k") }
+            // Child n carries the file line's own fingerprint; the others are derived.
+            val children = (1..m).map { k -> child(k, parent.tempId, amount * m, if (k == n) row.fingerprint else "${row.fingerprint}#$k") }
             ImportWrite.NewSeries(parent, children)
         }
-        return ImportWritePlan(writes, created, card, s)
+        return ImportWritePlan(writes, created, faturaCard, faturaS)
     }
 }
 
 /** Which kind of change a batch made to a row it did not create. */
 enum class MatchKind(val key: String) {
     Matched("matched"),
-    Joined("joined");
+    Joined("joined"),
+    /**
+     * A bill payment row marked a card's statement paid. The record's transaction id is the
+     * STATEMENT id. Undo reopens it.
+     */
+    PaidStatement("paidStatement");
 
     companion object {
         fun fromKey(key: String) = entries.firstOrNull { it.key == key } ?: Matched

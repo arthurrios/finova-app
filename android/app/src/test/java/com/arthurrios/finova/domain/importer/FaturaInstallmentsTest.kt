@@ -84,25 +84,32 @@ class FaturaInstallmentsTest {
 
     // ---- 2. Create --------------------------------------------------------------------------------
 
-    @Test fun t2_aFaturaWithCardCreatesParcelasThreeToTen() {
+    /** Arthur, 2026-12-09: "All, 1 to 10". The past installments go on the past bills. */
+    @Test fun t2_aFaturaWithCardCreatesAllTenParcelas() {
         val ledger = FakeLedger(listOf(card))
         val (_, written) = fatura(ledger, "dec", decDue, line("Loja 3/10", -10_000))
-        assertEquals(9, written.rowsWritten)
+        assertEquals(11, written.rowsWritten)
         val parent = ledger.rows.values.single { it.hasInstallments }
         val children = ledger.rows.values.filter { it.parentTransactionId == parent.id }.sortedBy { it.installmentNumber }
-        assertEquals((3..10).toList(), children.map { it.installmentNumber })
+        assertEquals((1..10).toList(), children.map { it.installmentNumber })
         assertTrue(children.all { it.amount == 10_000L && it.totalInstallments == 10 && it.creditCardId == 7L })
         assertEquals(100_000L, parent.originalAmount)
         assertEquals("Loja - Installment Parent", parent.title)
         assertEquals(0L, parent.amount)
         assertNull(parent.creditCardId)
-        val s = ledger.statements.getValue(children[0].statementId!!)
+        // Children 1 and 2 are on the October and November bills, one cycle apart; an old bill's total changes.
+        val s1 = ledger.statements.getValue(children[0].statementId!!)
+        assertEquals(LocalDate.of(2026, 10, 3), s1.closingDate)
+        assertEquals(LocalDate.of(2026, 10, 10), children[0].date)
+        assertEquals(LocalDate.of(2026, 11, 3), ledger.statements.getValue(children[1].statementId!!).closingDate)
+        assertEquals(10_000L, s1.totalAmount)
+        val s = ledger.statements.getValue(children[2].statementId!!)
         assertEquals(LocalDate.of(2026, 12, 3), s.closingDate)
-        assertEquals(decDue, children[0].date)
-        assertEquals(YearMonth.of(2026, 12), children[0].budgetMonth)
-        assertEquals(LocalDate.of(2027, 1, 3), ledger.statements.getValue(children[1].statementId!!).closingDate)
-        assertEquals(janDue, children[1].date)
-        assertEquals(LocalDate.of(2027, 7, 3), ledger.statements.getValue(children[7].statementId!!).closingDate)
+        assertEquals(decDue, children[2].date)
+        assertEquals(YearMonth.of(2026, 12), children[2].budgetMonth)
+        assertEquals(LocalDate.of(2027, 1, 3), ledger.statements.getValue(children[3].statementId!!).closingDate)
+        assertEquals(janDue, children[3].date)
+        assertEquals(LocalDate.of(2027, 7, 3), ledger.statements.getValue(children[9].statementId!!).closingDate)
         // The virtual start: child n's place − (n − 1) months.
         assertEquals(LocalDate.of(2026, 10, 10), parent.date)
         assertEquals(10_000L, s.totalAmount)
@@ -124,7 +131,7 @@ class FaturaInstallmentsTest {
         val ledger = FakeLedger(listOf(card))
         fatura(ledger, "dec", decDue, line("Loja 3/10", -10_000), line("Loja 3/10", -10_000))
         assertEquals(2, ledger.rows.values.count { it.hasInstallments })
-        assertEquals(16, ledger.rows.values.count { it.installmentNumber != null })
+        assertEquals(20, ledger.rows.values.count { it.installmentNumber != null })
     }
 
     @Test fun t2_moneyInWithAMarkerIsAPlainRow() {
@@ -138,7 +145,7 @@ class FaturaInstallmentsTest {
     @Test fun t2_theBatchCapCountsFutureParcelasAndParents() {
         val rows = plan(StatementKind.Fatura, "dec", emptyList(), line("Loja 1/12", -1_000), line("Mercado 2/6", -2_000)).resolve(ImportOverrides()).rows
         val written = FaturaApplyPlanner.plan(rows, FaturaInfo("4321", decDue, null), listOf(card), emptyList(), emptyList(), emptyMap(), BusinessDayRule.Exact)
-        assertEquals((1 + 12) + (1 + 5), written.rowsWritten)
+        assertEquals((1 + 12) + (1 + 6), written.rowsWritten)
     }
 
     // ---- 3. Match next month ----------------------------------------------------------------------
@@ -159,7 +166,7 @@ class FaturaInstallmentsTest {
     @Test fun t3_theShownCountIsTheFileRowsAddedNotTheDatabaseRows() {
         val ledger = FakeLedger(listOf(card))
         val (_, dec) = fatura(ledger, "dec", decDue, line("Loja 3/10", -10_000), line("Padaria", -1_234))
-        assertEquals(1 + 1 + 8, dec.rowsWritten)
+        assertEquals(1 + 1 + 10, dec.rowsWritten)
         assertEquals(2, dec.rowsAdded)
         // January: 4/10 matches December's row, a new 1/3 series, and a one-off.
         val (_, jan) = fatura(ledger, "jan", janDue, line("Loja 4/10", -10_000), line("Outra Loja 1/3", -3_000), line("Mercado", -4_500))
@@ -201,9 +208,25 @@ class FaturaInstallmentsTest {
 
     // ---- 5. Join ----------------------------------------------------------------------------------
 
-    @Test fun t5_anOlderFaturaJoinsTheSeriesTheNewerOneMade() {
+    /** December made child 2 too, so November's "2/10" matches it: no duplicate. */
+    @Test fun t5_anOlderFaturaMatchesThePastInstallment() {
         val ledger = FakeLedger(listOf(card))
         val (decUuid, _) = fatura(ledger, "dec", decDue, line("Loja 3/10", -10_000))
+        val two = ledger.rows.values.single { it.installmentNumber == 2 }
+        val (_, nov) = fatura(ledger, "nov", novDue, line("Loja 2/10", -10_000))
+        assertEquals(1, nov.matched)
+        assertEquals(0, nov.rowsWritten)
+        assertEquals(decUuid, (nov.writes.single() as ImportWrite.Match).ownerBatch)
+        assertEquals(1, ledger.rows.values.count { it.hasInstallments })
+        assertEquals((1..10).toList(), ledger.rows.values.mapNotNull { it.installmentNumber }.sorted())
+        assertEquals(two.id, ledger.rows.values.single { it.installmentNumber == 2 }.id)
+    }
+
+    /** A series with a child the user deleted: an older fatura adds it back (join). */
+    @Test fun t5_aSeriesMissingAChildIsJoined() {
+        val ledger = FakeLedger(listOf(card))
+        val (decUuid, _) = fatura(ledger, "dec", decDue, line("Loja 3/10", -10_000))
+        ledger.rows.remove(ledger.rows.values.single { it.installmentNumber == 2 }.id)
         val (_, nov) = fatura(ledger, "nov", novDue, line("Loja 2/10", -10_000))
         assertEquals(1, nov.joined)
         val join = nov.writes.single() as ImportWrite.Join
@@ -212,7 +235,7 @@ class FaturaInstallmentsTest {
         val child2 = ledger.rows.values.single { it.installmentNumber == 2 }
         assertEquals(parent.id, child2.parentTransactionId)
         assertEquals(LocalDate.of(2026, 11, 3), ledger.statements.getValue(child2.statementId!!).closingDate)
-        assertEquals((2..10).toList(), ledger.rows.values.filter { it.parentTransactionId == parent.id }.mapNotNull { it.installmentNumber }.sorted())
+        assertEquals((1..10).toList(), ledger.rows.values.filter { it.parentTransactionId == parent.id }.mapNotNull { it.installmentNumber }.sorted())
     }
 
     // ---- 6. Undo ----------------------------------------------------------------------------------
@@ -240,7 +263,7 @@ class FaturaInstallmentsTest {
 
         val undoDec = ledger.rollback(dec)
         assertNull(undoDec.blockedBy)
-        assertEquals(9, undoDec.removed)
+        assertEquals(11, undoDec.removed)
         assertEquals(0, undoDec.editedKept)
         assertEquals(rowsBefore, ledger.rows)
         assertEquals(totalsBefore, ledger.totals())
@@ -249,10 +272,12 @@ class FaturaInstallmentsTest {
     @Test fun t6_aJoinBlocksTheSeriesOwner() {
         val ledger = FakeLedger(listOf(card))
         val (dec, _) = fatura(ledger, "dec", decDue, line("Loja 3/10", -10_000))
+        // The user deleted child 2, so November joins the series instead of matching it.
+        ledger.rows.remove(ledger.rows.values.single { it.installmentNumber == 2 }.id)
         val (nov, _) = fatura(ledger, "nov", novDue, line("Loja 2/10", -10_000))
         assertEquals(nov, ledger.rollback(dec).blockedBy)
         assertEquals(1, ledger.rollback(nov).removed)
-        assertEquals(9, ledger.rollback(dec).removed)
+        assertEquals(10, ledger.rollback(dec).removed)
         assertTrue(ledger.rows.isEmpty())
         assertTrue(ledger.statements.isEmpty())
     }
@@ -283,8 +308,8 @@ class FaturaInstallmentsTest {
         val (_, dec) = fatura(ledger, "dec", decDue, line("Loja 3/10", -10_000), last4 = "0000")
         assertNull(dec.card)
         val children = ledger.rows.values.filter { it.installmentNumber != null }.sortedBy { it.installmentNumber }
-        assertEquals((0L..7L).map { decDue.plusMonths(it) }, children.map { it.date })
-        assertEquals((0L..7L).map { YearMonth.of(2026, 12).plusMonths(it) }, children.map { it.budgetMonth })
+        assertEquals((-2L..7L).map { decDue.plusMonths(it) }, children.map { it.date })
+        assertEquals((-2L..7L).map { YearMonth.of(2026, 12).plusMonths(it) }, children.map { it.budgetMonth })
         assertTrue(children.all { it.creditCardId == null && it.statementId == null })
         assertEquals(LocalDate.of(2026, 10, 10), ledger.rows.values.single { it.hasInstallments }.date)
         // And next month matches by date month.
@@ -321,6 +346,102 @@ class FaturaInstallmentsTest {
         assertEquals(Disposition.Insert, plan(StatementKind.Fatura, "g", emptyList(), line("Pagamento recebido", -1_000)).rows[0].disposition)
     }
 
+    // ---- 4b. A bank-file row put on a card ("Cartões" step) ---------------------------------------
+
+    /** The extrato row put on a card in the "Cartões" step is a card charge: 3 of 10. */
+    @Test fun t4b_anExtratoRowOnACardKeepsItsHintAndLosesTheMarker() {
+        val plan = plan(StatementKind.Extrato, "e", emptyList(), line("Loja Teste 3/10", -12_345))
+        val extrato = plan.resolve(ImportOverrides()).rows.single()
+        assertEquals("an extrato keeps the marker", "Loja Teste 3/10", extrato.transaction.title)
+        assertNull("an extrato row with no card makes no installments", extrato.installment)
+
+        val carded = plan.resolve(ImportOverrides().update(plan.rows.single().fingerprint) { it.copy(cardId = 7) }).rows.single()
+        assertEquals(3 to 10, carded.installment)
+        assertEquals(7L, carded.cardId)
+        assertEquals("Loja Teste", carded.transaction.title)
+    }
+
+    private fun bankRows(vararg lines: Pair<StatementRow, Long?>): List<ImportableRow> {
+        val plan = plan(StatementKind.Extrato, "extrato", emptyList(), *lines.map { it.first }.toTypedArray())
+        var overrides = ImportOverrides()
+        plan.rows.zip(lines).forEach { (row, line) -> line.second?.let { id -> overrides = overrides.update(row.fingerprint) { it.copy(cardId = id) } } }
+        return plan.resolve(overrides).rows
+    }
+
+    /** It goes on the statement its own date routes to (closes on the 3rd: 25 Nov closes 3 Dec, due 10 Dec). */
+    @Test fun t4b_aBankRowPutOnACardGoesOnTheStatementItsDateRoutesTo() {
+        val ledger = FakeLedger(listOf(card))
+        ledger.apply(bankRows(line("Padaria Teste", -1_234, LocalDate.of(2026, 11, 25)) to 7L, line("Mercado Teste", -2_713, LocalDate.of(2026, 11, 26)) to null), null)
+        val padaria = ledger.rows.values.single { it.title == "Padaria Teste" }
+        val mercado = ledger.rows.values.single { it.title == "Mercado Teste" }
+        assertEquals(7L, padaria.creditCardId)
+        val s = ledger.statements.getValue(padaria.statementId!!)
+        assertEquals(decDue, s.dueDate)
+        assertEquals("the statement total counts it", 1_234L, s.totalAmount)
+        assertEquals("its own date stays", LocalDate.of(2026, 11, 25), padaria.date)
+        assertTrue("placed by its own date, like a purchase added by hand", !padaria.isStatementOverridden)
+        assertNull("a row left on the account has no card", mercado.creditCardId)
+    }
+
+    @Test fun t4b_aBankInstallmentPutOnACardCreatesTheWholeSeries() {
+        val ledger = FakeLedger(listOf(card))
+        ledger.apply(bankRows(line("Loja Teste 3/10", -10_000, LocalDate.of(2026, 11, 25)) to 7L), null)
+        val kids = ledger.rows.values.filter { it.installmentNumber != null }.sortedBy { it.installmentNumber }
+        assertEquals((1..10).toList(), kids.map { it.installmentNumber })
+        assertTrue(kids.all { it.creditCardId == 7L && it.statementId != null })
+        val months = kids.map { ledger.statements.getValue(it.statementId!!).dueDate.monthValue }
+        assertEquals("3/10 on the December bill, one per month", listOf(10, 11, 12, 1, 2, 3, 4, 5, 6, 7), months)
+    }
+
+    // ---- 4c. A bill payment tied to a card pays the bill ------------------------------------------
+
+    @Test fun t4c_aBillPaymentTiedToACardMarksTheNearestBillPaidAndUndoReopensIt() {
+        val ledger = FakeLedger(listOf(card))
+        ledger.apply(bankRows(line("Padaria Teste", -1_234, LocalDate.of(2026, 11, 25)) to 7L), null)
+        val bill = ledger.statements.values.single()
+        assertTrue(!bill.isPaid)
+
+        // Paid on 8 Dec, two days before the 10 Dec due date.
+        val (uuid, written) = ledger.apply(emptyList(), null, listOf(ImportBillPayment(7, LocalDate.of(2026, 12, 8), 1_234, "fp-pagto-2", 2)))
+        assertEquals("a bill payment is never written as an expense", 0, written.rowsWritten)
+        val paid = ledger.statements.getValue(bill.id)
+        assertTrue(paid.isPaid)
+        assertEquals(1_234L, paid.paidAmount)
+
+        ledger.rollback(uuid)
+        assertTrue(!ledger.statements.getValue(bill.id).isPaid)
+    }
+
+    @Test fun t4c_aBillAlreadyPaidIsLeftAloneAndABillIsMarkedOnce() {
+        val due = LocalDate.of(2026, 12, 10)
+        val open = CreditCardStatement(id = 1, creditCardId = 7, closingDate = LocalDate.of(2026, 12, 3), dueDate = due)
+        val payment = ImportBillPayment(7, LocalDate.of(2026, 12, 8), 1_000, "a", 2)
+        assertEquals(1, ImportBillPayments.bills(listOf(payment, payment.copy(fingerprint = "b")), listOf(open)).size)
+        assertTrue(ImportBillPayments.bills(listOf(payment), listOf(open.copy(isPaid = true))).isEmpty())
+        assertTrue("another card's bill is not this payment's", ImportBillPayments.bills(listOf(payment.copy(cardId = 8)), listOf(open)).isEmpty())
+    }
+
+    @Test fun t4c_aBillPaymentFarFromAnyDueDatePaysNothing() {
+        val due = LocalDate.of(2026, 12, 10)
+        val s = CreditCardStatement(id = 1, creditCardId = 8, closingDate = due, dueDate = due)
+        assertEquals(1L, ImportBillPayment.billPaid(LocalDate.of(2026, 12, 8), listOf(s))?.id)
+        assertNull(ImportBillPayment.billPaid(LocalDate.of(2027, 2, 20), listOf(s)))
+        // The nearest due date wins.
+        val next = s.copy(id = 2, closingDate = LocalDate.of(2027, 1, 10), dueDate = LocalDate.of(2027, 1, 10))
+        assertEquals(2L, ImportBillPayment.billPaid(LocalDate.of(2027, 1, 2), listOf(s, next))?.id)
+    }
+
+    @Test fun t4c_aResolvedBillPaymentTiedToACardIsNotARow() {
+        val csv = "Data;Descrição;Valor;Saldo\n15/11/2026;PAGAMENTO DE FATURA;-512,34;487,66\n16/11/2026;PADARIA TESTE;-12,34;475,32\n17/11/2026;MERCADO TESTE;-27,13;448,19\n"
+        val plan = CsvImportEngine.makePlan(CsvImportEngine.Input("extrato.csv", csv.toByteArray(Charsets.UTF_8), emptySet(), emptyList()))
+        val payment = plan.rows.first { it.disposition == Disposition.StatementPayment }
+        val resolved = plan.resolve(ImportOverrides().update(payment.fingerprint) { it.copy(cardId = 7) })
+        assertEquals(listOf(7L), resolved.billPayments.map { it.cardId })
+        assertEquals(51_234L, resolved.billPayments.single().cents)
+        assertTrue(resolved.rows.none { it.fingerprint == payment.fingerprint })
+        assertEquals("not counted as left out either", 0, resolved.skippedCount)
+    }
+
     // ---- Guards for a partial series ---------------------------------------------------------------
 
     @Test fun aPartialSeriesKeepsOnlyItsOwnChildren() {
@@ -330,7 +451,7 @@ class FaturaInstallmentsTest {
         // The second purchase: without the guard its parcelas were swapped for the first one's (lower ids).
         val second = rows.filter { it.installmentNumber != null }.maxBy { it.id }
         val series = Installments.children(second, rows)
-        assertEquals((3..10).toList(), series.map { it.installmentNumber })
+        assertEquals((1..10).toList(), series.map { it.installmentNumber })
         assertTrue(series.all { it.parentTransactionId == second.parentTransactionId })
     }
 
@@ -391,8 +512,11 @@ private class FakeLedger(private val cards: List<CreditCard>) {
         return s.copy(id = id).also { statements[id] = it }
     }
 
-    fun apply(importable: List<ImportableRow>, info: FaturaInfo?): Pair<String, ImportWritePlan> {
-        val plan = if (info == null) ImportWritePlan.plain(importable) else FaturaApplyPlanner.plan(
+    /** Bill id → the batch that marked it paid. */
+    private val paidBy = mutableMapOf<Long, String>()
+
+    fun apply(importable: List<ImportableRow>, info: FaturaInfo?, payments: List<ImportBillPayment> = emptyList()): Pair<String, ImportWritePlan> {
+        val plan = if (info == null && importable.none { it.cardId != null }) ImportWritePlan.plain(importable) else FaturaApplyPlanner.plan(
             importable, info, cards, statements.values.toList(), rows.values.toList(),
             members.filter { batches[it.first] != "rolledBack" }.associate { it.second to it.first }, BusinessDayRule.Exact,
         )
@@ -421,12 +545,20 @@ private class FakeLedger(private val cards: List<CreditCard>) {
             }
         }
         settle()
+        for ((payment, bill) in ImportBillPayments.bills(payments, statements.values.toList())) {
+            statements[bill.id] = bill.copy(isPaid = true, paidAmount = payment.cents, paidDate = payment.date)
+            paidBy[bill.id] = uuid
+        }
         return uuid to plan
     }
 
     fun rollback(uuid: String): ImportRollbackReport {
         val live = batches.filterValues { it != "rolledBack" }.keys
         MatchedRollback.blockers(uuid, matched, live).firstOrNull()?.let { return ImportRollbackReport(blockedBy = it) }
+        paidBy.filterValues { it == uuid }.keys.forEach { id ->
+            statements[id]?.let { statements[id] = it.copy(isPaid = false, paidAmount = null, paidDate = null) }
+            paidBy.remove(id)
+        }
         val mine = matched.filter { it.batchUuid == uuid }
         val restore = MatchedRollback.restore(mine, rows)
         for (row in restore.rows) {
