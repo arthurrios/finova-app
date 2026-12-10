@@ -192,6 +192,7 @@ fun TransactionDetailsScreen(
             defaultRule = viewModel.defaultRule,
             editing = state.editRequest,
             cards = cards,
+            allowForeignAndCards = !viewModel.isWallet,
             onCreateCard = {
                 showEdit = false
                 onCreateCard()

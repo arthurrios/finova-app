@@ -13,6 +13,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import com.arthurrios.finova.appContainer
+import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.budgetstab.BudgetsTabScreen
 import com.arthurrios.finova.ui.budgetstab.BudgetsTabViewModel
 import com.arthurrios.finova.ui.history.BudgetHistoryScreen
@@ -89,12 +90,46 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
         )
     }
     composable(Routes.WALLET_ENTRY) { entry ->
-        WalletEntryDetailsScreen(
-            walletsViewModel(appContext),
-            entry.arguments?.getString("uuid").orEmpty(),
-            onBack = { navController.popBackStack() },
-            onOpenTransaction = { navController.navigate(Routes.details(it)) },
-        )
+        val uuid = entry.arguments?.getString("uuid").orEmpty()
+        val service = appContext.appContainer.wallets
+        // Like iOS WalletNavigator.showEntry: an income or expense made in the wallet opens the main
+        // Transaction Details screen in the wallet's currency; transfers and adjustments keep their
+        // own screen (two legs, costs).
+        val plain by androidx.compose.runtime.produceState<Boolean?>(null, uuid) {
+            val e = service.entry(uuid)
+            value = e != null && e.transferUuid == null && e.splitOfTransactionId == null &&
+                (e.kind == com.arthurrios.finova.domain.wallet.WalletEntryKind.Income || e.kind == com.arthurrios.finova.domain.wallet.WalletEntryKind.Expense)
+        }
+        when (plain) {
+            null -> Unit
+            true -> {
+                val details: com.arthurrios.finova.ui.details.TransactionDetailsViewModel = viewModel(
+                    key = "wallet-entry-$uuid",
+                    factory = viewModelFactory {
+                        initializer {
+                            val container = appContext.appContainer
+                            com.arthurrios.finova.ui.details.TransactionDetailsViewModel(
+                                container.financeRepository(), container.settings, 0L, container.cardRepository(),
+                                wallet = com.arthurrios.finova.ui.details.WalletDetailsSource(
+                                    container.wallets, uuid, categoryName = { it.displayName(appContext) },
+                                ),
+                            )
+                        }
+                    },
+                )
+                com.arthurrios.finova.ui.details.TransactionDetailsScreen(
+                    details,
+                    onBack = { navController.popBackStack() },
+                    onOpenTransaction = { id -> details.walletEntryUuid(id)?.let { navController.navigate(Routes.walletEntry(it)) } },
+                )
+            }
+            false -> WalletEntryDetailsScreen(
+                walletsViewModel(appContext),
+                uuid,
+                onBack = { navController.popBackStack() },
+                onOpenTransaction = { navController.navigate(Routes.details(it)) },
+            )
+        }
     }
     composable(Routes.WALLET_BUDGETS) { entry ->
         val code = entry.arguments?.getString("currency").orEmpty()

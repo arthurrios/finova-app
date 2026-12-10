@@ -124,6 +124,8 @@ fun AddTransactionSheet(
     cards: List<CreditCard> = emptyList(),
     /** "Create Card" when there is none yet: the sheet closes and the card form opens. */
     onCreateCard: () -> Unit = {},
+    /** False for a wallet entry (2.0): it is already in its own currency and never on a card. */
+    allowForeignAndCards: Boolean = true,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val focusManager = LocalFocusManager.current
@@ -170,7 +172,7 @@ fun AddTransactionSheet(
     var showManualRate by rememberSaveable { mutableStateOf(false) }
     var defaultsVersion by remember { mutableStateOf(0) }
     val isForeign = selectedCurrency != currencyCode
-    val fxAvailable = type == TransactionType.Income && mode != AddMode.Installments && FxCurrency.isAvailable(currencyCode)
+    val fxAvailable = allowForeignAndCards && type == TransactionType.Income && mode != AddMode.Installments && FxCurrency.isAvailable(currencyCode)
     /** A row's own difference and fee when editing it; otherwise the defaults saved for [code]. */
     fun selectCurrency(code: String) {
         selectedCurrency = code
@@ -388,7 +390,7 @@ fun AddTransactionSheet(
                 modifier = Modifier.coachMarkTarget(CoachMarkTarget.TransactionType),
             )
 
-            AnimatedVisibility(visible = isExpense) {
+            AnimatedVisibility(visible = isExpense && allowForeignAndCards) {
                 PaymentMethodSection(
                     payWithCard = payWithCard,
                     cards = cards,

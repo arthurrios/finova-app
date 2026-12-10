@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -61,11 +62,13 @@ data class TransactionDetailsUiState(
 class TransactionDetailsViewModel(
     private val repository: FinanceRepository,
     private val settings: UserSettingsStore,
-    private val transactionId: Long,
+    rowId: Long,
     cardRepository: CardRepository,
     private val today: () -> LocalDate = LocalDate::now,
     /** Foreign-currency income: saved quotes, the lock pass and "amount received". */
     val fx: com.arthurrios.finova.data.fx.ForeignCurrencyService? = null,
+    /** Set for a wallet income or expense (2.0): rows, edits and deletes go to the wallet instead. */
+    val wallet: WalletDetailsSource? = null,
 ) : ViewModel() {
 
     /** The cards the edit sheet offers. */
@@ -78,8 +81,15 @@ class TransactionDetailsViewModel(
     private var allRows: List<Transaction> = emptyList()
     private var loaded = false
 
+    /** A wallet entry is in its own currency and never on a card or a statement. */
+    val isWallet: Boolean get() = wallet != null
+    private val transactionId: Long = wallet?.openedId ?: rowId
+
     val state: StateFlow<TransactionDetailsUiState> = combine(
-        repository.transactions, repository.statements, repository.allCards, valuesHidden,
+        wallet?.rows ?: repository.transactions,
+        if (wallet != null) flowOf(emptyList()) else repository.statements,
+        if (wallet != null) flowOf(emptyList()) else repository.allCards,
+        valuesHidden,
     ) { rows, statements, allCards, hidden ->
         allRows = rows
         val row = rows.firstOrNull { it.id == transactionId }
@@ -95,15 +105,16 @@ class TransactionDetailsViewModel(
         TransactionDetailsUiState(
             row = row,
             kind = kind,
-            currencyCode = settings.currencyCode,
+            currencyCode = wallet?.currency ?: settings.currencyCode,
             valuesHidden = hidden,
             installments = installments,
             totalValue = if (kind == SeriesKind.Installments) row.originalAmount else null,
             lastInstallment = installments.lastOrNull()?.date,
             editRequest = editRequestFor(row, kind, parent, installments),
-            payableCount = if (kind == SeriesKind.Installments) Installments.payable(row, rows, statements, today()).size else 0,
-            cancelAmount = refundable.sumOf { it.amount },
-            cancelCount = refundable.size,
+            // Paying ahead and cancelling are main-account card features.
+            payableCount = if (kind == SeriesKind.Installments && wallet == null) Installments.payable(row, rows, statements, today()).size else 0,
+            cancelAmount = if (wallet == null) refundable.sumOf { it.amount } else 0,
+            cancelCount = if (wallet == null) refundable.size else 0,
             earlyPaidInstallments = if (row.isEarlyPayment) rows.filter { it.settledByTransactionId == row.id }.sortedBy { it.installmentNumber } else null,
             statementDue = statements.firstOrNull { it.id == row.statementId }?.dueDate,
             paymentMethod = allCards.firstOrNull { it.id == row.creditCardId }?.let { "${it.name} ****${it.lastFourDigits}" },
@@ -171,8 +182,17 @@ class TransactionDetailsViewModel(
     }
 
     fun delete(option: SeriesDeleteOption) {
+        val w = wallet
+        if (w != null) {
+            val row = state.value.row ?: return
+            viewModelScope.launch { runCatching { w.delete(row, option) } }
+            return
+        }
         viewModelScope.launch { repository.delete(transactionId, option) }
     }
+
+    /** A sibling row's entry, to open it (wallet only). */
+    fun walletEntryUuid(id: Long): String? = wallet?.uuidOf(id)
 
     /** Set when an action failed; the screen shows the matching error. */
     private val _failure = MutableStateFlow<Int?>(null)
@@ -208,6 +228,10 @@ class TransactionDetailsViewModel(
     /** A one-off saves straight away; series edits come through [saveRecurring] / [saveInstallments]. */
     fun saveOneOff(request: AddTransactionRequest) {
         val row = state.value.row ?: return
+        wallet?.let { w ->
+            viewModelScope.launch { runCatching { w.saveOneOff(row, request.draft) } }
+            return
+        }
         viewModelScope.launch {
             repository.update(SeriesRules.editOneOff(row, request.draft))
             if (request.draft.foreign != null) fx?.refresh()
@@ -216,6 +240,10 @@ class TransactionDetailsViewModel(
 
     fun saveRecurring(request: AddTransactionRequest, option: SeriesEditOption) {
         val row = state.value.row ?: return
+        wallet?.let { w ->
+            viewModelScope.launch { runCatching { w.saveSeries(row, request.draft, option) } }
+            return
+        }
         val draft = request.draft
         var edit = SeriesRules.editRecurring(row, draft, option, allRows)
         if (draft.foreignTouched) {
@@ -246,6 +274,10 @@ class TransactionDetailsViewModel(
 
     fun saveInstallments(request: AddTransactionRequest) {
         val row = state.value.row ?: return
+        wallet?.let { w ->
+            viewModelScope.launch { runCatching { w.saveSeries(row, request.draft, SeriesEditOption.All, request.installments) } }
+            return
+        }
         viewModelScope.launch { repository.replaceInstallments(SeriesRules.seriesId(row), request.draft, request.installments) }
     }
 }
