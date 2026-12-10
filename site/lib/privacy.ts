@@ -18,6 +18,7 @@
  * The old policy (finova-privacy-policy.vercel.app, 7/12/2025) claimed cross-device sync, iCloud sync,
  * multi-factor sign-in and crash analytics. None of those is in the app, so they are gone.
  */
+import { BANK_COUNT_LIVE, BANK_COUNT_POLICY } from './dataSafety';
 export type Block = { t: 'p' | 'h3'; text: string } | { t: 'ul'; items: string[] };
 export type Section = { title: string; blocks: Block[] };
 export type Policy = { title: string; updated: string; draft: boolean; sections: Section[] };
@@ -296,3 +297,12 @@ const pt: Policy = {
 };
 
 export const POLICY: Record<'pt' | 'en', Policy> = { pt, en };
+
+// The opt-in bank accuracy count: hidden until BANK_COUNT_LIVE is true (see lib/dataSafety.ts).
+if (BANK_COUNT_LIVE) {
+  for (const l of ['pt', 'en'] as const) {
+    const s3 = POLICY[l].sections[2];
+    const at = s3.blocks.length - 2; // before "App version"
+    s3.blocks.splice(at, 0, { t: 'h3', text: BANK_COUNT_POLICY[l].h }, { t: 'p', text: BANK_COUNT_POLICY[l].p });
+  }
+}

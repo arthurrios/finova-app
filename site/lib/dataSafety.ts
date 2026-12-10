@@ -16,7 +16,7 @@ export type SafetyCopy = {
   kicker: string;
   title: string;
   body: string;
-  pillars: { title: string; body: string }[];
+  pillars: { title: string; body: string; tag?: string }[];
   soon: { badge: string; title: string; body: string };
   leaves: string;
   more: string;
@@ -41,17 +41,17 @@ export const SAFETY: Record<'pt' | 'en', SafetyCopy> = {
     body: 'Seus dados financeiros ficam no seu telefone. O Nituva não tem servidor nem banco de dados com os seus lançamentos.',
     pillars: [
       { title: 'Nenhum servidor com seus lançamentos', body: 'Lançamentos, cartões, faturas e orçamentos ficam só no aparelho. Não existe uma cópia deles com a gente.' },
-      { title: 'O PDF é lido no telefone', body: 'Ao importar uma fatura, o Nituva lê o arquivo no próprio aparelho. O PDF não é enviado para lugar nenhum.' },
+      { title: 'O PDF é lido no telefone', tag: 'Na versão 2.0', body: 'Ao importar uma fatura, o Nituva lê o arquivo no próprio aparelho. O PDF não é enviado para lugar nenhum.' },
       { title: 'Sem acesso à sua conta do banco', body: 'O Nituva não pede senha nem acesso ao seu banco. Você lança ou importa e decide o que entra.' },
     ],
     soon: {
-      badge: 'Em breve',
+      badge: 'Em breve no Nituva Plus',
       title: 'Sincronize na sua própria nuvem',
-      body: 'Se quiser, guarde uma cópia no seu iCloud ou Google Drive no iPhone, ou no Google Drive no Android. Troque de iPhone para Android e veja os mesmos dados, na sua conta, sem servidor do Nituva no meio.',
+      body: 'Se quiser, guarde uma cópia no seu iCloud ou Google Drive no iPhone, ou no Google Drive no Android. Troque de iPhone para Android e veja os mesmos dados, na sua conta, sem servidor do Nituva no meio. Vai fazer parte do Nituva Plus, a assinatura do app.',
     },
     leaves: 'O que sai do telefone: o seu login, os anúncios do plano grátis e as cotações de moedas. Nada disso leva os seus lançamentos.',
     more: 'Veja tudo o que sai do telefone',
-    diagram: { bank: 'Fatura em PDF', pdf: 'lida aqui', phone: 'Seu telefone', server: 'Servidor do Nituva', none: 'não existe', cloud: 'Seu iCloud ou Google Drive', soon: 'em breve' },
+    diagram: { bank: 'Fatura em PDF (2.0)', pdf: 'lida aqui', phone: 'Seu telefone', server: 'Servidor do Nituva', none: 'não existe', cloud: 'Seu iCloud ou Google Drive', soon: 'em breve, no Plus' },
   },
   en: {
     kicker: 'Privacy',
@@ -59,17 +59,17 @@ export const SAFETY: Record<'pt' | 'en', SafetyCopy> = {
     body: 'Your financial data stays on your phone. Nituva has no server and no database with your entries.',
     pillars: [
       { title: 'No server with your entries', body: 'Entries, cards, statements and budgets are stored only on the device. We have no copy of them.' },
-      { title: 'PDFs are read on the phone', body: 'When you import a statement, Nituva reads the file on the device itself. The PDF is not sent anywhere.' },
+      { title: 'PDFs are read on the phone', tag: 'In version 2.0', body: 'When you import a statement, Nituva reads the file on the device itself. The PDF is not sent anywhere.' },
       { title: 'No access to your bank account', body: 'Nituva never asks for your bank password or access to your account. You add or import, and you decide what goes in.' },
     ],
     soon: {
-      badge: 'Coming soon',
+      badge: 'Coming soon with Nituva Plus',
       title: 'Sync to your own cloud',
-      body: 'If you want, keep a copy in your iCloud or Google Drive on iPhone, or in Google Drive on Android. Move from iPhone to Android and see the same data, in your own account, with no Nituva server in between.',
+      body: 'If you want, keep a copy in your iCloud or Google Drive on iPhone, or in Google Drive on Android. Move from iPhone to Android and see the same data, in your own account, with no Nituva server in between. It will be part of Nituva Plus, the app\u2019s subscription.',
     },
     leaves: 'What leaves the phone: your sign-in, the ads in the free plan, and exchange rates. None of it carries your entries.',
     more: 'See everything that leaves the phone',
-    diagram: { bank: 'PDF statement', pdf: 'read here', phone: 'Your phone', server: 'Nituva server', none: 'does not exist', cloud: 'Your iCloud or Google Drive', soon: 'coming soon' },
+    diagram: { bank: 'PDF statement (2.0)', pdf: 'read here', phone: 'Your phone', server: 'Nituva server', none: 'does not exist', cloud: 'Your iCloud or Google Drive', soon: 'coming soon, in Plus' },
   },
 };
 
@@ -84,7 +84,7 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
         'Lançamentos: valores, descrições, datas, categorias e observações',
         'Cartões, faturas, parcelas e contas que se repetem',
         'Orçamentos, alocações, etiquetas e carteiras em outra moeda',
-        'Os PDFs que você importa e o texto lido deles',
+        'Os PDFs que você importa e o texto lido deles (importação na versão 2.0)',
         'Sua foto de perfil e os ajustes do app',
       ],
     },
@@ -103,10 +103,10 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
       note: 'O app não usa ferramentas de análise de uso nem de relatório de falhas.',
     },
     cloud: {
-      badge: 'Em breve',
+      badge: 'Em breve no Nituva Plus',
       title: 'Sincronização na sua própria nuvem',
       items: [
-        'Opcional. Desligada, nada muda: tudo continua só no telefone.',
+        'Um recurso do Nituva Plus, a assinatura do app. Sem ele, nada muda: tudo continua só no telefone.',
         'No iPhone e no iPad: o seu iCloud ou o seu Google Drive. No Android: o seu Google Drive.',
         'No Drive, os dados ficam numa pasta do app dentro da sua conta.',
         'Use o Google Drive nos dois aparelhos para trocar de iPhone para Android e ver os mesmos dados.',
@@ -116,9 +116,9 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
     faq: {
       title: 'Perguntas',
       items: [
-        ['O PDF da fatura passa por algum servidor?', 'Não. O arquivo é aberto e lido no próprio aparelho. Ele não é enviado para nós nem para outra empresa.'],
+        ['O PDF da fatura passa por algum servidor?', 'Não. A importação de PDF chega na versão 2.0. O arquivo é aberto e lido no próprio aparelho. Ele não é enviado para nós nem para outra empresa.'],
         ['O Nituva vende meus dados?', 'Não. Não vendemos nem alugamos dados de ninguém. Seus dados financeiros nunca chegam aos anúncios.'],
-        ['E se eu perder o telefone?', 'No iPhone, se o Backup do iCloud estiver ligado, o iOS guarda os dados do app nesse backup. No Android, hoje os dados do Nituva não entram no backup do Google. A sincronização na sua nuvem, que chega em breve, resolve isso nos dois.'],
+        ['E se eu perder o telefone?', 'No iPhone, se o Backup do iCloud estiver ligado, o iOS guarda os dados do app nesse backup. No Android, hoje os dados do Nituva não entram no backup do Google. A sincronização na sua nuvem, que chega em breve no Nituva Plus, resolve isso nos dois.'],
         ['Por que preciso de uma conta?', 'A conta separa os seus dados financeiros dos de outras pessoas que usem o mesmo aparelho. O login fica com o Google (Firebase). Seus lançamentos, não.'],
         ['Como apago minha conta?', 'Nos Ajustes do app, ou pela página Excluir conta. A política de privacidade diz exatamente o que é apagado.'],
       ],
@@ -135,7 +135,7 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
         'Entries: amounts, descriptions, dates, categories and notes',
         'Cards, statements, installments and repeating bills',
         'Budgets, allocations, tags and wallets in other currencies',
-        'The PDFs you import and the text read from them',
+        'The PDFs you import and the text read from them (import comes in version 2.0)',
         'Your profile photo and app settings',
       ],
     },
@@ -154,10 +154,10 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
       note: 'The app uses no usage-analytics or crash-reporting tools.',
     },
     cloud: {
-      badge: 'Coming soon',
+      badge: 'Coming soon with Nituva Plus',
       title: 'Sync to your own cloud',
       items: [
-        'Optional. When it is off, nothing changes: everything stays on the phone.',
+        'A Nituva Plus feature, the app\u2019s subscription. Without it, nothing changes: everything stays on the phone.',
         'On iPhone and iPad: your iCloud or your Google Drive. On Android: your Google Drive.',
         'In Drive, the data sits in an app folder inside your own account.',
         'Use Google Drive on both devices to move from iPhone to Android and see the same data.',
@@ -167,13 +167,36 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
     faq: {
       title: 'Questions',
       items: [
-        ['Does my statement PDF go through a server?', 'No. The file is opened and read on the device itself. It is not sent to us or to any other company.'],
+        ['Does my statement PDF go through a server?', 'No. PDF import comes in version 2.0. The file is opened and read on the device itself. It is not sent to us or to any other company.'],
         ['Does Nituva sell my data?', 'No. We do not sell or rent anyone’s data. Your financial data never reaches the ads.'],
-        ['What if I lose my phone?', 'On iPhone, if iCloud Backup is on, iOS keeps the app’s data in that backup. On Android, Nituva’s data is not in Google’s backup today. Sync to your own cloud, coming soon, solves this on both.'],
+        ['What if I lose my phone?', 'On iPhone, if iCloud Backup is on, iOS keeps the app’s data in that backup. On Android, Nituva’s data is not in Google’s backup today. Sync to your own cloud, coming soon with Nituva Plus, solves this on both.'],
         ['Why do I need an account?', 'The account keeps your financial data apart from other people who use the same device. Your sign-in is held by Google (Firebase). Your entries are not.'],
         ['How do I delete my account?', 'In the app’s Settings, or on the Delete account page. The privacy policy says exactly what is deleted.'],
       ],
     },
     policy: 'Read the full privacy policy',
+  },
+};
+
+/**
+ * Opt-in bank accuracy count (decided 2026-12-09, NOT in release/v2.0.0 yet). Ready but hidden:
+ * set BANK_COUNT_LIVE = true in the same release that ships it. It adds a row to the "what leaves"
+ * table here and a paragraph to section 3 of the privacy policy (lib/privacy.ts).
+ */
+export const BANK_COUNT_LIVE = false;
+
+export const BANK_COUNT_ROW: Record<'pt' | 'en', [string, string, string]> = {
+  pt: ['Só se você permitir: o banco da fatura e se o total bateu (sim ou não)', 'Um pequeno serviço do Nituva (Google Cloud Functions)', 'Para mostrar a taxa de acerto de cada banco na importação. Sem documento, texto, nomes, valores ou datas. O IP e os dados do aparelho não são guardados'],
+  en: ['Only if you allow it: the statement’s bank and whether the total matched (yes or no)', 'A small Nituva service (Google Cloud Functions)', 'To show how accurate the import is for each bank. No document, text, names, amounts or dates. Your IP address and device details are not stored'],
+};
+
+export const BANK_COUNT_POLICY: Record<'pt' | 'en', { h: string; p: string }> = {
+  pt: {
+    h: 'Taxa de acerto dos bancos (opcional)',
+    p: 'Se você permitir, depois de importar uma fatura o app envia só duas coisas: qual é o banco e se o total lido bateu com o total da fatura (sim ou não). Nenhum documento, texto, nome, valor ou data sai do aparelho. O envio vai para um pequeno serviço nosso no Google Cloud Functions, protegido pelo Firebase App Check e com limite de envios por instalação. Esse serviço não registra nem guarda seu endereço IP ou dados do aparelho. Você pode desligar isso quando quiser.',
+  },
+  en: {
+    h: 'Bank accuracy (optional)',
+    p: 'If you allow it, after you import a statement the app sends only two things: which bank it is, and whether the total it read matched the statement total (yes or no). No document, text, name, amount or date leaves the device. It goes to a small service of ours on Google Cloud Functions, protected by Firebase App Check and limited per installation. This service does not log or store your IP address or device details. You can turn this off at any time.',
   },
 };

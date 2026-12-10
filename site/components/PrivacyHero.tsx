@@ -61,6 +61,7 @@ export function PrivacyHero({ d }: { d: Dict }) {
           {c.pillars.map((p, i) => (
             <motion.li key={p.title} {...rise(i + 2)}>
               <span className="safe-check"><Check size={16} /></span>
+              {p.tag && <span className="safe-tag">{p.tag}</span>}
               <h3>{p.title}</h3>
               <p>{p.body}</p>
             </motion.li>

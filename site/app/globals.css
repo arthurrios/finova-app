@@ -757,3 +757,4 @@ main { position: relative; }
 .yd-faq p { margin: 10px 0 0; color: var(--gray600); font-size: 16px; line-height: 26px; }
 .yd-policy { margin: 8px 0 0; font-size: 16px; }
 @media (max-width: 520px) { .yd-card { padding: 24px 20px; } .yd-body { padding: 40px 16px 96px; } }
+.safe-tag { align-self: flex-start; padding: 3px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.28); color: rgba(255, 255, 255, 0.85); font-size: 12px; line-height: 16px; font-weight: 700; }

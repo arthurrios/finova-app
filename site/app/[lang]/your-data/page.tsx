@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { dicts, SITE_PUBLIC, type Lang } from '@/lib/content';
-import { SAFETY_PAGE } from '@/lib/dataSafety';
+import { SAFETY_PAGE, BANK_COUNT_LIVE, BANK_COUNT_ROW } from '@/lib/dataSafety';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Closing';
 import { MeshGradient } from '@/components/MeshGradient';
@@ -51,7 +51,7 @@ export default async function YourDataPage({ params }: { params: Promise<{ lang:
             <p className="yd-intro">{P.leaves.intro}</p>
             <div className="yd-table" role="table">
               <div className="yd-row yd-head" role="row">{P.leaves.head.map((h) => <span key={h} role="columnheader">{h}</span>)}</div>
-              {P.leaves.rows.map((r) => (
+              {(BANK_COUNT_LIVE ? [...P.leaves.rows, BANK_COUNT_ROW[lang === 'pt' ? 'pt' : 'en']] : P.leaves.rows).map((r) => (
                 <div className="yd-row" role="row" key={r[0]}>
                   {r.map((c, i) => <span key={i} role="cell" data-label={P.leaves.head[i]}>{c}</span>)}
                 </div>
