@@ -1,6 +1,8 @@
 package com.arthurrios.finova.data.repo
 
+import androidx.room.withTransaction
 import com.arthurrios.finova.data.db.FinovaDatabase
+import com.arthurrios.finova.data.db.SyncFieldClocks
 import com.arthurrios.finova.domain.allocation.AllocationRow
 import com.arthurrios.finova.domain.importer.DeterministicIdentity
 import com.arthurrios.finova.domain.model.Transaction
@@ -23,8 +25,10 @@ internal class SyncIdentity(private val db: FinovaDatabase) {
         val parentUuid = db.transactions().uuidOf(parentId) ?: return
         val uuid = row.installmentNumber?.let { DeterministicIdentity.installment(parentUuid, it) }
             ?: DeterministicIdentity.recurringInstance(parentUuid, row.slot)
-        db.transactions().dropTombstone(uuid, id)
-        db.transactions().setUuid(id, uuid)
+        db.withTransaction {
+            SyncFieldClocks.dropTombstone(db.openHelper.writableDatabase, "transactions", uuid, id)
+            db.transactions().setUuid(id, uuid)
+        }
     }
 
     suspend fun assignTransactions(ids: List<Long>, rows: List<Transaction>) =
@@ -37,8 +41,10 @@ internal class SyncIdentity(private val db: FinovaDatabase) {
             val parentId = row.parentId ?: return@forEach
             val parentUuid = dao.uuidOf(parentId) ?: return@forEach
             val uuid = DeterministicIdentity.allocationInstance(parentUuid, row.month)
-            dao.dropTombstone(uuid, id)
-            dao.setUuid(id, uuid)
+            db.withTransaction {
+                SyncFieldClocks.dropTombstone(db.openHelper.writableDatabase, "budget_allocations", uuid, id)
+                dao.setUuid(id, uuid)
+            }
         }
     }
 }

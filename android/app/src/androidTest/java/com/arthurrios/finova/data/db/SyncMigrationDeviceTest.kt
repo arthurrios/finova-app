@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.arthurrios.finova.data.backup.BackupNaming
 import com.arthurrios.finova.data.backup.BackupService
 import com.arthurrios.finova.data.repo.FinanceRepository
+import com.arthurrios.finova.data.repo.toDomain
 import com.arthurrios.finova.domain.importer.DeterministicIdentity
 import com.arthurrios.finova.domain.model.Budget
 import com.arthurrios.finova.domain.series.SeriesDeleteOption
@@ -211,6 +212,49 @@ class SyncMigrationDeviceTest {
         val again = dao.insert(november.copy(id = 0, uuid = null))
         assertEquals(november.uuid, uuidOf("credit_card_statements", again))
         assertEquals("1", one("SELECT COUNT(*) FROM credit_card_statements WHERE uuid = ?", november.uuid))
+    }
+
+    // Review of step 3d, finding 4: taking a tombstone's uuid over is not a user delete.
+    @Test fun aTombstoneTakeoverWritesNoDeleteClock() = runBlocking {
+        makeVersion8()
+        val dao = db().statements()
+        val november = dao.forCard(card).first { it.closingDate == LocalDate.of(2026, 11, 28) }
+        dao.delete(november.id)
+        val userDelete = rows("SELECT clock, dirty FROM SyncFieldState WHERE uuid = ? AND field = '_deleted'", november.uuid)
+        assertEquals(1, userDelete.size)
+
+        dao.insert(november.copy(id = 0, uuid = null))
+        assertEquals(userDelete, rows("SELECT clock, dirty FROM SyncFieldState WHERE uuid = ? AND field = '_deleted'", november.uuid))
+        assertEquals("0", one("SELECT applying FROM SyncClock"))
+
+        // The same for a recurring month made again after its tombstone.
+        val finance = FinanceRepository(db())
+        val december = one("SELECT id FROM transactions WHERE parent_transaction_id = ? AND series_period = 202612", rent)!!.toLong()
+        val decemberUuid = uuidOf("transactions", december)
+        finance.delete(december, SeriesDeleteOption.ThisOnly)
+        val before = rows("SELECT clock FROM SyncFieldState WHERE uuid = ? AND field = '_deleted'", decemberUuid)
+        val again = db().transactions().getAll().first { it.id == rent }
+            .copy(id = 0, uuid = null, parentTransactionId = rent, seriesPeriod = YearMonth.of(2026, 12), isRecurring = false)
+        val newId = db().transactions().insert(again)
+        com.arthurrios.finova.data.repo.SyncIdentity(db()).assignTransaction(newId, again.toDomain())
+        assertEquals(decemberUuid, uuidOf("transactions", newId))
+        assertEquals(before, rows("SELECT clock FROM SyncFieldState WHERE uuid = ? AND field = '_deleted'", decemberUuid))
+    }
+
+    // Findings 3 and 5: import history and backup counts leave tombstones out.
+    @Test fun importAndBackupCountsLeaveTombstonesOut() = runBlocking {
+        makeVersion8()
+        val coffee = one("SELECT id FROM transactions WHERE title = 'Coffee'")!!.toLong()
+        db().openHelper.writableDatabase.execSQL(
+            "INSERT INTO import_batch_rows (batch_uuid, transaction_id, source_line, row_fingerprint, snapshot) VALUES ('B1', ?, 1, 'f', '{}')",
+            arrayOf(coffee),
+        )
+        assertEquals(1, db().imports().liveCount("B1"))
+        FinanceRepository(db()).delete(coffee, SeriesDeleteOption.ThisOnly)
+        assertEquals(0, db().imports().liveCount("B1"))
+
+        val backup = BackupService.forUser(context, uid).createBackup(db())
+        assertEquals(db().transactions().count(), backup.transactionCount)
     }
 
     @Test fun anEditStampsOnlyItsFieldAndANullUuidIsKept() = runBlocking {

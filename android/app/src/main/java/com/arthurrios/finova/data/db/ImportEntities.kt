@@ -141,6 +141,7 @@ interface ImportDao {
     @Query("UPDATE import_matched_rows SET restored_at = :at WHERE batch_uuid = :uuid AND kind = 'paidStatement' AND transaction_id = :statementId")
     suspend fun markBillReopened(uuid: String, statementId: Long, at: Long)
 
-    @Query("SELECT COUNT(*) FROM import_batch_rows r JOIN transactions t ON t.id = r.transaction_id WHERE r.batch_uuid = :uuid")
+    /** Rows of the batch still in the ledger. A deleted row is a tombstone now (sync plan step 3d), so it is left out. */
+    @Query("SELECT COUNT(*) FROM import_batch_rows r JOIN transactions t ON t.id = r.transaction_id WHERE r.batch_uuid = :uuid AND t.is_deleted = 0")
     suspend fun liveCount(uuid: String): Int
 }

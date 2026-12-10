@@ -86,20 +86,26 @@ extension WalletService {
     // Every device derives the same uuid for (account, currency, month). A month deleted before
     // keeps that uuid on its tombstone, so setting it again brings the tombstone back (sync plan
     // step 3b) rather than adding a second row with the same uuid.
-    let derived = DeterministicIdentity.currencyBudget(userId: user ?? "", currency: currency, monthDate: month)
+    // The tombstone is found by its natural key, not by the uuid: a uuid derived before the month
+    // key was zone-stable can belong to another month, and that month must not come back.
     let revived = db.runStatement("""
       UPDATE CurrencyBudgets SET amount = ?, is_deleted = 0, updated_at = ?, sync_status = 'pending'
-       WHERE uuid = ? AND is_deleted = 1
+       WHERE id = (SELECT id FROM CurrencyBudgets
+                    WHERE currency = ? AND month_date = ? AND user_id IS ? AND is_deleted = 1
+                    ORDER BY id LIMIT 1)
          AND NOT EXISTS (SELECT 1 FROM CurrencyBudgets
                           WHERE currency = ? AND month_date = ? AND is_deleted = 0);
-      """, [amount, nowEpochValue, derived, currency, month]) && db.lastChangeCount > 0
+      """, [amount, nowEpochValue, currency, month, user, currency, month]) && db.lastChangeCount > 0
     if !revived {
+      let derived = DeterministicIdentity.currencyBudget(userId: user ?? "", currency: currency, monthDate: month)
+      // Held by another month: this month keeps a random uuid, so the save still works.
+      let uuid = db.uuidIsHeld(derived, in: "CurrencyBudgets") ? UUID().uuidString : derived
       let ok = db.runStatement("""
         INSERT INTO CurrencyBudgets (uuid, currency, month_date, amount, user_id, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(currency, month_date) WHERE is_deleted = 0
         DO UPDATE SET amount = excluded.amount, updated_at = excluded.updated_at, sync_status = 'pending';
-        """, [derived, currency, month, amount, user, nowEpochValue, nowEpochValue])
+        """, [uuid, currency, month, amount, user, nowEpochValue, nowEpochValue])
       guard ok else { throw WalletError.writeFailed }
     }
     NotificationCenter.default.post(name: .walletDataChanged, object: nil)

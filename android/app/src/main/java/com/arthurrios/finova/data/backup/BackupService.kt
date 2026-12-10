@@ -302,7 +302,13 @@ class BackupService(
 
         private fun transactionCount(file: File): Int? = runCatching {
             SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-                db.rawQuery("SELECT count(*) FROM transactions", null).use { if (it.moveToFirst()) it.getInt(0) else null }
+                val hasTombstones = db.rawQuery("PRAGMA table_info(transactions)", null).use { c ->
+                    var found = false
+                    while (c.moveToNext()) if (c.getString(1) == "is_deleted") found = true
+                    found
+                }
+                val sql = if (hasTombstones) "SELECT count(*) FROM transactions WHERE is_deleted = 0" else "SELECT count(*) FROM transactions"
+                db.rawQuery(sql, null).use { if (it.moveToFirst()) it.getInt(0) else null }
             }
         }.getOrNull()
     }

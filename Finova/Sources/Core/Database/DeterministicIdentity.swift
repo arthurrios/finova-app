@@ -63,13 +63,26 @@ enum DeterministicIdentity {
     /// Sync plan step 3b. A month anchor is the epoch second of the month's start in the device's
     /// own time zone, so two devices in different zones hold different anchors for the same month,
     /// and Android stores months as `yyyymm`. A derived name must be the same on every device, so it
-    /// uses the calendar month. The anchor was made with the current calendar, so it reads back with
-    /// the same one. (Rows generated before this change keep the uuids they have.)
+    /// uses the calendar month. (Rows generated before this change keep the uuids they have.)
+    ///
+    /// It must not depend on the zone the phone is in NOW: an anchor made in São Paulo and read in
+    /// Los Angeles is still in the previous day there, so March would read as February, and February
+    /// would then find its derived uuid taken (review of step 3b). An anchor is midnight on the 1st
+    /// in some zone between UTC−12 and UTC+14, so in UTC it lies between 10:00 on the last day of the
+    /// month before and 12:00 on the 1st. 14 hours later it is always inside its own month in UTC.
     static func monthKey(_ monthAnchor: Int) -> Int {
-        let parts = Calendar.current.dateComponents(
-            [.year, .month], from: Date(timeIntervalSince1970: TimeInterval(monthAnchor)))
+        let parts = utcCalendar.dateComponents(
+            [.year, .month], from: Date(timeIntervalSince1970: TimeInterval(monthAnchor + anchorShiftSeconds)))
         return (parts.year ?? 0) * 100 + (parts.month ?? 0)
     }
+
+    private static let anchorShiftSeconds = 14 * 60 * 60
+
+    private static let utcCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }()
 
     // MARK: - Generated rows
     //

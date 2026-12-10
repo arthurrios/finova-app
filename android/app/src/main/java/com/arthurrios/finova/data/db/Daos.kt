@@ -35,10 +35,6 @@ interface TransactionDao {
     @Query("UPDATE transactions SET uuid = :uuid WHERE id = :id AND NOT EXISTS (SELECT 1 FROM transactions WHERE uuid = :uuid AND id <> :id)")
     suspend fun setUuid(id: Long, uuid: String)
 
-    /** Removes a tombstone whose uuid a row made again takes over (see `SyncIdentity.claim`). */
-    @Query("DELETE FROM transactions WHERE uuid = :uuid AND is_deleted = 1 AND id <> :keepId")
-    suspend fun dropTombstone(uuid: String, keepId: Long)
-
     @Insert
     suspend fun insert(entity: TransactionEntity): Long
 
@@ -152,7 +148,7 @@ interface CreditCardDao {
 }
 
 @Dao
-abstract class StatementDao {
+abstract class StatementDao(private val database: androidx.room.RoomDatabase) {
     @Query("SELECT * FROM credit_card_statements WHERE is_deleted = 0")
     abstract fun observeAll(): Flow<List<StatementEntity>>
 
@@ -168,9 +164,6 @@ abstract class StatementDao {
     /** A guarded write: a uuid another live statement holds is never given twice. */
     @Query("UPDATE credit_card_statements SET uuid = :uuid WHERE id = :id AND NOT EXISTS (SELECT 1 FROM credit_card_statements WHERE uuid = :uuid AND id <> :id)")
     abstract suspend fun setUuid(id: Long, uuid: String)
-
-    @Query("DELETE FROM credit_card_statements WHERE uuid = :uuid AND is_deleted = 1 AND id <> :keepId")
-    abstract suspend fun dropTombstone(uuid: String, keepId: Long)
 
     @Query("SELECT uuid FROM credit_cards WHERE id = :cardId")
     abstract suspend fun cardUuid(cardId: Long): String?
@@ -188,7 +181,7 @@ abstract class StatementDao {
         val id = insertRow(statement)
         val card = cardUuid(statement.creditCardId) ?: return id
         val derived = com.arthurrios.finova.domain.importer.DeterministicIdentity.statement(card, YearMonth.from(statement.closingDate))
-        dropTombstone(derived, id)
+        SyncFieldClocks.dropTombstone(database.openHelper.writableDatabase, "credit_card_statements", derived, id)
         setUuid(id, derived)
         return id
     }
@@ -220,9 +213,6 @@ interface AllocationDao {
 
     @Query("UPDATE budget_allocations SET uuid = :uuid WHERE id = :id AND NOT EXISTS (SELECT 1 FROM budget_allocations WHERE uuid = :uuid AND id <> :id)")
     suspend fun setUuid(id: Long, uuid: String)
-
-    @Query("DELETE FROM budget_allocations WHERE uuid = :uuid AND is_deleted = 1 AND id <> :keepId")
-    suspend fun dropTombstone(uuid: String, keepId: Long)
 
     @Query("UPDATE budget_allocations SET amount = :amount WHERE id IN (:ids)")
     suspend fun setAmount(ids: List<Long>, amount: Long)

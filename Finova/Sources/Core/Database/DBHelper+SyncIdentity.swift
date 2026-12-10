@@ -51,8 +51,12 @@ extension DBHelper {
     /// is safe. Without it, two devices that each set January would bring two different uuids for
     /// one unique (account, month) into the first sync. Runs with `applying = 1`: a migration is not
     /// a user edit, so it stamps no clocks.
+    ///
+    /// A derived uuid that another row already holds is not taken: that row keeps its uuid and this
+    /// one keeps its own (the unique index would refuse it anyway). Version 2 runs again on databases
+    /// that ran version 1, whose month key depended on the phone's zone.
     func rekeyNaturalKeyRowsIfNeeded() {
-        let doneKey = "natural_key_uuids_v1"
+        let doneKey = "natural_key_uuids_v2"
         guard queryRows("SELECT 1 AS done FROM SyncState WHERE key = ?;", [doneKey]).isEmpty else { return }
 
         var changes: [(sql: String, bindings: [Any?])] = []
@@ -62,7 +66,9 @@ extension DBHelper {
                 userId: row["user_id"] as? String ?? "",
                 sharedGroupId: row["shared_group_id"] as? String ?? "", monthDate: month)
             if row["uuid"] as? String != derived {
-                changes.append(("UPDATE Budgets SET uuid = ? WHERE rowid = ?;", [derived, rid]))
+                changes.append((
+                    "UPDATE Budgets SET uuid = ? WHERE rowid = ? AND NOT EXISTS (SELECT 1 FROM Budgets WHERE uuid = ?);",
+                    [derived, rid, derived]))
             }
         }
         for row in queryRows("""
@@ -73,7 +79,9 @@ extension DBHelper {
             let derived = DeterministicIdentity.currencyBudget(
                 userId: row["user_id"] as? String ?? "", currency: currency, monthDate: month)
             if row["uuid"] as? String != derived {
-                changes.append(("UPDATE CurrencyBudgets SET uuid = ? WHERE id = ?;", [derived, id]))
+                changes.append((
+                    "UPDATE CurrencyBudgets SET uuid = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM CurrencyBudgets WHERE uuid = ?);",
+                    [derived, id, derived]))
             }
         }
         // Plan step 3, risk fix: a copy of the database before a migration rewrites user rows.

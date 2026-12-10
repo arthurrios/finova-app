@@ -216,6 +216,20 @@ object SyncFieldClocks {
         }
     }
 
+    /**
+     * Removes a local tombstone whose uuid a row made again takes over (sync plan step 3d). Not a user
+     * delete, so it runs with `applying = 1`: no `_deleted` clock, the same as iOS
+     * (`assignDeterministicUuid`). Call it inside a transaction.
+     */
+    fun dropTombstone(db: SupportSQLiteDatabase, table: String, uuid: String, keepId: Long) {
+        db.execSQL("UPDATE SyncClock SET applying = 1 WHERE id = 1")
+        try {
+            db.execSQL("DELETE FROM $table WHERE uuid = ? AND is_deleted = 1 AND id <> ?", arrayOf(uuid, keepId))
+        } finally {
+            db.execSQL("UPDATE SyncClock SET applying = 0 WHERE id = 1")
+        }
+    }
+
     fun columnNames(db: SupportSQLiteDatabase, table: String): Set<String> =
         db.query("SELECT name FROM pragma_table_info('$table')").use { c ->
             buildSet { while (c.moveToNext()) add(c.getString(0)) }

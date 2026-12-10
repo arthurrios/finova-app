@@ -104,7 +104,10 @@ installment `installment|<parentUuid>|<installment_number>`.
 
 **Month keys in every derived name are `yyyymm`** (for example `202612`), on both apps. Not the
 iOS month anchor: the anchor is a time stamp that depends on the time zone, and Android stores
-`yyyymm`. The value of a month field on the wire is a separate question (step 4).
+`yyyymm`. iOS reads the month of an anchor in UTC after adding 14 hours, so the result does not
+depend on the zone the phone is in now (an anchor is midnight on the 1st somewhere in UTC−12 to
+UTC+14). A derived uuid that a row of another slot already holds is not taken: the new row keeps a
+random uuid. The value of a month field on the wire is a separate question (step 4).
 
 ### budgets (iOS `Budgets`)
 
@@ -144,12 +147,12 @@ Travels: `wallet_uuid`, `kind`, `amount_minor`, `date`, `title`, `category`, `tr
 `series_period`, `installment_number`, `total_installments`, `original_amount_minor`,
 `business_day_rule`, `unadjusted_date`, `credit_card_uuid`, `statement_uuid`, `series_end_period`,
 `created_at`.
-Derived uuid for series rows: `walletinstance|<series_uuid>|<series_period>`.
+Derived uuid for series rows: `walletinstance|<series_uuid>|<yyyymm>`.
 
 ### currency_budgets (iOS `CurrencyBudgets`)
 
 Travels: `currency`, `month_date`, `amount`, `created_at`.
-Derived uuid: `currencybudget|<currency>|<month_date>`.
+Derived uuid: `currencybudget|<accountId>|<currency>|<yyyymm>`.
 
 ### currency_budget_allocations (iOS `CurrencyBudgetAllocations`)
 
@@ -323,6 +326,8 @@ Room version 9, `Migration8To9`. Code: `data/db/SyncFieldClocks.kt`, `Migration8
 - **Old rows:** random uuid, except names every device must make the same way: budgets, statements,
   recurring months, installments, allocation months. Android never sent a row, so this is safe.
   A derived uuid another row already holds stays random on the later row.
+- **Takeover:** a row made again for a slot removes its local tombstone and takes the uuid, with
+  `applying = 1`, so the removal writes no `_deleted` clock (the same as iOS).
 - **Deleted recurring months:** each `recurring_exclusions` row with no transaction becomes a
   tombstone row (a copy of the series head, `is_deleted = 1`, the derived uuid), so the delete can
   travel. The exclusions stay: they still hide the head's own month.

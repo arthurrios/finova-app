@@ -139,7 +139,7 @@ final class SyncTombstonesTests: XCTestCase {
             INSERT INTO Budgets (month_date, amount, user_id, uuid) VALUES (?, 1000, ?, 'RANDOM-OLD-UUID');
             """, [month, userUID])
         db.runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", [])
-        db.runStatement("DELETE FROM SyncState WHERE key = 'natural_key_uuids_v1';", [])
+        db.runStatement("DELETE FROM SyncState WHERE key = 'natural_key_uuids_v2';", [])
 
         db = DBHelper(path: dbPath, syncDeviceId: "00c0ffee")
 
@@ -168,6 +168,84 @@ final class SyncTombstonesTests: XCTestCase {
         XCTAssertEqual(DeterministicIdentity.monthKey(anchor), 202612)
         XCTAssertEqual(DeterministicIdentity.budget(userId: "u", sharedGroupId: "", monthDate: anchor),
                        DeterministicIdentity.v5("budget|u||202612"), "the same name Android makes")
+    }
+
+    // MARK: - Review fixes (step 3b)
+
+    /// The month of an anchor made in any zone, read on a phone in any other zone.
+    func testMonthKeyIsTheSameWhateverZoneMadeTheAnchor() {
+        let zones = ["Etc/GMT+12", "Pacific/Pago_Pago", "America/Los_Angeles", "America/Sao_Paulo", "UTC",
+                     "Europe/Berlin", "Asia/Kolkata", "Asia/Tokyo", "Pacific/Kiritimati"]
+        for zone in zones {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: zone)!
+            for year in [2024, 2026] {
+                for month in 1...12 {
+                    let anchor = Int(calendar.date(from: DateComponents(year: year, month: month, day: 1))!.timeIntervalSince1970)
+                    XCTAssertEqual(DeterministicIdentity.monthKey(anchor), year * 100 + month, "\(zone) \(year)-\(month)")
+                }
+            }
+        }
+    }
+
+    func testBudgetSavesWhenItsDerivedUuidIsHeldByAnotherMonth() throws {
+        let february = 1_769_914_800, march = 1_772_334_000
+        try db.insertBudget(monthDate: march, amount: 100_000)
+        let februaryUuid = DeterministicIdentity.budget(userId: userUID, sharedGroupId: "", monthDate: february)
+        // What the zone bug left behind: March holds February's uuid.
+        db.runStatement("UPDATE Budgets SET uuid = ? WHERE month_date = ?;", [februaryUuid, march])
+
+        XCTAssertNoThrow(try db.insertBudget(monthDate: february, amount: 90_000))
+        let saved = db.queryRows("SELECT uuid, amount FROM Budgets WHERE month_date = ?;", [february])
+        XCTAssertEqual(saved.first?["amount"] as? Int, 90_000)
+        XCTAssertNotEqual(saved.first?["uuid"] as? String, februaryUuid, "a random uuid, not a clash")
+    }
+
+    func testCurrencyBudgetSaveDoesNotReviveAnotherMonthsTombstone() throws {
+        let wallets = WalletService(db: db, mainCurrency: { "BRL" }, defaults: defaults)
+        let february = 1_769_914_800, march = 1_772_334_000
+        try wallets.setBudget(currency: "USD", month: march, amount: 30_000)
+        try wallets.deleteBudget(currency: "USD", month: march)
+        let februaryUuid = DeterministicIdentity.currencyBudget(userId: userUID, currency: "USD", monthDate: february)
+        db.runStatement("UPDATE CurrencyBudgets SET uuid = ? WHERE month_date = ?;", [februaryUuid, march])
+
+        try wallets.setBudget(currency: "USD", month: february, amount: 20_000)
+        XCTAssertEqual(scalar("SELECT is_deleted FROM CurrencyBudgets WHERE month_date = ?;", [march]) as? Int, 1,
+                       "March stays deleted")
+        XCTAssertEqual(scalar("SELECT amount FROM CurrencyBudgets WHERE month_date = ? AND is_deleted = 0;", [february]) as? Int, 20_000)
+    }
+
+    func testATombstoneOfAnotherSlotIsNotTakenOver() throws {
+        let derived = "D0D0D0D0-0000-5000-8000-000000000002"
+        let parent = try insertTransaction(title: "Rent")
+        let march = try insertTransaction(title: "Rent")
+        db.runStatement("UPDATE Transactions SET parent_transaction_id = ?, series_period = 1772334000 WHERE id = ?;", [parent, march])
+        XCTAssertTrue(db.assignDeterministicUuid(table: "Transactions", localId: march, uuid: derived))
+        try txRepo.delete(id: march)
+
+        let february = try insertTransaction(title: "Rent")
+        db.runStatement("UPDATE Transactions SET parent_transaction_id = ?, series_period = 1769914800 WHERE id = ?;", [parent, february])
+        XCTAssertFalse(db.assignDeterministicUuid(table: "Transactions", localId: february, uuid: derived))
+        XCTAssertEqual(scalar("SELECT is_deleted FROM Transactions WHERE id = ?;", [march]) as? Int, 1,
+                       "the deleted March stays deleted")
+        XCTAssertNotEqual(uuid(ofTransaction: february), derived)
+    }
+
+    func testReKeyLeavesAUuidAnotherRowHolds() throws {
+        let february = 1_769_914_800, march = 1_772_334_000
+        let februaryUuid = DeterministicIdentity.budget(userId: userUID, sharedGroupId: "", monthDate: february)
+        db.runStatement("UPDATE SyncClock SET applying = 1 WHERE id = 1;", [])
+        db.runStatement("INSERT INTO Budgets (month_date, amount, user_id, uuid) VALUES (?, 1, ?, ?);", [march, userUID, februaryUuid])
+        db.runStatement("INSERT INTO Budgets (month_date, amount, user_id, uuid) VALUES (?, 2, ?, 'OLD-FEB');", [february, userUID])
+        db.runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", [])
+        db.runStatement("DELETE FROM SyncState WHERE key = 'natural_key_uuids_v2';", [])
+
+        db = DBHelper(path: dbPath, syncDeviceId: "00c0ffee")
+
+        // March moves to its own uuid first or not, but no two rows ever share one, and both survive.
+        XCTAssertEqual(scalar("SELECT COUNT(DISTINCT uuid) FROM Budgets;") as? Int, 2)
+        XCTAssertEqual(scalar("SELECT uuid FROM Budgets WHERE month_date = ?;", [march]) as? String,
+                       DeterministicIdentity.budget(userId: userUID, sharedGroupId: "", monthDate: march))
     }
 
     // MARK: - Links and installments

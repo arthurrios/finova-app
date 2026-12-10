@@ -223,12 +223,12 @@ class DBHelper {
         // A deleted budget for this month is a tombstone that still holds the month's unique key,
         // so setting the month again brings that row back instead of inserting a second one.
         let nowSeconds = Int(Date().timeIntervalSince1970)
-        runStatement("""
+        let revived = runStatement("""
             UPDATE Budgets SET amount = ?, is_deleted = 0, sync_status = 'pending', updated_at = ?, ck_modified_at = ?
              WHERE month_date = ? AND COALESCE(user_id, '') = ? AND COALESCE(shared_group_id, '') = ?
                AND is_deleted = 1;
             """, [amount, nowSeconds, nowSeconds, monthDate, uid ?? "", sharedGroupId ?? ""])
-        if sqlite3_changes(db) > 0 { return }
+        if revived && lastChangeCount > 0 { return }
 
         let insertQuery = "INSERT INTO Budgets (month_date, amount, user_id, ck_modified_at, updated_at, created_by_uid, shared_group_id, uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?);"
         var statement: OpaquePointer?
@@ -262,7 +262,10 @@ class DBHelper {
         }
         let derivedUuid = DeterministicIdentity.budget(
             userId: uid ?? "", sharedGroupId: sharedGroupId ?? "", monthDate: monthDate)
-        sqlite3_bind_text(statement, 8, derivedUuid, -1, SQLITE_TRANSIENT)
+        // The derived uuid is held only if another month got it (a row keyed before the month key
+        // was zone-stable). The save must still work: this month then keeps a random uuid.
+        let uuid = uuidIsHeld(derivedUuid, in: "Budgets") ? UUID().uuidString : derivedUuid
+        sqlite3_bind_text(statement, 8, uuid, -1, SQLITE_TRANSIENT)
 
         guard sqlite3_step(statement) == SQLITE_DONE else {
             let msg = String(cString: sqlite3_errmsg(db))
@@ -3610,9 +3613,19 @@ class DBHelper {
             // installments rebuilt by an edit), the new row takes the identity over: a local-only
             // tombstone is removed first. The new row's clocks are newer, so on every device the
             // same uuid comes back to life. `applying = 1`: removing it is not a user delete.
-            if !queryRows(
-                "SELECT 1 AS held FROM " + table + " WHERE uuid = ? AND is_deleted = 1 AND ck_record_id IS NULL AND "
-                    + idColumn + " <> ?;", [uuid, localId]).isEmpty {
+            //
+            // Only a tombstone of the SAME slot is taken over. A uuid derived before the month key was
+            // zone-stable can sit on another month's tombstone; removing it would bring a deleted
+            // month back, so the new row keeps its random uuid instead (review of step 3b).
+            let holders = queryRows(
+                "SELECT " + idColumn + " AS hid FROM " + table + " WHERE uuid = ? AND is_deleted = 1 AND ck_record_id IS NULL AND "
+                    + idColumn + " <> ?;", [uuid, localId]).compactMap { $0["hid"] as? Int }
+            if !holders.isEmpty {
+                let slot = derivedSlot(table: table, localId: localId)
+                guard slot != nil, holders.allSatisfy({ derivedSlot(table: table, localId: $0) == slot }) else {
+                    logWarning("[Identity] Derived uuid held by another slot's tombstone in " + table + "; keeping the random uuid")
+                    return false
+                }
                 try inTransaction {
                     runStatement("UPDATE SyncClock SET applying = 1 WHERE id = 1;", [])
                     defer { runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", []) }
@@ -3627,6 +3640,30 @@ class DBHelper {
             return false
         }
         return sqlite3_changes(db) > 0
+    }
+
+    /// The slot a generated row fills: (parent, installment number or month) for transactions and
+    /// allocations, (card, closing month) for statements. Months read with the zone-stable key.
+    /// Nil for a table without generated rows, or a row that is gone.
+    func derivedSlot(table: String, localId: Int) -> String? {
+        let sql: String
+        switch table {
+        case "Transactions":
+            sql = "SELECT parent_transaction_id AS p, installment_number AS n, COALESCE(series_period, budget_month_date) AS m FROM Transactions WHERE id = ?;"
+        case "BudgetAllocations":
+            sql = "SELECT parent_allocation_id AS p, NULL AS n, month_date AS m FROM BudgetAllocations WHERE id = ?;"
+        case "CreditCardStatements":
+            sql = "SELECT credit_card_id AS p, NULL AS n, closing_date AS m FROM CreditCardStatements WHERE id = ?;"
+        default:
+            return nil
+        }
+        guard let row = queryRows(sql, [localId]).first else { return nil }
+        let parent = row["p"] as? Int ?? -1
+        if let number = row["n"] as? Int { return "\(parent)|n\(number)" }
+        guard let month = row["m"] as? Int else { return "\(parent)|-" }
+        // A statement stores its closing DATE; its derived name uses that date's month anchor.
+        let anchor = table == "CreditCardStatements" ? Date(timeIntervalSince1970: TimeInterval(month)).monthAnchor : month
+        return "\(parent)|m\(DeterministicIdentity.monthKey(anchor))"
     }
 
     /// Links a local row to the inbound CloudKit record that represents the SAME logical row,
@@ -6522,6 +6559,11 @@ class DBHelper {
 
     /// Rows the last write statement on this connection changed.
     var lastChangeCount: Int { Int(sqlite3_changes(db)) }
+
+    /// True when a row of `table` (live or a tombstone) already holds `uuid`.
+    func uuidIsHeld(_ uuid: String, in table: String) -> Bool {
+        !queryRows("SELECT 1 AS held FROM " + table + " WHERE uuid = ? LIMIT 1;", [uuid]).isEmpty
+    }
 
     /// Runs one write statement with ordered bindings (Int, Int64, Double, Bool, String, Data, nil).
     @discardableResult
