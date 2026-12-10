@@ -94,7 +94,7 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
       head: ['O quê', 'Para quem', 'Por quê'],
       rows: [
         ['E-mail, nome e um identificador', 'Google (Firebase Authentication). Apple (só no iPhone) ou Google, se você entrar com eles', 'Para você entrar na sua conta'],
-        ['Identificadores do aparelho e interação com anúncios', 'Google AdMob, só no plano grátis', 'Para mostrar anúncios. Onde a lei exige, o app pede seu consentimento antes. No iPhone, sem permissão de rastreamento, os anúncios não são personalizados. No Android, você desliga isso no ID de publicidade'],
+        ['Identificadores do aparelho e interação com anúncios', 'Google AdMob, só no plano grátis', 'Para mostrar anúncios. Onde a lei exige, o app pede seu consentimento antes. No Android, os anúncios nunca são personalizados. No iPhone, também não, se você não permitir o rastreamento'],
         ['Versão do app e dados básicos do aparelho', 'Google (Firebase Remote Config)', 'Para ligar ou desligar alguns recursos, como os anúncios'],
         ['Códigos de moeda e datas', 'Frankfurter e AwesomeAPI', 'Para buscar cotações quando você usa outra moeda'],
         ['Um código de notificação (iPhone)', 'Google (Firebase Cloud Messaging)', 'Para avisos sobre o app. Lembretes de contas são feitos no aparelho'],
@@ -145,7 +145,7 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
       head: ['What', 'To whom', 'Why'],
       rows: [
         ['Email, name and a user ID', 'Google (Firebase Authentication). Apple (iPhone only) or Google, if you sign in with them', 'So you can sign in to your account'],
-        ['Device identifiers and how you interact with ads', 'Google AdMob, only in the free plan', 'To show ads. Where the law requires it, the app asks for your consent first. On iPhone, without tracking permission, ads are not personalized. On Android, you turn this off with the advertising ID'],
+        ['Device identifiers and how you interact with ads', 'Google AdMob, only in the free plan', 'To show ads. Where the law requires it, the app asks for your consent first. On Android, ads are never personalized. On iPhone, they are not either, unless you allow tracking'],
         ['App version and basic device information', 'Google (Firebase Remote Config)', 'To turn some features on or off, such as ads'],
         ['Currency codes and dates', 'Frankfurter and AwesomeAPI', 'To get exchange rates when you use another currency'],
         ['A notification token (iPhone)', 'Google (Firebase Cloud Messaging)', 'For notices about the app. Bill reminders are made on the device'],
