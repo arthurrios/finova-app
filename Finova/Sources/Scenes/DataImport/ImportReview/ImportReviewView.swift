@@ -274,8 +274,11 @@ final class ImportReviewView: UIView {
             fadeView.trailingAnchor.constraint(equalTo: trailingAnchor),
             fadeView.bottomAnchor.constraint(equalTo: footerContainer.topAnchor),
             fadeView.heightAnchor.constraint(equalToConstant: 28),
-            tableView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            tableView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            // The side safe area, not the edges: on the closed iPhone Duo the status column on the
+            // right covered the end of the card chip strip and of the picked rows' highlight.
+            // No side inset elsewhere, so nothing moves on iPhone or iPad.
+            tableView.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
+            tableView.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
             tableView.bottomAnchor.constraint(equalTo: footerContainer.topAnchor),
 
             footerContainer.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -295,10 +298,11 @@ final class ImportReviewView: UIView {
             reconcileLabel.bottomAnchor.constraint(
                 equalTo: reconcileContainer.bottomAnchor, constant: -Metrics.spacing2),
 
+            // The footer's colour runs to the edge; its content keeps to the side safe area.
             warningLabel.leadingAnchor.constraint(
-                equalTo: footerContainer.leadingAnchor, constant: Metrics.spacing4),
+                equalTo: safeAreaLayoutGuide.leadingAnchor, constant: Metrics.spacing4),
             warningLabel.trailingAnchor.constraint(
-                equalTo: footerContainer.trailingAnchor, constant: -Metrics.spacing4),
+                equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4),
 
             signPromptContainer.topAnchor.constraint(
                 equalTo: warningLabel.bottomAnchor, constant: Metrics.spacing2),

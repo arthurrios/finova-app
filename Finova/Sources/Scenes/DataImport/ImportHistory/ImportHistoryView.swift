@@ -132,23 +132,27 @@ final class ImportHistoryView: UIView {
         importButton.translatesAutoresizingMaskIntoConstraints = false
         [tableView, emptyLabel, activityIndicator, importButton, footnoteLabel].forEach(addSubview)
 
+        // Sides on the safe area, not the edges: on the closed iPhone Duo the status column on the
+        // right covered the end of each history row. No side inset elsewhere, so nothing moves on
+        // iPhone or iPad.
+        let sides = safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             tableView.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
-            tableView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            tableView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            tableView.leadingAnchor.constraint(equalTo: sides.leadingAnchor),
+            tableView.trailingAnchor.constraint(equalTo: sides.trailingAnchor),
             tableView.bottomAnchor.constraint(
                 equalTo: importButton.topAnchor, constant: -Metrics.spacing3),
 
-            emptyLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
+            emptyLabel.centerXAnchor.constraint(equalTo: sides.centerXAnchor),
             emptyLabel.centerYAnchor.constraint(equalTo: tableView.centerYAnchor),
-            emptyLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing6),
-            emptyLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing6),
+            emptyLabel.leadingAnchor.constraint(equalTo: sides.leadingAnchor, constant: Metrics.spacing6),
+            emptyLabel.trailingAnchor.constraint(equalTo: sides.trailingAnchor, constant: -Metrics.spacing6),
 
-            activityIndicator.centerXAnchor.constraint(equalTo: centerXAnchor),
+            activityIndicator.centerXAnchor.constraint(equalTo: sides.centerXAnchor),
             activityIndicator.centerYAnchor.constraint(equalTo: tableView.centerYAnchor),
 
-            importButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing4),
-            importButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
+            importButton.leadingAnchor.constraint(equalTo: sides.leadingAnchor, constant: Metrics.spacing4),
+            importButton.trailingAnchor.constraint(equalTo: sides.trailingAnchor, constant: -Metrics.spacing4),
             importButton.heightAnchor.constraint(equalToConstant: Metrics.buttonHeight),
             importButton.bottomAnchor.constraint(
                 equalTo: footnoteLabel.topAnchor, constant: -Metrics.spacing2),
