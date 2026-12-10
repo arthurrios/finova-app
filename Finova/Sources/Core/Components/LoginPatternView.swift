@@ -30,11 +30,21 @@ final class LoginPatternView: UIView {
 
   override func draw(_ rect: CGRect) {
     guard let context = UIGraphicsGetCurrentContext(), bounds.width > 0, bounds.height > 0 else { return }
-    // One unit is the height of a logo tile: a third of the art's height, but between 36 and 80 pt,
-    // so a short strip (the open Duo on its side) still shows a mark of a useful size.
-    let unit = min(80, max(36, bounds.height * 0.33))
+    let unit = self.unit
     drawTiles(in: context, unit: unit)
     drawMark(in: context, unit: unit)
+  }
+
+  /// One unit is the height of a logo tile: a third of the art's height, but between 36 and 80 pt,
+  /// so a short strip (the open Duo on its side) still shows a mark of a useful size.
+  private var unit: CGFloat { min(80, max(36, bounds.height * 0.33)) }
+
+  /// Where the logo mark is drawn, in this view's bounds. The splash logo lands on it.
+  var markRect: CGRect {
+    let size = CGSize(width: Self.markSize.width * unit, height: Self.markSize.height * unit)
+    return CGRect(
+      x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
+      width: size.width, height: size.height)
   }
 
   // MARK: - Background tiles
@@ -98,8 +108,7 @@ final class LoginPatternView: UIView {
   private static let markSize = CGSize(width: 1.96, height: 1.47)
 
   private func drawMark(in context: CGContext, unit: CGFloat) {
-    let origin = CGPoint(
-      x: bounds.midX - Self.markSize.width * unit / 2, y: bounds.midY - Self.markSize.height * unit / 2)
+    let origin = markRect.origin
     func place(_ points: [CGPoint]) -> [CGPoint] {
       points.map { CGPoint(x: origin.x + $0.x * unit, y: origin.y + $0.y * unit) }
     }

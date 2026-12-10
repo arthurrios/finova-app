@@ -383,6 +383,18 @@ final class LoginView: UIView {
         }
     }
     
+    /// Where the logo mark shows on this screen, in `view`'s coordinates (lay the view out first).
+    /// The splash logo animates to exactly this rect.
+    func logoMarkFrame(in view: UIView) -> CGRect? {
+        if isSmallScreen {
+            guard let mark = appLogoImageView.imageContentFrame(markFraction: LogoMark.inAppLogo) else {
+                return nil
+            }
+            return appLogoImageView.convert(mark, to: view)
+        }
+        return loginImageView.logoMarkFrame(in: view)
+    }
+
     private func setupDelegates() {
         emailTextField.textField.delegate = self
         passwordTextField.textField.delegate = self
