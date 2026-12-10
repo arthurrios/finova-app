@@ -130,6 +130,20 @@ final class AllCurrenciesBudgetTests: XCTestCase {
         XCTAssertFalse(month.isApproximate)
     }
 
+    /// The Budgets tab's currency row reads its own money: no rate is needed, so a currency left out
+    /// of All for want of one still has its line.
+    func testMissingRateKeepsTheCurrencysOwnFigures() {
+        let summary = AllCurrenciesBudgetSummary(
+            histories: [item("BRL", history([0: (100, 50)])), item("USD", history([0: (130_000, 63_400)]))],
+            rates: RateBook(mainCurrency: "BRL", currentAnchor: current), mainCurrency: "BRL")
+        let month = summary.month(current)!
+        XCTAssertNil(month.segment("USD"))
+        XCTAssertEqual(month.ownFigures("USD"), .init(currency: "USD", used: 63_400, budget: 130_000))
+        XCTAssertEqual(month.ownFigures("BRL"), .init(currency: "BRL", used: 50, budget: 100))
+        XCTAssertNil(month.ownFigures("EUR"))
+        XCTAssertEqual(month.totalUsed, 50, "still left out of the totals")
+    }
+
     func testWindowIsTheUnionAndEmptyCurrenciesAddNothing() {
         let summary = AllCurrenciesBudgetSummary(
             histories: [item("BRL", history([0: (100, 50)], window: 13)),

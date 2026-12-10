@@ -245,7 +245,8 @@ final class BudgetsTabViewController: UIViewController {
         accountSwitcher.isHidden = items.count < 2
     }
 
-    /// "R$ 12.480 de R$ 14.000": the open month's spending of its plan, from the All summary.
+    /// "R$ 12.480 de R$ 14.000": the open month's spending of its plan, from the All summary. A
+    /// currency's row reads its own money, so it does not need a rate.
     private func monthLine(for item: Item) -> String? {
         if ValueMask.isActive { return ValueMask.placeholder }
         guard let month = allViewModel.summary.month(allViewModel.summary.currentAnchor) else { return nil }
@@ -258,10 +259,11 @@ final class BudgetsTabViewController: UIViewController {
                 prefix + AccountSwitcher.whole(month.totalUsed, mainCurrency),
                 prefix + AccountSwitcher.whole(month.totalBudget, mainCurrency))
         case .currency(let code):
-            guard let segment = month.segment(code) else { return nil }
+            // Its own money, so a currency with no rate (left out of All) still has its line.
+            guard let own = month.ownFigures(code) else { return nil }
             return String(
                 format: "budgetsTab.all.ofPlain".localized,
-                AccountSwitcher.whole(segment.usedOriginal, code), AccountSwitcher.whole(segment.budgetOriginal, code))
+                AccountSwitcher.whole(own.used, code), AccountSwitcher.whole(own.budget, code))
         }
     }
 
