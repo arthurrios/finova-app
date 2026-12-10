@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keys and copy come from Localizable.xcstrings on iOS release/v1.5.2. -->
 <resources>
-    <string name="app_name" translatable="false">Finova</string>
+    <string name="app_name" translatable="false">Nituva</string>
 
     <string name="input_email">Email</string>
     <string name="input_password">Password</string>
@@ -65,7 +65,7 @@
     <string name="validation_error_passwords_do_not_match">Passwords do not match</string>
 
     <!-- Adapted from faceid.reason on iOS ("Use Face ID to …"). -->
-    <string name="biometric_prompt_title">Unlock Finova</string>
+    <string name="biometric_prompt_title">Unlock Nituva</string>
     <string name="biometric_prompt_reason">Use biometrics to access your financial data securely</string>
     <string name="alert_cancel">Cancel</string>
 
@@ -554,7 +554,7 @@
     <string name="notif_settings_local">Local Notifications</string>
     <string name="notif_settings_push">Push Notifications</string>
     <string name="notif_settings_all_title">Disable All</string>
-    <string name="notif_settings_all_description">Turn off all notifications from Finova</string>
+    <string name="notif_settings_all_description">Turn off all notifications from Nituva</string>
     <string name="notif_settings_transactions_title">Transaction Reminders</string>
     <string name="notif_settings_transactions_description">Reminders for upcoming transactions (credits and debits)</string>
     <string name="notif_settings_negative_title">Negative Balance Warning</string>
@@ -562,7 +562,7 @@
     <string name="notif_settings_statements_title">Credit Card Statements</string>
     <string name="notif_settings_statements_description">Reminders for upcoming statement due dates</string>
     <string name="notif_settings_updates_title">App Updates</string>
-    <string name="notif_settings_updates_description">Get notified when a new version of Finova is available</string>
+    <string name="notif_settings_updates_description">Get notified when a new version of Nituva is available</string>
     <string name="notif_history_title">Notifications</string>
     <string name="notif_history_clear">Clear All</string>
     <string name="notif_history_clear_title">Clear All Notifications</string>
@@ -572,7 +572,7 @@
     <string name="notif_history_yesterday">Yesterday</string>
     <string name="details_label_payment_method">Payment method</string>
     <string name="update_title">Update Available</string>
-    <string name="update_message">A new version of Finova is available with improved features and bug fixes.</string>
+    <string name="update_message">A new version of Nituva is available with improved features and bug fixes.</string>
     <string name="update_later">Later</string>
     <string name="update_now">Update</string>
 
@@ -713,6 +713,12 @@
     <string name="import_error_not_tabular">This file didn\'t resolve into columns. It may be a spreadsheet or PDF saved with a .csv name, or use a separator we don\'t recognise.\n\nWhat we read:\n%s</string>
     <string name="import_error_not_textual">That does not look like a text or CSV file.</string>
     <string name="import_error_title">Could not import</string>
+    <string name="import_error_pdf_password_required">This PDF is protected by a password.</string>
+    <string name="import_error_pdf_password_wrong">That password does not open this PDF.</string>
+    <string name="import_pdf_password_title">Password needed</string>
+    <string name="import_pdf_password_field">Password</string>
+    <string name="import_pdf_password_open">Open</string>
+    <string name="import_error_pdf_no_transactions">We could not find transactions in this PDF.</string>
     <string name="import_error_too_large">That file is %1$d MB. The limit is %2$d MB.</string>
     <string name="import_error_too_many_rows">That file has %1$d rows. The limit is %2$d.</string>
     <string name="import_error_unterminated_quote">Line %d has a quote that is never closed.</string>
@@ -723,7 +729,7 @@
     <string name="import_format_pdf">a PDF</string>
     <string name="import_format_rtf">a rich text document</string>
     <string name="import_format_spreadsheet">an Excel spreadsheet (.xlsx)</string>
-    <string name="import_history_detail_rows">%1$d imported, %2$d still in your ledger</string>
+    <string name="import_history_detail_rows">%1$d entries written (all installments included), %2$d still in your ledger</string>
     <string name="import_history_detail_skipped">%1$d skipped, %2$d could not be read</string>
     <string name="import_history_empty">No imports yet.\nChoose a CSV export from your bank to bring your history in.</string>
     <string name="import_history_footnote">Import history is kept on this phone only.</string>
@@ -745,9 +751,14 @@
     <string name="import_mapping_confirm">Continue</string>
     <string name="import_mapping_error_incomplete">A date column and an amount column are both required.</string>
     <string name="import_mapping_field_amount_column">Amount column</string>
+    <string name="import_mapping_field_debit_column">Debit column</string>
+    <string name="import_mapping_field_credit_column">Credit column</string>
+    <string name="import_mapping_field_flag_column">D/C column</string>
+    <string name="import_mapping_error_sign_unsupported">The money direction does not fit the columns chosen. Pick it again.</string>
     <string name="import_mapping_field_date_column">Date column</string>
     <string name="import_mapping_field_date_format">Date format</string>
     <string name="import_mapping_field_description_column">Description column</string>
+    <string name="import_mapping_field_number_format">Number format</string>
     <string name="import_mapping_field_sign">Money direction</string>
     <string name="import_mapping_footer">We could not work all of this out on our own. Correct anything that looks wrong, then continue.</string>
     <string name="import_mapping_header">How this file was read</string>
@@ -775,15 +786,78 @@
     <string name="import_review_cancel">Discard</string>
     <string name="import_review_category_title">Choose a category</string>
     <string name="import_review_edit_title">Edit description</string>
+    <string name="import_review_installment_series">Installment %1$d/%2$d · adds installments 1 to %2$d, each on its own bill</string>
+    <string name="import_review_edit_category">Change category</string>
+    <string name="import_review_a11y_not_on_card">Not on a card</string>
+    <string name="import_review_on_card">On %1$s</string>
+    <string name="import_review_bill_paid_on_card">Marks the %1$s bill paid. Not added as an expense.</string>
+    <string name="import_review_section_card_assign">Expenses</string>
+    <string name="import_review_section_bill_payment_assign">Card bill payments</string>
+    <string name="import_review_section_bill_payment_assign_footer">Tie a payment to a card to mark that bill paid. It is not added as an expense.</string>
+    <string name="import_review_section_summary">Where it goes</string>
+    <string name="import_step_counter">Step %1$d of %2$d</string>
+    <string name="import_step_next">Continue</string>
+    <string name="import_step_back">Back</string>
+    <string name="import_step_bank">File</string>
+    <string name="import_step_bank_hint">Check the bank and card this file is from.</string>
+    <string name="import_step_transactions">Transactions</string>
+    <string name="import_step_transactions_hint">Tap a row to add it or leave it out. Hold a row to rename it.</string>
+    <string name="import_step_cards">Cards</string>
+    <string name="import_step_cards_hint">Pick a card, then tap the rows that go on it. Optional.</string>
+    <string name="import_step_cards_count">%1$d on %2$s</string>
+    <string name="import_step_cards_new">New card</string>
+    <string name="import_step_final">Final review</string>
+    <string name="import_step_final_hint">This is where each row goes. Tap a line to change it.</string>
+    <string name="import_summary_account">Account</string>
+    <string name="import_summary_rows">%1$d rows</string>
+    <string name="import_summary_installments">+%1$d other installments</string>
+    <string name="import_summary_bill_paid">%1$s bill paid</string>
+    <string name="import_summary_bill_paid_detail">Not an expense</string>
+    <string name="import_summary_left_out">Left out</string>
+    <string name="import_summary_failed">Could not be read</string>
     <string name="import_review_error_amount_out_of_range">Amount is implausibly large</string>
     <string name="import_review_error_bad_amount">Could not read the amount “%s”</string>
     <string name="import_review_error_bad_date">Could not read the date “%s”</string>
     <string name="import_review_error_missing_field">A required column is empty</string>
-    <string name="import_review_error_short_row">Row has too few columns</string>
+    <string name="import_review_error_short_row">This row has %1$d columns; the file has %2$d</string>
     <string name="import_review_error_zero_amount">Amount is zero</string>
     <string name="import_review_section_duplicates">Skipped as duplicates</string>
+    <string name="import_review_section_statement_payments">Card bill payments</string>
+    <string name="import_review_section_statement_payments_footer">Left out: your card purchases already count this money. Include one only if those purchases are not in Nituva.</string>
+    <string name="import_review_badge_statement_payment">Card bill payment</string>
+    <string name="import_review_badge_balance_break">The balance does not match here. Check this row.</string>
+    <string name="import_review_reconcile_check_closing_balance">closing balance</string>
+    <string name="import_review_reconcile_check_total_due">bill total</string>
+    <string name="import_review_reconcile_check_total_out">total out</string>
+    <string name="import_review_reconcile_check_total_in">total in</string>
+    <string name="import_review_reconcile_match">Rows match the statement\'s %1$s: %2$s.</string>
+    <string name="import_review_reconcile_mismatch">From the rows, the %1$s is %2$s. The statement says %3$s. Difference %4$s. Check the rows marked in the list.</string>
+    <string name="import_review_reconcile_mismatch_no_marks">From the rows, the %1$s is %2$s. The statement says %3$s. Difference %4$s. Check the rows in the list.</string>
+    <string name="import_review_reconcile_no_total">We could not find a total to check against.</string>
+    <string name="import_history_undo_blocked">Undo “%1$s” first. It uses transactions from this import.</string>
     <string name="import_review_section_duplicates_footer">These already look like transactions you have. Tap one to add it anyway.</string>
     <string name="import_review_section_failed">Could not be read</string>
+    <string name="import_review_card_choose">Choose a card</string>
+    <string name="import_review_card_create">Create card</string>
+    <string name="import_review_card_no_card">No card</string>
+    <string name="import_review_card_none_chosen">No card</string>
+    <string name="import_review_card_none_note">Not linked to a card. Rows are added as plain expenses.</string>
+    <string name="import_review_card_paid_matches">After import, this bill matches what you paid.</string>
+    <string name="import_review_card_paid_note">This bill is marked paid (%1$s). After import its total is %2$s.</string>
+    <string name="import_review_card_paid_open">%1$s stays open.</string>
+    <string name="import_review_card_picker_title">Which card is this?</string>
+    <string name="import_review_bank_section">Bank</string>
+    <string name="import_review_bank_unknown">Bank not found</string>
+    <string name="import_review_bank_picker_title">Which bank is this statement from?</string>
+    <string name="import_review_bank_detected_note">Found in the PDF. Tap to change it.</string>
+    <string name="import_review_bank_unknown_note">We could not find the bank in the PDF. Tap to pick it.</string>
+    <string name="import_review_bank_chosen_note">You picked this bank.</string>
+    <string name="import_review_bank_other">Other bank</string>
+    <string name="import_review_card_section">Card</string>
+    <string name="import_review_card_value">%1$s •••• %2$s</string>
+    <string name="import_review_section_card_mismatch">Final %1$s: rows add up to %2$s. The bill says %3$s.</string>
+    <string name="import_review_section_not_on_bill">In Nituva, not on the bank bill</string>
+    <string name="import_review_section_not_on_bill_footer">These are already in Nituva, but the bank bill does not list them. Nothing is deleted.</string>
     <string name="import_review_section_failed_footer">These rows were skipped. Everything else is unaffected.</string>
     <string name="import_review_section_needs_decision">Needs a decision</string>
     <string name="import_review_section_needs_decision_footer">Nothing in this file shows which way money moves. Choose below, or set each row individually.</string>
@@ -793,8 +867,11 @@
     <string name="import_review_sign_prompt_inverted">Positive is expense</string>
     <string name="import_review_summary">%1$d to add · %2$d skipped · %3$d unreadable</string>
     <string name="import_review_title">Review import</string>
+    <string name="import_review_title_queue">Review file %1$d of %2$d</string>
     <string name="import_review_warning_already_imported">You imported this same file on %1$s (%2$d transactions).</string>
+    <string name="import_review_warning_too_old">These rows are from %1$s. The home screen shows only the last 12 months, so it will not show them.</string>
     <string name="import_review_warning_damaged_file">This file had some damaged characters. Check the descriptions below.</string>
+    <string name="import_bill_payment_title">Card bill payment</string>
     <string name="import_untitled">Untitled transaction</string>
     <string name="settings_import_title">Import bank statement</string>
     <string name="settings_section_data">Data</string>

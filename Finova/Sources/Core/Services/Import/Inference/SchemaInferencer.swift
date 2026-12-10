@@ -72,14 +72,13 @@ enum SchemaInferencer {
         let (modalCount, _) = CSVTokenizer.modalFieldCount(rows)
         guard modalCount >= 2 else { return nil }
 
-        // Preamble and summary lines are exactly the rows that disagree with the modal width.
-        let shaped = rows.filter { $0.cells.count == modalCount }
-        guard !shaped.isEmpty else { return nil }
-        let preambleRows = rows.prefix(while: { $0.cells.count != modalCount }).count
-
-        let headerDetection = detectHeader(in: shaped, columnCount: modalCount)
-        let headerRow = headerDetection.hasHeader ? shaped.first : nil
-        let dataRows = headerDetection.hasHeader ? Array(shaped.dropFirst()) : shaped
+        let layout = locateTable(in: rows, columnCount: modalCount)
+        guard let layout else { return nil }
+        let headerDetection = layout.header
+        let headerRow = layout.headerRow
+        let preambleRows = layout.preambleRows
+        /// Rows of the table's own width: what columns are profiled on.
+        let dataRows = layout.dataRows.filter { $0.cells.count == modalCount }
         guard !dataRows.isEmpty else { return nil }
 
         let profiles = (0..<modalCount).map { index in
@@ -189,10 +188,106 @@ enum SchemaInferencer {
             numberFormat: numberFormat,
             signConvention: shape.signConvention,
             dateColumnCarriesDescription: dateIsFused,
-            bankPresetId: nil)
+            bankPresetId: nil,
+            columnCount: modalCount)
 
+        // Rows of another width stay in, in file order, so the planner can show them as failed
+        // `.shortRow` rows instead of dropping them without a trace (B2).
         return Result(schema: schema, confidence: confidence, profiles: profiles,
-                      dataRows: dataRows, headerRow: headerRow)
+                      dataRows: layout.dataRows, headerRow: headerRow)
+    }
+
+    // MARK: - Table location (preamble, header, data)
+
+    private struct TableLayout {
+        let header: (hasHeader: Bool, confidence: SubConfidence)
+        let headerRow: CSVTokenizer.Row?
+        /// Rows before the header (or before the first data row).
+        let preambleRows: Int
+        /// Every row after the header, in file order, blank rows removed. May hold rows of another
+        /// width than the table's.
+        let dataRows: [CSVTokenizer.Row]
+    }
+
+    /// How far down a header may sit.
+    private static let headerSearchDepth = 10
+
+    /// Finds where the table starts (B9).
+    ///
+    /// Excel pads every CSV line with `;`, and workbook rows are padded to the sheet width (B2), so
+    /// "Extrato;;;;" has the same width as the data. Looking only at the first row of the table's
+    /// width took that preamble as the (missing) header, and the real header became a failed data
+    /// row. Now: leading rows that fill fewer than half the columns are preamble; a row in the first
+    /// few that names two columns we know is the header, wherever it sits.
+    private static func locateTable(
+        in rows: [CSVTokenizer.Row], columnCount: Int
+    ) -> TableLayout? {
+        func isBlank(_ row: CSVTokenizer.Row) -> Bool {
+            row.cells.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+        }
+        func filled(_ row: CSVTokenizer.Row) -> Int {
+            row.cells.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
+        }
+        let halfWidth = (columnCount + 1) / 2
+
+        // 1. A keyword header in the first rows of the table's width.
+        var headerIndex: Int?
+        var looked = 0
+        for (index, row) in rows.enumerated() where row.cells.count == columnCount && !isBlank(row) {
+            looked += 1
+            if looked > headerSearchDepth { break }
+            if recognisedHeaderCells(row) >= 2, looksLikeAHeader(row) {
+                headerIndex = index
+                break
+            }
+            // Data before any header: the table has started; stop looking.
+            if filled(row) >= halfWidth, rowHasData(row) { break }
+        }
+
+        if let headerIndex {
+            let data = rows[(headerIndex + 1)...].filter { !isBlank($0) }
+            guard !data.isEmpty else { return nil }
+            return TableLayout(
+                header: (true, .proof("the row names columns we recognise")),
+                headerRow: rows[headerIndex], preambleRows: headerIndex, dataRows: Array(data))
+        }
+
+        // 2. No keyword header: skip preamble (rows of another width, or rows that fill fewer than
+        //    half the columns), then ask the old question of the first row left.
+        guard let start = rows.firstIndex(where: {
+            $0.cells.count == columnCount && filled($0) >= halfWidth
+        }) else { return nil }
+        let remaining = rows[start...].filter { !isBlank($0) }
+        let shaped = remaining.filter { $0.cells.count == columnCount }
+        let detection = detectHeader(in: Array(shaped), columnCount: columnCount)
+        if detection.hasHeader {
+            return TableLayout(
+                header: detection, headerRow: rows[start], preambleRows: start,
+                dataRows: Array(remaining.dropFirst()))
+        }
+        return TableLayout(
+            header: detection, headerRow: nil, preambleRows: start, dataRows: Array(remaining))
+    }
+
+    private static func recognisedHeaderCells(_ row: CSVTokenizer.Row) -> Int {
+        row.cells.filter { cell in
+            let folded = cell.normalizedForSearch()
+            guard !folded.isEmpty else { return false }
+            return keywords.values.contains { list in list.contains { folded == $0 || folded.hasPrefix($0 + " ") } }
+        }.count
+    }
+
+    /// Text only: no cell reads as a date or an amount.
+    private static func looksLikeAHeader(_ row: CSVTokenizer.Row) -> Bool {
+        let cells = row.cells.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        return cells.allSatisfy {
+            DateFieldParser.dateHitRate(in: [$0]) == 0 && (try? AmountParser.parse($0, format: .ptBR)) == nil
+        }
+    }
+
+    private static func rowHasData(_ row: CSVTokenizer.Row) -> Bool {
+        row.cells.contains { DateFieldParser.dateHitRate(in: [$0]) > 0 }
+            && row.cells.contains { (try? AmountParser.parse($0, format: .ptBR)) != nil }
     }
 
     // MARK: - Header
@@ -241,7 +336,8 @@ enum SchemaInferencer {
             .filter { $0.cents < 0 }.count
         let letters = nonEmpty.filter { $0.contains(where: \.isLetter) }.count
         let tokens = nonEmpty.map { Double($0.split(separator: " ").count) }
-        let flagValues = Set(nonEmpty.map { $0.uppercased().trimmingCharacters(in: .whitespaces) })
+        // Accent-folded (B10): "DÉBITO" / "CRÉDITO" are flags too.
+        let flagValues = Set(nonEmpty.map { $0.normalizedForSearch().trimmingCharacters(in: .whitespaces) })
 
         return ColumnProfile(
             index: index,
@@ -255,7 +351,7 @@ enum SchemaInferencer {
             meanTokenCount: tokens.isEmpty ? 0 : tokens.reduce(0, +) / Double(tokens.count),
             letterRate: nonEmpty.isEmpty ? 0 : Double(letters) / Double(nonEmpty.count),
             looksLikeDirectionFlag: !flagValues.isEmpty && flagValues.count <= 3
-                && flagValues.allSatisfy { ["D", "C", "+", "-", "DEBITO", "CREDITO"].contains($0) }
+                && flagValues.allSatisfy { ["d", "c", "+", "-", "debito", "credito"].contains($0) }
         )
     }
 
@@ -335,15 +431,26 @@ enum SchemaInferencer {
     ) -> AmountShape {
         // A. A split debit/credit pair. Mutual exclusivity is a much better signal than any keyword,
         //    and it works on unlabeled files.
-        if let pair = findMutuallyExclusivePair(numericColumns) {
-            let debitFirst = isDebitColumn(pair.a) || isCreditColumn(pair.b)
-            let debit = debitFirst ? pair.a : pair.b
-            let credit = debitFirst ? pair.b : pair.a
+        //
+        //    A column whose header says balance ("Saldo") or plain amount ("Valor") never joins a
+        //    pair (B4): in a `Valor | Saldo` file where "SALDO DO DIA" rows fill only Saldo, each row
+        //    fills one of the two, the pair test passed, and every transaction became income.
+        let pairable = numericColumns.filter { !isBalanceColumn($0) && !isPlainAmountColumn($0) }
+        if let pair = findMutuallyExclusivePair(pairable) {
+            // B3: banks almost always put debit first, so with no header that decides it the LEFT
+            // column is the debit — and the direction is only weakly known, so the user is asked.
+            let creditFirst = isCreditColumn(pair.a) || isDebitColumn(pair.b)
+            let decidedByHeader = isDebitColumn(pair.a) || isCreditColumn(pair.a)
+                || isDebitColumn(pair.b) || isCreditColumn(pair.b)
+            let debit = creditFirst ? pair.b : pair.a
+            let credit = creditFirst ? pair.a : pair.b
             return AmountShape(
                 roles: [debit.index: .debit, credit.index: .credit],
                 signConvention: .separateDebitCredit,
                 confidence: .proof("two columns where each row fills exactly one"),
-                signConfidence: .proof("direction is which column the value is in"))
+                signConfidence: decidedByHeader
+                    ? .proof("the headers name the debit and the credit column")
+                    : .weak("no header says which column is money out; the left one is assumed"))
         }
 
         // B. A balance column proves which of two numeric columns is the amount — and which way the
@@ -473,6 +580,13 @@ enum SchemaInferencer {
     private static func isBalanceColumn(_ profile: ColumnProfile) -> Bool {
         guard let header = profile.headerText?.normalizedForSearch() else { return false }
         return keywords[.balance]?.contains(where: { header.contains($0) }) ?? false
+    }
+
+    /// A header that names a single signed amount ("Valor", "Amount") rather than one direction.
+    private static func isPlainAmountColumn(_ profile: ColumnProfile) -> Bool {
+        guard let header = profile.headerText?.normalizedForSearch(), !header.isEmpty else { return false }
+        guard keywords[.amount]?.contains(where: { header.contains($0) }) == true else { return false }
+        return !isDebitColumn(profile) && !isCreditColumn(profile)
     }
 
     private static func isDebitColumn(_ profile: ColumnProfile) -> Bool {

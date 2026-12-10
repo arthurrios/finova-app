@@ -62,7 +62,7 @@
 	<string>$(FINOVA_AD_UNIT_SETTINGS)</string>
 	<!-- App Tracking Transparency prompt (translated in InfoPlist.xcstrings). -->
 	<key>NSUserTrackingUsageDescription</key>
-	<string>Finova shows a few ads to stay free. Allowing tracking makes them more relevant to you. Your financial data is never shared.</string>
+	<string>Nituva shows a few ads to stay free. Allowing tracking makes them more relevant to you. Your financial data is never shared.</string>
 	<!-- Google and select third-party buyers, from developers.google.com/admob/ios/3p-skadnetworks
 	     (page last updated 2026-01-30; 50 ids). -->
 	<key>SKAdNetworkItems</key>

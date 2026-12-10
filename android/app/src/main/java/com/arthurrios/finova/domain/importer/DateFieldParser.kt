@@ -136,12 +136,19 @@ object DateFieldParser {
      * banks put `15/07/2026 14:30 COMPRA MERCADO` in one "Lançamentos" column; longest-first keeps the
      * `14:30` out of the title.
      */
-    fun parseLeadingDate(raw: String): LeadingDate? {
+    fun parseLeadingDate(raw: String, format: DateFormatSpec? = null): LeadingDate? {
         val tokens = raw.trim().split(' ').filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return null
+        // With a known format (the file's, inferred from ALL rows, or the user's choice) only that
+        // format is tried, with or without a time: row-by-row guessing reads 07/05 as 7 May in an
+        // MM/dd file while 07/15 next to it reads as 15 July.
+        val specs = if (format == null) DateFormatSpec.Candidates else {
+            val day = format.pattern.substringBefore(" HH").substringBefore("'T'")
+            listOf(format, DateFormatSpec(day, format.localeId), DateFormatSpec("$day HH:mm", format.localeId), DateFormatSpec("$day HH:mm:ss", format.localeId)).distinct()
+        }
         for (length in minOf(4, tokens.size) downTo 1) {
             val candidate = tokens.take(length).joinToString(" ")
-            for (spec in DateFormatSpec.Candidates) {
+            for (spec in specs) {
                 val date = parse(candidate, spec) ?: continue
                 return LeadingDate(date, tokens.drop(length).joinToString(" "), spec)
             }

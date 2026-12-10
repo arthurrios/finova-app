@@ -124,7 +124,9 @@ class TransactionDetailsViewModel(
                     category = row.category,
                     type = row.type,
                     amount = row.originalAmount ?: installments.sumOf { it.amount },
-                    date = installments.firstOrNull()?.unadjusted ?: parent?.date ?: row.unadjusted,
+                    // An imported series may start at parcela 3: its parent holds the purchase start.
+                    date = installments.firstOrNull { it.installmentNumber == 1 }?.unadjusted ?: parent?.date
+                        ?: installments.firstOrNull()?.unadjusted ?: row.unadjusted,
                     rule = row.businessDayRule,
                     creditCardId = row.creditCardId,
                 ),

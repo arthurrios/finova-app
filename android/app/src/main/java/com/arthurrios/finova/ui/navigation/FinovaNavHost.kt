@@ -219,6 +219,14 @@ fun FinovaNavHost(
                 }
             )
             val state by viewModel.state.collectAsStateWithLifecycle()
+            // A finished import asks for the month of its newest row.
+            val showMonth by it.savedStateHandle.getStateFlow<Int?>(SHOW_MONTH_INDEX, null).collectAsStateWithLifecycle()
+            androidx.compose.runtime.LaunchedEffect(showMonth) {
+                showMonth?.let { index ->
+                    viewModel.onSelectMonth(index)
+                    it.savedStateHandle[SHOW_MONTH_INDEX] = null
+                }
+            }
             // Read again each time the dashboard shows, so a photo picked in My Account appears.
             var avatar by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
             androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
@@ -434,7 +442,7 @@ fun FinovaNavHost(
                 factory = viewModelFactory {
                     initializer {
                         val info = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
-                        ProfileViewModel(appContext.appContainer, "Finova v${info.versionName} (${androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)})")
+                        ProfileViewModel(appContext.appContainer, "Nituva v${info.versionName} (${androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)})")
                     }
                 }
             )
@@ -502,12 +510,35 @@ fun FinovaNavHost(
         composable(Routes.IMPORT_REVIEW) {
             val parent = androidx.compose.runtime.remember(it) { navController.getBackStackEntry(Routes.IMPORT) }
             val viewModel = importViewModel(parent, appContext)
+            // With more files queued, the next file starts as soon as the history is back.
             val backToHistory = {
                 viewModel.reset()
                 navController.popBackStack(Routes.IMPORT, inclusive = false)
-                Unit
+                viewModel.startNextFile()
             }
-            com.arthurrios.finova.ui.importer.ImportReviewScreen(viewModel, onDiscard = backToHistory, onFinished = backToHistory)
+            // Opens the dashboard on the newest added row's month, so the user sees what was added.
+            // A month outside the carousel has no card: back to the history instead. As iOS.
+            // Also after a discard: when it was the last file of a pick, earlier files may have
+            // added rows, and the dashboard opens on their month.
+            val afterReview = {
+                val month = viewModel.newestAddedDate?.let { java.time.YearMonth.from(it) }
+                val index = month?.let { com.arthurrios.finova.domain.time.SeriesMonths.carouselIndex(it, java.time.YearMonth.now()) }
+                val dashboard = runCatching { navController.getBackStackEntry(Routes.DASHBOARD) }.getOrNull()
+                if (!viewModel.hasQueuedFiles && index != null && dashboard != null) {
+                    viewModel.reset()
+                    dashboard.savedStateHandle[SHOW_MONTH_INDEX] = index
+                    navController.popBackStack(Routes.DASHBOARD, inclusive = false)
+                    Unit
+                } else backToHistory()
+            }
+            val onFinished = {
+                viewModel.noteAdded(viewModel.state.value.newestIncludedDate)
+                afterReview()
+            }
+            com.arthurrios.finova.ui.importer.ImportReviewScreen(
+                viewModel, onDiscard = afterReview, onFinished = onFinished,
+                onCreateCard = { navController.navigate(Routes.cardForm()) },
+            )
         }
         composable(Routes.NOTIFICATION_SETTINGS) {
             com.arthurrios.finova.ui.notifications.NotificationSettingsScreen(appContext.appContainer.notificationSettings, onBack = { navController.popBackStack() })
@@ -579,15 +610,19 @@ private fun importViewModel(owner: androidx.navigation.NavBackStackEntry, appCon
         it.displayName()
     }
     val untitled = androidx.compose.ui.res.stringResource(R.string.import_untitled)
+    val billPaymentTitle = androidx.compose.ui.res.stringResource(R.string.import_bill_payment_title)
     return viewModel(
         viewModelStoreOwner = owner,
         factory = viewModelFactory {
             initializer {
                 val container = appContext.appContainer
                 com.arthurrios.finova.ui.importer.ImportViewModel(
-                    container.importRepository(), container.financeRepository(), container.settings, names, untitled,
+                    container.importRepository(), container.financeRepository(), container.settings, names, untitled, billPaymentTitle,
                 )
             }
         },
     )
 }
+
+/** Dashboard back-stack key: the carousel index a finished import asks to open. */
+private const val SHOW_MONTH_INDEX = "show_month_index"

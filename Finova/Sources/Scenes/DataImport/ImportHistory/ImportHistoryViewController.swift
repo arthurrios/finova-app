@@ -48,8 +48,24 @@ final class ImportHistoryViewController: UIViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        showImportNavigationBar(animated: animated)
         viewModel.refresh()
     }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        hideImportNavigationBarIfLeaving(animated: animated)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // Back from one file's review (added or discarded): the next picked file, if any.
+        if viewModel.hasQueuedFiles { viewModel.startNextFile() }
+    }
+
+    /// Several files picked together. The flow reads these to title the review and to decide
+    /// where to go after the last file.
+    var importQueue: ImportHistoryViewModel { viewModel }
 
     @objc private func refresh() { viewModel.refresh() }
 
@@ -78,14 +94,44 @@ final class ImportHistoryViewController: UIViewController {
         }
 
         viewModel.onError = { [weak self] message in
-            self?.showErrorAlert(message: message)
+            // A file of a pick that cannot be read: say so, then go on with the next one.
+            self?.showErrorAlert(message: message) { self?.viewModel.startNextFile() }
+        }
+
+        viewModel.onPasswordNeeded = { [weak self] file, wrong in
+            self?.askForPassword(file: file, wrong: wrong)
         }
     }
 
-    private func showErrorAlert(message: String) {
+    /// The password goes straight from the field to one parse call. Nothing keeps it.
+    private func askForPassword(file: LoadedFile, wrong: Bool) {
+        let alert = UIAlertController(
+            title: "import.pdf.password.title".localized,
+            message: wrong ? ImportError.pdfPasswordWrong.userMessage
+                           : ImportError.pdfPasswordRequired.userMessage,
+            preferredStyle: .alert)
+        alert.addTextField { field in
+            field.isSecureTextEntry = true
+            field.textContentType = .password
+            field.autocorrectionType = .no
+        }
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel) { [weak self] _ in
+            // Skips this locked file; the next picked file, if any, comes next.
+            self?.viewModel.startNextFile()
+        })
+        alert.addAction(UIAlertAction(title: "import.pdf.password.open".localized, style: .default) {
+            [weak self, weak alert] _ in
+            let password = alert?.textFields?.first?.text ?? ""
+            alert?.textFields?.first?.text = nil
+            self?.viewModel.parse(file: file, password: password)
+        })
+        present(alert, animated: true)
+    }
+
+    private func showErrorAlert(message: String, then: (() -> Void)? = nil) {
         let alert = UIAlertController(
             title: "import.error.title".localized, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "alert.ok".localized, style: .default))
+        alert.addAction(UIAlertAction(title: "alert.ok".localized, style: .default) { _ in then?() })
         present(alert, animated: true)
     }
 }
@@ -98,8 +144,16 @@ extension ImportHistoryViewController: ImportHistoryViewDelegate {
         documentImporter.present(from: self) { [weak self] result in
             guard let self else { return }
             switch result {
-            case .success(let file):
-                self.viewModel.parse(file: file)
+            case .success(let picked):
+                if picked.failures.isEmpty {
+                    self.viewModel.enqueue(picked.files)
+                } else {
+                    // Say which files could not be read, then go on with the others.
+                    let message = picked.failures
+                        .map { "\($0.name): \($0.error.userMessage)" }
+                        .joined(separator: "\n\n")
+                    self.showErrorAlert(message: message) { self.viewModel.enqueue(picked.files) }
+                }
             case .failure(.cancelled):
                 break   // the user backed out of the picker; not an error
             case .failure(let error):

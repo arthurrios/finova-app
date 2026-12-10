@@ -27,6 +27,9 @@ enum RowWarning: String, Equatable {
     /// The description carried an `n/m` installment marker. Recorded and shown; not acted on.
     case installmentHintIgnored
     case titleWasEmpty
+    /// PDF: the statement's printed running balance does not follow from the row before. A row
+    /// near here is missing or misread.
+    case balanceBreak
 }
 
 enum RowError: Equatable {
@@ -36,6 +39,8 @@ enum RowError: Equatable {
     case missingField(ColumnRole)
     case amountOutOfRange
     case shortRow(expected: Int, got: Int)
+    /// A balance printed between rows ("SALDO DO DIA"), not a transaction (B4).
+    case balanceLine
 }
 
 /// What needs deciding before a row can be imported.
@@ -56,6 +61,10 @@ enum Disposition: Equatable {
     /// same price is an ordinary Tuesday, and collapsing them silently loses one.
     case duplicateInFile(firstRowId: Int)
     case alreadyImported
+    /// A card bill payment ("Pagamento de fatura" in an extrato, "Pagamento recebido" in a fatura).
+    /// Shown but left out by default: the card purchases already count that money, so importing the
+    /// payment too would count it twice. The user can still include it.
+    case statementPayment
     case needsDecision(RowDecision)
     case failed(RowError)
 
@@ -69,7 +78,7 @@ enum Disposition: Equatable {
         // visible duplicate the user removes in two taps.
         case .duplicateLikely:
             return true
-        case .duplicateExact, .alreadyImported, .needsDecision, .failed:
+        case .duplicateExact, .alreadyImported, .statementPayment, .needsDecision, .failed:
             return false
         }
     }
@@ -102,13 +111,36 @@ struct ImportRow: Identifiable, Equatable {
     let warnings: [RowWarning]
 }
 
+/// Every row of the file as first read: preamble, header and data, in file order.
+struct ImportTable: Equatable {
+    let rows: [CSVTokenizer.Row]
+    /// Number cells in these rows carry a POSIX dot and must be re-rendered in the schema's format.
+    let isWorkbook: Bool
+}
+
 struct ImportPlan {
     let source: ImportSource
     let schema: ResolvedSchema
     let confidence: InferenceConfidence
     /// EVERY row in file order, including the ones that failed. A row that vanishes from the review
     /// is a row the user cannot reason about.
-    let rows: [ImportRow]
+    var rows: [ImportRow]
+    /// The rows as the engine first read them, kept so a re-plan never re-reads the bytes (B7).
+    var table: ImportTable? = nil
+    /// PDF only: what the statement says about itself (kind, bank, period, printed totals).
+    var document: StatementDocumentInfo? = nil
+    /// PDF only: how the rows compare with the totals the statement prints.
+    var reconciliation: ReconciliationResult? = nil
+    /// Fatura only: the card sections (main, adicional, virtual), in print order (plan §6.1b).
+    var cardSections: [StatementCardSection] = []
+    /// Fatura only: row id → the last 4 digits of the card section the row is in.
+    var rowCardLast4: [Int: String] = [:]
+    /// Fatura only: the Finova card these rows go on, and how it was chosen. Duplicates were
+    /// checked against that card's rows only (plan §6.2b).
+    var faturaCard: FaturaCardResolution? = nil
+    /// PDF only: what was read from the file, so a new card pick re-plans without reading (or
+    /// unlocking) the PDF again.
+    var pdfParse: PDFParse? = nil
 
     var insertableRows: [ImportRow] { rows.filter { $0.disposition.isIncludedByDefault } }
     var failedRows: [ImportRow] { rows.filter { $0.disposition.isFailure } }
@@ -132,9 +164,12 @@ struct RowOverride: Codable, Equatable {
     var title: String?
     var typeKey: String?
     var date: Date?
+    /// The card the user put this row on, in the "Cartões" step. Nil: the file's own card (a
+    /// fatura), else the account.
+    var cardId: Int?
 
     var isEmpty: Bool {
-        isIncluded == nil && categoryKey == nil && title == nil && typeKey == nil && date == nil
+        isIncluded == nil && categoryKey == nil && title == nil && typeKey == nil && date == nil && cardId == nil
     }
 }
 
@@ -174,6 +209,19 @@ struct ResolvedImport {
     let rows: [ImportableRow]
     let skippedCount: Int
     let failedCount: Int
+    /// Card bill payments the user tied to a card: they mark that card's bill paid, and are not
+    /// written as expenses (the purchases are already on the card; counting both would double it).
+    var billPayments: [ImportBillPayment] = []
+}
+
+/// One "Pagamento de fatura" row the user tied to a card in the "Cartões" step.
+struct ImportBillPayment: Equatable {
+    let cardId: Int
+    let date: Date
+    /// Positive: what was paid.
+    let cents: Int
+    let fingerprint: String
+    let sourceLine: Int?
 }
 
 extension ImportPlan {
@@ -185,6 +233,7 @@ extension ImportPlan {
     /// snapshot rather than a repository.
     func resolve(with overrides: ImportOverrides) -> ResolvedImport {
         var importable: [ImportableRow] = []
+        var payments: [ImportBillPayment] = []
         var skipped = 0
         var failed = 0
 
@@ -195,6 +244,13 @@ extension ImportPlan {
             }
 
             let override = overrides.override(for: row.fingerprint)
+            // A bill payment tied to a card pays that card's bill. It is never an expense row.
+            if row.disposition == .statementPayment, let cardId = override?.cardId {
+                payments.append(ImportBillPayment(
+                    cardId: cardId, date: override?.date ?? parsed.date, cents: abs(parsed.signedCents),
+                    fingerprint: row.fingerprint, sourceLine: row.id))
+                continue
+            }
             if let included = includeDecision(row: row, override: override, overrides: overrides) {
                 guard included else { skipped += 1; continue }
             } else {
@@ -204,7 +260,14 @@ extension ImportPlan {
 
             let type = resolveType(parsed: parsed, override: override)
             let category = resolveCategory(row: row, override: override)
-            let title = override?.title ?? parsed.title.title
+            // B6 (Arthur, 2026-12-09): a fatura charge with "3/10" is saved as "Loja" AND as
+            // installment 3 of 10 of a real series. Everything else keeps the marker in its title.
+            // A row the user put on a card in the "Cartões" step counts as a card charge too.
+            let cardId = override?.cardId
+            let installment = (document?.kind == .fatura || cardId != nil) && type == .expense
+                ? parsed.title.installmentHint : nil
+            let title = override?.title
+                ?? (installment != nil ? parsed.title.title : parsed.title.ledgerTitle)
             let date = override?.date ?? parsed.date
 
             importable.append(ImportableRow(
@@ -212,10 +275,12 @@ extension ImportPlan {
                     title: title, category: category, type: type,
                     date: date, cents: parsed.signedCents),
                 fingerprint: row.fingerprint,
-                sourceLine: row.id))
+                sourceLine: row.id,
+                installment: installment,
+                cardId: cardId))
         }
 
-        return ResolvedImport(rows: importable, skippedCount: skipped, failedCount: failed)
+        return ResolvedImport(rows: importable, skippedCount: skipped, failedCount: failed, billPayments: payments)
     }
 
     /// nil means "cannot be imported at all", as distinct from "excluded".
@@ -232,7 +297,7 @@ extension ImportPlan {
             return overrides.includeLikelyDuplicates
         case .duplicateExact:
             return overrides.includeExactDuplicates
-        case .alreadyImported:
+        case .alreadyImported, .statementPayment:
             return false
         case .needsDecision:
             // Resolvable by overriding the type; otherwise it stays out.
@@ -257,4 +322,42 @@ extension ImportPlan {
         }
         return row.categorySuggestion?.category ?? .miscellaneous
     }
+}
+
+/// What the user picked on the card row of a fatura review (plan §6.1).
+enum FaturaCardChoice: Equatable {
+    /// Match the printed last 4 digits against the user's cards.
+    case automatic
+    case card(id: Int)
+    /// Import as plain expenses, on no card.
+    case none
+}
+
+/// The card a fatura's rows go on.
+struct FaturaCardResolution: Equatable {
+    /// Nil: no card (plain expenses).
+    let cardId: Int?
+    /// The printed last 4 digits that picked the card, when it was matched automatically.
+    let matchedLast4: String?
+    let choice: FaturaCardChoice
+
+    /// What apply gets. "No card" only when the user picked it: an automatic match that found
+    /// nothing stays automatic, so a card created after the file was read is still found at apply
+    /// (B6 behaviour, plan §6.1 "Create card, then come back").
+    var applyChoice: FaturaCardChoice {
+        switch choice {
+        case .automatic: return cardId.map { .card(id: $0) } ?? .automatic
+        default: return choice
+        }
+    }
+}
+
+/// A PDF as read, before planning: the rows, the header and the card sections.
+struct PDFParse: Equatable {
+    let statementRows: [StatementRow]
+    let info: StatementDocumentInfo
+    let sections: [StatementCardSection]
+    /// Rows the list printed; more statement rows means a header row (interest) was added.
+    let listedRowCount: Int
+    let source: ImportSource
 }

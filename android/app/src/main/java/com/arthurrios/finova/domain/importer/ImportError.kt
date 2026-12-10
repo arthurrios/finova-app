@@ -31,6 +31,15 @@ sealed class ImportError : Exception() {
     /** Dates read as dd/MM on some rows and as MM/dd on others. */
     data object InconsistentDateFormat : ImportError()
     data object Cancelled : ImportError()
+
+    /** A locked PDF, and no password given yet. */
+    data object PdfPasswordRequired : ImportError()
+
+    /** A locked PDF, and the password given does not open it. */
+    data object PdfPasswordWrong : ImportError()
+
+    /** A PDF that opened but held no line the statement parser could read as a transaction. */
+    data object PdfNoTransactions : ImportError()
 }
 
 /**

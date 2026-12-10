@@ -39,7 +39,11 @@ struct DemoSeedGenerator {
     /// 6: a € salary for the American ledger too, and both rates frozen for the store captures.
     /// 7: made-up merchants and banks, no English in the Portuguese ledger, seeded tags, and budgets
     /// that fit the current month and the months ahead.
-    private static let seedVersion = 9
+    /// 8–9: a foreign wallet with a budget (2.0), and a sixth month ahead planned.
+    /// 10 (2.0): two more user-made categories with Lucide icons from the grouped picker (Café/Coffee,
+    /// Plantas/Plants), Lucide icons on the two tags, and the foreign wallet gets a monthly repeat on
+    /// the previous-business-day rule plus a three-installment purchase.
+    private static let seedVersion = 10
     private static let seedQueue = DispatchQueue(label: "com.finova.demoseed", qos: .userInitiated)
     private static let lock = NSLock()
     private static var _isSeeding = false
@@ -71,6 +75,9 @@ struct DemoSeedGenerator {
     static var needsSeed: Bool {
         #if DEMO
         if CoachMarkFreshUserMode.isActive { return false }
+        // "Empty account" (Settings > Demo account): never reseed, not on first launch, not when
+        // the month turns, not when the currency changes. All three paths come through here.
+        if accountMode == .empty { return false }
         #endif
         return UserDefaults.standard.string(forKey: seededDatasetKey)
             != DemoDataset.forCurrency(AppConfig.currencyCode).currency
@@ -95,7 +102,7 @@ struct DemoSeedGenerator {
         }
     }
 
-    private static func restartAppFlow() {
+    static func restartAppFlow() {
         guard let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene }).first,
               let sceneDelegate = scene.delegate as? SceneDelegate,
@@ -178,6 +185,84 @@ struct DemoSeedGenerator {
     }
 }
 
+// MARK: - Demo account (Nituva Demo only)
+
+#if DEMO
+/// Settings > Demo account: sample data or an empty account to try statement (PDF) import on.
+/// Compiled into the DEMO build only — never DEBUG — because every path here deletes the ledger.
+extension DemoSeedGenerator {
+    enum AccountMode: String {
+        case sample
+        case empty
+    }
+
+    private static let accountModeKey = "demoAccountMode"
+
+    static var accountMode: AccountMode {
+        get {
+            UserDefaults.standard.string(forKey: accountModeKey).flatMap(AccountMode.init) ?? .sample
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: accountModeKey) }
+    }
+
+    /// Switches mode and restarts from a fresh splash. Both directions wipe first; `.sample` then
+    /// reseeds on that splash, because the wipe forgets which dataset was on disk (`needsSeed`).
+    static func switchAccount(to mode: AccountMode, completion: (() -> Void)? = nil) {
+        accountMode = mode
+        wipeEverything {
+            completion?()
+            restartAppFlow()
+        }
+    }
+
+    /// "Clear empty account": wipes again and restarts, so the same PDF imports from zero.
+    static func clearEmptyAccount(completion: (() -> Void)? = nil) {
+        guard accountMode == .empty else { return }
+        wipeEverything {
+            completion?()
+            restartAppFlow()
+        }
+    }
+
+    /// Everything the seed clears, plus what an import leaves behind (history, batch rows and the
+    /// matched-row log `ImportMatchedRows`), the user-made categories and tags, and the cached FX
+    /// rates (the seed stores a frozen far-future quote). Pending notifications go in the one bulk
+    /// call inside `clearAll()`; per-row cancelling hangs on a synchronous XPC round-trip.
+    private static func wipeEverything(completion: @escaping () -> Void) {
+        seedQueue.async {
+            setSeeding(true)
+            clearAll()
+            UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+            let db = DBHelper.shared
+            for table in ["ImportMatchedRows", "ImportBatchRows", "ImportBatches", "FxRates", "Categories"] {
+                db.executeSyncUpdate("DELETE FROM \(table);")
+            }
+            let tags = AllocationTagService.shared
+            tags.invalidateCache()
+            for tag in tags.tags {
+                tags.deleteTag(id: tag.id)
+            }
+            for key in [seededDatasetKey, seededMonthKey, seedVersionKey] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+            CategoryCatalog.shared.reload()
+            setSeeding(false)
+            TransactionRepository.invalidateCache()
+            logInfo("[DemoAccount] Wiped the demo ledger (mode: \(accountMode.rawValue))")
+            DispatchQueue.main.async {
+                for name: Notification.Name in [
+                    .transactionDataChanged, .budgetDataChanged, .creditCardDataChanged,
+                    .allocationDataChanged, .categoriesDidChange,
+                ] {
+                    NotificationCenter.default.post(name: name, object: nil)
+                }
+                completion()
+            }
+        }
+    }
+}
+#endif
+
 // MARK: - Writer
 
 private struct Writer {
@@ -221,9 +306,9 @@ private struct Writer {
         let wallets = WalletService.shared
         do {
             let wallet = try wallets.createWallet(
-                name: "Wise", currency: currency, openingBalanceMinor: 300_000, date: date(day: 1, monthOffset: -4))
+                name: "Wise", currency: currency, openingBalanceMinor: 450_000, date: date(day: 1, monthOffset: -4))
             let start = BudgetsViewModel.monthAnchor(Date().monthAnchor, plusMonths: -3)
-            try wallets.setBudget(currency: currency, month: start, amount: 100_000)
+            try wallets.setBudget(currency: currency, month: start, amount: 130_000)
             try wallets.setAllocation(
                 currency: currency, month: start, categoryKey: TransactionCategory.travel.key, amount: 40_000)
             let spending: [(Int, Int, Int, String, TransactionCategory)] = [
@@ -238,6 +323,19 @@ private struct Writer {
                     walletUuid: wallet.uuid, kind: .expense, amountMinor: amount,
                     date: date(day: day, monthOffset: offset), title: title, category: category.key)
             }
+            // Seed v10: a monthly repeat on the previous-business-day rule, and a purchase in three
+            // installments, both through the same engine the wallet sheet uses.
+            let isBRL = dataset.currency == "BRL"
+            try wallets.addRecurring(WalletService.SeriesDraft(
+                walletUuid: wallet.uuid, kind: .expense, amountMinor: 2_500,
+                pickedDate: date(day: 15, monthOffset: -2), rule: .previousBusinessDay,
+                title: isBRL ? "Coworking – Lisboa" : "Coworking – Berlin",
+                category: TransactionCategory.subscriptions.key))
+            try wallets.addInstallments(WalletService.SeriesDraft(
+                walletUuid: wallet.uuid, kind: .expense, amountMinor: 89_900,
+                pickedDate: date(day: 7, monthOffset: -1),
+                title: isBRL ? "Notebook – loja online" : "Laptop – online store",
+                category: TransactionCategory.miscellaneous.key), count: 3)
         } catch {
             print("Demo seed: foreign wallet failed: \(error)")
         }
@@ -250,6 +348,13 @@ private struct Writer {
         CategoryCatalog.shared.upsertSeeded(
             DemoDataset.pets, name: dataset.petsName, iconAsset: icon, colorIndex: 2,
             language: dataset.petsLanguage)
+        // Seed v10: the other user-made categories, each with an icon from the Lucide set.
+        for custom in dataset.customCategories {
+            let asset = UIImage(named: custom.icon) != nil ? custom.icon : nil
+            CategoryCatalog.shared.upsertSeeded(
+                custom.category, name: custom.name, iconAsset: asset, colorIndex: custom.colorIndex,
+                language: dataset.petsLanguage)
+        }
     }
 
     /// Replaces the tag book with the dataset's tags. A reseed would otherwise keep tags typed for
@@ -262,6 +367,9 @@ private struct Writer {
         }
         for spec in dataset.tags {
             guard let tag = service.createTag(name: spec.name) else { continue }
+            if let icon = spec.icon, UIImage(named: icon) != nil {
+                service.setIconAssetName(icon, forTagId: tag.id)
+            }
             for category in spec.categories {
                 service.assign(categoryKey: category.key, toTagId: tag.id)
             }

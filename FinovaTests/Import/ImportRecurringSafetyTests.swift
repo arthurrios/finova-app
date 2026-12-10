@@ -139,6 +139,23 @@ final class ImportRecurringSafetyTests: XCTestCase {
         XCTAssertEqual(txRepo.fetchTransactions().count, 6)
     }
 
+    /// The repository cache is static. A background reader on another database (the app host's
+    /// balance monitor reads `.shared` after every `transactionDataChanged`) must not fill it with
+    /// that database's rows for this user. This made the two tests above fail at random.
+    func testAFetchOnAnotherDatabaseDoesNotPoisonThisOne() throws {
+        try importSubscriptionLookalikes()
+        let otherPath = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FinovaImportOther-\(UUID().uuidString).sqlite")
+        let otherDB = DBHelper(path: otherPath)
+        defer {
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(at: URL(fileURLWithPath: otherPath.path + suffix))
+            }
+        }
+        XCTAssertEqual(TransactionRepository(db: otherDB).fetchAllTransactions().count, 0)
+        XCTAssertEqual(txRepo.fetchTransactions().count, 6)
+    }
+
     // MARK: - The occupied-slot regression
 
     /// The bug this file exists for. A genuine recurring series must generate exactly the same

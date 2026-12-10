@@ -46,4 +46,21 @@ class ImportRollbackTest {
         assertFalse(ImportBatchStatus.Applying.isRollbackable)
         assertEquals(ImportBatchStatus.RollingBack, ImportBatchStatus.fromKey("rollingBack"))
     }
+
+    // ---- B19 ----
+
+    @Test fun b19_aRowTurnedIntoASeriesIsKept() {
+        val written = mapOf(1L to ImportRollback.snapshot(row(1)), 2L to ImportRollback.snapshot(row(2)), 3L to ImportRollback.snapshot(row(3)))
+        val current = mapOf(1L to row(1).copy(isRecurring = true), 2L to row(2).copy(hasInstallments = true), 3L to row(3).copy(parentTransactionId = 99))
+        val (doomed, report) = ImportRollback.plan(written, current)
+        assertTrue(doomed.isEmpty())
+        assertEquals(3, report.editedKept)
+    }
+
+    @Test fun b19_snapshotsWrittenBeforeTheSeriesFieldsStillUndo() {
+        val r = row(1)
+        val legacy = listOf(r.title, r.category.key, r.type.key, r.amount, r.date, r.budgetMonth, r.creditCardId).joinToString("|")
+        assertEquals(listOf(1L), ImportRollback.plan(mapOf(1L to legacy), mapOf(1L to r)).first)
+        assertTrue(ImportRollback.plan(mapOf(1L to legacy), mapOf(1L to r.copy(isRecurring = true))).first.isEmpty())
+    }
 }

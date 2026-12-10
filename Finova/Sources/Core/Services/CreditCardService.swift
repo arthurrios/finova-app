@@ -96,6 +96,22 @@ class CreditCardService {
     ///    date (enforces "at most one statement per (card, month)" and reuses a
     ///    statement that kept old dates after the card's closingDay/dueDay changed).
     /// 3. Create a new statement under current card rules.
+    /// The statement `getOrCreateStatement` would return, without creating one. Nil: there is none
+    /// yet. Used by the import review, which must not write.
+    func existingStatement(for card: CreditCard, transactionDate: Date) -> CreditCardStatement? {
+        guard let cardId = card.id else { return nil }
+        let statements = stmtRepo.fetchStatements(forCardId: cardId)
+        let closingDate = calculateClosingDate(card: card, transactionDate: transactionDate)
+        if let existingId = stmtRepo.findStatement(creditCardId: cardId, closingDate: closingDate),
+           let exact = statements.first(where: { $0.id == existingId }) {
+            return exact
+        }
+        return statements
+            .filter { Calendar.current.isDate($0.closingDate, equalTo: closingDate, toGranularity: .month) }
+            .sorted(by: { ($0.id ?? Int.max) < ($1.id ?? Int.max) })
+            .first
+    }
+
     func getOrCreateStatement(for card: CreditCard, transactionDate: Date, userId: String) -> CreditCardStatement? {
         let statements = stmtRepo.fetchStatements(forCardId: card.id!)
 

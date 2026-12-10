@@ -100,6 +100,9 @@ struct ResolvedSchema: Equatable, Codable {
     var dateColumnCarriesDescription: Bool = false
     /// Set when the file was matched to a bundled bank preset.
     var bankPresetId: String?
+    /// The table's width. A data row of another width is a failed `.shortRow` (B2). nil for
+    /// schemas saved before this field existed.
+    var columnCount: Int? = nil
 
     func column(for role: ColumnRole) -> Int? {
         roles.first(where: { $0.value == role })?.key

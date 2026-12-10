@@ -15,6 +15,13 @@ struct LoadedFile {
     let data: Data
 }
 
+/// What the picker gave back. Several files can be picked at once: some banks export one month
+/// per file. A file that cannot be read does not stop the others.
+struct PickedFiles {
+    let files: [LoadedFile]
+    let failures: [(name: String, error: ImportError)]
+}
+
 @MainActor
 final class CSVDocumentImporter: NSObject {
 
@@ -22,14 +29,15 @@ final class CSVDocumentImporter: NSObject {
     /// be unselectable. The cost is that a PDF can be picked; validation is by CONTENT, never by
     /// declared type, so that lands as a clear "this isn't text" rather than as garbage rows.
     static let acceptedTypes: [UTType] = [
-        .commaSeparatedText, .tabSeparatedText, .plainText, .text, .data,
+        .commaSeparatedText, .tabSeparatedText, .plainText, .text, .pdf, .data,
     ]
 
-    private var completion: ((Result<LoadedFile, ImportError>) -> Void)?
+    private var completion: ((Result<PickedFiles, ImportError>) -> Void)?
 
+    /// `.failure` is only `.cancelled`. Read errors of single files come back in `failures`.
     func present(
         from presenter: UIViewController,
-        completion: @escaping (Result<LoadedFile, ImportError>) -> Void
+        completion: @escaping (Result<PickedFiles, ImportError>) -> Void
     ) {
         self.completion = completion
 
@@ -41,7 +49,7 @@ final class CSVDocumentImporter: NSObject {
         let picker = UIDocumentPickerViewController(
             forOpeningContentTypes: Self.acceptedTypes, asCopy: true)
         picker.delegate = self
-        picker.allowsMultipleSelection = false
+        picker.allowsMultipleSelection = true
         presenter.present(picker, animated: true)
     }
 }
@@ -51,35 +59,40 @@ extension CSVDocumentImporter: UIDocumentPickerDelegate {
     func documentPicker(
         _ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]
     ) {
-        guard let url = urls.first else {
-            completion?(.failure(.cannotReadFile))
+        guard !urls.isEmpty else {
+            completion?(.failure(.cancelled))
             return
         }
+        var files: [LoadedFile] = []
+        var failures: [(name: String, error: ImportError)] = []
+        for url in urls {
+            switch Self.load(url) {
+            case .success(let file): files.append(file)
+            case .failure(let error): failures.append((url.lastPathComponent, error))
+            }
+        }
+        completion?(.success(PickedFiles(files: files, failures: failures)))
+    }
 
+    private static func load(_ url: URL) -> Result<LoadedFile, ImportError> {
         do {
             let data = try Data(contentsOf: url)
             // Everything downstream works on `Data`; no URL escapes this type, so there is no
             // lifetime to get wrong.
             defer { try? FileManager.default.removeItem(at: url) }
 
-            guard !data.isEmpty else {
-                completion?(.failure(.emptyFile))
-                return
-            }
+            guard !data.isEmpty else { return .failure(.emptyFile) }
             guard data.count <= CSVImportEngine.maxFileBytes else {
-                completion?(.failure(.fileTooLarge(
-                    bytes: data.count, limit: CSVImportEngine.maxFileBytes)))
-                return
+                return .failure(.fileTooLarge(bytes: data.count, limit: CSVImportEngine.maxFileBytes))
             }
-
-            completion?(.success(LoadedFile(
+            return .success(LoadedFile(
                 displayName: url.lastPathComponent,
                 byteCount: data.count,
                 sha256: CSVImportEngine.sha256(of: data),
-                data: data)))
+                data: data))
         } catch {
             logError("[Import] Could not read picked file: \(error)")
-            completion?(.failure(.cannotReadFile))
+            return .failure(.cannotReadFile)
         }
     }
 

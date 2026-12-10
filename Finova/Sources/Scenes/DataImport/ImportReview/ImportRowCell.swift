@@ -94,22 +94,22 @@ final class ImportRowCell: UITableViewCell {
             .forEach(contentView.addSubview)
 
         NSLayoutConstraint.activate([
+            // 44 pt: Apple's smallest tap target. The whole row also toggles (see the controller).
             includeButton.leadingAnchor.constraint(
-                equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
-            includeButton.topAnchor.constraint(
-                equalTo: contentView.topAnchor, constant: Metrics.spacing3),
-            includeButton.widthAnchor.constraint(equalToConstant: 24),
-            includeButton.heightAnchor.constraint(equalToConstant: 24),
+                equalTo: contentView.leadingAnchor, constant: Metrics.spacing2),
+            includeButton.centerYAnchor.constraint(equalTo: textStack.centerYAnchor),
+            includeButton.widthAnchor.constraint(equalToConstant: 44),
+            includeButton.heightAnchor.constraint(equalToConstant: 44),
 
             categoryIconView.leadingAnchor.constraint(
-                equalTo: includeButton.trailingAnchor, constant: Metrics.spacing3),
+                equalTo: includeButton.trailingAnchor, constant: Metrics.spacing1),
             categoryIconView.centerYAnchor.constraint(equalTo: includeButton.centerYAnchor),
             categoryIconView.widthAnchor.constraint(equalToConstant: 20),
             categoryIconView.heightAnchor.constraint(equalToConstant: 20),
 
             textStack.leadingAnchor.constraint(
                 equalTo: categoryIconView.trailingAnchor, constant: Metrics.spacing3),
-            textStack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: Metrics.spacing3),
+            textStack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: Metrics.spacing4),
 
             amountLabel.leadingAnchor.constraint(
                 greaterThanOrEqualTo: textStack.trailingAnchor, constant: Metrics.spacing2),
@@ -122,7 +122,7 @@ final class ImportRowCell: UITableViewCell {
                 equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
             badgeLabel.topAnchor.constraint(equalTo: textStack.bottomAnchor, constant: 2),
             badgeLabel.bottomAnchor.constraint(
-                equalTo: contentView.bottomAnchor, constant: -Metrics.spacing3),
+                equalTo: contentView.bottomAnchor, constant: -Metrics.spacing4),
         ])
     }
 
@@ -131,9 +131,18 @@ final class ImportRowCell: UITableViewCell {
 
     // MARK: - Configuration
 
+    /// What the round button means. `.include`: the row is added. `.card`: the row goes on the
+    /// card picked at the top of the "Cartões" step.
+    enum Mark: Equatable {
+        case include
+        case card(name: String?)
+    }
+
     func configure(
-        row: ImportRow, title: String, category: TransactionCategory, isIncluded: Bool
+        row: ImportRow, title: String, category: TransactionCategory, isIncluded: Bool,
+        installment: InstallmentHint? = nil, mark: Mark = .include
     ) {
+        defer { applyMark(mark, row: row, isIncluded: isIncluded) }
         titleLabel.text = title
         categoryIconView.image = CategoryIconImage.image(category.iconName)
         categoryIconView.tintColor = isIncluded
@@ -141,6 +150,8 @@ final class ImportRowCell: UITableViewCell {
                : (category.builtIn?.legacyColor ?? category.color))
             : Colors.gray400
 
+        let symbol = UIImage.SymbolConfiguration(pointSize: 24, weight: .regular)
+        includeButton.setPreferredSymbolConfiguration(symbol, forImageIn: .normal)
         includeButton.setImage(
             UIImage(systemName: isIncluded ? "checkmark.circle.fill" : "circle"), for: .normal)
         includeButton.tintColor = isIncluded ? Colors.mainMagenta : Colors.gray400
@@ -166,12 +177,47 @@ final class ImportRowCell: UITableViewCell {
         // Dimmed rather than hidden: a row the user chose to skip must stay visible and reversible.
         contentView.alpha = isIncluded || row.disposition.isFailure ? 1.0 : 0.55
 
-        badgeLabel.text = Self.badgeText(for: row)
+        let badge = [installment.map(Self.installmentText), Self.badgeText(for: row, usesInstallment: installment != nil)]
+            .compactMap { $0 }.joined(separator: " · ")
+        badgeLabel.text = badge.isEmpty ? nil : badge
         badgeLabel.isHidden = badgeLabel.text == nil
         badgeLabel.textColor = row.disposition.isFailure ? Colors.mainRed : Colors.gray500
     }
 
-    private static func badgeText(for row: ImportRow) -> String? {
+    /// The "Cartões" step: a filled card means "on the card you picked"; the badge says which card.
+    private func applyMark(_ mark: Mark, row: ImportRow, isIncluded: Bool) {
+        guard case .card(let name) = mark else { return }
+        let symbol = UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)
+        includeButton.setPreferredSymbolConfiguration(symbol, forImageIn: .normal)
+        includeButton.setImage(UIImage(systemName: name == nil ? "creditcard" : "creditcard.fill"), for: .normal)
+        includeButton.tintColor = name == nil ? Colors.gray400 : Colors.mainMagenta
+        includeButton.accessibilityLabel = name ?? "import.review.a11y.notOnCard".localized
+        contentView.alpha = 1.0
+        contentView.backgroundColor = name == nil ? .clear : Colors.mainMagenta.withAlphaComponent(0.08)
+        if let name {
+            let onCard = String(format: "import.review.onCard".localized, name)
+            // A tied bill payment pays that card's bill; the "left out" note no longer fits.
+            badgeLabel.text = row.disposition == .statementPayment
+                ? String(format: "import.review.billPaid.onCard".localized, name)
+                : [onCard, badgeLabel.text].compactMap { $0 }.joined(separator: " · ")
+            badgeLabel.isHidden = false
+            badgeLabel.textColor = Colors.mainMagenta
+        }
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        contentView.backgroundColor = .clear
+    }
+
+    /// "Installment 11/12 · installment 12 goes to next month". Tells the user the future
+    /// installments are added too, which the row alone does not show.
+    static func installmentText(_ hint: InstallmentHint) -> String {
+        // The whole series is written, past bills too (1…m), each on its own bill.
+        String(format: "import.review.installment.series".localized, hint.index, hint.total)
+    }
+
+    private static func badgeText(for row: ImportRow, usesInstallment: Bool = false) -> String? {
         var parts: [String] = []
 
         switch row.disposition {
@@ -184,6 +230,8 @@ final class ImportRowCell: UITableViewCell {
             parts.append("import.review.badge.duplicateInFile".localized)
         case .alreadyImported:
             parts.append("import.review.badge.alreadyImported".localized)
+        case .statementPayment:
+            parts.append("import.review.badge.statementPayment".localized)
         case .needsDecision(.ambiguousSign):
             parts.append("import.review.badge.ambiguousSign".localized)
         case .needsDecision(.ambiguousDate):
@@ -200,9 +248,12 @@ final class ImportRowCell: UITableViewCell {
             switch warning {
             case .amountRounded: parts.append("import.review.badge.rounded".localized)
             case .ambiguousNumberFormat: parts.append("import.review.badge.ambiguousNumber".localized)
-            case .installmentHintIgnored: parts.append("import.review.badge.installmentIgnored".localized)
+            case .installmentHintIgnored:
+                // On a card the "n/m" mark is used (the series is created), so "ignored" would be false.
+                if !usesInstallment { parts.append("import.review.badge.installmentIgnored".localized) }
             case .titleWasEmpty: parts.append("import.review.badge.noDescription".localized)
             case .dateFarFromOthers: parts.append("import.review.badge.oddDate".localized)
+            case .balanceBreak: parts.append("import.review.badge.balanceBreak".localized)
             }
         }
 
@@ -219,6 +270,7 @@ final class ImportRowCell: UITableViewCell {
         case .missingField: return "import.review.error.missingField".localized
         case .amountOutOfRange: return "import.review.error.amountOutOfRange".localized
         case .shortRow: return "import.review.error.shortRow".localized
+        case .balanceLine: return "import.review.error.balanceLine".localized
         }
     }
 }

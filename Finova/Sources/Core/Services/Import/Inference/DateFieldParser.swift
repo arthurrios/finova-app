@@ -247,6 +247,32 @@ enum DateFieldParser {
         return nil
     }
 
+    /// The leading date under ONE format, the file's (B12).
+    ///
+    /// `parseLeadingDate(_:)` tries every candidate per row, dd/MM first. In an MM/dd file that read
+    /// "07/05/2026" as 7 May and "07/15/2026" as 15 July: the user's choice did nothing. Here only
+    /// `spec` is tried, plus its date part when the spec carries a time the row lacks.
+    static func parseLeadingDate(
+        _ raw: String, spec: DateFormatSpec
+    ) -> (date: Date, remainder: String)? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tokens = trimmed.split(separator: " ", omittingEmptySubsequences: true)
+        guard !tokens.isEmpty else { return nil }
+
+        var specs = [spec]
+        if hasTimeComponent(spec.pattern), let datePart = spec.pattern.split(separator: " ").first {
+            specs.append(DateFormatSpec(pattern: String(datePart), localeId: spec.localeId))
+        }
+        for length in stride(from: min(4, tokens.count), through: 1, by: -1) {
+            let candidateText = tokens.prefix(length).joined(separator: " ")
+            for candidate in specs {
+                guard let date = parse(candidateText, spec: candidate) else { continue }
+                return (date, tokens.dropFirst(length).joined(separator: " "))
+            }
+        }
+        return nil
+    }
+
     /// How much of a column begins with a parseable date.
     ///
     /// Sampled rather than exhaustive: this runs over every column only when plain date detection

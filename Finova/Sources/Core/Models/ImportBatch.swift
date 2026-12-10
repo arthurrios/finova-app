@@ -87,6 +87,17 @@ struct ImportBatch: Equatable {
     /// user edited after the import are kept by default.
     var rowsRemoved: Int
 
+    /// How many of the file's rows this import added: plain rows, plus each "n/m" installment row
+    /// that created or joined a series. Counted at apply. `rowsInserted` counts database rows, and
+    /// one "n/m" row that creates a series writes a hidden parent plus one row per remaining month,
+    /// so it reads higher. A row matched to an installment already in the app adds nothing.
+    var rowsAdded: Int
+
+    /// The number to show the user. Batches from before `rowsAdded` existed (and batches recovered
+    /// after a crash, which only know the live database rows) store 0 there and fall back to an
+    /// estimate: never more than the rows chosen, never more than the rows written.
+    var rowsAddedFromFile: Int { rowsAdded > 0 ? rowsAdded : min(rowsSelected, rowsInserted) }
+
     /// Signed total in cents, denormalized so the history list needs no join.
     var amountTotal: Int
     var dateMin: Date?
@@ -120,7 +131,8 @@ struct ImportBatch: Equatable {
         dateMax: Date? = nil,
         status: ImportBatchStatus = .preparing,
         schemaVersion: Int = 1,
-        notes: String? = nil
+        notes: String? = nil,
+        rowsAdded: Int = 0
     ) {
         self.id = id
         self.uuid = uuid
@@ -146,6 +158,7 @@ struct ImportBatch: Equatable {
         self.status = status
         self.schemaVersion = schemaVersion
         self.notes = notes
+        self.rowsAdded = rowsAdded
     }
 }
 
@@ -195,4 +208,8 @@ enum ImportRollbackOutcome: Equatable {
     case deferred
     case alreadyRolledBack(ImportRollbackReport)
     case notFound
+    /// The delete stopped part way. `remaining` rows are still live, and the batch can be undone again.
+    case incomplete(ImportRollbackReport, remaining: Int)
+    /// A later import that is still applied uses rows this one created (B6). Undo that one first.
+    case blocked(byFilename: String)
 }
