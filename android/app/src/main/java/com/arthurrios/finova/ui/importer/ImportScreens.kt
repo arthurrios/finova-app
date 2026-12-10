@@ -71,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -207,7 +208,7 @@ fun ImportHistoryScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
         AlertDialog(
             onDismissRequest = { confirmUndo = null },
             title = { Text(stringResource(R.string.import_history_undo_confirm_title)) },
-            text = { Text(stringResource(R.string.import_history_undo_confirm_message, live, batch.sourceFilename)) },
+            text = { Text(pluralStringResource(R.plurals.import_history_undo_confirm_message, live, live, batch.sourceFilename)) },
             confirmButton = {
                 TextButton(onClick = { confirmUndo = null; viewModel.rollback(batch) }) {
                     Text(stringResource(R.string.import_history_undo), color = FinovaColors.MainRed)
@@ -371,7 +372,7 @@ private fun messageText(message: ImportMessage): String = when (message) {
     ImportMessage.ApplyFailed -> stringResource(R.string.import_error_apply_failed)
     ImportMessage.MappingIncomplete -> stringResource(R.string.import_mapping_error_incomplete)
     ImportMessage.SignUnsupported -> stringResource(R.string.import_mapping_error_sign_unsupported)
-    is ImportMessage.KeptEdited -> stringResource(R.string.import_history_undo_kept_edited, message.count)
+    is ImportMessage.KeptEdited -> pluralStringResource(R.plurals.import_history_undo_kept_edited, message.count, message.count)
     is ImportMessage.UndoBlocked -> stringResource(R.string.import_history_undo_blocked, message.filename)
     is ImportMessage.PdfPassword -> stringResource(R.string.import_error_pdf_password_required)
 }
@@ -674,6 +675,7 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
                                 type = state.type(row),
                                 included = state.isIncluded(row),
                                 installment = state.installment(row),
+                                undecided = state.isUndecided(row),
                                 currencyCode = code,
                                 mark = if (onCards) CardMark(state.card(state.cardId(row))?.name) else null,
                                 onToggle = { if (onCards) viewModel.toggleCard(row) else viewModel.toggle(row) },
@@ -784,7 +786,7 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
         AlertDialog(
             onDismissRequest = { confirmApply = false },
             title = { Text(stringResource(R.string.import_confirm_title)) },
-            text = { Text(stringResource(R.string.import_confirm_message, resolved?.rows?.size ?: 0)) },
+            text = { Text((resolved?.rows?.size ?: 0).let { pluralStringResource(R.plurals.import_confirm_message, it, it) }) },
             confirmButton = { TextButton(onClick = { confirmApply = false; viewModel.apply() }) { Text(stringResource(R.string.import_confirm_ok)) } },
             dismissButton = { TextButton(onClick = { confirmApply = false }) { Text(stringResource(R.string.alert_cancel)) } },
         )
@@ -805,7 +807,7 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
         AlertDialog(
             onDismissRequest = onFinished,
             title = { Text(stringResource(R.string.import_done_title)) },
-            text = { Text(stringResource(R.string.import_done_message, batch.rowsAddedFromFile)) },
+            text = { Text(pluralStringResource(R.plurals.import_done_message, batch.rowsAddedFromFile, batch.rowsAddedFromFile)) },
             confirmButton = { TextButton(onClick = onFinished) { Text(stringResource(R.string.alert_ok)) } },
         )
     }
@@ -1166,6 +1168,8 @@ private fun ReviewRow(
     installment: Pair<Int, Int>?,
     currencyCode: String,
     mark: CardMark? = null,
+    /** Still waiting for the user's answer; false once a direction was picked. */
+    undecided: Boolean = row.disposition is Disposition.NeedsDecision,
     onToggle: () -> Unit,
     onCategory: () -> Unit,
     onTap: () -> Unit,
@@ -1232,7 +1236,7 @@ private fun ReviewRow(
                     if (parsed != null) "${parsed.date.format(DayMonthYear)} · ${category.displayName()}" else row.rawCells.joinToString(" · "),
                     style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                val plain = listOfNotNull(installment?.let { installmentText(it) }, badge(row, usesInstallment = installment != null)).joinToString(" · ").ifEmpty { null }
+                val plain = listOfNotNull(installment?.let { installmentText(it) }, badge(row, usesInstallment = installment != null, undecided = undecided)).joinToString(" · ").ifEmpty { null }
                 val text = when {
                     !onCard -> plain
                     // A tied bill payment pays that card's bill; the "left out" note no longer fits.
@@ -1276,9 +1280,11 @@ private fun ReviewRow(
 private fun installmentText(hint: Pair<Int, Int>): String = stringResource(R.string.import_review_installment_series, hint.first, hint.second)
 
 @Composable
-private fun badge(row: ImportRow, usesInstallment: Boolean = false): String? {
+private fun badge(row: ImportRow, usesInstallment: Boolean = false, undecided: Boolean = true): String? {
     val parts = mutableListOf<String>()
-    when (val disposition = row.disposition) {
+    // Answered: the row shows its chosen direction, and the question is gone.
+    val answered = row.disposition is Disposition.NeedsDecision && !undecided
+    if (!answered) when (val disposition = row.disposition) {
         is Disposition.DuplicateExact -> parts += stringResource(R.string.import_review_badge_duplicate_exact)
         is Disposition.DuplicateLikely -> parts += stringResource(R.string.import_review_badge_duplicate_likely, (disposition.similarity * 100).toInt())
         is Disposition.DuplicateInFile -> parts += stringResource(R.string.import_review_badge_duplicate_in_file)

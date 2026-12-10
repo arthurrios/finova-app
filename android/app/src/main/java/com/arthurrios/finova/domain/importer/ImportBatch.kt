@@ -51,8 +51,9 @@ data class ImportBatch(
     val notes: String? = null,
     /**
      * How many of the file's rows this import added: plain rows, plus each "n/m" installment row
-     * that created or joined a series. Counted at apply. [rowsInserted] counts database rows, and a
-     * new series writes a hidden parent plus one row per remaining month, so it reads higher. A row
+     * that created or joined a series. Counted at apply. [rowsInserted] counts the rows written
+     * that the user sees (a series' hidden parent is left out), one per month of a new series, so
+     * it reads higher. A row
      * matched to an installment already in the app adds nothing.
      */
     val rowsAdded: Int = 0,
