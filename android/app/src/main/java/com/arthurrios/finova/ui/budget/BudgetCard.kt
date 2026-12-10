@@ -90,7 +90,8 @@ fun BudgetCard(
     breakdown: AllocationTagBreakdown? = null,
     selectedTagId: String? = null,
     onTagSelected: (String?) -> Unit = {},
-    onHistory: () -> Unit = {},
+    /** Null hides the history button (a wallet: history reads the main ledger only). */
+    onHistory: (() -> Unit)? = {},
 ) {
     val monthNames = stringArrayResource(R.array.month_short)
     val summary = page.unallocated
@@ -114,15 +115,17 @@ fun BudgetCard(
                     Icon(Icons.Outlined.PieChart, contentDescription = stringResource(R.string.budget_flip_back),
                         tint = FinovaColors.MainMagenta, modifier = Modifier.size(Spacing.S6))
                 }
-                Spacer(Modifier.width(Spacing.S3))
                 // Opens the whole-month budget history with this month selected (iOS 1.6.0).
-                CompactIconButton(onClick = onHistory, size = Spacing.S6, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardHistory)) {
-                    Icon(
-                        imageVector = Icons.Outlined.BarChart,
-                        contentDescription = stringResource(R.string.history_a11y_open),
-                        tint = FinovaColors.Gray100,
-                        modifier = Modifier.size(Spacing.S6),
-                    )
+                if (onHistory != null) {
+                    Spacer(Modifier.width(Spacing.S3))
+                    CompactIconButton(onClick = onHistory, size = Spacing.S6, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardHistory)) {
+                        Icon(
+                            imageVector = Icons.Outlined.BarChart,
+                            contentDescription = stringResource(R.string.history_a11y_open),
+                            tint = FinovaColors.Gray100,
+                            modifier = Modifier.size(Spacing.S6),
+                        )
+                    }
                 }
                 Spacer(Modifier.width(Spacing.S3))
                 CompactIconButton(onClick = onSettings, size = Spacing.S6, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardConfig)) {

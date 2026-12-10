@@ -131,6 +131,32 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
             )
         }
     }
+    composable(Routes.WALLET_ALLOCATION) { entry ->
+        val code = entry.arguments?.getString("currency").orEmpty()
+        val key = entry.arguments?.getString("category").orEmpty()
+        val packed = entry.arguments?.getString("month")?.toIntOrNull() ?: 0
+        val category = com.arthurrios.finova.domain.model.TransactionCategory.fromKey(key)
+        val month = java.time.YearMonth.of(packed / 100, (packed % 100).coerceIn(1, 12))
+        val details: com.arthurrios.finova.ui.allocation.AllocationDetailsViewModel = viewModel(
+            key = "wallet-allocation-$code-$key-$packed",
+            factory = viewModelFactory {
+                initializer {
+                    val container = appContext.appContainer
+                    com.arthurrios.finova.ui.allocation.AllocationDetailsViewModel(
+                        container.financeRepository(), container.allocationRepository(), container.settings, category, month,
+                        wallet = com.arthurrios.finova.ui.allocation.WalletAllocationSource(
+                            container.wallets, code, category, month, categoryName = { it.displayName(appContext) },
+                        ),
+                    )
+                }
+            },
+        )
+        com.arthurrios.finova.ui.allocation.AllocationDetailsScreen(
+            details,
+            onBack = { navController.popBackStack() },
+            onOpenTransaction = { id -> details.walletEntryUuid(id)?.let { navController.navigate(Routes.walletEntry(it)) } },
+        )
+    }
     composable(Routes.WALLET_BUDGETS) { entry ->
         val code = entry.arguments?.getString("currency").orEmpty()
         val budgets: com.arthurrios.finova.ui.budgets.BudgetsViewModel = viewModel(

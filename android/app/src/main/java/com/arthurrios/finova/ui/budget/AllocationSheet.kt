@@ -94,8 +94,13 @@ fun AllocationSheet(
     onDismiss: () -> Unit,
     editing: BudgetAllocation? = null,
     preselected: TransactionCategory? = null,
+    /**
+     * Set for a wallet currency's plan (iOS setWalletCurrency): the categories it can still plan.
+     * A wallet plan always runs from this month on, so the repeat options hide.
+     */
+    walletCategories: List<TransactionCategory>? = null,
 ) {
-    val available = remember(allocations, month) { Allocations.availableCategories(allocations, month) }
+    val available = walletCategories ?: remember(allocations, month) { Allocations.availableCategories(allocations, month) }
     var category by rememberSaveable(stateSaver = TransactionCategorySaver) { mutableStateOf(editing?.category ?: preselected) }
     var amount by rememberSaveable { mutableStateOf(editing?.allocated ?: 0L) }
     var repeating by rememberSaveable { mutableStateOf(false) }
@@ -173,7 +178,7 @@ fun AllocationSheet(
                     .coachMarkTarget(CoachMarkTarget.AllocationAmount)
                     .coachMarkFill(CoachMarkTarget.AllocationAmount) { amount > 0 },
             )
-            if (editing == null) {
+            if (editing == null && walletCategories == null) {
                 // One target, so the guide's ring keeps the duration row in view as it opens.
                 Column(
                     verticalArrangement = Arrangement.spacedBy(Spacing.S3),

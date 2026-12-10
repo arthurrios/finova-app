@@ -146,6 +146,15 @@ fun WalletMonthPage(
     onOpenBudget: (String) -> Unit,
     /** The currency's budgets on the main Budgets screen (the gear and "Set budget"). */
     onOpenBudgets: (String) -> Unit = onOpenBudget,
+    /** The card's budget side (iOS setBudgetFace), shared with the main account's flip. */
+    showingBudget: Boolean = false,
+    onFlip: () -> Unit = {},
+    tagBook: com.arthurrios.finova.domain.tags.AllocationTagBook = com.arthurrios.finova.domain.tags.AllocationTagBook(),
+    /** A category's plan in this currency, on the main Allocation Details screen. */
+    onOpenAllocation: (String, YearMonth, com.arthurrios.finova.domain.model.TransactionCategory) -> Unit = { _, _, _ -> },
+    onOpenTags: () -> Unit = {},
+    onEditTag: (String) -> Unit = {},
+    createTag: (String) -> String? = { null },
 ) {
     val revision by viewModel.revision.collectAsStateWithLifecycle()
     val data by produceState<WalletDashboardPage?>(null, walletUuid, month, revision) {
@@ -153,6 +162,26 @@ fun WalletMonthPage(
     }
     val d = data ?: return
     val page = d.page
+    if (showingBudget) {
+        // The main account's budget side, in this wallet's currency. History reads the main ledger
+        // only, so its button hides here.
+        val code = d.wallet.currency
+        com.arthurrios.finova.ui.dashboard.BudgetFace(
+            page = page,
+            currencyCode = code,
+            valuesHidden = hidden,
+            tagBook = tagBook,
+            onFlip = onFlip,
+            onOpenBudgets = { onOpenBudgets(code) },
+            onOpenAllocation = { m, category -> onOpenAllocation(code, m, category) },
+            onOpenTags = onOpenTags,
+            onEditTag = onEditTag,
+            onOpenHistory = null,
+            spendHistories = { emptyMap() },
+            createTag = createTag,
+        )
+        return
+    }
     var query by rememberSaveable(month, walletUuid) { mutableStateOf("") }
     var filters by remember(walletUuid) { mutableStateOf(TransactionFilters()) }
     var filterOpen by remember { mutableStateOf(false) }
@@ -185,7 +214,7 @@ fun WalletMonthPage(
             dailyBalances = { d.daily },
             onToggleValues = onToggleValues,
             onAdjustBalance = { adjustFrom = page.currentBalance ?: page.finalBalance ?: 0 },
-            onBudgetView = { onOpenBudget(currency) },
+            onBudgetView = onFlip,
             onHistory = { onOpenBudget(currency) },
             onSettings = { onOpenBudgets(currency) },
             onDefineBudget = { onOpenBudgets(currency) },

@@ -269,15 +269,20 @@ class WalletsViewModel(
             )
         }
         val daily = (1..month.lengthOfMonth()).map { service.balance(walletUuid, month.atDay(it)) }
+        val budget = service.budgetAmount(wallet.currency, month)
+        val plan = WalletBudgetFace.of(month, service.categoryLines(wallet.currency, month), budget)
         val page = com.arthurrios.finova.ui.dashboard.MonthPageUi(
             month = month,
             isCurrentMonth = month == current,
             isPastMonth = month < current,
             usedValue = service.usedTotal(wallet.currency, month),
-            budgetLimit = service.budgetAmount(wallet.currency, month),
+            budgetLimit = budget,
             finalBalance = daily.lastOrNull(),
             currentBalance = if (month == current) service.balance(walletUuid, day) else null,
             transactions = rows,
+            allocations = plan.allocations,
+            unallocated = plan.unallocated,
+            offPlan = plan.offPlan,
         )
         return WalletDashboardPage(wallet, page, daily, ids)
     }

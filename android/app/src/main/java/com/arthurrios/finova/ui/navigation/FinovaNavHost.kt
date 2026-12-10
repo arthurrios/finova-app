@@ -1,5 +1,6 @@
 package com.arthurrios.finova.ui.navigation
 
+import kotlinx.coroutines.launch
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
@@ -117,6 +118,10 @@ object Routes {
     /** A wallet currency's budgets on the main Budgets screen (iOS WalletNavigator.showBudget). */
     const val WALLET_BUDGETS = "wallet/budgets/{currency}"
     fun walletBudgets(currency: String) = "wallet/budgets/$currency"
+    /** A wallet currency's plan for one category, on the main Allocation Details screen. */
+    const val WALLET_ALLOCATION = "wallet/allocation/{currency}/{category}/{month}"
+    fun walletAllocation(currency: String, month: java.time.YearMonth, category: com.arthurrios.finova.domain.model.TransactionCategory) =
+        "wallet/allocation/$currency/${category.key}/${month.year * 100 + month.monthValue}"
     fun walletBudget(currency: String) = "wallet/budget/$currency"
 }
 
@@ -290,6 +295,7 @@ fun FinovaNavHost(
             val walletRevision by wallets.revision.collectAsStateWithLifecycle()
             var activeWallet by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
             var addToWallet by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            var planForWallet by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<java.time.YearMonth?>(null) }
             val accounts by androidx.compose.runtime.produceState(emptyList<com.arthurrios.finova.ui.wallets.SwitcherAccount>(), walletRevision) {
                 value = wallets.switcherAccounts()
             }
@@ -325,11 +331,18 @@ fun FinovaNavHost(
                     )
                 },
                 walletPage = walletUuid?.let { uuid ->
-                    { month ->
+                    { month, budgetSide, onFlip ->
                         com.arthurrios.finova.ui.wallets.WalletMonthPage(
                             viewModel = wallets,
                             walletUuid = uuid,
                             month = month,
+                            showingBudget = budgetSide,
+                            onFlip = onFlip,
+                            tagBook = state.tagBook,
+                            onOpenAllocation = { code, m, category -> navController.navigate(Routes.walletAllocation(code, m, category)) },
+                            onOpenTags = { navController.navigate(Routes.TAGS) },
+                            onEditTag = { navController.navigate(Routes.tagEdit(it)) },
+                            createTag = viewModel::createTag,
                             hidden = state.valuesHidden,
                             showsChart = state.showsDailyChart,
                             onToggleChart = viewModel::onToggleDailyChart,
@@ -340,8 +353,32 @@ fun FinovaNavHost(
                         )
                     }
                 },
-                onAddToWallet = walletUuid?.let { { addToWallet = true } },
+                onAddToWallet = walletUuid?.let { { budget, month -> if (budget && month != null) planForWallet = month else addToWallet = true } },
             )
+            val planMonth = planForWallet
+            val planCurrency = accounts.firstOrNull { it.walletUuid == walletUuid }?.currency
+            if (planMonth != null && walletUuid != null && planCurrency != null) {
+                // The + on a wallet's budget side: the main allocation sheet, for that currency (iOS walletCurrency).
+                val walletCategories by androidx.compose.runtime.produceState<List<com.arthurrios.finova.domain.model.TransactionCategory>?>(null, planCurrency, planMonth) {
+                    value = com.arthurrios.finova.ui.wallets.WalletBudgetFace.available(appContext.appContainer.wallets.categoryLines(planCurrency, planMonth))
+                }
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                walletCategories?.let { available ->
+                    com.arthurrios.finova.ui.budget.AllocationSheet(
+                        month = planMonth,
+                        allocations = emptyList(),
+                        currencyCode = planCurrency,
+                        actions = object : com.arthurrios.finova.ui.budget.AllocationSheetActions {
+                            override fun createAllocation(category: com.arthurrios.finova.domain.model.TransactionCategory, amount: Long, month: java.time.YearMonth, repeating: Boolean, endMonth: java.time.YearMonth?, overwrite: List<Long>) {
+                                scope.launch { appContext.appContainer.wallets.setAllocation(planCurrency, month, category.key, amount) }
+                            }
+                            override fun editAllocation(id: Long, amount: Long, scope: com.arthurrios.finova.domain.allocation.AllocationEditScope, through: java.time.YearMonth?) {}
+                        },
+                        onDismiss = { planForWallet = null },
+                        walletCategories = available,
+                    )
+                }
+            }
             if (addToWallet && walletUuid != null) {
                 com.arthurrios.finova.ui.wallets.WalletEntrySheet(
                     wallets, walletUuid, com.arthurrios.finova.domain.wallet.WalletEntryKind.Expense,

@@ -121,9 +121,11 @@ fun DashboardScreen(
     /** The account chip in the header (2.0). */
     accountChip: @Composable () -> Unit = {},
     /** Set while a wallet is chosen in the chip: draws that wallet's month in place of the card and list. */
-    walletPage: (@Composable (YearMonth) -> Unit)? = null,
+    /** A wallet's month; the flag and the flip are the card's budget side, shared with the main account. */
+    walletPage: (@Composable (YearMonth, Boolean, () -> Unit) -> Unit)? = null,
     /** Set while a wallet is chosen: the + adds to that wallet. */
-    onAddToWallet: (() -> Unit)? = null,
+    /** The + on a wallet: an entry, or on the budget side an allocation for that month. */
+    onAddToWallet: ((budget: Boolean, month: YearMonth?) -> Unit)? = null,
 ) {
     val pagerState = rememberPagerState(initialPage = state.selectedMonth) { state.months.size }
     val scope = rememberCoroutineScope()
@@ -198,7 +200,7 @@ fun DashboardScreen(
                 )
                 HorizontalPager(state = pagerState, modifier = Modifier.weight(1f)) { index ->
                     if (walletPage != null) {
-                        walletPage(state.months[index].month)
+                        walletPage(state.months[index].month, showingBudget) { showingBudget = !showingBudget }
                         return@HorizontalPager
                     }
                     MonthPage(
@@ -231,7 +233,7 @@ fun DashboardScreen(
         }
         // On the budget face the add button adds an allocation, as on iOS.
         val onAdd = {
-            if (onAddToWallet != null) onAddToWallet()
+            if (onAddToWallet != null) onAddToWallet(showingBudget, state.months.getOrNull(pagerState.currentPage)?.month)
             else if (showingBudget) addAllocationFor = state.months.getOrNull(pagerState.currentPage)?.month
             else showAddSheet = true
         }
@@ -362,7 +364,10 @@ private fun MonthPage(
     showsAd: Boolean = false,
 ) {
     if (showingBudget) {
-        BudgetFace(page, state, actions, onFlip, onOpenBudgets, onOpenAllocation, onOpenTags, onEditTag, onOpenHistory)
+        BudgetFace(
+            page, state.currencyCode, state.valuesHidden, state.tagBook, onFlip, onOpenBudgets, onOpenAllocation, onOpenTags, onEditTag,
+            onOpenHistory = onOpenHistory, spendHistories = actions::spendHistories, createTag = actions::createTag,
+        )
         return
     }
     var query by rememberSaveable(page.month) { mutableStateOf("") }
@@ -444,17 +449,22 @@ private fun MonthPage(
  * without one. Like the transaction side, only the rows scroll.
  */
 @Composable
-private fun BudgetFace(
+internal fun BudgetFace(
     page: MonthPageUi,
-    state: DashboardUiState,
-    actions: DashboardActions,
+    currencyCode: String,
+    valuesHidden: Boolean,
+    tagBook: com.arthurrios.finova.domain.tags.AllocationTagBook,
     onFlip: () -> Unit,
     onOpenBudgets: (YearMonth?) -> Unit,
     onOpenAllocation: (YearMonth, com.arthurrios.finova.domain.model.TransactionCategory) -> Unit,
     onOpenTags: () -> Unit,
     onEditTag: (String) -> Unit,
-    onOpenHistory: (YearMonth) -> Unit,
+    /** Null hides the history entry (a wallet's history reads the main ledger only, as on iOS). */
+    onOpenHistory: ((YearMonth) -> Unit)?,
+    spendHistories: (MonthPageUi) -> Map<com.arthurrios.finova.domain.model.TransactionCategory, com.arthurrios.finova.domain.allocation.CategorySpendHistory>,
+    createTag: (String) -> String?,
 ) {
+    val state = BudgetFaceLook(currencyCode, valuesHidden, tagBook)
     var explaining by remember { mutableStateOf(false) }
     var creatingTag by remember { mutableStateOf(false) }
     val breakdown = remember(page, state.tagBook) {
@@ -481,7 +491,7 @@ private fun BudgetFace(
             currencyCode = state.currencyCode,
             valuesHidden = state.valuesHidden,
             onFlipBack = onFlip,
-            onHistory = { onOpenHistory(page.month) },
+            onHistory = onOpenHistory?.let { open -> { open(page.month) } },
             onSettings = { onOpenBudgets(page.month) },
             onDefineBudget = { onOpenBudgets(page.month) },
             onOpenCategory = { onOpenAllocation(page.month, it) },
@@ -517,7 +527,7 @@ private fun BudgetFace(
                 projection = projection,
                 balanceDay = page.month.lengthOfMonth(),
                 allocations = page.allocations,
-                histories = remember(page) { actions.spendHistories(page) },
+                histories = remember(page) { spendHistories(page) },
                 currencyCode = state.currencyCode,
                 valuesHidden = state.valuesHidden,
                 onDismiss = { explaining = false },
@@ -537,7 +547,7 @@ private fun BudgetFace(
             com.arthurrios.finova.ui.tags.CreateTagDialog(
                 onCreate = { name ->
                     creatingTag = false
-                    actions.createTag(name)?.let(onEditTag)
+                    createTag(name)?.let(onEditTag)
                 },
                 onDismiss = { creatingTag = false },
             )
@@ -571,6 +581,13 @@ private fun BudgetFace(
         }
     }
 }
+
+/** What the budget face reads from the account it shows (the main one or a wallet). */
+private data class BudgetFaceLook(
+    val currencyCode: String,
+    val valuesHidden: Boolean,
+    val tagBook: com.arthurrios.finova.domain.tags.AllocationTagBook,
+)
 
 /** The Material floating action button's size. */
 private val FabHeight = 56.dp
