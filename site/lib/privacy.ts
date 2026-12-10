@@ -4,8 +4,9 @@
  * Written from the release/v2.0.0 code, not from the old page:
  *  - Podfile: Firebase Auth, Firebase Messaging, Firebase Remote Config, Google Mobile Ads, Google Sign-In.
  *    No Firestore, Storage, Analytics or Crashlytics. Sign in with Apple is in AuthenticationManager.
- *  - Android (release/v2.0.0): Firebase Auth + Remote Config, AdMob + UMP, npa=1 on every ad request
- *    (Arthur chose this 2026-12-10; ships with Android 2.0), Google sign-in only, no FCM, allowBackup=false, pdfbox import.
+ *  - Android (release/v2.0.0): Firebase Auth + Remote Config, AdMob + UMP, npa=1 on every ad request and
+ *    Google's restricted data processing (gad_rdp=1) (Arthur chose this 2026-12-10; ships with Android 2.0;
+ *    iOS does NOT send RDP), Google sign-in only, no FCM, allowBackup=false, pdfbox import.
  *  - Ads: Remote Config switch → Google UMP consent → App Tracking Transparency → non-personalized ads
  *    ("npa") unless tracking is allowed (Core/Ads/AdsManager.swift).
  *  - Exchange rates: api.frankfurter.dev and economia.awesomeapi.com.br. Version check: itunes.apple.com/lookup.
@@ -64,7 +65,7 @@ const en: Policy = {
         { t: 'h3', text: 'Remote settings' },
         { t: 'p', text: 'The app uses Firebase Remote Config (Google) to turn some features on or off, for example ads. To do this, Google receives basic information about the app and the device, such as the app version.' },
         { t: 'h3', text: 'Ads' },
-        { t: 'p', text: 'The app shows ads from Google AdMob. Where the law requires it, the app first asks for your consent with Google’s consent form. On iPhone and iPad, iOS then asks if the app may track you. If you do not allow tracking, the ads are not personalized. On Android, the ads are never personalized. AdMob can collect device identifiers, your IP address and how you interact with ads, as described in Google’s privacy policy. Ads never receive your financial data.' },
+        { t: 'p', text: 'The app shows ads from Google AdMob. Where the law requires it, the app first asks for your consent with Google’s consent form. On iPhone and iPad, iOS then asks if the app may track you. If you do not allow tracking, the ads are not personalized. On Android, the ads are never personalized, and the app turns on Google’s restricted data processing, which limits how Google uses the data for ads. AdMob can collect device identifiers, your IP address and how you interact with ads, as described in Google’s privacy policy. Ads never receive your financial data.' },
         { t: 'h3', text: 'Exchange rates' },
         { t: 'p', text: 'When you use another currency, the app gets exchange rates from Frankfurter (api.frankfurter.dev) and AwesomeAPI (economia.awesomeapi.com.br). The request contains only currency codes and dates. Like any website, these services can see your IP address.' },
         { t: 'h3', text: 'App version' },
@@ -127,6 +128,8 @@ const en: Policy = {
       ],
     },
     {
+      // NEEDS LAWYER REVIEW (2026-12-10): AdMob ads, even non-personalized and with RDP on Android, may count as
+      // "sharing" under the CPRA. Keep the 'do not sell or share' wording only if a lawyer agrees. Same for the pt copy.
       title: '10. California',
       blocks: [
         { t: 'p', text: 'We do not sell personal information and do not share it with third parties for their own direct marketing. If you live in California, you can ask us once a year, free of charge, for information about such sharing under Civil Code Section 1798.83.' },
@@ -198,7 +201,7 @@ const pt: Policy = {
         { t: 'h3', text: 'Ajustes remotos' },
         { t: 'p', text: 'O app usa o Firebase Remote Config (Google) para ligar ou desligar alguns recursos, por exemplo os anúncios. Para isso, o Google recebe informações básicas do app e do aparelho, como a versão do app.' },
         { t: 'h3', text: 'Anúncios' },
-        { t: 'p', text: 'O app mostra anúncios do Google AdMob. Onde a lei exige, o app primeiro pede seu consentimento no formulário do Google. No iPhone e no iPad, o iOS depois pergunta se o app pode rastrear você. Se você não permitir, os anúncios não são personalizados. No Android, os anúncios nunca são personalizados. O AdMob pode coletar identificadores do aparelho, seu endereço IP e como você interage com os anúncios, conforme a política de privacidade do Google. Os anúncios nunca recebem seus dados financeiros.' },
+        { t: 'p', text: 'O app mostra anúncios do Google AdMob. Onde a lei exige, o app primeiro pede seu consentimento no formulário do Google. No iPhone e no iPad, o iOS depois pergunta se o app pode rastrear você. Se você não permitir, os anúncios não são personalizados. No Android, os anúncios nunca são personalizados, e o app liga o processamento restrito de dados do Google, que limita como o Google usa os dados para anúncios. O AdMob pode coletar identificadores do aparelho, seu endereço IP e como você interage com os anúncios, conforme a política de privacidade do Google. Os anúncios nunca recebem seus dados financeiros.' },
         { t: 'h3', text: 'Cotações de moedas' },
         { t: 'p', text: 'Quando você usa outra moeda, o app busca cotações no Frankfurter (api.frankfurter.dev) e na AwesomeAPI (economia.awesomeapi.com.br). O pedido leva só os códigos das moedas e as datas. Como qualquer site, esses serviços podem ver seu endereço IP.' },
         { t: 'h3', text: 'Versão do app' },
