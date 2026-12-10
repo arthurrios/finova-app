@@ -28,6 +28,10 @@ enum CSVTokenizer {
         /// 1-based line in the source file. Survives into the diff so a failure can be pointed at.
         let line: Int
         let cells: [String]
+        /// Workbook only: the columns whose cell is stored as a NUMBER (not as text). A number cell
+        /// is rendered with a POSIX dot; a text cell keeps the bank's own `-120,50`. The engine needs
+        /// to know which is which to pick the number format (B1). Always empty for CSV rows.
+        var numericCells: Set<Int> = []
     }
 
     /// A cap on rows, not on correctness: a file this size is a mistake, and reporting that is

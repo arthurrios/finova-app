@@ -21,6 +21,13 @@ struct ImportableRow {
     let fingerprint: String
     /// 1-based line in the source file.
     let sourceLine: Int?
+    /// Fatura charges only: "3/10" on the statement. The row is then stored as that installment of a
+    /// series (matched, joined or created by `ImportInstallmentLinker`), never as a loose row.
+    var installment: InstallmentHint? = nil
+    /// The card the user put this row on. It goes on the statement its own date routes to (the
+    /// card's closing day decides), the same as a purchase added by hand. Nil: the fatura's card,
+    /// else no card.
+    var cardId: Int? = nil
 }
 
 struct ImportApplyRequest {
@@ -34,6 +41,20 @@ struct ImportApplyRequest {
     let rowsSkipped: Int
     let rowsFailed: Int
     let rows: [ImportableRow]
+    /// Set for a card bill (fatura). Its rows go on the matching card, and its "n/m" rows become
+    /// real installments. Nil for an extrato or a CSV.
+    var fatura: ImportFaturaContext? = nil
+    /// Bill payments tied to a card: each marks that card's bill paid. Undo reopens it.
+    var billPayments: [ImportBillPayment] = []
+}
+
+/// What a fatura's header says, for the card link and the statement month.
+struct ImportFaturaContext: Equatable {
+    var accountLast4: String?
+    var dueDate: Date?
+    var periodEnd: Date?
+    /// The card row on the review screen. `.automatic` matches `accountLast4`.
+    var cardChoice: FaturaCardChoice = .automatic
 }
 
 enum ImportApplyError: Error {
@@ -67,14 +88,29 @@ final class ImportApplyService {
     /// Injected rather than read from the singleton so the cancel path — which runs a rollback — is
     /// deterministic in tests and never reaches for a live `SyncEngine`.
     private let isSyncInProgress: () -> Bool
+    /// Test seam: runs before each chunk is written, and may throw to simulate a failed write.
+    private let beforeChunk: (Int) throws -> Void
+    /// Recalculates one card statement's total. Injected: the default goes through
+    /// `CreditCardService`, which reads `DBHelper.shared` and deletes a statement it finds empty.
+    private let recalculateStatement: (Int) -> Void
+    /// Rebuilds the installment reminders of these months (month anchors). Injected for tests.
+    private let rebuildReminders: (Set<Int>) -> Void
 
     init(
         db: DBHelper = .shared,
         transactionRepo: TransactionRepository? = nil,
         batchRepo: ImportBatchRepository? = nil,
         currentUserId: @escaping () -> String? = { UIDUserDefaultsManager.shared.currentUserUID },
-        isSyncInProgress: @escaping () -> Bool = { false }
+        isSyncInProgress: @escaping () -> Bool = { false },
+        beforeChunk: @escaping (Int) throws -> Void = { _ in },
+        recalculateStatement: ((Int) -> Void)? = nil,
+        rebuildReminders: ((Set<Int>) -> Void)? = nil
     ) {
+        self.beforeChunk = beforeChunk
+        self.recalculateStatement = recalculateStatement
+            ?? { CreditCardService().recalculateStatementTotal(statementId: $0) }
+        self.rebuildReminders = rebuildReminders
+            ?? { ImportInstallmentReminders.rebuild(months: $0, db: db) }
         self.db = db
         self.transactionRepo = transactionRepo ?? TransactionRepository(db: db)
         self.batchRepo = batchRepo ?? ImportBatchRepository(db: db, currentUserId: currentUserId)
@@ -93,8 +129,10 @@ final class ImportApplyService {
         isCancelled: () -> Bool = { false },
         progress: (_ done: Int, _ total: Int) -> Void = { _, _ in }
     ) throws -> ImportBatch {
-        guard request.rows.count <= Self.maxRowsPerBatch else {
-            throw ImportApplyError.tooManyRows(count: request.rows.count, limit: Self.maxRowsPerBatch)
+        // Every row written counts, a fatura's future installments and series parents included.
+        let writes = ImportInstallmentLinker.maxWrites(for: request.rows)
+        guard writes <= Self.maxRowsPerBatch else {
+            throw ImportApplyError.tooManyRows(count: writes, limit: Self.maxRowsPerBatch)
         }
 
         // Step 1: the batch record, committed alone, before anything else exists.
@@ -126,38 +164,88 @@ final class ImportApplyService {
         batch.status = .applying
         try batchRepo.update(batch)
 
+        // Fatura only: the card, its statement S, and which rows are installments.
+        let linker = ImportInstallmentLinker(
+            db: db, batchRepo: batchRepo, userId: currentUserId(), transactionRepo: transactionRepo)
+        let cardLink = request.fatura.flatMap { linker.link(context: $0, rows: request.rows) }
+        // A row the user put on a card: the statement its own date routes to. Made when missing.
+        var rowLinks: [String: ImportInstallmentLinker.CardLink] = [:]
+        for row in request.rows {
+            guard let id = row.cardId,
+                  let link = linker.link(cardId: id, purchaseDate: Date(
+                    timeIntervalSince1970: TimeInterval(row.model.data.dateTimestamp))) else { continue }
+            rowLinks[row.fingerprint] = link
+        }
+        let plainRows = request.rows
+            .filter { $0.installment == nil }
+            .map { ImportableRow(
+                model: ImportInstallmentLinker.onCard($0.model, link: rowLinks[$0.fingerprint] ?? cardLink),
+                fingerprint: $0.fingerprint, sourceLine: $0.sourceLine) }
+        let installmentRows = request.rows.filter { $0.installment != nil }
+
         // Step 3: the rows.
         let outcome: TransactionRepository.ImportInsertOutcome
         do {
             outcome = try transactionRepo.insertImportedBatch(
-                request.rows.map(\.model),
+                plainRows.map(\.model),
                 batchUuid: batch.uuid,
                 appliedAt: appliedAt,
                 isCancelled: isCancelled,
+                beforeChunk: beforeChunk,
                 progress: progress
             )
         } catch {
-            batch.status = .failed
-            batch.finishedAt = Date()
-            batch.notes = "Apply failed: \(error)"
-            try? batchRepo.update(batch)
-            throw error
+            try failApply(batch: &batch, request: request, error: error)
         }
 
         // Durable membership, recorded only once the rows have committed. This outlives a hard
         // delete of the transactions, which is what makes a resurrected row recognisable later.
-        let membership = zip(outcome.inserted, request.rows).map { inserted, row in
-            ImportBatchRow(
-                batchUuid: batch.uuid,
-                transactionUuid: inserted.uuid,
-                sourceLine: row.sourceLine,
-                rowFingerprint: row.fingerprint
-            )
+        recordMembership(of: outcome.inserted, batchUuid: batch.uuid, rows: plainRows)
+        // The fatura says which statement these rows are on. Marked as placed by hand, so a card
+        // repair pass (`reassignMisplacedTransactions`) never re-routes them by purchase date.
+        // Leaves `updated_at` alone, so undo still sees them as untouched.
+        // A row the user put on a card follows its own date, like a hand-made purchase: not marked.
+        if cardLink != nil {
+            for (row, source) in zip(outcome.inserted, plainRows) where rowLinks[source.fingerprint] == nil {
+                db.setStatementOverridden(transactionId: row.localId, overridden: true)
+            }
         }
-        try? batchRepo.recordRows(membership)
+
+        // Step 3b: the installments (match, join or create). Each write is recorded as it happens.
+        var linked = ImportInstallmentLinker.Outcome()
+        if !outcome.cancelled, !installmentRows.isEmpty {
+            do {
+                // The fatura's rows together; each row the user put on a card with its own link.
+                let fileRows = installmentRows.filter { rowLinks[$0.fingerprint] == nil }
+                linked = try linker.linkInstallments(
+                    fileRows, link: cardLink,
+                    faturaDue: request.fatura.flatMap { ImportInstallmentLinker.dueDate(of: $0, rows: request.rows) },
+                    batchUuid: batch.uuid, stampedAt: Int(appliedAt.timeIntervalSince1970))
+                for row in installmentRows {
+                    guard let link = rowLinks[row.fingerprint] else { continue }
+                    linked.merge(try linker.linkInstallments(
+                        [row], link: link, faturaDue: nil,
+                        batchUuid: batch.uuid, stampedAt: Int(appliedAt.timeIntervalSince1970)))
+                }
+            } catch {
+                try failApply(batch: &batch, request: request, error: error)
+            }
+        }
+        if !outcome.cancelled { markBillsPaid(request.billPayments, batchUuid: batch.uuid, stampedAt: Int(appliedAt.timeIntervalSince1970)) }
+        if let id = cardLink?.statement.id { linked.touchedStatements.insert(id) }
+        for link in rowLinks.values { if let id = link.statement.id { linked.touchedStatements.insert(id) } }
+        linked.touchedStatements.forEach(recalculateStatement)
+        rebuildReminders(linked.touchedMonths)
+        if !linked.inserted.isEmpty || linked.matched > 0 {
+            TransactionRepository.invalidateCache()
+            NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
+        }
 
         // Step 4: settle.
-        batch.rowsInserted = outcome.inserted.count
+        batch.rowsInserted = outcome.inserted.count + linked.inserted.count
+        // The file's rows that were added, as the review screen counts them. A created series
+        // writes a parent and future months too, and a matched row writes nothing.
+        batch.rowsAdded = outcome.inserted.count + linked.created + linked.joined
         batch.finishedAt = Date()
         batch.status = outcome.cancelled ? .cancelling : .applied
         try batchRepo.update(batch)
@@ -165,10 +253,7 @@ final class ImportApplyService {
         // A cancel is just an immediate undo — one code path, one set of edge cases, one test
         // surface. Everything already committed goes back out the way any rollback would.
         if outcome.cancelled {
-            _ = ImportRollbackService(
-                db: db, transactionRepo: transactionRepo, batchRepo: batchRepo,
-                isSyncInProgress: isSyncInProgress
-            ).rollback(batchUuid: batch.uuid, policy: .removeEdited)
+            _ = rollbackService().rollback(batchUuid: batch.uuid, policy: .removeEdited)
             batch = batchRepo.fetch(uuid: batch.uuid) ?? batch
             batch.status = .cancelled
             try? batchRepo.update(batch)
@@ -176,6 +261,86 @@ final class ImportApplyService {
 
         NotificationCenter.default.post(name: .importBatchesDidChange, object: nil)
         return batch
+    }
+
+    private func rollbackService() -> ImportRollbackService {
+        ImportRollbackService(
+            db: db, transactionRepo: transactionRepo, batchRepo: batchRepo,
+            isSyncInProgress: isSyncInProgress,
+            recalculateStatement: recalculateStatement, rebuildReminders: rebuildReminders)
+    }
+
+    // MARK: - Failure
+
+    /// B8: a chunk failed after earlier chunks committed. Record what was written, take it back
+    /// out, mark the batch failed, and rethrow the real error. If the clean-up is deferred (a sync
+    /// is in flight), the rows still count as imported until `runDeferredRollbacks` removes them,
+    /// so a retry cannot write them twice.
+    private func failApply(batch: inout ImportBatch, request: ImportApplyRequest, error: Error) throws -> Never {
+        let partial = (error as? TransactionRepository.PartialImportInsertError)?.inserted ?? []
+        let underlying = (error as? TransactionRepository.PartialImportInsertError)?.underlying ?? error
+
+        // Rows from the linker are already recorded; the plain rows come first in the request order.
+        recordMembership(of: partial, batchUuid: batch.uuid, rows: request.rows.filter { $0.installment == nil })
+        batch.rowsInserted = db.liveTransactionCount(importBatchUuid: batch.uuid)
+        batch.finishedAt = Date()
+        batch.status = .failed
+        batch.notes = "Apply failed: \(underlying)"
+        try? batchRepo.update(batch)
+
+        if batch.rowsInserted > 0 || !db.importMatches(batchUuid: batch.uuid).isEmpty {
+            let cleanup = rollbackService().rollback(batchUuid: batch.uuid, policy: .removeEdited)
+            if case .completed = cleanup, var settled = batchRepo.fetch(uuid: batch.uuid) {
+                // The rows are gone; the batch is still a failure, not a user undo.
+                settled.status = .failed
+                try? batchRepo.update(settled)
+            }
+        }
+        NotificationCenter.default.post(name: .importBatchesDidChange, object: nil)
+        throw underlying
+    }
+
+    /// The bill a payment on `date` settles: the card's statement whose due date is nearest, within
+    /// 25 days either side (people pay early, or a few days late). Nil when none is that close.
+    static func billPaid(on date: Date, among statements: [CreditCardStatement]) -> CreditCardStatement? {
+        let window: TimeInterval = 25 * 86_400
+        return statements
+            .filter { abs($0.dueDate.timeIntervalSince(date)) <= window }
+            .min { abs($0.dueDate.timeIntervalSince(date)) < abs($1.dueDate.timeIntervalSince(date)) }
+    }
+
+    /// Marks each tied bill paid, once. A bill already paid is left alone and not recorded, so undo
+    /// never reopens a bill the user settled themselves.
+    private func markBillsPaid(_ payments: [ImportBillPayment], batchUuid: String, stampedAt: Int) {
+        guard !payments.isEmpty else { return }
+        let statements = StatementRepository(db: db)
+        for payment in payments {
+            guard let bill = Self.billPaid(on: payment.date, among: statements.fetchStatements(forCardId: payment.cardId)),
+                  let id = bill.id, !bill.isPaid,
+                  statements.markAsPaid(statementId: id, paidAmount: payment.cents, paidDate: payment.date) else { continue }
+            db.recordImportMatch(
+                batchUuid: batchUuid, transactionUuid: "statement:\(id)", kind: .paidStatement,
+                before: nil, ownerBatchUuid: nil, matchedAt: stampedAt)
+            // The file's line is now "imported": a second import of it is a duplicate.
+            try? batchRepo.recordRows([ImportBatchRow(
+                batchUuid: batchUuid, transactionUuid: "paid:\(id)",
+                sourceLine: payment.sourceLine, rowFingerprint: payment.fingerprint)])
+        }
+    }
+
+    private func recordMembership(
+        of inserted: [(localId: Int, uuid: String)], batchUuid: String, rows: [ImportableRow]
+    ) {
+        guard !inserted.isEmpty else { return }
+        let membership = zip(inserted, rows).map { inserted, row in
+            ImportBatchRow(
+                batchUuid: batchUuid,
+                transactionUuid: inserted.uuid,
+                sourceLine: row.sourceLine,
+                rowFingerprint: row.fingerprint
+            )
+        }
+        try? batchRepo.recordRows(membership)
     }
 
     // MARK: - Summary helpers

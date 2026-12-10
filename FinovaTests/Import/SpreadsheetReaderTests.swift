@@ -138,13 +138,13 @@ final class SpreadsheetReaderTests: XCTestCase {
         }
     }
 
-    func testAPDFIsNamedRatherThanParsed() {
+    /// A PDF now goes to the PDF reader (statement import step 1). A broken one cannot be read.
+    func testAPDFGoesToThePdfReader() {
         let pdf = Data("%PDF-1.7\nstream nonsense".utf8)
         XCTAssertThrowsError(try plan(pdf, filename: "extrato.pdf")) { error in
-            guard case ImportError.wrongFileFormat(let detected) = error else {
-                return XCTFail("expected .wrongFileFormat, got \(error)")
+            guard case ImportError.cannotReadFile = error else {
+                return XCTFail("expected .cannotReadFile, got \(error)")
             }
-            XCTAssertTrue(detected.uppercased().contains("PDF"))
         }
     }
 

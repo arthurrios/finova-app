@@ -14,6 +14,10 @@ object SeriesMonths {
 
     fun todayIndex(): Int = -carouselOffsets.first
 
+    /** The carousel index of [month], or null when the carousel has no card for it. */
+    fun carouselIndex(month: YearMonth, today: YearMonth): Int? =
+        carouselMonths(today).indexOf(month).takeIf { it >= 0 }
+
     /**
      * Every month from [start] through [end], capped at [HORIZON_MONTHS] past the later of today
      * and [start]. Inclusive at both ends.

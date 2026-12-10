@@ -19,16 +19,23 @@ import Foundation
 
 enum ImportOrphanSweep {
 
-    /// Removes any transaction whose uuid belongs to a batch the user rolled back.
+    /// Removes any untouched transaction whose uuid belongs to a batch the user rolled back.
     ///
-    /// Idempotent, local-only, and a no-op when no batch has ever been rolled back. Intended to run
-    /// after a pull has landed — see `PostSyncActions`.
+    /// Idempotent, local-only, and a no-op when no batch has ever been rolled back. Rows the user
+    /// edited and chose to keep are left alone (B18). The delete goes through the repository, so it
+    /// takes the same path as any other delete. Runs when the import history opens
+    /// (`ImportHistoryViewModel.refresh`).
     @discardableResult
-    static func runIfNeeded(db: DBHelper = .shared) -> Int {
-        let removed = db.sweepRolledBackImportOrphans()
-        if removed > 0 {
-            NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
+    static func runIfNeeded(db: DBHelper = .shared, transactionRepo: TransactionRepository? = nil) -> Int {
+        let ids = db.rolledBackImportOrphanIds()
+        guard !ids.isEmpty else { return 0 }
+        do {
+            try (transactionRepo ?? TransactionRepository(db: db)).deleteBatch(ids: ids)
+        } catch {
+            logWarning("[Import] Orphan sweep failed: \(error)")
+            return 0
         }
-        return removed
+        logWarning("[Import] Swept \(ids.count) resurrected row(s) from rolled-back import batches")
+        return ids.count
     }
 }

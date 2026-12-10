@@ -8,13 +8,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ads keep Finova free"
+            "value": "Ads keep Nituva free"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os anúncios mantêm o Finova gratuito"
+            "value": "Os anúncios mantêm o Nituva gratuito"
           }
         }
       }
@@ -26,13 +26,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finova is free thanks to a few ads. Next, iOS asks if ads may use your activity from other apps and websites. Whatever you choose, Finova never shares your balances or transactions with advertisers."
+            "value": "Nituva is free thanks to a few ads. Next, iOS asks if ads may use your activity from other apps and websites. Whatever you choose, Nituva never shares your balances or transactions with advertisers."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Finova é gratuito graças a alguns anúncios. Em seguida, o iOS pergunta se os anúncios podem usar sua atividade em outros apps e sites. Seja qual for sua escolha, o Finova nunca compartilha seus saldos ou lançamentos com anunciantes."
+            "value": "O Nituva é gratuito graças a alguns anúncios. Em seguida, o iOS pergunta se os anúncios podem usar sua atividade em outros apps e sites. Seja qual for sua escolha, o Nituva nunca compartilha seus saldos ou lançamentos com anunciantes."
           }
         }
       }
@@ -69,6 +69,528 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anúncio"
+          }
+        }
+      }
+    },
+    "backups.action.import": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importar"
+          }
+        }
+      }
+    },
+    "backups.action.restore": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar"
+          }
+        }
+      }
+    },
+    "backups.action.share": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compartilhar"
+          }
+        }
+      }
+    },
+    "backups.backupNow": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back up now"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer backup agora"
+          }
+        }
+      }
+    },
+    "backups.count": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d transactions"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d transações"
+          }
+        }
+      }
+    },
+    "backups.done.title": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup saved"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup salvo"
+          }
+        }
+      }
+    },
+    "backups.empty": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No backups yet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum backup ainda."
+          }
+        }
+      }
+    },
+    "backups.failed": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not make the backup."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível fazer o backup."
+          }
+        }
+      }
+    },
+    "backups.footer": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backups stay on this device. Use Share to keep a copy in Files, Drive or on your computer."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os backups ficam neste aparelho. Use Compartilhar para guardar uma cópia no Arquivos, no Drive ou no computador."
+          }
+        }
+      }
+    },
+    "backups.import.failed": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file is not a backup of this app, or it is damaged."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este arquivo não é um backup deste app, ou está danificado."
+          }
+        }
+      }
+    },
+    "backups.import.newer": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This backup was made by a newer version of the app. Update the app first."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este backup foi feito por uma versão mais nova do app. Atualize o app antes."
+          }
+        }
+      }
+    },
+    "backups.pending": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A restore is waiting. Close the app and open it again to finish."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma restauração está esperando. Feche o app e abra de novo para terminar."
+          }
+        }
+      }
+    },
+    "backups.pending.cancel": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel restore"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar restauração"
+          }
+        }
+      }
+    },
+    "backups.reason.imported": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported file"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivo importado"
+          }
+        }
+      }
+    },
+    "backups.reason.manual": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your backup"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu backup"
+          }
+        }
+      }
+    },
+    "backups.reason.preImport": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before an import"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de importar"
+          }
+        }
+      }
+    },
+    "backups.reason.preRepair": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before a repair"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de um reparo"
+          }
+        }
+      }
+    },
+    "backups.reason.preRestore": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before a restore"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de restaurar"
+          }
+        }
+      }
+    },
+    "backups.reason.preUpdate": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before an app update"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de uma atualização"
+          }
+        }
+      }
+    },
+    "backups.restore.message": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your current data is saved as a backup first, so you can go back. The restore finishes when you close the app and open it again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus dados atuais são salvos como backup antes, então você pode voltar. A restauração termina quando você fechar o app e abrir de novo."
+          }
+        }
+      }
+    },
+    "backups.restore.staged.message": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close the app and open it again to finish the restore."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feche o app e abra de novo para terminar a restauração."
+          }
+        }
+      }
+    },
+    "backups.restore.staged.title": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Almost done"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quase pronto"
+          }
+        }
+      }
+    },
+    "backups.restore.title": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore this backup?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar este backup?"
+          }
+        }
+      }
+    },
+    "backups.restored.message": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your data from before the restore was saved as a backup in Settings → Backups."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus dados de antes da restauração foram salvos como backup em Ajustes → Backups."
+          }
+        }
+      }
+    },
+    "backups.restored.title": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup restored"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup restaurado"
+          }
+        }
+      }
+    },
+    "backups.restoreFailed.message": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing changed. Your data is as it was."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada mudou. Seus dados estão como antes."
+          }
+        }
+      }
+    },
+    "backups.restoreFailed.title": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The restore did not run"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A restauração não foi feita"
+          }
+        }
+      }
+    },
+    "backups.section.list": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved backups"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backups salvos"
+          }
+        }
+      }
+    },
+    "backups.title": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backups"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backups"
           }
         }
       }
@@ -123,6 +645,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seu perfil e preferências"
+          }
+        }
+      }
+    },
+    "settings.backups.title": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backups"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backups"
           }
         }
       }
@@ -10376,13 +10916,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$d imported, %2$d still in your ledger"
+            "value": "%1$d entries written (all installments included), %2$d still in your ledger"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$d importadas, %2$d ainda no seu histórico"
+            "value": "%1$d lançamentos gravados (com todas as parcelas), %2$d ainda no seu histórico"
           }
         }
       }
@@ -10410,13 +10950,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No imports yet.\nChoose a CSV export from your bank to bring your history in."
+            "value": "No imports yet.\nChoose a PDF statement or a CSV export from your bank to bring your history in."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nenhuma importação ainda.\nEscolha um extrato CSV do seu banco para trazer seu histórico."
+            "value": "Nenhuma importação ainda.\nEscolha uma fatura em PDF ou um extrato CSV do seu banco para trazer seu histórico."
           }
         }
       }
@@ -10427,13 +10967,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import history is kept on this device only. The transactions themselves sync normally."
+            "value": "Import history is kept on this device only."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O histórico de importações fica só neste aparelho. As transações em si sincronizam normalmente."
+            "value": "O histórico de importações fica só neste aparelho."
           }
         }
       }
@@ -10444,13 +10984,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose a CSV file"
+            "value": "Choose a PDF or CSV file"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escolher arquivo CSV"
+            "value": "Escolher arquivo PDF ou CSV"
           }
         }
       }
@@ -11237,6 +11777,132 @@
         }
       }
     },
+    "import.review.bank.chosenNote": {
+      "comment": "Import (PDF): bank row on the review screen",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You picked this bank."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você escolheu este banco."
+          }
+        }
+      }
+    },
+    "import.review.bank.detectedNote": {
+      "comment": "Import (PDF): bank row on the review screen",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Found in the PDF. Tap to change it."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encontrado no PDF. Toque para mudar."
+          }
+        }
+      }
+    },
+    "import.review.bank.other": {
+      "comment": "Import (PDF): bank row on the review screen",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other bank"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outro banco"
+          }
+        }
+      }
+    },
+    "import.review.bank.pickerTitle": {
+      "comment": "Import (PDF): bank row on the review screen",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which bank is this statement from?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De qual banco é este extrato?"
+          }
+        }
+      }
+    },
+    "import.review.bank.section": {
+      "comment": "Import (PDF): bank row on the review screen",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bank"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Banco"
+          }
+        }
+      }
+    },
+    "import.review.bank.unknown": {
+      "comment": "Import (PDF): bank row on the review screen",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bank not found"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Banco não identificado"
+          }
+        }
+      }
+    },
+    "import.review.bank.unknownNote": {
+      "comment": "Import (PDF): bank row on the review screen",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We could not find the bank in the PDF. Tap to pick it."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não encontramos o banco no PDF. Toque para escolher."
+          }
+        }
+      }
+    },
     "import.review.cancel": {
       "extractionState": "manual",
       "localizations": {
@@ -11594,6 +12260,23 @@
         }
       }
     },
+    "import.review.title.queue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review file %1$d of %2$d"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisar arquivo %1$d de %2$d"
+          }
+        }
+      }
+    },
     "import.review.warning.alreadyImported": {
       "extractionState": "manual",
       "localizations": {
@@ -11624,6 +12307,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Este arquivo tinha caracteres danificados. Confira as descrições abaixo."
+          }
+        }
+      }
+    },
+    "import.review.warning.tooOld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These rows are from %@. The home screen shows only the last 12 months, so it will not show them."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estas transações são de %@. A tela inicial mostra só os últimos 12 meses, então elas não vão aparecer lá."
+          }
+        }
+      }
+    },
+    "import.billPaymentTitle": {
+      "comment": "Import: the title of a card bill payment row, whatever the bank prints",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Card bill payment"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pagamento de fatura"
           }
         }
       }
@@ -14269,13 +14987,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Get notified when a new version of Finova is available"
+            "value": "Get notified when a new version of Nituva is available"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seja notificado quando uma nova versão do Finova estiver disponível"
+            "value": "Seja notificado quando uma nova versão do Nituva estiver disponível"
           }
         }
       }
@@ -14337,13 +15055,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Turn off all notifications from Finova"
+            "value": "Turn off all notifications from Nituva"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Desativar todas as notificações do Finova"
+            "value": "Desativar todas as notificações do Nituva"
           }
         }
       }
@@ -19903,13 +20621,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A new version of Finova is available with improved features and bug fixes."
+            "value": "A new version of Nituva is available with improved features and bug fixes."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uma nova versão do Finova está disponível com recursos melhorados e correções de bugs."
+            "value": "Uma nova versão do Nituva está disponível com recursos melhorados e correções de bugs."
           }
         }
       }
@@ -28082,542 +28800,1503 @@
         }
       }
     },
-    "settings.backups.title": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.error.balanceLine": {
+      "comment": "Import (2.0 step 0)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Backups"
+            "value": "Balance line, not a transaction"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Backups"
+            "value": "Linha de saldo, não é um lançamento"
           }
         }
       }
     },
-    "backups.title": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.mapping.field.headerRow": {
+      "comment": "Import (2.0 step 0)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Backups"
+            "value": "First row is a header"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Backups"
+            "value": "Primeira linha é o cabeçalho"
           }
         }
       }
     },
-    "backups.backupNow": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.mapping.headerRow.yes": {
+      "comment": "Import (2.0 step 0)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Back up now"
+            "value": "Yes"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fazer backup agora"
+            "value": "Sim"
           }
         }
       }
     },
-    "backups.section.list": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.mapping.headerRow.no": {
+      "comment": "Import (2.0 step 0)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Saved backups"
+            "value": "No"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Backups salvos"
+            "value": "Não"
           }
         }
       }
     },
-    "backups.empty": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.mapping.field.numberFormat": {
+      "comment": "Import (2.0 step 0)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No backups yet."
+            "value": "Number format"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nenhum backup ainda."
+            "value": "Formato dos números"
           }
         }
       }
     },
-    "backups.footer": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.mapping.field.debitColumn": {
+      "comment": "Import (2.0 step 0)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Backups stay on this device. Use Share to keep a copy in Files, Drive or on your computer."
+            "value": "Money out column"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os backups ficam neste aparelho. Use Compartilhar para guardar uma cópia no Arquivos, no Drive ou no computador."
+            "value": "Coluna de saídas"
           }
         }
       }
     },
-    "backups.count": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.mapping.field.creditColumn": {
+      "comment": "Import (2.0 step 0)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%d transactions"
+            "value": "Money in column"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%d transações"
+            "value": "Coluna de entradas"
           }
         }
       }
     },
-    "backups.reason.manual": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.mapping.field.flagColumn": {
+      "comment": "Import (2.0 step 0)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your backup"
+            "value": "D/C column"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seu backup"
+            "value": "Coluna D/C"
           }
         }
       }
     },
-    "backups.reason.preRestore": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.history.undo.incomplete": {
+      "comment": "Import (2.0 step 0)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Before a restore"
+            "value": "The undo stopped. %d row(s) are still there. Try Undo again."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Antes de restaurar"
+            "value": "O desfazer parou. %d linha(s) ainda estão lá. Tente desfazer de novo."
           }
         }
       }
     },
-    "backups.reason.imported": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.history.undo.blocked": {
+      "comment": "Import (2.0 B6 installments)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Imported file"
+            "value": "Undo \"%@\" first. It uses rows from this import."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Arquivo importado"
+            "value": "Desfaça \"%@\" primeiro. Ela usa linhas desta importação."
           }
         }
       }
     },
-    "backups.reason.preImport": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.badge.statementPayment": {
+      "comment": "Import (2.0 B6 installments)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Before an import"
+            "value": "Card bill payment. Left out, because the card purchases already count it."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Antes de importar"
+            "value": "Pagamento de fatura. Fica de fora, porque as compras do cartão já contam esse valor."
           }
         }
       }
     },
-    "backups.reason.preRepair": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.badge.balanceBreak": {
+      "comment": "Import (PDF step 3)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Before a repair"
+            "value": "The balance does not match here. Check this row."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Antes de um reparo"
+            "value": "O saldo não bate aqui. Confira esta linha."
           }
         }
       }
     },
-    "backups.reason.preUpdate": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.card.choose": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Before an app update"
+            "value": "Choose a card"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Antes de uma atualização"
+            "value": "Escolha um cartão"
           }
         }
       }
     },
-    "backups.action.restore": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.card.create": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restore"
+            "value": "Create card"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restaurar"
+            "value": "Criar cartão"
           }
         }
       }
     },
-    "backups.action.share": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.card.noCard": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Share"
+            "value": "No card"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compartilhar"
+            "value": "Sem cartão"
           }
         }
       }
     },
-    "backups.action.import": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.card.noneChosen": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import"
+            "value": "No card"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importar"
+            "value": "Sem cartão"
           }
         }
       }
     },
-    "backups.restore.title": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.card.noneNote": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restore this backup?"
+            "value": "Not linked to a card. Rows are added as plain expenses."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restaurar este backup?"
+            "value": "Sem cartão. As linhas entram como despesas comuns."
           }
         }
       }
     },
-    "backups.restore.message": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.card.paidMatches": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your current data is saved as a backup first, so you can go back. The restore finishes when you close the app and open it again."
+            "value": "After import, this bill matches what you paid."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seus dados atuais são salvos como backup antes, então você pode voltar. A restauração termina quando você fechar o app e abrir de novo."
+            "value": "Depois da importação, a fatura bate com o que você pagou."
           }
         }
       }
     },
-    "backups.restore.staged.title": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.card.paidNote": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Almost done"
+            "value": "This bill is marked paid (%1$@). After import its total is %2$@."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quase pronto"
+            "value": "Esta fatura está marcada como paga (%1$@). Depois da importação, o total fica %2$@."
           }
         }
       }
     },
-    "backups.restore.staged.message": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.card.paidOpen": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Close the app and open it again to finish the restore."
+            "value": "%@ stays open."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feche o app e abra de novo para terminar a restauração."
+            "value": "%@ fica em aberto."
           }
         }
       }
     },
-    "backups.pending": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.card.pickerTitle": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A restore is waiting. Close the app and open it again to finish."
+            "value": "Which card is this?"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uma restauração está esperando. Feche o app e abra de novo para terminar."
+            "value": "De qual cartão é esta fatura?"
           }
         }
       }
     },
-    "backups.pending.cancel": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.card.section": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cancel restore"
+            "value": "Card"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cancelar restauração"
+            "value": "Cartão"
           }
         }
       }
     },
-    "backups.done.title": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.card.value": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Backup saved"
+            "value": "%1$@ •••• %2$@"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Backup salvo"
+            "value": "%1$@ •••• %2$@"
           }
         }
       }
     },
-    "backups.failed": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.section.cardMismatch": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Could not make the backup."
+            "value": "Final %1$@: rows add up to %2$@. The bill says %3$@."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Não foi possível fazer o backup."
+            "value": "Final %1$@: as linhas somam %2$@. A fatura diz %3$@."
           }
         }
       }
     },
-    "backups.import.failed": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.section.notOnBill": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This file is not a backup of this app, or it is damaged."
+            "value": "In Nituva, not on the bank bill"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este arquivo não é um backup deste app, ou está danificado."
+            "value": "No Nituva, fora da fatura do banco"
           }
         }
       }
     },
-    "backups.import.newer": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.section.notOnBill.footer": {
+      "comment": "Import (PDF step 4): fatura card row and statement notes",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This backup was made by a newer version of the app. Update the app first."
+            "value": "These are already in Nituva, but the bank bill does not list them. Nothing is deleted."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este backup foi feito por uma versão mais nova do app. Atualize o app antes."
+            "value": "Já estão no Nituva, mas a fatura do banco não lista. Nada é apagado."
           }
         }
       }
     },
-    "backups.restored.title": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.reconcile.check.closingBalance": {
+      "comment": "Import (PDF step 3): the printed figure the totals banner checked",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Backup restored"
+            "value": "closing balance"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Backup restaurado"
+            "value": "saldo final"
           }
         }
       }
     },
-    "backups.restored.message": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.reconcile.check.totalDue": {
+      "comment": "Import (PDF step 3): the printed figure the totals banner checked",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your data from before the restore was saved as a backup in Settings → Backups."
+            "value": "bill total"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seus dados de antes da restauração foram salvos como backup em Ajustes → Backups."
+            "value": "total da fatura"
           }
         }
       }
     },
-    "backups.restoreFailed.title": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.reconcile.check.totalOut": {
+      "comment": "Import (PDF step 3): the printed figure the totals banner checked",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The restore did not run"
+            "value": "total out"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "A restauração não foi feita"
+            "value": "total de saídas"
           }
         }
       }
     },
-    "backups.restoreFailed.message": {
-      "comment": "Backups (cloud sync plan step 2)",
+    "import.review.reconcile.check.totalIn": {
+      "comment": "Import (PDF step 3): the printed figure the totals banner checked",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nothing changed. Your data is as it was."
+            "value": "total in"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nada mudou. Seus dados estão como antes."
+            "value": "total de entradas"
+          }
+        }
+      }
+    },
+    "import.review.reconcile.match": {
+      "comment": "Import (PDF step 3)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rows match the statement's %1$@: %2$@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As linhas batem com o %1$@ do documento: %2$@."
+          }
+        }
+      }
+    },
+    "import.review.reconcile.mismatch": {
+      "comment": "Import (PDF step 3)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From the rows, the %1$@ is %2$@. The statement says %3$@. Difference %4$@. Check the rows marked in the list."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pelas linhas, o %1$@ é %2$@. O documento diz %3$@. Diferença de %4$@. Confira as linhas marcadas na lista."
+          }
+        }
+      }
+    },
+    "import.review.reconcile.mismatchNoMarks": {
+      "comment": "Import (PDF step 3)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From the rows, the %1$@ is %2$@. The statement says %3$@. Difference %4$@. Check the rows in the list."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pelas linhas, o %1$@ é %2$@. O documento diz %3$@. Diferença de %4$@. Confira as linhas da lista."
+          }
+        }
+      }
+    },
+    "import.review.reconcile.noTotal": {
+      "comment": "Import (PDF step 3)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We could not find a total to check against."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não encontramos um total para conferir."
+          }
+        }
+      }
+    },
+    "import.review.section.statementPayments": {
+      "comment": "Import (PDF step 3)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Card bill payments"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pagamentos de fatura"
+          }
+        }
+      }
+    },
+    "import.review.section.statementPayments.footer": {
+      "comment": "Import (PDF step 3)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left out: your card purchases already count this money. Include one only if those purchases are not in Nituva."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deixados de fora: as compras do cartão já contam esse dinheiro. Inclua um só se essas compras não estiverem no Nituva."
+          }
+        }
+      }
+    },
+    "import.error.pdfPasswordRequired": {
+      "comment": "Import (PDF steps 1-2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This PDF has a password. Type it to open the file. Inter uses the first 6 digits of your CPF."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este PDF tem senha. Digite a senha para abrir o arquivo. O Inter usa os 6 primeiros dígitos do seu CPF."
+          }
+        }
+      }
+    },
+    "import.error.pdfPasswordWrong": {
+      "comment": "Import (PDF steps 1-2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This password did not open the PDF. Try again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essa senha não abriu o PDF. Tente de novo."
+          }
+        }
+      }
+    },
+    "import.error.pdfNoTransactions": {
+      "comment": "Import (PDF steps 1-2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We could not find transactions in this PDF."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não encontramos transações neste PDF."
+          }
+        }
+      }
+    },
+    "import.pdf.password.title": {
+      "comment": "Import (PDF steps 1-2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Password needed"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senha necessária"
+          }
+        }
+      }
+    },
+    "import.pdf.password.open": {
+      "comment": "Import (PDF steps 1-2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir"
+          }
+        }
+      }
+    },
+    "import.review.a11y.notOnCard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not on a card"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fora do cartão"
+          }
+        }
+      }
+    },
+    "import.review.billPaid.onCard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marks the %@ bill paid. Not added as an expense."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marca a fatura do %@ como paga. Não entra como despesa."
+          }
+        }
+      }
+    },
+    "import.review.edit.category": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change category"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudar categoria"
+          }
+        }
+      }
+    },
+    "import.review.installment.series": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installment %1$d/%2$d · adds installments 1 to %2$d, each on its own bill"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parcela %1$d/%2$d · cria as parcelas 1 a %2$d, cada uma na sua fatura"
+          }
+        }
+      }
+    },
+    "import.review.onCard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No %@"
+          }
+        }
+      }
+    },
+    "import.review.section.billPaymentAssign": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Card bill payments"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pagamentos de fatura"
+          }
+        }
+      }
+    },
+    "import.review.section.billPaymentAssign.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tie a payment to a card to mark that bill paid. It is not added as an expense."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligue um pagamento a um cartão para marcar a fatura como paga. Ele não entra como despesa."
+          }
+        }
+      }
+    },
+    "import.review.section.cardAssign": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expenses"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Despesas"
+          }
+        }
+      }
+    },
+    "import.review.section.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Where it goes"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para onde vai"
+          }
+        }
+      }
+    },
+    "import.step.back": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voltar"
+          }
+        }
+      }
+    },
+    "import.step.bank": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivo"
+          }
+        }
+      }
+    },
+    "import.step.bank.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the bank and card this file is from."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confira o banco e o cartão deste arquivo."
+          }
+        }
+      }
+    },
+    "import.step.cards": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cards"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cartões"
+          }
+        }
+      }
+    },
+    "import.step.cards.count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d on %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d no %2$@"
+          }
+        }
+      }
+    },
+    "import.step.cards.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick a card, then tap the rows that go on it. Optional."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha um cartão e toque nas linhas que vão nele. Opcional."
+          }
+        }
+      }
+    },
+    "import.step.cards.new": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New card"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novo cartão"
+          }
+        }
+      }
+    },
+    "import.step.counter": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Step %1$d of %2$d"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passo %1$d de %2$d"
+          }
+        }
+      }
+    },
+    "import.step.final": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Final review"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisão final"
+          }
+        }
+      }
+    },
+    "import.step.final.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is where each row goes. Tap a line to change it."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veja para onde vai cada linha. Toque numa linha para mudar."
+          }
+        }
+      }
+    },
+    "import.step.next": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar"
+          }
+        }
+      }
+    },
+    "import.step.transactions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transactions"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transações"
+          }
+        }
+      }
+    },
+    "import.step.transactions.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap a row to add it or leave it out. Hold a row to rename it."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque numa linha para incluir ou deixar de fora. Segure para renomear."
+          }
+        }
+      }
+    },
+    "import.summary.account": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conta"
+          }
+        }
+      }
+    },
+    "import.summary.billPaid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ bill paid"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fatura %@ paga"
+          }
+        }
+      }
+    },
+    "import.summary.billPaid.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not an expense"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não entra como despesa"
+          }
+        }
+      }
+    },
+    "import.summary.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not be read"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não lidas"
+          }
+        }
+      }
+    },
+    "import.summary.installments": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%d other installments"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%d outras parcelas"
+          }
+        }
+      }
+    },
+    "import.summary.leftOut": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left out"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deixadas de fora"
+          }
+        }
+      }
+    },
+    "import.summary.rows": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d rows"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d linhas"
+          }
+        }
+      }
+    },
+    "settings.section.demoAccount": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demo account"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conta demo"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.sample": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sample data"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dados de exemplo"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.empty": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty account"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conta vazia"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.clear": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear empty account"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar conta vazia"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.footer.sample": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva Demo is showing sample data. Switch to an empty account to try importing a statement from scratch. Only this demo app changes; Nituva itself is never touched."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Nituva Demo está com dados de exemplo. Mude para uma conta vazia para testar a importação de uma fatura do zero. Só este app demo muda; o Nituva em si nunca é afetado."
+          }
+        }
+      }
+    },
+    "settings.demoAccount.footer.empty": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty account: no sample data is added, not even when the month or the currency changes. Clear it to import the same statement again from scratch."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conta vazia: nenhum dado de exemplo é adicionado, nem quando o mês ou a moeda mudam. Limpe-a para importar a mesma fatura de novo, do zero."
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.empty.title": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to an empty account?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudar para uma conta vazia?"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.empty.message": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletes every transaction, card, budget, wallet, category, tag and import in Nituva Demo. Your Nituva app is not touched."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apaga todas as transações, cartões, orçamentos, carteiras, categorias, tags e importações do Nituva Demo. Seu app Nituva não é afetado."
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.empty.button": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty account"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esvaziar conta"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.clear.title": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear the empty account?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar a conta vazia?"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.clear.message": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletes everything in Nituva Demo again, import history included, so the same statement can be imported from scratch."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apaga tudo no Nituva Demo de novo, inclusive o histórico de importações, para a mesma fatura poder ser importada do zero."
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.clear.button": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.sample.title": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load sample data?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carregar dados de exemplo?"
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.sample.message": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletes everything in Nituva Demo, imports included, and fills it with sample data again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apaga tudo no Nituva Demo, inclusive importações, e preenche de novo com dados de exemplo."
+          }
+        }
+      }
+    },
+    "settings.demoAccount.confirm.sample.button": {
+      "comment": "Nituva Demo only: Settings > Demo account.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load sample data"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carregar exemplo"
           }
         }
       }

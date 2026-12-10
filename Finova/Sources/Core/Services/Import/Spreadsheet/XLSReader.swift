@@ -210,16 +210,40 @@ enum BIFFWorkbook {
         case xf = 0x00E0
         case format = 0x041E
         case filePass = 0x002F
+        case dateMode = 0x0022
+    }
+
+    /// BOF substream types.
+    private static let worksheetSubstream: UInt16 = 0x0010
+
+    /// One cell: what the user sees, and whether it is a stored number (B1).
+    private struct Cell {
+        let text: String
+        let isNumber: Bool
     }
 
     static func rows(from stream: Data) throws -> [CSVTokenizer.Row] {
         var sharedStrings: [String] = []
         var xfFormatIds: [Int] = []
         var customDateFormats: Set<Int> = []
-        var cells: [Int: [Int: String]] = [:]   // row → column → display string
+        // sheet → row → column → cell. Every worksheet has its own substream, opened by a BOF
+        // record; mixing them let cells of sheet 2 overwrite sheet 1 (B15).
+        var sheets: [Int: [Int: [Int: Cell]]] = [:]
+        var worksheetCount = 0
+        var date1904 = false
+        /// A FORMULA whose cached result is text: the text follows in the next STRING record (B15).
+        var pendingStringCell: (row: Int, column: Int)?
 
         var offset = 0
         var lastSSTRange: Range<Int>?
+
+        func put(_ row: Int, _ column: Int, _ cell: Cell) {
+            sheets[max(0, worksheetCount - 1), default: [:]][row, default: [:]][column] = cell
+        }
+        func number(_ value: Double, xf: Int) -> Cell {
+            render(value, xf: xf, xfFormatIds: xfFormatIds, customDateFormats: customDateFormats,
+                   date1904: date1904)
+        }
 
         while offset + 4 <= stream.count {
             let type = stream.readUInt16(at: offset)
@@ -229,6 +253,18 @@ enum BIFFWorkbook {
             let body = stream.subdata(in: bodyStart..<(bodyStart + length))
 
             switch Record(rawValue: type) {
+            case .bof:
+                if body.count >= 4, body.readUInt16(at: 2) == worksheetSubstream { worksheetCount += 1 }
+
+            case .dateMode:
+                if body.count >= 2 { date1904 = body.readUInt16(at: 0) == 1 }
+
+            case .string:
+                if let target = pendingStringCell, let text = parseUnicodeString(body, at: 0)?.value {
+                    put(target.row, target.column, Cell(text: text, isNumber: false))
+                }
+                pendingStringCell = nil
+
             case .filePass:
                 // Encrypted. Refuse rather than emit convincing nonsense.
                 throw SpreadsheetError.unsupportedFormat("encrypted")
@@ -269,13 +305,14 @@ enum BIFFWorkbook {
                     let row = Int(body.readUInt16(at: 0)), column = Int(body.readUInt16(at: 2))
                     let index = Int(body.readUInt32(at: 6))
                     if sharedStrings.indices.contains(index) {
-                        cells[row, default: [:]][column] = sharedStrings[index]
+                        put(row, column, Cell(text: sharedStrings[index], isNumber: false))
                     }
                 }
 
             case .label:
                 if body.count >= 8, let text = parseUnicodeString(body, at: 6)?.value {
-                    cells[Int(body.readUInt16(at: 0)), default: [:]][Int(body.readUInt16(at: 2))] = text
+                    put(Int(body.readUInt16(at: 0)), Int(body.readUInt16(at: 2)),
+                        Cell(text: text, isNumber: false))
                 }
 
             case .number:
@@ -283,8 +320,7 @@ enum BIFFWorkbook {
                     let row = Int(body.readUInt16(at: 0)), column = Int(body.readUInt16(at: 2))
                     let xf = Int(body.readUInt16(at: 4))
                     let value = Double(bitPattern: body.readUInt64(at: 6))
-                    cells[row, default: [:]][column] = render(
-                        value, xf: xf, xfFormatIds: xfFormatIds, customDateFormats: customDateFormats)
+                    put(row, column, number(value, xf: xf))
                 }
 
             case .rk:
@@ -292,8 +328,7 @@ enum BIFFWorkbook {
                     let row = Int(body.readUInt16(at: 0)), column = Int(body.readUInt16(at: 2))
                     let xf = Int(body.readUInt16(at: 4))
                     let value = decodeRK(body.readUInt32(at: 6))
-                    cells[row, default: [:]][column] = render(
-                        value, xf: xf, xfFormatIds: xfFormatIds, customDateFormats: customDateFormats)
+                    put(row, column, number(value, xf: xf))
                 }
 
             case .mulRK:
@@ -307,23 +342,24 @@ enum BIFFWorkbook {
                         let base = 4 + pair * 6
                         let xf = Int(body.readUInt16(at: base))
                         let value = decodeRK(body.readUInt32(at: base + 2))
-                        cells[row, default: [:]][firstColumn + pair] = render(
-                            value, xf: xf, xfFormatIds: xfFormatIds,
-                            customDateFormats: customDateFormats)
+                        put(row, firstColumn + pair, number(value, xf: xf))
                     }
                 }
 
             case .formula:
                 // A formula's cached result: a number here, or a following STRING record for text.
+                // (A shared-formula or array record may sit between FORMULA and STRING.)
+                pendingStringCell = nil
                 if body.count >= 14 {
                     let row = Int(body.readUInt16(at: 0)), column = Int(body.readUInt16(at: 2))
                     let xf = Int(body.readUInt16(at: 4))
                     let bits = body.readUInt64(at: 6)
                     // The "special value" marker: top 16 bits all set means the result is not a number.
                     if (bits >> 48) != 0xFFFF {
-                        cells[row, default: [:]][column] = render(
-                            Double(bitPattern: bits), xf: xf, xfFormatIds: xfFormatIds,
-                            customDateFormats: customDateFormats)
+                        put(row, column, number(Double(bitPattern: bits), xf: xf))
+                    } else if bits & 0xFF == 0x00 {
+                        // Result type 0 = text, carried by the STRING record that follows.
+                        pendingStringCell = (row, column)
                     }
                 }
 
@@ -335,21 +371,27 @@ enum BIFFWorkbook {
             if let range = lastSSTRange, offset < range.upperBound { offset = range.upperBound }
         }
 
-        guard !cells.isEmpty else { throw SpreadsheetError.emptyWorkbook }
-        return assemble(cells)
+        // The first sheet that actually holds data, as XLSX does: banks often lead with a cover
+        // or summary sheet.
+        let assembled = sheets.keys.sorted().map { assemble(sheets[$0] ?? [:]) }
+        if let firstWithData = assembled.first(where: { $0.count >= 2 }) { return firstWithData }
+        if let any = assembled.first(where: { !$0.isEmpty }) { return any }
+        throw SpreadsheetError.emptyWorkbook
     }
 
     // MARK: - Assembly
 
-    private static func assemble(_ cells: [Int: [Int: String]]) -> [CSVTokenizer.Row] {
+    private static func assemble(_ cells: [Int: [Int: Cell]]) -> [CSVTokenizer.Row] {
         let orderedRows = cells.keys.sorted()
         var result: [CSVTokenizer.Row] = []
 
         for row in orderedRows {
             guard let columns = cells[row], let highest = columns.keys.max() else { continue }
-            let values = (0...highest).map { columns[$0] ?? "" }
+            let values = (0...highest).map { columns[$0]?.text ?? "" }
             // Row indices are 0-based in BIFF; +1 makes the reported line match what the user sees.
-            result.append(CSVTokenizer.Row(line: row + 1, cells: values))
+            var assembled = CSVTokenizer.Row(line: row + 1, cells: values)
+            assembled.numericCells = Set(columns.filter { $0.value.isNumber }.map(\.key))
+            result.append(assembled)
         }
         return result
     }
@@ -372,19 +414,19 @@ enum BIFFWorkbook {
     }
 
     private static func render(
-        _ value: Double, xf: Int, xfFormatIds: [Int], customDateFormats: Set<Int>
-    ) -> String {
+        _ value: Double, xf: Int, xfFormatIds: [Int], customDateFormats: Set<Int>, date1904: Bool
+    ) -> Cell {
         let builtInDateFormats: Set<Int> = Set(14...22).union(Set(45...47))
         let formatId = xfFormatIds.indices.contains(xf) ? xfFormatIds[xf] : 0
 
         if builtInDateFormats.contains(formatId) || customDateFormats.contains(formatId) {
-            let hasTime = value != value.rounded(.down)
+            // Date only (B16): the importer never uses the time of day.
             if let rendered = SpreadsheetCell.displayString(
-                forExcelSerial: value, includesTime: hasTime) {
-                return rendered
+                forExcelSerial: value, includesTime: false, date1904: date1904) {
+                return Cell(text: rendered, isNumber: false)
             }
         }
-        return SpreadsheetCell.displayString(forNumber: value)
+        return Cell(text: SpreadsheetCell.displayString(forNumber: value), isNumber: true)
     }
 
     private static func looksTemporal(_ code: String) -> Bool {

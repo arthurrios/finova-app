@@ -65,7 +65,7 @@ final class ImportMappingViewController: UIViewController {
     private let viewModel: ImportMappingViewModel
     weak var flowDelegate: ImportFlowDelegate?
 
-    private let fields = ImportMappingViewModel.Field.allCases
+    private var fields: [ImportMappingViewModel.Field] { viewModel.fields }
 
     init(
         contentView: ImportMappingView,
@@ -81,6 +81,16 @@ final class ImportMappingViewController: UIViewController {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func loadView() { view = contentView }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        showImportNavigationBar(animated: animated)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        hideImportNavigationBarIfLeaving(animated: animated)
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -148,7 +158,19 @@ extension ImportMappingViewController: UITableViewDataSource, UITableViewDelegat
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
 
-        switch fields[indexPath.row] {
+        let field = fields[indexPath.row]
+        switch field {
+        case .headerRow:
+            presentPicker(
+                title: field.title,
+                options: [("import.mapping.headerRow.yes".localized, true),
+                          ("import.mapping.headerRow.no".localized, false)],
+                onPick: { [weak self] in self?.viewModel.setHasHeaderRow($0) })
+        case .numberFormat:
+            presentPicker(
+                title: field.title,
+                options: viewModel.numberFormatOptions.map { ($0.label, $0.format) },
+                onPick: { [weak self] in self?.viewModel.setNumberFormat($0) })
         case .dateFormat:
             presentPicker(
                 title: "import.mapping.field.dateFormat".localized,
@@ -161,12 +183,9 @@ extension ImportMappingViewController: UITableViewDataSource, UITableViewDelegat
                     (ImportMappingViewModel.describe($0), $0)
                 },
                 onPick: { [weak self] in self?.viewModel.setSignConvention($0) })
-        case .dateColumn:
-            presentColumnPicker(for: .date)
-        case .descriptionColumn:
-            presentColumnPicker(for: .description)
-        case .amountColumn:
-            presentColumnPicker(for: .amount)
+        case .dateColumn, .descriptionColumn, .amountColumn, .debitColumn, .creditColumn,
+             .directionFlagColumn:
+            if let role = field.role { presentColumnPicker(for: role) }
         }
     }
 

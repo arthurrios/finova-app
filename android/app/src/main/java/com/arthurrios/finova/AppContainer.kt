@@ -143,6 +143,8 @@ class FinovaApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // PDFBox reads its fonts and glyph lists from the APK's assets; once, before any PDF opens.
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         com.arthurrios.finova.notifications.DailyNotificationWorker.schedule(this)
     }
 }

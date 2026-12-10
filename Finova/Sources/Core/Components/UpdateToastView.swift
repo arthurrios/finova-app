@@ -90,7 +90,7 @@ final class UpdateToastView: UIView {
   // Main title (app name style)
   private let titleLabel: UILabel = {
     let label = UILabel()
-    label.text = "Finova"
+    label.text = "Nituva"
     label.font = UIFont.systemFont(ofSize: 16, weight: .semibold)
     label.textColor = UIColor.label
     label.numberOfLines = 1

@@ -51,7 +51,24 @@ enum SpreadsheetImporter {
         guard let reader = readers.first(where: { $0.canRead(data) }) else {
             throw SpreadsheetError.notAWorkbook
         }
-        return try reader.read(data)
+        return padToSheetWidth(try reader.read(data))
+    }
+
+    /// Pads every non-empty row to the width of the widest row (B2).
+    ///
+    /// A workbook row ends at its last cell that holds a value. So in a `Data | Desc | Débito |
+    /// Crédito` sheet a debit row has 3 cells and a credit row 4. Without padding, only the most
+    /// common width survives inference: every credit row and the header vanished without a trace.
+    /// Wholly empty rows stay empty, so preamble detection still sees them as blank lines.
+    static func padToSheetWidth(_ rows: [CSVTokenizer.Row]) -> [CSVTokenizer.Row] {
+        let width = rows.map(\.cells.count).max() ?? 0
+        return rows.map { row in
+            guard !row.cells.isEmpty, row.cells.count < width else { return row }
+            var padded = CSVTokenizer.Row(
+                line: row.line, cells: row.cells + Array(repeating: "", count: width - row.cells.count))
+            padded.numericCells = row.numericCells
+            return padded
+        }
     }
 }
 
@@ -65,7 +82,12 @@ enum SpreadsheetCell {
     /// Lotus 1-2-3 — so serials at or above 60 are one day ahead of reality. Subtracting a day above
     /// that threshold is the standard correction, and getting it wrong shifts every date in the file
     /// by one.
-    static func date(fromExcelSerial serial: Double) -> Date? {
+    ///
+    /// `date1904`: Mac Excel workbooks (and some exports) count from 1904-01-01 instead (B17). Serial
+    /// 0 is then 1904-01-01, which is serial 1462 in the 1900 system. Ignoring the flag puts every
+    /// date 4 years and 1 day early.
+    static func date(fromExcelSerial serial: Double, date1904: Bool = false) -> Date? {
+        let serial = date1904 ? serial + 1462 : serial
         guard serial > 0, serial < 2_958_466 else { return nil }  // year 9999 ceiling
         let corrected = serial >= 60 ? serial - 1 : serial
 
@@ -85,8 +107,14 @@ enum SpreadsheetCell {
     ///
     /// `dd/MM/yyyy` unambiguously, rather than the workbook's display format: the engine's date
     /// detection is then handed a shape it can prove rather than one it has to guess at.
-    static func displayString(forExcelSerial serial: Double, includesTime: Bool) -> String? {
-        guard let date = date(fromExcelSerial: serial) else { return nil }
+    ///
+    /// Workbook readers always pass `includesTime: false` (B16): a date column where some values
+    /// sit at exactly midnight rendered as a mix of `dd/MM/yyyy` and `dd/MM/yyyy HH:mm`, no single
+    /// format fit, and half the rows failed. The time of day is never used by the importer.
+    static func displayString(
+        forExcelSerial serial: Double, includesTime: Bool, date1904: Bool = false
+    ) -> String? {
+        guard let date = date(fromExcelSerial: serial, date1904: date1904) else { return nil }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone.current
@@ -94,7 +122,8 @@ enum SpreadsheetCell {
 
         guard includesTime else { return formatter.string(from: date) }
 
-        let fractionalDay = serial - serial.rounded(.down)
+        let shifted = date1904 ? serial + 1462 : serial
+        let fractionalDay = shifted - shifted.rounded(.down)
         let totalMinutes = Int((fractionalDay * 24 * 60).rounded())
         return String(format: "%@ %02d:%02d",
                       formatter.string(from: date), totalMinutes / 60, totalMinutes % 60)

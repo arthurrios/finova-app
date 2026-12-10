@@ -35,6 +35,12 @@ enum ImportError: Error, Equatable {
     /// contradicts itself and no single reading is right.
     case inconsistentDateFormat
     case cancelled
+    /// The PDF has a password and none was given. The screen asks for it (plan §7).
+    case pdfPasswordRequired
+    /// The password given did not open the PDF.
+    case pdfPasswordWrong
+    /// The PDF opened but no statement line could be read from it.
+    case pdfNoTransactions
 }
 
 extension ImportError {
@@ -65,6 +71,12 @@ extension ImportError {
             return "import.error.inconsistentDates".localized
         case .cancelled:
             return "import.error.cancelled".localized
+        case .pdfPasswordRequired:
+            return "import.error.pdfPasswordRequired".localized
+        case .pdfPasswordWrong:
+            return "import.error.pdfPasswordWrong".localized
+        case .pdfNoTransactions:
+            return "import.error.pdfNoTransactions".localized
         }
     }
 }

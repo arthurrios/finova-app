@@ -18,40 +18,72 @@ class ImportPlanner(
     rules: MerchantRuleSet = MerchantRuleSet(),
     categoryNames: Map<TransactionCategory, String> = emptyMap(),
     private val untitled: String = "Untitled transaction",
+    /** The one title every card bill payment row gets ("Pagamento de fatura"). */
+    private val billPaymentTitle: String = "Card bill payment",
 ) {
     private val duplicates = DuplicateIndex(existing)
     private val categorizer = DeterministicCategorizer(existing, rules, categoryNames)
 
-    fun plan(rows: List<SourceRow>, schema: ResolvedSchema, confidence: InferenceConfidence, source: ImportSource): ImportPlan {
+    /**
+     * @param columnCount the table's width: a row of another width is a failed [RowError.ShortRow]
+     *   (an unquoted delimiter, a cut line), shown rather than dropped. Null skips the check.
+     * @param fingerprintOf a row's identity when it is not the file-hash one: a PDF row is keyed by
+     *   its content, since a statement downloaded again has other bytes.
+     */
+    fun plan(
+        rows: List<SourceRow>,
+        schema: ResolvedSchema,
+        confidence: InferenceConfidence,
+        source: ImportSource,
+        columnCount: Int? = null,
+        fingerprintOf: ((SourceRow) -> String)? = null,
+        /** A PDF's kind: a fatura's installment rows lose their marker, and payment lines are found per kind. */
+        kind: com.arthurrios.finova.domain.importer.pdf.StatementKind? = null,
+    ): ImportPlan {
+        val isFatura = kind == com.arthurrios.finova.domain.importer.pdf.StatementKind.Fatura
         // The first of identical rows wins the slot; the rest are flagged but still imported.
         val seenInFile = HashMap<DuplicateIndex.Key, Int>()
+        // How many ledger rows of each key earlier file rows have already matched.
+        val consumed = HashMap<DuplicateIndex.Key, Int>()
         val numberUnproven = confidence.numberFormat.score < 0.9
         val signUnproven = confidence.signConvention.score < 0.6
         val dateUnproven = confidence.dateFormat.score < 0.6
 
         val planned = rows.map { row ->
-            val fingerprint = fingerprint(source.sha256, row.line, row.cells)
+            val fingerprint = fingerprintOf?.invoke(row) ?: fingerprint(source.sha256, row.line, row.cells)
             val warnings = mutableListOf<RowWarning>()
-            val parsed = parse(row, schema, warnings)
+            if (columnCount != null && row.cells.size != columnCount) {
+                return@map ImportRow(row.line, row.cells, fingerprint, null, Disposition.Failed(RowError.ShortRow(columnCount, row.cells.size)), null, warnings)
+            }
+            if (isBalanceLine(row, schema)) return@map ImportRow(row.line, row.cells, fingerprint, null, Disposition.BalanceRow, null, warnings)
+            val parsed = parse(row, schema, warnings, isFatura)
                 ?: return@map ImportRow(row.line, row.cells, fingerprint, null, Disposition.Failed(failureReason(row, schema)), null, warnings)
             if (numberUnproven) warnings += RowWarning.AmbiguousNumberFormat
-            if (parsed.title.installmentHint != null) warnings += RowWarning.InstallmentHintIgnored
             val type = if (parsed.signedCents > 0) TransactionType.Income else TransactionType.Expense
-            val suggestion = categorizer.categorize(parsed.title, type, parsed.bankCategory)
-            val disposition = classify(parsed, fingerprint, row.line, seenInFile, signUnproven, dateUnproven)
-            ImportRow(row.line, row.cells, fingerprint, parsed, disposition, suggestion, warnings)
+            // A fatura's charge with a marker becomes installments; everywhere else the marker is only shown.
+            if (parsed.title.installmentHint != null && !(isFatura && type == TransactionType.Expense)) warnings += RowWarning.InstallmentHintIgnored
+            var suggestion = categorizer.categorize(parsed.title, type, parsed.bankCategory)
+            var disposition = classify(parsed, fingerprint, row.line, seenInFile, consumed, signUnproven, dateUnproven, debitAndCreditBothSet(row, schema))
+            // A card-bill payment that would go in is left out by default (R7). Rows already out stay as they are.
+            if (disposition.isIncludedByDefault && CardBillPayment.isStatementPayment(parsed.title, type, isFatura)) {
+                disposition = Disposition.StatementPayment
+                if (isFatura) suggestion = CardBillPayment.faturaCategory(suggestion)
+            }
+            // One plain title, whatever the bank prints ("Pagamento em 12 SET"). The raw text stays.
+            val shown = if (disposition == Disposition.StatementPayment) parsed.copy(title = parsed.title.copy(title = billPaymentTitle)) else parsed
+            ImportRow(row.line, row.cells, fingerprint, shown, disposition, suggestion, warnings)
         }
         return ImportPlan(source, schema, confidence, planned)
     }
 
     // ---- Parsing one row -----------------------------------------------------------------------
 
-    private fun parse(row: SourceRow, schema: ResolvedSchema, warnings: MutableList<RowWarning>): ParsedRow? {
+    private fun parse(row: SourceRow, schema: ResolvedSchema, warnings: MutableList<RowWarning>, isFatura: Boolean = false): ParsedRow? {
         val rawDate = schema.column(ColumnRole.Date)?.let { row.cells.getOrNull(it) } ?: return null
         // A fused column carries the date and the description; the date is consumed, the rest kept.
         var fusedRemainder: String? = null
         val date = if (schema.dateColumnCarriesDescription) {
-            val leading = DateFieldParser.parseLeadingDate(rawDate) ?: return null
+            val leading = DateFieldParser.parseLeadingDate(rawDate, schema.dateFormat) ?: return null
             fusedRemainder = leading.remainder
             leading.date
         } else {
@@ -62,10 +94,34 @@ class ImportPlanner(
         // A real description column still wins; the fused remainder is the fallback.
         val rawTitle = schema.column(ColumnRole.Description)?.let { row.cells.getOrNull(it) }?.takeIf { it.isNotEmpty() }
             ?: fusedRemainder ?: ""
-        val cleaned = TitleCleaner.clean(rawTitle, untitled)
+        var cleaned = TitleCleaner.clean(rawTitle, untitled)
+        // R1: a fatura installment's title is the purchase alone ("Loja - Parcela 3/10" → "Loja").
+        if (isFatura && cleaned.installmentHint != null) {
+            InstallmentTitles.stripMarker(cleaned.title).takeIf { it.isNotEmpty() }?.let { cleaned = cleaned.copy(title = it) }
+        }
         if (cleaned.title.isEmpty()) warnings += RowWarning.TitleWasEmpty
         val bankCategory = schema.column(ColumnRole.Category)?.let { row.cells.getOrNull(it) }?.takeIf { it.isNotEmpty() }
         return ParsedRow(date, cents, cleaned, bankCategory)
+    }
+
+    /**
+     * A running-balance line ("SALDO DO DIA", "SALDO ANTERIOR"): the description starts with "saldo".
+     * With no description column, any text cell that does.
+     */
+    private fun isBalanceLine(row: SourceRow, schema: ResolvedSchema): Boolean {
+        fun saysBalance(text: String?) = text?.normalizedForSearch()?.trim()?.let { it == "saldo" || it.startsWith("saldo ") } == true
+        val description = cell(row, schema, ColumnRole.Description)
+        if (description != null) return saysBalance(description)
+        if (schema.dateColumnCarriesDescription) {
+            return saysBalance(cell(row, schema, ColumnRole.Date)?.let { DateFieldParser.parseLeadingDate(it, schema.dateFormat)?.remainder })
+        }
+        return row.cells.any { saysBalance(it) }
+    }
+
+    private fun debitAndCreditBothSet(row: SourceRow, schema: ResolvedSchema): Boolean {
+        if (schema.signConvention != SignConvention.SeparateDebitCredit) return false
+        fun filled(role: ColumnRole) = (cell(row, schema, role)?.let { AmountParser.parseOrNull(it, schema.numberFormat) }?.cents ?: 0L) != 0L
+        return filled(ColumnRole.Debit) && filled(ColumnRole.Credit)
     }
 
     private fun cell(row: SourceRow, schema: ResolvedSchema, role: ColumnRole) = schema.column(role)?.let { row.cells.getOrNull(it) }
@@ -77,6 +133,9 @@ class ImportPlanner(
                 val debit = amount(ColumnRole.Debit)
                 val credit = amount(ColumnRole.Credit)
                 when {
+                    // Both filled: the net movement, and the row waits for the user to say which it is.
+                    debit != null && debit.cents != 0L && credit != null && credit.cents != 0L ->
+                        (abs(credit.cents) - abs(debit.cents)).takeIf { it != 0L } ?: -abs(debit.cents)
                     debit != null && debit.cents != 0L -> { if (debit.wasRounded) warnings += RowWarning.AmountRounded; -abs(debit.cents) }
                     credit != null && credit.cents != 0L -> { if (credit.wasRounded) warnings += RowWarning.AmountRounded; abs(credit.cents) }
                     else -> null
@@ -85,8 +144,7 @@ class ImportPlanner(
             SignConvention.IndicatorColumn -> {
                 val parsed = amount(ColumnRole.Amount) ?: return null
                 if (parsed.wasRounded) warnings += RowWarning.AmountRounded
-                val flag = cell(row, schema, ColumnRole.DirectionFlag)?.trim()?.uppercase()
-                if (flag == "D" || flag == "-" || flag == "DEBITO") -abs(parsed.cents) else abs(parsed.cents)
+                if (DirectionFlags.isDebit(cell(row, schema, ColumnRole.DirectionFlag))) -abs(parsed.cents) else abs(parsed.cents)
             }
             SignConvention.NegativeIsExpense -> amount(ColumnRole.Amount)?.also { if (it.wasRounded) warnings += RowWarning.AmountRounded }?.cents
             SignConvention.PositiveIsExpense -> amount(ColumnRole.Amount)?.also { if (it.wasRounded) warnings += RowWarning.AmountRounded }?.let { -it.cents }
@@ -95,7 +153,7 @@ class ImportPlanner(
 
     private fun failureReason(row: SourceRow, schema: ResolvedSchema): RowError {
         val rawDate = cell(row, schema, ColumnRole.Date) ?: return RowError.MissingField(ColumnRole.Date)
-        val dateReads = if (schema.dateColumnCarriesDescription) DateFieldParser.parseLeadingDate(rawDate) != null
+        val dateReads = if (schema.dateColumnCarriesDescription) DateFieldParser.parseLeadingDate(rawDate, schema.dateFormat) != null
             else DateFieldParser.parse(rawDate, schema.dateFormat) != null
         if (!dateReads) return RowError.UnparseableDate(rawDate)
         // The amount cell this row was read from, whichever shape the file has.
@@ -118,21 +176,38 @@ class ImportPlanner(
         fingerprint: String,
         line: Int,
         seenInFile: HashMap<DuplicateIndex.Key, Int>,
+        consumed: HashMap<DuplicateIndex.Key, Int>,
         signUnproven: Boolean,
         dateUnproven: Boolean,
+        bothSet: Boolean = false,
     ): Disposition {
         // Tier 0: this exact row came in before.
         if (fingerprint in alreadyImported) return Disposition.AlreadyImported
+        // A row with money in both columns: which one it is cannot be guessed.
+        if (bothSet) return Disposition.NeedsDecision(RowDecision.DebitAndCreditBothSet)
         // Open file-level questions outrank dedupe: a duplicate badge means nothing on an inverted sign.
         if (dateUnproven) return Disposition.NeedsDecision(RowDecision.AmbiguousDate)
         if (signUnproven) return Disposition.NeedsDecision(RowDecision.AmbiguousSign)
 
-        val key = DuplicateIndex.Key(parsed.date, parsed.signedCents, parsed.title.title.normalizedForSearch())
+        val key = DuplicateIndex.Key(parsed.date, parsed.signedCents, parsed.title.title.normalizedForSearch(), DuplicateIndex.installmentKey(parsed.title.installmentHint))
+        // Tier 1: an exact match in the ledger, COUNT-aware and BEFORE the in-file twin check. Each
+        // file row uses up one matching ledger row: two coffees in the ledger and the same two in
+        // a new export are both duplicates, and only a third is new.
+        val ledgerMatches = duplicates.exactMatches(key)
+        val used = consumed[key] ?: 0
+        if (used < ledgerMatches.size) {
+            consumed[key] = used + 1
+            return Disposition.DuplicateExact(ledgerMatches[used])
+        }
+        // Past the ledger's count: a real new row, so the fuzzy pass (which would find the same
+        // ledger twins) is skipped.
+        if (ledgerMatches.isNotEmpty()) {
+            seenInFile.putIfAbsent(key, line)
+            return Disposition.Insert
+        }
         // Tier 3: a twin earlier in the file.
         seenInFile[key]?.let { return Disposition.DuplicateInFile(it) }
         seenInFile[key] = line
-        // Tier 1: an exact match in the ledger.
-        duplicates.exactMatch(key)?.let { return Disposition.DuplicateExact(it) }
         // Tier 2: same amount, a few days apart, similar title.
         duplicates.fuzzyMatch(parsed.date, parsed.signedCents, parsed.title.title)?.let { return Disposition.DuplicateLikely(it.first, it.second) }
         return Disposition.Insert

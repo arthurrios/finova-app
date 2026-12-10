@@ -78,6 +78,15 @@ class FinanceRepository(
 
     suspend fun addAll(transactions: List<Transaction>): List<Long> = db.transactions().insertAll(transactions.map { it.toEntity() })
 
+    /** The weekend rule new statements' due dates follow. */
+    fun statementRule(): BusinessDayRule = defaultRule()
+
+    /**
+     * Routes card rows without a statement, brings every statement total up to date and removes
+     * statements nothing points at. An import runs it after its last write and after an undo.
+     */
+    suspend fun settle() = db.withTransaction { settleCardRows() }
+
     /**
      * Removes rows a statement import created, for an undo. Plain rows (what an import writes) go in
      * one statement; a row the user since put on a card or into a series takes the full delete path.

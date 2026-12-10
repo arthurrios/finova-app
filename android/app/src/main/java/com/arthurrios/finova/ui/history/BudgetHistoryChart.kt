@@ -5,6 +5,9 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -17,6 +20,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -73,8 +78,14 @@ fun BudgetHistoryChart(
     val currentColumns by rememberUpdatedState(columns)
     val currentSelect by rememberUpdatedState(onSelect)
 
-    // Percent labels only while they have room: twelve columns on a phone are narrower than "112%".
-    val showsPercent = !compact && columns.size <= 6
+    // A percent over a bar only where its column has room for it: measured against the column, never
+    // decided by counting columns. Twelve columns on a tablet are wide; "1250%" needs more than "98%".
+    val percentStyle = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+    val density = LocalDensity.current
+    val percentGapPx = with(density) { PERCENT_LABEL_GAP.toPx() }
+    var widthPx by remember { mutableIntStateOf(0) }
+    fun percentFits(percent: Int, band: Float) =
+        measurer.measure("$percent%", percentStyle).size.width + percentGapPx <= band
     val barRatio = if (columns.size <= 6) 0.5f else 0.62f
     val maxValue = maxOf(
         months.maxOfOrNull { maxOf(it.planned, it.spent) } ?: 0L,
@@ -82,14 +93,18 @@ fun BudgetHistoryChart(
         1L,
     )
     // Head room for the percent labels and for the band's name.
-    val yTop = maxValue * (if (showsPercent || forecast.isNotEmpty()) 1.2 else 1.06)
+    // Sized for the widest band the chart can have (no amount axis), so a label that fits never lacks
+    // head room.
+    val roughBand = if (columns.isEmpty()) 0f else widthPx.toFloat() / columns.size
+    val anyPercent = !compact && months.any { m -> m.percentUsed?.let { percentFits(it, roughBand) } ?: false }
+    val yTop = maxValue * (if (anyPercent || forecast.isNotEmpty()) 1.2 else 1.06)
     val ticks = if (compact) emptyList() else niceTicks(yTop)
 
     val axisStyle = TextStyle(fontSize = 10.sp, color = FinovaColors.Gray400)
     val axisLabels = if (valuesHidden) emptyList() else ticks.map { Money.compact(it.toLong(), currencyCode) }
     val axisWidthPx = axisLabels.maxOfOrNull { measurer.measure(it, axisStyle).size.width } ?: 0
 
-    var gesture = modifier.semantics { contentDescription?.let { this.contentDescription = it } }
+    var gesture = modifier.onSizeChanged { widthPx = it.width }.semantics { contentDescription?.let { this.contentDescription = it } }
     if (!compact) {
         // A tap selects a month; a sideways drag scrubs across months, as on iOS. Sideways only, so the
         // screen still scrolls up and down over the chart.
@@ -181,7 +196,7 @@ fun BudgetHistoryChart(
                 val height = 2.dp.toPx()
                 drawRect(FinovaColors.Gray600, Offset(centre - tickWidth / 2, y(month.planned) - height / 2), Size(tickWidth, height))
             }
-            if (showsPercent) month.percentUsed?.let { percent ->
+            if (!compact) month.percentUsed?.takeIf { percentFits(it, band) }?.let { percent ->
                 val layout = measurer.measure(
                     "$percent%",
                     TextStyle(
@@ -272,6 +287,9 @@ private fun column(x: Float, left: Float, width: Int, columns: List<YearMonth>):
     val index = floor((x - left) / band).toInt()
     return columns.getOrNull(index)
 }
+
+/** The least space between two percent labels side by side, as on iOS. */
+private val PERCENT_LABEL_GAP = 6.dp
 
 /** Where the bars start: after the amount scale and a gap, or at the edge with no scale. */
 private fun plotLeft(axisWidthPx: Int, gapPx: Float) = if (axisWidthPx > 0) axisWidthPx + gapPx else 0f

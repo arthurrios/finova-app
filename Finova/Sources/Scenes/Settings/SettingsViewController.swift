@@ -41,6 +41,10 @@ final class SettingsViewController: UIViewController {
             guard let self else { return }
             AdsManager.shared.presentPrivacyOptions(from: self)
         }
+        #if DEMO
+        contentView.onDemoAccountModeTap = { [weak self] mode in self?.confirmDemoAccountSwitch(to: mode) }
+        contentView.onDemoClearEmptyTap = { [weak self] in self?.confirmClearEmptyDemoAccount() }
+        #endif
     }
 
     /// Ads (1.7.0): the settings ad card and the "Privacy choices" row.
@@ -309,6 +313,40 @@ extension SettingsViewController: SettingsViewModelDelegate {
         }
     }
 }
+
+#if DEMO
+// MARK: - Demo account (Nituva Demo only)
+/// Every action here wipes the demo ledger, so each one asks first. DEMO build only, never DEBUG.
+extension SettingsViewController {
+
+    fileprivate func confirmDemoAccountSwitch(to mode: DemoSeedGenerator.AccountMode) {
+        let prefix = mode == .empty ? "settings.demoAccount.confirm.empty" : "settings.demoAccount.confirm.sample"
+        confirmDemoWipe(prefix: prefix) {
+            DemoSeedGenerator.switchAccount(to: mode)
+        }
+    }
+
+    fileprivate func confirmClearEmptyDemoAccount() {
+        guard DemoSeedGenerator.accountMode == .empty else { return }
+        confirmDemoWipe(prefix: "settings.demoAccount.confirm.clear") {
+            DemoSeedGenerator.clearEmptyAccount()
+        }
+    }
+
+    private func confirmDemoWipe(prefix: String, perform: @escaping () -> Void) {
+        let alert = UIAlertController(
+            title: "\(prefix).title".localized, message: "\(prefix).message".localized,
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "common.cancel".localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: "\(prefix).button".localized, style: .destructive) { [weak self] _ in
+            // The wipe ends by restarting from the splash; keep taps out until then.
+            self?.view.isUserInteractionEnabled = false
+            perform()
+        })
+        present(alert, animated: true)
+    }
+}
+#endif
 
 // MARK: - Currency Picker
 extension SettingsViewController {

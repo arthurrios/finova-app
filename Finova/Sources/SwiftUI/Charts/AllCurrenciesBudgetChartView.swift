@@ -142,12 +142,14 @@ struct AllCurrenciesBudgetChartView: View {
             .accessibilityHidden(true)
         }
 
-        if month.isOver, let percent = month.percentUsed {
+        if month.isOver, let percent = month.percentUsed,
+            BudgetChartStyle.percentLabelFits(percent, in: plotRect, columns: anchors.count)
+        {
             PointMark(x: .value("Month", x), y: .value("Amount", max(month.totalUsed, month.totalBudget)))
                 .opacity(0)
                 .annotation(position: .top, spacing: 4) {
                     Text(verbatim: "\(percent)%")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(Font(BudgetChartStyle.percentFont))
                         .foregroundStyle(Color(Colors.mainRed))
                         .fixedSize()
                 }

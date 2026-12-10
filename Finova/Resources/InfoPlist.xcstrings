@@ -8,49 +8,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Finova shows a few ads to stay free. Allowing tracking makes them more relevant to you. Your financial data is never shared."
+            "value" : "Nituva shows a few ads to stay free. Allowing tracking makes them more relevant to you. Your financial data is never shared."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Finova mostra alguns anúncios para continuar gratuito. Permitir o rastreamento deixa os anúncios mais relevantes para você. Seus dados financeiros nunca são compartilhados."
-          }
-        }
-      }
-    },
-    "CFBundleDisplayName" : {
-      "comment" : "Bundle display name",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Finova"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Finova"
-          }
-        }
-      }
-    },
-    "CFBundleName" : {
-      "comment" : "Bundle name",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Finova"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Finova"
+            "value" : "O Nituva mostra alguns anúncios para continuar gratuito. Permitir o rastreamento deixa os anúncios mais relevantes para você. Seus dados financeiros nunca são compartilhados."
           }
         }
       }

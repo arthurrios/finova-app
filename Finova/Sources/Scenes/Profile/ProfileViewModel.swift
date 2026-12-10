@@ -17,7 +17,7 @@ final class ProfileViewModel {
     var appVersion: String {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
-        return "Finova v\(version) (\(build))"
+        return "Nituva v\(version) (\(build))"
     }
 
     func loadUserData() {

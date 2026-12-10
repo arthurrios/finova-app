@@ -336,6 +336,10 @@ final class ImportRollbackTests: XCTestCase {
             TransactionTestFixtures.makeTransactionModel(title: "Back from the dead", amount: 1000))
         db.executeSyncUpdate("UPDATE Transactions SET uuid = ? WHERE id = ?;",
                              textBindings: [resurrected], intBindings: [localId])
+        // The cloud copy carries the fields it was pushed with, so it still has the batch's stamp.
+        let stamp = Int(try XCTUnwrap(batchRepo.fetch(uuid: batch.uuid)?.appliedAt).timeIntervalSince1970)
+        db.executeSyncUpdate("UPDATE Transactions SET updated_at = ? WHERE id = ?;",
+                             intBindings: [stamp, localId])
         // Written straight through `db`, bypassing the repository that would normally invalidate its
         // static cache — so the cache still holds the post-rollback empty ledger until told otherwise.
         TransactionRepository.invalidateCache()
@@ -362,5 +366,72 @@ final class ImportRollbackTests: XCTestCase {
         }
         XCTAssertTrue(batchRepo.importedRowFingerprints().isEmpty,
                       "re-importing rows you undid is a change of mind, not a duplicate")
+    }
+
+    // MARK: - B13: an undo whose delete fails part way
+
+    func testB13FailedDeleteKeepsTheBatchUndoableAndReportsTheRowsLeft() throws {
+        struct DeleteFailed: Error {}
+        let batch = try applyBatch(10)
+        let failing = ImportRollbackService(
+            db: db, transactionRepo: txRepo, batchRepo: batchRepo, isSyncInProgress: { false },
+            deleteRows: { [txRepo] ids in
+                try txRepo!.deleteBatch(ids: Array(ids.prefix(4)))
+                throw DeleteFailed()
+            })
+
+        guard case .incomplete(let report, let remaining) = failing.rollback(batchUuid: batch.uuid) else {
+            return XCTFail("a failed delete must not report success")
+        }
+        XCTAssertEqual(remaining, 6)
+        XCTAssertEqual(report.totalRemoved, 4)
+        XCTAssertEqual(liveCount(batch.uuid), 6)
+
+        let after = try XCTUnwrap(batchRepo.fetch(uuid: batch.uuid))
+        XCTAssertEqual(after.status, .applied, "the batch stays undoable")
+        XCTAssertEqual(after.rowsRemoved, 4)
+
+        guard case .completed = rollbackService().rollback(batchUuid: batch.uuid) else {
+            return XCTFail("a second undo finishes the job")
+        }
+        XCTAssertEqual(liveCount(batch.uuid), 0)
+        XCTAssertEqual(batchRepo.fetch(uuid: batch.uuid)?.rowsRemoved, 10)
+        XCTAssertEqual(batchRepo.fetch(uuid: batch.uuid)?.status, .rolledBack)
+    }
+
+    // MARK: - B18: the orphan sweep and deferred undo
+
+    func testB18OrphanSweepKeepsRowsTheUserChoseToKeep() throws {
+        let batch = try applyBatch(5)
+        let victim = try XCTUnwrap(db.fetchImportedRowStates(importBatchUuid: batch.uuid).first)
+        editByHand(victim.id)
+
+        guard case .completed(let report) = rollbackService().rollback(batchUuid: batch.uuid) else {
+            return XCTFail("expected .completed")
+        }
+        XCTAssertEqual(report.editedKept, 1)
+
+        XCTAssertEqual(ImportOrphanSweep.runIfNeeded(db: db, transactionRepo: txRepo), 0,
+                       "a row kept on purpose is not an orphan")
+        XCTAssertEqual(liveCount(batch.uuid), 1)
+    }
+
+    func testB18HistoryRefreshRunsTheDeferredUndoAndTheSweep() throws {
+        let batch = try applyBatch(5)
+        XCTAssertEqual(rollbackService(syncInProgress: true).rollback(batchUuid: batch.uuid), .deferred)
+        XCTAssertEqual(liveCount(batch.uuid), 5)
+
+        var sweeps = 0
+        let history = ImportHistoryViewModel(
+            batchRepo: batchRepo, rollbackService: rollbackService(), transactionRepo: txRepo,
+            orphanSweep: { [db, txRepo] in
+                sweeps += 1
+                ImportOrphanSweep.runIfNeeded(db: db!, transactionRepo: txRepo)
+            })
+        history.refresh()
+
+        XCTAssertEqual(liveCount(batch.uuid), 0, "the deferred undo ran")
+        XCTAssertEqual(batchRepo.fetch(uuid: batch.uuid)?.status, .rolledBack)
+        XCTAssertEqual(sweeps, 1)
     }
 }

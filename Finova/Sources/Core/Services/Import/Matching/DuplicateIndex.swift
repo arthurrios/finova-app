@@ -25,7 +25,9 @@ struct MatchKey: Hashable {
 
 struct DuplicateIndex {
 
-    private var exact: [MatchKey: Int] = [:]
+    /// Every ledger row per key, oldest id first. A key can hold twins: two R$ 8,00 coffees on one
+    /// day. Count-aware matching (B5) needs all of them, not the last one written.
+    private var exact: [MatchKey: [Int]] = [:]
     /// Bucketed by (day, signed cents) so the ±3-day fuzzy scan touches a handful of rows rather
     /// than the whole ledger.
     private var byDayAndAmount: [Int: [(id: Int, dayStart: Int, title: String, tokens: Set<String>)]] = [:]
@@ -41,13 +43,26 @@ struct DuplicateIndex {
             guard let id = transaction.id else { continue }
             let day = Self.dayStart(of: transaction.date)
             let signed = Self.signedCents(amount: transaction.amount, type: transaction.type)
-            let normalized = transaction.title.normalizedForSearch()
+            let normalized = Self.ledgerKeyTitle(transaction)
 
-            exact[MatchKey(dayStart: day, signedCents: signed, normalizedTitle: normalized)] = id
+            exact[MatchKey(dayStart: day, signedCents: signed, normalizedTitle: normalized), default: []]
+                .append(id)
             byDayAndAmount[signed, default: []].append(
                 (id: id, dayStart: day, title: transaction.title,
                  tokens: TitleSimilarity.tokens(of: transaction.title)))
         }
+    }
+
+    /// B6: the ledger side of the exact key. The installment marker comes from the row's series
+    /// fields when both are set, else from a trailing " n/m" in its title, which is then cut from
+    /// the title part. Same shape as `ImportPlanner.exactMatchTitle`.
+    static func ledgerKeyTitle(_ transaction: Transaction) -> String {
+        let split = TitleCleaner.splitInstallmentMarker(transaction.title)
+        let index = transaction.installmentNumber ?? split.hint?.index
+        let total = transaction.totalInstallments ?? split.hint?.total
+        let base = (split.hint != nil ? split.base : transaction.title).normalizedForSearch()
+        guard let index, let total, total > 1 else { return base }
+        return "\(base)#\(index)/\(total)"
     }
 
     /// `Calendar.startOfDay`, never `epoch / 86400`: integer division truncates toward zero, so a
@@ -63,7 +78,13 @@ struct DuplicateIndex {
     }
 
     func exactMatch(dayStart: Int, signedCents: Int, normalizedTitle: String) -> Int? {
-        exact[MatchKey(dayStart: dayStart, signedCents: signedCents, normalizedTitle: normalizedTitle)]
+        exactMatches(MatchKey(dayStart: dayStart, signedCents: signedCents,
+                              normalizedTitle: normalizedTitle)).first
+    }
+
+    /// All ledger rows with this exact key.
+    func exactMatches(_ key: MatchKey) -> [Int] {
+        exact[key] ?? []
     }
 
     /// Same amount to the cent, within a few days, and a similar title.

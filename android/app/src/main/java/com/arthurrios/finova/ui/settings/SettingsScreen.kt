@@ -78,7 +78,7 @@ import com.arthurrios.finova.ui.theme.Spacing
  * Statement import is not ready to ship. This row is its only way in, so turning this on brings the
  * whole feature back; the screens, the engine and their tables stay in the app.
  */
-private const val STATEMENT_IMPORT_ENABLED = false
+private const val STATEMENT_IMPORT_ENABLED = true
 
 /** Port of SettingsView: security, preferences, notifications, about and account. */
 @OptIn(ExperimentalMaterial3Api::class)

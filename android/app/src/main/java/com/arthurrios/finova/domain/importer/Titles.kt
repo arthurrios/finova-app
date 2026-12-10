@@ -191,23 +191,31 @@ object TitleSimilarity {
  * amount: without the sign a refund matches the charge it refunds, and one of the two vanishes.
  */
 class DuplicateIndex(existing: List<Transaction>) {
-    data class Key(val day: LocalDate, val signedCents: Long, val normalizedTitle: String)
+    /**
+     * [installment] is the `n/m` marker ("2/10") or null. Card files date every installment on the
+     * purchase day, so without it "MAGALU 2/10" is an exact duplicate of last month's "MAGALU 1/10".
+     */
+    data class Key(val day: LocalDate, val signedCents: Long, val normalizedTitle: String, val installment: String? = null)
 
     private class Candidate(val id: Long, val day: LocalDate, val title: String, val tokens: Set<String>)
 
-    private val exact = HashMap<Key, Long>()
+    /** Every ledger row per key, in id order: two identical coffees are two rows, not one. */
+    private val exact = HashMap<Key, MutableList<Long>>()
     private val byAmount = HashMap<Long, MutableList<Candidate>>()
 
     init {
         for (transaction in existing) {
             val signed = signedCents(transaction.amount, transaction.type)
-            exact[Key(transaction.date, signed, transaction.title.normalizedForSearch())] = transaction.id
+            exact.getOrPut(ledgerKey(transaction, signed)) { mutableListOf() }.add(transaction.id)
             byAmount.getOrPut(signed) { mutableListOf() }
                 .add(Candidate(transaction.id, transaction.date, transaction.title, TitleSimilarity.tokens(transaction.title)))
         }
     }
 
-    fun exactMatch(key: Key): Long? = exact[key]
+    fun exactMatch(key: Key): Long? = exact[key]?.firstOrNull()
+
+    /** All ledger rows with this key, so each file row can use up one of them. */
+    fun exactMatches(key: Key): List<Long> = exact[key].orEmpty()
 
     /**
      * The same amount to the cent, within [FUZZY_DAY_WINDOW] days, and a similar title. The amount
@@ -227,6 +235,33 @@ class DuplicateIndex(existing: List<Transaction>) {
     }
 
     companion object {
+        /** A trailing `n/m`, as [TitleCleaner] strips it. */
+        private val TrailingInstallment = Regex("""\s+(\d{1,2})\s*/\s*(\d{1,2})\s*$""")
+
+        fun installmentKey(hint: Pair<Int, Int>?): String? = hint?.let { "${it.first}/${it.second}" }
+
+        /**
+         * A ledger row's key. Its installment comes from the series fields when it has them, else
+         * from a trailing `n/m` in its title (an import writes it there), which is then cut from the
+         * title part.
+         */
+        fun ledgerKey(transaction: Transaction, signed: Long = signedCents(transaction.amount, transaction.type)): Key {
+            var title = transaction.title
+            var hint: Pair<Int, Int>? = null
+            TrailingInstallment.find(title)?.let { match ->
+                val index = match.groupValues[1].toInt()
+                val total = match.groupValues[2].toInt()
+                if (total > 1 && index in 1..total) {
+                    hint = index to total
+                    title = title.removeRange(match.range).trim()
+                }
+            }
+            val number = transaction.installmentNumber
+            val total = transaction.totalInstallments
+            if (number != null && total != null) hint = number to total
+            return Key(transaction.date, signed, title.normalizedForSearch(), installmentKey(hint))
+        }
+
         /** Three days: a purchase posting on the Monday after a weekend. Wider starts matching different rows. */
         const val FUZZY_DAY_WINDOW = 3L
 

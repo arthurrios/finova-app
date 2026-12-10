@@ -1,2 +1,3 @@
 .firebase/
 firebase-debug.log
+public/limpar-pdf/mupdf-wasm.wasm
