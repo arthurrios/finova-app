@@ -113,6 +113,17 @@ class AppContainer(private val context: Context) {
         return repo
     }
 
+    /**
+     * Starts the category catalog at launch, so a screen that opens first (a restore after the
+     * process was killed, a tapped notification) shows custom, hidden and renamed categories, not
+     * only the 27 defaults. Signed out, nothing starts: no account to read, and the dashboard
+     * starts it after sign-in. A build without Firebase always uses the local account.
+     */
+    fun startCategoriesIfSignedIn() {
+        val noFirebase = com.google.firebase.FirebaseApp.getApps(context).isEmpty()
+        if (noFirebase || authRepository.currentUser() != null) categoryRepository()
+    }
+
     /** Deletes this account's data on this phone: its database, photo, tags and saved details. */
     fun clearLocalData(uid: String) {
         databases.close()
@@ -137,6 +148,7 @@ class FinovaApplication : Application() {
         super.onCreate()
         // PDFBox reads its fonts and glyph lists from the APK's assets; once, before any PDF opens.
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
+        container.startCategoriesIfSignedIn()
         com.arthurrios.finova.notifications.DailyNotificationWorker.schedule(this)
     }
 }
