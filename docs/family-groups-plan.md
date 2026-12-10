@@ -239,13 +239,16 @@ Members:
 There is no "view" switch: every member's phone holds the whole group, so hiding would only be
 cosmetic. The old "View credit cards" switch is dropped.
 
-### 9.2 Presets (the old four, mapped; every switch can be changed after)
+### 9.2 Presets (three; every switch can be changed after)
+
+Arthur dropped "Can add" (2026-12-10): it had the same switches as Member default. Members are
+saved as switches, never as a preset name, so one set up with "Can add" reads as Member default.
+
 
 | Preset | What it allows |
 |---|---|
 | View only | nothing |
 | Member default (**default for a new member**) | transactions and budgets/allocations: create, edit own, delete own |
-| Can add | the same as Member default now (the old one differed only by "view cards", which is gone) |
 | Full access | every data switch + invite + remove |
 
 The old permission keys (`canCreateTransactions`, ...) are not read. They only lived in the old

@@ -144,7 +144,7 @@ final class GroupRulesTests: XCTestCase {
     }
 
     func testInviteNeedsOwnerOrSwitch() {
-        XCTAssertEqual(decide(.invite, me: bia, bia: .canAdd), .denied(.noPermission))
+        XCTAssertEqual(decide(.invite, me: bia, bia: .memberDefault), .denied(.noPermission))
         XCTAssertEqual(decide(.invite, me: bia, bia: .fullAccess), .allowed)
         XCTAssertEqual(decide(.invite, me: owner), .allowed)
     }
@@ -152,7 +152,6 @@ final class GroupRulesTests: XCTestCase {
     // MARK: - Presets and wire
 
     func testPresets() {
-        XCTAssertEqual(GroupPermissions.canAdd, .memberDefault, "view cards is gone, so the two match")
         for kind in GroupDataKind.allCases {
             for action in GroupDataAction.allCases {
                 XCTAssertFalse(GroupPermissions.viewOnly.allows(action, on: kind))
@@ -169,12 +168,18 @@ final class GroupRulesTests: XCTestCase {
         custom.canRemoveMembers = true
         custom.publishesPersonalLedger = true
         XCTAssertEqual(GroupPermissions.fromJSON(custom.asJSON), custom)
-        for preset in [GroupPermissions.viewOnly, .memberDefault, .canAdd, .fullAccess] {
+        for preset in [GroupPermissions.viewOnly, .memberDefault, .fullAccess] {
             XCTAssertEqual(GroupPermissions.fromJSON(preset.asJSON), preset)
         }
         XCTAssertEqual(GroupPermissions.fromJSON(#"{"transactions.create":true,"future.switch":true}"#),
                        only(.create, on: .transactions))
         XCTAssertEqual(GroupPermissions.fromJSON("not json"), .viewOnly)
+    }
+
+    func testOldCanAddSwitchesReadAsMemberDefault() {
+        // A member saved with the old "Can add" preset carries exactly these switches.
+        let canAdd = #"{"transactions.create":true,"transactions.editOwn":true,"transactions.deleteOwn":true,"budgets.create":true,"budgets.editOwn":true,"budgets.deleteOwn":true}"#
+        XCTAssertEqual(GroupPermissions.fromJSON(canAdd), .memberDefault)
     }
 
     func testSwitchOffRemovesIt() {
@@ -193,7 +198,7 @@ final class GroupRulesTests: XCTestCase {
     }
 
     func testTransparentModeDefaultsOff() {
-        for preset in [GroupPermissions.viewOnly, .memberDefault, .canAdd, .fullAccess] {
+        for preset in [GroupPermissions.viewOnly, .memberDefault, .fullAccess] {
             XCTAssertFalse(preset.publishesPersonalLedger)
         }
         XCTAssertFalse(GroupPermissions.fromJSON("{}").publishesPersonalLedger)

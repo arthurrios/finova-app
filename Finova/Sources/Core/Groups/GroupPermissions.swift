@@ -66,9 +66,11 @@ struct GroupPermissions: Equatable {
     private static let allData = Dictionary(uniqueKeysWithValues:
         GroupDataKind.allCases.map { ($0, Set(GroupDataAction.allCases)) })
 
-    // The four presets of the old groups code, mapped onto the new switches. The old "own budgets"
-    // and "own allocations" switches become the one budgets kind; the old "view cards" switch is
-    // gone (every member's phone holds the whole group), so Can add now equals Member default.
+    // Three presets (Arthur, 2026-12-10), from the old groups code, mapped onto the new switches.
+    // The old "own budgets" and "own allocations" switches become the one budgets kind. The old
+    // "Can add" preset is dropped: without "view cards" it had the same switches as Member default.
+    // A member's switches are saved, never a preset name, so a member set up with "Can add" keeps
+    // working: its saved switches are Member default's.
 
     static let viewOnly = GroupPermissions()
 
@@ -77,8 +79,6 @@ struct GroupPermissions: Equatable {
         .transactions: [.create, .editOwn, .deleteOwn],
         .budgets: [.create, .editOwn, .deleteOwn],
     ])
-
-    static let canAdd = memberDefault
 
     static let fullAccess = GroupPermissions(data: allData, canInvite: true, canRemoveMembers: true)
 
