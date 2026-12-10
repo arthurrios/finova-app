@@ -78,10 +78,16 @@ A case passes when all of this is true:
 
 ## 4. How the tests are driven
 
-The app gets a debug-only command channel: a URL scheme, `finova-debug://sync/...`.
-A script on the Mac sends commands with `xcrun simctl openurl <device> <url>`, and reads the
-dumps from the app's folder with `xcrun simctl get_app_container <device> <bundle id> data`.
+The app gets a debug-only command channel (built in step 5): a file. A script on the Mac finds
+the app's folder with `xcrun simctl get_app_container <device> <bundle id> data` and writes one
+command line into `Documents/sync-debug/command.txt` (for example `sync-now`). The app reads it
+within a second, deletes it, runs it and writes `Documents/sync-debug/result.json`. `dump` and
+`cloud-dump` write `dump.json` and `cloud-dump.json` there. A file was chosen over a URL scheme
+so nothing in Info.plist reaches Release builds.
 No taps on the screen are needed, so the tests are repeatable.
+
+Built so far: `enable`, `disable`, `pause`, `resume`, `sync-now`, `confirm-deletes`, `dump`,
+`cloud-dump`, `wipe-cloud`, `edit`, `delete`. The others in the table below come next.
 
 | Command | What it does |
 |---|---|

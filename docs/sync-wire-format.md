@@ -346,3 +346,15 @@ Room version 9, `Migration8To9`. Code: `data/db/SyncFieldClocks.kt`, `Migration8
   49 child rows derived, 0 clock rows, 36 triggers, one `pre-migration` backup.
   Device test `SyncMigrationDeviceTest` (5 tests) builds a version 8 file from `8.json`.
 - **Not proven:** SQLite 3.18 (Android 8, minSdk 26). There is no API 26 emulator here.
+
+### 7.4 As built on iOS (step 5, 2026-12-10)
+
+- **Yes/no columns:** columns named `is_*`, `has_*` and `fx_is_received` travel as `true` / `false`.
+  All other integer columns travel as integers. Android must map the same columns the same way.
+- **Month values on the wire** are, for now, what iOS stores (the month anchor, epoch seconds).
+  iOS ↔ iOS is fine. Before Android joins (step 8), the wire value becomes `yyyymm` on both apps.
+- **`SyncExtraFields (tbl, uuid, field, value)`**: fields and tables this app does not know, kept as
+  JSON and sent again with the row (section 1: a device never drops a field it does not know).
+- **`SyncCloudRecords (name, system_fields)`**: the CloudKit change tag of each record (a cache).
+- **`SyncState` keys** for sync runs carry the account: `sync_pull_token:<account>`,
+  `sync_first_pull_done:<account>`. Another login on the same device starts from zero.

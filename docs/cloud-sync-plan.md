@@ -549,6 +549,39 @@ New features ship as minor versions (x.y.0).
 - Run all cases on the iPhone + iPad simulators with the test Apple ID.
 - **Risk: low for users** (hidden). Risk: CloudKit behaves differently from the fake.
   Fix: the by-hand runs in section 6.
+- **As built, part 1 (2026-12-10): code and unit tests. Not run against CloudKit yet.**
+  - `DatabaseSyncStore` (`Core/Sync`): the `SyncLocalStore` on the real database. Values are the
+    stored columns (`is_*`, `has_*`, `fx_is_received` travel as yes/no; `is_deleted` as `_deleted`).
+    Clock of a field = max(own row, `*` row). Inbound rows are written with `applying = 1`, in one
+    transaction with their clocks and the pull token; then uuid links get local ids. Unknown fields
+    and tables go to `SyncExtraFields` and are sent again. Only rows with `user_id` = the account
+    are read, counted or sent (C12). Rows from before sync get one `*` clock after the first full
+    pull and go out. The SQL clock moves past every clock a run saw (24-hour guard).
+  - `CloudKitSyncCloud` (`Core/Sync`): `CKSyncEngine`, `automaticallySync = false`, container
+    `iCloud.com.arthurrios.FinanceApp.sync`, zone `FinovaSync`, records as in the wire format
+    section 6. The pull token is the engine's state. A save conflict merges the server copy and
+    ours field by field by clock, then sends again. No record is ever deleted. A deleted zone makes
+    every row go out again with the clocks it has (no new clocks). System fields are cached in
+    `SyncCloudRecords`.
+  - `SyncController` (`#if DEBUG` only): off until the hidden switch is on, and runs only when the
+    Nituva login's email starts with `sync-test`. Runs at launch, on foreground, 3 s after a local
+    edit, and every 30 s (no push yet; push is part of step 6). Follow-up jobs after an apply:
+    cache reset, notification reconcile, screen refresh.
+  - Debug builds use `Finova/FinovaDebug.entitlements` (CloudKit **Development**). Release and Demo
+    have no iCloud. This is checked by a **unit test, not a build step** (the e2e plan asked for a
+    build check): it reads the entitlements files and the project's Debug/Release settings.
+    The App ID already has iCloud with the new container (Arthur, 2026-12-09). A Debug build on a
+    real device needs a fresh development profile with it (Xcode makes one with automatic signing).
+  - Command channel: a file, not a URL scheme (no Info.plist change reaches Release). See the
+    e2e test plan section 4.
+  - Tests: `DatabaseSyncStoreTests`, two real database files and a fake cloud that merges like
+    CloudKit: round trip, C1, C2, C4, links, rows from before sync, unknown fields, C12, record format.
+  - Scripts: `scripts/sync-e2e/cmd.sh` sends one command to a simulator and waits for the answer;
+    `scripts/sync-e2e/compare.py` compares dumps. `compare.py` was checked on sample files.
+    **`cmd.sh` has not run on a simulator yet** (it needs the signed-in test setup).
+- **Left for part 2:** the runs on the simulators with the test Apple ID (Arthur signs in), a
+  script that runs a whole case, the commands `seed`, `clock`, `create-recurring`, `open-month`,
+  `dedupe`, `backup`, `restore`, and the month value on the wire for Android (step 8).
 
 ### Step 6 — iOS: closed beta
 - Deploy the schema to Production. TestFlight, test Apple IDs only.

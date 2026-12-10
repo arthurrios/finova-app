@@ -1,0 +1,325 @@
+//
+//  DatabaseSyncStoreTests.swift
+//  FinovaTests
+//
+//  Plan step 5: the sync session on two REAL database files (two devices of one account), with a
+//  fake cloud that merges field by field by clock, like the CloudKit adapter does on a conflict.
+//  No network. Every test uses its own throw-away files.
+//
+
+import XCTest
+@testable import Finova
+
+/// A cloud that keeps one whole row per key and merges each save by clock
+/// (`SyncCloudRecordFormat.merge`), the way `CloudKitSyncCloud` saves after a conflict.
+final class MergingFakeCloud: SyncCloud {
+    var marker: String?
+    private(set) var rows: [SyncRowKey: (row: SyncRowState, seq: Int)] = [:]
+    private var seq = 0
+
+    func accountMarker() throws -> String? { marker }
+    func claim(account: String) throws { marker = account }
+
+    func push(_ changes: [SyncChange], from device: String) throws {
+        for change in changes {
+            let key = SyncRowKey(table: change.table, id: change.id)
+            let merged = SyncCloudRecordFormat.merge(server: rows[key]?.row ?? SyncRowState(), ours: change)
+            seq += 1
+            rows[key] = (merged, seq)
+        }
+    }
+
+    func pull(after token: String?, limit: Int) throws -> SyncPullPage {
+        let from = Int(token ?? "0") ?? 0
+        let newer = rows.filter { $0.value.seq > from }.sorted { $0.value.seq < $1.value.seq }
+        let page = newer.prefix(limit)
+        return SyncPullPage(
+            changes: page.map { SyncChange(table: $0.key.table, id: $0.key.id, values: $0.value.row.values,
+                                           clocks: $0.value.row.clocks, schema: 1) },
+            nextToken: String(page.last?.value.seq ?? from),
+            hasMore: newer.count > limit)
+    }
+}
+
+final class DatabaseSyncStoreTests: XCTestCase {
+    private final class Device {
+        let db: DBHelper
+        let path: URL
+        let store: DatabaseSyncStore
+        var backups: [String] = []
+        let clock: HybridLogicalClockGenerator
+
+        init(id: String, account: String) {
+            path = FileManager.default.temporaryDirectory.appendingPathComponent("FinovaSync-\(id)-\(UUID().uuidString).sqlite")
+            db = DBHelper(path: path, syncDeviceId: id)
+            var taken: [String] = []
+            store = DatabaseSyncStore(db: db, account: account, backup: { taken.append($0); return true })
+            clock = HybridLogicalClockGenerator(device: id)
+            _ = taken
+            backupsBox = { taken }
+        }
+
+        var backupsBox: () -> [String] = { [] }
+
+        func sync(_ cloud: SyncCloud, _ options: SyncRunOptions = SyncRunOptions()) throws -> SyncRunReport {
+            if let local = store.currentLocalClock() { clock.observe(local) }
+            return try SyncSession(store: store, cloud: cloud, clock: clock).run(options)
+        }
+
+        func scalar(_ sql: String, _ bindings: [Any?] = []) -> Any? {
+            db.queryRows(sql, bindings).first?.values.first
+        }
+
+        func remove() {
+            for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path.path + suffix) }
+        }
+    }
+
+    private var account: String!
+    private var a: Device!
+    private var b: Device!
+    private var cloud: MergingFakeCloud!
+
+    override func setUp() {
+        super.setUp()
+        account = "sync_\(UUID().uuidString)"
+        UIDUserDefaultsManager.shared.currentUserUID = account
+        TransactionRepository.invalidateCache()
+        a = Device(id: "0000000a", account: account)
+        b = Device(id: "0000000b", account: account)
+        cloud = MergingFakeCloud()
+    }
+
+    override func tearDown() {
+        TransactionRepository.invalidateCache()
+        a.remove()
+        b.remove()
+        a = nil
+        b = nil
+        super.tearDown()
+    }
+
+    private func addTransaction(on device: Device, title: String, amount: Int = 5_000) throws -> String {
+        let id = try TransactionRepository(db: device.db).insertTransactionAndGetId(
+            TransactionTestFixtures.makeTransactionModel(title: title, amount: amount))
+        return device.scalar("SELECT uuid FROM Transactions WHERE id = ?;", [id]) as! String
+    }
+
+    private func value(_ device: Device, _ column: String, uuid: String) -> Any? {
+        device.scalar("SELECT \(column) FROM Transactions WHERE uuid = ?;", [uuid])
+    }
+
+    private func dirty(_ device: Device) -> Int { device.store.dirtyFieldCount() }
+
+    // MARK: - Round trip
+
+    func testATransactionTravelsToTheOtherDeviceAndLeavesNothingToSend() throws {
+        let uuid = try addTransaction(on: a, title: "Coffee", amount: 1_250)
+
+        XCTAssertEqual(try a.sync(cloud).pushedChanges, 1)
+        XCTAssertEqual(dirty(a), 0, "A sent everything")
+        XCTAssertEqual(cloud.marker, account)
+
+        let report = try b.sync(cloud)
+        XCTAssertEqual(report.status, .ok)
+        XCTAssertEqual(value(b, "title", uuid: uuid) as? String, "Coffee")
+        XCTAssertEqual(value(b, "amount", uuid: uuid) as? Int, 1_250)
+        XCTAssertEqual(value(b, "user_id", uuid: uuid) as? String, account)
+        XCTAssertEqual(dirty(b), 0, "an inbound row is not sent back")
+        XCTAssertEqual(b.scalar("SELECT applying FROM SyncClock;") as? Int, 0)
+        XCTAssertEqual(b.store.row(SyncRowKey(table: "transactions", id: uuid)),
+                       a.store.row(SyncRowKey(table: "transactions", id: uuid)), "same values and clocks")
+    }
+
+    func testAFirstSyncOnADeviceWithDataTakesABackup() throws {
+        _ = try addTransaction(on: a, title: "Rent")
+        _ = try a.sync(cloud)
+        XCTAssertEqual(a.backupsBox(), ["pre-first-sync"])
+        _ = try b.sync(cloud)
+        XCTAssertEqual(b.backupsBox(), [], "an empty device has nothing to back up")
+    }
+
+    // MARK: - Merge (plan cases C1, C2, C4)
+
+    func testEditsOfDifferentFieldsOnTwoDevicesBothSurvive() throws {
+        let uuid = try addTransaction(on: a, title: "Market", amount: 3_000)
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+
+        a.db.runStatement("UPDATE Transactions SET amount = 4500 WHERE uuid = ?;", [uuid])
+        b.db.runStatement("UPDATE Transactions SET title = 'Supermarket' WHERE uuid = ?;", [uuid])
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+        _ = try a.sync(cloud)
+
+        for device in [a!, b!] {
+            XCTAssertEqual(value(device, "amount", uuid: uuid) as? Int, 4_500)
+            XCTAssertEqual(value(device, "title", uuid: uuid) as? String, "Supermarket")
+            XCTAssertEqual(dirty(device), 0)
+        }
+    }
+
+    func testTheLaterEditOfTheSameFieldWinsInEitherOrder() throws {
+        let uuid = try addTransaction(on: a, title: "Gym", amount: 1_000)
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+
+        a.db.runStatement("UPDATE Transactions SET amount = 5000 WHERE uuid = ?;", [uuid])
+        Thread.sleep(forTimeInterval: 0.01)
+        b.db.runStatement("UPDATE Transactions SET amount = 7000 WHERE uuid = ?;", [uuid])
+        // The later edit is sent first; the older one must not overwrite it in the cloud.
+        _ = try b.sync(cloud)
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+
+        XCTAssertEqual(value(a, "amount", uuid: uuid) as? Int, 7_000)
+        XCTAssertEqual(value(b, "amount", uuid: uuid) as? Int, 7_000)
+    }
+
+    func testADeleteTravelsAsATombstone() throws {
+        let uuid = try addTransaction(on: a, title: "Old")
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+
+        let id = a.scalar("SELECT id FROM Transactions WHERE uuid = ?;", [uuid]) as! Int
+        try TransactionRepository(db: a.db).delete(id: id)
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+
+        XCTAssertEqual(value(b, "is_deleted", uuid: uuid) as? Int, 1)
+        TransactionRepository.invalidateCache()
+        XCTAssertFalse(TransactionRepository(db: b.db).fetchAllTransactions().contains { $0.title == "Old" })
+    }
+
+    // MARK: - Links and old rows
+
+    func testALinkArrivesAsAUuidAndGetsTheLocalId() throws {
+        a.db.runStatement("""
+            INSERT INTO CreditCards (name, last_four_digits, card_brand, closing_day, due_day, card_color,
+                                     user_id, created_at, updated_at, uuid)
+            VALUES ('Visa', '1234', 'visa', 5, 12, 'blue', ?, 1, 1, 'CARD-1');
+            """, [account])
+        let uuid = try addTransaction(on: a, title: "Shoes")
+        let cardId = a.scalar("SELECT id FROM CreditCards WHERE uuid = 'CARD-1';") as! Int
+        a.db.runStatement("UPDATE Transactions SET credit_card_id = ?, credit_card_uuid = 'CARD-1' WHERE uuid = ?;", [cardId, uuid])
+
+        // B already has a card of its own, so the local ids differ.
+        b.db.runStatement("""
+            INSERT INTO CreditCards (name, last_four_digits, card_brand, closing_day, due_day, card_color,
+                                     user_id, created_at, updated_at, uuid)
+            VALUES ('Other', '9999', 'visa', 1, 8, 'red', ?, 1, 1, 'CARD-B');
+            """, [account])
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+
+        let cardOnB = b.scalar("SELECT id FROM CreditCards WHERE uuid = 'CARD-1';") as? Int
+        XCTAssertNotNil(cardOnB)
+        XCTAssertEqual(value(b, "credit_card_id", uuid: uuid) as? Int, cardOnB)
+    }
+
+    func testRowsFromBeforeSyncAreSentAfterTheFirstPull() throws {
+        let uuid = try addTransaction(on: a, title: "Legacy")
+        a.db.runStatement("DELETE FROM SyncFieldState;", [])
+        XCTAssertNil(a.store.row(SyncRowKey(table: "transactions", id: uuid))?.clocks["title"])
+
+        _ = try a.sync(cloud)
+        XCTAssertNotNil(cloud.rows[SyncRowKey(table: "transactions", id: uuid)])
+        _ = try b.sync(cloud)
+        XCTAssertEqual(value(b, "title", uuid: uuid) as? String, "Legacy")
+    }
+
+    func testAFieldThisAppDoesNotKnowIsKeptAndSentAgain() throws {
+        let uuid = try addTransaction(on: a, title: "Future")
+        _ = try a.sync(cloud)
+        let key = SyncRowKey(table: "transactions", id: uuid)
+        let newer = HybridLogicalClock(millis: Int64(Date().timeIntervalSince1970 * 1000) + 1_000, counter: 0, device: "0000000c")
+        try cloud.push([SyncChange(table: "transactions", id: uuid, values: ["future_field": .text("x")],
+                                   clocks: ["future_field": newer], schema: 2)], from: "0000000c")
+        _ = try b.sync(cloud)
+        XCTAssertEqual(b.store.row(key)?.values["future_field"], .text("x"))
+
+        b.db.runStatement("UPDATE Transactions SET title = 'Edited' WHERE uuid = ?;", [uuid])
+        XCTAssertTrue(b.store.dirtyChanges().first { $0.id == uuid }?.values.keys.contains("future_field") == true)
+    }
+
+    // MARK: - Account (plan case C12)
+
+    func testRowsOfAnotherAccountOnTheDeviceAreNotSent() throws {
+        _ = try addTransaction(on: a, title: "Mine")
+        UIDUserDefaultsManager.shared.currentUserUID = "someone_else"
+        _ = try addTransaction(on: a, title: "Theirs")
+        UIDUserDefaultsManager.shared.currentUserUID = account
+
+        _ = try a.sync(cloud)
+        let titles = cloud.rows.values.compactMap { $0.row.values["title"] }
+        XCTAssertEqual(titles, [.text("Mine")])
+    }
+
+    func testACloudOfAnotherAccountIsNotRead() throws {
+        cloud.marker = "another_account"
+        _ = try addTransaction(on: a, title: "Mine")
+        XCTAssertEqual(try a.sync(cloud).status, .accountMismatch)
+        XCTAssertTrue(cloud.rows.isEmpty)
+    }
+
+    // MARK: - CloudKit record format
+
+    func testTheServerMergeKeepsTheNewerFieldOfEachSide() {
+        let old = HybridLogicalClock(millis: 100, counter: 0, device: "0000000a")
+        let new = HybridLogicalClock(millis: 200, counter: 0, device: "0000000b")
+        let server = SyncRowState(values: ["amount": .int(7), "title": .text("A")], clocks: ["amount": new, "title": old])
+        let ours = SyncChange(table: "transactions", id: "X", values: ["amount": .int(5), "title": .text("B")],
+                              clocks: ["amount": old, "title": new], schema: 1)
+        let merged = SyncCloudRecordFormat.merge(server: server, ours: ours)
+        XCTAssertEqual(merged.values["amount"], .int(7))
+        XCTAssertEqual(merged.values["title"], .text("B"))
+    }
+
+    func testRecordNamesSplitAtTheFirstDot() {
+        XCTAssertEqual(SyncCloudRecordFormat.split(recordName: "categories.builtin.food")?.id, "builtin.food")
+        XCTAssertEqual(SyncCloudRecordFormat.split(recordName: "categories.builtin.food")?.table, "categories")
+        XCTAssertNil(SyncCloudRecordFormat.split(recordName: "owner"))
+    }
+
+    func testPayloadAndClocksRoundTrip() {
+        let clock = HybridLogicalClock(millis: 1_765_300_000_000, counter: 3, device: "a1b2c3d4")
+        let values: [String: SyncValue] = ["amount": .int(5_000), "title": .text("Coffee"), "is_paid": .bool(true), "x": .null]
+        let row = SyncCloudRecordFormat.decode(
+            payload: SyncCloudRecordFormat.encodePayload(values),
+            clocks: SyncCloudRecordFormat.encodeClocks(["amount": clock]))
+        XCTAssertEqual(row?.values, values)
+        XCTAssertEqual(row?.clocks["amount"], clock)
+    }
+
+    // MARK: - Entitlements (test plan rule 3)
+
+    func testDebugUsesCloudKitDevelopmentAndReleaseHasNoICloud() throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Finova")
+        func plist(_ name: String) throws -> [String: Any] {
+            let data = try Data(contentsOf: folder.appendingPathComponent(name))
+            return try PropertyListSerialization.propertyList(from: data, format: nil) as! [String: Any]
+        }
+        let debug = try plist("FinovaDebug.entitlements")
+        XCTAssertEqual(debug["com.apple.developer.icloud-container-environment"] as? String, "Development")
+        XCTAssertEqual(debug["com.apple.developer.icloud-container-identifiers"] as? [String],
+                       ["iCloud.com.arthurrios.FinanceApp.sync"])
+        // The app target's Debug config must use that file, and Release must not.
+        let project = try String(contentsOf: folder.deletingLastPathComponent()
+            .appendingPathComponent("Finova.xcodeproj/project.pbxproj"), encoding: .utf8)
+        let blocks = project.components(separatedBy: "isa = XCBuildConfiguration;")
+            .filter { $0.contains("PRODUCT_BUNDLE_IDENTIFIER = com.arthurrios.FinanceApp;") }
+        func entitlements(_ config: String) -> String? {
+            blocks.first { $0.contains("name = \(config);") }?
+                .components(separatedBy: "\n")
+                .first { $0.contains("CODE_SIGN_ENTITLEMENTS") }?
+                .trimmingCharacters(in: .whitespaces)
+        }
+        XCTAssertEqual(entitlements("Debug"), "CODE_SIGN_ENTITLEMENTS = Finova/FinovaDebug.entitlements;")
+        XCTAssertEqual(entitlements("Release"), "CODE_SIGN_ENTITLEMENTS = Finova/Finova.entitlements;")
+        for name in ["Finova.entitlements", "FinovaDemo.entitlements"] {
+            let release = try plist(name)
+            XCTAssertNil(release["com.apple.developer.icloud-container-identifiers"], "\(name) must not reach iCloud yet")
+        }
+    }
+}

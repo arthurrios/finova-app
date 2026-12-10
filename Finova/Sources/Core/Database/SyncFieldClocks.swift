@@ -129,7 +129,7 @@ enum SyncFieldClocks {
     /// Moves the clock forward once. A newer `now` resets the counter; else the counter goes up.
     /// The counter has 4 hex digits, so at 65535 the clock moves 1 ms ahead instead: a long
     /// single statement (one fixed `now`) must never print a 5-digit counter and break the order.
-    private static let tickSQL = """
+    static let tickSQL = """
         UPDATE SyncClock SET
             last_ms = CASE WHEN \(nowMs) > last_ms THEN \(nowMs)
                            WHEN counter >= 65535 THEN last_ms + 1
@@ -140,7 +140,7 @@ enum SyncFieldClocks {
          WHERE id = 1;
         """
 
-    private static let clockSQL =
+    static let clockSQL =
         "(SELECT printf('%016d-%04x-%s', last_ms, counter, device) FROM SyncClock WHERE id = 1)"
 
     private static let notApplying = "(SELECT applying FROM SyncClock WHERE id = 1) = 0"

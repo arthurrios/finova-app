@@ -29,6 +29,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     CategoryNameTranslation.install()
     AllocationTagTranslationCoordinator.shared.start()
+#if DEBUG
+    // Cloud sync step 5: off unless the hidden switch is on and a test login is signed in.
+    SyncController.shared.start()
+#endif
   }
 
   func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
@@ -50,6 +54,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     // Sync delivered notifications from notification center to history
     // This captures notifications that arrived while app was in background
     NotificationHistoryManager.shared.syncDeliveredNotifications()
+#if DEBUG
+    SyncController.shared.requestSync(reason: "foreground")
+#endif
   }
 
   func sceneWillResignActive(_ scene: UIScene) {

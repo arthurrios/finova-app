@@ -1,0 +1,341 @@
+//
+//  SyncController.swift
+//  Finova
+//
+//  Runs iCloud sync in Debug builds only (cloud sync plan step 5). Not in Release: the whole file
+//  is inside `#if DEBUG`.
+//
+//  Safety (docs/cloud-sync-e2e-test-plan.md section 1):
+//  - Off until the hidden switch is turned on (`enable` command).
+//  - Runs only when the signed-in Nituva login is a test login (email starts with `sync-test`).
+//    A real account never syncs from a Debug build.
+//  - Debug builds use CloudKit Development (`Finova/FinovaDebug.entitlements`).
+//
+//  Test commands: a script writes one line into `Documents/sync-debug/command.txt`, for example
+//  `edit?table=transactions&uuid=…&field=amount&value=5000`. The app reads it within a second,
+//  runs it, and writes `result.json` (and `dump.json` / `cloud-dump.json`) next to it.
+//
+
+#if DEBUG
+import CloudKit
+import FirebaseAuth
+import Foundation
+
+final class SyncController {
+    static let shared = SyncController()
+
+    enum Status: String {
+        case off, idle, working, paused, error, needsConfirmation, accountMismatch, iCloudOff, notTestLogin
+    }
+
+    private let queue = DispatchQueue(label: "com.finova.sync", qos: .utility)
+    private let defaults = UserDefaults.standard
+    private let enabledKey = "debug.cloudSync.enabled"
+    private let pausedKey = "debug.cloudSync.paused"
+    private let testLoginPrefix = "sync-test"
+
+    private(set) var status: Status = .off
+    private(set) var lastError: String?
+    private(set) var lastReport: SyncRunReport?
+    private var cloud: CloudKitSyncCloud?
+    private var pendingRun: DispatchWorkItem?
+    private var commandTimer: DispatchSourceTimer?
+    private var pollTimer: DispatchSourceTimer?
+    private var confirmDeletesOnce = false
+    private var applyingUntil = Date.distantPast
+
+    var isEnabled: Bool { defaults.bool(forKey: enabledKey) }
+    var isPaused: Bool { defaults.bool(forKey: pausedKey) }
+
+    private init() {}
+
+    // MARK: - Start
+
+    /// Called once at launch. Starts the command channel; syncs only when the switch is on.
+    func start() {
+        guard commandTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 1, repeating: 1)
+        timer.setEventHandler { [weak self] in self?.readCommandFile() }
+        timer.resume()
+        commandTimer = timer
+
+        // No push yet (step 6): look for changes every 30 seconds while the app runs.
+        let poll = DispatchSource.makeTimerSource(queue: queue)
+        poll.schedule(deadline: .now() + 30, repeating: 30)
+        poll.setEventHandler { [weak self] in self?.requestSync(reason: "poll", delay: 0) }
+        poll.resume()
+        pollTimer = poll
+
+        for name: Notification.Name in [.transactionDataChanged, .budgetDataChanged, .creditCardDataChanged,
+                     .walletDataChanged, .allocationDataChanged] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                guard let self, Date() > self.applyingUntil else { return }
+                self.requestSync(reason: "local edit", delay: 3)
+            }
+        }
+        requestSync(reason: "launch", delay: 2)
+    }
+
+    func requestSync(reason: String, delay: TimeInterval = 1) {
+        queue.async { [weak self] in
+            guard let self, self.isEnabled else { return }
+            self.pendingRun?.cancel()
+            let item = DispatchWorkItem { [weak self] in self?.runNow(reason: reason) }
+            self.pendingRun = item
+            self.queue.asyncAfter(deadline: .now() + delay, execute: item)
+        }
+    }
+
+    // MARK: - Run
+
+    private func testAccount() -> String? {
+        guard let user = Auth.auth().currentUser,
+              user.email?.lowercased().hasPrefix(testLoginPrefix) == true,
+              let uid = UIDUserDefaultsManager.shared.currentUserUID, uid == user.uid
+        else { return nil }
+        return uid
+    }
+
+    private func runNow(reason: String) {
+        guard isEnabled else { status = .off; return }
+        guard !isPaused else { status = .paused; return }
+        guard let account = testAccount() else {
+            status = .notTestLogin
+            lastError = "Sync runs only with a test login (\(testLoginPrefix)…)"
+            return
+        }
+        let db = DBHelper.shared
+        let cloud = self.cloud ?? CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: db))
+        self.cloud = cloud
+        status = .working
+        do {
+            guard try cloud.accountStatus() == .available else {
+                status = .iCloudOff
+                lastError = "iCloud is off on this device. Local data stays."
+                return
+            }
+            let store = DatabaseSyncStore(db: db, account: account)
+            if cloud.zoneWasDeleted {
+                logWarning("[Sync] The iCloud zone was deleted; sending every row again")
+                try store.markAllForResend()
+                cloud.clearFlags()
+            }
+            let clock = HybridLogicalClockGenerator(device: db.syncDeviceId)
+            if let local = store.currentLocalClock() { clock.observe(local) }
+            let session = SyncSession(store: store, cloud: cloud, clock: clock) { [weak self] changed in
+                self?.afterApply(changed, db: db)
+            }
+            var options = SyncRunOptions()
+            options.confirmDeletes = confirmDeletesOnce
+            confirmDeletesOnce = false
+            let report = try session.run(options)
+            lastReport = report
+            if cloud.accountChanged {
+                status = .iCloudOff
+                lastError = "The iCloud account changed. Sync stopped. Local data stays."
+                return
+            }
+            switch report.status {
+            case .ok, .interrupted: status = .idle; lastError = nil
+            case .needsConfirmation:
+                status = .needsConfirmation
+                lastError = "Another device deleted \(report.deletesAwaitingConfirmation) items. A backup was taken. Send `confirm-deletes` to apply."
+            case .accountMismatch:
+                status = .accountMismatch
+                lastError = "This iCloud sync space belongs to another Nituva account. Nothing was read or sent."
+            }
+            if !store.skippedRows.isEmpty {
+                lastError = "Skipped \(store.skippedRows.count) rows: " +
+                    store.skippedRows.prefix(3).map { "\($0.key.table) \($0.key.id): \($0.reason)" }.joined(separator: "; ")
+            }
+            logInfo("[Sync] Run (\(reason)): \(report.status.rawValue), pulled \(report.pulledChanges), sent \(report.pushedChanges)")
+        } catch {
+            status = .error
+            lastError = "\(error)"
+            logError("[Sync] Run (\(reason)) failed: \(error)")
+        }
+    }
+
+    /// The same follow-up jobs as a local edit: caches, screens and reminders.
+    private func afterApply(_ changed: Set<SyncRowKey>, db: DBHelper) {
+        TransactionRepository.invalidateCache()
+        let txUuids = changed.filter { $0.table == "transactions" }.map(\.id)
+        let ids = txUuids.compactMap {
+            db.queryRows("SELECT id FROM Transactions WHERE uuid = ? AND is_deleted = 0;", [$0]).first?["id"] as? Int
+        }
+        let tables = Set(changed.map(\.table))
+        DispatchQueue.main.async { [weak self] in
+            self?.applyingUntil = Date().addingTimeInterval(2)
+            let repo = TransactionRepository(db: db)
+            for id in ids { repo.reconcileNotifications(forLocalId: id) }
+            if !txUuids.isEmpty { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }
+            if tables.contains("budgets") { NotificationCenter.default.post(name: .budgetDataChanged, object: nil) }
+            if tables.contains("credit_cards") || tables.contains("credit_card_statements") {
+                NotificationCenter.default.post(name: .creditCardDataChanged, object: nil)
+                StatementNotificationManager.shared.rescheduleAllNotifications()
+            }
+            if tables.contains("wallets") || tables.contains("wallet_entries") || tables.contains("currency_budgets") {
+                NotificationCenter.default.post(name: .walletDataChanged, object: nil)
+            }
+            if tables.contains("budget_allocations") || tables.contains("currency_budget_allocations") {
+                NotificationCenter.default.post(name: .allocationDataChanged, object: nil)
+            }
+        }
+    }
+
+    // MARK: - Commands
+
+    static var folder: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("sync-debug", isDirectory: true)
+    }
+
+    private func readCommandFile() {
+        let file = Self.folder.appendingPathComponent("command.txt")
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return }
+        try? FileManager.default.removeItem(at: file)
+        let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !line.isEmpty else { return }
+        let (ok, message) = run(command: line)
+        write(["command": line, "ok": ok, "message": message, "at": Date().timeIntervalSince1970],
+              to: "result.json")
+    }
+
+    private func run(command line: String) -> (Bool, String) {
+        let parts = URLComponents(string: "x:" + line)
+        let name = parts?.path ?? line
+        var args: [String: String] = [:]
+        for item in parts?.queryItems ?? [] { args[item.name] = item.value ?? "" }
+
+        switch name {
+        case "enable":
+            defaults.set(true, forKey: enabledKey)
+            runNow(reason: "enable")
+            return (true, status.rawValue)
+        case "disable":
+            defaults.set(false, forKey: enabledKey)
+            status = .off
+            return (true, "off")
+        case "pause":
+            defaults.set(true, forKey: pausedKey)
+            status = .paused
+            return (true, "paused")
+        case "resume":
+            defaults.set(false, forKey: pausedKey)
+            runNow(reason: "resume")
+            return (true, status.rawValue)
+        case "sync-now":
+            runNow(reason: "command")
+            return (status == .idle, lastError ?? status.rawValue)
+        case "confirm-deletes":
+            confirmDeletesOnce = true
+            runNow(reason: "confirm deletes")
+            return (status == .idle, lastError ?? status.rawValue)
+        case "dump":
+            return writeDump()
+        case "cloud-dump":
+            return writeCloudDump()
+        case "wipe-cloud":
+            // Debug builds use CloudKit Development (FinovaDebug.entitlements), so this never
+            // reaches the users' data. It deletes only the new sync zone.
+            guard testAccount() != nil else { return (false, "not a test login") }
+            do {
+                try (cloud ?? CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared))).deleteZone()
+                return (true, "zone deleted")
+            } catch { return (false, "\(error)") }
+        case "edit", "delete":
+            return edit(args, delete: name == "delete")
+        default:
+            return (false, "unknown command \(name)")
+        }
+    }
+
+    /// Changes one field like a user edit would: through SQL, so the triggers stamp a clock.
+    private func edit(_ args: [String: String], delete: Bool) -> (Bool, String) {
+        guard let account = testAccount() else { return (false, "not a test login") }
+        guard let wire = args["table"], let table = SyncFieldClocks.tables.first(where: { $0.wire == wire }),
+              let uuid = args["uuid"] else { return (false, "need table and uuid") }
+        let column = delete ? "is_deleted" : (args["field"] ?? "")
+        guard table.columns.contains(column) else { return (false, "\(column) does not travel") }
+        let raw = delete ? "1" : (args["value"] ?? "")
+        let value: Any? = raw == "null" ? nil : (Int(raw).map { $0 as Any } ?? raw)
+        let db = DBHelper.shared
+        guard db.runStatement("UPDATE \(table.local) SET \(column) = ? WHERE uuid = ? AND user_id = ?;",
+                              [value, uuid, account]), db.lastChangeCount == 1 else {
+            return (false, "no row \(wire) \(uuid)")
+        }
+        TransactionRepository.invalidateCache()
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
+        }
+        return (true, "changed")
+    }
+
+    private func writeDump() -> (Bool, String) {
+        guard let account = testAccount() else { return (false, "not a test login") }
+        let store = DatabaseSyncStore(db: .shared, account: account)
+        let rows = store.allRows().sorted { ($0.key.table, $0.key.id) < ($1.key.table, $1.key.id) }.map { key, row in
+            Self.json(table: key.table, id: key.id, row: row)
+        }
+        var icloud = "unknown"
+        if let status = try? (cloud ?? CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared))).accountStatus() {
+            icloud = status == .available ? "available" : "not available (\(status.rawValue))"
+        }
+        let dump: [String: Any] = [
+            "device": DBHelper.shared.syncDeviceId,
+            "status": status.rawValue,
+            "lastError": lastError ?? NSNull(),
+            "dirtyFields": store.dirtyFieldCount(),
+            "firstPullDone": store.firstPullDone,
+            "icloud": icloud,
+            "liveRows": store.liveRowCount(),
+            "skippedRows": store.skippedRows.map { "\($0.key.table) \($0.key.id): \($0.reason)" },
+            "backups": BackupService.shared.list().map {
+                ["tag": $0.tag, "date": $0.date.timeIntervalSince1970, "transactions": $0.transactionCount ?? -1]
+            },
+            "rows": rows,
+        ]
+        write(dump, to: "dump.json")
+        return (true, "\(rows.count) rows")
+    }
+
+    private func writeCloudDump() -> (Bool, String) {
+        guard testAccount() != nil else { return (false, "not a test login") }
+        do {
+            let records = try (cloud ?? CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared))).allRecords()
+            let rows = records.sorted { ($0.table, $0.id) < ($1.table, $1.id) }.map {
+                Self.json(table: $0.table, id: $0.id, row: SyncRowState(values: $0.values, clocks: $0.clocks))
+            }
+            write(["rows": rows], to: "cloud-dump.json")
+            return (true, "\(rows.count) records")
+        } catch {
+            return (false, "\(error)")
+        }
+    }
+
+    private static func json(table: String, id: String, row: SyncRowState) -> [String: Any] {
+        func plain(_ value: SyncValue) -> Any {
+            switch value {
+            case .int(let i): return i
+            case .text(let s): return s
+            case .bool(let b): return b
+            case .null: return NSNull()
+            }
+        }
+        return [
+            "t": table, "id": id,
+            "v": row.values.mapValues(plain),
+            "c": row.clocks.mapValues(\.description),
+            "deleted": row.isDeleted,
+        ]
+    }
+
+    private func write(_ object: [String: Any], to name: String) {
+        try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
+        else { return }
+        try? data.write(to: Self.folder.appendingPathComponent(name), options: .atomic)
+    }
+}
+#endif
