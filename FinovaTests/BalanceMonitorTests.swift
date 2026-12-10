@@ -25,6 +25,7 @@ class TestableBalanceMonitorManager {
     private let budgetRepo: BudgetRepositoryProtocol
     private let notificationCenter = UNUserNotificationCenter.current()
     private let calendar = Calendar.current
+    private let now: () -> Date
     
     // Controle para evitar execuções muito frequentes
     private var lastMonitoringTime: Date?
@@ -32,10 +33,12 @@ class TestableBalanceMonitorManager {
     
     init(
         transactionRepo: TransactionRepositoryProtocol,
-        budgetRepo: BudgetRepositoryProtocol
+        budgetRepo: BudgetRepositoryProtocol,
+        now: @escaping () -> Date = Date.init
     ) {
         self.transactionRepo = transactionRepo
         self.budgetRepo = budgetRepo
+        self.now = now
     }
     
     // MARK: - Internal Methods (for testing)
@@ -103,7 +106,7 @@ class TestableBalanceMonitorManager {
     
     /// Encontra o primeiro dia com saldo negativo
     private func findNegativeBalanceDaysInternal(from dailyBalance: [Date: Int]) -> [Date] {
-        let today = Date()
+        let today = now()
         let todayStart = calendar.startOfDay(for: today)
         
         // Ordenar os dias cronologicamente
@@ -129,6 +132,15 @@ final class BalanceMonitorTests: XCTestCase {
     var mockTransactionRepo: MockTransactionRepository!
     var mockBudgetRepo: MockBudgetRepository!
     
+    /// Pinned "today": the 6th of a month with no DST change. The scenarios put their first
+    /// negative day on the 7th, and only today-or-later days count, so with the real clock these
+    /// tests failed from the 8th of every month on.
+    let referenceNow: Date = {
+        var c = DateComponents()
+        c.year = 2025; c.month = 6; c.day = 6; c.hour = 12
+        return Calendar.current.date(from: c)!
+    }()
+    
     override func setUp() {
         super.setUp()
         mockTransactionRepo = MockTransactionRepository()
@@ -137,7 +149,8 @@ final class BalanceMonitorTests: XCTestCase {
         // Criar uma instância customizada do BalanceMonitorManager para testes
         balanceMonitor = TestableBalanceMonitorManager(
             transactionRepo: mockTransactionRepo,
-            budgetRepo: mockBudgetRepo
+            budgetRepo: mockBudgetRepo,
+            now: { [referenceNow] in referenceNow }
         )
     }
     
@@ -396,7 +409,7 @@ final class BalanceMonitorTests: XCTestCase {
         let initialBalance = 1000
         
         // Criar transação no passado que causou saldo negativo
-        let pastDate = Calendar.current.date(byAdding: .day, value: -5, to: Date())!
+        let pastDate = Calendar.current.date(byAdding: .day, value: -5, to: referenceNow)!
         let transactions = [
             createTransaction(amount: -1500, date: pastDate, type: .expense)  // Causou saldo negativo no passado
         ]
@@ -415,8 +428,7 @@ final class BalanceMonitorTests: XCTestCase {
         
         if let firstNegativeDay = negativeDays.first {
             // Verificar se é um dia futuro
-            let today = Date()
-            let todayStart = Calendar.current.startOfDay(for: today)
+            let todayStart = Calendar.current.startOfDay(for: referenceNow)
             XCTAssertGreaterThanOrEqual(firstNegativeDay, todayStart, "Deve ser um dia futuro")
         }
     }
@@ -563,7 +575,7 @@ final class BalanceMonitorTests: XCTestCase {
     
     private func createDate(day: Int) -> Date {
         let calendar = Calendar.current
-        let today = Date()
+        let today = referenceNow
         
         // Usar uma abordagem mais simples
         var components = calendar.dateComponents([.year, .month], from: today)
@@ -579,7 +591,7 @@ final class BalanceMonitorTests: XCTestCase {
     
     private func createMonthInterval() -> DateInterval {
         let calendar = Calendar.current
-        let today = Date()
+        let today = referenceNow
         return calendar.dateInterval(of: .month, for: today)!
     }
 }
