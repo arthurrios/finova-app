@@ -255,6 +255,11 @@ final class FinovaTabBar: UIView {
     }
     @objc private func plusTapped() { onPlus?() }
 
+    /// One tab's button, so a scene can name it for a coach mark.
+    func button(at index: Int) -> UIButton? {
+        buttons.first { $0.tag == index }
+    }
+
     func select(_ index: Int) {
         selectedIndex = index
         for button in buttons {

@@ -81,8 +81,10 @@ data class CoachMarkPresentation(
     val keyboardTop: Float?,
     /** Moving between targets animates; following a target that moves by itself does not. */
     val animated: Boolean,
-    /** The old step has ended and the next has not landed: no card and no live hole. */
+    /** The old step has ended and the next has not landed: no card, and every touch goes through. */
     val isBetweenSteps: Boolean = false,
+    /** In screen pixels: the whole form around the target, whose touches reach the app too. */
+    val area: MarkRect? = null,
 )
 
 /**
@@ -289,7 +291,8 @@ class CoachMarkCenter(
         if (next == null) return endSession(Ending.Completed)
         _session.value = next
         resetStepTracking()
-        // The old message goes at once, and nothing is touchable until the next lands.
+        // The old message goes at once. Touches go through until the next lands: the user's first
+        // tap on the next control may come before it, and must not be eaten.
         _presentation.value = _presentation.value?.copy(isBetweenSteps = true)
     }
 
@@ -467,6 +470,7 @@ class CoachMarkCenter(
             hole = hole,
             keyboardTop = stage.keyboardTop,
             animated = !isShowingStep && current != null,
+            area = session.step.touchArea?.let(stage::find),
         )
         isShowingStep = true
     }

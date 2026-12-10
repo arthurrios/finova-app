@@ -148,6 +148,9 @@ internal class CoachMarkLayerView(
     /** The drawn hole, in this view's pixels. */
     var hole: MarkRect? = null
 
+    /** The form around the hole, in this view's pixels. Its touches go through too. */
+    var area: MarkRect? = null
+
     init {
         setParentCompositionContext(parent)
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
@@ -168,9 +171,11 @@ internal class CoachMarkLayerView(
             route = CoachMarkTouch.route(
                 event.x, event.y,
                 isActive = shown != null,
-                card = card?.takeIf { shown?.isBetweenSteps == false },
+                card = card,
                 hole = hole,
-                isHoleTouchable = shown?.isBetweenSteps == false,
+                isHoleTouchable = true,
+                area = area,
+                isBetweenSteps = shown?.isBetweenSteps == true,
             )
         }
         return when (route) {
@@ -200,6 +205,7 @@ private fun CoachMarkOverlay(center: CoachMarkCenter, host: Any, layer: CoachMar
     if (shown == null || (mine == null && opacity == 0f)) {
         layer.card = null
         layer.hole = null
+        layer.area = null
         return
     }
 
@@ -215,19 +221,32 @@ private fun CoachMarkOverlay(center: CoachMarkCenter, host: Any, layer: CoachMar
         // A full-width control would push its ring off the sides of the screen.
         ?.clampedAcross(layerSize.width.toFloat(), RING_DP * px)
     layer.hole = hole
+    layer.area = shown.area?.offset(-origin[0].toFloat(), -origin[1].toFloat())
     val bounds = MarkBounds(
         width = layerSize.width.toFloat(),
         height = layerSize.height.toFloat(),
         safe = center.registry?.safeInsets(view) ?: MarkInsets(),
     )
 
+    // A step that waits for a tap, with a target too tall to leave the card any room beside it: the
+    // card sits on the target and would win its touches, so it offers Got it, which clears it for the
+    // rest of the step. Keyed to the step's text, so the next step brings the card back.
+    val waitsForTap = shown.content.yourTurnKey != null
+    var coversTarget by remember(shown.content) { mutableStateOf(false) }
+    var isCardDismissed by remember(shown.content) { mutableStateOf(false) }
+    val content = if (waitsForTap && coversTarget) shown.content.copy(nextKey = GOT_IT_KEY) else shown.content
+
     Box(Modifier.fillMaxSize().onSizeChanged { layerSize = it }.graphicsLayer { alpha = opacity }) {
         DimLayer(hole, showRing = !shown.isBetweenSteps, animated = shown.animated, bounds = bounds, pulsing = shown.content.pulsing)
-        CardLayout(
+        if (!isCardDismissed) CardLayout(
             hole = hole,
             bounds = bounds,
             keyboardTop = shown.keyboardTop?.minus(origin[1]),
-            onPlaced = { layer.card = it },
+            onPlaced = {
+                layer.card = it
+                val covers = waitsForTap && CoachMarkLayout.coversHole(it, hole)
+                if (covers != coversTarget) coversTarget = covers
+            },
         ) {
             val cardOpacity by animateFloatAsState(
                 targetValue = if (shown.isBetweenSteps) 0f else 1f,
@@ -238,8 +257,14 @@ private fun CoachMarkOverlay(center: CoachMarkCenter, host: Any, layer: CoachMar
             // beside what it points at. The words wrap, and the card scrolls if it must.
             CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, MAX_CARD_FONT_SCALE))) {
                 CoachMarkCard(
-                    content = shown.content,
+                    content = content,
                     onNext = {
+                        if (content.nextKey == GOT_IT_KEY) {
+                            // Only clears the card: the step still waits for the user's own tap.
+                            isCardDismissed = true
+                            layer.card = null
+                            return@CoachMarkCard
+                        }
                         // Whatever was typed lands before the next step, and the keyboard is not
                         // left covering the field the next step points at.
                         onDimTap()
@@ -396,6 +421,7 @@ private fun CoachMarkCard(
 }
 
 private val MinButtonHeight = 44.dp
+private const val GOT_IT_KEY = "coachMarks.button.gotIt"
 private val ButtonPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.S3, vertical = Spacing.S2)
 
 @Composable

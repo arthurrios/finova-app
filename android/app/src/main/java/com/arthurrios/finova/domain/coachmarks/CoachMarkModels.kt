@@ -114,6 +114,11 @@ data class CoachMarkStep(
     /** The text says this save happened. Shown only if it really fired in this run; else [neutralTextKey]. */
     val claimsEvent: CoachMarkEvent? = null,
     val neutralTextKey: String? = null,
+    /**
+     * The whole form around the target. Its touches reach the app too, so a field left empty can
+     * still be filled on a later step, such as when Save refuses it.
+     */
+    val touchArea: CoachMarkTarget? = null,
 ) {
     val isAction: Boolean get() = kind is CoachMarkStepKind.Action
 }

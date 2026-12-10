@@ -70,15 +70,18 @@ object CoachMarkGuides {
         waitsForNext: Set<Target> = emptySet(),
         save: Target,
         until: CoachMarkEvent,
+        area: Target,
     ): List<CoachMarkStep> = fields.map { (id, target) ->
         CoachMarkStep(
             id = id, target = target, textKey = key(guide, id), kind = CoachMarkStepKind.Info,
             returnTo = "add", ownsKeyboard = true,
             triedBy = if (target in waitsForNext) null else Event(FieldFilled(target)),
+            touchArea = area,
         )
     } + CoachMarkStep(
         id = "save", target = save, textKey = key(guide, "save"),
         kind = CoachMarkStepKind.Action(Event(until)), returnTo = "add", ownsKeyboard = true,
+        touchArea = area,
     )
 
     private fun transactionForm(guide: Guide) = formSteps(
@@ -90,6 +93,7 @@ object CoachMarkGuides {
         ),
         save = Target.TransactionSave,
         until = CoachMarkEvent.TransactionSaved,
+        area = Target.TransactionSheet,
     )
 
     /** The `+` button adds a transaction only on the card's month face. */
@@ -146,6 +150,7 @@ object CoachMarkGuides {
                 waitsForNext = setOf(Target.AllocationRecurring),
                 save = Target.AllocationSave,
                 until = CoachMarkEvent.AllocationSaved,
+                area = Target.AllocationSheet,
             )
             steps += info(guide, "note", Target.DashboardAllocations, optional = true)
         }
@@ -203,6 +208,7 @@ object CoachMarkGuides {
                 ),
                 save = Target.AddCardSave,
                 until = CoachMarkEvent.CreditCardSaved,
+                area = Target.AddCardForm,
             )
             steps += info(guide, "note", Target.CreditCardsList, optional = true)
                 .copy(claimsEvent = CoachMarkEvent.CreditCardSaved, neutralTextKey = key(guide, "noteNeutral"))

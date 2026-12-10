@@ -41,6 +41,12 @@ enum CoachMarkLayout {
             ? CGRect(x: x, y: top, width: size.width, height: size.height)
             : nil
     }
+
+    /// The card lies on the hole, so the part of the target under it cannot be touched.
+    static func covers(_ card: CGRect?, hole: CGRect?) -> Bool {
+        guard let card, let hole else { return false }
+        return card.intersects(hole)
+    }
 }
 
 /// The card with the message and the way out.
@@ -187,10 +193,17 @@ final class CoachMarkBubbleView: UIView {
     }
 
     var isYourTurnVisible: Bool { !yourTurnRow.isHidden }
+    var nextButtonTitle: String? { nextButton.isHidden ? nil : nextButton.configuration?.title }
+    /// What the card says, so the overlay knows when it has to measure the card again.
+    var contentKey: String {
+        [captionLabel.text, messageLabel.text, yourTurnLabel.text].map { $0 ?? "" }.joined(separator: "|")
+    }
 
     private func setTitle(_ title: String?, of button: UIButton) {
         // Shown first, and applied now: a button that was hidden when its title changed keeps the
         // old empty size until something lays it out again, and the card reads as a blank pill.
+        // No change, no layout: the overlay calls this from its own layout pass.
+        guard button.isHidden != (title == nil) || button.configuration?.title != title else { return }
         button.isHidden = title == nil
         button.configuration?.title = title
         button.updateConfiguration()
@@ -277,12 +290,26 @@ final class CoachMarkOverlayView: UIView {
     /// In window coordinates, padded. nil is a centred card.
     private(set) var hole: CGRect?
     private(set) var isHoleTouchable = false
+    /// The whole form around the hole, in window coordinates. Its touches reach the app as well.
+    private(set) var touchArea: CGRect?
+    /// The step waits for the user's own tap on the target, so the card must never stay on it.
+    private(set) var waitsForTap = false
+    /// The old step has ended and the next has not landed. Every touch goes through meanwhile: the
+    /// user's first tap on the next control can come before its mark does, and must not be lost.
+    private(set) var isBetweenSteps = false
     /// A sheet step: no ring and no dim, only the card. The touch rule does not change.
     private(set) var isPlain = false
     var isDimVisible: Bool { !isPlain }
     /// A plain step's card with no free space is centred over the sheet. "Got it" clears it for the
     /// rest of the step, so the card never stays on top of the controls.
     private(set) var isCardDismissed = false
+    /// What the last measure found for an action step: does the card cover its target? Kept so a
+    /// layout pass does not take Got it off and put it back. Each change asks for one more layout pass,
+    /// and the loop never ends.
+    private var coverMeasure: (key: CoverKey, covers: Bool)?
+    private struct CoverKey: Equatable {
+        var hole: CGRect?, bounds: CGRect, keyboardTop: CGFloat?, safeArea: UIEdgeInsets, content: String
+    }
     var isRingVisible: Bool { !ringLayer.isHidden }
     /// The ring beats on a step that waits for the user's tap, so the eye finds what to press.
     var isRingPulsing: Bool { ringLayer.animation(forKey: Self.pulseKey) != nil }
@@ -319,11 +346,12 @@ final class CoachMarkOverlayView: UIView {
     /// where normal hit testing runs, so the target behaves exactly as it does with no overlay. That
     /// includes the interactive glass controls, which only work through a real hit test.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard isActive else { return nil }
+        guard isActive, !isBetweenSteps else { return nil }
         if !bubble.isHidden, bubble.frame.contains(point) {
             return bubble.hitTest(convert(point, to: bubble), with: event) ?? bubble
         }
         if isHoleTouchable, let hole, hole.contains(point) { return nil }
+        if isHoleTouchable, let touchArea, touchArea.contains(point) { return nil }
         return self
     }
 
@@ -331,13 +359,16 @@ final class CoachMarkOverlayView: UIView {
     /// itself is not animated, because it is already moving.
     func show(
         hole newHole: CGRect?, touchable: Bool, keyboardTop: CGFloat?, animated: Bool,
-        plain: Bool = false, pulsing: Bool = false
+        plain: Bool = false, pulsing: Bool = false, area: CGRect? = nil, waitsForTap: Bool = false
     ) {
         let padded = newHole?.insetBy(dx: -Metrics.spacing1 - 2, dy: -Metrics.spacing1 - 2)
         let isRound = padded.map { abs($0.width - $0.height) < 8 } ?? false
 
         hole = padded
         isHoleTouchable = touchable
+        touchArea = area
+        self.waitsForTap = waitsForTap
+        isBetweenSteps = false
         isPlain = plain
         self.keyboardTop = keyboardTop
         cornerRadius = isRound ? (padded?.height ?? 0) / 2 : CornerRadius.extraLarge
@@ -404,9 +435,9 @@ final class CoachMarkOverlayView: UIView {
         isCardDismissed = false
     }
 
-    /// Between two steps: the old message goes at once, and nothing is touchable until the next lands.
+    /// Between two steps: the old message goes at once, and touches go through until the next lands.
     func prepareForNextStep() {
-        isHoleTouchable = false
+        isBetweenSteps = true
         ringLayer.isHidden = true
         ringLayer.removeAnimation(forKey: Self.pulseKey)
         UIView.animate(withDuration: 0.15) { self.bubble.alpha = 0 }
@@ -452,6 +483,12 @@ final class CoachMarkOverlayView: UIView {
             CoachMarkLayout.maxBubbleWidth)
         guard width > 0 else { return }
 
+        let coverKey = CoverKey(
+            hole: hole, bounds: bounds, keyboardTop: keyboardTop, safeArea: safeAreaInsets,
+            content: bubble.contentKey)
+        let knownCover = coverMeasure?.key == coverKey ? coverMeasure?.covers : nil
+        // Measured without Got it first: it is only added below when the card has to sit on the target.
+        if waitsForTap, !isPlain, knownCover == nil { bubble.setNextTitle(nil) }
         let size = bubble.fittingSize(width: width)
         var frame = CoachMarkLayout.bubbleFrame(
             size: size, hole: hole, bounds: bounds, safeArea: safeAreaInsets, keyboardTop: keyboardTop,
@@ -464,6 +501,19 @@ final class CoachMarkOverlayView: UIView {
                 frame = CoachMarkLayout.bubbleFrame(
                     size: bubble.fittingSize(width: width), hole: nil, bounds: bounds,
                     safeArea: safeAreaInsets, keyboardTop: nil)
+            }
+            if isCardDismissed { frame = nil }
+        } else if waitsForTap {
+            // A target too tall to leave the card room beside it, such as the budget form: the card
+            // sits on it and would win the touches meant for it. Got it clears the card for the rest
+            // of the step; the step itself still waits for the user's own tap.
+            let covers = knownCover ?? CoachMarkLayout.covers(frame, hole: hole)
+            coverMeasure = (coverKey, covers)
+            if covers {
+                bubble.setNextTitle("coachMarks.button.gotIt".localized)
+                frame = CoachMarkLayout.bubbleFrame(
+                    size: bubble.fittingSize(width: width), hole: hole, bounds: bounds,
+                    safeArea: safeAreaInsets, keyboardTop: keyboardTop)
             }
             if isCardDismissed { frame = nil }
         }

@@ -105,8 +105,42 @@ class CoachMarkLayoutTest {
         assertEquals(CoachMarkTouchRoute.Card, route(200f, 560f))
     }
 
-    @Test fun betweenStepsTheHoleIsNotLive() {
+    @Test fun aHoleThatIsNotLiveTakesNoTouch() {
         assertEquals(CoachMarkTouchRoute.Dim, route(200f, 730f, live = false))
+    }
+
+    @Test fun betweenStepsEveryTouchGoesThroughSoTheFirstTapOnTheNextControlIsNotLost() {
+        for ((x, y) in listOf(200f to 730f, 20f to 300f, 200f to 560f)) {
+            assertEquals(
+                CoachMarkTouchRoute.Through,
+                CoachMarkTouch.route(x, y, true, card, hole, isHoleTouchable = true, isBetweenSteps = true),
+            )
+        }
+    }
+
+    @Test fun aFormStepLetsEveryFieldOfItsFormTakeTouches() {
+        // The Save step rings Save, but a field it refuses must still be reachable.
+        val form = MarkRect(0f, 300f, 402f, 874f)
+        val emptyField = 200f to 420f
+        assertEquals(
+            CoachMarkTouchRoute.Through,
+            CoachMarkTouch.route(emptyField.first, emptyField.second, true, null, hole, true, area = form),
+        )
+        assertEquals(CoachMarkTouchRoute.Dim, CoachMarkTouch.route(200f, 100f, true, null, hole, true, area = form))
+        assertEquals(CoachMarkTouchRoute.Card, CoachMarkTouch.route(200f, 560f, true, card, hole, true, area = form))
+    }
+
+    @Test fun theCardKnowsWhenItSitsOnTheTarget() {
+        val tallForm = MarkRect(0f, 90f, 402f, 874f)
+        assertTrue(CoachMarkLayout.coversHole(frame(tallForm), tallForm))
+        assertFalse(CoachMarkLayout.coversHole(card, hole))
+        assertFalse(CoachMarkLayout.coversHole(null, hole))
+    }
+
+    @Test fun aWindowThatDoesNotStartAtTheLeftEdgeStillFindsItsTargets() {
+        // Split screen: the window starts at x 1000, and its targets are in screen pixels.
+        assertTrue(CoachMarkLayout.isAcross(MarkRect(1100f, 100f, 1150f, 150f), 402f, windowLeft = 1000f))
+        assertFalse(CoachMarkLayout.isAcross(MarkRect(100f, 100f, 150f, 150f), 402f, windowLeft = 1000f))
     }
 
     @Test fun aMarkOnItsWayOutNeverEatsATouch() {
