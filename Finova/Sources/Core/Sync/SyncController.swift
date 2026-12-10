@@ -18,6 +18,7 @@
 
 #if DEBUG
 import CloudKit
+import CryptoKit
 import FirebaseAuth
 import Foundation
 
@@ -115,6 +116,8 @@ final class SyncController {
                 lastError = "iCloud is off on this device. Local data stays."
                 return
             }
+            // Settings this device had before sync get their row now, with no clock.
+            SyncedSettings.backfill(uid: account, db: db)
             let store = DatabaseSyncStore(db: db, account: account)
             if cloud.zoneWasDeleted {
                 logWarning("[Sync] The iCloud zone was deleted; sending every row again")
@@ -202,6 +205,44 @@ final class SyncController {
               to: "result.json")
     }
 
+    /// The same commands as the file channel, for the on-screen panel of the Nituva Sync app
+    /// (`SyncTestPanel`). Runs on the sync queue; `done` is called on the main queue.
+    func perform(command line: String, done: @escaping (Bool, String) -> Void) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let (ok, message) = self.run(command: line)
+            DispatchQueue.main.async { done(ok, message) }
+        }
+    }
+
+    /// One line for the panel: status, dirty fields, rows and the row fingerprint.
+    func summary(done: @escaping (String) -> Void) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            var text = "status \(self.status.rawValue)"
+            if let account = self.testAccount() {
+                let store = DatabaseSyncStore(db: .shared, account: account)
+                let rows = self.dumpRows(store)
+                text += ", dirty \(store.dirtyFieldCount()), rows \(rows.count), fp \(Self.fingerprint(rows))"
+            }
+            if let error = self.lastError { text += "\nerror: \(error)" }
+            DispatchQueue.main.async { done(text) }
+        }
+    }
+
+    /// Short hash of the rows (table, id, values, clocks, deleted). Two devices with the same
+    /// fingerprint hold the same rows: the same check as `compare.py`, readable on screen.
+    static func fingerprint(_ rows: [[String: Any]]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys]) else { return "?" }
+        return SHA256.hash(data: data).prefix(6).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func dumpRows(_ store: DatabaseSyncStore) -> [[String: Any]] {
+        store.allRows().sorted { ($0.key.table, $0.key.id) < ($1.key.table, $1.key.id) }.map { key, row in
+            Self.json(table: key.table, id: key.id, row: row)
+        }
+    }
+
     private func run(command line: String) -> (Bool, String) {
         let parts = URLComponents(string: "x:" + line)
         let name = parts?.path ?? line
@@ -254,6 +295,10 @@ final class SyncController {
             return seed(rows: Int(args["rows"] ?? "") ?? 100)
         case "wipe-local":
             return wipeLocal()
+        case "seed-demo":
+            return seedDemo()
+        case "report":
+            return report()
         default:
             return (false, "unknown command \(name)")
         }
@@ -339,12 +384,60 @@ final class SyncController {
         return (true, "local data of the test account removed (backup taken)")
     }
 
+    /// Fills the test account with the full demo data set (every table: transactions, budgets,
+    /// allocations, cards, statements, wallets). Replaces the account's local data: only while sync
+    /// is off, so nothing is sent until the test turns sync on.
+    private func seedDemo() -> (Bool, String) {
+        guard let account = testAccount() else { return (false, "not a test login") }
+        guard !isEnabled else { return (false, "turn sync off first (disable)") }
+        // The demo seeder empties whole tables. Refuse when any row of another account is on
+        // this device, so only test data can ever be replaced.
+        let db = DBHelper.shared
+        // The tables DemoSeedGenerator.clearAll() empties (it leaves Categories alone).
+        for table in ["Transactions", "Budgets", "BudgetAllocations", "CreditCardStatements", "CreditCards",
+                      "WalletEntries", "Wallets", "CurrencyBudgetAllocations", "CurrencyBudgets"] {
+            let others = db.queryRows("SELECT COUNT(*) AS n FROM \(table) WHERE user_id IS NOT ?;", [account])
+                .first?["n"] as? Int ?? 0
+            if others > 0 { return (false, "\(table) has \(others) rows of another account: refused") }
+        }
+        // Backup first, and clear this account's sync state, so the device starts as a device
+        // that never synced (the same clean-up as wipe-local).
+        let (wiped, why) = wipeLocal()
+        guard wiped else { return (false, "wipe-local failed: \(why)") }
+        let done = DispatchSemaphore(value: 0)
+        DemoSeedGenerator.seed(for: account) { done.signal() }
+        guard done.wait(timeout: .now() + 300) == .success else { return (false, "seed timed out") }
+        return report()
+    }
+
+    /// Per table: live rows and a fingerprint of their values only (no clocks). The same report
+    /// before and after a sync proves the device lost or changed nothing; the same report on two
+    /// devices proves they hold the same data.
+    private func report() -> (Bool, String) {
+        guard let account = testAccount() else { return (false, "not a test login") }
+        let store = DatabaseSyncStore(db: .shared, account: account)
+        var byTable: [String: [[String: Any]]] = [:]
+        for row in dumpRows(store) where (row["deleted"] as? Bool) != true {
+            byTable[row["t"] as? String ?? "?", default: []].append(["id": row["id"] ?? "", "v": row["v"] ?? [:]])
+        }
+        let all = byTable.keys.sorted().map { [$0: byTable[$0]!] as [String: Any] }
+        // Not a synced row yet (docs/sync-wire-format.md "settings"), so listed apart: a test
+        // must see it when the two devices differ.
+        let offset = UIDUserDefaultsManager.shared.getCurrentUserBalanceOffset()
+        var lines = ["all \(byTable.values.map(\.count).reduce(0, +)) rows, values fp \(Self.fingerprint(all))",
+                     "balanceOffset \(offset)"]
+        for table in byTable.keys.sorted() {
+            lines.append("\(table) \(byTable[table]!.count) fp \(Self.fingerprint(byTable[table]!))")
+        }
+        let text = lines.joined(separator: "\n")
+        write(["report": lines], to: "report.json")
+        return (true, text)
+    }
+
     private func writeDump() -> (Bool, String) {
         guard let account = testAccount() else { return (false, "not a test login") }
         let store = DatabaseSyncStore(db: .shared, account: account)
-        let rows = store.allRows().sorted { ($0.key.table, $0.key.id) < ($1.key.table, $1.key.id) }.map { key, row in
-            Self.json(table: key.table, id: key.id, row: row)
-        }
+        let rows = dumpRows(store)
         var icloud = "unknown"
         if let status = try? (cloud ?? CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared))).accountStatus() {
             icloud = status == .available ? "available" : "not available (\(status.rawValue))"
@@ -364,7 +457,7 @@ final class SyncController {
             "rows": rows,
         ]
         write(dump, to: "dump.json")
-        return (true, "\(rows.count) rows")
+        return (true, "\(rows.count) rows, fp \(Self.fingerprint(rows))")
     }
 
     private func writeCloudDump() -> (Bool, String) {
@@ -375,7 +468,7 @@ final class SyncController {
                 Self.json(table: $0.table, id: $0.id, row: SyncRowState(values: $0.values, clocks: $0.clocks))
             }
             write(["rows": rows], to: "cloud-dump.json")
-            return (true, "\(rows.count) records")
+            return (true, "\(rows.count) records, fp \(Self.fingerprint(rows))")
         } catch {
             return (false, "\(error)")
         }

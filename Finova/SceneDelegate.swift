@@ -33,6 +33,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     // Cloud sync step 5: off unless the hidden switch is on and a test login is signed in.
     SyncController.shared.start()
 #endif
+#if SYNCTEST
+    // Nituva Sync app only: floating SYNC button with the sync test panel.
+    SyncTestPanel.shared.install(in: windowScene)
+#endif
   }
 
   func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
