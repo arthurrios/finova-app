@@ -61,7 +61,8 @@ import com.arthurrios.finova.ui.theme.Spacing
 @Composable
 fun ProfileScreen(
     viewModel: ProfileViewModel,
-    onBack: () -> Unit,
+    /** Null on the tab root: no back button. */
+    onBack: (() -> Unit)?,
     onCreditCards: () -> Unit,
     onSettings: () -> Unit,
     onLoggedOut: () -> Unit,

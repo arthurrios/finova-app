@@ -141,6 +141,7 @@ fun FinovaNavHost(
     // 2.0: Home, Budgets, +, Wallets and Profile in a tab bar under the tab roots.
     val currentTab = FinovaTab.entries.firstOrNull { it.route == currentEntry?.destination?.route }
     var addRequests by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    var addOverTab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     fun selectTab(tab: FinovaTab) {
         if (tab == FinovaTab.Home) navController.popBackStack(Routes.DASHBOARD, inclusive = false)
         else navController.navigate(tab.route) {
@@ -525,7 +526,8 @@ fun FinovaNavHost(
             )
             ProfileScreen(
                 viewModel,
-                onBack = { navController.popBackStack() },
+                // Profile is a tab root (the tab bar shows), so no back button, like iOS hideBackButtonForTabRoot.
+                onBack = null,
                 onCreditCards = { navController.navigate(Routes.CARDS) },
                 onSettings = { navController.navigate(Routes.SETTINGS) },
                 onLoggedOut = {
@@ -672,10 +674,35 @@ fun FinovaNavHost(
         current = currentTab,
         onSelect = ::selectTab,
         onAdd = {
-            if (currentTab != FinovaTab.Home) navController.popBackStack(Routes.DASHBOARD, inclusive = false)
-            addRequests++
+            // Like iOS (nav.onPlus): on another tab the add sheet opens over that tab.
+            if (currentTab == FinovaTab.Home) addRequests++ else addOverTab = true
         },
     )
+    if (addOverTab) {
+        // The dashboard sits under every tab, so its view model (made by the dashboard) is there.
+        val dashboardEntry = androidx.compose.runtime.remember(currentEntry) { runCatching { navController.getBackStackEntry(Routes.DASHBOARD) }.getOrNull() }
+        if (dashboardEntry == null) {
+            addOverTab = false
+        } else {
+            val dashboard: DashboardViewModel = viewModel(dashboardEntry)
+            val dashboardState by dashboard.state.collectAsStateWithLifecycle()
+            com.arthurrios.finova.ui.addtransaction.AddTransactionSheet(
+                currencyCode = dashboardState.currencyCode,
+                defaultRule = dashboardState.defaultBusinessDayRule,
+                onSave = {
+                    addOverTab = false
+                    dashboard.onSaveTransaction(it)
+                    coachMarks.post(com.arthurrios.finova.domain.coachmarks.CoachMarkEvent.TransactionSaved)
+                },
+                onDismiss = { addOverTab = false },
+                cards = dashboardState.cards,
+                onCreateCard = {
+                    addOverTab = false
+                    navController.navigate(Routes.cardForm())
+                },
+            )
+        }
+    }
     }
     }
 }
