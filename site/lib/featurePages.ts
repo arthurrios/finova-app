@@ -208,7 +208,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'Como o Nituva resolve',
       steps: [
-        { visual: 'drawn', drawn: 'fx', title: 'Transfira com a sua cotação', body: 'Lance a transferência com o valor que saiu, o que chegou e a taxa. O Nituva guarda a sua cotação e mostra a do mercado do lado.' },
+        { visual: 'shot', shot: 'wallet-transfer', alt: 'Tela Nova transferência: R$ 5.000,00 da carteira Principal viram US$ 852,30 na Wise, com a cotação de mercado, a tarifa de 0,5% e a cotação usada.', title: 'Transfira com a sua cotação', body: 'Lance a transferência com o valor que saiu, o que chegou e a taxa. O Nituva guarda a sua cotação e mostra a do mercado do lado.' },
         { visual: 'drawn', drawn: 'currencies', title: 'Um orçamento para cada moeda', body: 'Gastos em dólar saem do orçamento em dólar. Nada é convertido sem você pedir. O total em reais é só uma estimativa.' },
       ],
       extras: {
@@ -237,7 +237,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'How Nituva solves it',
       steps: [
-        { visual: 'drawn', drawn: 'fx', title: 'Transfer at your own rate', body: 'Add the transfer with the amount sent, the amount received and the fee. Nituva keeps your rate and shows the market rate next to it.' },
+        { visual: 'shot', shot: 'wallet-transfer', alt: 'New transfer screen: $1,000.00 from Main becomes €912.40 in Wise, with the market rate, the 0.5% fee and the rate used.', title: 'Transfer at your own rate', body: 'Add the transfer with the amount sent, the amount received and the fee. Nituva keeps your rate and shows the market rate next to it.' },
         { visual: 'drawn', drawn: 'currencies', title: 'One budget for each currency', body: 'Spending in euros comes out of the euro budget. Nothing is converted unless you ask. The total in dollars is only an estimate.' },
       ],
       extras: {
@@ -258,11 +258,12 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       kicker: 'Fatura em PDF',
       title: 'A fatura do banco entra no Nituva em um minuto',
       problem: 'Lançar uma fatura de cartão à mão leva meia hora, e um número trocado estraga o mês inteiro.',
-      heroVisual: 'pdf-review',
+      heroShot: 'pdf-review',
+      heroAlt: 'Tela Revisar importação: 12 compras da fatura, todas marcadas, e o aviso de que as linhas batem com o total de R$ 1.799,49.',
       story: {
         title: 'Um caso real',
         body: [
-          'A fatura de dezembro do Banco Horizonte Black tem sete compras, três delas parceladas. O total é R$ 1.799,49.',
+          'A fatura de dezembro do Banco Horizonte Black tem 12 compras, algumas parceladas. O total é R$ 1.799,49.',
           'Digitar cada linha cansa. E se o total não bater, onde está o erro?',
         ],
       },
@@ -286,11 +287,12 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       kicker: 'PDF statements',
       title: 'Your bank statement in Nituva in a minute',
       problem: 'Typing a card statement by hand takes half an hour, and one wrong number spoils the whole month.',
-      heroVisual: 'pdf-review',
+      heroShot: 'pdf-review',
+      heroAlt: 'Review import screen: 12 purchases from the statement, all checked, and a note that the rows match the $1,184.41 total.',
       story: {
         title: 'A real case',
         body: [
-          'The December statement from Northwind Gold has many rows, three of them installments. The total is $1,184.41.',
+          'The December statement from Northwind Gold has 12 purchases, some of them in installments. The total is $1,184.41.',
           'Typing every row is tiring. And if the total does not match, where is the mistake?',
         ],
       },
@@ -328,7 +330,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'Como o Nituva resolve',
       steps: [
-        { visual: 'drawn', drawn: 'icons', title: 'Crie a categoria com nome, ícone e cor', body: 'Escolha entre 180 ícones, em grupos e com busca. A categoria nova aparece no topo da lista, acima das padrão.' },
+        { visual: 'shot', shot: 'category-new', alt: 'Tela Nova categoria: nome Cuidados pet, ícone de pata e a cor laranja escolhida.', title: 'Crie a categoria com nome, ícone e cor', body: 'Escolha entre 180 ícones, em grupos e com busca. A categoria nova aparece no topo da lista, acima das padrão.' },
         { visual: 'drawn', drawn: 'catuse', title: 'Use em tudo, como as padrão', body: 'Use a categoria nova nos lançamentos e nas alocações do orçamento. Agora o gasto com o gato tem um total só dele.' },
       ],
       extras: {
@@ -357,7 +359,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'How Nituva solves it',
       steps: [
-        { visual: 'drawn', drawn: 'icons', title: 'Create a category with a name, icon and color', body: 'Pick from 180 icons, in groups and with search. The new category goes to the top of the list, above the default ones.' },
+        { visual: 'shot', shot: 'category-new', alt: 'New category screen: the name Pet care, a paw icon and the orange color picked.', title: 'Create a category with a name, icon and color', body: 'Pick from 180 icons, in groups and with search. The new category goes to the top of the list, above the default ones.' },
         { visual: 'drawn', drawn: 'catuse', title: 'Use it everywhere, like the default ones', body: 'Use the new category in transactions and in budget allocations. Now the cats have a total of their own.' },
       ],
       extras: {
