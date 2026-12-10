@@ -232,6 +232,8 @@ final class BalancesViewController: WalletScreenViewController {
   static let maxAheadMonths = 12
   /// The total card. Kept across reloads, so its number rolls from the old total to the new one.
   private var totalCard: BalancesTotalCard?
+  /// The month the "Income this month" card shows. The current month each time the screen opens.
+  private var incomeMonth = Date().monthAnchor
 
   private var projectionMonths: Int? { aheadMonths == 0 ? nil : aheadMonths }
 
@@ -367,6 +369,7 @@ final class BalancesViewController: WalletScreenViewController {
         totals: totals, months: aheadMonths,
         notes: [rateNote, "wallet.balances.estimateNote".localized].compactMap { $0 })
       stack.addArrangedSubview(card)
+      stack.addArrangedSubview(makeIncomeCard())
       let buttons = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [
         WalletViews.ghostButton("wallet.screen.transfer".localized, target: self, action: #selector(transfer)),
         WalletViews.ghostButton("wallet.balances.newWallet".localized, target: self, action: #selector(newWallet)),
@@ -381,6 +384,113 @@ final class BalancesViewController: WalletScreenViewController {
       stack.addArrangedSubview(WalletViews.ghostButton(
         "wallet.balances.newWallet".localized, target: self, action: #selector(newWallet)))
     }
+  }
+
+  /// "December 2026" in the phone's language.
+  static func incomeMonthTitle(_ anchor: Int) -> String {
+    let f = DateFormatter()
+    f.locale = Locale.current
+    f.setLocalizedDateFormatFromTemplate("MMMMyyyy")
+    let text = f.string(from: Date.fromMonthAnchor(anchor))
+    return text.prefix(1).uppercased() + text.dropFirst()
+  }
+
+  /// Every account's income in `incomeMonth`: one total in the main currency and one row per
+  /// account in its own currency (the converted value under it).
+  private func makeIncomeCard() -> UIView {
+    let summary = service.monthIncome(month: incomeMonth)
+    let main = service.mainCurrency
+
+    func arrow(_ symbol: String, _ label: String, _ action: Selector) -> UIButton {
+      let b = UIButton(type: .system)
+      b.setImage(UIImage(systemName: symbol), for: .normal)
+      b.tintColor = Colors.gray700
+      b.accessibilityLabel = label
+      b.addTarget(self, action: action, for: .touchUpInside)
+      b.translatesAutoresizingMaskIntoConstraints = false
+      NSLayoutConstraint.activate([
+        b.widthAnchor.constraint(equalToConstant: Metrics.buttonHeight),
+        b.heightAnchor.constraint(equalToConstant: Metrics.buttonHeight),
+      ])
+      return b
+    }
+    let monthLabel = WalletViews.label(Self.incomeMonthTitle(incomeMonth), Fonts.textSMBold)
+    monthLabel.textAlignment = .center
+    monthLabel.accessibilityTraits = .header
+    let monthRow = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [
+      arrow("chevron.left", "wallet.income.previous".localized, #selector(previousIncomeMonth)),
+      monthLabel,
+      arrow("chevron.right", "wallet.income.next".localized, #selector(nextIncomeMonth)),
+    ])
+    monthRow.alignment = .center
+
+    let totalText = (summary.isEstimate ? "≈ " : "") + WalletText.money(summary.totalMainMinor, main)
+    var top: [UIView] = [
+      WalletViews.caption("wallet.income.title".localized.uppercased()),
+      monthRow,
+      WalletViews.big(totalText),
+      WalletViews.label("wallet.income.total".localized(main), Fonts.textXS, Colors.gray500, lines: 0),
+    ]
+    top[2].accessibilityLabel = totalText
+
+    var rows: [UIView] = []
+    for row in summary.rows {
+      let own = WalletText.money(row.ownMinor, row.currency)
+      var subtitle = row.currency
+      if !row.isMain {
+        if let value = row.mainMinor {
+          subtitle += " · " + (row.isEstimate ? "≈ " : "") + WalletText.money(value, main)
+        } else {
+          subtitle += " · " + "wallet.income.noRateShort".localized
+        }
+      }
+      let r = WalletViews.row(
+        icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: row.currency)),
+        title: row.name ?? "wallet.balances.main".localized, subtitle: subtitle,
+        amount: own, amountColor: row.ownMinor > 0 ? Colors.mainGreen : Colors.gray700)
+      r.isAccessibilityElement = true
+      r.accessibilityLabel = [row.name ?? "wallet.balances.main".localized, own, subtitle].joined(separator: ", ")
+      rows.append(r)
+    }
+
+    var notes: [String] = []
+    if !summary.missingRateCurrencies.isEmpty {
+      notes.append("wallet.income.missingRate".localized(summary.missingRateCurrencies.joined(separator: ", ")))
+      Task { [weak self] in
+        for code in summary.missingRateCurrencies { await ForeignCurrencyService.shared.latest(for: code) }
+        await MainActor.run { if self?.view.window != nil { self?.reload() } }
+      }
+    }
+    if summary.isEstimate { notes.append("wallet.income.estimateNote".localized) }
+    notes.append("wallet.income.transfersNote".localized)
+    let noteViews = notes.map { WalletViews.label($0, Fonts.textXS, Colors.gray500, lines: 0) }
+
+    let topCard = UIStackView(axis: .vertical, spacing: Metrics.spacing2, arrangedSubviews: top)
+    topCard.isLayoutMarginsRelativeArrangement = true
+    topCard.layoutMargins = UIEdgeInsets(
+      top: Metrics.spacing4, left: Metrics.spacing5, bottom: Metrics.spacing2, right: Metrics.spacing5)
+    let noteStack = UIStackView(axis: .vertical, spacing: Metrics.spacing1, arrangedSubviews: noteViews)
+    noteStack.isLayoutMarginsRelativeArrangement = true
+    noteStack.layoutMargins = UIEdgeInsets(
+      top: Metrics.spacing3, left: Metrics.spacing5, bottom: Metrics.spacing4, right: Metrics.spacing5)
+    var views: [UIView] = [topCard]
+    for r in rows {
+      views.append(WalletViews.divider())
+      views.append(r)
+    }
+    views.append(WalletViews.divider())
+    views.append(noteStack)
+    return WalletViews.card(views, padded: false, spacing: 0)
+  }
+
+  @objc private func previousIncomeMonth() {
+    incomeMonth = Date.fromMonthAnchor(incomeMonth).monthAnchor(offsetByMonths: -1)
+    reload()
+  }
+
+  @objc private func nextIncomeMonth() {
+    incomeMonth = Date.fromMonthAnchor(incomeMonth).monthAnchor(offsetByMonths: 1)
+    reload()
   }
 
   @objc private func newWallet() {
