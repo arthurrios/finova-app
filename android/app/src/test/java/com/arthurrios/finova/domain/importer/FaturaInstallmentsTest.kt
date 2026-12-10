@@ -338,6 +338,17 @@ class FaturaInstallmentsTest {
         assertEquals(2, plan.resolve(forced).rows.size)
     }
 
+    @Test fun t8_extratoCreditCardCategoryIsABillPaymentAsOnIOS() {
+        // BB prints "Pagamento Fatura de <name>": none of the phrases match, but it is filed as Credit
+        // Card, and iOS sets every Credit Card expense aside.
+        val plan = plan(StatementKind.Extrato, "bb", emptyList(), line("Pagamento Fatura de Fulano", -15_000), line("Mercado Teste", -2_000))
+        assertEquals(com.arthurrios.finova.domain.model.TransactionCategory.CreditCard, plan.rows[0].categorySuggestion?.category)
+        assertEquals(Disposition.StatementPayment, plan.rows[0].disposition)
+        assertEquals(listOf("Mercado Teste"), plan.resolve(ImportOverrides()).rows.map { it.transaction.title })
+        // Money in is never a bill payment on an extrato.
+        assertEquals(Disposition.Insert, plan(StatementKind.Extrato, "bb2", emptyList(), line("Pagamento Fatura de Fulano", 15_000)).rows[0].disposition)
+    }
+
     @Test fun t8_faturaPaymentReceivedIsShownButLeftOut() {
         val plan = plan(StatementKind.Fatura, "f", emptyList(), line("Pagamento recebido", 80_000), line("Loja Teste", -2_000))
         assertEquals(Disposition.StatementPayment, plan.rows[0].disposition)
