@@ -193,6 +193,23 @@ final class ImportPlanningTests: XCTestCase {
         XCTAssertFalse(cleaned.title.contains("3/12"))
     }
 
+    func testAStrayCurrencySignLeavesTheTitle() {
+        // The amount column's "R$" left behind hid the n/m marker.
+        let cleaned = TitleCleaner.clean("LOJA X PARCELA 3/10 R$")
+        XCTAssertEqual(cleaned.title, "Loja X")
+        XCTAssertEqual(cleaned.installmentHint, InstallmentHint(index: 3, total: 10))
+        XCTAssertEqual(TitleCleaner.clean("MERCADO R$ FAKE").title, "Mercado Fake")
+        XCTAssertEqual(TitleCleaner.clean("LOJA FAKE -R$").title, "Loja Fake")
+    }
+
+    func testALeadingPixTimestampLeavesTheTitle() {
+        XCTAssertEqual(TitleCleaner.clean("Pix - Enviado 02/05 14:51 Fulano De Tal").title, "Fulano De Tal")
+        XCTAssertEqual(TitleCleaner.clean("03/05 11:50 Fulano De Tal").title, "Fulano De Tal")
+        XCTAssertEqual(TitleCleaner.clean("Enviado 02/05 14:51 Fulano De Tal").title, "Fulano De Tal")
+        // Nothing after the time: the text stays.
+        XCTAssertEqual(TitleCleaner.clean("Enviado 02/05 14:51").title, "Enviado 02/05 14:51")
+    }
+
     func testTrailingDocumentNumberIsStrippedButKept() {
         let cleaned = TitleCleaner.clean("TRANSFERENCIA ENVIADA 123456789")
         XCTAssertEqual(cleaned.strippedDocId, "123456789")
