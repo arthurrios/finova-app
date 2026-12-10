@@ -102,7 +102,7 @@ const en: Policy = {
     {
       title: '6. Security',
       blocks: [
-        { t: 'p', text: 'Your data is kept in the app’s private storage, which iOS protects with your device passcode. You can also lock the app with Face ID or Touch ID. The app connects to the services above over encrypted connections (HTTPS). No system is completely secure, so we recommend a strong device passcode.' },
+        { t: 'p', text: 'Your data is kept in the app’s private storage, which other apps cannot read. On iPhone and iPad, iOS protects it with your device passcode. You can also lock the app with Face ID or Touch ID, or on Android with fingerprint or face unlock. The app connects to the services above over encrypted connections (HTTPS). No system is completely secure, so we recommend a strong passcode or screen lock on your device.' },
       ],
     },
     {
@@ -147,7 +147,7 @@ const en: Policy = {
     {
       title: '12. Do Not Track',
       blocks: [
-        { t: 'p', text: 'There is no common standard for Do Not Track signals, so the app does not respond to them. Tracking for ads is controlled by the iOS tracking setting in section 8.' },
+        { t: 'p', text: 'There is no common standard for Do Not Track signals, so the app does not respond to them. On iPhone and iPad, tracking for ads is controlled by the iOS tracking setting in section 8. On Android, the ads are never personalized, as section 3 says.' },
       ],
     },
     {
@@ -241,7 +241,7 @@ const pt: Policy = {
     {
       title: '6. Segurança',
       blocks: [
-        { t: 'p', text: 'Seus dados ficam no armazenamento privado do app, que o iOS protege com o código do seu aparelho. Você também pode travar o app com Face ID ou Touch ID. O app se conecta aos serviços acima por conexões criptografadas (HTTPS). Nenhum sistema é totalmente seguro, então recomendamos um código forte no aparelho.' },
+        { t: 'p', text: 'Seus dados ficam no armazenamento privado do app, que outros apps não conseguem ler. No iPhone e no iPad, o iOS protege esse armazenamento com o código do seu aparelho. Você também pode travar o app com Face ID ou Touch ID, ou, no Android, com o desbloqueio por digital ou rosto. O app se conecta aos serviços acima por conexões criptografadas (HTTPS). Nenhum sistema é totalmente seguro, então recomendamos um código ou bloqueio de tela forte no aparelho.' },
       ],
     },
     {
@@ -284,7 +284,7 @@ const pt: Policy = {
     {
       title: '12. Do Not Track',
       blocks: [
-        { t: 'p', text: 'Não existe um padrão comum para os sinais de Do Not Track (não rastrear), então o app não responde a eles. O rastreamento para anúncios é controlado pelo ajuste de rastreamento do iOS, na seção 8.' },
+        { t: 'p', text: 'Não existe um padrão comum para os sinais de Do Not Track (não rastrear), então o app não responde a eles. No iPhone e no iPad, o rastreamento para anúncios é controlado pelo ajuste de rastreamento do iOS, na seção 8. No Android, os anúncios nunca são personalizados, como diz a seção 3.' },
       ],
     },
     {
