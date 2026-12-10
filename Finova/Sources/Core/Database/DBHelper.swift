@@ -27,11 +27,16 @@ class DBHelper {
     /// Only tests pass a value, so they can stand up genuinely independent "devices".
     private let overridePath: URL?
 
+    /// The id this database stamps into its sync clocks (`SyncDeviceId`). Tests give each
+    /// simulated device its own; the app uses the Keychain id of this install.
+    private(set) var syncDeviceId: String
+
     /// Serial queue to ensure thread-safe database access
     private let dbQueue = DispatchQueue(label: "com.finova.dbhelper", qos: .userInitiated)
 
     private init() {
         self.overridePath = nil
+        self.syncDeviceId = SyncDeviceId.current()
         // A restore the user chose is applied here, before the file is opened, so no connection
         // ever sees the swap. It saves the current database as a "pre-restore" backup first.
         BackupService.shared.applyPendingRestoreIfNeeded()
@@ -44,8 +49,9 @@ class DBHelper {
     /// `DBHelper` was a singleton on one fixed file, so both "devices" in the cross-device tests
     /// read and wrote the SAME database as the SAME user — which is why `testCreateOnA_SyncToB`
     /// passed: the row had never left. Those tests would pass with sync entirely disabled.
-    init(path: URL) {
+    init(path: URL, syncDeviceId: String? = nil) {
         self.overridePath = path
+        self.syncDeviceId = syncDeviceId.flatMap { SyncDeviceId.isValid($0) ? $0 : nil } ?? SyncDeviceId.random()
         initializeDatabase()
     }
 
@@ -117,6 +123,8 @@ class DBHelper {
             // After the CREATE above: on a fresh install the table does not exist any earlier.
             try? migrateImportRowsAddedColumn()
             createImportMatchedRowsTable()
+            // Last: the steps above may rebuild a table, and a rebuild drops its triggers.
+            installSyncFieldClocks()
             //            print("✅ Database initialized successfully")
         } catch {
             //            print("⚠️ Database initialization failed: \(error)")
@@ -6530,6 +6538,53 @@ class DBHelper {
             default: sqlite3_bind_null(statement, col)
             }
         }
+    }
+
+    // MARK: - Sync field clocks (plan step 3a)
+
+    /// Creates the clock tables and the clock triggers (see `SyncFieldClocks`). Runs on each launch.
+    ///
+    /// The triggers are rebuilt only when their SQL changed or one of them is missing. The device id
+    /// is written on every launch, so a database restored from a backup or copied from another
+    /// phone stamps this install's id, and `applying` goes back to 0 after a crash mid-apply.
+    private func installSyncFieldClocks() {
+        guard sqlite3_exec(db, SyncFieldClocks.createTablesSQL, nil, nil, nil) == SQLITE_OK else {
+            logError("[Sync] Could not create the clock tables: \(String(cString: sqlite3_errmsg(db)))")
+            return
+        }
+        runStatement("UPDATE SyncClock SET device = ?, applying = 0 WHERE id = 1;", [syncDeviceId])
+
+        let triggerSQL = SyncFieldClocks.tables.map { table in
+            SyncFieldClocks.triggersSQL(for: table, existingColumns: columnNames(of: table.local))
+        }.joined(separator: "\n")
+        let wantedHash = SyncFieldClocks.stableHash(triggerSQL)
+        let storedHash = queryRows("SELECT value FROM SyncState WHERE key = 'clock_triggers_hash';", [])
+            .first?["value"] as? String
+        let wantedNames = SyncFieldClocks.tables.flatMap(SyncFieldClocks.triggerNames(for:))
+        let existingNames = Set(queryRows("SELECT name FROM sqlite_master WHERE type = 'trigger';", [])
+            .compactMap { $0["name"] as? String })
+        if storedHash == wantedHash && wantedNames.allSatisfy(existingNames.contains) { return }
+
+        let sql = """
+            BEGIN IMMEDIATE;
+            \(triggerSQL)
+            INSERT OR REPLACE INTO SyncState (key, value) VALUES ('clock_triggers_hash', '\(wantedHash)');
+            COMMIT;
+            """
+        if sqlite3_exec(db, sql, nil, nil, nil) != SQLITE_OK {
+            logError("[Sync] Could not create the clock triggers: \(String(cString: sqlite3_errmsg(db)))")
+            sqlite3_exec(db, "ROLLBACK;", nil, nil, nil)
+        }
+        for table in SyncFieldClocks.tables {
+            let missing = Set(table.columns).subtracting(columnNames(of: table.local))
+            if !missing.isEmpty {
+                logError("[Sync] \(table.local) has no column \(missing.sorted()); those fields get no clock")
+            }
+        }
+    }
+
+    private func columnNames(of table: String) -> Set<String> {
+        Set(queryRows("SELECT name FROM pragma_table_info(?);", [table]).compactMap { $0["name"] as? String })
     }
 
     private func addColumnIfNotExists(table: String, column: String, definition: String) throws {

@@ -112,6 +112,7 @@ final class WalletTests: XCTestCase {
     let mainBefore = mainBalance(db)
     let walletBefore = wallets.balance(walletUuid: w.uuid)
 
+    dropSyncClockTriggers()
     for column in ["cost_spread_micros", "cost_fee_bps", "cost_iof_bps", "cost_fixed_fee_minor",
                    "cost_fixed_fee_currency"] {
       XCTAssertTrue(db.runStatement("ALTER TABLE Wallets DROP COLUMN \(column);", []), column)
@@ -192,7 +193,18 @@ final class WalletTests: XCTestCase {
     XCTAssertNil(wallets.entry(uuid: e.uuid)?.series)
   }
 
+  /// A database from before sync step 3a has no clock triggers, and SQLite refuses to drop a column
+  /// a trigger uses. Opening the file again rebuilds the triggers.
+  private func dropSyncClockTriggers() {
+    for table in SyncFieldClocks.tables {
+      for name in SyncFieldClocks.triggerNames(for: table) {
+        XCTAssertTrue(db.runStatement("DROP TRIGGER IF EXISTS \(name);", []), name)
+      }
+    }
+  }
+
   private func sqlite3ExecDropping(_ columns: [String]) {
+    dropSyncClockTriggers()
     for column in columns {
       XCTAssertTrue(db.runStatement("DROP INDEX IF EXISTS idx_wallet_entries_series;", []))
       XCTAssertTrue(db.runStatement("DROP INDEX IF EXISTS idx_wallet_entries_statement;", []))

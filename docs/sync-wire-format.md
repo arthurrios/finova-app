@@ -221,15 +221,15 @@ Other UserDefaults values stay local (screen state, coach marks, cache values).
 
 ## 7. Local sync state (both apps)
 
-Recommended design, to decide in plan step 3:
+Design, decided in plan step 3 (2026-12-09). What was built is in 7.1.
 
 - **Table `SyncFieldState`**: `(table, uuid, field, clock, dirty)`. One row per synced field.
   This keeps all sync data out of the app tables, so the existing app code does not change shape.
 - **Clocks are stamped by database triggers** (`AFTER INSERT` and `AFTER UPDATE OF <column>` on
   each synced table). So every write path gets a clock, also the ones we forget. (The old branch
-  used a trigger for uuids for the same reason.) The trigger calls a function the app registers
-  (`hlc_next()`). While the app applies inbound changes, a flag makes the triggers stamp the
-  inbound clock and leave `dirty = 0`.
+  used a trigger for uuids for the same reason.) The clock is made in plain SQL (see below).
+  While the app applies inbound changes, the `applying` flag stops the triggers, and the inbound
+  path writes the arriving clocks with `dirty = 0` itself.
 - **Table `SyncState`** (key, value): first full pull done, the CloudKit engine state, the Drive
   read positions per device, the chosen place. Saved in the same transaction as the rows.
 - **No app function is needed (checked 2026-12-09).** Android's built-in SQLite can not take
@@ -254,3 +254,38 @@ Recommended design, to decide in plan step 3:
   clocks; a far-future clock keeps winning (so the 24-hour guard of section 2 runs in the inbound
   path, not the trigger); `applying = 1` stops stamping. To prove again on an Android 8 emulator
   in step 3.
+
+### 7.1 As built on iOS (step 3a, 2026-12-09)
+
+Code: `Finova/Sources/Core/Database/SyncFieldClocks.swift`, installed by `DBHelper` at the very end
+of start-up (an earlier step rebuilds `Budgets`, and a rebuild drops its triggers). Android copies
+the same SQL in step 3c.
+
+- **An insert writes one row with field `*`** ("every field, at this clock"), not one row per
+  field. One row per field made about 40,000 rows for the Demo data, 3 times the database size.
+  An edit writes one row per changed field. **The clock of a field = the larger of its own row and
+  the `*` row.** A field is dirty when either row is dirty.
+- **A hard delete writes field `_deleted`** for the old uuid, so the delete is on record although
+  the row is gone. Step 3b/3d turn hard deletes into tombstones; this is the safety net.
+- **Four triggers per table**, named `trg_sync_<wire table>_ins | _uuid | _upd | _del`:
+  - `_ins`: after insert, when `uuid` is set.
+  - `_uuid`: after `uuid` changes to a new value. This also catches rows whose uuid the old
+    backstop trigger fills just after the insert. The old uuid's rows stay as they are (step 3b
+    decides what a uuid change means for derived uuids).
+  - `_upd`: after an update that changes at least one travelling column. Local-only columns
+    (`sync_status`, `updated_at`, `rev`, `ck_*`) and same-value writes give no clock.
+    One row change gives one clock for all its fields.
+  - `_del`: after a hard delete.
+- **Counter overflow:** at counter 65535 the clock moves 1 ms ahead and the counter goes back to 0.
+  One long statement has one fixed `now`, so without this a 5th hex digit could break the order.
+- **Device id:** Keychain, "this device only" (`SyncDeviceId`). Written into `SyncClock` on every
+  open, so a restored or copied database stamps this install's id. `applying` goes back to 0 on
+  every open, in case the app stopped in the middle of an apply.
+- **Rows from before step 3a have no clock rows.** No clock = never sent. The first sync uploads
+  them (step 4). No backfill, so the migration writes nothing into user rows.
+- The triggers are rebuilt when their SQL changes or one is missing (hash in `SyncState`,
+  key `clock_triggers_hash`).
+- **A future migration that drops or renames a column of a synced table must drop the
+  `trg_sync_*` triggers of that table first.** SQLite refuses to drop a column that a trigger
+  uses. The next start-up rebuilds the triggers. (Found when two `WalletTests` that drop columns
+  to fake an old database failed.)
