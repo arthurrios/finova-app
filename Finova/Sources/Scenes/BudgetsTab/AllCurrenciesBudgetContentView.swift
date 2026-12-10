@@ -17,8 +17,18 @@ struct AllCurrenciesBudgetContentView: View {
     @State private var contentWidth: CGFloat = 0
     private let selectionFeedback = UISelectionFeedbackGenerator()
 
-    /// Chart and breakdown side by side from 700 pt (plan §7).
-    private var isWide: Bool { contentWidth >= 700 }
+    /// Chart and breakdown side by side from 700 pt (plan §7), and only while the chart's column
+    /// keeps room for twelve month labels side by side. A narrower window (an iPad app beside
+    /// another, at two thirds) stacks the cards as on the phone.
+    private var isWide: Bool {
+        LayoutMetrics.isWide(contentWidth)
+            && contentWidth * LayoutMetrics.leadingColumnFraction >= Self.minChartColumnWidth
+    }
+
+    /// The chart column's narrowest width in the two-column layout. Full-screen iPad portrait gives
+    /// it about 396 pt; an iPad window at two thirds of a landscape screen about 325 pt, where the
+    /// twelve month labels run into each other.
+    static let minChartColumnWidth: CGFloat = 360
 
     var body: some View {
         Group {
@@ -209,7 +219,8 @@ struct AllCurrenciesBudgetContentView: View {
         let currencies = viewModel.summary.currencies.filter { code in
             viewModel.visibleMonths.contains { $0.segment(code) != nil }
         }
-        return HStack(spacing: Metrics.spacing4) {
+        // Wraps onto a second line when the card is narrow, instead of cutting the names short.
+        return LegendFlowLayout(spacing: Metrics.spacing4, lineSpacing: Metrics.spacing2) {
             ForEach(currencies, id: \.self) { code in
                 HStack(spacing: Metrics.spacing1 + 2) {
                     RoundedRectangle(cornerRadius: 2).fill(Color(viewModel.color(for: code))).frame(width: 10, height: 10)
@@ -231,12 +242,11 @@ struct AllCurrenciesBudgetContentView: View {
                     Text("budgetHistory.forecast.badge".localized)
                 }
             }
-            Spacer(minLength: 0)
         }
         .font(.system(size: 10))
         .foregroundStyle(Color(Colors.gray500))
         .lineLimit(1)
-        .minimumScaleFactor(0.8)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityHidden(true)
     }
 
@@ -414,6 +424,59 @@ struct AllCurrenciesBudgetContentView: View {
         }
         .padding(Metrics.spacing8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Lays its items out left to right and starts a new line when the next one does not fit. Each
+/// item keeps its own size.
+private struct LegendFlowLayout: Layout {
+    let spacing: CGFloat
+    let lineSpacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = rows(width: proposal.width ?? .infinity, subviews: subviews)
+        let width = rows.map(\.width).max() ?? 0
+        let height = rows.map(\.height).reduce(0, +) + lineSpacing * CGFloat(max(rows.count - 1, 0))
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(width: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(
+                    at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + lineSpacing
+        }
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func rows(width: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var current = Row()
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let needed = current.indices.isEmpty ? size.width : current.width + spacing + size.width
+            if !current.indices.isEmpty && needed > width {
+                rows.append(current)
+                current = Row(indices: [index], width: size.width, height: size.height)
+            } else {
+                current.indices.append(index)
+                current.width = needed
+                current.height = max(current.height, size.height)
+            }
+        }
+        if !current.indices.isEmpty { rows.append(current) }
+        return rows
     }
 }
 

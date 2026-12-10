@@ -107,6 +107,11 @@ final class BudgetsTabViewController: UIViewController {
         image: UIImage(systemName: "gearshape.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)),
         accessibilityLabel: "budgetsTab.a11y.settings".localized)
 
+    /// Both end `railRoom` before the right edge, where the header background still runs.
+    private lazy var contentTrailingConstraint = contentContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+    private lazy var headerItemsTrailingConstraint = headerItemsView.trailingAnchor.constraint(
+        equalTo: headerContainerView.trailingAnchor)
+
     private let contentContainer: UIView = {
         let view = UIView()
         view.translatesAutoresizingMaskIntoConstraints = false
@@ -130,7 +135,18 @@ final class BudgetsTabViewController: UIViewController {
                 self.reload()
             })
         }
+        // The header runs to the right edge behind the side rail; the content ends before it.
+        observers.append(center.addObserver(forName: .tabRailDidChange, object: nil, queue: .main) { [weak self] _ in
+            self?.view.setNeedsLayout()
+        })
         reload()
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        let room = -tabRailRoom
+        if contentTrailingConstraint.constant != room { contentTrailingConstraint.constant = room }
+        if headerItemsTrailingConstraint.constant != room { headerItemsTrailingConstraint.constant = room }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -348,7 +364,7 @@ final class BudgetsTabViewController: UIViewController {
 
             headerItemsView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             headerItemsView.leadingAnchor.constraint(equalTo: headerContainerView.leadingAnchor),
-            headerItemsView.trailingAnchor.constraint(equalTo: headerContainerView.trailingAnchor),
+            headerItemsTrailingConstraint,
             headerItemsView.bottomAnchor.constraint(equalTo: headerContainerView.bottomAnchor),
 
             headerBorderView.leadingAnchor.constraint(equalTo: headerContainerView.leadingAnchor),
@@ -365,7 +381,7 @@ final class BudgetsTabViewController: UIViewController {
 
             contentContainer.topAnchor.constraint(equalTo: headerContainerView.bottomAnchor),
             contentContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            contentContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            contentTrailingConstraint,
             contentContainer.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         // An iPad window's corner buttons sit where ORÇAMENTOS starts.
@@ -380,6 +396,9 @@ extension BudgetsTabViewController: BudgetHistoryFlowDelegate {
         flowDelegate?.navigateToTransactionDetails(transaction: transaction)
     }
 }
+
+/// Like the dashboard, the header background runs to the right edge behind the side rail.
+extension BudgetsTabViewController: LeavesRoomForRailItself {}
 
 /// A tab root has no back button.
 extension BudgetsTabViewController: TabRootScreen {
