@@ -75,9 +75,10 @@ Status: design for Arthur to pick from. No group sync code yet.
 
 - **Roles:** Owner (made the group; pays the iCloud/Drive space; may rename, remove members,
   delete the group) and Member (reads and writes group data). Nothing else in 2.0.
-- **Permissions (kept from the old code):** each member row holds the old presets
-  (View only / Can add / Member default / Full access), set by the owner. They travel inside the
-  `group_members` payload. `publishesPersonalLedger` (Transparent Mode) is set by the member only.
+- **Permissions:** see section 9. Each member row holds that member's own switches per kind of
+  data and action (section 9.1), set by the owner, in the `group_members` payload. Three presets
+  are only quick starts: View only, Member default, Full access. Transparent Mode
+  (`publishes`) is set by the member only.
 - **Dropped from the old code:** "Import personal data into the group" **moved** personal rows
   (set `shared_group_id`). That broke "personal stays personal". Transparent Mode (a copy)
   replaces it. Invite-by-email records in the public database are dropped too (they held e-mails
