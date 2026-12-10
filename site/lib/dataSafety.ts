@@ -38,7 +38,7 @@ export const SAFETY: Record<'pt' | 'en', SafetyCopy> = {
   pt: {
     kicker: 'Privacidade',
     title: 'Seu dinheiro é assunto seu',
-    body: 'Seus dados financeiros ficam no seu telefone. O Nituva não tem servidor nem banco de dados com os seus lançamentos.',
+    body: 'Seus dados financeiros ficam no seu telefone, e na sua própria nuvem só se você ligar a sincronização. O Nituva não tem servidor nem banco de dados com os seus lançamentos.',
     pillars: [
       { title: 'Nenhum servidor com seus lançamentos', body: 'Lançamentos, cartões, faturas e orçamentos ficam só no aparelho. Não existe uma cópia deles com a gente.' },
       { title: 'O PDF é lido no telefone', tag: 'Na versão 2.0', body: 'Ao importar uma fatura, o Nituva lê o arquivo no próprio aparelho. O PDF não é enviado para lugar nenhum.' },
@@ -49,14 +49,14 @@ export const SAFETY: Record<'pt' | 'en', SafetyCopy> = {
       title: 'Sincronize na sua própria nuvem',
       body: 'Se quiser, guarde uma cópia no seu iCloud ou Google Drive no iPhone, ou no Google Drive no Android. Troque de iPhone para Android e veja os mesmos dados, na sua conta, sem servidor do Nituva no meio. Faz parte do Nituva Plus, a assinatura do app.',
     },
-    leaves: 'O que sai do telefone: o seu login, os anúncios do plano grátis e as cotações de moedas. Nada disso leva os seus lançamentos.',
+    leaves: 'O que sai do telefone: o seu login, os anúncios do plano grátis e as cotações de moedas. Nada disso leva os seus lançamentos. Eles só saem com a sincronização, para a sua nuvem.',
     more: 'Veja tudo o que sai do telefone',
     diagram: { bank: 'Fatura em PDF (2.0)', pdf: 'lida aqui', phone: 'Seu telefone', server: 'Servidor do Nituva', none: 'não existe', cloud: 'Seu iCloud ou Google Drive', soon: 'no Plus, na 2.0' },
   },
   en: {
     kicker: 'Privacy',
     title: 'Your money is your business',
-    body: 'Your financial data stays on your phone. Nituva has no server and no database with your entries.',
+    body: 'Your financial data stays on your phone, and in your own cloud only if you turn on sync. Nituva has no server and no database with your entries.',
     pillars: [
       { title: 'No server with your entries', body: 'Entries, cards, statements and budgets are stored only on the device. We have no copy of them.' },
       { title: 'PDFs are read on the phone', tag: 'In version 2.0', body: 'When you import a statement, Nituva reads the file on the device itself. The PDF is not sent anywhere.' },
@@ -67,7 +67,7 @@ export const SAFETY: Record<'pt' | 'en', SafetyCopy> = {
       title: 'Sync to your own cloud',
       body: 'If you want, keep a copy in your iCloud or Google Drive on iPhone, or in Google Drive on Android. Move from iPhone to Android and see the same data, in your own account, with no Nituva server in between. It is part of Nituva Plus, the app\u2019s subscription.',
     },
-    leaves: 'What leaves the phone: your sign-in, the ads in the free plan, and exchange rates. None of it carries your entries.',
+    leaves: 'What leaves the phone: your sign-in, the ads in the free plan, and exchange rates. None of it carries your entries. They leave only with sync, to your own cloud.',
     more: 'See everything that leaves the phone',
     diagram: { bank: 'PDF statement (2.0)', pdf: 'read here', phone: 'Your phone', server: 'Nituva server', none: 'does not exist', cloud: 'Your iCloud or Google Drive', soon: 'with Plus, in 2.0' },
   },
@@ -77,10 +77,10 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
   pt: {
     metaTitle: 'Seus dados · Nituva',
     h1: 'Por que seus dados financeiros estão seguros no Nituva',
-    lead: 'Seus dados financeiros ficam no seu telefone, no iPhone e no Android. Aqui está o que fica, o que sai e por quê.',
+    lead: 'Seus dados financeiros ficam no seu telefone, no iPhone e no Android, e só vão para a sua própria nuvem se você quiser. Aqui está o que fica, o que sai e por quê.',
     stays: {
-      title: 'O que fica só no seu telefone',
-      intro: 'Tudo o que você lança ou importa mora no armazenamento privado do app. Não existe outra cópia.',
+      title: 'O que fica no seu telefone',
+      intro: 'Tudo o que você lança ou importa mora no armazenamento privado do app. Não existe outra cópia, a não ser que você ligue a sincronização do Nituva Plus. Aí a cópia fica na sua própria nuvem.',
       items: [
         'Lançamentos: valores, descrições, datas, categorias e observações',
         'Cartões, faturas, parcelas e contas que se repetem',
@@ -91,9 +91,10 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
     },
     leaves: {
       title: 'O que sai do telefone, e por quê',
-      intro: 'Poucas coisas saem, e nenhuma delas leva seus lançamentos.',
+      intro: 'Poucas coisas saem. Seus lançamentos só saem se você ligar a sincronização, e vão para a sua própria nuvem.',
       head: ['O quê', 'Para quem', 'Por quê'],
       rows: [
+        ['Uma cópia dos seus dados, só se você ligar a sincronização (Nituva Plus)', 'O seu próprio iCloud (Apple) ou o seu Google Drive, numa pasta só do app', 'Para o iPhone, o iPad e o Android mostrarem os mesmos dados. O Nituva não tem servidor para isso e não lê essa cópia'],
         ['E-mail, nome e um identificador', 'Google (Firebase Authentication). Apple (só no iPhone) ou Google, se você entrar com eles', 'Para você entrar na sua conta'],
         ['Identificadores do aparelho e interação com anúncios', 'Google AdMob, só no plano grátis', 'Para mostrar anúncios. Onde a lei exige, o app pede seu consentimento antes. No Android, os anúncios nunca são personalizados. No iPhone, também não, se você não permitir o rastreamento'],
         ['Versão do app e dados básicos do aparelho', 'Google (Firebase Remote Config)', 'Para ligar ou desligar alguns recursos, como os anúncios'],
@@ -132,10 +133,10 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
   en: {
     metaTitle: 'Your data · Nituva',
     h1: 'Why your financial data is safe with Nituva',
-    lead: 'Your financial data stays on your phone, on iPhone and on Android. Here is what stays, what leaves and why.',
+    lead: 'Your financial data stays on your phone, on iPhone and on Android, and goes to your own cloud only if you want. Here is what stays, what leaves and why.',
     stays: {
-      title: 'What stays only on your phone',
-      intro: 'Everything you add or import lives in the app\u2019s private storage. There is no other copy.',
+      title: 'What stays on your phone',
+      intro: 'Everything you add or import lives in the app\u2019s private storage. There is no other copy, unless you turn on Nituva Plus sync. Then the copy is in your own cloud.',
       items: [
         'Entries: amounts, descriptions, dates, categories and notes',
         'Cards, statements, installments and repeating bills',
@@ -146,9 +147,10 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
     },
     leaves: {
       title: 'What leaves the phone, and why',
-      intro: 'Only a few things leave, and none of them carries your entries.',
+      intro: 'Only a few things leave. Your entries leave only if you turn on sync, and they go to your own cloud.',
       head: ['What', 'To whom', 'Why'],
       rows: [
+        ['A copy of your data, only if you turn on sync (Nituva Plus)', 'Your own iCloud (Apple) or your Google Drive, in an app-only folder', 'So your iPhone, iPad and Android show the same data. Nituva has no server for this and cannot read that copy'],
         ['Email, name and a user ID', 'Google (Firebase Authentication). Apple (iPhone only) or Google, if you sign in with them', 'So you can sign in to your account'],
         ['Device identifiers and how you interact with ads', 'Google AdMob, only in the free plan', 'To show ads. Where the law requires it, the app asks for your consent first. On Android, ads are never personalized. On iPhone, they are not either, unless you allow tracking'],
         ['App version and basic device information', 'Google (Firebase Remote Config)', 'To turn some features on or off, such as ads'],
