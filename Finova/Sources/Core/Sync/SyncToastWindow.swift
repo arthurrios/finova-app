@@ -1,0 +1,165 @@
+//
+//  SyncToastWindow.swift
+//  Finova
+//
+//  The small "Syncing…" pill at the top of the screen, back from the old sync toast but on clear
+//  glass like the header buttons (Arthur, 2026-12-10). It never takes a touch: the app under it
+//  keeps working. `SyncToastTracker` decides when it shows.
+//
+
+import UIKit
+
+final class SyncToastWindow {
+    static let shared = SyncToastWindow()
+
+    private var window: PassThroughWindow?
+    private var pill: SyncToastPill?
+    private var hideTimer: Timer?
+
+    private init() {}
+
+    /// Main thread only.
+    func show(_ state: SyncToastState) {
+        hideTimer?.invalidate()
+        hideTimer = nil
+        let pill = self.pill ?? makePill()
+        guard let pill else { return }
+        pill.apply(state)
+        switch state {
+        case .syncing: break
+        case .synced: hide(after: 2)
+        case .failed: hide(after: 4)
+        }
+    }
+
+    private func hide(after seconds: TimeInterval) {
+        hideTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+            guard let self, let window = self.window, let pill = self.pill else { return }
+            self.window = nil
+            self.pill = nil
+            UIView.animate(withDuration: 0.25, delay: 0, options: .curveEaseInOut) {
+                pill.alpha = 0
+                pill.transform = CGAffineTransform(translationX: 0, y: -15)
+            } completion: { _ in
+                window.isHidden = true
+            }
+        }
+    }
+
+    private func makePill() -> SyncToastPill? {
+        guard let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive })
+            ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
+        else { return nil }
+        let window = PassThroughWindow(windowScene: scene)
+        // Above the app, below the full progress screen (.alert).
+        window.windowLevel = .statusBar
+        let root = UIViewController()
+        root.view.backgroundColor = .clear
+        window.rootViewController = root
+        window.isHidden = false
+
+        let pill = SyncToastPill()
+        root.view.addSubview(pill)
+        NSLayoutConstraint.activate([
+            pill.centerXAnchor.constraint(equalTo: root.view.centerXAnchor),
+            pill.topAnchor.constraint(equalTo: root.view.safeAreaLayoutGuide.topAnchor, constant: Metrics.spacing2),
+        ])
+        pill.alpha = 0
+        pill.transform = CGAffineTransform(translationX: 0, y: -15)
+        UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0.5) {
+            pill.alpha = 1
+            pill.transform = .identity
+        }
+        self.window = window
+        self.pill = pill
+        return pill
+    }
+}
+
+/// A window that lets every touch through to the app below.
+private final class PassThroughWindow: UIWindow {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
+}
+
+private final class SyncToastPill: UIView {
+    private let background: UIVisualEffectView
+    private let icon = UIImageView()
+    private let label = UILabel()
+
+    init() {
+        if #available(iOS 26.0, *) {
+            // Not interactive: the toast takes no touches (an interactive glass would).
+            background = UIVisualEffectView(effect: UIGlassEffect(style: .clear))
+        } else {
+            background = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+        }
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        isUserInteractionEnabled = false
+
+        background.translatesAutoresizingMaskIntoConstraints = false
+        background.clipsToBounds = true
+        addSubview(background)
+        background.pinToSuperview()
+
+        icon.contentMode = .scaleAspectFit
+        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+        label.font = Fonts.textSM.font
+        label.adjustsFontForContentSizeCategory = true
+
+        let stack = UIStackView(arrangedSubviews: [icon, label])
+        stack.axis = .horizontal
+        stack.spacing = Metrics.spacing2
+        stack.alignment = .center
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        background.contentView.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: background.contentView.topAnchor, constant: Metrics.spacing2),
+            stack.bottomAnchor.constraint(equalTo: background.contentView.bottomAnchor, constant: -Metrics.spacing2),
+            stack.leadingAnchor.constraint(equalTo: background.contentView.leadingAnchor, constant: Metrics.spacing3),
+            stack.trailingAnchor.constraint(equalTo: background.contentView.trailingAnchor, constant: -Metrics.spacing3),
+            icon.widthAnchor.constraint(equalToConstant: 16),
+            icon.heightAnchor.constraint(equalToConstant: 16),
+            heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
+        ])
+        isAccessibilityElement = true
+        accessibilityTraits = .updatesFrequently
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        background.layer.cornerRadius = bounds.height / 2
+    }
+
+    func apply(_ state: SyncToastState) {
+        icon.layer.removeAnimation(forKey: "spin")
+        let color: UIColor
+        switch state {
+        case .syncing:
+            icon.image = UIImage(systemName: "arrow.triangle.2.circlepath")
+            label.text = "sync.toast.syncing".localized
+            color = Colors.mainMagenta
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.toValue = Double.pi * 2
+            spin.duration = 1.5
+            spin.repeatCount = .infinity
+            icon.layer.add(spin, forKey: "spin")
+        case .synced:
+            icon.image = UIImage(systemName: "checkmark.icloud")
+            label.text = "sync.toast.synced".localized
+            color = Colors.mainGreen
+        case .failed:
+            icon.image = UIImage(systemName: "exclamationmark.icloud")
+            label.text = "sync.toast.error".localized
+            color = Colors.mainRed
+        }
+        icon.tintColor = color
+        label.textColor = color
+        accessibilityLabel = label.text
+        UIAccessibility.post(notification: .announcement, argument: label.text)
+    }
+}

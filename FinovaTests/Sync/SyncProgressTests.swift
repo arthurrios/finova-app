@@ -96,4 +96,37 @@ final class SyncProgressTests: XCTestCase {
         ])
         XCTAssertGreaterThanOrEqual(report.seconds.download, 0)
     }
+
+    // MARK: - Toast
+
+    func testAnEmptyCheckShowsNoToast() {
+        var toast = SyncToastTracker()
+        XCTAssertNil(toast.handle(.started(firstSync: false), screenVisible: false))
+        XCTAssertNil(toast.handle(.downloading(received: 0), screenVisible: false))
+        XCTAssertNil(toast.handle(.finished, screenVisible: false))
+        XCTAssertNil(toast.finish(failed: false), "a 30 s check with nothing to do stays silent")
+    }
+
+    func testAnEditShowsSyncingThenSynced() {
+        var toast = SyncToastTracker()
+        _ = toast.handle(.started(firstSync: false), screenVisible: false)
+        XCTAssertEqual(toast.handle(.sending(sent: 0, total: 1), screenVisible: false), .syncing)
+        XCTAssertNil(toast.handle(.sending(sent: 1, total: 1), screenVisible: false), "shown once per run")
+        XCTAssertEqual(toast.finish(failed: false), .synced)
+        XCTAssertEqual(toast.finish(failed: true), .failed)
+    }
+
+    func testTheToastNeverShowsUnderTheProgressScreen() {
+        var toast = SyncToastTracker()
+        _ = toast.handle(.started(firstSync: true), screenVisible: true)
+        XCTAssertNil(toast.handle(.saving(saved: 0, total: 500), screenVisible: true))
+        XCTAssertNil(toast.finish(failed: false))
+    }
+
+    func testANewRunStartsWithTheToastHidden() {
+        var toast = SyncToastTracker()
+        _ = toast.handle(.downloading(received: 3), screenVisible: false)
+        _ = toast.handle(.started(firstSync: false), screenVisible: false)
+        XCTAssertNil(toast.finish(failed: false))
+    }
 }

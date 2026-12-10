@@ -69,3 +69,38 @@ struct SyncProgressPresenter {
         return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
     }
 }
+
+/// What the small sync toast at the top shows (Arthur, 2026-12-10: the old toast, on glass).
+enum SyncToastState: Equatable {
+    case syncing
+    case synced
+    case failed
+}
+
+/// Decides when the toast shows. It shows only when a run really moves records, and never while
+/// the full progress screen is up: an empty 30 s check stays silent.
+struct SyncToastTracker {
+    private(set) var shown = false
+
+    /// The toast for this step, or nil to leave it as it is. `screenVisible` is the progress
+    /// screen's state after the same step.
+    mutating func handle(_ progress: SyncProgress, screenVisible: Bool) -> SyncToastState? {
+        switch progress {
+        case .started:
+            shown = false
+            return nil
+        case .downloading(let count), .saving(_, let count), .sending(_, let count):
+            guard count > 0, !shown, !screenVisible else { return nil }
+            shown = true
+            return .syncing
+        case .finished:
+            return nil
+        }
+    }
+
+    /// The toast when the run ends: nil keeps it hidden (it never showed).
+    func finish(failed: Bool) -> SyncToastState? {
+        guard shown else { return nil }
+        return failed ? .failed : .synced
+    }
+}

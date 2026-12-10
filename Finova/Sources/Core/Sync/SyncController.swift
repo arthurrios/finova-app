@@ -143,10 +143,23 @@ final class SyncController {
             }
             // The run and CloudKit's fetch callbacks report from different threads.
             var presenter = SyncProgressPresenter()
+            var toast = SyncToastTracker()
             let presenterLock = NSLock()
             let showProgress: (SyncProgress) -> Void = { progress in
-                let display = presenterLock.withLock { presenter.handle(progress) }
-                DispatchQueue.main.async { SyncProgressWindow.shared.update(display) }
+                let (display, toastState) = presenterLock.withLock {
+                    let display = presenter.handle(progress)
+                    return (display, toast.handle(progress, screenVisible: display != nil))
+                }
+                DispatchQueue.main.async {
+                    SyncProgressWindow.shared.update(display)
+                    if let toastState { SyncToastWindow.shared.show(toastState) }
+                }
+            }
+            var failed = true
+            defer {
+                if let end = presenterLock.withLock({ toast.finish(failed: failed) }) {
+                    DispatchQueue.main.async { SyncToastWindow.shared.show(end) }
+                }
             }
             session.onProgress = showProgress
             cloud.onFetched = { received in showProgress(.downloading(received: received)) }
@@ -156,6 +169,7 @@ final class SyncController {
             confirmDeletesOnce = false
             let report = try session.run(options)
             lastReport = report
+            failed = cloud.accountChanged || report.status == .accountMismatch
             if cloud.accountChanged {
                 status = .iCloudOff
                 lastError = "The iCloud account changed. Sync stopped. Local data stays."
