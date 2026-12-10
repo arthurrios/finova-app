@@ -515,4 +515,60 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertEqual(defaults.integer(forKey: SyncedSettings.defaultsKey(SyncedSettings.balanceOffset, uid: account)), 4_200)
         XCTAssertFalse(SyncedSettings.applyToDefaults(uid: account, defaults: defaults, db: b.db), "no change the second time")
     }
+
+    // MARK: - Clocks of a uuid no row has (the "dirty 5495" on the test devices)
+
+    private func fieldStates(_ device: Device, uuid: String) -> [String: Int] {
+        var out: [String: Int] = [:]
+        for row in device.db.queryRows("SELECT field, dirty FROM SyncFieldState WHERE tbl = 'transactions' AND uuid = ?;", [uuid]) {
+            out[row["field"] as! String] = row["dirty"] as? Int
+        }
+        return out
+    }
+
+    func testANewRowThatTakesAnotherUuidLeavesNoClocksForTheOldOne() throws {
+        let first = try addTransaction(on: a, title: "Parcela 1/3")
+        XCTAssertEqual(fieldStates(a, uuid: first)["*"], 1)
+        let fixed = UUID().uuidString
+        a.db.runStatement("UPDATE Transactions SET uuid = ? WHERE uuid = ?;", [fixed, first])
+
+        XCTAssertEqual(fieldStates(a, uuid: first), [:], "never sent: nothing to tell other devices")
+        XCTAssertEqual(fieldStates(a, uuid: fixed)["*"], 1)
+        XCTAssertEqual(a.store.dirtyChanges().map(\.id), [fixed])
+    }
+
+    func testASentRowThatTakesAnotherUuidSendsADeleteForTheOldOne() throws {
+        let old = try addTransaction(on: a, title: "Mercado")
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+        XCTAssertEqual(b.scalar("SELECT COUNT(*) FROM Transactions WHERE uuid = ? AND is_deleted = 0;", [old]) as? Int, 1)
+
+        let fixed = UUID().uuidString
+        a.db.runStatement("UPDATE Transactions SET uuid = ? WHERE uuid = ?;", [fixed, old])
+        XCTAssertEqual(fieldStates(a, uuid: old), [syncDeletedField: 1], "only a delete is left to send")
+
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+        XCTAssertEqual(fieldStates(a, uuid: old)[syncDeletedField], 0, "the delete was sent")
+        XCTAssertFalse(fieldStates(a, uuid: old).values.contains(1), "nothing of the old uuid is left to send")
+        XCTAssertEqual(b.scalar("SELECT COUNT(*) FROM Transactions WHERE uuid = ? AND is_deleted = 0;", [old]) as? Int, 0,
+                       "the other device drops the old copy")
+        XCTAssertEqual(b.scalar("SELECT COUNT(*) FROM Transactions WHERE uuid = ? AND is_deleted = 0;", [fixed]) as? Int, 1)
+    }
+
+    func testOldOrphanClocksArePrunedButAHardDeleteIsStillSent() throws {
+        let gone = try addTransaction(on: a, title: "Apagada")
+        a.db.runStatement("DELETE FROM Transactions WHERE uuid = ?;", [gone])
+        a.db.runStatement("""
+            INSERT INTO SyncFieldState (tbl, uuid, field, clock, dirty)
+            VALUES ('transactions', 'GHOST-ROW', '*', '0001796918217879-0000-0000000a', 1);
+            """, [])
+        _ = try a.sync(cloud)  // first pull done, so later runs send
+
+        let changes = a.store.dirtyChanges()
+        XCTAssertEqual(fieldStates(a, uuid: "GHOST-ROW"), [:])
+        XCTAssertFalse(changes.contains { $0.id == "GHOST-ROW" })
+        XCTAssertEqual(fieldStates(a, uuid: gone)[syncDeletedField], 0, "the hard delete went out in the first sync")
+        XCTAssertEqual(cloud.rows[SyncRowKey(table: "transactions", id: gone)]?.row.values[syncDeletedField], .bool(true))
+    }
 }

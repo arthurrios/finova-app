@@ -380,6 +380,7 @@ final class DatabaseSyncStore: SyncLocalStore {
         // device gets series months with no series, rebuilds every month and sends the copies back.
         db.deriveUuidForeignKeys()
         stampRowsWithoutClocks()
+        pruneOrphanClocks()
         let keys = db.queryRows("SELECT DISTINCT tbl, uuid FROM SyncFieldState WHERE dirty = 1;", [])
         return keys.compactMap { entry -> SyncChange? in
             guard let tbl = entry["tbl"] as? String, let uuid = entry["uuid"] as? String,
@@ -388,6 +389,28 @@ final class DatabaseSyncStore: SyncLocalStore {
             guard !values.isEmpty else { return nil }
             return SyncChange(table: tbl, id: uuid, values: values, clocks: row.clocks, schema: 1)
         }
+    }
+
+    /// Dirty clocks of a uuid no row has, with no delete to send and no extra fields: they can
+    /// never be sent (`row` is nil), so they only made the dirty count wrong. Left by generated rows
+    /// that took their fixed uuid before the uuid trigger cleaned the old one up.
+    func pruneOrphanClocks() {
+        var removed = 0
+        for table in SyncFieldClocks.tables {
+            let orphan = """
+                SELECT s.uuid FROM SyncFieldState s
+                 WHERE s.tbl = ? AND s.dirty = 1
+                   AND NOT EXISTS (SELECT 1 FROM \(table.local) r WHERE r.uuid = s.uuid)
+                   AND NOT EXISTS (SELECT 1 FROM SyncFieldState d
+                                    WHERE d.tbl = s.tbl AND d.uuid = s.uuid AND d.field = ?)
+                   AND NOT EXISTS (SELECT 1 FROM SyncExtraFields e WHERE e.tbl = s.tbl AND e.uuid = s.uuid)
+                """
+            let before = dirtyFieldCount()
+            db.runStatement("DELETE FROM SyncFieldState WHERE tbl = ? AND uuid IN (\(orphan));",
+                            [table.wire, table.wire, syncDeletedField])
+            removed += before - dirtyFieldCount()
+        }
+        if removed > 0 { logInfo("[Sync] Removed \(removed) clocks of rows that no longer exist") }
     }
 
     /// Rows from before sync have no clock. After the first full pull they get one `*` clock and

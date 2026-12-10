@@ -125,6 +125,20 @@ object SyncFieldClocks {
                  WHERE ${condition ?: "1"} AND NOT EXISTS (SELECT 1 FROM SyncFieldState WHERE $key);"""
     }
 
+    /**
+     * A row's uuid changed (a generated row takes its fixed uuid after it is made with a random one).
+     * No row has the old uuid now, so its clocks can never be sent; before this they stayed dirty
+     * forever. Sent at least once (a clean clock): it becomes a delete. Never sent: the clocks go.
+     * Same SQL as iOS `oldIdentitySQL`.
+     */
+    private fun oldIdentity(table: Table): String {
+        val gone = "OLD.uuid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${table.local} WHERE uuid = OLD.uuid)"
+        val wasSent = "EXISTS (SELECT 1 FROM SyncFieldState WHERE tbl = '${table.wire}' AND uuid = OLD.uuid AND dirty = 0)"
+        return """${stamp(table.wire, "OLD.uuid", DELETED_FIELD, "$gone AND $wasSent")}
+            DELETE FROM SyncFieldState
+             WHERE tbl = '${table.wire}' AND uuid = OLD.uuid AND field <> '$DELETED_FIELD' AND $gone;"""
+    }
+
     fun triggerNames(table: Table): List<String> =
         listOf("ins", "uuid", "upd", "del").map { "trg_sync_${table.wire}_$it" } +
             listOf("trg_${table.local}_uuid_fill", "trg_${table.local}_uuid_keep")
@@ -149,6 +163,7 @@ object SyncFieldClocks {
             BEGIN
             $TICK
             ${stamp(table.wire, "NEW.uuid", ALL_FIELDS)}
+            ${oldIdentity(table)}
             END""",
             """CREATE TRIGGER ${n[2]} AFTER UPDATE ON ${table.local}
             WHEN $NOT_APPLYING AND NEW.uuid IS NOT NULL AND OLD.uuid IS NEW.uuid AND ($anyChanged)

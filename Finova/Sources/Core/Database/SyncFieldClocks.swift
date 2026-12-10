@@ -173,6 +173,20 @@ enum SyncFieldClocks {
         ["ins", "uuid", "upd", "del"].map { "trg_sync_\(table.wire)_\($0)" }
     }
 
+    /// A row's uuid changed (a generated row takes its fixed uuid right after it is made with a
+    /// random one). No row has the old uuid now, so its clocks can never be sent: before this,
+    /// they stayed "dirty" forever (thousands on a real phone). Sent at least once (a clean clock):
+    /// the other devices have that copy, so it becomes a delete. Never sent: the clocks go.
+    private static func oldIdentitySQL(for table: SyncedTable) -> String {
+        let gone = "OLD.uuid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM \(table.local) WHERE uuid = OLD.uuid)"
+        let wasSent = "EXISTS (SELECT 1 FROM SyncFieldState WHERE tbl = '\(table.wire)' AND uuid = OLD.uuid AND dirty = 0)"
+        return """
+            \(stampSQL(table: table.wire, uuid: "OLD.uuid", field: deletedField, when: "\(gone) AND \(wasSent)"))
+            DELETE FROM SyncFieldState
+             WHERE tbl = '\(table.wire)' AND uuid = OLD.uuid AND field <> '\(deletedField)' AND \(gone);
+            """
+    }
+
     /// The four clock triggers of one table, for the columns the table really has.
     static func triggersSQL(for table: SyncedTable, existingColumns: Set<String>) -> String {
         let columns = table.columns.filter { existingColumns.contains($0) }
@@ -199,6 +213,7 @@ enum SyncFieldClocks {
             BEGIN
             \(tickSQL)
             \(stampSQL(table: table.wire, uuid: "NEW.uuid", field: allFieldsMarker))
+            \(oldIdentitySQL(for: table))
             END;
             CREATE TRIGGER \(names[2]) AFTER UPDATE ON \(table.local)
             WHEN \(notApplying) AND NEW.uuid IS NOT NULL AND OLD.uuid IS NEW.uuid AND (\(anyChanged))
