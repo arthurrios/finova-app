@@ -386,11 +386,22 @@ final class DatabaseSyncStore: SyncLocalStore {
     // MARK: - Send
 
     func dirtyChanges() -> [SyncChange] {
-        // Links that exist only as a local integer (rows from before step 3, the demo seeder,
-        // older write paths) get their uuid twin first: only the uuid travels. Without it the other
-        // device gets series months with no series, rebuilds every month and sends the copies back.
-        db.deriveUuidForeignKeys()
+        // Rows that never synced get their whole-row clock FIRST. The two repairs below write
+        // single fields through the triggers; on a row with no clock yet that left only those
+        // fields to send, and the other device skipped the row as incomplete (real-copy run,
+        // 2026-12-10: 613 transactions never arrived).
         stampRowsWithoutClocks()
+        // Both need the whole-row clocks above, which exist only after the first full pull; before
+        // it nothing old is sent anyway.
+        if firstPullDone {
+            // A pointer to a row that does not exist can not get a uuid twin; fix those first, or
+            // the other device reads those rows as new series and makes their months again.
+            db.repairDanglingSeriesLinks(userId: account)
+            // Links that exist only as a local integer (rows from before step 3, the demo seeder,
+            // older write paths) get their uuid twin: only the uuid travels. Without it the other
+            // device gets series months with no series, rebuilds every month and sends the copies back.
+            db.deriveUuidForeignKeys()
+        }
         pruneOrphanClocks()
         let keys = db.queryRows("SELECT DISTINCT tbl, uuid FROM SyncFieldState WHERE dirty = 1;", [])
         return keys.compactMap { entry -> SyncChange? in

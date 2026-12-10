@@ -3142,6 +3142,85 @@ class DBHelper {
     /// Deliberately only fills NULLs. It must never overwrite an existing uuid pointer: the local
     /// integer is routinely rewritten by repair passes, and letting a scrambled integer clobber a
     /// good uuid would destroy the very identity this design depends on. Call on the PUSH path only.
+    /// Repeat rows whose parent pointer names a row that does not exist here (a series whose first
+    /// row an old build deleted or re-created). Only the local integer says they belong to a series,
+    /// and it means nothing on another device: there the row arrives with no parent, looks like the
+    /// start of a series, and that device makes every month again (real-device run 5, 2026-12-10:
+    /// a Mac made ~1,100 copies of the phone's months). Run before sending, so every device reads
+    /// the same thing:
+    ///
+    /// The rule: nothing this device shows or makes may change. Each step keeps what the generator
+    /// here already does (`materializeMissingOccurrences`) and writes it in a form that travels.
+    ///
+    /// 1. A row other rows still point to (a series head whose own pointer is dead): the generator
+    ///    here does not take it for a series, so it makes no months. It loses the dead pointer and
+    ///    stops being recurring; its months keep pointing to it. Without this the other device
+    ///    took it for a live series and filled every month again.
+    /// 2. A row that matches a live series (same account, ledger, title, category, type and day,
+    ///    started on or before it) joins that series. Here it already blocked that month for the
+    ///    series (same fingerprint), so the series makes the same months as before.
+    /// 3. Any other row becomes a one-off row. No live series here matches it, so nothing changes;
+    ///    it just stops another device from taking it for a series.
+    ///
+    /// Installment rows are left alone: no device makes months from them.
+    @discardableResult
+    func repairDanglingSeriesLinks(userId: String) -> (heads: Int, adopted: Int, detached: Int) {
+        guard isInitialized else { return (0, 0, 0) }
+        let live = "(c.is_deleted IS NULL OR c.is_deleted = 0)"
+        let dangling = """
+            c.parent_transaction_id IS NOT NULL AND c.parent_transaction_id <> c.id
+            AND c.parent_transaction_uuid IS NULL
+            AND NOT EXISTS (SELECT 1 FROM Transactions x WHERE x.id = c.parent_transaction_id)
+            """
+        let day = { (t: String) in "strftime('%d', COALESCE(\(t).unadjusted_date, \(t).date), 'unixepoch', 'localtime')" }
+        let start = { (t: String) in "COALESCE(\(t).series_period, \(t).budget_month_date)" }
+
+        // 1. Series heads with a dead pointer of their own.
+        let heads = queryRows("""
+            SELECT c.id AS id FROM Transactions c
+             WHERE \(live) AND c.user_id IS ? AND \(dangling)
+               AND EXISTS (SELECT 1 FROM Transactions k WHERE k.parent_transaction_id = c.id AND k.id <> c.id
+                             AND (k.is_deleted IS NULL OR k.is_deleted = 0));
+            """, [userId]).compactMap { $0["id"] as? Int }
+        for id in heads {
+            runStatement("UPDATE Transactions SET parent_transaction_id = NULL, is_recurring = 0 WHERE id = ?;", [id])
+        }
+
+        // 2. Rows that match a live series join it (the latest series that started by then).
+        let pairs = queryRows("""
+            SELECT c.id AS cid, (
+                SELECT p.id FROM Transactions p
+                 WHERE (p.is_deleted IS NULL OR p.is_deleted = 0) AND p.id <> c.id AND p.is_recurring = 1
+                   AND (p.parent_transaction_id IS NULL OR p.parent_transaction_id = p.id)
+                   AND p.user_id IS c.user_id AND IFNULL(p.shared_group_id, '') = IFNULL(c.shared_group_id, '')
+                   AND p.title = c.title AND p.category = c.category AND p.type = c.type
+                   AND \(day("p")) = \(day("c")) AND \(start("p")) <= \(start("c"))
+                 ORDER BY \(start("p")) DESC LIMIT 1) AS pid
+              FROM Transactions c
+             WHERE \(live) AND c.user_id IS ? AND \(dangling) AND c.installment_number IS NULL;
+            """, [userId])
+        var adopted = 0
+        for pair in pairs {
+            guard let cid = pair["cid"] as? Int, let pid = pair["pid"] as? Int else { continue }
+            if runStatement("UPDATE Transactions SET parent_transaction_id = ? WHERE id = ?;", [pid, cid]) { adopted += 1 }
+        }
+
+        // 3. The rest become one-off rows.
+        let rest = queryRows("""
+            SELECT c.id AS id FROM Transactions c
+             WHERE \(live) AND c.user_id IS ? AND \(dangling) AND c.installment_number IS NULL;
+            """, [userId]).compactMap { $0["id"] as? Int }
+        for id in rest {
+            runStatement("UPDATE Transactions SET parent_transaction_id = NULL, is_recurring = 0 WHERE id = ?;", [id])
+        }
+
+        if !heads.isEmpty || adopted > 0 || !rest.isEmpty {
+            logWarning("[Series] Dead parent pointers: \(heads.count) series head(s) fixed, \(adopted) row(s) rejoined their series, \(rest.count) made one-off")
+            TransactionRepository.invalidateCache()
+        }
+        return (heads.count, adopted, rest.count)
+    }
+
     @discardableResult
     func deriveUuidForeignKeys() -> Int {
         guard isInitialized else { return 0 }

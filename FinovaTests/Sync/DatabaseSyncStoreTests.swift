@@ -111,6 +111,50 @@ final class DatabaseSyncStoreTests: XCTestCase {
 
     private func dirty(_ device: Device) -> Int { device.store.dirtyFieldCount() }
 
+    // MARK: - Dead series pointers (real-device run 5, 2026-12-10)
+
+    /// Old data: repeat rows that point to a parent id that no longer exists. Before this fix they
+    /// travelled with no parent, the other device took each one for a new series and made its
+    /// months again. Now the sender fixes them first, and both devices read the same thing.
+    func testRowsWithADeadParentPointerArriveLinkedOrAsOneOffs() throws {
+        func id(_ uuid: String) -> Int { a.scalar("SELECT id FROM Transactions WHERE uuid = ?;", [uuid]) as! Int }
+        func set(_ uuid: String, _ sql: String, _ bindings: [Any?] = []) {
+            XCTAssertTrue(a.db.runStatement("UPDATE Transactions SET \(sql) WHERE uuid = ?;", bindings + [uuid]))
+        }
+        // A live series and a month of it whose pointer is dead.
+        let rent = try addTransaction(on: a, title: "Rent")
+        set(rent, "is_recurring = 1, parent_transaction_id = NULL, series_period = 100")
+        let lostRent = try addTransaction(on: a, title: "Rent")
+        set(lostRent, "is_recurring = 1, parent_transaction_id = 99999, parent_transaction_uuid = NULL, series_period = 200")
+        // A series head whose own pointer is dead, and one of its months.
+        let gym = try addTransaction(on: a, title: "Gym")
+        set(gym, "is_recurring = 1, parent_transaction_id = 88888, parent_transaction_uuid = NULL, series_period = 100")
+        let gymMonth = try addTransaction(on: a, title: "Gym")
+        set(gymMonth, "is_recurring = 0, parent_transaction_id = ?, series_period = 200", [id(gym)])
+        // A month of a series that is gone.
+        let old = try addTransaction(on: a, title: "Old plan")
+        set(old, "is_recurring = 1, parent_transaction_id = 77777, parent_transaction_uuid = NULL, series_period = 300")
+
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+
+        XCTAssertEqual(value(b, "parent_transaction_uuid", uuid: lostRent) as? String, rent, "rejoined its series")
+        XCTAssertNil(value(b, "parent_transaction_uuid", uuid: gym), "a series head has no parent")
+        XCTAssertEqual(value(b, "is_recurring", uuid: gym) as? Int, 0,
+                       "A made no months from it (its pointer was dead), so B must not either")
+        XCTAssertEqual(value(b, "parent_transaction_uuid", uuid: gymMonth) as? String, gym, "its months stay with it")
+        XCTAssertNil(value(b, "parent_transaction_uuid", uuid: old))
+        XCTAssertEqual(value(b, "is_recurring", uuid: old) as? Int, 0, "a one-off row: no device makes months from it")
+        // The sender reads the same thing, and nothing is left with a dead pointer.
+        XCTAssertEqual(value(a, "parent_transaction_uuid", uuid: lostRent) as? String, rent)
+        XCTAssertEqual(value(a, "is_recurring", uuid: old) as? Int, 0)
+        XCTAssertEqual(a.scalar("""
+            SELECT COUNT(*) FROM Transactions c WHERE c.parent_transaction_id IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM Transactions p WHERE p.id = c.parent_transaction_id);
+            """) as? Int, 0)
+        XCTAssertEqual(dirty(a), 0)
+    }
+
     // MARK: - Round trip
 
     func testATransactionTravelsToTheOtherDeviceAndLeavesNothingToSend() throws {
