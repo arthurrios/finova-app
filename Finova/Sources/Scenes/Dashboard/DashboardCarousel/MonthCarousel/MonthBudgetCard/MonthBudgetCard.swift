@@ -86,7 +86,7 @@ class MonthBudgetCard: UIView {
         axis: .horizontal,
         alignment: .center,
         arrangedSubviews: [
-            headerDateStackView, headerHideValuesButton, chartToggleButton, budgetViewToggleButton,
+            headerDateStackView, headerHideValuesSlot, chartToggleButton, budgetViewToggleButton,
             configIcon,
         ])
     
@@ -206,8 +206,26 @@ class MonthBudgetCard: UIView {
 
     private lazy var headerHideValuesButton: HideValuesButton = {
         let button = HideValuesButton(style: .onCard)
-        button.isHidden = true
+        button.translatesAutoresizingMaskIntoConstraints = false
         return button
+    }()
+
+    /// Holds the header eye at the header icons' height (24 pt). The 36 pt button sat in the row
+    /// directly and made it 12 pt taller whenever a search or filter moved the eye up there; the
+    /// card keeps a fixed height, so "Usado" and "Limite" were squeezed and cut. The button draws
+    /// past this slot's top and bottom instead.
+    private lazy var headerHideValuesSlot: UIView = {
+        let slot = UIView()
+        slot.translatesAutoresizingMaskIntoConstraints = false
+        slot.isHidden = true
+        slot.addSubview(headerHideValuesButton)
+        NSLayoutConstraint.activate([
+            slot.widthAnchor.constraint(equalToConstant: Metrics.hideValuesButtonSize),
+            slot.heightAnchor.constraint(equalToConstant: Metrics.spacing6),
+            headerHideValuesButton.centerXAnchor.constraint(equalTo: slot.centerXAnchor),
+            headerHideValuesButton.centerYAnchor.constraint(equalTo: slot.centerYAnchor),
+        ])
+        return slot
     }()
 
     /// Says out loud that the balance is editable.
@@ -629,7 +647,7 @@ class MonthBudgetCard: UIView {
         mainStackView.setCustomSpacing(Metrics.spacing2, after: availableBudgetStackView)
 
         // Add spacing between header icons
-        headerHorizontalStackView.setCustomSpacing(Metrics.spacing2, after: headerHideValuesButton)
+        headerHorizontalStackView.setCustomSpacing(Metrics.spacing2, after: headerHideValuesSlot)
         headerHorizontalStackView.setCustomSpacing(Metrics.spacing3, after: chartToggleButton)
         headerHorizontalStackView.setCustomSpacing(Metrics.spacing3, after: budgetViewToggleButton)
         
@@ -864,8 +882,11 @@ class MonthBudgetCard: UIView {
 
     /// What the collapsed bar shows on a short screen: this card's caption ("Balance on the 28th")
     /// and the number the card shows under it.
+    /// While a search or filter is on, the full card shows the filtered rows' sum under the
+    /// "filtered total" label, so the folded bar shows the same pair.
     var collapsedSummary: (caption: String, value: Int) {
-        (availableBudgetTextLabel.text ?? "", currentDisplayValue)
+        if isFilterActive { return (filteredTextLabel.text ?? "", filteredSum) }
+        return (availableBudgetTextLabel.text ?? "", currentDisplayValue)
     }
 
     // MARK: - Daily balance chart
@@ -1032,7 +1053,7 @@ class MonthBudgetCard: UIView {
         // the toggle beside it — so it moves to the header rather than disappearing.
         let showsBalanceToggle = hasBudget && !isFilterActive
         balanceHideValuesButton.isHidden = !showsBalanceToggle
-        headerHideValuesButton.isHidden = showsBalanceToggle
+        headerHideValuesSlot.isHidden = showsBalanceToggle
 
         applyAdjustAffordanceVisibility()
     }

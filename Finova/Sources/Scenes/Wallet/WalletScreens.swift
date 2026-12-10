@@ -932,6 +932,13 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     reload()
   }
 
+  /// The dashboard this page is shown in, if any.
+  private var dashboardView: DashboardView? {
+    var view = superview
+    while let current = view, !(current is DashboardView) { view = current.superview }
+    return view as? DashboardView
+  }
+
   /// The card sizes itself like the main card, from its own content.
   func matchCardHeight(_ height: CGFloat) {}
 
@@ -1104,7 +1111,9 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
 
       searchTopToCard,
       searchRow.leadingAnchor.constraint(equalTo: card.leadingAnchor),
-      searchRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
+      // Ends with the card: on the closed Duo the row moves up under the status capsule while the
+      // header is folded away for a search, and Cancel must stay clear of it.
+      searchRow.trailingAnchor.constraint(equalTo: card.trailingAnchor),
       searchRowHeight,
       searchInput.topAnchor.constraint(equalTo: searchRow.topAnchor),
       searchInput.leadingAnchor.constraint(equalTo: searchRow.leadingAnchor),
@@ -1384,6 +1393,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     } else {
       card.updateFilteredState(isActive: true, sum: rows.reduce(0) { $0 + $1.signedAmount })
     }
+    refreshFoldBar()
     countLabel.text = String(rows.count)
     emptyState.isHidden = showingBudget || !rows.isEmpty
     table.isHidden = showingBudget || rows.isEmpty
@@ -1846,6 +1856,11 @@ extension WalletAccountView: UITextFieldDelegate {
     searchButton.tintColor = Colors.mainMagenta
     searchRow.isHidden = false
     setFolded(true, animated: true)
+    // Guide section 6: on a phone the dashboard header (greeting, month row) folds up too, so the
+    // results stay visible above the keyboard.
+    if canFold, !LayoutMetrics.isWide(window?.bounds.width ?? bounds.width) {
+      dashboardView?.setPageHeaderHiddenForSearch(true, animated: true)
+    }
     searchRowHeight.constant = Metrics.inputHeight + Metrics.spacing3
     UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
       self.layoutIfNeeded()
@@ -1861,6 +1876,7 @@ extension WalletAccountView: UITextFieldDelegate {
     searchInput.textField.text = nil
     searchInput.textField.resignFirstResponder()
     searchRowHeight.constant = 0
+    dashboardView?.setPageHeaderHiddenForSearch(false, animated: animated && window != nil)
     if hadText { reloadList() }
     let atTop = table.contentOffset.y + table.adjustedContentInset.top <= 0
     let changes = { self.layoutIfNeeded() }
