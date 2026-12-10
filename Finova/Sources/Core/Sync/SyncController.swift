@@ -393,12 +393,18 @@ final class SyncController {
         // The demo seeder empties whole tables. Refuse when any row of another account is on
         // this device, so only test data can ever be replaced.
         let db = DBHelper.shared
-        // The tables DemoSeedGenerator.clearAll() empties (it leaves Categories alone).
-        for table in ["Transactions", "Budgets", "BudgetAllocations", "CreditCardStatements", "CreditCards",
-                      "WalletEntries", "Wallets", "CurrencyBudgetAllocations", "CurrencyBudgets"] {
-            let others = db.queryRows("SELECT COUNT(*) AS n FROM \(table) WHERE user_id IS NOT ?;", [account])
-                .first?["n"] as? Int ?? 0
-            if others > 0 { return (false, "\(table) has \(others) rows of another account: refused") }
+        // The same list DemoSeedGenerator.clearAll() empties. A table with no account column can not
+        // tell whose rows it holds, so any row there refuses too.
+        for table in DemoSeedGenerator.clearedTables {
+            let hasAccount = db.queryRows("SELECT 1 AS x FROM pragma_table_info(?) WHERE name = 'user_id';", [table])
+                .isEmpty == false
+            let sql = hasAccount
+                ? "SELECT COUNT(*) AS n FROM \(table) WHERE user_id IS NOT ?;"
+                : "SELECT COUNT(*) AS n FROM \(table);"
+            let others = db.queryRows(sql, hasAccount ? [account] : []).first?["n"] as? Int ?? 0
+            if others > 0 {
+                return (false, "\(table) has \(others) rows \(hasAccount ? "of another account" : "with no account"): refused")
+            }
         }
         // Backup first, and clear this account's sync state, so the device starts as a device
         // that never synced (the same clean-up as wipe-local).
@@ -421,8 +427,8 @@ final class SyncController {
             byTable[row["t"] as? String ?? "?", default: []].append(["id": row["id"] ?? "", "v": row["v"] ?? [:]])
         }
         let all = byTable.keys.sorted().map { [$0: byTable[$0]!] as [String: Any] }
-        // Not a synced row yet (docs/sync-wire-format.md "settings"), so listed apart: a test
-        // must see it when the two devices differ.
+        // The value the app reads (UserDefaults). The synced row is in the `settings` line; the
+        // two must agree, so a test sees it when the copy to UserDefaults failed.
         let offset = UIDUserDefaultsManager.shared.getCurrentUserBalanceOffset()
         var lines = ["all \(byTable.values.map(\.count).reduce(0, +)) rows, values fp \(Self.fingerprint(all))",
                      "balanceOffset \(offset)"]

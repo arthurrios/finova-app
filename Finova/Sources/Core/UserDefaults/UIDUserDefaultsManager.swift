@@ -122,14 +122,16 @@ class UIDUserDefaultsManager {
     return UserDefaults.standard.integer(forKey: "balanceOffset_\(uid)")
   }
 
-  func setCurrentUserBalanceOffset(_ offset: Int) {
+  /// `syncs: false` for a reset that is not a user edit (the demo seeder): no synced row is
+  /// written, so it can never overwrite another device's offset.
+  func setCurrentUserBalanceOffset(_ offset: Int, syncs: Bool = true) {
     guard let uid = currentUserUID else { return }
     UserDefaults.standard.set(offset, forKey: "balanceOffset_\(uid)")
     // `_localTs` marks an edit no other device has seen. Kept so a later build that syncs can still
     // tell this value apart from a default and send it.
     UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "balanceOffset_\(uid)_localTs")
     // A user edit: it syncs with its own clock (SyncedSettings).
-    SyncedSettings.recordEdit(SyncedSettings.balanceOffset, value: offset, uid: uid)
+    if syncs { SyncedSettings.recordEdit(SyncedSettings.balanceOffset, value: offset, uid: uid) }
   }
 
   func getBalanceDisplayMode() -> BalanceDisplayMode {

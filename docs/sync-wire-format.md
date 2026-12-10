@@ -166,13 +166,25 @@ Built-in categories use the literal uuid `builtin.<key>` on both apps (not a UUI
 device has the built-ins from the start, so they get the same uuid everywhere. Custom categories
 use a random uuid.
 
-### settings (no table today)
+### settings (iOS `SyncSettings`)
 
-One row per setting, `t = "settings"`, `id` = derived uuid of the setting name.
-Field `value` holds the value.
-- `balanceOffset` — sent only after the first full pull (plan rule R2).
-- `balanceHistoryStart` — the month balances start from (see the balance-history note).
-- `allocationTagBook` — the allocation tags (today in `AllocationTagStore`).
+One row per setting, `t = "settings"`, `id` = derived uuid `setting|<name>` (UUIDv5, the same
+namespace as the other derived uuids). Field `value` holds the value (an integer).
+Local table: `SyncSettings (uuid, user_id, name, value, is_deleted)`. `name` is local only;
+`value` has no type, so integers stay integers.
+- `balanceOffset` — integer, minor units. A user edit (Adjust balance) is clocked like any edit.
+- `balanceHistoryStart` — integer month anchor the balances start from, or `Int.min` for
+  "all history" (see the balance-history note). Decided by the app, so written with NO clock.
+- `allocationTagBook` — the allocation tags (today in `AllocationTagStore`). Not built yet.
+
+Rules (both apps):
+- A value the user did not edit on this device (decided by the app, or held from before sync)
+  gets a row with no clock. The first full pull replaces it with another device's value; it is
+  sent only when the cloud has none, after the first full pull (plan rule R2).
+- Defaults never get a row and never travel: offset `0`, start "all history". An empty device
+  decides "all history" before it has seen the other device's offset.
+- A reset that is not a user edit (the demo seeder) writes no row.
+- After a pull, the rows are copied to where the app reads them (iOS: UserDefaults).
 Other UserDefaults values stay local (screen state, coach marks, cache values).
 
 ### Not synced
@@ -358,3 +370,6 @@ Room version 9, `Migration8To9`. Code: `data/db/SyncFieldClocks.kt`, `Migration8
 - **`SyncCloudRecords (name, system_fields)`**: the CloudKit change tag of each record (a cache).
 - **`SyncState` keys** for sync runs carry the account: `sync_pull_token:<account>`,
   `sync_first_pull_done:<account>`. Another login on the same device starts from zero.
+- **`SyncSettings`** (section 4 "settings"): `balanceOffset` and `balanceHistoryStart` are built
+  (`SyncedSettings.swift`). Before each run, values from before sync are backfilled with no clock.
+  Android needs the same table and rules before it joins.

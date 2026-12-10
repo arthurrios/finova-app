@@ -165,22 +165,27 @@ struct DemoSeedGenerator {
     /// Hard-deletes the whole ledger in a handful of statements. Going row by row through the
     /// repositories cancelled each row's notifications with its own synchronous XPC round-trip —
     /// the ~90 s first-launch stall — so notifications are dropped in one call instead.
+    /// Every table `clearAll()` empties, whole (no account filter). The sync test panel's
+    /// `seed-demo` checks the same list before it runs.
+    static let clearedTables = [
+        "Transactions", "Budgets", "BudgetAllocations", "CreditCardStatements", "CreditCards",
+        "GroupMembers", "GroupInvitations", "BudgetGroups", "ImportBatchRows", "ImportBatches",
+        "WalletEntries", "Wallets", "CurrencyBudgetAllocations", "CurrencyBudgets",
+    ]
+
     private static func clearAll() {
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
 
         let db = DBHelper.shared
         // The group tables are emptied too: an install seeded by a build that had family groups keeps
         // no group, member or invitation after a reseed.
-        for table in [
-            "Transactions", "Budgets", "BudgetAllocations", "CreditCardStatements", "CreditCards",
-            "GroupMembers", "GroupInvitations", "BudgetGroups", "ImportBatchRows", "ImportBatches",
-            "WalletEntries", "Wallets", "CurrencyBudgetAllocations", "CurrencyBudgets",
-        ] {
+        for table in clearedTables {
             db.executeSyncUpdate("DELETE FROM \(table);")
         }
         UserDefaults.standard.removeObject(forKey: "budgetAllocations")
         ProfileImageManager.shared.removeProfileImage()
-        UIDUserDefaultsManager.shared.setCurrentUserBalanceOffset(0)
+        // A reset, not a user edit: it must not sync a clocked 0 over another device's offset.
+        UIDUserDefaultsManager.shared.setCurrentUserBalanceOffset(0, syncs: false)
         TransactionRepository.invalidateCache()
     }
 }

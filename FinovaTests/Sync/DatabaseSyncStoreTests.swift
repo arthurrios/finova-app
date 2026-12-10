@@ -397,6 +397,23 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertEqual(clockCount(b, SyncedSettings.balanceOffset), 0, "backfilled values have no clock")
     }
 
+    /// The demo seeder's reset to 0 must not write a clocked row that would beat another
+    /// device's real offset; Adjust balance must.
+    func testAResetOffsetWritesNoSyncedRowButAnEditDoes() {
+        let shared = DBHelper.shared
+        let row = { shared.queryRows("SELECT value FROM SyncSettings WHERE uuid = ? AND user_id = ?;",
+                                     [SyncedSettings.uuid(SyncedSettings.balanceOffset), self.account!]).first }
+        defer {
+            shared.runStatement("DELETE FROM SyncSettings WHERE user_id = ?;", [account!])
+            UserDefaults.standard.removeObject(forKey: "balanceOffset_\(account!)")
+            UserDefaults.standard.removeObject(forKey: "balanceOffset_\(account!)_localTs")
+        }
+        UIDUserDefaultsManager.shared.setCurrentUserBalanceOffset(0, syncs: false)
+        XCTAssertNil(row(), "a reset writes no synced row")
+        UIDUserDefaultsManager.shared.setCurrentUserBalanceOffset(300)
+        XCTAssertEqual(row()?["value"] as? Int, 300, "Adjust balance writes the synced row")
+    }
+
     func testPulledSettingsReachUserDefaults() throws {
         SyncedSettings.recordEdit(SyncedSettings.balanceOffset, value: 4_200, uid: account, db: a.db)
         _ = try a.sync(cloud)
