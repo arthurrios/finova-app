@@ -82,6 +82,29 @@ final class ImportHistoryViewModel {
         batchRepo.liveTransactionCount(batchUuid: batch.uuid)
     }
 
+    /// What an undo removes, in the user's terms: the file's rows still in the ledger (the number
+    /// the history row shows, less any the user deleted since) and the extra installments the
+    /// import created for an "n/m" row. The hidden series parent is not counted. Undo itself is
+    /// unchanged and still removes every live row of the batch.
+    func undoCounts(for batch: ImportBatch) -> (rows: Int, extraInstallments: Int) {
+        let visible = batchRepo.liveVisibleTransactionCount(batchUuid: batch.uuid)
+        let rows = min(batch.rowsAddedFromFile, visible)
+        return (rows, visible - rows)
+    }
+
+    /// The undo confirmation text.
+    func undoConfirmMessage(for batch: ImportBatch) -> String {
+        let counts = undoCounts(for: batch)
+        var sentences = [String(format: "import.history.undo.confirm.message".localized,
+                                counts.rows, batch.sourceFilename)]
+        if counts.extraInstallments > 0 {
+            sentences.append(String(format: "import.history.undo.confirm.installments".localized,
+                                    counts.extraInstallments))
+        }
+        sentences.append("import.history.undo.confirm.keptEdited".localized)
+        return sentences.joined(separator: " ")
+    }
+
     // MARK: - Reading a file
 
     /// Parses a picked file off the main thread and hands back the plan.

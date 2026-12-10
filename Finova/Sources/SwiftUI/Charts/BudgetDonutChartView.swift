@@ -412,9 +412,7 @@ struct BudgetDonutChartView: View {
                     .foregroundColor(Color(Colors.gray400))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                Text("budget.allocated.label".localized)
-                    .font(.system(size: 11))
-                    .foregroundColor(Color(Colors.gray500))
+                centerCaption("budget.allocated.label".localized, color: Colors.gray500)
             } else {
                 // Show total budget
                 Text(isValuesHidden ? ValueMask.placeholder : totalBudget.compactCurrencyString(in: currencyCode))
@@ -422,11 +420,26 @@ struct BudgetDonutChartView: View {
                     .foregroundColor(Color(Colors.gray100))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                Text("budget.total.label".localized)
-                    .font(.system(size: 11))
-                    .foregroundColor(Color(Colors.gray400))
+                centerCaption("budget.total.label".localized, color: Colors.gray400)
             }
         }
+    }
+
+    /// The small caption under the centre number. One line when it fits; otherwise one word per
+    /// line, each shrunk to fit. The ring's centre is narrow (a US$ wallet's card), and a plain
+    /// wrapped Text broke "Orçamento Total" mid-word ("Orçament / o Total"); one shrunk line was
+    /// still cut ("Orçamento T...").
+    private func centerCaption(_ text: String, color: UIColor) -> some View {
+        ViewThatFits(in: .horizontal) {
+            Text(text)
+                .lineLimit(1)
+            Text(text.split(separator: " ").joined(separator: "\n"))
+                .lineLimit(3)
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.6)
+        }
+        .font(.system(size: 11))
+        .foregroundColor(Color(color))
     }
 
     private func centerLabel(_ text: String) -> some View {

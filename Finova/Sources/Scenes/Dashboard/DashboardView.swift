@@ -637,6 +637,40 @@ final class DashboardView: UIView {
   private lazy var monthCarouselTopConstraint = monthCarousel.topAnchor.constraint(
     equalTo: monthSelectorView.bottomAnchor)
 
+  /// While a search is open on the closed Duo the greeting and the month row step aside and the
+  /// pages start at the top of the screen (guide section 6: "the header folds up"). With them on
+  /// screen only about one result row fitted above the keyboard.
+  private lazy var monthCarouselTopToSafeArea = monthCarousel.topAnchor.constraint(
+    equalTo: safeAreaLayoutGuide.topAnchor)
+  private(set) var isPageHeaderHiddenForSearch = false
+
+  func setPageHeaderHiddenForSearch(_ hidden: Bool, animated: Bool) {
+    guard hidden != isPageHeaderHiddenForSearch else { return }
+    isPageHeaderHiddenForSearch = hidden
+    if hidden {
+      monthCarouselTopConstraint.isActive = false
+      monthCarouselTopToSafeArea.isActive = true
+    } else {
+      monthCarouselTopToSafeArea.isActive = false
+      monthCarouselTopConstraint.isActive = true
+    }
+    // No paging to another month while its header is away: the month row is what says which
+    // month is on screen.
+    monthCarousel.isScrollEnabled = !hidden
+    for view in [headerContainerView, monthSelectorView] as [UIView] {
+      view.isUserInteractionEnabled = !hidden
+      view.accessibilityElementsHidden = hidden
+    }
+    let changes = {
+      self.headerContainerView.alpha = hidden ? 0 : 1
+      self.monthSelectorView.alpha = hidden ? 0 : 1
+      self.layoutIfNeeded()
+    }
+    guard animated, window != nil else { return UIView.performWithoutAnimation(changes) }
+    UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState],
+                   animations: changes)
+  }
+
   /// The month carousel's size at the last layout. Zero until the first one.
   private var lastCarouselSize: CGSize = .zero
 

@@ -134,8 +134,11 @@ class WalletScreenViewController: UIViewController {
       header.bottomAnchor.constraint(equalTo: glass.bottomAnchor, constant: Metrics.spacing5),
 
       scrollView.topAnchor.constraint(equalTo: header.bottomAnchor),
-      scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      // The side safe area: on the closed iPhone Duo the status column on the right covered the
+      // end of each card (the same rule as `setupContentViewToBounds`). The header's colour still
+      // runs to the edge.
+      scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+      scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
       scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
       stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: Metrics.spacing5),
       stack.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor, constant: Metrics.spacing5),
