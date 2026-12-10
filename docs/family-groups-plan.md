@@ -206,7 +206,13 @@ Arthur's rule: deleting a Nituva account deletes that user's own sync copy. For 
 - B) Tombstone every row the user made in every group. The creator may delete own rows, so the
   rules allow it, but it changes other members' balances and history without their action.
 
-## 9. Permissions (Arthur's model, 2026-12-10; design sent, picks open)
+## 9. Permissions (Arthur's model; all picks A, 2026-12-10)
+
+**Arthur's picks (2026-12-10):** owner deleting the account = warn with the member list, then
+the group goes with the account (ownership transfer is a **2.1 item**); deleting rows only by the
+member's delete permission; own and everyone's are separate switches (15 data switches); a
+denied action shows a lock and a tap says who did not give access; enforcement = all three
+layers of 9.3 A.
 
 Arthur: group data belongs to the GROUP, not to the member who made it. Removed members' and
 deleted accounts' rows stay ("Former member"). A member who may delete, deletes for everyone.
@@ -274,3 +280,26 @@ sync's CloudKit container, which the new sync never opens, and no shipped build 
 - Always by zone + uuid, never by record name alone.
 - Automatic passes (duplicate cleanup, repairs) need the delete-everyone's permission for the
   kind, besides the full pull. A row with no known maker counts as "everyone's".
+
+### 9.5 As built: incoming-change check (layer 2, 2026-12-10)
+
+`Finova/Sources/Core/Groups/GroupChangeGuard.swift`, tests `GroupChangeGuardTests`. Pure code;
+the group sync will call it before every merge in a group space. Nothing calls it yet.
+- Only fields newer than this phone's copy are judged (a whole CloudKit row comes back each time).
+- Maker of a field = the member whose `device_ids` hold the clock's device. Unknown or removed
+  phones are refused. A removed member's late offline edits are refused too (known limit).
+- New data row: `created_by_uid` must be the maker; it never changes after.
+  Delete and bring back need the delete switch; other fields the edit switch.
+- Tables with no switch (wallets, and anything new) and the `groups` row: owner only;
+  `owner_uid` is fixed.
+- Member rows (`group_members`, uuid `v5(groupmember|<group>|<uid>)`): a joiner's first save
+  must carry the cloud's proof (`saverCloudId` = CloudKit user record name or Drive file owner)
+  matching the row's `cloud_id`, role member and default permissions. A new phone adds itself to
+  `device_ids` only with that proof, and may only add. Members may change their own name,
+  Transparent Mode and phones; permissions are the owner's; `uid`, `role`, `cloud_id` are fixed.
+  Leave = own `is_removed`; removing others needs the remove switch; nobody removes the owner.
+- Refused fields: on the owner's phones the caller keeps the local value and sends it again
+  (`ownerRestores`).
+- Wire fields of the group tables: `groups` (`name`, `currency`, `owner_uid`, `created_at`);
+  `group_members` (`uid`, `name`, `role`, `permissions`, `publishes`, `device_ids`, `cloud_id`,
+  `is_removed`, `joined_at`).

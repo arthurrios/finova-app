@@ -25,16 +25,30 @@ struct GroupMember: Equatable {
     let joinedAt: Date
     /// Removed by the owner, or left. A removed member may do nothing in the group.
     var isRemoved: Bool
+    /// The sync device ids of this member's phones (the last part of every field clock they make).
+    /// Every phone uses them to know who made each incoming field change (`GroupChangeGuard`).
+    var deviceIds: Set<String>
+    /// The identity the cloud itself stamps on what this member saves: the CloudKit user record
+    /// name, or the Google account of the member's Drive files. A changed app can not fake it.
+    /// Set when the member row is first saved, and checked when a device id is added.
+    var cloudId: String?
+
+    /// Name shown for a member who left, was removed or deleted their account (Arthur, 2026-12-10:
+    /// their group rows stay).
+    static let formerMemberKey = "groups.member.former"
 
     init(uid: String, name: String, role: GroupRole = .member,
          permissions: GroupPermissions = .memberDefault,
-         joinedAt: Date = Date(), isRemoved: Bool = false) {
+         joinedAt: Date = Date(), isRemoved: Bool = false,
+         deviceIds: Set<String> = [], cloudId: String? = nil) {
         self.uid = uid
         self.name = name
         self.role = role
         self.permissions = role == .owner ? .fullAccess : permissions
         self.joinedAt = joinedAt
         self.isRemoved = isRemoved
+        self.deviceIds = deviceIds
+        self.cloudId = cloudId
     }
 }
 
