@@ -126,6 +126,11 @@ final class DatabaseSyncStore: SyncLocalStore {
 
     // MARK: - Read
 
+    /// Built-in categories share one uuid (`builtin.<key>`) between this account's row and the
+    /// local template with no user (seeded before login). Sync reads and writes this account's row;
+    /// it used to find the template first, so built-in category edits never synced either way.
+    static let ownRowFirst = "ORDER BY CASE WHEN user_id = ? THEN 0 ELSE 1 END LIMIT 1"
+
     func row(_ key: SyncRowKey) -> SyncRowState? {
         var state = SyncRowState()
         var found = false
@@ -133,7 +138,8 @@ final class DatabaseSyncStore: SyncLocalStore {
         if let table = table(key.table) {
             let cols = travelling(table)
             let rows = db.queryRows(
-                "SELECT user_id AS __owner, \(cols.joined(separator: ", ")) FROM \(table.local) WHERE uuid = ?;", [key.id])
+                "SELECT user_id AS __owner, \(cols.joined(separator: ", ")) FROM \(table.local) WHERE uuid = ? \(Self.ownRowFirst);",
+                [key.id, account])
             if let row = rows.first {
                 // A row of another account on this device is not this account's row.
                 guard row["__owner"] as? String == account else { return nil }
@@ -259,16 +265,21 @@ final class DatabaseSyncStore: SyncLocalStore {
                     extras[field] = value
                 }
             }
-            let owner = db.queryRows("SELECT user_id FROM \(table.local) WHERE uuid = ?;", [key.id]).first
-            if let owner {
-                guard owner["user_id"] as? String == account else {
+            let owner = db.queryRows("SELECT user_id FROM \(table.local) WHERE uuid = ? \(Self.ownRowFirst);",
+                                     [key.id, account]).first
+            // A row with no user is a local template (a built-in category seeded before login):
+            // this account gets its own row, made below like any new row.
+            let ownerId = owner?["user_id"] as? String
+            let isTemplate = owner != nil && ownerId == nil && table.wire == "categories"
+            if owner != nil && !isTemplate {
+                guard ownerId == account else {
                     skip(key, "the uuid belongs to another account on this device")
                     return
                 }
                 if !values.isEmpty {
                     let sets = values.map { "\($0.column) = ?" }.joined(separator: ", ")
-                    guard db.runStatement("UPDATE \(table.local) SET \(sets) WHERE uuid = ?;",
-                                          values.map { Self.binding($0.value) } + [key.id]) else {
+                    guard db.runStatement("UPDATE \(table.local) SET \(sets) WHERE uuid = ? AND user_id = ?;",
+                                          values.map { Self.binding($0.value) } + [key.id, account]) else {
                         skip(key, "update failed")
                         return
                     }

@@ -276,8 +276,8 @@ final class DatabaseSyncStoreTests: XCTestCase {
     }
 
     func testRecordNamesSplitAtTheFirstDot() {
-        XCTAssertEqual(SyncCloudRecordFormat.split(recordName: "categories.builtin.food")?.id, "builtin.food")
-        XCTAssertEqual(SyncCloudRecordFormat.split(recordName: "categories.builtin.food")?.table, "categories")
+        XCTAssertEqual(SyncCloudRecordFormat.split(recordName: "categories.builtin.meals")?.id, "builtin.meals")
+        XCTAssertEqual(SyncCloudRecordFormat.split(recordName: "categories.builtin.meals")?.table, "categories")
         XCTAssertNil(SyncCloudRecordFormat.split(recordName: "owner"))
     }
 
@@ -570,5 +570,48 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertFalse(changes.contains { $0.id == "GHOST-ROW" })
         XCTAssertEqual(fieldStates(a, uuid: gone)[syncDeletedField], 0, "the hard delete went out in the first sync")
         XCTAssertEqual(cloud.rows[SyncRowKey(table: "transactions", id: gone)]?.row.values[syncDeletedField], .bool(true))
+    }
+
+    // MARK: - Built-in categories (one uuid shared by this account's row and the no-user template)
+
+    private func hidden(_ device: Device, _ key: String) -> Int? {
+        device.scalar("SELECT is_hidden FROM Categories WHERE uuid = ? AND user_id = ?;", ["builtin." + key, account]) as? Int
+    }
+
+    private func categoryDirty(_ device: Device) -> Int {
+        device.scalar("SELECT COUNT(*) FROM SyncFieldState WHERE tbl = 'categories' AND dirty = 1;") as? Int ?? -1
+    }
+
+    func testABuiltInCategoryHiddenOnOneDeviceIsHiddenOnTheOther() throws {
+        for device in [a!, b!] {
+            CategoryRepository(db: device.db, user: { nil }).ensureBuiltIns()
+        }
+        CategoryRepository(db: a.db, user: { self.account }).ensureBuiltIns()
+        a.db.runStatement("UPDATE Categories SET is_hidden = 1 WHERE uuid = 'builtin.meals' AND user_id = ?;", [account])
+        _ = try a.sync(cloud)
+
+        // B joins later: its defaults are seeded after A's edit, and still lose to it.
+        CategoryRepository(db: b.db, user: { self.account }).ensureBuiltIns()
+        _ = try b.sync(cloud)
+        _ = try a.sync(cloud)
+
+        XCTAssertEqual(hidden(b, "meals"), 1, "the hide reached the other device")
+        XCTAssertEqual(hidden(a, "meals"), 1, "a later device's defaults never undo it")
+        XCTAssertEqual(categoryDirty(a), 0)
+        XCTAssertEqual(categoryDirty(b), 0, "built-ins no longer stay dirty forever")
+    }
+
+    func testABuiltInEditReachesADeviceThatHasOnlyTheTemplate() throws {
+        CategoryRepository(db: a.db, user: { self.account }).ensureBuiltIns()
+        a.db.runStatement("UPDATE Categories SET name = 'Comida' WHERE uuid = 'builtin.meals' AND user_id = ?;", [account])
+        CategoryRepository(db: b.db, user: { nil }).ensureBuiltIns()
+        XCTAssertEqual(categoryDirty(b), 0, "a template made before login never syncs")
+
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+        XCTAssertEqual(b.scalar("SELECT name FROM Categories WHERE uuid = 'builtin.meals' AND user_id = ?;", [account]) as? String,
+                       "Comida")
+        XCTAssertNil(b.scalar("SELECT name FROM Categories WHERE uuid = 'builtin.meals' AND user_id IS NULL;"),
+                     "the template is left as it was")
     }
 }

@@ -69,13 +69,24 @@ final class CategoryRepository {
 
     /// Seeds the 27 defaults for this user. `INSERT OR IGNORE` on (user, key): a row that already
     /// exists, renamed or hidden, is never touched. Safe on every launch.
+    ///
+    /// A freshly seeded default gets the oldest sync clock there is (as settings do): it is not an
+    /// edit, so a newer device's seed must never beat a "hide" or a rename made on another device
+    /// before it joined. A seed with no user (before login) is a local template and never syncs.
     func ensureBuiltIns() {
+        let seedClock = HybridLogicalClock(millis: 0, counter: 0, device: db.syncDeviceId).description
         for (index, builtIn) in BuiltInCategory.allCases.enumerated() {
+            let uuid = "builtin." + builtIn.rawValue
             db.runStatement("""
                 INSERT OR IGNORE INTO Categories
                     (key, uuid, is_builtin, sort_order, user_id, created_at, updated_at)
                 VALUES (?, ?, 1, ?, ?, ?, ?);
-                """, [builtIn.rawValue, "builtin." + builtIn.rawValue, index, user, nowEpoch, nowEpoch])
+                """, [builtIn.rawValue, uuid, index, user, nowEpoch, nowEpoch])
+            guard db.lastChangeCount > 0 else { continue }
+            db.runStatement("""
+                UPDATE SyncFieldState SET clock = ?, dirty = ?
+                 WHERE tbl = 'categories' AND uuid = ? AND field = ?;
+                """, [seedClock, user == nil ? 0 : 1, uuid, SyncFieldClocks.allFieldsMarker])
         }
     }
 
