@@ -1,7 +1,8 @@
 platform :ios, '15.0'
 
 # `Demo` is the Finova Demo app variant (separate bundle ID, no iCloud) — build its pods as release.
-project 'Finova', 'Demo' => :release
+# `SyncTest` is the Nituva Sync app variant (separate bundle ID, sync container in Development) — debug pods.
+project 'Finova', 'Demo' => :release, 'SyncTest' => :debug
 
 target 'Finova' do
   use_frameworks!

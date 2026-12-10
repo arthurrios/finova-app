@@ -321,5 +321,16 @@ final class DatabaseSyncStoreTests: XCTestCase {
             let release = try plist(name)
             XCTAssertNil(release["com.apple.developer.icloud-container-identifiers"], "\(name) must not reach iCloud yet")
         }
+
+        // Nituva Sync (config SyncTest) runs on a real phone next to the real app: it must have its
+        // own bundle id (own sandbox) and reach only the sync container, in Development.
+        let syncTest = try plist("FinovaSyncTest.entitlements")
+        XCTAssertEqual(syncTest["com.apple.developer.icloud-container-environment"] as? String, "Development")
+        XCTAssertEqual(syncTest["com.apple.developer.icloud-container-identifiers"] as? [String],
+                       ["iCloud.com.arthurrios.FinanceApp.sync"])
+        let syncBlock = project.components(separatedBy: "isa = XCBuildConfiguration;")
+            .first { $0.contains("name = SyncTest;") && $0.contains("CODE_SIGN_ENTITLEMENTS") }
+        XCTAssertTrue(syncBlock?.contains("PRODUCT_BUNDLE_IDENTIFIER = com.arthurrios.FinanceApp.synctest;") == true)
+        XCTAssertTrue(syncBlock?.contains("CODE_SIGN_ENTITLEMENTS = Finova/FinovaSyncTest.entitlements;") == true)
     }
 }
