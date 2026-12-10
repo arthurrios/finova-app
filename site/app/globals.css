@@ -1168,3 +1168,36 @@ a.fm-item:hover { background: var(--gray100); }
 .v2 .kicker { color: #F6D0F7; }
 .v2 .lead { color: rgba(255, 255, 255, 0.86); }
 .v2 .feature-index { color: #F6D0F7; }
+
+/* Play-once motion on real screenshots (components/ShotAnim.tsx). The page renders the final frame;
+   scripts arm the start state, then play it once when the phone is on screen. */
+.fp-screen { position: relative; overflow: hidden; border-radius: 34px; }
+.sa { isolation: auto; position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 640 / 1391; pointer-events: none; container-type: inline-size; }
+.sa > * { position: absolute; display: block; }
+/* 1. PDF import */
+.sa-check { border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 0.45cqw #C9C9CE; transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1); transition-delay: calc(300ms + var(--i) * 170ms); }
+.sa-check.is-faded { background: #F8F8F8; opacity: 0.7; }
+.sa-row { background: rgba(218, 75, 221, 0.08); opacity: 0; }
+.sa-total { border-radius: 2cqw; background: #808080; mix-blend-mode: saturation; transition: opacity 0.5s ease calc(300ms + var(--i) * 170ms + 150ms); }
+.sa.is-play .sa-check { opacity: 0; transform: scale(0.3); }
+.sa.is-play .sa-total { opacity: 0; }
+.sa.is-play .sa-row { animation: sa-flash 0.7s ease calc(300ms + var(--i) * 170ms) both; }
+.sa.is-play .sa-row.is-faded { animation-name: sa-flash-soft; }
+@keyframes sa-flash { 0%, 100% { opacity: 0; } 30% { opacity: 1; } }
+@keyframes sa-flash-soft { 0%, 100% { opacity: 0; } 30% { opacity: 0.4; } }
+/* 2. Month ahead */
+.sa-bar { background: #F9FCF8; transform-origin: 50% 0; }
+.sa-bar.is-now { background: #F0F0F0; }
+.sa-bar.is-next { background: #F6F6F5; }
+.sa.is-play .sa-bar.is-past, .sa.is-play .sa-bar.is-now { transform: scaleY(0); transition: transform 0.75s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--i) * 90ms); }
+.sa.is-play .sa-bar.is-next { opacity: 0; transition: opacity 0.6s ease calc(700ms + var(--i) * 80ms); }
+.sa-pct { background: #F9FCF8; color: #6E716E; font-family: var(--font-lato), Lato, sans-serif; font-size: 2.55cqw; line-height: 1; display: flex; align-items: center; justify-content: flex-end; padding-right: 0.55cqw; font-variant-numeric: tabular-nums; }
+/* 3. Bills reminder */
+.sa-note { display: flex; align-items: center; gap: 2.6cqw; padding: 0 3.4cqw; border-radius: 5.6cqw; background: rgba(246, 246, 246, 0.86); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: 0 1.6cqw 5cqw rgba(15, 15, 15, 0.16), 0 0 0 1px rgba(15, 15, 15, 0.04); font-family: var(--font-lato), Lato, sans-serif; color: #171717; transition: transform 0.7s cubic-bezier(0.34, 1.3, 0.64, 1), opacity 0.3s ease; }
+.sa-note-icon { flex: none; width: 8.6cqw; height: 8.6cqw; border-radius: 2.2cqw; background: #171717; display: grid; place-items: center; }
+.sa-note-icon svg { width: 72%; height: 72%; }
+.sa-note-text { flex: 1; min-width: 0; display: grid; gap: 0.4cqw; font-size: 3.3cqw; line-height: 1.25; }
+.sa-note-text b { font-weight: 700; }
+.sa-note-when { align-self: flex-start; margin-top: 3.6cqw; font-size: 2.8cqw; color: #8A8A8E; }
+.sa.is-armed .sa-note { transform: translateY(-140%); opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .sa > * { transition: none !important; animation: none !important; } }

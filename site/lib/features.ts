@@ -1,3 +1,4 @@
+import type { ShotAnimName } from '@/components/ShotAnim';
 import { SYNC_LIVE } from '@/lib/flags';
 /**
  * Feature pages (/[lang]/features/[slug]) and the header's Features menu. DRAFT (2026-12-10).
@@ -60,11 +61,12 @@ import type { VisualName } from '@/components/FeatureVisuals';
 import { MORE_PAGES } from './featurePages';
 
 /** A step shows an app screenshot ('shot'), the 12-month card ('installments'), or a drawn visual ('drawn'). */
-export type Step = { title: string; body: string; visual: 'shot' | 'installments' | 'drawn'; shot?: string; alt?: string; callouts?: string[]; crop?: boolean; drawn?: VisualName };
+export type Step = { title: string; body: string; visual: 'shot' | 'installments' | 'drawn'; shot?: string; alt?: string; callouts?: string[]; crop?: boolean; drawn?: VisualName; anim?: ShotAnimName };
 export type FeaturePage = {
   kicker: string;
   title: string;
   problem: string;
+  heroAnim?: ShotAnimName; // a play-once motion on the hero screenshot
   heroShot?: string; // a screenshot in the hero; or heroVisual (drawn); or neither (text only)
   heroAlt?: string;
   heroVisual?: VisualName;

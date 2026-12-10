@@ -86,7 +86,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       stepsTitle: 'Como o Nituva resolve',
       steps: [
         { visual: 'drawn', drawn: 'businessday', title: 'Fim de semana? Vai para o dia útil', body: 'Para cada conta, escolha a data exata, o próximo dia útil ou o dia útil anterior. O Nituva move a conta quando o dia cai num fim de semana.' },
-        { visual: 'shot', shot: 'notifications', callouts: ['Lembretes', 'Faturas de cartão'], title: 'Receba o aviso antes de vencer', body: 'Ligue os lembretes das contas e das faturas. O Nituva também avisa quando o saldo do mês vai ficar negativo.', alt: 'Ajustes de notificações do Nituva: lembretes de transações, aviso de saldo negativo e faturas de cartão ligados' },
+        { visual: 'shot', shot: 'notifications', anim: 'reminder', callouts: ['Lembretes', 'Faturas de cartão'], title: 'Receba o aviso antes de vencer', body: 'Ligue os lembretes das contas e das faturas. O Nituva também avisa quando o saldo do mês vai ficar negativo.', alt: 'Ajustes de notificações do Nituva: lembretes de transações, aviso de saldo negativo e faturas de cartão ligados' },
         { visual: 'drawn', drawn: 'scope', title: 'O valor mudou? Mude só daqui para frente', body: 'Edite só este mês, ou este e os próximos. Os meses que já passaram ficam como estão.' },
       ],
       extras: {
@@ -116,7 +116,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       stepsTitle: 'How Nituva solves it',
       steps: [
         { visual: 'drawn', drawn: 'businessday', title: 'A weekend? It moves to a business day', body: 'For each bill, pick the exact date, the next business day or the business day before. Nituva moves the bill when the day is on a weekend.' },
-        { visual: 'shot', shot: 'notifications', callouts: ['Reminders', 'Card statements'], title: 'Get a reminder before it is due', body: 'Turn on reminders for bills and card statements. Nituva also tells you when the month’s balance will go below zero.', alt: 'Nituva notification settings: transaction reminders, negative balance warning and card statements turned on' },
+        { visual: 'shot', shot: 'notifications', anim: 'reminder', callouts: ['Reminders', 'Card statements'], title: 'Get a reminder before it is due', body: 'Turn on reminders for bills and card statements. Nituva also tells you when the month’s balance will go below zero.', alt: 'Nituva notification settings: transaction reminders, negative balance warning and card statements turned on' },
         { visual: 'drawn', drawn: 'scope', title: 'The amount changed? Change it from now on', body: 'Edit only this month, or this one and the next ones. Past months stay as they are.' },
       ],
       extras: {
@@ -148,7 +148,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'Como o Nituva resolve',
       steps: [
-        { visual: 'shot', shot: 'budgets-tab', crop: true, callouts: ['69% do plano', 'Meses projetados'], title: 'Compare cada mês com o plano', body: 'As barras mostram o que você gastou nos meses que passaram. As listradas mostram os próximos meses, com as contas e parcelas que já estão lançadas.', alt: 'Aba Orçamentos: gasto de julho a dezembro comparado ao plano, e os meses de janeiro a junho projetados' },
+        { visual: 'shot', shot: 'budgets-tab', crop: true, anim: 'bars-grow', callouts: ['69% do plano', 'Meses projetados'], title: 'Compare cada mês com o plano', body: 'As barras mostram o que você gastou nos meses que passaram. As listradas mostram os próximos meses, com as contas e parcelas que já estão lançadas.', alt: 'Aba Orçamentos: gasto de julho a dezembro comparado ao plano, e os meses de janeiro a junho projetados' },
         { visual: 'drawn', drawn: 'forecast', title: 'Veja o saldo do dia 31 de cada mês', body: 'Vá para qualquer mês à frente e veja o saldo do último dia, já com as contas e as faturas que ainda vão vencer.' },
       ],
       extras: {
@@ -177,7 +177,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'How Nituva solves it',
       steps: [
-        { visual: 'shot', shot: 'budgets-tab', crop: true, callouts: ['75% of plan', 'Projected months'], title: 'Compare every month with the plan', body: 'The bars show what you spent in past months. The striped bars show the next months, with the bills and installments you already added.', alt: 'The Budgets tab: spending from July to December against the plan, and January to June projected' },
+        { visual: 'shot', shot: 'budgets-tab', crop: true, anim: 'bars-grow', callouts: ['75% of plan', 'Projected months'], title: 'Compare every month with the plan', body: 'The bars show what you spent in past months. The striped bars show the next months, with the bills and installments you already added.', alt: 'The Budgets tab: spending from July to December against the plan, and January to June projected' },
         { visual: 'drawn', drawn: 'forecast', title: 'See the balance on the 31st of every month', body: 'Go to any month ahead and see the balance on its last day, with the bills and statements still to come.' },
       ],
       extras: {
@@ -260,6 +260,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       title: 'A fatura do banco entra no Nituva em um minuto',
       problem: 'Lançar uma fatura de cartão à mão leva meia hora, e um número trocado estraga o mês inteiro.',
       heroShot: 'pdf-review',
+      heroAnim: 'pdf-check',
       heroAlt: 'Tela Revisar importação: as 12 compras da fatura marcadas para entrar, e o aviso de que as linhas batem com o total de R$ 1.799,49.',
       story: {
         title: 'Um caso real',
@@ -289,6 +290,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       title: 'Your bank statement in Nituva in a minute',
       problem: 'Typing a card statement by hand takes half an hour, and one wrong number spoils the whole month.',
       heroShot: 'pdf-review',
+      heroAnim: 'pdf-check',
       heroAlt: 'Review import screen: all 12 purchases from the statement checked to be added, and a note that the rows match the $1,184.41 total.',
       story: {
         title: 'A real case',

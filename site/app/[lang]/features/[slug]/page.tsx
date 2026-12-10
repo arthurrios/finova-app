@@ -14,6 +14,7 @@ import { Reveal } from '@/components/Reveal';
 import { FeatureVisual } from '@/components/FeatureVisuals';
 import { Thread } from '@/components/Thread';
 import { HeroIn } from '@/components/HeroIn';
+import { ShotAnim, type ShotAnimName } from '@/components/ShotAnim';
 
 // The hero's "night" colours (PALETTES.night). Copied: a server page cannot read a value from a client file.
 const NIGHT = { base: '#0F0F0F', colors: ['#DA4BDD', '#6E1F70', '#2D2D2D', '#B23BB5', '#160816'] };
@@ -35,11 +36,14 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
   };
 }
 
-function Shot({ lang, name, alt, className = '', callouts = [], crop }: { lang: string; name: string; alt: string; className?: string; callouts?: string[]; crop?: boolean }) {
+function Shot({ lang, name, alt, className = '', callouts = [], crop, anim }: { lang: string; name: string; alt: string; className?: string; callouts?: string[]; crop?: boolean; anim?: ShotAnimName }) {
   return (
     <figure className={`fp-phone ${crop ? 'fp-crop' : ''} ${className}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={`/screens/${lang}-${name}.webp`} alt={alt} width={640} height={1391} loading="lazy" />
+      <div className="fp-screen">
+        <img src={`/screens/${lang}-${name}.webp`} alt={alt} width={640} height={1391} loading="lazy" />
+        {anim && <ShotAnim name={anim} lang={lang as 'pt' | 'en'} />}
+      </div>
       {callouts.map((c, i) => <span key={c} className={`fp-callout k${i}`} aria-hidden="true">{c}</span>)}
     </figure>
   );
@@ -69,7 +73,7 @@ export default async function FeaturePage({ params }: { params: Promise<{ lang: 
               <HeroIn i={1}><h1 className="h2">{P.title}</h1></HeroIn>
               <HeroIn i={2}><p className="lead">{P.problem}</p></HeroIn>
             </div>
-            {P.heroShot && <HeroIn i={3} drift className="fp-hero-shot-wrap"><Shot lang={lang} name={P.heroShot} alt={P.heroAlt ?? ''} className="fp-hero-shot" /></HeroIn>}
+            {P.heroShot && <HeroIn i={3} drift className="fp-hero-shot-wrap"><Shot lang={lang} name={P.heroShot} alt={P.heroAlt ?? ''} className="fp-hero-shot" anim={P.heroAnim} /></HeroIn>}
             {P.heroVisual && <HeroIn i={3} drift className="fp-hero-visual"><FeatureVisual name={P.heroVisual} lang={l} /></HeroIn>}
           </div>
         </section>
@@ -92,7 +96,7 @@ export default async function FeaturePage({ params }: { params: Promise<{ lang: 
                 <div className="fp-step-visual" data-th-branch>
                   {s.visual === 'installments' ? <InstallmentsCard d={d} />
                     : s.visual === 'drawn' ? <div className="fp-drawn"><FeatureVisual name={s.drawn!} lang={l} /></div>
-                    : <Shot lang={lang} name={s.shot!} alt={s.alt ?? ''} callouts={s.callouts} crop={s.crop} />}
+                    : <Shot lang={lang} name={s.shot!} alt={s.alt ?? ''} callouts={s.callouts} crop={s.crop} anim={s.anim} />}
                 </div>
               </Reveal>
             ))}

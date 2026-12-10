@@ -1,0 +1,136 @@
+'use client';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Mark } from './Logo';
+
+/**
+ * A short, play-once motion on top of a real app screenshot. Nothing here is a new image: the
+ * layers are plain boxes placed on the screenshot's own pixels (measured on the 640 × 1391 file).
+ *
+ * The page is rendered in its final state. Only when scripts run and the visitor has not asked for
+ * reduced motion are the layers "armed" (set to the start state) and then played once, when the
+ * phone is half on screen. After the play, the cover layers are removed, so what is left is the
+ * screenshot as it is (plus the reminder banner, which is part of the final picture).
+ */
+export type ShotAnimName = 'pdf-check' | 'bars-grow' | 'reminder';
+
+const W = 640;
+const H = 1391;
+/** A box in screenshot pixels → percentages of the overlay (which has the screenshot's own ratio). */
+const box = (x: number, y: number, w: number, h: number): CSSProperties => ({
+  left: `${(x / W) * 100}%`, top: `${(y / H) * 100}%`, width: `${(w / W) * 100}%`, height: `${(h / H) * 100}%`,
+});
+
+type State = 'final' | 'armed' | 'play' | 'done';
+
+function usePlayOnce(ref: React.RefObject<HTMLDivElement | null>, delay: number, length: number) {
+  const [state, setState] = useState<State>('final');
+  useEffect(() => {
+    const el = ref.current?.parentElement;
+    if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    setState('armed');
+    const timers: number[] = [];
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      io.disconnect();
+      timers.push(window.setTimeout(() => setState('play'), delay));
+      timers.push(window.setTimeout(() => setState('done'), delay + length));
+    }, { threshold: 0.5 });
+    io.observe(el);
+    return () => { io.disconnect(); timers.forEach(clearTimeout); };
+  }, [ref, delay, length]);
+  return state;
+}
+
+/* ---------- 1. PDF import: the 12 rows check in one by one, then the total line turns green ---------- */
+const ROWS = [383, 486.5, 590, 693, 796, 900, 1003];
+const CHECK = { x: 43, r: 18.5 };
+const PDF_LEN = 300 + ROWS.length * 170 + 900;
+
+function PdfCheck({ state }: { state: State }) {
+  if (state === 'final' || state === 'done') return null;
+  return (
+    <>
+      {ROWS.map((y, i) => (
+        <span key={y} className={`sa-row ${i === ROWS.length - 1 ? 'is-faded' : ''}`} style={{ ...box(0, y - 51, W, 103), '--i': i } as CSSProperties} />
+      ))}
+      {ROWS.map((y, i) => (
+        <span key={`c${y}`} className={`sa-check ${i === ROWS.length - 1 ? 'is-faded' : ''}`} style={{ ...box(CHECK.x - CHECK.r, y - CHECK.r, CHECK.r * 2, CHECK.r * 2), '--i': i } as CSSProperties} />
+      ))}
+      <span className="sa-total" style={{ ...box(24, 1042, 592, 44), '--i': ROWS.length } as CSSProperties} />
+    </>
+  );
+}
+
+/* ---------- 2. Month ahead: past bars grow, the projected months fade in, the % counts up ---------- */
+const BARS = {
+  pt: { x0: 125, step: 39.2, w: 24, pct: 69, pctBox: [279, 442, 37, 23] },
+  en: { x0: 113, step: 40.2, w: 25, pct: 75, pctBox: [239, 442, 37, 23] },
+} as const;
+const NOW = 5; // December, the month in progress; the 6 bars after it are projected
+const BARS_LEN = 1900;
+
+function Count({ to, play }: { to: number; play: boolean }) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!play) return;
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = (t: number) => {
+      const p = Math.min(1, (t - t0) / 1100);
+      setN(Math.round(to * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [play, to]);
+  return <>{n}%</>;
+}
+
+function BarsGrow({ state, lang }: { state: State; lang: 'pt' | 'en' }) {
+  if (state === 'final' || state === 'done') return null;
+  const b = BARS[lang];
+  const [px, py, pw, ph] = b.pctBox;
+  return (
+    <>
+      {Array.from({ length: 12 }, (_, i) => {
+        const x = b.x0 + i * b.step - 4;
+        const kind = i < NOW ? 'past' : i === NOW ? 'now' : 'next';
+        return <span key={i} className={`sa-bar is-${kind}`} style={{ ...box(x, 512, b.w + 8, 238), '--i': i < NOW + 1 ? i : i - NOW - 1 } as CSSProperties} />;
+      })}
+      <span className="sa-pct" style={box(px, py, pw, ph)}><Count to={b.pct} play={state === 'play'} /></span>
+    </>
+  );
+}
+
+/* ---------- 3. Bills: the app's own "statement due soon" reminder slides down ---------- */
+// Text from Localizable.xcstrings: notification.statement.dueSoon.title / .body
+// ("Sua fatura do %@ de %@ vence em 3 dias"), with the demo card and amount from the dashboard shot.
+const REMINDER = {
+  pt: { title: 'Fatura Vencendo em Breve', body: 'Sua fatura do Banco Aurora Platinum de R$\u00a01.697,47 vence em 3\u00a0dias', when: 'agora' },
+  en: { title: 'Statement Due Soon', body: 'Your Summit Bank Preferred statement of $730.31 is due in 3\u00a0days', when: 'now' },
+};
+
+function Reminder({ lang }: { lang: 'pt' | 'en' }) {
+  const r = REMINDER[lang];
+  return (
+    <span className="sa-note" style={box(14, 66, W - 28, 150)}>
+      <span className="sa-note-icon"><Mark size={24} tone="dark" /></span>
+      <span className="sa-note-text"><b>{r.title}</b><span>{r.body}</span></span>
+      <span className="sa-note-when">{r.when}</span>
+    </span>
+  );
+}
+
+export function ShotAnim({ name, lang }: { name: ShotAnimName; lang: 'pt' | 'en' }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const delay = name === 'pdf-check' ? 1300 : 250;
+  const length = name === 'pdf-check' ? PDF_LEN : name === 'bars-grow' ? BARS_LEN : 1200;
+  const state = usePlayOnce(ref, delay, length);
+  return (
+    <div ref={ref} className={`sa sa-${name} is-${state}`} aria-hidden="true">
+      {name === 'pdf-check' && <PdfCheck state={state} />}
+      {name === 'bars-grow' && <BarsGrow state={state} lang={lang} />}
+      {name === 'reminder' && <Reminder lang={lang} />}
+    </div>
+  );
+}
