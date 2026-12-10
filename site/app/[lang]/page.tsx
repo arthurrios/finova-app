@@ -22,7 +22,8 @@ export default async function Page({ params }: { params: Promise<{ lang: string 
         <PrivacyHero d={d} />
         <V2 d={d} />
         <Features d={d} />
-        <Download d={d} />
+        {/* 'hidden': next month with the amounts hidden, a screen the rest of the home page does not use */}
+        <Download d={d} screen="hidden" />
         <Thread />
       </main>
       <Footer d={d} />

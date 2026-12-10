@@ -35,6 +35,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
           'O painel mostra quanto sobra no dia 31 se você usar tudo',
         ],
       },
+      closing: 'ahead',
     },
     en: {
       kicker: 'Budgets and allocations',
@@ -63,6 +64,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
           'The dashboard shows what is left on the 31st if you use it all',
         ],
       },
+      closing: 'ahead',
     },
   },
 
@@ -95,6 +97,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
           'Exclua só uma vez, as próximas ou todas',
         ],
       },
+      closing: 'installments',
     },
     en: {
       kicker: 'Repeating bills and reminders',
@@ -124,6 +127,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
           'Delete only one, the next ones, or all of them',
         ],
       },
+      closing: 'installments',
     },
   },
 
@@ -144,7 +148,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       stepsTitle: 'Como o Nituva resolve',
       steps: [
         { visual: 'shot', shot: 'budgets-tab', crop: true, callouts: ['69% do plano', 'Meses projetados'], title: 'Compare cada mês com o plano', body: 'As barras mostram o que você gastou nos meses que passaram. As listradas mostram os próximos meses, com as contas e parcelas que já estão lançadas.', alt: 'Aba Orçamentos: gasto de julho a dezembro comparado ao plano, e os meses de janeiro a junho projetados' },
-        { visual: 'shot', shot: 'dashboard', callouts: ['Saldo no dia 31', 'Limite R$ 18.000,00'], title: 'Veja o saldo do último dia', body: 'O painel de cada mês mostra o saldo do dia 31, já com as contas e as faturas que ainda vão vencer. Vá para o mês que quiser.', alt: 'Painel de dezembro: saldo de R$ 71.718,30 no dia 31 e limite de R$ 18.000,00' },
+        { visual: 'drawn', drawn: 'forecast', title: 'Veja o saldo do dia 31 de cada mês', body: 'Vá para qualquer mês à frente e veja o saldo do último dia, já com as contas e as faturas que ainda vão vencer.' },
       ],
       extras: {
         title: 'Também aqui',
@@ -155,6 +159,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
           'Moeda estrangeira na cotação de hoje e de cada mês (na versão 2.0)',
         ],
       },
+      closing: 'installments',
     },
     en: {
       kicker: 'Next month, today',
@@ -172,7 +177,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       stepsTitle: 'How Nituva solves it',
       steps: [
         { visual: 'shot', shot: 'budgets-tab', crop: true, callouts: ['75% of plan', 'Projected months'], title: 'Compare every month with the plan', body: 'The bars show what you spent in past months. The striped bars show the next months, with the bills and installments you already added.', alt: 'The Budgets tab: spending from July to December against the plan, and January to June projected' },
-        { visual: 'shot', shot: 'dashboard', callouts: ['Balance on the 31st', 'Limit $8,100.00'], title: 'See the balance on the last day', body: 'Each month’s dashboard shows the balance on the 31st, with the bills and statements still to come. Go to any month you want.', alt: 'The December dashboard: a balance of $14,575.69 on the 31st and a limit of $8,100.00' },
+        { visual: 'drawn', drawn: 'forecast', title: 'See the balance on the 31st of every month', body: 'Go to any month ahead and see the balance on its last day, with the bills and statements still to come.' },
       ],
       extras: {
         title: 'Also here',
@@ -183,6 +188,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
           'Foreign currency at today’s rate and at each month’s rate (in version 2.0)',
         ],
       },
+      closing: 'installments',
     },
   },
 
@@ -214,6 +220,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
           'A cotação vem de serviços públicos e não leva dados seus',
         ],
       },
+      closing: 'installments',
     },
     en: {
       kicker: 'Wallets in other currencies',
@@ -242,6 +249,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
           'Rates come from public services and carry none of your data',
         ],
       },
+      closing: 'installments',
     },
   },
 
@@ -261,17 +269,18 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       stepsTitle: 'Como o Nituva resolve',
       steps: [
         { visual: 'drawn', drawn: 'pdf-file', title: 'Escolha o PDF que o banco te deu', body: 'Baixe a fatura em PDF no app do banco e abra no Nituva. Se o PDF tem senha, digite a senha. O arquivo é lido no telefone e não vai para lugar nenhum.' },
-        { visual: 'shot', shot: 'statement', callouts: ['Celular 4/12', 'Total R$ 1.799,49'], title: 'Confira e importe', body: 'O Nituva acha o banco e as compras, soma as linhas e compara com o total da fatura. Uma compra em 4/12 cria todas as 12 parcelas.', alt: 'A fatura importada no cartão Banco Horizonte Black, com o total de R$ 1.799,49' },
+        { visual: 'drawn', drawn: 'pdf-rows', title: 'Ajuste antes de importar', body: 'Toque numa linha para deixar de fora, segure para renomear. Uma compra em 4/12 cria as 12 parcelas, também as que já passaram, cada uma na fatura do mês dela.' },
       ],
       extras: {
         title: 'Também aqui',
         items: [
-          'Faturas de cartão e extratos de conta',
-          'Toque numa linha para deixar de fora, segure para renomear',
+          'Faturas de cartão e extratos de conta, com histórico das importações',
+          'O Nituva soma as linhas e confere com o total da fatura',
           'O telefone aprende com as suas correções',
           'Nada é enviado: nem o PDF, nem as compras',
         ],
       },
+      closing: 'dashboard',
     },
     en: {
       kicker: 'PDF statements',
@@ -288,17 +297,18 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       stepsTitle: 'How Nituva solves it',
       steps: [
         { visual: 'drawn', drawn: 'pdf-file', title: 'Pick the PDF your bank gave you', body: 'Download the statement as a PDF from your bank’s app and open it in Nituva. If the PDF has a password, type it. The file is read on the phone and goes nowhere.' },
-        { visual: 'shot', shot: 'statement', callouts: ['Phone 4/12', 'Total $1,184.41'], title: 'Check it and import', body: 'Nituva finds the bank and the purchases, adds up the rows and compares them with the statement total. A purchase marked 4/12 creates all 12 installments.', alt: 'The imported statement on the Northwind Gold card, with a total of $1,184.41' },
+        { visual: 'drawn', drawn: 'pdf-rows', title: 'Adjust it before you import', body: 'Tap a row to leave it out, hold it to rename it. A purchase marked 4/12 creates all 12 installments, the past ones too, each on its own month’s statement.' },
       ],
       extras: {
         title: 'Also here',
         items: [
-          'Card statements and bank account statements',
-          'Tap a row to leave it out, hold it to rename it',
+          'Card statements and bank account statements, with an import history',
+          'Nituva adds up the rows and checks them against the statement total',
           'The phone learns from your fixes',
           'Nothing is sent: not the PDF, not the purchases',
         ],
       },
+      closing: 'dashboard',
     },
   },
 
@@ -319,7 +329,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       stepsTitle: 'Como o Nituva resolve',
       steps: [
         { visual: 'drawn', drawn: 'icons', title: 'Crie a categoria com nome, ícone e cor', body: 'Escolha entre 180 ícones, em grupos e com busca. A categoria nova aparece no topo da lista, acima das padrão.' },
-        { visual: 'shot', shot: 'categories', callouts: ['Alocações', 'Etiquetas'], title: 'Use em tudo, como as padrão', body: 'Use a categoria nova nos lançamentos e nas alocações do orçamento. Os totais e o histórico contam com ela.', alt: 'Painel do Nituva com as alocações de dezembro agrupadas por etiqueta' },
+        { visual: 'drawn', drawn: 'catuse', title: 'Use em tudo, como as padrão', body: 'Use a categoria nova nos lançamentos e nas alocações do orçamento. Agora o gasto com o gato tem um total só dele.' },
       ],
       extras: {
         title: 'Também aqui',
@@ -330,6 +340,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
           'Busca por nome na lista de categorias',
         ],
       },
+      closing: 'installments',
     },
     en: {
       kicker: 'Your own categories',
@@ -347,7 +358,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       stepsTitle: 'How Nituva solves it',
       steps: [
         { visual: 'drawn', drawn: 'icons', title: 'Create a category with a name, icon and color', body: 'Pick from 180 icons, in groups and with search. The new category goes to the top of the list, above the default ones.' },
-        { visual: 'shot', shot: 'categories', callouts: ['Allocations', 'Tags'], title: 'Use it everywhere, like the default ones', body: 'Use the new category in transactions and in budget allocations. The totals and the history count it.', alt: 'The Nituva dashboard with December allocations grouped by tag' },
+        { visual: 'drawn', drawn: 'catuse', title: 'Use it everywhere, like the default ones', body: 'Use the new category in transactions and in budget allocations. Now the cats have a total of their own.' },
       ],
       extras: {
         title: 'Also here',
@@ -358,6 +369,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
           'Search by name in the category list',
         ],
       },
+      closing: 'installments',
     },
   },
 
@@ -387,6 +399,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
           'A cópia fica numa pasta só do app, longe dos seus arquivos',
         ],
       },
+      closing: 'installments',
     },
     en: {
       kicker: 'Sync',
@@ -413,6 +426,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
           'The copy stays in a folder for the app only, away from your files',
         ],
       },
+      closing: 'installments',
     },
   },
 };

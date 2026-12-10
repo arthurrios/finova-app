@@ -71,6 +71,7 @@ export type FeaturePage = {
   stepsTitle: string;
   steps: Step[];
   extras: { title: string; items: string[] };
+  closing: string; // the screen on the download section's phone: never one this page already shows
 };
 
 export const PAGES: Record<string, Record<L, FeaturePage>> = {
@@ -93,17 +94,18 @@ export const PAGES: Record<string, Record<L, FeaturePage>> = {
       steps: [
         { visual: 'shot', shot: 'installments', callouts: ['Parcela 4 de 12', 'Última em 13/08/2027'], title: 'Lance a compra uma vez', body: 'Escolha o cartão e o número de parcelas. O Nituva cria as 12 parcelas, mostra o valor total e a data da última.', alt: 'Detalhes do celular novo: R$ 799,91, parcela 4 de 12, valor total R$ 9.599,00, última parcela em 13/08/2027' },
         { visual: 'installments', title: 'Cada parcela cai no mês certo', body: 'Cada parcela entra na fatura do mês dela, de setembro a agosto. Você vê o que já passou e o que ainda vem.' },
-        { visual: 'shot', shot: 'statement', callouts: ['Vence 13/12', 'Total R$ 1.799,49'], title: 'Veja a fatura antes de fechar', body: 'A fatura junta as parcelas e os outros gastos do cartão, com fechamento, vencimento e total. Pague ou marque como paga quando quiser.', alt: 'Fatura com o celular 4/12, as passagens 3/6, o fone 2/5 e a academia, que se repete todo mês' },
+        { visual: 'drawn', drawn: 'early', title: 'Sobrou dinheiro? Antecipe parcelas', body: 'Escolha as parcelas que quer pagar agora. Cada parcela antecipada deixa de contar no mês dela, e você vê o valor total antes de confirmar.' },
       ],
       extras: {
         title: 'Também aqui',
         items: [
-          'Antecipe parcelas quando sobrar dinheiro',
+          'A fatura antes de fechar, com fechamento, vencimento e total',
           'Vários cartões, cada um com seu fechamento e vencimento',
           'O saldo do fim do mês já conta com a fatura',
           'Importe a fatura em PDF (na versão 2.0)',
         ],
       },
+      closing: 'dashboard',
     },
     en: {
       kicker: 'Cards, statements and installments',
@@ -122,17 +124,18 @@ export const PAGES: Record<string, Record<L, FeaturePage>> = {
       steps: [
         { visual: 'shot', shot: 'installments', callouts: ['Installment 4 of 12', '$1,199 in total'], title: 'Add the purchase once', body: 'Pick the card and the number of installments. Nituva creates all 12, and shows the total and the date of the last one.', alt: 'The new phone in detail: $99.91, installment 4 of 12, the total amount and the last installment date' },
         { visual: 'installments', title: 'Every installment lands in the right month', body: 'Each installment goes on its own month’s statement, from September to August. You see what is paid and what is still coming.' },
-        { visual: 'shot', shot: 'statement', callouts: ['Due 12/13', 'Total $1,184.41'], title: 'See the statement before it closes', body: 'The statement puts the installments and the card’s other spending together, with the closing date, due date and total. Pay it or mark it paid when you want.', alt: 'A statement with the phone 4/12, the flights 3/3, the headphones 2/5 and the gym, which repeats every month' },
+        { visual: 'drawn', drawn: 'early', title: 'Money left over? Pay installments early', body: 'Pick the installments you want to pay now. Each one you pay early stops counting in its own month, and you see the total before you confirm.' },
       ],
       extras: {
         title: 'Also here',
         items: [
-          'Pay installments early when you have money left',
+          'The statement before it closes, with closing date, due date and total',
           'Several cards, each with its own closing and due day',
           'The end-of-month balance already counts the statement',
           'Import the statement from a PDF (in version 2.0)',
         ],
       },
+      closing: 'dashboard',
     },
   },
 };

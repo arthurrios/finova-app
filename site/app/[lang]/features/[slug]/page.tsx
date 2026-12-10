@@ -122,7 +122,7 @@ export default async function FeaturePage({ params }: { params: Promise<{ lang: 
           </nav>
         )}
 
-        <Download d={d} />
+        <Download d={d} screen={P.closing} />
         <Thread kind="page" />
       </main>
       <Footer d={d} />

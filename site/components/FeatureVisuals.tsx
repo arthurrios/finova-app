@@ -8,7 +8,7 @@ import { Mark } from './Logo';
  * Drawn visuals for the feature pages. All numbers are the Demo build's fake data (the same
  * account as the screenshots), never a real account and never anything from a bank PDF.
  */
-export type VisualName = 'scope' | 'alloc' | 'income' | 'fx' | 'currencies' | 'businessday' | 'pdf-file' | 'pdf-review' | 'icons' | 'cloud-choice' | 'sync';
+export type VisualName = 'early' | 'forecast' | 'pdf-rows' | 'catuse' | 'scope' | 'alloc' | 'income' | 'fx' | 'currencies' | 'businessday' | 'pdf-file' | 'pdf-review' | 'icons' | 'cloud-choice' | 'sync';
 type L = 'pt' | 'en';
 
 const fmt = (l: L, v: number, cur?: string) => {
@@ -19,6 +19,94 @@ const fmt = (l: L, v: number, cur?: string) => {
 
 function Panel({ children, className = '' }: { children: React.ReactNode; className?: string }) {
   return <div className={`fv-panel ${className}`}>{children}</div>;
+}
+
+/* Cards: pay the last three installments of the phone early. */
+function Early({ l }: { l: L }) {
+  const D = l === 'pt'
+    ? { title: 'Antecipar parcelas', item: 'Celular novo', rows: [['10/12', 'Vence 13/06/2027', 'R$ 799,91', true], ['11/12', 'Vence 13/07/2027', 'R$ 799,91', true], ['12/12', 'Vence 13/08/2027', 'R$ 799,91', true], ['9/12', 'Vence 13/05/2027', 'R$ 799,91', false]] as const, total: 'Valor antecipado', sum: 'R$ 2.399,73', btn: 'Confirmar antecipação' }
+    : { title: 'Pay installments early', item: 'New phone', rows: [['10/12', 'Due 06/13/2027', '$99.91', true], ['11/12', 'Due 07/13/2027', '$99.91', true], ['12/12', 'Due 08/13/2027', '$99.91', true], ['9/12', 'Due 05/13/2027', '$99.91', false]] as const, total: 'Amount paid early', sum: '$299.73', btn: 'Confirm early payment' };
+  return (
+    <Panel className="fv-early">
+      <div className="fv-row fv-between"><span className="fv-label">{D.title}</span><span className="fv-chip">{D.item}</span></div>
+      <ul className="fv-rows">
+        {D.rows.map(([n, due, a, on]) => (
+          <li key={n} className={on ? '' : 'off'}>
+            <span className={on ? 'fv-check' : 'fv-check none'}>{on && <Check size={12} />}</span>
+            <span className="fv-n">{n} <small>{due}</small></span><b>{a}</b>
+          </li>
+        ))}
+      </ul>
+      <div className="fv-row fv-between fv-total"><span>{D.total}</span><b>{D.sum}</b></div>
+      <span className="fv-btn fv-wide">{D.btn}</span>
+    </Panel>
+  );
+}
+
+/* Next month: the balance on the 31st of the next months. */
+function Forecast({ l }: { l: L }) {
+  const reduce = useReducedMotion();
+  const rows = l === 'pt'
+    ? [['Dez', 71718.3, false], ['Jan', 64902.14, true], ['Fev', 68183.96, true], ['Mar', 69470.55, true]] as const
+    : [['Dec', 14575.69, false], ['Jan', 12840.22, true], ['Feb', 9000.59, true], ['Mar', 10212.8, true]] as const;
+  const max = Math.max(...rows.map((r) => r[1]));
+  return (
+    <Panel className="fv-forecast">
+      <p className="fv-label">{l === 'pt' ? 'Saldo no dia 31' : 'Balance on the 31st'}</p>
+      <div className="fv-bars">
+        {rows.map(([m, v, proj], i) => (
+          <div key={m} className="fv-bar-col">
+            <b>{fmt(l, v).replace(/[,.]\d\d$/, '')}</b>
+            <motion.i className={proj ? 'proj' : ''} initial={reduce ? false : { scaleY: 0 }} whileInView={{ scaleY: 1 }} viewport={{ once: true }} transition={{ delay: 0.1 + i * 0.12, duration: 0.6, ease: [0.22, 1, 0.36, 1] }} style={{ height: `${(v / max) * 100}%` }} />
+            <span>{m}</span>
+          </div>
+        ))}
+      </div>
+      <p className="fv-note">{l === 'pt' ? 'Listrado: meses que ainda vão chegar, com as contas e faturas já lançadas' : 'Striped: months still to come, with the bills and statements already added'}</p>
+    </Panel>
+  );
+}
+
+/* PDF import: fix rows before importing; one purchase in 4/12 creates all 12 installments. */
+function PdfRows({ l }: { l: L }) {
+  const D = l === 'pt'
+    ? { head: 'Ajustar linhas', a: ['ACAD MENSAL 0412', 'Academia'], b: 'Pagamento recebido', bTag: 'fora', c: 'Celular novo 4/12', cTag: '12 parcelas criadas', d: 'Doação – ONG do bairro', amtA: 'R$ 129,90', amtB: 'R$ 1.650,00', amtC: 'R$ 799,91', amtD: 'R$ 50,00', hint: 'Toque para deixar de fora. Segure para renomear.' }
+    : { head: 'Adjust rows', a: ['GYM MONTHLY 0412', 'Gym membership'], b: 'Payment received', bTag: 'left out', c: 'New phone 4/12', cTag: '12 installments created', d: 'Donation – local shelter', amtA: '$24.99', amtB: '$1,050.00', amtC: '$99.91', amtD: '$15.00', hint: 'Tap to leave a row out. Hold to rename it.' };
+  return (
+    <Panel className="fv-pdfrows">
+      <p className="fv-label">{D.head}</p>
+      <ul className="fv-rows">
+        <li><span className="fv-check"><Check size={12} /></span><span className="fv-n"><s>{D.a[0]}</s> <em className="fv-renamed">{D.a[1]}</em></span><b>{D.amtA}</b></li>
+        <li className="off"><span className="fv-check none" /><span className="fv-n">{D.b} <span className="fv-tag">{D.bTag}</span></span><b>{D.amtB}</b></li>
+        <li><span className="fv-check"><Check size={12} /></span><span className="fv-n">{D.c}</span><b>{D.amtC}</b></li>
+        <li><span className="fv-check"><Check size={12} /></span><span className="fv-n">{D.d}</span><b>{D.amtD}</b></li>
+      </ul>
+      <div className="fv-inst" aria-hidden="true">
+        {Array.from({ length: 12 }, (_, i) => <i key={i} className={i < 3 ? 'past' : i === 3 ? 'now' : ''} />)}
+      </div>
+      <p className="fv-note">{D.cTag}: {l === 'pt' ? '1 a 3 nas faturas que já passaram, 5 a 12 nas próximas' : '1 to 3 on past statements, 5 to 12 on the next ones'}</p>
+      <p className="fv-note fv-hint">{D.hint}</p>
+    </Panel>
+  );
+}
+
+/* Categories: your own categories inside the budget. */
+function CatUse({ l }: { l: L }) {
+  const rows = l === 'pt'
+    ? [['Pet', '#1E7A6E', 412, 500], ['Café', '#C2622D', 96.5, 120], ['Plantas', '#5A8A2E', 58, 80]] as const
+    : [['Pets', '#1E7A6E', 82, 100], ['Coffee', '#C2622D', 31.5, 40], ['Plants', '#5A8A2E', 18, 25]] as const;
+  return (
+    <Panel className="fv-catuse">
+      <p className="fv-label">{l === 'pt' ? 'Alocações de dezembro' : 'December allocations'}</p>
+      {rows.map(([n, c, used, of]) => (
+        <div key={n} className="fv-cur-row">
+          <div className="fv-row fv-between"><b><span className="fv-dot" style={{ background: c }} />{n}</b><span className="fv-muted">{fmt(l, used)} / {fmt(l, of)}</span></div>
+          <div className="fv-bar"><i style={{ width: `${(used / of) * 100}%`, background: c }} /></div>
+        </div>
+      ))}
+      <p className="fv-note">{l === 'pt' ? 'Suas categorias entram no orçamento como as padrão' : 'Your categories go into the budget like the default ones'}</p>
+    </Panel>
+  );
 }
 
 /* Repeating bills: change one month, or this one and the rest. */
@@ -272,6 +360,10 @@ function Sync({ l }: { l: L }) {
 
 export function FeatureVisual({ name, lang }: { name: VisualName; lang: L }) {
   switch (name) {
+    case 'early': return <Early l={lang} />;
+    case 'forecast': return <Forecast l={lang} />;
+    case 'pdf-rows': return <PdfRows l={lang} />;
+    case 'catuse': return <CatUse l={lang} />;
     case 'scope': return <Scope l={lang} />;
     case 'alloc': return <Alloc l={lang} />;
     case 'income': return <Income l={lang} />;

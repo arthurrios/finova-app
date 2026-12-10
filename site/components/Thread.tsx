@@ -226,7 +226,9 @@ export function Thread({ kind = 'home' }: { kind?: 'home' | 'page' }) {
       if (moving) raf = requestAnimationFrame(paint); else running = false;
     };
     const update = () => {
-      const tip = window.scrollY - (main.getBoundingClientRect().top + window.scrollY) + window.innerHeight * TIP;
+      const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4;
+      // At the very bottom the tip cannot go lower, so finish the line: the last dot may sit below the tip.
+      const tip = atEnd ? Infinity : window.scrollY - (main.getBoundingClientRect().top + window.scrollY) + window.innerHeight * TIP;
       for (const it of items) it.target = targetFor(it, tip);
       if (!running) { running = true; raf = requestAnimationFrame(paint); }
     };

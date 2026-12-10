@@ -10,7 +10,8 @@ import { Orbit } from './Orbit';
 
 const PhoneCanvas = dynamic(() => import('./three/Phone3D').then((m) => m.PhoneCanvas), { ssr: false });
 
-export function Download({ d }: { d: Dict }) {
+/** `screen`: the app screen on the 3D phone. Each page passes one it does not show anywhere else. */
+export function Download({ d, screen = 'installments' }: { d: Dict; screen?: string }) {
   const ref = useRef<HTMLElement>(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start end', 'end start'] });
   return (
@@ -29,7 +30,7 @@ export function Download({ d }: { d: Dict }) {
           <Orbit className="download-orbit" />
           <PhoneCanvas
             className="download-canvas"
-            screens={[`/screens/${d.lang}-installments.webp`]}
+            screens={[`/screens/${d.lang}-${screen}.webp`]}
             screen={0}
             progress={scrollYProgress}
             pose={(p) => ({ rx: 0.35 - p * 0.5, ry: 0.9 - p * 1.6, rz: -0.12 + p * 0.2, x: 0, y: 0.1 - p * 0.2, s: 1.05 })}
