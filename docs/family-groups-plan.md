@@ -233,14 +233,17 @@ Members:
 There is no "view" switch: every member's phone holds the whole group, so hiding would only be
 cosmetic. The old "View credit cards" switch is dropped.
 
-### 9.2 Presets (quick starts; every switch can be changed after)
+### 9.2 Presets (the old four, mapped; every switch can be changed after)
 
 | Preset | What it allows |
 |---|---|
 | View only | nothing |
-| Member (**default for a new member**) | transactions: create, edit own, delete own; budgets and cards: none |
-| Manage money | every data switch, own and everyone's |
+| Member default (**default for a new member**) | transactions and budgets/allocations: create, edit own, delete own |
+| Can add | the same as Member default now (the old one differed only by "view cards", which is gone) |
 | Full access | every data switch + invite + remove |
+
+The old permission keys (`canCreateTransactions`, ...) are not read. They only lived in the old
+sync's CloudKit container, which the new sync never opens, and no shipped build had groups.
 
 ### 9.3 Open choices
 

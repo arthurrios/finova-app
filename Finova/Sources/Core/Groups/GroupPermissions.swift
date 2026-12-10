@@ -8,7 +8,9 @@
 //
 //  Travels inside the `group_members` row payload as a flat JSON object of
 //  `"<kind>.<action>": true/false`. A key that is missing is OFF, so an older app never gives a
-//  member more than the owner set, and a new switch starts OFF everywhere.
+//  member more than the owner set, and a new switch starts OFF everywhere. The old `canXxx` keys
+//  are not read: they only ever lived in the old sync's CloudKit container, which the new sync
+//  never opens, and no shipped build had groups.
 //
 
 import Foundation
@@ -64,16 +66,21 @@ struct GroupPermissions: Equatable {
     private static let allData = Dictionary(uniqueKeysWithValues:
         GroupDataKind.allCases.map { ($0, Set(GroupDataAction.allCases)) })
 
+    // The four presets of the old groups code, mapped onto the new switches. The old "own budgets"
+    // and "own allocations" switches become the one budgets kind; the old "view cards" switch is
+    // gone (every member's phone holds the whole group), so Can add now equals Member default.
+
     static let viewOnly = GroupPermissions()
 
-    /// The default for a new member: their own spending, nothing else.
-    static let member = GroupPermissions(data: [.transactions: [.create, .editOwn, .deleteOwn]])
+    /// The default for a new member: their own transactions, budgets and allocations.
+    static let memberDefault = GroupPermissions(data: [
+        .transactions: [.create, .editOwn, .deleteOwn],
+        .budgets: [.create, .editOwn, .deleteOwn],
+    ])
 
-    static let manageMoney = GroupPermissions(data: allData)
+    static let canAdd = memberDefault
 
     static let fullAccess = GroupPermissions(data: allData, canInvite: true, canRemoveMembers: true)
-
-    static let memberDefault = member
 
     // MARK: - Wire
 
