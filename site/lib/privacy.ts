@@ -313,3 +313,36 @@ if (BANK_COUNT_LIVE) {
     s3.blocks.splice(at, 0, { t: 'h3', text: BANK_COUNT_POLICY[l].h }, { t: 'p', text: BANK_COUNT_POLICY[l].p });
   }
 }
+
+// DRAFT (2026-12-10), NEEDS ARTHUR + LAWYER REVIEW: sync ships in 2.0 with Nituva Plus.
+// Facts from the coordinator (feature/cloud-sync): optional, off by default, Plus only; the copy is in the user's
+// own iCloud (CloudKit private database) or Google Drive (app folder, drive.appdata), one place at a time; no
+// Nituva server; identity = Nituva login (Firebase uid), the Apple ID / Google account is storage only; a
+// "Plus until <date>" record may sit in the user's Drive space; turning sync off or ending Plus deletes nothing.
+// Lines this touches but that are NOT changed here (the lawyer must review them with this text):
+// section 1 ("stays on your device"), 2 ("stored only" + "no cloud sync yet"), 4 ("does not leave your device"),
+// 5 (Apple iCloud and Google Drive are not in the list), 6 (security of the cloud copy), 7 (the cloud copy is not
+// deleted with the account or the app), 8 (turning sync off), 9 (LGPD: where the copy is and who processes it).
+export const SYNC_POLICY_DRAFT: Record<'pt' | 'en', Block[]> = {
+  en: [
+    { t: 'h3', text: 'Sync with Nituva Plus (draft)' },
+    { t: 'p', text: 'Sync is optional. It is part of Nituva Plus, the app’s subscription, and it stays off until you turn it on.' },
+    { t: 'p', text: 'When sync is on, the app keeps a copy of your data in your own storage: your iCloud (Apple), in the private CloudKit database of your Apple ID, or your Google Drive, in a folder that only the app can use (Google’s drive.appdata access). The copy is in one of these places at a time. Nituva runs no server for this data and cannot read the copy there.' },
+    { t: 'p', text: 'Sync is linked to your Nituva account (your Firebase user ID). Your Apple ID or Google account is used only to store the copy. The app’s Sync settings show which account is used.' },
+    { t: 'p', text: 'So that Nituva Plus works on both iPhone and Android, the app can keep a small record in your Google Drive space that says your Plus plan is active until a date.' },
+    { t: 'p', text: 'Turning sync off or ending Nituva Plus does not delete the copy in your iCloud or Google Drive. You can delete it yourself.' },
+  ],
+  pt: [
+    { t: 'h3', text: 'Sincronização com o Nituva Plus (rascunho)' },
+    { t: 'p', text: 'A sincronização é opcional. Ela faz parte do Nituva Plus, a assinatura do app, e fica desligada até você ligar.' },
+    { t: 'p', text: 'Com a sincronização ligada, o app guarda uma cópia dos seus dados no seu próprio armazenamento: o seu iCloud (Apple), no banco de dados privado do CloudKit do seu Apple ID, ou o seu Google Drive, numa pasta que só o app pode usar (acesso drive.appdata do Google). A cópia fica em um desses lugares por vez. O Nituva não tem servidor para esses dados e não consegue ler a cópia lá.' },
+    { t: 'p', text: 'A sincronização é ligada à sua conta do Nituva (o seu identificador no Firebase). O seu Apple ID ou a sua conta Google serve só para guardar a cópia. Os ajustes de sincronização do app mostram qual conta é usada.' },
+    { t: 'p', text: 'Para o Nituva Plus funcionar no iPhone e no Android, o app pode guardar um pequeno registro no espaço do seu Google Drive, dizendo até que data o seu plano Plus está ativo.' },
+    { t: 'p', text: 'Desligar a sincronização ou encerrar o Nituva Plus não apaga a cópia no seu iCloud ou Google Drive. Você pode apagar essa cópia quando quiser.' },
+  ],
+};
+// Shown at the end of section 3 so Arthur and the lawyer can read it in place. Set to false to hide it.
+const SHOW_SYNC_POLICY_DRAFT = true;
+if (SHOW_SYNC_POLICY_DRAFT) {
+  for (const l of ['pt', 'en'] as const) POLICY[l].sections[2].blocks.push(...SYNC_POLICY_DRAFT[l]);
+}
