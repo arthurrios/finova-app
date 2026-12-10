@@ -485,6 +485,27 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertEqual(setting(b, SyncedSettings.balanceHistoryStart), BalanceHistoryStart.allHistory)
     }
 
+    /// Real-device run 3 (2026-12-10): the Mac kept an old offset in UserDefaults after wipe-local.
+    /// Its first sync must take the phone's edited offset, never send the old one back.
+    func testAWipedDeviceWithAnOldOffsetInDefaultsTakesTheEditedOffset() throws {
+        let defaultsA = UserDefaults(suiteName: "SyncedSettingsTests-\(UUID().uuidString)")!
+        SyncedSettings.recordOffsetEdit(1_268_284, uid: account, defaults: defaultsA, db: a.db)
+        _ = try a.sync(cloud)
+
+        let defaultsB = UserDefaults(suiteName: "SyncedSettingsTests-\(UUID().uuidString)")!
+        defaultsB.set(159_712, forKey: SyncedSettings.defaultsKey(SyncedSettings.balanceOffset, uid: account))
+        SyncedSettings.backfill(uid: account, defaults: defaultsB, db: b.db)
+        _ = try b.sync(cloud)
+        SyncedSettings.applyToDefaults(uid: account, defaults: defaultsB, db: b.db)
+        SyncedSettings.backfill(uid: account, defaults: defaultsB, db: b.db)
+        _ = try b.sync(cloud)
+        _ = try a.sync(cloud)
+
+        XCTAssertEqual(setting(b, SyncedSettings.balanceOffset), 1_268_284)
+        XCTAssertEqual(setting(a, SyncedSettings.balanceOffset), 1_268_284, "the phone keeps its edit")
+        XCTAssertEqual(defaultsB.integer(forKey: SyncedSettings.defaultsKey(SyncedSettings.balanceOffset, uid: account)), 1_268_284)
+    }
+
     func testPulledSettingsReachUserDefaults() throws {
         SyncedSettings.recordEdit(SyncedSettings.balanceOffset, value: 4_200, uid: account, db: a.db)
         _ = try a.sync(cloud)

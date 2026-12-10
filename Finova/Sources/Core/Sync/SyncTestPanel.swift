@@ -77,7 +77,7 @@ private final class SyncTestPanelViewController: UIViewController, UITextFieldDe
     private let commandField = UITextField()
 
     private let quickCommands = ["enable", "sync-now", "report", "dump", "cloud-dump", "confirm-deletes",
-                                 "pause", "resume", "disable", "seed-demo"]
+                                 "pause", "resume", "disable", "seed-demo", "wipe-local"]
 
     override func viewDidLoad() {
         super.viewDidLoad()

@@ -60,13 +60,26 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
         Self.bulkLock.unlock()
         guard !suppressed else { return }
 
+        // Coalesce: while one post is still queued, later writes add nothing — that queued post
+        // reads the database after them anyway. Without this, per-row writers outside performBulk
+        // (series linker, repair passes after a first sync) queued one full carousel rebuild per
+        // row; a 1,000-row first sync froze the Mac app for 15+ minutes (2026-12-10).
+        Self.bulkLock.lock()
+        let alreadyQueued = Self.postQueued
+        Self.postQueued = true
+        Self.bulkLock.unlock()
+        guard !alreadyQueued else { return }
+
         // Always deliver asynchronously on main: guarantees UIKit-thread safety, and avoids
         // re-entering an in-flight UIKit update (the observer calls reloadData()) when a write
         // happens to originate on the main thread.
         DispatchQueue.main.async {
+            // Clear before posting: a write that lands during the observers' work queues a new post.
+            Self.bulkLock.lock(); Self.postQueued = false; Self.bulkLock.unlock()
             NotificationCenter.default.post(name: .allocationDataChanged, object: nil)
         }
     }
+    private static var postQueued = false
 
     /// Runs a multi-row allocation mutation as ONE database transaction (one commit instead of one
     /// per row) and ONE UI notification, emitted after the batch completes. Nesting is safe.

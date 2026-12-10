@@ -116,6 +116,12 @@ enum SyncFieldMerge {
                 case .some(let localValue) where localValue == value:
                     // Same value, written before sync: just learn its clock.
                     outcome.adoptClock[field] = inboundClock
+                case .some where inbound.table == "settings":
+                    // A setting with no clock was never edited here: the app decided it, or it is
+                    // left in UserDefaults from before (a wiped device kept an old offset). Any
+                    // clocked value beats it (SyncedSettings; real-device run 3, 2026-12-10: the Mac
+                    // sent its old offset back over the phone's Adjust balance).
+                    outcome.apply[field] = (value, inboundClock)
                 case .some:
                     // A legacy local value that differs. The old sync said "cloud wins" here and
                     // lost data. Keep local, give it a new clock, send it.

@@ -55,6 +55,11 @@ final class SyncController {
     /// Called once at launch. Starts the command channel; syncs only when the switch is on.
     func start() {
         guard commandTimer == nil else { return }
+        // Test runs: launched with `-syncTestStartOff`, the app starts with sync off, so a device
+        // holding old test data sends nothing before the test resets it (wipe-local).
+        if ProcessInfo.processInfo.arguments.contains("-syncTestStartOff") {
+            defaults.set(false, forKey: enabledKey)
+        }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 1, repeating: 1)
         timer.setEventHandler { [weak self] in self?.readCommandFile() }
