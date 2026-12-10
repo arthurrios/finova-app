@@ -45,6 +45,18 @@ final class SyncProgressTests: XCTestCase {
         XCTAssertNil(presenter.handle(.started(firstSync: false)), "the next small run starts hidden")
     }
 
+    func testTheLiveCountShowsHowManyRecordsCameIn() {
+        // CloudKit reports each fetched batch as `.downloading(received:)` (CloudKitSyncCloud.onFetched).
+        var presenter = SyncProgressPresenter()
+        _ = presenter.handle(.started(firstSync: true))
+        for received in [400, 1200, 2299] {
+            let display = presenter.handle(.downloading(received: received))
+            XCTAssertEqual(display?.detail,
+                           "sync.progress.received".localized(SyncProgressPresenter.number(received)))
+            XCTAssertNil(display?.fraction, "the total is not known while iCloud still sends")
+        }
+    }
+
     func testCountsUseThePhonesNumberFormat() {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
