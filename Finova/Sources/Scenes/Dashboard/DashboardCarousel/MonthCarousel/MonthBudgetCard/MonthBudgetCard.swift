@@ -1054,6 +1054,7 @@ class MonthBudgetCard: UIView {
         let showsBalanceToggle = hasBudget && !isFilterActive
         balanceHideValuesButton.isHidden = !showsBalanceToggle
         headerHideValuesSlot.isHidden = showsBalanceToggle
+        headerHideValuesButton.isHidden = showsBalanceToggle
 
         applyAdjustAffordanceVisibility()
     }
