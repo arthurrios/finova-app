@@ -66,7 +66,7 @@ final class WalletMonthIncomeTests: XCTestCase {
     XCTAssertEqual(s.missingRateCurrencies, [])
   }
 
-  func testTransfersAndSplitPartsAreNotIncome() {
+  func testTransfersAndUnlinkedSplitPartsAreNotIncome() {
     var split = entry("s", wallet: "usd", kind: .transferIn, amount: 30_000, date: day(12, 2), transfer: "t2")
     split.splitOfTransactionId = 7
     let s = summary([
@@ -79,6 +79,25 @@ final class WalletMonthIncomeTests: XCTestCase {
     XCTAssertEqual(s.rows.map(\.ownMinor), [0, 0, 0])
     XCTAssertEqual(s.totalMainMinor, 0)
     XCTAssertTrue(s.isEmpty)
+  }
+
+  /// A R$ 10.000 salary split: R$ 6.000 sent to the USD wallet (US$ 1.150 arrived) and R$ 1.000 to
+  /// the EUR wallet. Each part shows in its wallet; Main keeps R$ 3.000; the total is still R$ 10.000.
+  func testSplitIncomeShowsEachPartInItsWallet() {
+    var toUsd = entry("p1", wallet: "usd", kind: .transferIn, amount: 115_000, date: day(12, 5), kept: 600_000, transfer: "t1")
+    toUsd.splitOfTransactionId = 42
+    var toEur = entry("p2", wallet: "eur", kind: .transferIn, amount: 16_000, date: day(12, 5), kept: 100_000, transfer: "t2")
+    toEur.splitOfTransactionId = 42
+    // A part of an income from another month stays out.
+    var other = entry("p3", wallet: "usd", kind: .transferIn, amount: 9_000, date: day(12, 5), kept: 50_000, transfer: "t3")
+    other.splitOfTransactionId = 99
+    let s = WalletMonthIncome.summary(
+      month: december, mainCurrency: "BRL", mainIncomeMinor: 1_000_000, mainIncomeIds: [42], wallets: [usd, eur],
+      entries: [toUsd, toEur, other], todayRates: rates, now: now)
+    XCTAssertEqual(s.rows.map(\.ownMinor), [300_000, 115_000, 16_000])
+    XCTAssertEqual(s.rows.map(\.mainMinor), [300_000, 600_000, 100_000])
+    XCTAssertEqual(s.totalMainMinor, 1_000_000)
+    XCTAssertFalse(s.isEstimate)
   }
 
   func testReceivedIncomeKeepsItsDayValueAndFutureIncomeUsesTodaysRate() {
