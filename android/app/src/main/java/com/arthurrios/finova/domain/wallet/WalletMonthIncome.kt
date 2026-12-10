@@ -9,7 +9,8 @@ import java.time.YearMonth
 /**
  * "Income this month" on the Wallets tab: every account's outside income for one month, each in its
  * own currency, and one total in the main currency. Transfers between the user's own accounts are
- * never income, and fees or IOF are not taken off. Port of WalletMonthIncome.swift.
+ * never income, and fees or IOF are not taken off. A split income counts once: each part shows in
+ * its wallet, and the main account keeps what is left. Port of WalletMonthIncome.swift.
  */
 data class WalletMonthIncome(
     val month: YearMonth,
@@ -45,13 +46,23 @@ data class WalletMonthIncome(
         fun isCountedIncome(e: WalletEntry): Boolean =
             !e.isDeleted && e.kind == WalletEntryKind.Income && e.transferUuid == null && e.splitOfTransactionId == null
 
+        /** The wallet side of a split income's part: a main → wallet transfer that carries the income's id. */
+        fun isSplitPart(e: WalletEntry): Boolean =
+            !e.isDeleted && e.kind == WalletEntryKind.TransferIn && e.splitOfTransactionId != null
+
+        /** What a split part took out of the main account: its transfer's main leg, kept on the entry. */
+        private fun partMainMinor(e: WalletEntry, mainCurrency: String): Long? =
+            if (e.counterCurrency == mainCurrency) e.counterAmountMinor else null
+
         /**
          * The main account's counted income in [month], in the main currency (a foreign-currency
          * salary counts its reais), without the main legs of wallet transfers.
          */
-        fun mainIncome(rows: List<Transaction>, month: YearMonth): Long =
+        fun mainIncome(rows: List<Transaction>, month: YearMonth): Long = mainIncomeRows(rows, month).sumOf { it.amount }
+
+        /** The rows [mainIncome] adds up; their ids tell which split parts belong to [month]. */
+        fun mainIncomeRows(rows: List<Transaction>, month: YearMonth): List<Transaction> =
             rows.filter { it.budgetMonth == month && BudgetFollowsIncome.isCountedIncome(it) && !it.isWalletTransfer }
-                .sumOf { it.amount }
 
         /**
          * The summary for [month]. [wallets] are the wallets to show, in order (one with no income
@@ -60,6 +71,10 @@ data class WalletMonthIncome(
          *
          * An entry that arrived and kept its value in the main currency on the day received uses
          * that value. Any other entry uses today's rate and makes its row an estimate.
+         *
+         * [mainIncomeIds] are the ids of the incomes in [mainIncomeMinor]. A split part of one of them
+         * moves to its wallet's row, at the main amount its transfer took out, and that amount
+         * leaves the main row (the part counts in its income's month, whatever its own date).
          */
         fun summary(
             month: YearMonth,
@@ -69,9 +84,12 @@ data class WalletMonthIncome(
             entries: List<WalletEntry>,
             todayRates: Map<String, Long>,
             today: LocalDate,
+            mainIncomeIds: Set<Long> = emptySet(),
         ): WalletMonthIncome {
-            val rows = mutableListOf(Row(null, null, mainCurrency, mainIncomeMinor, mainIncomeMinor, false))
-            val byWallet = entries.filter { isCountedIncome(it) && it.monthAnchor == month }.groupBy { it.walletUuid }
+            val parts = entries.filter { isSplitPart(it) && it.splitOfTransactionId in mainIncomeIds }
+            val mainLeft = mainIncomeMinor - parts.sumOf { partMainMinor(it, mainCurrency) ?: 0L }
+            val rows = mutableListOf(Row(null, null, mainCurrency, mainLeft, mainLeft, false))
+            val byWallet = (entries.filter { isCountedIncome(it) && it.monthAnchor == month } + parts).groupBy { it.walletUuid }
             val missing = sortedSetOf<String>()
             for (wallet in wallets) {
                 val incomes = byWallet[wallet.uuid].orEmpty()
@@ -79,6 +97,11 @@ data class WalletMonthIncome(
                 var main: Long? = 0L
                 var estimate = false
                 for (e in incomes) {
+                    val moved = if (isSplitPart(e)) partMainMinor(e, mainCurrency) else null
+                    if (moved != null) {
+                        main = main?.plus(moved)
+                        continue
+                    }
                     val kept = e.counterAmountMinor
                     if (!e.date.isAfter(today) && e.counterCurrency == mainCurrency && kept != null) {
                         main = main?.plus(kept)
@@ -106,8 +129,15 @@ data class WalletMonthIncome(
         }
 
         /** Active wallets always show; an archived one only when it had income in [month]. */
-        fun shownWallets(all: List<Wallet>, entries: List<WalletEntry>, month: YearMonth): List<Wallet> {
-            val withIncome = entries.filter { isCountedIncome(it) && it.monthAnchor == month }.map { it.walletUuid }.toSet()
+        fun shownWallets(
+            all: List<Wallet>,
+            entries: List<WalletEntry>,
+            month: YearMonth,
+            mainIncomeIds: Set<Long> = emptySet(),
+        ): List<Wallet> {
+            val withIncome = entries.filter {
+                (isCountedIncome(it) && it.monthAnchor == month) || (isSplitPart(it) && it.splitOfTransactionId in mainIncomeIds)
+            }.map { it.walletUuid }.toSet()
             return all.filter { !it.isDeleted && (!it.isArchived || it.uuid in withIncome) }
         }
     }

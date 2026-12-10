@@ -193,11 +193,13 @@ class WalletsViewModel(
         val main = service.mainCurrency
         val all = service.wallets(includeArchived = true)
         val entries = all.flatMap { service.entries(it.uuid) }
-        val shown = com.arthurrios.finova.domain.wallet.WalletMonthIncome.shownWallets(all, entries, month)
+        val incomeRows = com.arthurrios.finova.domain.wallet.WalletMonthIncome.mainIncomeRows(mainRows, month)
+        val incomeIds = incomeRows.map { it.id }.toSet()
+        val shown = com.arthurrios.finova.domain.wallet.WalletMonthIncome.shownWallets(all, entries, month, incomeIds)
         val rates = shown.map { it.currency }.distinct().mapNotNull { code -> fx.cachedLatest(code)?.let { code to it.rateMicros } }.toMap()
         val summary = com.arthurrios.finova.domain.wallet.WalletMonthIncome.summary(
-            month, main, com.arthurrios.finova.domain.wallet.WalletMonthIncome.mainIncome(mainRows, month),
-            shown, entries, rates, today(),
+            month, main, incomeRows.sumOf { it.amount },
+            shown, entries, rates, today(), mainIncomeIds = incomeIds,
         )
         // A missing rate is fetched; the saved quote bumps quotesVersion and the card reads again.
         for (code in summary.missingRateCurrencies) viewModelScope.launch { fx.latest(code) }

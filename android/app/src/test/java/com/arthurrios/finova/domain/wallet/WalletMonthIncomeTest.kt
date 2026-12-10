@@ -53,7 +53,29 @@ class WalletMonthIncomeTest {
         assertEquals(emptyList<String>(), s.missingRateCurrencies)
     }
 
-    @Test fun transfersAndSplitPartsAreNotIncome() {
+    /**
+     * A R$ 10.000 salary split: R$ 6.000 sent to the USD wallet (US$ 1.150 arrived) and R$ 1.000 to
+     * the EUR wallet. Each part shows in its wallet; Main keeps R$ 3.000; the total is still R$ 10.000.
+     */
+    @Test fun splitIncomeShowsEachPartInItsWallet() {
+        val day = LocalDate.of(2026, 12, 5)
+        val toUsd = entry("p1", "usd", 115_000, day, WalletEntryKind.TransferIn, kept = 600_000, transfer = "t1").copy(splitOfTransactionId = 42)
+        val toEur = entry("p2", "eur", 16_000, day, WalletEntryKind.TransferIn, kept = 100_000, transfer = "t2").copy(splitOfTransactionId = 42)
+        // A part of an income from another month stays out.
+        val other = entry("p3", "usd", 9_000, day, WalletEntryKind.TransferIn, kept = 50_000, transfer = "t3").copy(splitOfTransactionId = 99)
+        val s = WalletMonthIncome.summary(
+            december, "BRL", 1_000_000, listOf(usd, eur), listOf(toUsd, toEur, other), rates, today, mainIncomeIds = setOf(42L),
+        )
+        assertEquals(listOf(300_000L, 115_000L, 16_000L), s.rows.map { it.ownMinor })
+        assertEquals(listOf(300_000L, 600_000L, 100_000L), s.rows.map { it.mainMinor })
+        assertEquals(1_000_000L, s.totalMainMinor)
+        assertFalse(s.isEstimate)
+        // An archived wallet that got a part still shows.
+        val archived = eur.copy(isArchived = true)
+        assertEquals(listOf("usd", "eur"), WalletMonthIncome.shownWallets(listOf(usd, archived), listOf(toEur), december, setOf(42L)).map { it.uuid })
+    }
+
+    @Test fun transfersAndUnlinkedSplitPartsAreNotIncome() {
         val s = summary(
             listOf(
                 entry("in", "usd", 50_000, december.atDay(2), WalletEntryKind.TransferIn, kept = 250_000, transfer = "t1"),
