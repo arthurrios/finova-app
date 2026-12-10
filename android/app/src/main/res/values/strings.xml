@@ -519,7 +519,7 @@
     <string name="tags_edit_categories">Categories</string>
     <string name="tags_edit_delete">Delete tag</string>
     <string name="tags_name_required_title">Name required</string>
-    <string name="tags_name_required_message">Give this tag a name so you can recognise it.</string>
+    <string name="tags_name_required_message">Give this tag a name so you can recognize it.</string>
     <string name="tags_categories_subtitle">Pick the categories this tag covers</string>
     <string name="tags_in_other">In %1$s</string>
     <string name="tags_move_title">Move category?</string>
@@ -716,7 +716,7 @@
     <string name="import_error_empty">That file is empty.</string>
     <string name="import_error_inconsistent_dates">The dates in that file contradict each other — some read as day/month, others as month/day.</string>
     <string name="import_error_no_usable_columns">No date and amount columns could be found in that file.</string>
-    <string name="import_error_not_tabular">This file didn\'t resolve into columns. It may be a spreadsheet or PDF saved with a .csv name, or use a separator we don\'t recognise.\n\nWhat we read:\n%s</string>
+    <string name="import_error_not_tabular">This file didn\'t resolve into columns. It may be a spreadsheet or PDF saved with a .csv name, or use a separator we don\'t recognize.\n\nWhat we read:\n%s</string>
     <string name="import_error_not_textual">That does not look like a text or CSV file.</string>
     <string name="import_error_title">Could not import</string>
     <string name="import_error_pdf_password_required">This PDF is protected by a password.</string>

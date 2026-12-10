@@ -2708,7 +2708,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Give this tag a name so you can recognise it."
+            "value": "Give this tag a name so you can recognize it."
           }
         },
         "pt-BR": {
@@ -10203,7 +10203,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This file didn't resolve into columns. It may be a spreadsheet or PDF saved with a .csv name, or use a separator we don't recognise.\n\nWhat we read:\n%@"
+            "value": "This file didn't resolve into columns. It may be a spreadsheet or PDF saved with a .csv name, or use a separator we don't recognize.\n\nWhat we read:\n%@"
           }
         },
         "pt-BR": {
