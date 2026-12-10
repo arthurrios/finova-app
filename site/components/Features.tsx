@@ -75,7 +75,7 @@ function DevicesShow({ d }: { d: Dict }) {
           className="dev-canvas"
           progress={scrollYProgress}
           onFold={setOpen}
-          screens={{ ipad: `/screens/${d.lang}-ipad-dashboard.webp`, phone: `/screens/${d.lang}-dashboard.webp`, duoOpen: `/screens/${d.lang}-duo-open.webp`, duoClosed: `/screens/${d.lang}-duo-closed.webp` }}
+          screens={{ ipad: `/screens/${d.lang}-ipad-dashboard.webp`, phone: `/screens/${d.lang}-notifications.webp`, duoOpen: `/screens/${d.lang}-duo-open.webp`, duoClosed: `/screens/${d.lang}-duo-closed.webp` }}
         />
       </div>
       <div className="dev-tags" aria-hidden="true">
