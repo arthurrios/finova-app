@@ -123,8 +123,10 @@ class DBHelper {
             // After the CREATE above: on a fresh install the table does not exist any earlier.
             try? migrateImportRowsAddedColumn()
             createImportMatchedRowsTable()
+            migrateSplitOfTransactionUuid()
             // Last: the steps above may rebuild a table, and a rebuild drops its triggers.
             installSyncFieldClocks()
+            rekeyNaturalKeyRowsIfNeeded()
             //            print("✅ Database initialized successfully")
         } catch {
             //            print("⚠️ Database initialization failed: \(error)")
@@ -217,7 +219,18 @@ class DBHelper {
         }
 
         let uid = UIDUserDefaultsManager.shared.currentUserUID
-        let insertQuery = "INSERT INTO Budgets (month_date, amount, user_id, ck_modified_at, updated_at, created_by_uid, shared_group_id) VALUES (?, ?, ?, ?, ?, ?, ?);"
+
+        // A deleted budget for this month is a tombstone that still holds the month's unique key,
+        // so setting the month again brings that row back instead of inserting a second one.
+        let nowSeconds = Int(Date().timeIntervalSince1970)
+        runStatement("""
+            UPDATE Budgets SET amount = ?, is_deleted = 0, sync_status = 'pending', updated_at = ?, ck_modified_at = ?
+             WHERE month_date = ? AND COALESCE(user_id, '') = ? AND COALESCE(shared_group_id, '') = ?
+               AND is_deleted = 1;
+            """, [amount, nowSeconds, nowSeconds, monthDate, uid ?? "", sharedGroupId ?? ""])
+        if sqlite3_changes(db) > 0 { return }
+
+        let insertQuery = "INSERT INTO Budgets (month_date, amount, user_id, ck_modified_at, updated_at, created_by_uid, shared_group_id, uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?);"
         var statement: OpaquePointer?
 
         guard sqlite3_prepare_v2(db, insertQuery, -1, &statement, nil) == SQLITE_OK else {
@@ -247,6 +260,9 @@ class DBHelper {
         } else {
             sqlite3_bind_null(statement, 7)
         }
+        let derivedUuid = DeterministicIdentity.budget(
+            userId: uid ?? "", sharedGroupId: sharedGroupId ?? "", monthDate: monthDate)
+        sqlite3_bind_text(statement, 8, derivedUuid, -1, SQLITE_TRANSIENT)
 
         guard sqlite3_step(statement) == SQLITE_DONE else {
             let msg = String(cString: sqlite3_errmsg(db))
@@ -332,7 +348,7 @@ class DBHelper {
             return false
         }
         
-        let existsQuery = "SELECT COUNT(*) FROM Budgets WHERE month_date = ?;"
+        let existsQuery = "SELECT COUNT(*) FROM Budgets WHERE month_date = ? AND (is_deleted IS NULL OR is_deleted = 0);"
         var statement: OpaquePointer?
         
         guard sqlite3_prepare_v2(db, existsQuery, -1, &statement, nil) == SQLITE_OK else {
@@ -360,7 +376,7 @@ class DBHelper {
         }
 
         if let uid = UIDUserDefaultsManager.shared.currentUserUID {
-            let deleteQuery = "DELETE FROM Budgets WHERE month_date = ? AND user_id = ?;"
+            let deleteQuery = "UPDATE Budgets SET is_deleted = 1, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE month_date = ? AND user_id = ?;"
             var statement: OpaquePointer?
             guard sqlite3_prepare_v2(db, deleteQuery, -1, &statement, nil) == SQLITE_OK else {
                 let msg = String(cString: sqlite3_errmsg(db))
@@ -374,7 +390,7 @@ class DBHelper {
                 throw DBError.stepFailed(message: msg)
             }
         } else {
-            let deleteQuery = "DELETE FROM Budgets WHERE month_date = ?;"
+            let deleteQuery = "UPDATE Budgets SET is_deleted = 1, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE month_date = ?;"
             var statement: OpaquePointer?
             guard sqlite3_prepare_v2(db, deleteQuery, -1, &statement, nil) == SQLITE_OK else {
                 let msg = String(cString: sqlite3_errmsg(db))
@@ -842,23 +858,28 @@ class DBHelper {
         )
     }
 
+    /// Deletes a transaction by leaving a tombstone (`is_deleted = 1`), never by removing the row.
+    ///
+    /// Sync plan step 3b: a removed row can not carry its delete to other devices, nor an edit that
+    /// arrives for it later, and the user could not bring it back. Every read hides tombstones.
     func deleteTransaction(id: Int) throws {
         guard isInitialized else {
             logWarning("Database not initialized, skipping transaction delete")
             return
         }
-        
-        let deleteTransactionQuery = "DELETE FROM Transactions WHERE id = ?;"
+
+        let deleteTransactionQuery = "UPDATE Transactions SET is_deleted = 1, updated_at = ?2 WHERE id = ?1;"
         var statement: OpaquePointer?
-        
+
         guard sqlite3_prepare_v2(db, deleteTransactionQuery, -1, &statement, nil) == SQLITE_OK else {
             let msg = String(cString: sqlite3_errmsg(db))
             throw DBError.prepareFailed(message: msg)
         }
-        
+
         defer { sqlite3_finalize(statement) }
-        
+
         sqlite3_bind_int64(statement, 1, Int64(id))
+        sqlite3_bind_int64(statement, 2, Int64(Date().timeIntervalSince1970))
         
         guard sqlite3_step(statement) == SQLITE_DONE else {
             let msg = String(cString: sqlite3_errmsg(db))
@@ -1912,7 +1933,7 @@ class DBHelper {
     
     func deleteStatement(statementId: Int) throws {
         guard isInitialized else { return }
-        let query = "DELETE FROM CreditCardStatements WHERE id = ?;"
+        let query = "UPDATE CreditCardStatements SET is_deleted = 1, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?;"
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, query, -1, &statement, nil) == SQLITE_OK else {
             let msg = String(cString: sqlite3_errmsg(db))
@@ -2575,6 +2596,7 @@ class DBHelper {
         let query = """
             SELECT COUNT(*) FROM Transactions
             WHERE statement_id = ? AND is_credit_card_statement = 0
+            AND (is_deleted IS NULL OR is_deleted = 0)
             AND NOT (COALESCE(has_installments, 0) = 1 AND parent_transaction_id IS NULL)
             AND NOT (COALESCE(is_recurring, 0) = 1 AND parent_transaction_id IS NULL);
             """
@@ -3583,6 +3605,22 @@ class DBHelper {
         let sql = "UPDATE " + table + " SET uuid = ? WHERE " + idColumn
             + " = ? AND ck_record_id IS NULL;"
         do {
+            // Sync plan step 3b: deletes leave tombstones, so a deleted (parent, slot) still holds its
+            // derived uuid. When the app makes that same row again (an empty statement made again,
+            // installments rebuilt by an edit), the new row takes the identity over: a local-only
+            // tombstone is removed first. The new row's clocks are newer, so on every device the
+            // same uuid comes back to life. `applying = 1`: removing it is not a user delete.
+            if !queryRows(
+                "SELECT 1 AS held FROM " + table + " WHERE uuid = ? AND is_deleted = 1 AND ck_record_id IS NULL AND "
+                    + idColumn + " <> ?;", [uuid, localId]).isEmpty {
+                try inTransaction {
+                    runStatement("UPDATE SyncClock SET applying = 1 WHERE id = 1;", [])
+                    defer { runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", []) }
+                    runStatement(
+                        "DELETE FROM " + table + " WHERE uuid = ? AND is_deleted = 1 AND ck_record_id IS NULL AND "
+                            + idColumn + " <> ?;", [uuid, localId])
+                }
+            }
             try executeGroupWriteChecked(sql, orderedBindings: [uuid, localId])
         } catch {
             logError("[Identity] Could not assign derived uuid to " + table + ": \(error)")
@@ -6481,6 +6519,9 @@ class DBHelper {
             """, [])
         return Set(rows.compactMap { $0["id"] as? Int })
     }
+
+    /// Rows the last write statement on this connection changed.
+    var lastChangeCount: Int { Int(sqlite3_changes(db)) }
 
     /// Runs one write statement with ordered bindings (Int, Int64, Double, Bool, String, Data, nil).
     @discardableResult

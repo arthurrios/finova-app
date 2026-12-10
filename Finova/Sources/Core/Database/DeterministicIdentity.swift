@@ -58,6 +58,19 @@ enum DeterministicIdentity {
         return groups.joined(separator: "-")
     }
 
+    /// The month inside a derived name: `yyyymm` (for example 202612), never the month anchor.
+    ///
+    /// Sync plan step 3b. A month anchor is the epoch second of the month's start in the device's
+    /// own time zone, so two devices in different zones hold different anchors for the same month,
+    /// and Android stores months as `yyyymm`. A derived name must be the same on every device, so it
+    /// uses the calendar month. The anchor was made with the current calendar, so it reads back with
+    /// the same one. (Rows generated before this change keep the uuids they have.)
+    static func monthKey(_ monthAnchor: Int) -> Int {
+        let parts = Calendar.current.dateComponents(
+            [.year, .month], from: Date(timeIntervalSince1970: TimeInterval(monthAnchor)))
+        return (parts.year ?? 0) * 100 + (parts.month ?? 0)
+    }
+
     // MARK: - Generated rows
     //
     // Each key is (what kind of thing) + (its parent's stable identity) + (the bucket that makes it
@@ -66,7 +79,7 @@ enum DeterministicIdentity {
 
     /// One recurring transaction instance per (series, month).
     static func recurringInstance(parentUuid: String, monthDate: Int) -> String {
-        v5("txinstance|\(parentUuid)|\(monthDate)")
+        v5("txinstance|\(parentUuid)|\(monthKey(monthDate))")
     }
 
     /// One installment child per (parent purchase, installment number). Numbered rather than
@@ -78,7 +91,7 @@ enum DeterministicIdentity {
     /// One wallet repeat month per (series, month). Its own prefix: a wallet row never shares a
     /// uuid with a Transactions row of the same series shape.
     static func walletRecurringInstance(seriesUuid: String, monthDate: Int) -> String {
-        v5("walletinstance|\(seriesUuid)|\(monthDate)")
+        v5("walletinstance|\(seriesUuid)|\(monthKey(monthDate))")
     }
 
     /// One wallet installment per (series, installment number).
@@ -88,12 +101,29 @@ enum DeterministicIdentity {
 
     /// One allocation instance per (series, month).
     static func allocationInstance(parentUuid: String, monthDate: Int) -> String {
-        v5("allocinstance|\(parentUuid)|\(monthDate)")
+        v5("allocinstance|\(parentUuid)|\(monthKey(monthDate))")
     }
 
     /// One statement per (card, month) — which is also an invariant the app already enforces with a
     /// repair pass. Deriving the identity this way makes it true by construction instead.
     static func statement(cardUuid: String, statementMonth: Int) -> String {
-        v5("statement|\(cardUuid)|\(statementMonth)")
+        v5("statement|\(cardUuid)|\(monthKey(statementMonth))")
+    }
+
+    // MARK: - Rows with a natural key (sync plan step 3b)
+    //
+    // A month's budget is unique per (account, scope, month). Two devices that each set January must
+    // hold the SAME row, or the first sync would carry two Januaries into one unique key. The account
+    // is part of the name so two accounts on one phone never share a uuid; on every device of the
+    // same account it is the same value.
+
+    /// One main-currency budget per (account, scope, month). An empty string stands for "none".
+    static func budget(userId: String, sharedGroupId: String, monthDate: Int) -> String {
+        v5("budget|\(userId)|\(sharedGroupId)|\(monthKey(monthDate))")
+    }
+
+    /// One wallet-currency budget per (account, currency, month).
+    static func currencyBudget(userId: String, currency: String, monthDate: Int) -> String {
+        v5("currencybudget|\(userId)|\(currency)|\(monthKey(monthDate))")
     }
 }

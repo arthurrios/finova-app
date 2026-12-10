@@ -637,6 +637,8 @@ final class TransactionLedgerService {
   /// Clean up any duplicate transactions that might exist from before the fix
   func cleanupDuplicateTransactions() {
     let allTransactions = transactionRepo.fetchAllTransactions()
+    duplicateKeepOrderUuids = transactionRepo.uuidsById()
+    defer { duplicateKeepOrderUuids = [:] }
 
     // Group transactions by month for easier processing
     let transactionsByMonth = Dictionary(grouping: allTransactions) { transaction in
@@ -650,6 +652,19 @@ final class TransactionLedgerService {
         _ = removeExactDuplicates(from: transactions, monthAnchor: monthAnchor)
       }
     }
+  }
+
+  /// Uuids of every transaction while a cleanup runs (empty otherwise).
+  private var duplicateKeepOrderUuids: [Int: String] = [:]
+
+  /// Which copy of a duplicate group survives: the smallest uuid, the same answer on every device
+  /// (sync plan step 3b). The local id differs per device, so keeping the lowest id could keep a
+  /// different copy on each device, and between them sync would delete both. The id only breaks a
+  /// tie when a row has no uuid.
+  private func keepsBefore(_ a: Transaction, _ b: Transaction) -> Bool {
+    let ua = a.id.flatMap { duplicateKeepOrderUuids[$0] } ?? "~"
+    let ub = b.id.flatMap { duplicateKeepOrderUuids[$0] } ?? "~"
+    return ua != ub ? ua < ub : (a.id ?? 0) < (b.id ?? 0)
   }
 
   /// Remove exact duplicates based on name, date, amount, and category
@@ -727,8 +742,8 @@ final class TransactionLedgerService {
     for (key, group) in groupedParents {
       if group.count > 1 {
 
-        // Sort by ID to keep the oldest (lowest ID)
-        let sortedGroup = group.sorted { ($0.id ?? 0) < ($1.id ?? 0) }
+        // Keep the copy with the smallest uuid (same on every device)
+        let sortedGroup = group.sorted(by: keepsBefore)
         let duplicatesToRemove = Array(sortedGroup.dropFirst())
 
         // Remove duplicate parents and all their instances
@@ -781,8 +796,8 @@ final class TransactionLedgerService {
     for (key, group) in groupedTransactions {
       if group.count > 1 {
 
-        // Sort by ID to ensure we keep the oldest transaction (lowest ID)
-        let sortedGroup = group.sorted { ($0.id ?? 0) < ($1.id ?? 0) }
+        // Keep the copy with the smallest uuid (same on every device)
+        let sortedGroup = group.sorted(by: keepsBefore)
         let duplicatesToRemove = Array(sortedGroup.dropFirst())
 
         // Remove duplicates

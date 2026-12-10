@@ -91,7 +91,7 @@ final class RecurringSeriesFixesTests: XCTestCase {
 
     // The series still generates: remove its last month outright (no exclusion) and ask again.
     let last = try XCTUnwrap(remaining.filter { $0.id != heir.id }.max { $0.seriesPeriod < $1.seriesPeriod })
-    try transactionRepo.delete(id: try XCTUnwrap(last.id))
+    try transactionRepo.delete(id: try XCTUnwrap(last.id), leaveTombstone: false)
     TransactionRepository.invalidateCache()
     let created = recurringManager.materializeSeries(parentId: try XCTUnwrap(heir.id))
     XCTAssertEqual(created, 1, "The series must keep generating after its first month is deleted")

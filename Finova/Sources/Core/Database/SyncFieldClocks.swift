@@ -42,7 +42,7 @@ enum SyncFieldClocks {
     }
 
     /// The synced tables and the columns that travel (docs/sync-wire-format.md section 4).
-    /// `WalletEntries.split_of_tx_uuid` is added in step 3b; the integer `split_of_tx_id` never travels.
+    /// The integer `WalletEntries.split_of_tx_id` never travels; its twin `split_of_tx_uuid` does.
     static let tables: [SyncedTable] = [
         SyncedTable(wire: "transactions", local: "Transactions", columns: [
             "title", "category", "type", "amount", "date", "budget_month_date", "is_recurring",
@@ -82,7 +82,7 @@ enum SyncFieldClocks {
             "fee_main_minor", "iof_main_minor", "cost_fixed_fee_currency", "split_source_minor",
             "series_uuid", "series_kind", "series_period", "installment_number", "total_installments",
             "original_amount_minor", "business_day_rule", "unadjusted_date", "credit_card_uuid",
-            "statement_uuid", "series_end_period", "created_at", "is_deleted",
+            "statement_uuid", "series_end_period", "split_of_tx_uuid", "created_at", "is_deleted",
         ]),
         SyncedTable(wire: "currency_budgets", local: "CurrencyBudgets", columns: [
             "currency", "month_date", "amount", "created_at", "is_deleted",

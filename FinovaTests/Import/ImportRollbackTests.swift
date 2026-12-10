@@ -116,11 +116,12 @@ final class ImportRollbackTests: XCTestCase {
         XCTAssertEqual(report.hardDeleted, 20)
         XCTAssertEqual(report.softDeleted, 0)
 
-        // Physically gone, not tombstoned — nothing to push a delete for, so a tombstone would be
-        // inert and would linger forever.
+        // Sync plan step 3b: every delete leaves a tombstone, so the undo can reach other devices.
+        // "hardDeleted" in the report still counts the rows CloudKit never knew.
+        XCTAssertEqual(liveCount(batch.uuid), 0, "gone from every read path")
         XCTAssertEqual(
-            db.fetchSingleInt("SELECT COUNT(*) FROM Transactions WHERE import_batch_uuid = ?;",
-                              textBinding: batch.uuid), 0)
+            db.fetchSingleInt("SELECT COUNT(*) FROM Transactions WHERE import_batch_uuid = ? AND is_deleted = 1;",
+                              textBinding: batch.uuid), 20)
     }
 
     func testPushedRowsAreTombstonedForADeletePush() throws {
@@ -331,11 +332,12 @@ final class ImportRollbackTests: XCTestCase {
         XCTAssertEqual(txRepo.fetchAllTransactions().count, 0)
 
         // Simulate a pull handing back a row whose delete never reached the cloud.
+        // The rolled-back row is a tombstone now (sync plan step 3b), so the pull brings that same
+        // row back to life rather than inserting a second row with its uuid.
         let resurrected = try XCTUnwrap(uuids.first)
-        let localId = try db.insertTransaction(
-            TransactionTestFixtures.makeTransactionModel(title: "Back from the dead", amount: 1000))
-        db.executeSyncUpdate("UPDATE Transactions SET uuid = ? WHERE id = ?;",
-                             textBindings: [resurrected], intBindings: [localId])
+        let localId = try XCTUnwrap(db.queryRows(
+            "SELECT id FROM Transactions WHERE uuid = ?;", [resurrected]).first?["id"] as? Int)
+        db.executeSyncUpdate("UPDATE Transactions SET is_deleted = 0 WHERE id = ?;", intBindings: [localId])
         // The cloud copy carries the fields it was pushed with, so it still has the batch's stamp.
         let stamp = Int(try XCTUnwrap(batchRepo.fetch(uuid: batch.uuid)?.appliedAt).timeIntervalSince1970)
         db.executeSyncUpdate("UPDATE Transactions SET updated_at = ? WHERE id = ?;",

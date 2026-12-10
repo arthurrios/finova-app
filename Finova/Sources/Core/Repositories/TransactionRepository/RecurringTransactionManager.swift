@@ -256,7 +256,8 @@ final class RecurringTransactionManager {
 
       if shouldDelete {
         do {
-          try transactionRepo.delete(id: id)
+          // Out of the series' range: removed, not a tombstone (see `delete(id:leaveTombstone:)`).
+          try transactionRepo.delete(id: id, leaveTombstone: false)
 
           // Clean up notification for deleted recurring instance
           TransactionNotificationManager.shared.cancelNotification(for: id)

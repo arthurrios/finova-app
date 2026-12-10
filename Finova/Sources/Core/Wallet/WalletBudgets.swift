@@ -83,13 +83,25 @@ extension WalletService {
 
   /// Sets the budget from `month` on (later months keep it until another amount is set).
   func setBudget(currency: String, month: Int, amount: Int) throws {
-    let ok = db.runStatement("""
-      INSERT INTO CurrencyBudgets (uuid, currency, month_date, amount, user_id, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(currency, month_date) WHERE is_deleted = 0
-      DO UPDATE SET amount = excluded.amount, updated_at = excluded.updated_at, sync_status = 'pending';
-      """, [UUID().uuidString, currency, month, amount, user, nowEpochValue, nowEpochValue])
-    guard ok else { throw WalletError.writeFailed }
+    // Every device derives the same uuid for (account, currency, month). A month deleted before
+    // keeps that uuid on its tombstone, so setting it again brings the tombstone back (sync plan
+    // step 3b) rather than adding a second row with the same uuid.
+    let derived = DeterministicIdentity.currencyBudget(userId: user ?? "", currency: currency, monthDate: month)
+    let revived = db.runStatement("""
+      UPDATE CurrencyBudgets SET amount = ?, is_deleted = 0, updated_at = ?, sync_status = 'pending'
+       WHERE uuid = ? AND is_deleted = 1
+         AND NOT EXISTS (SELECT 1 FROM CurrencyBudgets
+                          WHERE currency = ? AND month_date = ? AND is_deleted = 0);
+      """, [amount, nowEpochValue, derived, currency, month]) && db.lastChangeCount > 0
+    if !revived {
+      let ok = db.runStatement("""
+        INSERT INTO CurrencyBudgets (uuid, currency, month_date, amount, user_id, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(currency, month_date) WHERE is_deleted = 0
+        DO UPDATE SET amount = excluded.amount, updated_at = excluded.updated_at, sync_status = 'pending';
+        """, [derived, currency, month, amount, user, nowEpochValue, nowEpochValue])
+      guard ok else { throw WalletError.writeFailed }
+    }
     NotificationCenter.default.post(name: .walletDataChanged, object: nil)
   }
 
