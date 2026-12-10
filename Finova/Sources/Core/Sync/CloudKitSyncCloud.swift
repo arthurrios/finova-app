@@ -102,6 +102,8 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
     private var latestToken: String?
     private var fetched: [SyncChange] = []
     private var fetchProblems: [String] = []
+    /// Called while a pull runs, with the number of records received so far (progress screen).
+    var onFetched: ((Int) -> Void)?
     private var outgoing: [CKRecord.ID: SyncChange] = [:]
     private var serverCopies: [CKRecord.ID: CKRecord] = [:]
     private var sendFailures: [CKRecord.ID: String] = [:]
@@ -315,10 +317,12 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
                 decoded.append(SyncChange(table: table, id: id, values: row.values, clocks: row.clocks, schema: schema))
             }
             // A record deleted in the cloud deletes nothing here (plan R2).
-            lock.withLock {
+            let received = lock.withLock { () -> Int in
                 fetched.append(contentsOf: decoded)
                 fetchProblems.append(contentsOf: problems)
+                return fetched.count
             }
+            onFetched?(received)
 
         case .sentRecordZoneChanges(let sent):
             for record in sent.savedRecords {

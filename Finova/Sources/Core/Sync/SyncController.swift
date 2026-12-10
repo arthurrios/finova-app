@@ -134,11 +134,16 @@ final class SyncController {
             let session = SyncSession(store: store, cloud: cloud, clock: clock) { [weak self] changed in
                 self?.afterApply(changed, db: db)
             }
+            // The run and CloudKit's fetch callbacks report from different threads.
             var presenter = SyncProgressPresenter()
-            session.onProgress = { progress in
-                let display = presenter.handle(progress)
+            let presenterLock = NSLock()
+            let showProgress: (SyncProgress) -> Void = { progress in
+                let display = presenterLock.withLock { presenter.handle(progress) }
                 DispatchQueue.main.async { SyncProgressWindow.shared.update(display) }
             }
+            session.onProgress = showProgress
+            cloud.onFetched = { received in showProgress(.downloading(received: received)) }
+            defer { cloud.onFetched = nil }
             var options = SyncRunOptions()
             options.confirmDeletes = confirmDeletesOnce
             confirmDeletesOnce = false
