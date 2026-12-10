@@ -181,3 +181,26 @@ A = account 1 (Arthur's iPhone, test app). B = account 2 (second device). B2 = a
   Stricter than the old code in two places: a row with no `created_by_uid` is nobody's (only the
   owner may delete it), and "Full access" never lets a member delete another member's row.
 - Tests: `FinovaTests/Groups/GroupRulesTests.swift`.
+
+## 8. Account deletion and groups (open, 2026-12-10)
+
+Arthur's rule: deleting a Nituva account deletes that user's own sync copy. For groups:
+
+**(a) Groups the user owns** (the group data lives in the owner's iCloud zone or Drive folder).
+- A) Ask first, then delete the group with the account. The delete screen lists each owned group
+  with other members ("Casa has 2 other members. It will be deleted for them too."). Members'
+  devices see the group go, take a backup, and remove the group rows locally (as in "Delete
+  group"). **My pick:** simple, matches "deleting my account deletes my copy", no new sync path.
+- B) Hand the group to another member first. The new owner's device copies every group row into a
+  new zone/folder in their own cloud, and the other members join again by a new invite. CloudKit
+  can not move a zone between accounts, so this is a full copy plus re-invite: about 3–4 more days
+  and a new test set. Could come in 2.1.
+
+**(b) Rows the user made in groups owned by others.**
+- A) The rows stay in the group (others' balances and history depend on them). Before the account
+  goes, the device: does a full pull of each group, tombstones the user's Transparent Mode copies
+  (those are personal data), marks the member row removed, and replaces the member's name with
+  "Former member". If the device can not reach the cloud, the account delete waits and says why.
+  **My pick.**
+- B) Tombstone every row the user made in every group. The creator may delete own rows, so the
+  rules allow it, but it changes other members' balances and history without their action.
