@@ -1,10 +1,14 @@
 import type { Metadata } from 'next';
 import { dicts, SITE_PUBLIC, type Lang } from '@/lib/content';
 import { SAFETY_PAGE, BANK_COUNT_LIVE, BANK_COUNT_ROW } from '@/lib/dataSafety';
+import { CONTACT_EMAIL } from '@/lib/privacy';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Closing';
 import { MeshGradient } from '@/components/MeshGradient';
-import { Check, Cloud } from '@/components/icons';
+import { SafeMap } from '@/components/PrivacyHero';
+import { Faq } from '@/components/Faq';
+import { Mark } from '@/components/Logo';
+import { Arrow, Check, Cloud } from '@/components/icons';
 
 // The hero's "night" colours (PALETTES.night). Copied: a server page cannot read a value from a client file.
 const NIGHT = { base: '#0F0F0F', colors: ['#DA4BDD', '#6E1F70', '#2D2D2D', '#B23BB5', '#160816'] };
@@ -20,70 +24,120 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
   };
 }
 
+const sv = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
+/** One icon per row of "what leaves", in the order of SAFETY_PAGE.leaves.rows (+ the bank count). */
+const LEAVE_ICONS = [
+  <svg key="user" {...sv}><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>,
+  <svg key="ads" {...sv}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 15V9l3 6V9" /><path d="M14 9h3M14 12h2M14 15h3" /></svg>,
+  <svg key="switch" {...sv}><rect x="2" y="7" width="20" height="10" rx="5" /><circle cx="16" cy="12" r="3" /></svg>,
+  <svg key="fx" {...sv}><path d="M7 7h11l-3-3" /><path d="M17 17H6l3 3" /></svg>,
+  <svg key="bell" {...sv}><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" /></svg>,
+  <svg key="version" {...sv}><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></svg>,
+  <svg key="count" {...sv}><path d="M4 19V5" /><path d="M4 19h16" /><path d="M8 15v-4M12 15V8M16 15v-6" /></svg>,
+];
+
 /** Privacy as a reason to pick Nituva: what stays on the phone, what leaves and why, sync (coming soon), FAQ. */
 export default async function YourDataPage({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params;
   const d = dicts[lang as Lang];
-  const P = SAFETY_PAGE[lang === 'pt' ? 'pt' : 'en'];
+  const l = lang === 'pt' ? 'pt' : 'en';
+  const pt = l === 'pt';
+  const P = SAFETY_PAGE[l];
+  const rows = BANK_COUNT_LIVE ? [...P.leaves.rows, BANK_COUNT_ROW[l]] : P.leaves.rows;
+  const [h0, h1] = P.leaves.head;
+
   return (
     <>
       <Header d={d} home={`/${lang}`} scrollAt={220} />
-      <main className="policy yd">
-        <section className="policy-hero yd-hero">
+      <main className="yd">
+        <section className="yd-hero">
           <MeshGradient {...NIGHT} speed={0.6} />
-          <div className="wrap policy-hero-inner">
-            <p className="kicker">{lang === 'pt' ? 'Privacidade' : 'Privacy'}</p>
-            <h1 className="h2">{P.h1}</h1>
-            <p className="lead">{P.lead}</p>
+          <div className="wrap yd-hero-inner">
+            <div className="yd-hero-copy">
+              <p className="kicker">{pt ? 'Privacidade' : 'Privacy'}</p>
+              <h1 className="h2">{P.h1}</h1>
+              <p className="lead">{P.lead}</p>
+            </div>
+            <SafeMap lang={l} />
           </div>
         </section>
 
-        <div className="wrap yd-body">
-          <section className="yd-card">
-            <h2>{P.stays.title}</h2>
-            <ul className="yd-stays">
-              {P.stays.items.map((t) => <li key={t}><span className="safe-check"><Check size={14} /></span>{t}</li>)}
+        {/* What stays: the phone in the middle, the kinds of data pinned around it. */}
+        <section className="wrap yd-stays">
+          <div className="yd-stays-copy">
+            <h2 className="h2">{P.stays.title}</h2>
+            <p className="lead">{P.stays.intro}</p>
+          </div>
+          <div className="yd-stays-stage">
+            <figure className="yd-phone">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`/screens/${lang}-dashboard.webp`} alt="" width={640} height={1391} loading="lazy" />
+              <span className="yd-lock" aria-hidden="true"><Mark size={22} tone="dark" /></span>
+            </figure>
+            <ul className="yd-chips">
+              {P.stays.items.map((t, i) => (
+                <li key={t} className={`yd-chip c${i}`}><span className="safe-check"><Check size={12} /></span>{t}</li>
+              ))}
             </ul>
-          </section>
+          </div>
+        </section>
 
-          <section className="yd-card">
-            <h2>{P.leaves.title}</h2>
-            <p className="yd-intro">{P.leaves.intro}</p>
-            <div className="yd-table" role="table">
-              <div className="yd-row yd-head" role="row">{P.leaves.head.map((h) => <span key={h} role="columnheader">{h}</span>)}</div>
-              {(BANK_COUNT_LIVE ? [...P.leaves.rows, BANK_COUNT_ROW[lang === 'pt' ? 'pt' : 'en']] : P.leaves.rows).map((r) => (
-                <div className="yd-row" role="row" key={r[0]}>
-                  {r.map((c, i) => <span key={i} role="cell" data-label={P.leaves.head[i]}>{c}</span>)}
-                </div>
-              ))}
+        {/* What leaves: one card per service, the reason under it. */}
+        <section className="yd-leaves">
+          <div className="wrap">
+            <div className="yd-head">
+              <h2 className="h2">{P.leaves.title}</h2>
+              <p className="lead">{P.leaves.intro}</p>
             </div>
-            <p className="yd-note">{P.leaves.note}</p>
-          </section>
-
-          <section className="yd-card yd-cloud">
-            <span className="safe-badge">{P.cloud.badge}</span>
-            <h2><Cloud size={24} /> {P.cloud.title}</h2>
-            <ul>{P.cloud.items.map((t) => <li key={t}>{t}</li>)}</ul>
-          </section>
-
-          <section className="yd-card">
-            <h2>{P.faq.title}</h2>
-            <div className="yd-faq">
-              {P.faq.items.map(([q, a]) => (
-                <details key={q}>
-                  <summary>{q}</summary>
-                  <p>{a}</p>
-                </details>
+            <ul className="yd-cards">
+              {rows.map((r, i) => (
+                <li key={r[0]} className="yd-leave">
+                  <span className="yd-leave-icon">{LEAVE_ICONS[i] ?? LEAVE_ICONS[0]}</span>
+                  <p className="yd-leave-what"><span className="sr-only">{h0}: </span>{r[0]}</p>
+                  <p className="yd-leave-to"><span className="yd-to">{h1}</span> {r[1]}</p>
+                  <p className="yd-leave-why">{r[2]}</p>
+                </li>
               ))}
-            </div>
-          </section>
+            </ul>
+            <p className="yd-note"><Check size={16} /> {P.leaves.note}</p>
+          </div>
+        </section>
 
-          <p className="yd-policy">
-            <a className="privacy-link" href={`/${lang}/privacy`}>{P.policy}</a>
-            {' · '}
-            <a className="privacy-link" href="/delete-account">{d.footer.deleteAccount}</a>
-          </p>
-        </div>
+        {/* Sync, coming soon: two phones, one cloud that is yours. */}
+        <section className="wrap yd-cloud-wrap">
+          <div className="yd-cloud">
+            <MeshGradient {...NIGHT} speed={0.4} />
+            <div className="yd-cloud-copy">
+              <span className="safe-badge">{P.cloud.badge}</span>
+              <h2 className="h2">{P.cloud.title}</h2>
+              <ul>{P.cloud.items.map((t) => <li key={t}>{t}</li>)}</ul>
+            </div>
+            <div className="yd-sync" aria-hidden="true">
+              <div className="yd-sync-phone"><span>iPhone</span></div>
+              <div className="yd-sync-cloud"><Cloud size={30} /><small>{pt ? 'Sua conta' : 'Your account'}</small></div>
+              <div className="yd-sync-phone android"><span>Android</span></div>
+            </div>
+          </div>
+        </section>
+
+        {/* FAQ: intro on the left (sticky), questions on the right. */}
+        <section className="wrap yd-faq">
+          <div className="yd-faq-intro">
+            <h2 className="h2">{P.faq.title}</h2>
+            <p className="lead">{P.faq.intro}</p>
+            <p className="yd-faq-contact">{P.faq.contact} <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></p>
+          </div>
+          <Faq items={P.faq.items} />
+        </section>
+
+        <section className="wrap yd-links">
+          <a className="yd-link" href={`/${lang}/privacy`}>
+            <span>{P.policy}</span><Arrow size={20} />
+          </a>
+          <a className="yd-link" href="/delete-account">
+            <span>{d.footer.deleteAccount}</span><Arrow size={20} />
+          </a>
+        </section>
       </main>
       <Footer d={d} />
     </>

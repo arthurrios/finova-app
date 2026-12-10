@@ -34,27 +34,7 @@ export function PrivacyHero({ d }: { d: Dict }) {
             <p className="lead">{c.body}</p>
           </motion.div>
 
-          <motion.div className="safe-map" aria-hidden="true" {...rise(1)}>
-            <div className="sm-node sm-pdf">
-              <div className="sm-box"><File size={22} /></div>
-              <span>{c.diagram.bank}</span>
-            </div>
-            <div className="sm-link sm-in"><i /><em>{c.diagram.pdf}</em></div>
-            <div className="sm-node sm-phone">
-              <div className="sm-box on"><Mark size={36} tone="dark" /></div>
-              <span>{c.diagram.phone}</span>
-            </div>
-            <div className="sm-link sm-cut"><i /><X size={16} /></div>
-            <div className="sm-node sm-server">
-              <div className="sm-box off" />
-              <span>{c.diagram.server}<br /><small>{c.diagram.none}</small></span>
-            </div>
-            <div className="sm-link sm-down"><i /></div>
-            <div className="sm-node sm-cloud">
-              <div className="sm-box soon"><Cloud size={22} /></div>
-              <span>{c.diagram.cloud}<br /><small className="sm-soon">{c.diagram.soon}</small></span>
-            </div>
-          </motion.div>
+          <motion.div {...rise(1)}><SafeMap lang={d.lang} /></motion.div>
         </div>
 
         <ul className="safe-pillars">
@@ -81,5 +61,33 @@ export function PrivacyHero({ d }: { d: Dict }) {
         </motion.p>
       </div>
     </section>
+  );
+}
+
+/** Where the data goes: the PDF comes in and is read on the phone; no Nituva server; your own cloud later. */
+export function SafeMap({ lang }: { lang: 'pt' | 'en' }) {
+  const c = SAFETY[lang];
+  return (
+    <div className="safe-map" aria-hidden="true">
+      <div className="sm-node sm-pdf">
+        <div className="sm-box"><File size={22} /></div>
+        <span>{c.diagram.bank}</span>
+      </div>
+      <div className="sm-link sm-in"><i /><em>{c.diagram.pdf}</em></div>
+      <div className="sm-node sm-phone">
+        <div className="sm-box on"><Mark size={36} tone="dark" /></div>
+        <span>{c.diagram.phone}</span>
+      </div>
+      <div className="sm-link sm-cut"><i /><X size={16} /></div>
+      <div className="sm-node sm-server">
+        <div className="sm-box off" />
+        <span>{c.diagram.server}<br /><small>{c.diagram.none}</small></span>
+      </div>
+      <div className="sm-link sm-down"><i /></div>
+      <div className="sm-node sm-cloud">
+        <div className="sm-box soon"><Cloud size={22} /></div>
+        <span>{c.diagram.cloud}<br /><small className="sm-soon">{c.diagram.soon}</small></span>
+      </div>
+    </div>
   );
 }

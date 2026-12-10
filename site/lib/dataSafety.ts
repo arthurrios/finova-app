@@ -27,10 +27,10 @@ export type SafetyPage = {
   metaTitle: string;
   h1: string;
   lead: string;
-  stays: { title: string; items: string[] };
+  stays: { title: string; intro: string; items: string[] };
   leaves: { title: string; intro: string; rows: [string, string, string][]; head: [string, string, string]; note: string };
   cloud: { badge: string; title: string; items: string[] };
-  faq: { title: string; items: [string, string][] };
+  faq: { title: string; intro: string; contact: string; items: [string, string][] };
   policy: string;
 };
 
@@ -80,6 +80,7 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
     lead: 'Seus dados financeiros ficam no seu telefone, no iPhone e no Android. Aqui está o que fica, o que sai e por quê.',
     stays: {
       title: 'O que fica só no seu telefone',
+      intro: 'Tudo o que você lança ou importa mora no armazenamento privado do app. Não existe outra cópia.',
       items: [
         'Lançamentos: valores, descrições, datas, categorias e observações',
         'Cartões, faturas, parcelas e contas que se repetem',
@@ -114,7 +115,9 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
       ],
     },
     faq: {
-      title: 'Perguntas',
+      title: 'Perguntas frequentes',
+      intro: 'O que as pessoas mais perguntam sobre onde ficam os dados do Nituva.',
+      contact: 'Ficou alguma dúvida? Escreva para',
       items: [
         ['O PDF da fatura passa por algum servidor?', 'Não. A importação de PDF chega na versão 2.0. O arquivo é aberto e lido no próprio aparelho. Ele não é enviado para nós nem para outra empresa.'],
         ['O Nituva vende meus dados?', 'Não. Não vendemos nem alugamos dados de ninguém. Seus dados financeiros nunca chegam aos anúncios.'],
@@ -131,6 +134,7 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
     lead: 'Your financial data stays on your phone, on iPhone and on Android. Here is what stays, what leaves and why.',
     stays: {
       title: 'What stays only on your phone',
+      intro: 'Everything you add or import lives in the app\u2019s private storage. There is no other copy.',
       items: [
         'Entries: amounts, descriptions, dates, categories and notes',
         'Cards, statements, installments and repeating bills',
@@ -165,7 +169,9 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
       ],
     },
     faq: {
-      title: 'Questions',
+      title: 'Frequently Asked Questions',
+      intro: 'What people ask most about where Nituva keeps their data.',
+      contact: 'Still have a question? Write to',
       items: [
         ['Does my statement PDF go through a server?', 'No. PDF import comes in version 2.0. The file is opened and read on the device itself. It is not sent to us or to any other company.'],
         ['Does Nituva sell my data?', 'No. We do not sell or rent anyone’s data. Your financial data never reaches the ads.'],
