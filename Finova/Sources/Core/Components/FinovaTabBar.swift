@@ -106,6 +106,7 @@ final class FinovaTabBar: UIView {
         plusButton.tintColor = Colors.mainMagenta
         plusButton.translatesAutoresizingMaskIntoConstraints = false
         plusButton.addTarget(self, action: #selector(plusTapped), for: .touchUpInside)
+        MicroPress.attach(to: plusButton)
         addSubview(plusButton)
 
         NSLayoutConstraint.activate([
@@ -250,10 +251,18 @@ final class FinovaTabBar: UIView {
     }
 
     @objc private func tapped(_ sender: UIButton) {
+        // Only a real change answers: tapping the tab already open stays quiet.
+        if sender.tag != selectedIndex {
+            Haptics.play(.selection)
+            sender.imageView?.microBounceSymbol()
+        }
         select(sender.tag)
         onSelect?(sender.tag)
     }
-    @objc private func plusTapped() { onPlus?() }
+    @objc private func plusTapped() {
+        Haptics.play(.tap)
+        onPlus?()
+    }
 
     func select(_ index: Int) {
         selectedIndex = index

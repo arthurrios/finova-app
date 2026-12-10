@@ -178,6 +178,7 @@ extension NotificationHistoryViewController: UITableViewDelegate {
   func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
     let deleteAction = UIContextualAction(style: .destructive, title: nil) { [weak self] _, _, completionHandler in
       self?.viewModel.deleteNotification(at: indexPath.row)
+      Haptics.play(.deleted)
       completionHandler(true)
     }
     deleteAction.image = UIImage(systemName: "trash")

@@ -110,8 +110,15 @@ class Input: UIView {
     didSet { updateAppearance() }
   }
 
-  func setError(_ hasError: Bool) {
+  /// - Parameter nudge: true only when the user just tried to go on (tapped Save) with this field
+  ///   wrong. The field shakes and the phone gives the error buzz. Leave it false for checks that run
+  ///   while the user types, or the field would shake under their fingers.
+  func setError(_ hasError: Bool, nudge: Bool = false) {
     self.isError = hasError
+    if hasError && nudge {
+      microShake()
+      Haptics.play(.invalidInput)
+    }
   }
 
   func setCentsValue(_ cents: Int) {

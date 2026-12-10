@@ -277,8 +277,8 @@ class ValidatedInput: UIView {
     
     // MARK: - Public Methods
     
-    func setError(_ hasError: Bool) {
-        inputField.setError(hasError)
+    func setError(_ hasError: Bool, nudge: Bool = false) {
+        inputField.setError(hasError, nudge: nudge)
     }
     
     func updateConfirmPasswordValidation(against newPassword: String) {

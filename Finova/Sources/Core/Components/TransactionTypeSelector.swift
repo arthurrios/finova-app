@@ -173,9 +173,18 @@ public class TransactionTypeSelector: UIView {
     
     @objc
     private func handleTap() {
+        if variant != .selected {
+            Haptics.play(.selection)
+            containerView.microPop()
+        }
         delegate?.transactionTypeSelectorDidSelect(self)
     }
     
+    /// Same as a tap. The micro-interactions tour uses it to replay the chip.
+    func simulateTap() {
+        handleTap()
+    }
+
     func setSibilingSelected() {
         variant = .unselected
     }

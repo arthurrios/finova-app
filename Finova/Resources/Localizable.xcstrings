@@ -109,6 +109,1068 @@
         }
       }
     },
+    "microTour.back": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voltar"
+          }
+        }
+      }
+    },
+    "microTour.buttonPress.description": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Main buttons sink a little under your finger and spring back. No vibration: what the button does gives the feedback."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os botões principais afundam um pouco sob o dedo e voltam com mola. Sem vibração: o resultado do toque é que vibra."
+          }
+        }
+      }
+    },
+    "microTour.buttonPress.title": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Button press"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque no botão"
+          }
+        }
+      }
+    },
+    "microTour.buttonPress.where": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "every main button: Save, Log in, Create account, Confirm."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "todo botão principal: Salvar, Entrar, Criar conta, Confirmar."
+          }
+        }
+      }
+    },
+    "microTour.chartScrub.description": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag on the line: one selection tick per day. Fast drags tick less and never rattle."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste na linha: um toque de seleção por dia. Arrastar rápido dá menos toques e nunca chacoalha."
+          }
+        }
+      }
+    },
+    "microTour.chartScrub.title": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chart scrub"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrastar no gráfico"
+          }
+        }
+      }
+    },
+    "microTour.chartScrub.where": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "daily balance chart (month card, Wallets) and the Budgets charts."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gráfico de saldo diário (cartão do mês, Carteiras) e gráficos de Orçamentos."
+          }
+        }
+      }
+    },
+    "microTour.daySlider.description": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A tick per day, and a firmer tap when you reach today. It no longer buzzes when the app comes back to the front."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um toque por dia e um toque mais firme ao chegar em hoje. Ele não vibra mais quando o app volta para a frente."
+          }
+        }
+      }
+    },
+    "microTour.daySlider.title": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Day slider"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seletor de dia"
+          }
+        }
+      }
+    },
+    "microTour.daySlider.where": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "month card on Home, Wallets total."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cartão do mês no Início, total das Carteiras."
+          }
+        }
+      }
+    },
+    "microTour.deleted.description": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When something you removed is gone: one firm tap, and the row leaves the list. Tap the row to replay."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando algo que você removeu some: um toque firme, e a linha sai da lista. Toque na linha para repetir."
+          }
+        }
+      }
+    },
+    "microTour.deleted.title": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagado"
+          }
+        }
+      }
+    },
+    "microTour.deleted.where": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "transaction details, statement, credit cards, notifications, tags."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "detalhes da transação, fatura, cartões, notificações, tags."
+          }
+        }
+      }
+    },
+    "microTour.demo.namePlaceholder": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome"
+          }
+        }
+      }
+    },
+    "microTour.demo.row": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coffee"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Café"
+          }
+        }
+      }
+    },
+    "microTour.demo.save": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar"
+          }
+        }
+      }
+    },
+    "microTour.done": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Concluir"
+          }
+        }
+      }
+    },
+    "microTour.existed": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Already in 2.0. Same feel as before."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já existia na 2.0. Mesmo toque de antes."
+          }
+        }
+      }
+    },
+    "microTour.haptic.deleted": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "firm tap"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "toque firme"
+          }
+        }
+      }
+    },
+    "microTour.haptic.invalidInput": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "error (three quick taps)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "erro (três toques rápidos)"
+          }
+        }
+      }
+    },
+    "microTour.haptic.longPress": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "medium tap"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "toque médio"
+          }
+        }
+      }
+    },
+    "microTour.haptic.none": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "none"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nenhuma"
+          }
+        }
+      }
+    },
+    "microTour.haptic.saved": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "success (two quick taps)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sucesso (dois toques rápidos)"
+          }
+        }
+      }
+    },
+    "microTour.haptic.selection": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "selection tick"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "toque de seleção"
+          }
+        }
+      }
+    },
+    "microTour.haptic.tap": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "light tap"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "toque leve"
+          }
+        }
+      }
+    },
+    "microTour.haptic.warning": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "warning"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "aviso"
+          }
+        }
+      }
+    },
+    "microTour.hideValues.description": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The eye pops and the phone gives one light tap. Here it does not change your real setting."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O olho pula e o celular dá um toque leve. Aqui ele não muda sua configuração real."
+          }
+        }
+      }
+    },
+    "microTour.hideValues.title": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide values (eye)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esconder valores (olho)"
+          }
+        }
+      }
+    },
+    "microTour.hideValues.where": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "month card on Home, Budgets, Wallets and screen headers."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cartão do mês no Início, Orçamentos, Carteiras e cabeçalhos das telas."
+          }
+        }
+      }
+    },
+    "microTour.invalidInput.description": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap Save with the field empty: the field shakes and the phone plays the error pattern. Typing never shakes it."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque em Salvar com o campo vazio: o campo balança e o celular toca o padrão de erro. Digitar nunca faz balançar."
+          }
+        }
+      }
+    },
+    "microTour.invalidInput.title": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't save yet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não dá para salvar"
+          }
+        }
+      }
+    },
+    "microTour.invalidInput.where": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log in, Create account, category name."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrar, Criar conta, nome da categoria."
+          }
+        }
+      }
+    },
+    "microTour.longPress.description": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold the balance: a medium tap, then Adjust balance opens. Hold the card to try it."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segure o saldo: um toque médio, e então abre Ajustar saldo. Segure o cartão para testar."
+          }
+        }
+      }
+    },
+    "microTour.longPress.title": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long press on balance"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segurar o saldo"
+          }
+        }
+      }
+    },
+    "microTour.longPress.where": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "month card on Home."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cartão do mês no Início."
+          }
+        }
+      }
+    },
+    "microTour.modeSegments.description": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changing between normal, installments and recurring gives a selection tick."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trocar entre normal, parcelada e recorrente dá um toque de seleção."
+          }
+        }
+      }
+    },
+    "microTour.modeSegments.title": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transaction kind"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tipo de transação"
+          }
+        }
+      }
+    },
+    "microTour.modeSegments.where": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "add transaction."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "adicionar transação."
+          }
+        }
+      }
+    },
+    "microTour.moneyRoll.description": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Amounts roll up when they grow and down when they shrink. With Reduce Motion they change at once."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os valores rolam para cima quando sobem e para baixo quando descem. Com Reduzir Movimento eles trocam na hora."
+          }
+        }
+      }
+    },
+    "microTour.moneyRoll.title": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rolling amounts"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valores que rolam"
+          }
+        }
+      }
+    },
+    "microTour.moneyRoll.where": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "balances and month totals on Home."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "saldos e totais do mês no Início."
+          }
+        }
+      }
+    },
+    "microTour.next": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próximo"
+          }
+        }
+      }
+    },
+    "microTour.playAgain": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play again"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocar de novo"
+          }
+        }
+      }
+    },
+    "microTour.plusButton.description": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The + sinks and springs back with one light tap, then the new transaction sheet opens."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O + afunda e volta com um toque leve, e então abre a tela de nova transação."
+          }
+        }
+      }
+    },
+    "microTour.plusButton.title": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ button"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Botão +"
+          }
+        }
+      }
+    },
+    "microTour.plusButton.where": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bottom menu and side rail."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "menu de baixo e barra lateral."
+          }
+        }
+      }
+    },
+    "microTour.progress": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d of %2$d"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d de %2$d"
+          }
+        }
+      }
+    },
+    "microTour.saved.description": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When a save has landed, the phone plays the success pattern. In the app the sheet closes at the same moment."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando o salvamento termina, o celular toca o padrão de sucesso. No app a tela fecha no mesmo momento."
+          }
+        }
+      }
+    },
+    "microTour.saved.title": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvo"
+          }
+        }
+      }
+    },
+    "microTour.saved.where": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "add and edit transaction, wallet entries, credit card, category."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "adicionar e editar transação, lançamentos de carteira, cartão de crédito, categoria."
+          }
+        }
+      }
+    },
+    "microTour.tabSwitch.description": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The new tab's icon bounces and the phone gives one selection tick. Tapping the open tab stays quiet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ícone da nova aba pula e o celular dá um toque de seleção. Tocar na aba já aberta não faz nada."
+          }
+        }
+      }
+    },
+    "microTour.tabSwitch.title": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab switch"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Troca de aba"
+          }
+        }
+      }
+    },
+    "microTour.tabSwitch.where": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bottom menu (iPhone) and side rail (iPad, open Duo)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "menu de baixo (iPhone) e barra lateral (iPad, Duo aberto)."
+          }
+        }
+      }
+    },
+    "microTour.title": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Micro-interactions"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Microinterações"
+          }
+        }
+      }
+    },
+    "microTour.typeChip.description": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The chosen chip swells a little and settles, with a selection tick."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O botão escolhido cresce um pouco e assenta, com um toque de seleção."
+          }
+        }
+      }
+    },
+    "microTour.typeChip.title": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Income or expense"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrada ou saída"
+          }
+        }
+      }
+    },
+    "microTour.typeChip.where": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "add and edit transaction."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "adicionar e editar transação."
+          }
+        }
+      }
+    },
+    "microTour.vibration.format": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vibration: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vibração: %@"
+          }
+        }
+      }
+    },
+    "microTour.where.format": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Where: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onde: %@"
+          }
+        }
+      }
+    },
     "profile.header.subtitle": {
       "comment": "Profile tab header subtitle.",
       "extractionState": "manual",
@@ -123,6 +1185,42 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seu perfil e preferências"
+          }
+        }
+      }
+    },
+    "settings.microTour.footer": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Internal builds only. The App Store build hides this row."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só em builds internos. A versão da App Store esconde esta linha."
+          }
+        }
+      }
+    },
+    "settings.microTour.title": {
+      "comment": "Micro-interactions tour (internal builds only)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Micro-interactions tour"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tour de microinterações"
           }
         }
       }

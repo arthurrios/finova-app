@@ -100,9 +100,17 @@ final class HideValuesButton: UIButton {
 
     @objc
     private func handleTap() {
+        playToggleFeedback()
         ValueVisibilityStore.shared.toggle()
         // The store has already broadcast, so `updateIcon` has run via the observation.
         onToggle?(ValueVisibilityStore.shared.isHidden)
+    }
+
+    /// The eye pops and the phone gives one light tap. Public so the micro-interactions tour can
+    /// show it without flipping the user's real setting.
+    func playToggleFeedback() {
+        Haptics.play(.tap)
+        iconView.microPop()
     }
 
     // MARK: - Hit testing

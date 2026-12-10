@@ -111,6 +111,9 @@ class Button: UIButton {
         translatesAutoresizingMaskIntoConstraints = false
         layer.cornerRadius = 8
         addTarget(self, action: #selector(buttonTapped), for: .touchUpInside)
+        // Sinks a little under the finger and springs back (dims instead with Reduce Motion).
+        // No haptic here: the outcome of the tap (saved, invalid) is what buzzes.
+        MicroPress.attach(to: self)
         heightAnchor.constraint(equalToConstant: Metrics.buttonHeight).isActive = true
         titleLabel?.font = Fonts.buttonMD.font
         setTitle(label, for: .normal)

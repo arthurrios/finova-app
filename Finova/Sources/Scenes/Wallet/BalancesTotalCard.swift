@@ -153,7 +153,7 @@ final class BalancesTotalCard: UIView {
   }
 
   @objc private func todayTapped() {
-    UISelectionFeedbackGenerator().selectionChanged()
+    Haptics.play(.selection)
     onToday?()
   }
 }

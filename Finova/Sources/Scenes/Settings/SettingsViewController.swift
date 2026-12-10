@@ -204,6 +204,11 @@ extension SettingsViewController: SettingsViewDelegate {
         flowDelegate?.navigateToGuides()
     }
 
+    func didTapMicroInteractionsTour() {
+        guard InternalBuild.isInternal else { return }
+        MicroInteractionsTourViewController.present(from: self)
+    }
+
     func didTapCategories() {
         CategoriesListViewController.present(from: self)
     }

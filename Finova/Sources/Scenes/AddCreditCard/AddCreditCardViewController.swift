@@ -94,6 +94,7 @@ extension AddCreditCardViewController: AddCreditCardViewDelegate {
         )
 
         if success {
+            Haptics.play(.saved)
             flowDelegate?.didSaveCreditCard()
         }
     }

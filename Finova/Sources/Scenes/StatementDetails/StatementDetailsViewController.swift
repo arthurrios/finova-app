@@ -205,6 +205,7 @@ extension StatementDetailsViewController: StatementDetailsViewDelegate {
     }
 
     private func handleSuccessfulDeletion() {
+        Haptics.play(.deleted)
         flowDelegate?.didDeleteTransactionInStatement()
 
         if viewModel.transactions.isEmpty {

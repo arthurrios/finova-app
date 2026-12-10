@@ -252,7 +252,7 @@ final class RegisterView: UIView {
     if hasEmptyFields {
       inputs.forEach { input in
         if let text = input.text, text.trimmingCharacters(in: .whitespaces).isEmpty {
-          input.setError(true)
+          input.setError(true, nudge: true)
         }
       }
       return

@@ -355,7 +355,8 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate {
 
     @objc private func saveTapped() {
         guard let name = validate(showEmpty: true) else {
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            Haptics.play(.invalidInput)
+            (nameField.superview ?? nameField).microShake()
             return
         }
         do {
@@ -373,6 +374,7 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate {
                 let category = try catalog.create(name: name, iconAsset: iconForStore, colorIndex: selectedColor)
                 onSave(category)
             }
+            Haptics.play(.saved)
             close()
         } catch CategoryError.limitReached {
             errorLabel.text = "categories.error.limit".localized
