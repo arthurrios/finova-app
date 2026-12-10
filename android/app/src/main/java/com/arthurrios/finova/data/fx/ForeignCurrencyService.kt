@@ -88,6 +88,9 @@ class ForeignCurrencyService(
 
     private val mutex = Mutex()
 
+    /** Called with the ids of income rows whose reais were rewritten, so split parts follow (2.0). */
+    var afterRowsWritten: (suspend (List<Long>) -> Unit)? = null
+
     private val _hints = MutableSharedFlow<FxQuote>(extraBufferCapacity = 1)
 
     /** A refresh moved live foreign income to a new rate; the dashboard says so, at most once an hour. */
@@ -206,6 +209,8 @@ class ForeignCurrencyService(
         }
         if (changes.isEmpty()) return
         db.withTransaction { changes.forEach { write(db, it.id, it.foreign, it.amount) } }
+        // A split income's parts follow its new rate (iOS ForeignCurrencyService.apply).
+        afterRowsWritten?.invoke(changes.map { it.id })
 
         val moved = changes.firstOrNull { it.isLiveMove }?.foreign?.currency?.let { latestByCurrency[it] }
         if (moved != null && stamp - store.lastRateHintAt >= RATE_HINT_MIN_INTERVAL_SECONDS) {
@@ -217,6 +222,7 @@ class ForeignCurrencyService(
     /** Saves one row's conversion (an "amount received", for one). */
     suspend fun save(id: Long, foreign: ForeignAmount?, amount: Long) = withContext(Dispatchers.IO) {
         write(database(), id, foreign, amount)
+        afterRowsWritten?.invoke(listOf(id))
     }
 
     private suspend fun write(db: FinovaDatabase, id: Long, fx: ForeignAmount?, amount: Long) {

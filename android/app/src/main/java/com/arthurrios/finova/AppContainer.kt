@@ -43,7 +43,9 @@ class AppContainer(private val context: Context) {
             store = com.arthurrios.finova.data.fx.FxStore(context),
             database = { currentDatabase() },
             appCurrencyCode = { settings.currencyCode },
-        )
+        ).also { service ->
+            service.afterRowsWritten = { ids -> wallets.resyncSplits(ids, service::cachedLatestMicros) }
+        }
     }
 
     /**

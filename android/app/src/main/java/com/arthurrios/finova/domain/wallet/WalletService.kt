@@ -640,6 +640,23 @@ class WalletService(
         return SplitIncome(mainCurrency, row.amount, null, row.date) to row
     }
 
+    /**
+     * The incomes' rates changed (locked on their day, or moved with the live rate): each split is
+     * written again, so its main legs always add up to what the income really brought. Port of
+     * WalletSplit.swift resyncSplits. One income that fails is logged and skipped.
+     */
+    suspend fun resyncSplits(incomeIds: Collection<Long>, cachedRate: (String) -> Long?) {
+        for (id in incomeIds) {
+            val parts = splitParts(id)
+            if (parts.isEmpty()) continue
+            try {
+                saveSplit(id, parts, cachedRate)
+            } catch (e: WalletException) {
+                runCatching { android.util.Log.w("Wallet", "Split resync failed for $id: ${e.reason}") }
+            }
+        }
+    }
+
     /** The saved parts of an income, oldest first. */
     suspend fun splitEntries(incomeId: Long): List<WalletEntry> =
         store.entries().filter { it.splitOfTransactionId == incomeId && !it.isDeleted }.sortedBy { it.createdAt }

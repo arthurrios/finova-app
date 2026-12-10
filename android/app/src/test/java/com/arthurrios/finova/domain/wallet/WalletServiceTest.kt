@@ -326,6 +326,30 @@ class WalletServiceTest {
         assertEquals(100_000L, wallets.balance(w.uuid))
     }
 
+    /** US$ 1.000 at R$ 5 = R$ 5.000; half goes to the USD wallet. The rate moves to R$ 6: the part follows. */
+    @Test fun resyncMovesASplitPartWithItsIncomesRate() = runBlocking {
+        val w = wallets.createWallet("Higlobe", "USD", 0)
+        val income = store.insertMainRow(
+            com.arthurrios.finova.domain.model.Transaction(
+                title = "Salary", category = com.arthurrios.finova.domain.model.TransactionCategory.Salary,
+                type = TransactionType.Income, amount = 500_000, date = day(0, 1), budgetMonth = month(0),
+                foreign = com.arthurrios.finova.domain.fx.ForeignAmount("USD", 100_000),
+            )
+        )
+        wallets.saveSplit(income, listOf(IncomeSplitPart(w.uuid, 50_000))) { null }
+        val part = wallets.splitEntries(income).single()
+        assertEquals(250_000L, wallets.mainLeg(part.transferUuid!!)?.amount)
+        assertEquals(50_000L, wallets.balance(w.uuid))
+
+        val i = store.main.indexOfFirst { it.id == income }
+        store.main[i] = store.main[i].copy(amount = 600_000)
+        wallets.resyncSplits(listOf(income)) { null }
+        val after = wallets.splitEntries(income).single()
+        assertEquals(300_000L, wallets.mainLeg(after.transferUuid!!)?.amount)
+        assertEquals(50_000L, wallets.balance(w.uuid))
+        assertEquals(600_000L - 300_000, store.mainBalance())
+    }
+
     @Test fun aSplitPartThatCannotBePricedStopsTheSave() = runBlocking {
         val w = wallets.createWallet("Higlobe", "USD", 0)
         val income = addMainIncome(1_000_000, day(0, 1))
