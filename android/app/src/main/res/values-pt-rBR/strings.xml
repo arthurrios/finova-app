@@ -721,6 +721,7 @@
     <string name="import_pdf_password_title">Senha necessária</string>
     <string name="import_pdf_password_field">Senha</string>
     <string name="import_pdf_password_open">Abrir</string>
+    <string name="import_error_pdf_only">Por enquanto, o Nituva importa só extratos em PDF. Baixe o extrato ou a fatura em PDF no app do seu banco e tente de novo.</string>
     <string name="import_error_pdf_no_transactions">Não encontramos transações neste PDF.</string>
     <string name="import_error_too_large">Esse arquivo tem %1$d MB. O limite é %2$d MB.</string>
     <string name="import_error_too_many_rows">Esse arquivo tem %1$d linhas. O limite é %2$d.</string>
@@ -734,9 +735,9 @@
     <string name="import_format_spreadsheet">uma planilha do Excel (.xlsx)</string>
     <string name="import_history_detail_rows">%1$d lançamentos gravados (com todas as parcelas), %2$d ainda no seu histórico</string>
     <string name="import_history_detail_skipped">%1$d ignoradas, %2$d não puderam ser lidas</string>
-    <string name="import_history_empty">Nenhuma importação ainda.\nEscolha uma fatura em PDF, ou um extrato CSV ou Excel do seu banco, para trazer seu histórico.</string>
+    <string name="import_history_empty">Nenhuma importação ainda.\nEscolha um extrato ou fatura em PDF do seu banco para trazer seu histórico.</string>
     <string name="import_history_footnote">O histórico de importações fica só neste aparelho.</string>
-    <string name="import_history_pick_file">Escolher arquivo</string>
+    <string name="import_history_pick_file">Escolher arquivo PDF</string>
     <string name="import_history_status_applied">%1$d transações · %2$s</string>
     <string name="import_history_status_cancelled">Cancelada</string>
     <string name="import_history_status_failed">Falhou</string>

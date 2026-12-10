@@ -724,6 +724,7 @@
     <string name="import_pdf_password_title">Password needed</string>
     <string name="import_pdf_password_field">Password</string>
     <string name="import_pdf_password_open">Open</string>
+    <string name="import_error_pdf_only">For now, Nituva imports PDF statements only. Download your statement or card bill as a PDF from your bank and try again.</string>
     <string name="import_error_pdf_no_transactions">We could not find transactions in this PDF.</string>
     <string name="import_error_too_large">That file is %1$d MB. The limit is %2$d MB.</string>
     <string name="import_error_too_many_rows">That file has %1$d rows. The limit is %2$d.</string>
@@ -737,9 +738,9 @@
     <string name="import_format_spreadsheet">an Excel spreadsheet (.xlsx)</string>
     <string name="import_history_detail_rows">%1$d entries written (all installments included), %2$d still in your ledger</string>
     <string name="import_history_detail_skipped">%1$d skipped, %2$d could not be read</string>
-    <string name="import_history_empty">No imports yet.\nChoose a PDF statement, or a CSV or Excel export from your bank, to bring your history in.</string>
+    <string name="import_history_empty">No imports yet.\nChoose a PDF statement from your bank to bring your history in.</string>
     <string name="import_history_footnote">Import history is kept on this phone only.</string>
-    <string name="import_history_pick_file">Choose a file</string>
+    <string name="import_history_pick_file">Choose a PDF file</string>
     <string name="import_history_status_applied">%1$d transactions · %2$s</string>
     <string name="import_history_status_cancelled">Cancelled</string>
     <string name="import_history_status_failed">Failed</string>

@@ -10458,13 +10458,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No imports yet.\nChoose a PDF statement or a CSV export from your bank to bring your history in."
+            "value": "No imports yet.\nChoose a PDF statement from your bank to bring your history in."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nenhuma importação ainda.\nEscolha uma fatura em PDF ou um extrato CSV do seu banco para trazer seu histórico."
+            "value": "Nenhuma importação ainda.\nEscolha um extrato ou fatura em PDF do seu banco para trazer seu histórico."
           }
         }
       }
@@ -10492,13 +10492,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose a PDF or CSV file"
+            "value": "Choose a PDF file"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escolher arquivo PDF ou CSV"
+            "value": "Escolher arquivo PDF"
           }
         }
       }
@@ -29168,6 +29168,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Essa senha não abriu o PDF. Tente de novo."
+          }
+        }
+      }
+    },
+    "import.error.pdfOnly": {
+      "comment": "Import (PDF only in 2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For now, Nituva imports PDF statements only. Download your statement or card bill as a PDF from your bank and try again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por enquanto, o Nituva importa só extratos em PDF. Baixe o extrato ou a fatura em PDF no app do seu banco e tente de novo."
           }
         }
       }

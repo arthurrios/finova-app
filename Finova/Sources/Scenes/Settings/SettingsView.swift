@@ -133,15 +133,9 @@ final class SettingsView: UIView {
     private let translateTagsFooterLabel = createSectionFooter()
 
     // Data Section
-    /// Statement import is not ready to ship. This row is its only way in, so turning this on brings
-    /// the whole feature back; the screens, the engine and their tables stay in the app.
-    /// Nituva Demo (compile flag DEMO, its own sandbox) shows it so PDF import can be tried on a
-    /// throwaway ledger. Every other build, DEBUG included, keeps it hidden.
-    #if DEMO
+    /// Statement import (CSV, Excel and PDF). This row is its only way in. On for every build
+    /// since 2.0 (Arthur, 2026-12-10).
     private static let isStatementImportEnabled = true
-    #else
-    private static let isStatementImportEnabled = false
-    #endif
 
     private let dataHeaderView = createSectionHeader(title: "settings.section.data".localized)
 

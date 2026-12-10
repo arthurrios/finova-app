@@ -83,6 +83,7 @@ import com.arthurrios.finova.domain.importer.ColumnRole
 import com.arthurrios.finova.domain.importer.CsvImportEngine
 import com.arthurrios.finova.domain.importer.DateFormatSpec
 import com.arthurrios.finova.domain.importer.DetectedFileFormat
+import com.arthurrios.finova.domain.importer.PdfOnlyGate
 import com.arthurrios.finova.domain.importer.Disposition
 import com.arthurrios.finova.domain.importer.ImportBatch
 import com.arthurrios.finova.domain.importer.ImportBatchStatus
@@ -122,14 +123,11 @@ private val CardShape = RoundedCornerShape(CornerRadius.ExtraLarge)
 private val DayMonthYear: DateTimeFormatter get() = com.arthurrios.finova.ui.format.LocaleDates.numericDate()
 
 /**
- * What the picker offers. Banks label CSV exports loosely, so anything can be picked (iOS accepts
- * `public.data` for the same reason) and the file is judged by its CONTENT, never its declared type.
+ * What the picker offers. 2.0 imports PDF statements only (Arthur, 2026-12-10): CSV and Excel were
+ * never tested against real bank exports. [readFile] also checks the CONTENT, so a file that is not
+ * really a PDF ends as [ImportError.PdfOnly]. The CSV/Excel engine stays for a later release.
  */
-private val PickerTypes = arrayOf(
-    "text/*", "text/csv", "text/comma-separated-values", "application/csv",
-    "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/pdf", "application/octet-stream", "*/*",
-)
+private val PickerTypes = arrayOf("application/pdf")
 
 // ---- History ---------------------------------------------------------------------------------------
 
@@ -331,6 +329,7 @@ private fun readFile(context: Context, uri: Uri): Result = try {
             when {
                 bytes.isEmpty() -> Result.Failure(ImportError.EmptyFile)
                 bytes.size > CsvImportEngine.MAX_FILE_BYTES -> Result.Failure(ImportError.FileTooLarge(bytes.size, CsvImportEngine.MAX_FILE_BYTES))
+                PdfOnlyGate.check(bytes) != null -> Result.Failure(ImportError.PdfOnly)
                 else -> Result.Success(LoadedFile(name, bytes))
             }
         }
@@ -406,6 +405,7 @@ private fun errorText(error: ImportError): String = when (error) {
     ImportError.PdfPasswordRequired -> stringResource(R.string.import_error_pdf_password_required)
     ImportError.PdfPasswordWrong -> stringResource(R.string.import_error_pdf_password_wrong)
     ImportError.PdfNoTransactions -> stringResource(R.string.import_error_pdf_no_transactions)
+    ImportError.PdfOnly -> stringResource(R.string.import_error_pdf_only)
 }
 
 @Composable
