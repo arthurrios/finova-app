@@ -5,7 +5,7 @@ import type { Dict } from '@/lib/content';
 import { APP_STORE_URL } from '@/lib/content';
 import { Logo } from './Logo';
 
-const SECTIONS = ['how', 'new', 'privacy'] as const;
+const SECTIONS = ['how', 'privacy', 'new'] as const;
 
 /**
  * The header: the app icon as the logo, the links in one pill with a marker that slides to the
@@ -41,7 +41,7 @@ export function Header({ d, home = '', scrollAt }: { d: Dict; home?: string; scr
     setMark(el ? { x: el.offsetLeft, w: el.offsetWidth } : null);
   }, [target]);
 
-  const items = [d.nav.how, d.nav.new, d.nav.privacy];
+  const items = [d.nav.how, d.nav.privacy, d.nav.new];
 
   return (
     <header className="header" data-scrolled={scrolled}>

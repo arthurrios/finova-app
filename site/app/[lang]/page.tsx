@@ -6,7 +6,8 @@ import { HowItWorks } from '@/components/HowItWorks';
 import { Installments } from '@/components/Installments';
 import { V2 } from '@/components/V2';
 import { Features } from '@/components/Features';
-import { Privacy, Footer } from '@/components/Closing';
+import { Footer } from '@/components/Closing';
+import { PrivacyHero } from '@/components/PrivacyHero';
 import { Download } from '@/components/Download';
 import { Thread } from '@/components/Thread';
 
@@ -19,10 +20,10 @@ export default async function Page({ params }: { params: Promise<{ lang: string 
       <main>
         <Hero d={d} />
         <HowItWorks d={d} />
+        <PrivacyHero d={d} />
         <Installments d={d} />
         <V2 d={d} />
         <Features d={d} />
-        <Privacy d={d} />
         <Download d={d} />
         <Thread />
       </main>
