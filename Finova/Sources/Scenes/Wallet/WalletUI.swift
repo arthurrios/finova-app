@@ -145,6 +145,8 @@ class WalletScreenViewController: UIViewController {
       stack.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor, constant: -Metrics.spacing5),
       stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -Metrics.spacing8),
     ])
+    // An iPad window's corner buttons sit where the back button (or, on the tab root, the title) starts.
+    glass.keepClearOfWindowControls()
 
     observer = NotificationCenter.default.addObserver(
       forName: .walletDataChanged, object: nil, queue: .main) { [weak self] _ in self?.reload() }

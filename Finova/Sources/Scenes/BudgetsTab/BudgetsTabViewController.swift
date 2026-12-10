@@ -368,6 +368,8 @@ final class BudgetsTabViewController: UIViewController {
             contentContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             contentContainer.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
+        // An iPad window's corner buttons sit where ORÇAMENTOS starts.
+        textStack.keepClearOfWindowControls()
     }
 }
 
