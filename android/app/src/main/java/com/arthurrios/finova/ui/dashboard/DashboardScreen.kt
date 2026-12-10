@@ -162,6 +162,7 @@ fun DashboardScreen(
         }
     }
 
+    com.arthurrios.finova.ui.backups.RestoreOutcomeDialog()
     Box(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         Column(Modifier.fillMaxSize()) {
             DashboardHeader(

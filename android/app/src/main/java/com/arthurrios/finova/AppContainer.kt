@@ -55,6 +55,14 @@ class AppContainer(private val context: Context) {
 
     private fun currentDatabase() = databases.forUser(currentUid())
 
+    /** Backups of whoever is signed in (Settings → Backups). */
+    fun backupService(): com.arthurrios.finova.data.backup.BackupService =
+        com.arthurrios.finova.data.backup.BackupService.forUser(context, currentUid())
+
+    /** A backup of the open database, now. Disk work: call it off the main thread. */
+    fun createBackup(tag: String = com.arthurrios.finova.data.backup.BackupNaming.MANUAL) =
+        backupService().createBackup(currentDatabase(), tag)
+
     private var tags: TagRepository? = null
     private var history: com.arthurrios.finova.notifications.NotificationHistoryStore? = null
 

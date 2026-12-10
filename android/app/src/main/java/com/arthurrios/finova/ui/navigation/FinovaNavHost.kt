@@ -75,6 +75,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val CATEGORIES = "categories"
     const val GUIDES = "settings/guides"
+    const val BACKUPS = "settings/backups"
     const val NOTIFICATION_SETTINGS = "settings/notifications"
     const val NOTIFICATIONS = "notifications"
     const val EARLY = "early/{id}"
@@ -469,7 +470,11 @@ fun FinovaNavHost(
                 onImport = { navController.navigate(Routes.IMPORT) },
                 onGuides = { navController.navigate(Routes.GUIDES) },
                 onCategories = { navController.navigate(Routes.CATEGORIES) },
+                onBackups = { navController.navigate(Routes.BACKUPS) },
             )
+        }
+        composable(Routes.BACKUPS) {
+            com.arthurrios.finova.ui.backups.BackupsScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.GUIDES) {
             com.arthurrios.finova.ui.coachmarks.CoachMarkGuidesScreen(coachMarks, onBack = { navController.popBackStack() })

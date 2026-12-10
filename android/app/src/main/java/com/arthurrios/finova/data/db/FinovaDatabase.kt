@@ -31,7 +31,7 @@ import java.security.MessageDigest
         ImportBatchRowEntity::class,
         CategoryEntity::class,
     ],
-    version = 6,
+    version = FinovaDatabase.VERSION,
     exportSchema = true,
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6)],
 )
@@ -48,6 +48,9 @@ abstract class FinovaDatabase : RoomDatabase() {
     abstract fun categories(): CategoryDao
 
     companion object {
+        /** The schema version. A backup made by a newer schema is refused (BackupService.validate). */
+        const val VERSION = 6
+
         fun open(context: Context, uid: String): FinovaDatabase =
             Room.databaseBuilder(context.applicationContext, FinovaDatabase::class.java, fileName(uid)).build()
 

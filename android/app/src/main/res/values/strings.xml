@@ -1047,4 +1047,34 @@
     <string name="icons_group_money">Money</string>
     <string name="icons_group_fun">Fun</string>
     <string name="icons_group_other">Other</string>
+    <!-- Backups (cloud sync plan step 2) -->
+    <string name="settings_backups_title">Backups</string>
+    <string name="backups_title">Backups</string>
+    <string name="backups_backup_now">Back up now</string>
+    <string name="backups_section_list">Saved backups</string>
+    <string name="backups_empty">No backups yet.</string>
+    <string name="backups_footer">Backups stay on this device. Use Share to keep a copy in Drive, in Files or on your computer.</string>
+    <string name="backups_reason_manual">Your backup</string>
+    <string name="backups_reason_pre_restore">Before a restore</string>
+    <string name="backups_reason_imported">Imported file</string>
+    <string name="backups_reason_other">Automatic backup</string>
+    <string name="backups_action_restore">Restore</string>
+    <string name="backups_action_share">Share</string>
+    <string name="backups_action_import">Import a backup file</string>
+    <string name="backups_restore_title">Restore this backup?</string>
+    <string name="backups_restore_message">Your current data is saved as a backup first, so you can go back. The app restarts to finish the restore.</string>
+    <string name="backups_pending">A restore is waiting. Close the app and open it again to finish.</string>
+    <string name="backups_pending_cancel">Cancel restore</string>
+    <string name="backups_done_title">Backup saved</string>
+    <string name="backups_failed">Could not make the backup.</string>
+    <string name="backups_import_failed">This file is not a backup of this app, or it is damaged.</string>
+    <string name="backups_import_newer">This backup was made by a newer version of the app. Update the app first.</string>
+    <string name="backups_restored_title">Backup restored</string>
+    <string name="backups_restored_message">Your data from before the restore was saved as a backup in Settings → Backups.</string>
+    <string name="backups_restore_failed_title">The restore did not run</string>
+    <string name="backups_restore_failed_message">Nothing changed. Your data is as it was.</string>
+    <plurals name="backups_count">
+        <item quantity="one">%d transaction</item>
+        <item quantity="other">%d transactions</item>
+    </plurals>
 </resources>

@@ -12,6 +12,8 @@ class UserDatabaseProvider(private val context: Context) {
     @Synchronized
     fun forUser(uid: String): FinovaDatabase {
         current?.let { (openUid, db) -> if (openUid == uid) return db else db.close() }
+        // A restore the user asked for runs here, before Room opens the file (Settings → Backups).
+        com.arthurrios.finova.data.backup.BackupService.forUser(context, uid).applyPendingRestoreIfNeeded()
         return FinovaDatabase.open(context, uid).also { current = uid to it }
     }
 

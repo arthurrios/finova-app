@@ -42,6 +42,7 @@ android {
         // Kept in step with the iOS feature line this build ports (release/v1.6.0).
         versionCode = 11
         versionName = "2.0.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Ads: Google's test ids by default (they show "Test Ad" and never pay). See the top of file.
         manifestPlaceholders["admobAppId"] = admobTestAppId
@@ -129,6 +130,9 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    // Device tests for code that needs real SQLite (backups).
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }
 
 // Ads: a release APK or bundle must not ship Google's test ids ("Test Ad", no revenue). Hooked only
