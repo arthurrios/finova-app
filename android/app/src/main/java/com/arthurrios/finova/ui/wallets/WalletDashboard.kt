@@ -161,7 +161,7 @@ fun WalletMonthPage(
     // Transfer and adjustment rows take the same names as on the wallet's own screen.
     val titled = page.transactions.map { row ->
         val e = d.entries[row.id]
-        if (e == null || row.title.isNotBlank() && e.kind != com.arthurrios.finova.domain.wallet.WalletEntryKind.TransferIn &&
+        if (e == null || e.splitOfTransactionId != null || row.title.isNotBlank() && e.kind != com.arthurrios.finova.domain.wallet.WalletEntryKind.TransferIn &&
             e.kind != com.arthurrios.finova.domain.wallet.WalletEntryKind.TransferOut
         ) row else row.copy(title = walletEntryTitle(e))
     }

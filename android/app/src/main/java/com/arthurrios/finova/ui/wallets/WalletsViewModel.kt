@@ -242,11 +242,13 @@ class WalletsViewModel(
         val ids = monthEntries.mapIndexed { i, e -> (WALLET_ROW_ID_BASE - i) to e }.toMap()
         val rows = ids.map { (id, e) ->
             val isIncome = e.signedAmount >= 0
-            val category = WalletText.category(e.category, isIncome)
+            // A part of a split income shows as that income: its title and category (iOS title(of:)).
+            val splitRow = e.splitOfTransactionId?.let { service.splitIncome(it)?.second }
+            val category = splitRow?.category ?: WalletText.category(e.category, isIncome)
             val series = e.series
             com.arthurrios.finova.ui.dashboard.TransactionRowUi(
                 id = id,
-                title = e.title.orEmpty(),
+                title = splitRow?.title ?: e.title.orEmpty(),
                 date = e.date,
                 amount = kotlin.math.abs(e.signedAmount),
                 isIncome = isIncome,
