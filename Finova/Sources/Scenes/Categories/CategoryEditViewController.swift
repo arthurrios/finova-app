@@ -197,7 +197,9 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate {
 
         stack.addArrangedSubview(sectionLabel("categories.edit.color".localized))
         let swatches = UIStackView()
-        swatches.spacing = Metrics.spacing2
+        // The least gap between swatches; `.equalSpacing` spreads the rest. 4, not 8: nine swatches
+        // with 8 between them did not fit beside the closed Duo's status column and the last was cut.
+        swatches.spacing = Metrics.spacing1
         swatches.distribution = .equalSpacing
         let palette: [UIColor] = [Colors.mainMagenta] + AllocationTagPalette.entries.map(\.ink)
         for (index, color) in palette.enumerated() {
