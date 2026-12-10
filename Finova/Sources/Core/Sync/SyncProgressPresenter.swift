@@ -14,6 +14,11 @@ struct SyncProgressDisplay: Equatable {
     var detail: String
     /// 0...1, or nil while the total is not known yet (the screen shows a spinner).
     var fraction: Double?
+    /// The number that changes inside `detail`, split out so only its digits roll on screen:
+    /// `detail` == countPrefix + number(count) + countSuffix.
+    var count: Int? = nil
+    var countPrefix = ""
+    var countSuffix = ""
 }
 
 struct SyncProgressPresenter {
@@ -30,7 +35,7 @@ struct SyncProgressPresenter {
         case .downloading(let received):
             showIfNeeded(incoming: received)
             return visible
-                ? display(title: "sync.progress.title", detail: "sync.progress.received".localized(Self.number(received)))
+                ? counted(title: "sync.progress.title", format: "sync.progress.received".localized, count: received, total: nil)
                 : nil
         case .saving(let saved, let total):
             showIfNeeded(incoming: total)
@@ -54,11 +59,29 @@ struct SyncProgressPresenter {
     }
 
     private func display(title: String, count: Int, of total: Int) -> SyncProgressDisplay {
-        SyncProgressDisplay(
+        var display = counted(title: title, format: "sync.progress.count".localized, count: count, total: total)
+        display.fraction = total > 0 ? min(1, Double(count) / Double(total)) : nil
+        return display
+    }
+
+    /// `format` has the changing count as its first %@ and, when given, the total as its second.
+    /// The words and the total stay still on screen; only the count's digits roll.
+    private func counted(title: String, format: String, count: Int, total: Int?) -> SyncProgressDisplay {
+        let marker = "%@"
+        var prefix = format
+        var suffix = ""
+        if let range = format.range(of: marker) {
+            prefix = String(format[..<range.lowerBound])
+            suffix = String(format[range.upperBound...])
+        }
+        if let total, let range = suffix.range(of: marker) {
+            suffix.replaceSubrange(range, with: Self.number(total))
+        }
+        return SyncProgressDisplay(
             title: title.localized,
-            detail: "sync.progress.count".localized(Self.number(count), Self.number(total)),
-            fraction: total > 0 ? min(1, Double(count) / Double(total)) : nil
-        )
+            detail: prefix + Self.number(count) + suffix,
+            fraction: nil,
+            count: count, countPrefix: prefix, countSuffix: suffix)
     }
 
     /// "1,200" or "1.200": the phone's own number format.

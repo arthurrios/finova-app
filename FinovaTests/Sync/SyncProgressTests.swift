@@ -57,6 +57,24 @@ final class SyncProgressTests: XCTestCase {
         }
     }
 
+    /// Only the count rolls on screen: the words and the total come apart from it (Arthur, 2026-12-10).
+    func testTheCountIsSplitFromTheWordsAndTheTotal() {
+        var presenter = SyncProgressPresenter()
+        _ = presenter.handle(.started(firstSync: true))
+        for display in [presenter.handle(.downloading(received: 1200)),
+                        presenter.handle(.saving(saved: 1200, total: 5381))] {
+            guard let display, let count = display.count else { return XCTFail("no count") }
+            XCTAssertEqual(count, 1200)
+            XCTAssertEqual(display.countPrefix + SyncProgressPresenter.number(count) + display.countSuffix,
+                           display.detail)
+            XCTAssertFalse(display.countPrefix.contains("%@") || display.countSuffix.contains("%@"))
+        }
+        let saving = presenter.handle(.saving(saved: 1300, total: 5381))
+        XCTAssertTrue(saving?.countSuffix.contains(SyncProgressPresenter.number(5381)) == true,
+                      "the total stays in the still part")
+        XCTAssertNil(presenter.handle(.started(firstSync: true))?.count, "\"Checking iCloud\" has no count")
+    }
+
     func testCountsUseThePhonesNumberFormat() {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal

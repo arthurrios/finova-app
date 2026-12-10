@@ -6,6 +6,7 @@
 //  It covers the whole app and takes every touch, so nothing is edited while the data comes in.
 //
 
+import SwiftUI
 import UIKit
 
 final class SyncProgressWindow {
@@ -76,6 +77,8 @@ private final class SyncProgressViewController: UIViewController {
     private let hero = SyncCloudHero()
     private let titleLabel = UILabel()
     private let detailLabel = UILabel()
+    private let countModel = SyncCountModel()
+    private lazy var countHost = UIHostingController(rootView: SyncCountText(model: countModel))
     private let progressBar = SyncProgressBar()
     private let noteLabel = UILabel()
 
@@ -100,12 +103,20 @@ private final class SyncProgressViewController: UIViewController {
         noteLabel.numberOfLines = 0
         noteLabel.text = "sync.progress.note".localized
 
-        let stack = UIStackView(arrangedSubviews: [hero, titleLabel, detailLabel, progressBar, noteLabel])
+        addChild(countHost)
+        countHost.view.backgroundColor = .clear
+        countHost.sizingOptions = .intrinsicContentSize
+        countHost.view.isAccessibilityElement = true
+        countHost.view.accessibilityTraits = .updatesFrequently
+        countHost.view.isHidden = true
+
+        let stack = UIStackView(arrangedSubviews: [hero, titleLabel, detailLabel, countHost.view, progressBar, noteLabel])
         stack.axis = .vertical
         stack.alignment = .fill
         stack.spacing = Metrics.spacing3
         stack.setCustomSpacing(Metrics.spacing6, after: hero)
         stack.setCustomSpacing(Metrics.spacing5, after: detailLabel)
+        stack.setCustomSpacing(Metrics.spacing5, after: countHost.view)
         stack.setCustomSpacing(Metrics.spacing5, after: progressBar)
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
@@ -116,6 +127,7 @@ private final class SyncProgressViewController: UIViewController {
             hero.heightAnchor.constraint(equalToConstant: 132),
             progressBar.heightAnchor.constraint(equalToConstant: 8),
         ])
+        countHost.didMove(toParent: self)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -126,15 +138,59 @@ private final class SyncProgressViewController: UIViewController {
 
     func apply(_ display: SyncProgressDisplay) {
         loadViewIfNeeded()
-        if titleLabel.text != display.title {
+        let titleChanged = titleLabel.text != display.title
+        if titleChanged {
             titleLabel.fade(to: display.title)
         }
-        if detailLabel.text != display.detail {
-            // The count rolls up like a ticker instead of jumping.
-            detailLabel.roll(to: display.detail)
+        if let count = display.count {
+            // Only the count's digits roll (like the balance on the day slider); the words and the
+            // total stay still.
+            detailLabel.isHidden = true
+            countHost.view.isHidden = false
+            let wordsChanged = countModel.prefix != display.countPrefix || countModel.suffix != display.countSuffix
+            countModel.prefix = display.countPrefix
+            countModel.suffix = display.countSuffix
+            if wordsChanged || UIAccessibility.isReduceMotionEnabled {
+                countModel.count = count
+            } else {
+                withAnimation(.snappy(duration: 0.3)) { countModel.count = count }
+            }
+            countHost.view.accessibilityLabel = display.detail
+        } else {
+            countHost.view.isHidden = true
+            detailLabel.isHidden = false
+            if detailLabel.text != display.detail { detailLabel.fade(to: display.detail) }
         }
         progressBar.setFraction(display.fraction)
-        UIAccessibility.post(notification: .layoutChanged, argument: detailLabel)
+        if titleChanged {
+            UIAccessibility.post(notification: .layoutChanged, argument: titleLabel)
+        }
+    }
+}
+
+/// The changing count inside "1,234 of 5,381" / "1,234 items received".
+private final class SyncCountModel: ObservableObject {
+    @Published var prefix = ""
+    @Published var count = 0
+    @Published var suffix = ""
+}
+
+private struct SyncCountText: View {
+    @ObservedObject var model: SyncCountModel
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(model.prefix)
+            Text(SyncProgressPresenter.number(model.count))
+                .monospacedDigit()
+                .contentTransition(.numericText(value: Double(model.count)))
+            Text(model.suffix)
+        }
+        .font(Font(Fonts.textSM.font))
+        .foregroundColor(Color(Colors.gray500))
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -143,17 +199,6 @@ private extension UILabel {
         let transition = CATransition()
         transition.type = .fade
         transition.duration = 0.25
-        layer.add(transition, forKey: "text")
-        self.text = text
-    }
-
-    func roll(to text: String) {
-        guard !UIAccessibility.isReduceMotionEnabled, self.text != nil else { self.text = text; return }
-        let transition = CATransition()
-        transition.type = .push
-        transition.subtype = .fromTop
-        transition.duration = 0.18
-        transition.timingFunction = CAMediaTimingFunction(name: .easeOut)
         layer.add(transition, forKey: "text")
         self.text = text
     }
