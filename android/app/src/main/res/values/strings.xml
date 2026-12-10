@@ -748,9 +748,14 @@
     <string name="import_history_title">Import statement</string>
     <string name="import_history_undo">Undo import</string>
     <plurals name="import_history_undo_confirm_message">
-        <item quantity="one">This removes the %1$d transaction still in your ledger from “%2$s”. Anything you edited afterwards is kept.</item>
-        <item quantity="other">This removes the %1$d transactions still in your ledger from “%2$s”. Anything you edited afterwards is kept.</item>
+        <item quantity="one">This removes the %1$d transaction imported from “%2$s”.</item>
+        <item quantity="other">This removes the %1$d transactions imported from “%2$s”.</item>
     </plurals>
+    <plurals name="import_history_undo_confirm_installments">
+        <item quantity="one">And %d other installment the import created.</item>
+        <item quantity="other">And %d other installments the import created.</item>
+    </plurals>
+    <string name="import_history_undo_confirm_kept_edited">Anything you edited afterwards is kept.</string>
     <string name="import_history_undo_confirm_title">Undo this import?</string>
     <plurals name="import_history_undo_kept_edited">
         <item quantity="one">%d transaction was kept because you edited it after importing.</item>

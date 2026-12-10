@@ -745,10 +745,16 @@
     <string name="import_history_title">Importar extrato</string>
     <string name="import_history_undo">Desfazer importação</string>
     <plurals name="import_history_undo_confirm_message">
-        <item quantity="one">Isso remove a %1$d transação ainda no seu histórico vinda de “%2$s”. O que você editou depois é mantido.</item>
-        <item quantity="many">Isso remove as %1$d transações ainda no seu histórico vindas de “%2$s”. O que você editou depois é mantido.</item>
-        <item quantity="other">Isso remove as %1$d transações ainda no seu histórico vindas de “%2$s”. O que você editou depois é mantido.</item>
+        <item quantity="one">Isso remove a %1$d transação importada de “%2$s”.</item>
+        <item quantity="many">Isso remove as %1$d transações importadas de “%2$s”.</item>
+        <item quantity="other">Isso remove as %1$d transações importadas de “%2$s”.</item>
     </plurals>
+    <plurals name="import_history_undo_confirm_installments">
+        <item quantity="one">E também %d outra parcela que a importação criou.</item>
+        <item quantity="many">E também %d outras parcelas que a importação criou.</item>
+        <item quantity="other">E também %d outras parcelas que a importação criou.</item>
+    </plurals>
+    <string name="import_history_undo_confirm_kept_edited">O que você editou depois é mantido.</string>
     <string name="import_history_undo_confirm_title">Desfazer esta importação?</string>
     <plurals name="import_history_undo_kept_edited">
         <item quantity="one">%d transação foi mantida porque você a editou depois de importar.</item>

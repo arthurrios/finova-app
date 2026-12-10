@@ -208,7 +208,19 @@ fun ImportHistoryScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
         AlertDialog(
             onDismissRequest = { confirmUndo = null },
             title = { Text(stringResource(R.string.import_history_undo_confirm_title)) },
-            text = { Text(pluralStringResource(R.plurals.import_history_undo_confirm_message, live, live, batch.sourceFilename)) },
+            text = {
+                // As iOS: the file's rows, then the extra installments the import created for an
+                // "n/m" row, counted apart. `live` is the visible rows (no hidden series parent).
+                val rows = minOf(batch.rowsAddedFromFile, live)
+                val extra = live - rows
+                Text(
+                    listOfNotNull(
+                        pluralStringResource(R.plurals.import_history_undo_confirm_message, rows, rows, batch.sourceFilename),
+                        if (extra > 0) pluralStringResource(R.plurals.import_history_undo_confirm_installments, extra, extra) else null,
+                        stringResource(R.string.import_history_undo_confirm_kept_edited),
+                    ).joinToString(" "),
+                )
+            },
             confirmButton = {
                 TextButton(onClick = { confirmUndo = null; viewModel.rollback(batch) }) {
                     Text(stringResource(R.string.import_history_undo), color = FinovaColors.MainRed)
