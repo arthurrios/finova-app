@@ -29,6 +29,10 @@ data class BalancesUiState(
     /** Main + every wallet in the main currency at today's rate. Null while a rate is missing. */
     val totalInMain: Long? = null,
     val hidden: Boolean = false,
+    /** How far ahead the rows and the total are read, in months (0 = today). */
+    val aheadMonths: Int = 0,
+    /** The total in the main currency for today (index 0) and the end of each month ahead. Null while a rate is missing. */
+    val totals: List<Long>? = null,
     /** "Income this month": every account's income in [incomeMonth]. Null with no wallet. */
     val income: com.arthurrios.finova.domain.wallet.WalletMonthIncome? = null,
 )
@@ -90,9 +94,34 @@ class WalletsViewModel(
         viewModelScope.launch { reloadAccount() }
     }
 
+    /** Months ahead the Balances screen reads at. 0 (today) each time the screen model is made. */
+    private var aheadMonths = 0
+
+    /** Today, or the last day of the month [months] ahead. Port of BalancesViewController.readDate. */
+    fun readDate(months: Int): LocalDate =
+        if (months <= 0) today() else YearMonth.from(today()).plusMonths(months.toLong()).atEndOfMonth()
+
+    /** Main + every wallet in the main currency at [day], at today's rate. Null while a rate is missing. */
+    private suspend fun totalInMain(day: LocalDate): Long? {
+        var total = LedgerCalculator.balanceOn(mainRows, mainOffset, day)
+        for (group in service.balancesByCurrency(day)) {
+            val quote = fx.cachedLatest(group.currency) ?: return null
+            total += FxConversion.convert(group.totalMinor, group.currency, quote.rateMicros, service.mainCurrency)
+        }
+        return total
+    }
+
+    /** Moves the rows and the total to [months] ahead (the slider, on release). */
+    fun selectAhead(months: Int) {
+        val m = months.coerceIn(0, MAX_AHEAD_MONTHS)
+        if (m == aheadMonths) return
+        aheadMonths = m
+        viewModelScope.launch { reload() }
+    }
+
     private suspend fun reload() {
         val main = service.mainCurrency
-        val day = today()
+        val day = readDate(aheadMonths)
         val mainBalance = LedgerCalculator.balanceOn(mainRows, mainOffset, day)
         var missing = false
         val groups = service.balancesByCurrency(day).map { group ->
@@ -110,7 +139,12 @@ class WalletsViewModel(
         val total = if (missing) null else mainBalance + groups.sumOf { g ->
             FxConversion.convert(g.total, g.currency, fx.cachedLatest(g.currency)!!.rateMicros, main)
         }
-        _balances.value = BalancesUiState(true, main, mainBalance, groups, total, settings.hideValues, income = if (groups.isEmpty()) null else monthIncome())
+        val totals = if (groups.isEmpty()) null else (0..MAX_AHEAD_MONTHS).map { totalInMain(readDate(it)) }.takeIf { all -> all.none { it == null } }?.map { it!! }
+        _balances.value = BalancesUiState(
+            true, main, mainBalance, groups, total, settings.hideValues,
+            aheadMonths = aheadMonths, totals = totals,
+            income = if (groups.isEmpty()) null else monthIncome(),
+        )
         reloadAccount()
     }
 
@@ -174,5 +208,10 @@ class WalletsViewModel(
             if (error == null) runCatching { afterWrite() }
             onDone(error)
         }
+    }
+
+    companion object {
+        /** The slider's right end: the end of the 12th month ahead. */
+        const val MAX_AHEAD_MONTHS = 12
     }
 }

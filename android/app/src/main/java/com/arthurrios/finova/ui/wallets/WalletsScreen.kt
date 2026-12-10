@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -95,17 +97,7 @@ fun WalletsScreen(
                 }
             }
             if (state.groups.isNotEmpty()) {
-                WalletCard {
-                    WalletCaption(stringResource(R.string.wallet_balances_total_title))
-                    Text(
-                        state.totalInMain?.let { "≈ " + WalletText.money(it, state.mainCurrency, hidden) }
-                            ?: stringResource(R.string.wallet_balances_no_rate),
-                        style = if (state.totalInMain != null) FinovaType.TitleLG else FinovaType.TextSM,
-                        color = FinovaColors.Gray700,
-                    )
-                    state.groups.mapNotNull { it.rateLine }.forEach { Text(it, style = FinovaType.TextXS, color = FinovaColors.Gray500) }
-                    Text(stringResource(R.string.wallet_balances_estimate_note), style = FinovaType.TextXS, color = FinovaColors.Gray500)
-                }
+                BalancesTotalCard(state, hidden, onSelect = viewModel::selectAhead, monthTitle = { viewModel.readDate(it) })
                 state.income?.let { MonthIncomeCard(it, hidden, onShift = viewModel::shiftIncomeMonth) }
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S2)) {
                     WalletGhostButton(stringResource(R.string.wallet_screen_transfer), { transferFrom = state.groups.first().wallets.first().first.uuid }, Modifier.weight(1f))
@@ -201,5 +193,75 @@ private fun MonthIncomeCard(
             if (income.isEstimate) Text(stringResource(R.string.wallet_income_estimate_note), style = FinovaType.TextXS, color = FinovaColors.Gray500)
             Text(stringResource(R.string.wallet_income_transfers_note), style = FinovaType.TextXS, color = FinovaColors.Gray500)
         }
+    }
+}
+
+/**
+ * The approximate total, dressed like the month card: the dark card, the total for today and the
+ * end of each month ahead as a line with a dot on the chosen month, and the slider. Port of
+ * BalancesTotalCard.swift. The rows above follow the chosen month once the slider is let go.
+ */
+@Composable
+private fun BalancesTotalCard(
+    state: BalancesUiState,
+    hidden: Boolean,
+    onSelect: (Int) -> Unit,
+    monthTitle: (Int) -> java.time.LocalDate,
+) {
+    val max = WalletsViewModel.MAX_AHEAD_MONTHS
+    var shown by remember(state.aheadMonths) { mutableStateOf(state.aheadMonths) }
+    val totals = state.totals
+    fun label(months: Int): String = monthTitle(months)
+        .format(java.time.format.DateTimeFormatter.ofPattern("MMM/yyyy", java.util.Locale.getDefault()))
+        .replace(".", "").lowercase()
+    val aheadText = if (shown == 0) null else stringResource(R.string.wallet_balances_until, label(shown))
+    val stateText = aheadText ?: stringResource(R.string.wallet_balances_as_of_today)
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(com.arthurrios.finova.ui.theme.CornerRadius.ExtraLarge))
+            .background(com.arthurrios.finova.ui.dashboard.CardGradient)
+            .padding(Spacing.S5),
+        verticalArrangement = Arrangement.spacedBy(Spacing.S2),
+    ) {
+        Text(stringResource(R.string.wallet_balances_total_title).uppercase(), style = FinovaType.TitleXS, color = FinovaColors.Gray400)
+        if (totals == null) {
+            Text(stringResource(R.string.wallet_balances_no_rate), style = FinovaType.TextSM, color = FinovaColors.Gray400)
+        } else {
+            Text(
+                "≈ " + WalletText.money(totals[shown.coerceIn(0, totals.lastIndex)], state.mainCurrency, hidden),
+                style = FinovaType.TitleLG, color = FinovaColors.Gray100,
+            )
+            com.arthurrios.finova.ui.dashboard.DailyBalanceChart(
+                balances = totals,
+                today = 1,
+                isFutureMonth = false,
+                selectedDay = shown + 1,
+                onDayChange = { shown = it - 1; onSelect(it - 1) },
+                stateText = stateText,
+                modifier = Modifier.padding(bottom = Spacing.S2),
+            )
+        }
+        com.arthurrios.finova.ui.dashboard.DaySlider(
+            day = shown + 1,
+            daysInMonth = max + 1,
+            todayInMonth = 1,
+            onDayChange = { shown = it - 1 },
+            onChangeFinished = { onSelect(shown) },
+            stateText = stateText,
+        )
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            androidx.compose.material3.TextButton(
+                onClick = { shown = 0; onSelect(0) },
+                enabled = shown != 0,
+                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                    contentColor = FinovaColors.MainMagenta, disabledContentColor = FinovaColors.Gray400,
+                ),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+            ) { Text(stringResource(R.string.wallet_balances_as_of_today), style = FinovaType.TextSMBold) }
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            if (aheadText != null) Text(aheadText, style = FinovaType.TextSMBold, color = FinovaColors.MainMagenta)
+        }
+        state.groups.mapNotNull { it.rateLine }.forEach { Text(it, style = FinovaType.TextXS, color = FinovaColors.Gray400) }
+        Text(stringResource(R.string.wallet_balances_estimate_note), style = FinovaType.TextXS, color = FinovaColors.Gray400)
     }
 }
