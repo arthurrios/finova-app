@@ -81,13 +81,34 @@ final class SyncController {
                 self.requestSync(reason: "local edit", delay: 3)
             }
         }
-        // Back in front: look for the other device's changes now, not at the next 30 s poll.
+        // Back in front: SceneDelegate.sceneDidBecomeActive asks for a run.
+        // Screen locked or app left: send what is waiting before iOS pauses the app.
         NotificationCenter.default.addObserver(
-            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            self?.requestSync(reason: "foreground", delay: 0.5)
+            self?.syncBeforeSuspend()
         }
         requestSync(reason: "launch", delay: 2)
+    }
+
+    /// Runs at once (no 3 s wait) inside the extra time iOS gives an app that just went to the
+    /// background, about 30 s. If that time runs out mid-run, iOS pauses the app; nothing is lost:
+    /// unsent changes stay marked and the next run sends them.
+    private func syncBeforeSuspend() {
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end = {   // main thread only
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = UIApplication.shared.beginBackgroundTask(withName: "Nituva sync", expirationHandler: end)
+        queue.async { [weak self] in
+            defer { DispatchQueue.main.async(execute: end) }
+            guard let self, self.isEnabled else { return }
+            self.pendingRun?.cancel()
+            self.pendingRun = nil
+            self.runNow(reason: "background")
+        }
     }
 
     func requestSync(reason: String, delay: TimeInterval = 1) {
