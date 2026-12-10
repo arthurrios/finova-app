@@ -29,6 +29,8 @@ final class BudgetAllocationDetailsView: UIView {
         let scrollView = UIScrollView()
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.showsVerticalScrollIndicator = false
+        // A short page still answers a drag, so it never feels frozen.
+        scrollView.alwaysBounceVertical = true
         return scrollView
     }()
 
@@ -710,6 +712,7 @@ final class BudgetAllocationDetailsView: UIView {
             equalTo: summaryContentView.bottomAnchor, constant: Metrics.spacing6)
         transactionsBelowSummaryConstraint?.isActive = true
         NSLayoutConstraint.activate(phoneColumnConstraints)
+        placePageEnd()
 
         // Setup dynamic table height constraint
         transactionsTableHeightConstraint = transactionsTableView.heightAnchor.constraint(equalToConstant: 0)
@@ -765,24 +768,7 @@ final class BudgetAllocationDetailsView: UIView {
         updateSummaryContentHeight()
 
         // Transactions
-        transactions = viewModel.getFilteredTransactions()
-        transactionsHeaderView.configure(
-            headerTitle: "allocation.details.transactions.header".localized,
-            itemsQuantity: "\(transactions.count)"
-        )
-
-        if transactions.isEmpty {
-            transactionsTableView.isHidden = true
-            emptyStateView.isHidden = false
-            transactionsTableHeightConstraint?.constant = 0
-        } else {
-            transactionsTableView.isHidden = false
-            emptyStateView.isHidden = true
-
-            sizeTransactionsTableToFit()
-
-            transactionsTableView.reloadData()
-        }
+        showTransactions(viewModel.getFilteredTransactions())
     }
 
     private func configureButtons(isUnallocatedMode: Bool) {
@@ -861,9 +847,12 @@ final class BudgetAllocationDetailsView: UIView {
             equalTo: contentView.trailingAnchor, constant: -Metrics.spacing4),
         transactionsHeaderView.leadingAnchor.constraint(
             equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
-        transactionsTableView.bottomAnchor.constraint(
-            equalTo: contentView.bottomAnchor, constant: -Metrics.spacing4),
     ]
+    /// Phone only, one at a time: see `placePageEnd`.
+    private lazy var pageEndsBelowTable = transactionsTableView.bottomAnchor.constraint(
+        equalTo: contentView.bottomAnchor, constant: -Metrics.spacing4)
+    private lazy var pageEndsBelowEmptyState = emptyStateView.bottomAnchor.constraint(
+        equalTo: contentView.bottomAnchor, constant: -Metrics.spacing4)
 
     /// Open iPhone Duo (Arthur's balanced layout): the summary and the history on the left, the
     /// transactions on the right from the top.
@@ -894,9 +883,41 @@ final class BudgetAllocationDetailsView: UIView {
             usesTwoColumns = two
             NSLayoutConstraint.deactivate(two ? phoneColumnConstraints : twoColumnConstraints)
             placeTransactionsSection()
+            placePageEnd()
             NSLayoutConstraint.activate(two ? twoColumnConstraints : phoneColumnConstraints)
         }
         super.layoutSubviews()
+    }
+
+    /// Shows `list` in the table, or the empty row when there is none, and moves the end of the page
+    /// under whichever of the two shows.
+    func showTransactions(_ list: [Transaction]) {
+        transactions = list
+        transactionsHeaderView.configure(
+            headerTitle: "allocation.details.transactions.header".localized,
+            itemsQuantity: "\(list.count)"
+        )
+
+        if list.isEmpty {
+            transactionsTableView.isHidden = true
+            emptyStateView.isHidden = false
+            transactionsTableHeightConstraint?.constant = 0
+        } else {
+            transactionsTableView.isHidden = false
+            emptyStateView.isHidden = true
+            sizeTransactionsTableToFit()
+            transactionsTableView.reloadData()
+        }
+        placePageEnd()
+    }
+
+    /// Phone: the page ends under the table, or under the empty row when there are no transactions.
+    /// It used to end under the table only, which is 0 pt tall when empty, so the empty row hung
+    /// past the end of the page and the page could not scroll to it.
+    private func placePageEnd() {
+        let empty = transactions.isEmpty
+        pageEndsBelowTable.isActive = !usesTwoColumns && !empty
+        pageEndsBelowEmptyState.isActive = !usesTwoColumns && empty
     }
 
     /// The table is as tall as all its rows; the page scrolls them.
@@ -920,24 +941,7 @@ final class BudgetAllocationDetailsView: UIView {
         updateSummaryContentHeight()
 
         // Refresh transactions list
-        transactions = viewModel.getFilteredTransactions()
-        transactionsHeaderView.configure(
-            headerTitle: "allocation.details.transactions.header".localized,
-            itemsQuantity: "\(transactions.count)"
-        )
-
-        if transactions.isEmpty {
-            transactionsTableView.isHidden = true
-            emptyStateView.isHidden = false
-            transactionsTableHeightConstraint?.constant = 0
-        } else {
-            transactionsTableView.isHidden = false
-            emptyStateView.isHidden = true
-
-            sizeTransactionsTableToFit()
-
-            transactionsTableView.reloadData()
-        }
+        showTransactions(viewModel.getFilteredTransactions())
     }
 
     // MARK: - Actions
