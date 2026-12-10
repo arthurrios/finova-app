@@ -95,6 +95,10 @@ enum SyncFieldClocks {
             "key", "is_builtin", "name", "name_language", "icon_asset", "color_index", "sort_order",
             "is_hidden", "created_at", "is_deleted",
         ]),
+        // One row per synced setting (docs/sync-wire-format.md "settings"). See `SyncedSettings`.
+        SyncedTable(wire: "settings", local: "SyncSettings", columns: [
+            "value", "is_deleted",
+        ]),
     ]
 
     // MARK: - SQL
@@ -120,6 +124,13 @@ enum SyncFieldClocks {
         CREATE TABLE IF NOT EXISTS SyncState (
             key TEXT PRIMARY KEY NOT NULL,
             value TEXT
+        );
+        CREATE TABLE IF NOT EXISTS SyncSettings (
+            uuid TEXT PRIMARY KEY NOT NULL,
+            user_id TEXT NOT NULL,
+            name TEXT,
+            value,
+            is_deleted INTEGER NOT NULL DEFAULT 0
         );
         """
 

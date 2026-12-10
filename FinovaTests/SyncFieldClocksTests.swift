@@ -189,6 +189,7 @@ final class SyncFieldClocksTests: XCTestCase {
             "CurrencyBudgets": "INSERT INTO CurrencyBudgets (uuid, currency, month_date, amount) VALUES ('U-currency_budgets', 'USD', 1795000000, 100);",
             "CurrencyBudgetAllocations": "INSERT INTO CurrencyBudgetAllocations (uuid, currency, month_date, category_key, allocated_amount) VALUES ('U-currency_budget_allocations', 'USD', 1795000000, 'food', 100);",
             "Categories": "INSERT INTO Categories (uuid, key, name) VALUES ('U-categories', 'custom-x', 'X');",
+            "SyncSettings": "INSERT INTO SyncSettings (uuid, user_id, name, value) VALUES ('U-settings', 'u', 'balanceOffset', 5);",
         ]
         for table in SyncFieldClocks.tables where table.local != "Transactions" {
             let uuid = "U-\(table.wire)"

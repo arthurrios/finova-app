@@ -43,6 +43,12 @@ enum BalanceHistoryStart {
       guard canDecide else { return oldWindowStart }
       let start = offset == 0 ? allHistory : oldWindowStart
       defaults.set(start, forKey: key)
+      // Decided by the app, not edited by the user: no clock, so another device's value wins
+      // the first full pull (SyncedSettings). "All history" is the default (an empty device
+      // decides it before it sees the other device's offset), so only a fixed start travels.
+      if defaults === UserDefaults.standard, start != allHistory {
+        SyncedSettings.recordUnclocked(SyncedSettings.balanceHistoryStart, value: start, uid: uid)
+      }
     }
     let stored = defaults.integer(forKey: key)
     return stored == allHistory ? nil : stored

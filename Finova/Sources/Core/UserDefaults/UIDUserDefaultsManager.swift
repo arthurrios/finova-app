@@ -128,6 +128,8 @@ class UIDUserDefaultsManager {
     // `_localTs` marks an edit no other device has seen. Kept so a later build that syncs can still
     // tell this value apart from a default and send it.
     UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "balanceOffset_\(uid)_localTs")
+    // A user edit: it syncs with its own clock (SyncedSettings).
+    SyncedSettings.recordEdit(SyncedSettings.balanceOffset, value: offset, uid: uid)
   }
 
   func getBalanceDisplayMode() -> BalanceDisplayMode {

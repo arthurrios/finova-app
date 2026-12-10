@@ -333,4 +333,77 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertTrue(syncBlock?.contains("PRODUCT_BUNDLE_IDENTIFIER = com.arthurrios.FinanceApp.synctest;") == true)
         XCTAssertTrue(syncBlock?.contains("CODE_SIGN_ENTITLEMENTS = Finova/FinovaSyncTest.entitlements;") == true)
     }
+
+    // MARK: - Settings (balance offset, balance start)
+
+    private func setting(_ device: Device, _ name: String) -> Int? {
+        device.scalar("SELECT value FROM SyncSettings WHERE uuid = ? AND user_id = ?;",
+                      [SyncedSettings.uuid(name), account]) as? Int
+    }
+
+    private func clockCount(_ device: Device, _ name: String) -> Int {
+        device.scalar("SELECT COUNT(*) FROM SyncFieldState WHERE tbl = 'settings' AND uuid = ?;",
+                      [SyncedSettings.uuid(name)]) as? Int ?? 0
+    }
+
+    /// The old bug: phone has the real offset, a new device joins with its default and the
+    /// phone's value must survive on both.
+    func testTheBalanceOffsetOfTheFullDeviceReachesTheNewDeviceAndSurvives() throws {
+        SyncedSettings.recordEdit(SyncedSettings.balanceOffset, value: 12_345, uid: account, db: a.db)
+        XCTAssertGreaterThan(clockCount(a, SyncedSettings.balanceOffset), 0, "an edit gets a clock")
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+        _ = try a.sync(cloud)
+        XCTAssertEqual(setting(a, SyncedSettings.balanceOffset), 12_345)
+        XCTAssertEqual(setting(b, SyncedSettings.balanceOffset), 12_345)
+    }
+
+    /// The empty device turns sync on FIRST. Its decided balance start has no clock, so the full
+    /// device's values still win when it joins.
+    func testTheFullDevicesBalanceStartWinsWhenTheEmptyDeviceSyncsFirst() throws {
+        // The empty device decided "all history" (offset 0): a default, so it writes no row.
+        let defaults = UserDefaults(suiteName: "SyncedSettingsTests-\(UUID().uuidString)")!
+        defaults.set(BalanceHistoryStart.allHistory,
+                     forKey: SyncedSettings.defaultsKey(SyncedSettings.balanceHistoryStart, uid: account))
+        SyncedSettings.backfill(uid: account, defaults: defaults, db: b.db)
+        XCTAssertNil(setting(b, SyncedSettings.balanceHistoryStart))
+        // The full device had adjusted its balance: a fixed start, decided, no clock.
+        SyncedSettings.recordUnclocked(SyncedSettings.balanceHistoryStart, value: 1_790_000_000, uid: account, db: a.db)
+        XCTAssertEqual(clockCount(a, SyncedSettings.balanceHistoryStart), 0, "a decided value has no clock")
+        SyncedSettings.recordEdit(SyncedSettings.balanceOffset, value: 500, uid: account, db: a.db)
+
+        _ = try b.sync(cloud)   // empty device first
+        _ = try a.sync(cloud)   // full device second
+        _ = try b.sync(cloud)
+
+        XCTAssertEqual(setting(a, SyncedSettings.balanceHistoryStart), 1_790_000_000)
+        XCTAssertEqual(setting(b, SyncedSettings.balanceHistoryStart), 1_790_000_000)
+        XCTAssertEqual(setting(a, SyncedSettings.balanceOffset), 500)
+        XCTAssertEqual(setting(b, SyncedSettings.balanceOffset), 500)
+        XCTAssertTrue(SyncedSettings.applyToDefaults(uid: account, defaults: defaults, db: b.db))
+        XCTAssertEqual(defaults.integer(forKey: SyncedSettings.defaultsKey(SyncedSettings.balanceHistoryStart, uid: account)),
+                       1_790_000_000, "the empty device's 'all history' is replaced")
+    }
+
+    func testANewDeviceNeverSendsAZeroOffsetFromBeforeSync() throws {
+        let defaults = UserDefaults(suiteName: "SyncedSettingsTests-\(UUID().uuidString)")!
+        defaults.set(0, forKey: SyncedSettings.defaultsKey(SyncedSettings.balanceOffset, uid: account))
+        SyncedSettings.backfill(uid: account, defaults: defaults, db: b.db)
+        XCTAssertNil(setting(b, SyncedSettings.balanceOffset), "a zero offset is the default, not a value")
+
+        defaults.set(700, forKey: SyncedSettings.defaultsKey(SyncedSettings.balanceOffset, uid: account))
+        SyncedSettings.backfill(uid: account, defaults: defaults, db: b.db)
+        XCTAssertEqual(setting(b, SyncedSettings.balanceOffset), 700)
+        XCTAssertEqual(clockCount(b, SyncedSettings.balanceOffset), 0, "backfilled values have no clock")
+    }
+
+    func testPulledSettingsReachUserDefaults() throws {
+        SyncedSettings.recordEdit(SyncedSettings.balanceOffset, value: 4_200, uid: account, db: a.db)
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+        let defaults = UserDefaults(suiteName: "SyncedSettingsTests-\(UUID().uuidString)")!
+        XCTAssertTrue(SyncedSettings.applyToDefaults(uid: account, defaults: defaults, db: b.db))
+        XCTAssertEqual(defaults.integer(forKey: SyncedSettings.defaultsKey(SyncedSettings.balanceOffset, uid: account)), 4_200)
+        XCTAssertFalse(SyncedSettings.applyToDefaults(uid: account, defaults: defaults, db: b.db), "no change the second time")
+    }
 }

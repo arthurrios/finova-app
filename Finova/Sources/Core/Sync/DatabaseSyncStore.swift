@@ -32,6 +32,8 @@ final class DatabaseSyncStore: SyncLocalStore {
     private let db: DBHelper
     private let backup: (String) -> Bool
     private let now: () -> Date
+    /// Copies pulled settings to where the app reads them (UserDefaults). Injected for tests.
+    private let settingsApplied: (String) -> Void
 
     /// Rows that could not be written (for example a unique key another row holds). They are
     /// logged and listed in the debug dump; the rest of the page is still applied.
@@ -45,10 +47,15 @@ final class DatabaseSyncStore: SyncLocalStore {
 
     init(db: DBHelper, account: String,
          backup: ((String) -> Bool)? = nil,
-         now: @escaping () -> Date = Date.init) {
+         now: @escaping () -> Date = Date.init,
+         settingsApplied: ((String) -> Void)? = nil) {
         self.db = db
         self.account = account
         self.now = now
+        self.settingsApplied = settingsApplied ?? { account in
+            guard SyncedSettings.applyToDefaults(uid: account, db: db) else { return }
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }
+        }
         self.backup = backup ?? { reason in
             BackupService.shared.createBackup(tag: reason, snapshot: { db.snapshotDatabase(tag: $0) }) != nil
         }
@@ -232,6 +239,9 @@ final class DatabaseSyncStore: SyncLocalStore {
             db.runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", [])
         }
         TransactionRepository.invalidateCache()
+        if writes.contains(where: { $0.key.table == "settings" }) {
+            settingsApplied(account)
+        }
     }
 
     private func apply(_ write: SyncRowWrite) throws {
