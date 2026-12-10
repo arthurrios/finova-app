@@ -18,6 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -104,6 +106,7 @@ fun WalletsScreen(
                     state.groups.mapNotNull { it.rateLine }.forEach { Text(it, style = FinovaType.TextXS, color = FinovaColors.Gray500) }
                     Text(stringResource(R.string.wallet_balances_estimate_note), style = FinovaType.TextXS, color = FinovaColors.Gray500)
                 }
+                state.income?.let { MonthIncomeCard(it, hidden, onShift = viewModel::shiftIncomeMonth) }
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S2)) {
                     WalletGhostButton(stringResource(R.string.wallet_screen_transfer), { transferFrom = state.groups.first().wallets.first().first.uuid }, Modifier.weight(1f))
                     WalletGhostButton(stringResource(R.string.wallet_balances_new_wallet), onNewWallet, Modifier.weight(1f))
@@ -126,5 +129,77 @@ fun WalletsScreen(
             initialTo = WalletTransferSide.Of(uuid),
             onDismiss = { transferFrom = null },
         )
+    }
+}
+
+/**
+ * "Income this month": one total in the main currency and one row per account in its own currency,
+ * with the converted value under it. Has its own month arrows (the tab shows no month).
+ */
+@Composable
+private fun MonthIncomeCard(
+    income: com.arthurrios.finova.domain.wallet.WalletMonthIncome,
+    hidden: Boolean,
+    onShift: (Long) -> Unit,
+) {
+    val main = income.mainCurrency
+    WalletListCard(stringResource(R.string.wallet_income_title), count = null) {
+        Column(
+            Modifier.padding(start = Spacing.S4, end = Spacing.S4, bottom = Spacing.S3),
+            verticalArrangement = Arrangement.spacedBy(Spacing.S1),
+        ) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                androidx.compose.material3.IconButton(onClick = { onShift(-1) }) {
+                    Icon(
+                        painterResource(R.drawable.ic_chevron_left), stringResource(R.string.wallet_income_previous),
+                        tint = FinovaColors.Gray700, modifier = Modifier.size(16.dp),
+                    )
+                }
+                Text(
+                    com.arthurrios.finova.ui.history.longMonth(income.month),
+                    style = FinovaType.TextSMBold, color = FinovaColors.Gray700,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                androidx.compose.material3.IconButton(onClick = { onShift(1) }) {
+                    Icon(
+                        painterResource(R.drawable.ic_chevron_right), stringResource(R.string.wallet_income_next),
+                        tint = FinovaColors.Gray700, modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            Text(
+                (if (income.isEstimate) "≈ " else "") + WalletText.money(income.totalMainMinor, main, hidden),
+                style = FinovaType.TitleLG, color = FinovaColors.Gray700,
+            )
+            Text(stringResource(R.string.wallet_income_total, main), style = FinovaType.TextXS, color = FinovaColors.Gray500)
+        }
+        val mainName = stringResource(R.string.wallet_balances_main)
+        val noRate = stringResource(R.string.wallet_income_no_rate_short)
+        for (row in income.rows) {
+            val converted = when {
+                row.isMain -> null
+                row.mainMinor == null -> noRate
+                else -> (if (row.isEstimate) "≈ " else "") + WalletText.money(row.mainMinor, main, hidden)
+            }
+            WalletRow(
+                title = row.name ?: mainName,
+                subtitle = listOfNotNull(row.currency, converted).joinToString(" · "),
+                amount = WalletText.money(row.ownMinor, row.currency, hidden),
+                iconText = FxFormat.symbol(row.currency),
+                amountColor = if (row.ownMinor > 0) FinovaColors.MainGreen else FinovaColors.Gray700,
+            )
+        }
+        androidx.compose.material3.HorizontalDivider(color = FinovaColors.Gray200)
+        Column(Modifier.padding(Spacing.S4), verticalArrangement = Arrangement.spacedBy(Spacing.S1)) {
+            if (income.missingRateCurrencies.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.wallet_income_missing_rate, income.missingRateCurrencies.joinToString(", ")),
+                    style = FinovaType.TextXS, color = FinovaColors.Gray500,
+                )
+            }
+            if (income.isEstimate) Text(stringResource(R.string.wallet_income_estimate_note), style = FinovaType.TextXS, color = FinovaColors.Gray500)
+            Text(stringResource(R.string.wallet_income_transfers_note), style = FinovaType.TextXS, color = FinovaColors.Gray500)
+        }
     }
 }

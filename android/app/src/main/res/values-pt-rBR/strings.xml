@@ -1161,6 +1161,14 @@
     <string name="wallet_balances_empty_body">Crie uma carteira para guardar dinheiro em outra moeda, como dólares, separado do saldo principal.</string>
     <string name="wallet_balances_empty_title">Nenhuma carteira ainda</string>
     <string name="wallet_balances_estimate_note">Só uma estimativa. Os saldos ficam separados: nada é convertido.</string>
+    <string name="wallet_income_title">Receitas do mês</string>
+    <string name="wallet_income_total">Todas as contas, em %1$s</string>
+    <string name="wallet_income_previous">Mês anterior</string>
+    <string name="wallet_income_next">Próximo mês</string>
+    <string name="wallet_income_no_rate_short">sem cotação agora</string>
+    <string name="wallet_income_missing_rate">Sem cotação para %1$s agora. A receita aparece na própria moeda e fica fora do total.</string>
+    <string name="wallet_income_estimate_note">≈ usa a cotação de hoje para receitas ainda não recebidas, ou recebidas sem cotação guardada.</string>
+    <string name="wallet_income_transfers_note">Transferências entre suas contas não são receita. Taxas e IOF não são descontados.</string>
     <string name="wallet_balances_main">Principal</string>
     <string name="wallet_balances_main_subtitle">%s · seu saldo do dia a dia</string>
     <string name="wallet_balances_new_wallet">+ Nova carteira</string>

@@ -29,6 +29,8 @@ data class BalancesUiState(
     /** Main + every wallet in the main currency at today's rate. Null while a rate is missing. */
     val totalInMain: Long? = null,
     val hidden: Boolean = false,
+    /** "Income this month": every account's income in [incomeMonth]. Null with no wallet. */
+    val income: com.arthurrios.finova.domain.wallet.WalletMonthIncome? = null,
 )
 
 data class WalletAccountUi(
@@ -67,6 +69,8 @@ class WalletsViewModel(
     val accountGone: StateFlow<Boolean> = _accountGone
 
     private var mainRows = emptyList<com.arthurrios.finova.domain.model.Transaction>()
+    /** The month the income card shows. The current month each time the screen model is made. */
+    private var incomeMonth: YearMonth = YearMonth.from(today())
     private var mainOffset = 0L
 
     init {
@@ -106,7 +110,7 @@ class WalletsViewModel(
         val total = if (missing) null else mainBalance + groups.sumOf { g ->
             FxConversion.convert(g.total, g.currency, fx.cachedLatest(g.currency)!!.rateMicros, main)
         }
-        _balances.value = BalancesUiState(true, main, mainBalance, groups, total, settings.hideValues)
+        _balances.value = BalancesUiState(true, main, mainBalance, groups, total, settings.hideValues, income = if (groups.isEmpty()) null else monthIncome())
         reloadAccount()
     }
 
@@ -131,6 +135,31 @@ class WalletsViewModel(
             budget = service.budgetAmount(wallet.currency, month),
             followsPercent = follow.percent.takeIf { follow.isEnabled },
         )
+    }
+
+    private suspend fun monthIncome(): com.arthurrios.finova.domain.wallet.WalletMonthIncome {
+        val month = incomeMonth
+        val main = service.mainCurrency
+        val all = service.wallets(includeArchived = true)
+        val entries = all.flatMap { service.entries(it.uuid) }
+        val shown = com.arthurrios.finova.domain.wallet.WalletMonthIncome.shownWallets(all, entries, month)
+        val rates = shown.map { it.currency }.distinct().mapNotNull { code -> fx.cachedLatest(code)?.let { code to it.rateMicros } }.toMap()
+        val summary = com.arthurrios.finova.domain.wallet.WalletMonthIncome.summary(
+            month, main, com.arthurrios.finova.domain.wallet.WalletMonthIncome.mainIncome(mainRows, month),
+            shown, entries, rates, today(),
+        )
+        // A missing rate is fetched; the saved quote bumps quotesVersion and the card reads again.
+        for (code in summary.missingRateCurrencies) viewModelScope.launch { fx.latest(code) }
+        return summary
+    }
+
+    /** Moves the income card one month back (-1) or ahead (+1). */
+    fun shiftIncomeMonth(by: Long) {
+        incomeMonth = incomeMonth.plusMonths(by)
+        viewModelScope.launch {
+            val income = monthIncome()
+            _balances.update { it.copy(income = income) }
+        }
     }
 
     fun toggleValues() {

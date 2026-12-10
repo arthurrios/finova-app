@@ -1160,6 +1160,14 @@
     <string name="wallet_balances_empty_body">Create a wallet to keep money in another currency, like dollars, apart from your main balance.</string>
     <string name="wallet_balances_empty_title">No wallet yet</string>
     <string name="wallet_balances_estimate_note">Only an estimate. The balances stay separate: nothing is converted.</string>
+    <string name="wallet_income_title">Income this month</string>
+    <string name="wallet_income_total">All accounts, in %1$s</string>
+    <string name="wallet_income_previous">Previous month</string>
+    <string name="wallet_income_next">Next month</string>
+    <string name="wallet_income_no_rate_short">no rate now</string>
+    <string name="wallet_income_missing_rate">No rate for %1$s right now. Its income shows in its own currency and is not in the total.</string>
+    <string name="wallet_income_estimate_note">≈ uses today\'s rate for income not received yet, or received with no rate kept.</string>
+    <string name="wallet_income_transfers_note">Transfers between your accounts are not income. Fees and IOF are not taken off.</string>
     <string name="wallet_balances_main">Main</string>
     <string name="wallet_balances_main_subtitle">%s · your everyday balance</string>
     <string name="wallet_balances_new_wallet">+ New wallet</string>
