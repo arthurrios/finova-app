@@ -7,6 +7,7 @@ import com.arthurrios.finova.data.repo.FinanceRepository
 import com.arthurrios.finova.data.repo.ImportRepository
 import com.arthurrios.finova.domain.importer.ColumnRole
 import com.arthurrios.finova.domain.importer.CsvImportEngine
+import com.arthurrios.finova.domain.importer.Disposition
 import com.arthurrios.finova.domain.importer.pdf.PdfImportEngine
 import com.arthurrios.finova.domain.importer.DateFormatSpec
 import com.arthurrios.finova.domain.importer.ImportBatch
@@ -326,7 +327,11 @@ data class ImportUiState(
      */
     val hasNothingToShow: Boolean get() = plan == null && applying == null && finished == null
 
-    val needsSignDecision: Boolean get() = plan?.undecidedRows?.isNotEmpty() == true
+    /** A row still waiting for "money in or out?": once the user picks a direction, it is settled. */
+    fun isUndecided(row: ImportRow): Boolean =
+        row.disposition is Disposition.NeedsDecision && overrides.byFingerprint[row.fingerprint]?.type == null
+
+    val needsSignDecision: Boolean get() = plan?.undecidedRows?.any(::isUndecided) == true
 }
 
 /**
@@ -359,7 +364,8 @@ class ImportViewModel(
         viewModelScope.launch { imports.reconcileInterrupted() }
     }
 
-    suspend fun liveCount(batch: ImportBatch) = imports.liveCount(batch.uuid)
+    /** The batch's rows still in the ledger, as the user counts them (no hidden installment parents). */
+    suspend fun liveCount(batch: ImportBatch) = imports.visibleCount(batch.uuid)
 
     // ---- Reading a file ------------------------------------------------------------------------
 

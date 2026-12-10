@@ -2,6 +2,8 @@ package com.arthurrios.finova
 
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
+import android.graphics.Color
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -23,8 +25,15 @@ class MainActivity : FragmentActivity() {
         // splash shows the same picture, and a fade would dim the logo for a moment.
         installSplashScreen().setOnExitAnimationListener { it.remove() }
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The app is light only: keep dark bar icons even when the phone is in dark mode, or
+        // the status bar's white icons vanish on the light screens.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(LIGHT_NAV_SCRIM, LIGHT_NAV_SCRIM),
+        )
         if (isDebuggable() && savedInstanceState == null) DebugEntry.applyLaunchExtras(intent, appContainer)
+        // A debug route opens a screen without signing in: start the local account's catalog too.
+        if (debugStartRoute() != null) appContainer.categoryRepository()
         if (isDebuggable() && intent.getBooleanExtra("finova.debug.seed", false)) {
             lifecycleScope.launch { DebugSeeder.seedIfEmpty(appContainer.financeRepository(), appContainer.allocationRepository(), fx = appContainer.fx, categories = appContainer.categoryRepository()) }
         }
@@ -78,4 +87,9 @@ class MainActivity : FragmentActivity() {
     /** `--ez finova.debug.seed true` fills an empty database with sample data (debug builds). */
     private fun isDebuggable(): Boolean =
         DebugEntry.ENABLED && applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+    private companion object {
+        /** The scrim enableEdgeToEdge puts behind a light three-button navigation bar. */
+        val LIGHT_NAV_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+    }
 }

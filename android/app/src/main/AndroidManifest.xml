@@ -27,9 +27,12 @@
         <meta-data
             android:name="com.google.android.gms.ads.flag.OPTIMIZE_AD_LOADING"
             android:value="true" />
+        <!-- Portrait, as the iPhone app. Android 16+ ignores this on tablets and foldables
+             (sw600dp and up), so large screens still rotate freely. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:screenOrientation="portrait"
             android:launchMode="singleTop"
             android:theme="@style/Theme.Finova.Starting">
             <intent-filter>

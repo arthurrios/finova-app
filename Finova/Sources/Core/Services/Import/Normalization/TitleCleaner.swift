@@ -88,6 +88,10 @@ enum TitleCleaner {
                                 installmentHint: nil, strippedDocId: nil)
         }
 
+        // A currency sign left over from the amount column ("Loja X Parcela 3/10 R$"): never part of
+        // the name, and it would hide a trailing n/m marker.
+        text = stripCurrencySigns(text)
+
         // A leading date echo — Itaú repeats the day inside the description.
         text = text.replacingOccurrences(
             of: #"^\d{2}/\d{2}\s+"#, with: "", options: .regularExpression)
@@ -95,6 +99,7 @@ enum TitleCleaner {
         let installmentHint = extractInstallmentHint(&text)
         let strippedDocId = extractDocumentId(&text)
         let railHint = extractRailPrefix(&text)
+        text = stripLeadingTimestamp(text)
 
         text = text.trimmingCharacters(in: CharacterSet(charactersIn: " -–—·•:,;/"))
         text = recase(text)
@@ -144,6 +149,24 @@ enum TitleCleaner {
             text.removeSubrange(range)
         }
         return InstallmentHint(index: index, total: total)
+    }
+
+    /// Drops every standalone "R$" (with or without a sign): "Loja R$" → "Loja".
+    static func stripCurrencySigns(_ text: String) -> String {
+        let stripped = text.replacingOccurrences(
+            of: #"(?<!\S)[-−+]?R\$(?!\S)"#, with: " ", options: [.regularExpression, .caseInsensitive])
+        return stripped.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Banco do Brasil prints the Pix time in the description: "Enviado 02/05 14:51 Fulano",
+    /// "03/05 11:50 Fulano" (or "11:50 Fulano" once the date echo is gone). The time is not the
+    /// name; it goes when a name follows.
+    static func stripLeadingTimestamp(_ text: String) -> String {
+        let stripped = text.replacingOccurrences(
+            of: #"^(?:(?:enviad[oa]|recebid[oa])\s+)?(?:\d{2}/\d{2}\s+)?\d{2}:\d{2}\s+"#, with: "",
+            options: [.regularExpression, .caseInsensitive])
+        return stripped.trimmingCharacters(in: .whitespaces).isEmpty ? text : stripped
     }
 
     private static func extractDocumentId(_ text: inout String) -> String? {

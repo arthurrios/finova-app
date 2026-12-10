@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.arthurrios.finova.ui.categories.TransactionCategorySaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -137,7 +138,7 @@ fun AddTransactionSheet(
     }
 
     var title by rememberSaveable { mutableStateOf(editing?.draft?.title ?: "") }
-    var category by rememberSaveable { mutableStateOf(editing?.draft?.category) }
+    var category by rememberSaveable(stateSaver = TransactionCategorySaver) { mutableStateOf(editing?.draft?.category) }
     var mode by rememberSaveable { mutableStateOf(editing?.mode ?: AddMode.Normal) }
     var installments by rememberSaveable { mutableStateOf(editing?.installments?.takeIf { it > 0 }?.toString() ?: "") }
     // A foreign income is edited in its own money: the field shows the foreign amount.

@@ -48,7 +48,7 @@ enum StatementHeaderReader {
         let folded = lines.map { StatementTokens.fold($0.text) }
         let all = folded.joined(separator: "\n")
 
-        info.kind = all.contains("fatura") && all.contains("vencimento") ? .fatura : .extrato
+        info.kind = isFatura(lines, folded: folded) ? .fatura : .extrato
         info.bank = StatementBankDetector.detect(lines, pageOne: pageOne)
 
         if info.kind == .fatura, let card = firstMatch(#"(?:•|\*){2,}\s*(\d{4})"#, in: all) {
@@ -99,6 +99,17 @@ enum StatementHeaderReader {
                 info.interestCents = amount
             }
         }
+        // With no "Total a pagar" in the header, a fatura may print its total below the rows
+        // ("Total desta fatura R$ 1.234,56").
+        if info.kind == .fatura, info.totalDueCents == nil {
+            for (index, line) in lines.enumerated() where faturaTotalPrefixes.contains(where: folded[index].hasPrefix) {
+                let amounts = StatementTokens.trailingAmounts(line.words)
+                if amounts.count == 1, let amount = amounts.first?.cents {
+                    info.totalDueCents = abs(amount)
+                    break
+                }
+            }
+        }
         if info.periodStart == nil {
             for line in pageOne {
                 if StatementTokens.leadingDate(line.words.map(\.text)) != nil { break }
@@ -110,6 +121,25 @@ enum StatementHeaderReader {
             }
         }
         return info
+    }
+
+    // MARK: - Kind
+
+    /// A line that prints the bill's total. Folded text.
+    static let faturaTotalPrefixes = ["total desta fatura", "total da fatura", "total da sua fatura"]
+    /// A title that names a card bill. Read in the header part only: an extrato's rows say
+    /// "Pagamento Fatura de …" too.
+    private static let faturaTitles = ["fatura do cartao", "fatura de cartao", "fatura do seu cartao"]
+
+    /// Whether the statement is a card bill. Any bank: "fatura" with "vencimento" anywhere, or a
+    /// strong marker (a "Total desta fatura" line, a "Fatura do cartão" title before the first row).
+    /// "fatura" alone is never enough: a bill payment row in an extrato says it.
+    static func isFatura(_ lines: [StatementLine], folded: [String]) -> Bool {
+        let all = folded.joined(separator: "\n")
+        if all.contains("fatura") && all.contains("vencimento") { return true }
+        if folded.contains(where: { text in faturaTotalPrefixes.contains(where: text.hasPrefix) }) { return true }
+        let headerEnd = lines.firstIndex { StatementTokens.leadingDate($0.words.map(\.text)) != nil } ?? lines.count
+        return folded[..<headerEnd].contains { text in faturaTitles.contains(where: text.contains) }
     }
 
     // MARK: - Dates

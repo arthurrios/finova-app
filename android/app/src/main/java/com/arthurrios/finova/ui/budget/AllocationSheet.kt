@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.arthurrios.finova.ui.categories.TransactionCategorySaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,7 +96,7 @@ fun AllocationSheet(
     preselected: TransactionCategory? = null,
 ) {
     val available = remember(allocations, month) { Allocations.availableCategories(allocations, month) }
-    var category by rememberSaveable { mutableStateOf(editing?.category ?: preselected) }
+    var category by rememberSaveable(stateSaver = TransactionCategorySaver) { mutableStateOf(editing?.category ?: preselected) }
     var amount by rememberSaveable { mutableStateOf(editing?.allocated ?: 0L) }
     var repeating by rememberSaveable { mutableStateOf(false) }
     var endMonth by rememberSaveable { mutableStateOf<YearMonth?>(null) }

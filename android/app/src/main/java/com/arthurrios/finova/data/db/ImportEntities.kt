@@ -143,4 +143,8 @@ interface ImportDao {
 
     @Query("SELECT COUNT(*) FROM import_batch_rows r JOIN transactions t ON t.id = r.transaction_id WHERE r.batch_uuid = :uuid")
     suspend fun liveCount(uuid: String): Int
+
+    /** [liveCount] without the hidden parent of an installment series: the rows the user sees. */
+    @Query("SELECT COUNT(*) FROM import_batch_rows r JOIN transactions t ON t.id = r.transaction_id WHERE r.batch_uuid = :uuid AND NOT (t.has_installments = 1 AND t.parent_transaction_id IS NULL)")
+    suspend fun visibleCount(uuid: String): Int
 }

@@ -696,13 +696,19 @@
     <string name="history_title">Budget history</string>
 
     <!-- Statement import (iOS 1.6.0). -->
-    <string name="import_confirm_message">%d transaction(s) will be added to your ledger. You can undo this import later.</string>
+    <plurals name="import_confirm_message">
+        <item quantity="one">%d transaction will be added to your ledger. You can undo this import later.</item>
+        <item quantity="other">%d transactions will be added to your ledger. You can undo this import later.</item>
+    </plurals>
     <string name="import_confirm_ok">Add</string>
     <string name="import_confirm_title">Add these transactions?</string>
     <string name="import_discard_message">Nothing has been added yet. Your review will be lost.</string>
     <string name="import_discard_ok">Discard</string>
     <string name="import_discard_title">Discard this import?</string>
-    <string name="import_done_message">%d transaction(s) added.</string>
+    <plurals name="import_done_message">
+        <item quantity="one">%d transaction added.</item>
+        <item quantity="other">%d transactions added.</item>
+    </plurals>
     <string name="import_done_title">Import complete</string>
     <string name="import_error_apply_failed">The transactions could not be added.</string>
     <string name="import_error_batch_too_large">This import has %1$d rows; %2$d is the most that can be added at once. Try splitting the file.</string>
@@ -731,9 +737,9 @@
     <string name="import_format_spreadsheet">an Excel spreadsheet (.xlsx)</string>
     <string name="import_history_detail_rows">%1$d entries written (all installments included), %2$d still in your ledger</string>
     <string name="import_history_detail_skipped">%1$d skipped, %2$d could not be read</string>
-    <string name="import_history_empty">No imports yet.\nChoose a CSV export from your bank to bring your history in.</string>
+    <string name="import_history_empty">No imports yet.\nChoose a PDF statement, or a CSV or Excel export from your bank, to bring your history in.</string>
     <string name="import_history_footnote">Import history is kept on this phone only.</string>
-    <string name="import_history_pick_file">Choose a CSV file</string>
+    <string name="import_history_pick_file">Choose a file</string>
     <string name="import_history_status_applied">%1$d transactions · %2$s</string>
     <string name="import_history_status_cancelled">Cancelled</string>
     <string name="import_history_status_failed">Failed</string>
@@ -741,9 +747,15 @@
     <string name="import_history_status_rolled_back">Undone on %s</string>
     <string name="import_history_title">Import statement</string>
     <string name="import_history_undo">Undo import</string>
-    <string name="import_history_undo_confirm_message">This removes the %1$d transaction(s) still in your ledger from “%2$s”. Anything you edited afterwards is kept.</string>
+    <plurals name="import_history_undo_confirm_message">
+        <item quantity="one">This removes the %1$d transaction still in your ledger from “%2$s”. Anything you edited afterwards is kept.</item>
+        <item quantity="other">This removes the %1$d transactions still in your ledger from “%2$s”. Anything you edited afterwards is kept.</item>
+    </plurals>
     <string name="import_history_undo_confirm_title">Undo this import?</string>
-    <string name="import_history_undo_kept_edited">%d transaction(s) were kept because you edited them after importing.</string>
+    <plurals name="import_history_undo_kept_edited">
+        <item quantity="one">%d transaction was kept because you edited it after importing.</item>
+        <item quantity="other">%d transactions were kept because you edited them after importing.</item>
+    </plurals>
     <string name="import_history_undo_not_found">That import could not be found.</string>
     <string name="import_mapping_column_none">Not set</string>
     <string name="import_mapping_column_number">Column %d</string>
@@ -1031,6 +1043,8 @@
     <string name="fx_received_message">How much arrived in your account for %s?</string>
     <string name="fx_received_save">Save</string>
     <string name="fx_source_market">Market rate · %s</string>
+    <string name="fx_day_today">today</string>
+    <string name="fx_day_yesterday">yesterday</string>
     <string name="fx_details_market">Market rate</string>
     <string name="fx_fee_placeholder">Fee</string>
     <string name="fx_fee_accessibility">Fee percent</string>
@@ -1096,7 +1110,10 @@
     <string name="categories_hide">Hide</string>
     <string name="categories_show">Show</string>
     <string name="categories_delete">Delete</string>
-    <string name="categories_delete_inUse_title">%1$s is used %2$d times</string>
+    <plurals name="categories_delete_inUse_title">
+        <item quantity="one">%1$s is used once</item>
+        <item quantity="other">%1$s is used %2$d times</item>
+    </plurals>
     <string name="categories_delete_inUse_body">You can\'t delete a category that has transactions or budgets. Hide it instead? Your totals stay the same.</string>
     <string name="categories_unknown">Unknown category</string>
     <string name="categories_edit_nameIn_format">Name in %s</string>

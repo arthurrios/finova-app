@@ -55,6 +55,62 @@ class PdfImportEngineTest {
         assertEquals(LocalDate.of(2026, 12, 28), plan.rows[0].parsed!!.date)
     }
 
+    // ---- A fatura from a bank the importer does not know ----------------------------------------
+
+    /** Made-up card bill with no "Vencimento" line: only its title and its total say it is a fatura. */
+    private fun unknownFatura(title: String = "Banco Fake S.A. — Fatura do cartão", total: String = "Total desta fatura R$ 1.218,00") =
+        SyntheticPdf.build(
+            listOf(
+                SyntheticPdf.lines(
+                    title,
+                    "Titular: Fulano de Tal",
+                    "Data Lançamento Valor",
+                    "05/11 MERCADO FAKE R$ 100,00",
+                    "07/11 LOJA X PARCELA 3/10 R$ 120,00",
+                    "09/11 POSTO FAKE R$ 1.008,00",
+                    "12/11 ESTORNO LOJA Y R$ -10,00",
+                    total,
+                ),
+            ),
+        )
+
+    @Test fun anUnknownBanksFaturaIsReadAsAFatura() {
+        val plan = plan(unknownFatura())
+        assertEquals(StatementKind.Fatura, plan.document!!.kind)
+        // Charges are money out, the refund is money in.
+        assertEquals(listOf(-10_000L, -12_000L, -100_800L, 1_000L), plan.rows.map { it.parsed!!.signedCents })
+        assertEquals(listOf("Mercado Fake", "Loja X", "Posto Fake", "Estorno Loja Y"), plan.rows.map { it.parsed!!.title.title })
+        assertEquals(3 to 10, plan.rows[1].parsed!!.title.installmentHint)
+    }
+
+    @Test fun anUnknownBanksFaturaTotalIsChecked() {
+        val plan = plan(unknownFatura())
+        assertEquals(121_800L, plan.document!!.totalDueCents)
+        val check = plan.reconciliation!!.checks.single { it.kind == ReconciliationResult.CheckKind.TotalDue }
+        assertTrue(check.matches)
+    }
+
+    @Test fun aTotalLineAloneMarksAFatura() {
+        val plan = plan(unknownFatura(title = "Banco Fake S.A."))
+        assertEquals(StatementKind.Fatura, plan.document!!.kind)
+        assertEquals(-10_000L, plan.rows[0].parsed!!.signedCents)
+    }
+
+    @Test fun anExtratoWithABillPaymentRowStaysAnExtrato() {
+        // "Fatura" in a row and a card name in another is not a fatura (Banco do Brasil, C6).
+        val plan = plan(extrato("15/07 Pagamento Fatura de Fulano -150,00 850,00", "16/07 COMPRA CARTAO FAKE -8,00 842,00", "17/07 SALARIO FAKE +3.000,00 3.842,00"))
+        assertEquals(StatementKind.Extrato, plan.document!!.kind)
+        assertEquals(listOf(-15_000L, -800L, 300_000L), plan.rows.map { it.parsed!!.signedCents })
+        assertEquals(Disposition.StatementPayment, plan.rows[0].disposition)
+    }
+
+    @Test fun anExtratoTitledWithFaturaWordsInItsRowsStaysAnExtrato() {
+        val plan = plan(extrato("15/07 Fatura do cartao Fulano -50,00", "16/07 PADARIA FAKE R$ -8,00"))
+        assertEquals(StatementKind.Extrato, plan.document!!.kind)
+        assertEquals(listOf(-5_000L, -800L), plan.rows.map { it.parsed!!.signedCents })
+        assertEquals("Padaria Fake", plan.rows[1].parsed!!.title.title)
+    }
+
     @Test fun theSameRowsInAnotherFileHaveTheSameFingerprints() {
         val a = plan(extrato("15/07 MERCADO FAKE -12,50", "16/07 PADARIA FAKE -8,00"))
         val b = plan(extrato("15/07 MERCADO FAKE -12,50", "16/07 PADARIA FAKE -8,00", extraHeader = "Gerado em 02/08/2026"))

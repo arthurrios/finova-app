@@ -201,6 +201,23 @@ class ImportPlanningTest {
         assertFalse(cleaned.title.contains("3/12"))
     }
 
+    @Test fun aStrayCurrencySignLeavesTheTitle() {
+        // The amount column's "R$" left behind hid the n/m marker.
+        val cleaned = TitleCleaner.clean("LOJA X PARCELA 3/10 R$")
+        assertEquals("Loja X", cleaned.title)
+        assertEquals(3 to 10, cleaned.installmentHint)
+        assertEquals("Mercado Fake", TitleCleaner.clean("MERCADO R$ FAKE").title)
+        assertEquals("Loja Fake", TitleCleaner.clean("LOJA FAKE -R$").title)
+    }
+
+    @Test fun aLeadingPixTimestampLeavesTheTitle() {
+        assertEquals("Fulano De Tal", TitleCleaner.clean("Pix - Enviado 02/05 14:51 Fulano De Tal").title)
+        assertEquals("Fulano De Tal", TitleCleaner.clean("03/05 11:50 Fulano De Tal").title)
+        assertEquals("Fulano De Tal", TitleCleaner.clean("Enviado 02/05 14:51 Fulano De Tal").title)
+        // Nothing after the time: the text stays.
+        assertEquals("Enviado 02/05 14:51", TitleCleaner.clean("Enviado 02/05 14:51").title)
+    }
+
     @Test fun trailingDocumentNumberIsStrippedButKept() {
         val cleaned = TitleCleaner.clean("TRANSFERENCIA ENVIADA 123456789")
         assertEquals("123456789", cleaned.strippedDocId)

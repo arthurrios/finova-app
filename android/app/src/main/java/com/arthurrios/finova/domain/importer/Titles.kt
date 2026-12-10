@@ -64,6 +64,9 @@ object TitleCleaner {
         val original = text
         if (text.isEmpty()) return CleanedTitle("", raw)
 
+        // A currency sign left over from the amount column ("Loja X Parcela 3/10 R$"): never part of
+        // the name, and it would hide a trailing n/m marker.
+        text = stripCurrencySigns(text)
         // A leading date echo: Itaú repeats the day inside the description.
         text = text.replace(LeadingDayMonth, "")
         val installment = InstallmentHint.find(text)?.let { match ->
@@ -71,6 +74,9 @@ object TitleCleaner {
             val total = match.groupValues[2].toInt()
             if (total > 1 && index in 1..total) {
                 text = text.removeRange(match.range)
+                // What the marker leaves behind: "Loja - Parcela 3/10" → "Loja", as on iOS. The word
+                // is only dropped when something comes before it.
+                text = text.replace(InstallmentWord, "")
                 index to total
             } else {
                 null
@@ -84,6 +90,7 @@ object TitleCleaner {
             break
         }
         val rail = extractRail(text)?.also { text = it.second }?.first
+        text = stripLeadingTimestamp(text)
 
         text = text.trim { it in " -–—·•:,;/" }
         text = recase(text)
@@ -93,6 +100,23 @@ object TitleCleaner {
         return CleanedTitle(text, raw, rail, installment, docId)
     }
 
+    /** Drops every standalone "R$" (with or without a sign): "Loja R$" → "Loja". */
+    fun stripCurrencySigns(text: String): String =
+        text.replace(CurrencySign, " ").replace(Whitespace, " ").trim()
+
+    /**
+     * Banco do Brasil prints the Pix time in the description: "Enviado 02/05 14:51 Fulano", "03/05 11:50
+     * Fulano" (or "11:50 Fulano" once the date echo is gone). The time is not the name; it goes when a
+     * name follows.
+     */
+    fun stripLeadingTimestamp(text: String): String {
+        val stripped = text.replace(LeadingTimestamp, "")
+        return if (stripped.isBlank()) text else stripped.trim()
+    }
+
+    private val CurrencySign = Regex("""(?<!\S)[-−+]?R\$(?!\S)""", RegexOption.IGNORE_CASE)
+    private val LeadingTimestamp = Regex("""^(?:(?:enviad[oa]|recebid[oa])\s+)?(?:\d{2}/\d{2}\s+)?\d{2}:\d{2}\s+""", RegexOption.IGNORE_CASE)
+    private val InstallmentWord = Regex("""[\s\-–—·:|]+(?:parcela|parcelas|parc\.?)\s*$""", RegexOption.IGNORE_CASE)
     private val Whitespace = Regex("\\s+")
     private val LeadingDayMonth = Regex("""^\d{2}/\d{2}\s+""")
     private val InstallmentHint = Regex("""\s+(\d{1,2})\s*/\s*(\d{1,2})\s*$""")

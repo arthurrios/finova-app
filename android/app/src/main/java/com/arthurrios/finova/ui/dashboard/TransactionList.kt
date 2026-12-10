@@ -268,7 +268,9 @@ private fun RowContent(
                 .border(1.dp, FinovaColors.Gray300, RoundedCornerShape(CornerRadius.Medium)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(row.icon), contentDescription = null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(Spacing.S5))
+            // The category's own colour, as the picker shows it; a whole statement stays magenta.
+            val tint = if (isStatement) FinovaColors.MainMagenta else row.category.tint
+            Icon(painterResource(row.icon), contentDescription = null, tint = tint, modifier = Modifier.size(Spacing.S5))
         }
         Spacer(Modifier.width(Spacing.S4))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.S1)) {

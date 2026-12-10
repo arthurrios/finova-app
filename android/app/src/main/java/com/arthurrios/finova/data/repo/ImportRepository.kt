@@ -59,6 +59,9 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
 
     suspend fun liveCount(uuid: String): Int = dao.liveCount(uuid)
 
+    /** What the user sees of a batch still in the ledger: hidden installment parents left out. */
+    suspend fun visibleCount(uuid: String): Int = dao.visibleCount(uuid)
+
     /** Every card, deleted ones too: a fatura matches only live ones (plan §6.1). */
     suspend fun cards(): List<com.arthurrios.finova.domain.model.CreditCard> = db.creditCards().getAll().map { it.toModel() }
 
@@ -158,7 +161,8 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
                                 val t = resolve(row.transaction)
                                 val id = db.transactions().insert(t.toEntity())
                                 rowIds[row.tempId] = id
-                                written++
+                                // Counted as the user sees them: a series' hidden parent is not one.
+                                if (!(t.hasInstallments && t.parentTransactionId == null)) written++
                                 members += ImportBatchRowEntity(
                                     batchUuid = batch.uuid,
                                     transactionId = id,
@@ -309,7 +313,7 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
         for (entity in dao.batchesWithStatus(listOf(ImportBatchStatus.Applying.key, ImportBatchStatus.RollingBack.key))) {
             val batch = entity.toModel()
             if (batch.status == ImportBatchStatus.Applying) {
-                val live = dao.liveCount(batch.uuid)
+                val live = dao.visibleCount(batch.uuid)
                 dao.updateBatch(
                     batch.copy(status = ImportBatchStatus.Applied, rowsInserted = live, finishedAt = System.currentTimeMillis())
                         .withNote("Interrupted during apply; recovered $live row(s).").toEntity(entity.id),

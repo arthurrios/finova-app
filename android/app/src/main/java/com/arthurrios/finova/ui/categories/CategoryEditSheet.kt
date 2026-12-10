@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.arthurrios.finova.R
@@ -140,8 +142,8 @@ fun CategoryEditSheet(
             verticalArrangement = Arrangement.spacedBy(Spacing.S3),
             modifier = Modifier
                 .fillMaxWidth()
+                .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
                 .padding(horizontal = Spacing.S5, vertical = Spacing.S2),
         ) {
             Text(
@@ -164,20 +166,6 @@ fun CategoryEditSheet(
             if (defaultName != null) {
                 Text(stringResource(R.string.categories_edit_defaultName_format, defaultName), style = FinovaType.TextXS, color = FinovaColors.Gray500)
             }
-            error?.let { message ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(message, style = FinovaType.TextXS, color = FinovaColors.MainRed, modifier = Modifier.weight(1f))
-                    hiddenTwin?.let { twin ->
-                        TextButton(onClick = {
-                            scope.launch {
-                                runCatching { context.appContainer.categoryRepository().setHidden(twin, false) }
-                                    .onSuccess { onSaved(twin) }
-                            }
-                        }) { Text(stringResource(R.string.categories_error_showAgain), color = FinovaColors.MainMagenta) }
-                    }
-                }
-            }
-
             Label(R.string.categories_edit_icon)
             CategoryIconLibrary.groups.forEach { group ->
             Text(stringResource(group.title), style = FinovaType.TextXS, color = FinovaColors.Gray500)
@@ -210,11 +198,35 @@ fun CategoryEditSheet(
                 Text(stringResource(R.string.categories_edit_color_default), style = FinovaType.TextXS, color = FinovaColors.Gray500)
             }
 
+        }
+        // Pinned under the icon list, with the error beside it: at the end of the 180 icons the
+        // button slid off screen, and a refused save showed its reason out of sight at the top.
+        Column(
+            verticalArrangement = Arrangement.spacedBy(Spacing.S2),
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = Spacing.S5, vertical = Spacing.S3),
+        ) {
+            error?.let { message ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(message, style = FinovaType.TextXS, color = FinovaColors.MainRed, modifier = Modifier.weight(1f))
+                    hiddenTwin?.let { twin ->
+                        TextButton(onClick = {
+                            scope.launch {
+                                runCatching { context.appContainer.categoryRepository().setHidden(twin, false) }
+                                    .onSuccess { onSaved(twin) }
+                            }
+                        }) { Text(stringResource(R.string.categories_error_showAgain), color = FinovaColors.MainMagenta) }
+                    }
+                }
+            }
             FinovaButton(
                 text = stringResource(R.string.categories_save),
                 onClick = ::save,
                 loading = saving,
-                modifier = Modifier.fillMaxWidth().padding(top = Spacing.S3),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
@@ -262,7 +274,7 @@ fun DeleteCategoryFlow(category: TransactionCategory, onDone: () -> Unit) {
     inUse?.let { count ->
         AlertDialog(
             onDismissRequest = onDone,
-            title = { Text(stringResource(R.string.categories_delete_inUse_title, categoryName(category, CategoryCatalog.entry(category), context), count)) },
+            title = { Text(pluralStringResource(R.plurals.categories_delete_inUse_title, count, categoryName(category, CategoryCatalog.entry(category), context), count)) },
             text = { Text(stringResource(R.string.categories_delete_inUse_body)) },
             confirmButton = {
                 TextButton(onClick = {
