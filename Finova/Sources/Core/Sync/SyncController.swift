@@ -422,6 +422,8 @@ final class SyncController {
             return seed(rows: Int(args["rows"] ?? "") ?? 100)
         case "wipe-local":
             return wipeLocal()
+        case "forget-sync":
+            return forgetSync()
         case "seed-demo":
             return seedDemo()
         case "report":
@@ -484,6 +486,30 @@ final class SyncController {
 
     /// Debug only: removes this test account's synced rows and their sync state from THIS device,
     /// after a backup, without writing a delete clock (so nothing is sent as a delete).
+    /// Keeps the test account's data and forgets everything about syncing it: clocks, cloud
+    /// records, pull token. With the cloud wiped too, the next run is a device's very first upload.
+    private func forgetSync() -> (Bool, String) {
+        guard let account = testAccount() else { return (false, "not a test login") }
+        guard !isEnabled else { return (false, "turn sync off first") }
+        let db = DBHelper.shared
+        do {
+            try db.inTransaction {
+                for table in SyncFieldClocks.tables {
+                    db.runStatement("""
+                        DELETE FROM SyncFieldState WHERE tbl = ? AND uuid IN (SELECT uuid FROM \(table.local) WHERE user_id = ?);
+                        """, [table.wire, account])
+                }
+                db.runStatement("DELETE FROM SyncExtraFields;", [])
+                db.runStatement("DELETE FROM SyncCloudRecords;", [])
+                db.runStatement("DELETE FROM SyncState WHERE key LIKE ?;", ["sync_%:\(account)"])
+            }
+        } catch {
+            return (false, "\(error)")
+        }
+        cloud = nil
+        return (true, "sync state of the test account forgotten (data kept)")
+    }
+
     private func wipeLocal() -> (Bool, String) {
         guard let account = testAccount() else { return (false, "not a test login") }
         guard BackupService.shared.createBackup(tag: "pre-wipe-local") != nil else { return (false, "backup failed") }

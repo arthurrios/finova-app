@@ -112,6 +112,8 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
     private var outgoing: [CKRecord.ID: SyncChange] = [:]
     private var serverCopies: [CKRecord.ID: CKRecord] = [:]
     private var sendFailures: [CKRecord.ID: String] = [:]
+    /// The longest wait iCloud asked for on a refused record in the last send.
+    private var throttledFor: TimeInterval = 0
 
     /// The zone was deleted in iCloud (the user removed the app's iCloud data, or `wipe-cloud`).
     /// The next run sends every row again. Nothing local is deleted.
@@ -131,7 +133,32 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
 
     // MARK: - Waiting
 
+    /// iCloud answers "slow down" during a big upload or download (real run, 2026-12-11: rate
+    /// limited halfway through a 5,247-record first upload, and the run stopped). Wait the time it
+    /// asks for and try again, up to `throttleBudget` in all, so one run ends the job.
+    static let throttleBudget: TimeInterval = 300
+    static let throttleCodes: Set<CKError.Code> = [.requestRateLimited, .serviceUnavailable, .zoneBusy]
+
+    static func throttleDelay(_ error: Error) -> TimeInterval? {
+        guard let ck = error as? CKError, throttleCodes.contains(ck.code) else { return nil }
+        return min(max(ck.retryAfterSeconds ?? 5, 1), 60)
+    }
+
     private func wait<T>(_ work: @escaping @Sendable () async throws -> T) throws -> T {
+        var waited: TimeInterval = 0
+        while true {
+            do {
+                return try waitOnce(work)
+            } catch {
+                guard let delay = Self.throttleDelay(error), waited + delay <= Self.throttleBudget else { throw error }
+                logWarning("[Sync] iCloud asked to wait \(Int(delay)) s; trying again")
+                Thread.sleep(forTimeInterval: delay)
+                waited += delay
+            }
+        }
+    }
+
+    private func waitOnce<T>(_ work: @escaping @Sendable () async throws -> T) throws -> T {
         if Thread.isMainThread { throw CloudKitSyncError.onMainThread }
         let semaphore = DispatchSemaphore(value: 0)
         var result: Result<T, Error>!
@@ -259,12 +286,24 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         engine.state.add(pendingRecordZoneChanges: ids.map { .saveRecord($0) })
 
         // A conflict puts the record back in the queue with the merged copy; try a few times.
-        for _ in 0..<4 {
+        // A record iCloud refused with "slow down" goes back too: wait, then send again.
+        var conflictRounds = 0
+        var waited: TimeInterval = 0
+        while conflictRounds < 4 {
+            lock.withLock { throttledFor = 0 }
             try wait { try await engine.sendChanges() }
             let pending = Set(engine.state.pendingRecordZoneChanges.compactMap { change -> CKRecord.ID? in
                 if case .saveRecord(let id) = change { return id } else { return nil }
             })
             if pending.isDisjoint(with: ids) { break }
+            let delay = lock.withLock { throttledFor }
+            if delay > 0, waited + delay <= Self.throttleBudget {
+                logWarning("[Sync] iCloud asked to wait \(Int(delay)) s on some records; sending them again")
+                Thread.sleep(forTimeInterval: delay)
+                waited += delay
+            } else {
+                conflictRounds += 1
+            }
         }
         let failures = lock.withLock { () -> [String] in
             let left = ids.filter { outgoing[$0] != nil }
@@ -372,6 +411,10 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
                     syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
                 case .unknownItem:
                     systemFields.remove(id)
+                    syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
+                case let code where Self.throttleCodes.contains(code):
+                    let delay = Self.throttleDelay(failure.error) ?? 5
+                    lock.withLock { throttledFor = max(throttledFor, delay) }
                     syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
                 default:
                     lock.withLock { sendFailures[id] = "\(failure.error.code.rawValue) \(failure.error.localizedDescription)" }

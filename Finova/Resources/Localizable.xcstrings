@@ -18882,6 +18882,24 @@
         }
       }
     },
+    "sync.progress.startTitle": {
+      "comment": "Sync progress screen: title before anything is received or sent",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting to iCloud…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectando ao iCloud…"
+          }
+        }
+      }
+    },
     "sync.progress.title": {
       "comment": "Sync progress screen: title while data comes in",
       "extractionState": "manual",

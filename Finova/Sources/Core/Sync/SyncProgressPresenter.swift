@@ -31,12 +31,16 @@ struct SyncProgressPresenter {
         case .started(let first):
             firstSync = first
             visible = first
-            return visible ? display(title: "sync.progress.title", detail: "sync.progress.checking".localized) : nil
+            // "Connecting", not "Bringing": a device that only has data to save would see a
+            // download title first (real run, 2026-12-11).
+            return visible ? display(title: "sync.progress.startTitle", detail: "sync.progress.checking".localized) : nil
         case .downloading(let received):
             showIfNeeded(incoming: received)
-            return visible
-                ? counted(title: "sync.progress.title", format: "sync.progress.received".localized, count: received, total: nil)
-                : nil
+            guard visible else { return nil }
+            if received == 0 {
+                return display(title: "sync.progress.startTitle", detail: "sync.progress.checking".localized)
+            }
+            return counted(title: "sync.progress.title", format: "sync.progress.received".localized, count: received, total: nil)
         case .saving(let saved, let total):
             showIfNeeded(incoming: total)
             return visible

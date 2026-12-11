@@ -16,7 +16,9 @@ final class SyncProgressTests: XCTestCase {
     func testAFirstSyncShowsTheScreenFromTheStartToTheEnd() {
         var presenter = SyncProgressPresenter()
         let checking = presenter.handle(.started(firstSync: true))
-        XCTAssertEqual(checking?.title, "sync.progress.title".localized)
+        XCTAssertEqual(checking?.title, "sync.progress.startTitle".localized, "no download title before anything arrives")
+        XCTAssertEqual(presenter.handle(.downloading(received: 0))?.title, "sync.progress.startTitle".localized)
+        XCTAssertEqual(presenter.handle(.downloading(received: 1))?.title, "sync.progress.title".localized)
         XCTAssertNil(checking?.fraction, "no total yet: a spinner")
         XCTAssertNotNil(presenter.handle(.downloading(received: 5)))
         XCTAssertEqual(presenter.handle(.saving(saved: 3, total: 5))?.fraction ?? -1, 0.6, accuracy: 0.001)
