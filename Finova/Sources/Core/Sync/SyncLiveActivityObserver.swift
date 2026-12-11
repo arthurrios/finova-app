@@ -12,6 +12,7 @@
 
 import ActivityKit
 import Foundation
+import UIKit
 
 /// What the Live Activity should do next. Pure, so the show/hide rule is easy to test.
 struct SyncLiveActivityPlan {
@@ -167,19 +168,31 @@ final class SyncLiveActivityObserver: SyncActivityObserver {
     }
 
     #if DEBUG
-    /// Test builds only: plays a fake 40-second cloud move on this observer alone (no sync, no
-    /// data), to look at the lock screen and the Dynamic Island. Launch with `-syncLiveActivityDemo`.
+    /// Test builds only: plays a fake cloud move on this observer alone (no sync, no account, no
+    /// data), to look at the lock screen and the Dynamic Island. Launch with `-syncLiveActivityDemo`
+    /// (ends done) or `-syncLiveActivityDemo failed`. About 20 s of progress, then the last state
+    /// stays 60 s before the activity ends, so it can be photographed.
     private func playDemo() {
+        let args = ProcessInfo.processInfo.arguments
+        let fails = args.firstIndex(of: "-syncLiveActivityDemo").map { args.indices.contains($0 + 1) && args[$0 + 1] == "failed" } ?? false
+        // Keep the app running in the background, as a real sync does (track B).
+        DispatchQueue.main.async {
+            var task = UIBackgroundTaskIdentifier.invalid
+            task = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(task) }
+        }
         var state = SyncActivityState(place: "Google Drive", kind: .move, userStarted: true)
-        queue.asyncAfter(deadline: .now() + 3) { self.syncDidStart(state) }
         let total = 1_240
-        for second in 1...40 {
-            queue.asyncAfter(deadline: .now() + 3 + Double(second)) {
-                state.phase = second < 8 ? .downloading(received: second * 60)
-                    : .sending(sent: min(total, (second - 8) * 40), total: total)
-                if second == 40 { state.phase = .done; self.syncDidEnd(state) } else { self.syncDidProgress(state) }
+        queue.asyncAfter(deadline: .now() + 2) { self.syncDidStart(state) }
+        for step in 1...20 {
+            queue.asyncAfter(deadline: .now() + 2 + Double(step)) {
+                state.phase = step <= 4 ? .downloading(received: step * 150)
+                    : .sending(sent: min(total, (step - 4) * 80), total: total)
+                if step == 20 { state.phase = fails ? .failed(reason: "demo") : .done }
+                // Shown as progress so the last state stays on screen; the run ends 60 s later.
+                self.syncDidProgress(state)
             }
         }
+        queue.asyncAfter(deadline: .now() + 82) { self.syncDidEnd(state) }
     }
     #endif
 
