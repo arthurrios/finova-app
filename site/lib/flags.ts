@@ -6,3 +6,9 @@
  * The policy draft has its own switch: SHOW_SYNC_POLICY_DRAFT in lib/privacy.ts.
  */
 export const SYNC_LIVE = process.env.NEXT_PUBLIC_SYNC_LIVE === '1';
+
+/**
+ * ANDROID_V2_LIVE: turn on when Android 2.0 is in the Play Store. Android sends non-personalized ads
+ * (npa=1) and restricted data processing only from 2.0, so the site must not say so before then.
+ */
+export const ANDROID_V2_LIVE = process.env.NEXT_PUBLIC_ANDROID_V2_LIVE === '1';
