@@ -77,6 +77,9 @@ final class SyncController {
     private(set) var status: Status = .off
     private(set) var lastError: String?
     private(set) var lastReport: SyncRunReport?
+    /// The last 40 cloud runs, newest last, for the `runs` debug command: why each ran and what it
+    /// moved. Sync queue only.
+    private var runLog: [String] = []
     /// Sync queue only.
     private var clouds: [SyncPlace: any SyncTransport] = [:]
     private let placesKey = "debug.cloudSync.places"
@@ -526,6 +529,9 @@ final class SyncController {
             options.confirmDeletes = confirmDeletes
             options.shouldStop = { runner.shouldStop }
             let report = try session.run(options)
+            let stamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+            runLog.append("\(stamp) \(reason) \(place.rawValue): pulled \(report.pulledChanges), sent \(report.pushedChanges), own back \(report.ownUploadsReceived), rows changed here \(Dictionary(grouping: report.changed, by: \.table).mapValues(\.count).sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))")
+            if runLog.count > 40 { runLog.removeFirst(runLog.count - 40) }
             if report.status == .interrupted { lastOutcome.stoppedEarly = true }
             failed = cloud.accountChanged || report.status == .accountMismatch
             if store.longestWriteHold > 0.2 {
@@ -811,6 +817,8 @@ final class SyncController {
             setPlaces([to])
             clouds = [:]
             return (true, "place is \(to.rawValue) now; sync state forgotten (data kept)")
+        case "runs":
+            return (true, runLog.isEmpty ? "no runs yet" : runLog.joined(separator: "\n"))
         case "places":
             let lines = SyncPlace.allCases.map { place -> String in
                 let entry = health[place]
