@@ -43,8 +43,18 @@ class MainActivity : FragmentActivity() {
             )
         }
         if (savedInstanceState == null) readNotificationTap(intent)
+        com.arthurrios.finova.ui.theme.AppearancePreference.mode =
+            com.arthurrios.finova.ui.theme.AppearanceMode.fromKey(appContainer.settings.appearanceMode)
         setContent {
-            FinovaTheme {
+            val dark = com.arthurrios.finova.ui.theme.AppearancePreference.mode.isDark(androidx.compose.foundation.isSystemInDarkTheme())
+            // The bar icons follow the app's theme, which can differ from the phone's.
+            androidx.compose.runtime.LaunchedEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                    navigationBarStyle = if (dark) SystemBarStyle.dark(DARK_NAV_SCRIM) else SystemBarStyle.light(LIGHT_NAV_SCRIM, DARK_NAV_SCRIM),
+                )
+            }
+            FinovaTheme(darkTheme = dark) {
                 FinovaNavHost(
                     startRoute = debugStartRoute(),
                     notificationTarget = notificationTarget.value,

@@ -383,6 +383,10 @@
     <string name="settings_section_about">About</string>
     <string name="settings_section_account">Account</string>
     <string name="settings_currency">Currency</string>
+    <string name="settings_appearance">Theme</string>
+    <string name="settings_appearance_system">System</string>
+    <string name="settings_appearance_light">Light</string>
+    <string name="settings_appearance_dark">Dark</string>
     <string name="settings_currency_auto">Auto</string>
     <string name="settings_currency_picker_title">Select Currency</string>
     <string name="settings_currency_picker_message">Choose the currency for displaying amounts</string>

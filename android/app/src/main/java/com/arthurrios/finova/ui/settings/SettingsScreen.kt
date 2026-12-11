@@ -1,6 +1,7 @@
 package com.arthurrios.finova.ui.settings
 
 import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -94,6 +95,7 @@ fun SettingsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val activity = androidx.activity.compose.LocalActivity.current as? FragmentActivity
     var pickingCurrency by rememberSaveable { mutableStateOf(false) }
+    var pickingAppearance by rememberSaveable { mutableStateOf(false) }
     val deviceCurrency = remember { runCatching { java.util.Currency.getInstance(java.util.Locale.getDefault()).currencyCode }.getOrDefault("BRL") }
     val biometricName = stringResource(R.string.biometric_name)
     val promptTitle = stringResource(R.string.biometric_prompt_title)
@@ -130,6 +132,11 @@ fun SettingsScreen(
                 Section(stringResource(R.string.settings_section_preferences))
                 Row(Icons.Outlined.Payments, stringResource(R.string.settings_currency), onClick = { pickingCurrency = true }) {
                     Text(currencyLabel(state.currency, deviceCurrency), style = FinovaType.TextSM, color = FinovaColors.Gray500)
+                    Spacer(Modifier.width(Spacing.S2))
+                    Chevron()
+                }
+                Row(Icons.Outlined.Contrast, stringResource(R.string.settings_appearance), onClick = { pickingAppearance = true }) {
+                    Text(appearanceLabel(com.arthurrios.finova.ui.theme.AppearancePreference.mode), style = FinovaType.TextSM, color = FinovaColors.Gray500)
                     Spacer(Modifier.width(Spacing.S2))
                     Chevron()
                 }
@@ -207,6 +214,37 @@ fun SettingsScreen(
         }
     }
 
+    if (pickingAppearance) {
+        ModalBottomSheet(
+            onDismissRequest = { pickingAppearance = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = FinovaColors.Gray100,
+        ) {
+            Text(stringResource(R.string.settings_appearance), style = FinovaType.TitleSM, color = FinovaColors.Gray700,
+                modifier = Modifier.padding(start = Spacing.S6, end = Spacing.S6, bottom = Spacing.S3))
+            Column(Modifier.navigationBarsPadding().padding(bottom = Spacing.S4)) {
+                com.arthurrios.finova.ui.theme.AppearanceMode.entries.forEach { mode ->
+                    val selected = com.arthurrios.finova.ui.theme.AppearancePreference.mode == mode
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(selected = selected, role = Role.RadioButton) {
+                                viewModel.setAppearance(mode)
+                                pickingAppearance = false
+                            }
+                            .padding(horizontal = Spacing.S5, vertical = Spacing.S3),
+                    ) {
+                        RadioButton(selected = selected, onClick = null,
+                            colors = RadioButtonDefaults.colors(selectedColor = FinovaColors.MainMagenta))
+                        Spacer(Modifier.width(Spacing.S3))
+                        Text(appearanceLabel(mode), style = FinovaType.TextSM, color = FinovaColors.Gray700)
+                    }
+                }
+            }
+        }
+    }
+
     when (state.dialog) {
         SettingsDialog.BiometricNotEnrolled -> SimpleDialog(
             title = biometricName,
@@ -253,6 +291,13 @@ fun SettingsScreen(
         )
         null -> Unit
     }
+}
+
+@Composable
+private fun appearanceLabel(mode: com.arthurrios.finova.ui.theme.AppearanceMode): String = when (mode) {
+    com.arthurrios.finova.ui.theme.AppearanceMode.System -> stringResource(R.string.settings_appearance_system)
+    com.arthurrios.finova.ui.theme.AppearanceMode.Light -> stringResource(R.string.settings_appearance_light)
+    com.arthurrios.finova.ui.theme.AppearanceMode.Dark -> stringResource(R.string.settings_appearance_dark)
 }
 
 @Composable

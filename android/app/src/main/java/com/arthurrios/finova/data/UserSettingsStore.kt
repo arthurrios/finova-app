@@ -35,6 +35,11 @@ class UserSettingsStore(context: Context) {
         get() = prefs.getString(KEY_CURRENCY, CURRENCY_AUTO) ?: CURRENCY_AUTO
         set(value) = prefs.edit { putString(KEY_CURRENCY, value) }
 
+    /** The theme: "system" (default, follow the phone), "light" or "dark". Same values as iOS. */
+    var appearanceMode: String
+        get() = prefs.getString(KEY_APPEARANCE, "system") ?: "system"
+        set(value) = prefs.edit { putString(KEY_APPEARANCE, value) }
+
     val currencyCode: String
         get() = currencySetting.takeUnless { it == CURRENCY_AUTO }
             ?: runCatching { java.util.Currency.getInstance(java.util.Locale.getDefault()).currencyCode }.getOrNull()
@@ -108,6 +113,7 @@ class UserSettingsStore(context: Context) {
         const val KEY_HIDE_VALUES = "hide_values"
         const val KEY_CURRENCY = "currency_code"
         const val CURRENCY_AUTO = "auto"
+        const val KEY_APPEARANCE = "appearance_mode"
         const val KEY_DEFAULT_RULE = "default_business_day_rule"
     }
 }

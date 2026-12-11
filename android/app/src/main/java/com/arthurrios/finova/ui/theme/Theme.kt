@@ -54,10 +54,10 @@ private val FinovaTypography = Typography(
     labelLarge = FinovaType.ButtonMD,
 )
 
-/** Follows the phone's light/dark setting, like the iOS app. */
+/** Follows the phone's light/dark setting unless the user picked Light or Dark in Settings, like iOS. */
 @Composable
-fun FinovaTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    // FinovaColors reads this flag; a mode change recreates the activity, so the first frame is right.
+fun FinovaTheme(darkTheme: Boolean = AppearancePreference.mode.isDark(isSystemInDarkTheme()), content: @Composable () -> Unit) {
+    // FinovaColors reads this flag. A phone mode change recreates the activity; a Settings change recomposes.
     if (FinovaColors.isDark != darkTheme) FinovaColors.isDark = darkTheme
     MaterialTheme(
         colorScheme = if (darkTheme) darkScheme() else lightScheme(),

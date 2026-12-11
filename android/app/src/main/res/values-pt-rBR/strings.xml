@@ -374,6 +374,10 @@
     <string name="settings_section_about">Sobre</string>
     <string name="settings_section_account">Conta</string>
     <string name="settings_currency">Moeda</string>
+    <string name="settings_appearance">Tema</string>
+    <string name="settings_appearance_system">Sistema</string>
+    <string name="settings_appearance_light">Claro</string>
+    <string name="settings_appearance_dark">Escuro</string>
     <string name="settings_currency_auto">Automático</string>
     <string name="settings_currency_picker_title">Selecionar Moeda</string>
     <string name="settings_currency_picker_message">Escolha a moeda para exibir valores</string>
