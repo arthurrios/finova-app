@@ -123,13 +123,12 @@ enum SyncToastState: Equatable {
     case problem(String)
 }
 
-/// Decides when the toast shows. It shows only when a run really moves records, and never while
-/// the full progress screen is up: an empty 30 s check stays silent.
 /// One toast for a whole pass over every connected cloud (Arthur, 2026-12-11): "Syncing…" shows from
 /// the first cloud that brings in or sends something and stays up while the next cloud runs; "Synced"
 /// (or the failure) shows only when the last cloud ends. A cloud's own problem toast still shows at
-/// once, and then the pass ends with no second message over it. Thread-safe: clouds report from
-/// different threads.
+/// once; after it, the pass shows nothing more (a "Syncing…" over it would never hide). A pass that
+/// iOS stopped before every cloud ran says nothing: it hides a "Syncing…" it showed. Thread-safe:
+/// clouds report from different threads.
 final class SyncPassToast {
     private let lock = NSLock()
     private var tracker = SyncToastTracker()
@@ -141,6 +140,7 @@ final class SyncPassToast {
     /// reaches the tracker, so a toast the first cloud showed is not shown again.
     func handle(_ progress: SyncProgress, screenVisible: Bool) -> SyncToastState? {
         lock.withLock {
+            if problemShown { return nil }
             if case .started = progress {
                 if started { return nil }
                 started = true
@@ -159,12 +159,26 @@ final class SyncPassToast {
         }
     }
 
-    /// The pass ended: "Synced" or "failed", or nil when it never showed or a problem toast is up.
-    func finish() -> SyncToastState? {
-        lock.withLock { problemShown ? nil : tracker.finish(failed: anyFailed) }
+    enum Ending: Equatable {
+        /// Leave the toast as it is: it never showed, or a problem toast is up and hides itself.
+        case none
+        case show(SyncToastState)
+        /// Hide "Syncing…" with no message: iOS stopped the pass before every cloud ran.
+        case hide
+    }
+
+    /// The pass ended. `stoppedEarly`: a cloud did not run, so "Synced" would not be true.
+    func finish(stoppedEarly: Bool = false) -> Ending {
+        lock.withLock {
+            if problemShown { return .none }
+            guard let state = tracker.finish(failed: anyFailed) else { return .none }
+            return stoppedEarly ? .hide : .show(state)
+        }
     }
 }
 
+/// Decides when the toast shows. It shows only when a run really moves records, and never while
+/// the full progress screen is up: an empty 30 s check stays silent.
 struct SyncToastTracker {
     private(set) var shown = false
 

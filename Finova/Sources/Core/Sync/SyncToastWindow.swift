@@ -40,6 +40,12 @@ final class SyncToastWindow {
         }
     }
 
+    /// Hides the toast now, with no message. Main thread only.
+    func dismiss() {
+        hideTimer?.invalidate()
+        hide(after: 0)
+    }
+
     private func hide(after seconds: TimeInterval) {
         hideTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
             guard let self, let window = self.window, let pill = self.pill else { return }

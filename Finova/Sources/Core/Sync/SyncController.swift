@@ -388,7 +388,11 @@ final class SyncController {
         // "Syncing…" stays up until the last cloud ends, then "Synced" shows once.
         let passToast = SyncPassToast()
         defer {
-            if let shown = passToast.finish() { DispatchQueue.main.async { SyncToastWindow.shared.show(shown) } }
+            switch passToast.finish(stoppedEarly: skippedByStop) {
+            case .none: break
+            case .show(let shown): DispatchQueue.main.async { SyncToastWindow.shared.show(shown) }
+            case .hide: DispatchQueue.main.async { SyncToastWindow.shared.dismiss() }
+            }
         }
         for place in runList {
             // iOS asked the background run to stop: the next cloud waits for the resume task.

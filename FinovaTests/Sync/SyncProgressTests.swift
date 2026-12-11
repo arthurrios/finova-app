@@ -189,7 +189,7 @@ final class SyncProgressTests: XCTestCase {
         XCTAssertNil(toast.handle(.started(firstSync: false), screenVisible: false), "Drive starts")
         XCTAssertNil(toast.handle(.sending(sent: 0, total: 5), screenVisible: false), "not shown twice")
         XCTAssertNil(toast.cloudEnded(failed: false, problem: nil))
-        XCTAssertEqual(toast.finish(), .synced, "Synced shows once, after both")
+        XCTAssertEqual(toast.finish(), .show(.synced), "Synced shows once, after both")
     }
 
     func testThePassToastShowsWhenOnlyTheSecondCloudHasWork() {
@@ -198,7 +198,7 @@ final class SyncProgressTests: XCTestCase {
         XCTAssertNil(toast.cloudEnded(failed: false, problem: nil))
         _ = toast.handle(.started(firstSync: false), screenVisible: false)
         XCTAssertEqual(toast.handle(.downloading(received: 2), screenVisible: false), .syncing)
-        XCTAssertEqual(toast.finish(), .synced)
+        XCTAssertEqual(toast.finish(), .show(.synced))
     }
 
     func testAFailedCloudMakesThePassEndFailed() {
@@ -207,7 +207,7 @@ final class SyncProgressTests: XCTestCase {
         _ = toast.handle(.downloading(received: 2), screenVisible: false)
         XCTAssertNil(toast.cloudEnded(failed: true, problem: nil))
         XCTAssertNil(toast.cloudEnded(failed: false, problem: nil))
-        XCTAssertEqual(toast.finish(), .failed)
+        XCTAssertEqual(toast.finish(), .show(.failed))
     }
 
     func testAProblemToastIsNotCoveredAtTheEnd() {
@@ -216,7 +216,26 @@ final class SyncProgressTests: XCTestCase {
         _ = toast.handle(.downloading(received: 2), screenVisible: false)
         XCTAssertEqual(toast.cloudEnded(failed: true, problem: "Drive is full"), .problem("Drive is full"))
         XCTAssertNil(toast.cloudEnded(failed: false, problem: nil))
-        XCTAssertNil(toast.finish())
+        XCTAssertEqual(toast.finish(), .none)
+    }
+
+    func testNoSyncingCoversAProblemFromTheFirstCloud() {
+        let toast = SyncPassToast()
+        _ = toast.handle(.started(firstSync: false), screenVisible: false)
+        XCTAssertEqual(toast.cloudEnded(failed: true, problem: "iCloud is off"), .problem("iCloud is off"))
+        _ = toast.handle(.started(firstSync: false), screenVisible: false)
+        XCTAssertNil(toast.handle(.downloading(received: 40), screenVisible: false),
+                     "a Syncing… here would replace the problem and never hide")
+        XCTAssertNil(toast.cloudEnded(failed: false, problem: nil))
+        XCTAssertEqual(toast.finish(), .none, "the problem toast hides itself")
+    }
+
+    func testAStoppedPassHidesSyncingAndNeverSaysSynced() {
+        let toast = SyncPassToast()
+        _ = toast.handle(.started(firstSync: false), screenVisible: false)
+        XCTAssertEqual(toast.handle(.downloading(received: 5), screenVisible: false), .syncing)
+        XCTAssertNil(toast.cloudEnded(failed: false, problem: nil))
+        XCTAssertEqual(toast.finish(stoppedEarly: true), .hide, "Drive never ran")
     }
 
     func testAQuietPassShowsNothing() {
@@ -225,6 +244,7 @@ final class SyncProgressTests: XCTestCase {
         XCTAssertNil(toast.cloudEnded(failed: false, problem: nil))
         _ = toast.handle(.started(firstSync: false), screenVisible: false)
         XCTAssertNil(toast.cloudEnded(failed: false, problem: nil))
-        XCTAssertNil(toast.finish())
+        XCTAssertEqual(toast.finish(), .none)
+        XCTAssertEqual(toast.finish(stoppedEarly: true), .none, "nothing showed, nothing to hide")
     }
 }
