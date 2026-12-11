@@ -15,5 +15,8 @@ protocol SettingsViewModelDelegate: AnyObject {
   func didRequestReAuthentication()
   func didCompleteAccountDeletion()
   func didFailAccountDeletion(title: String, message: String)
+  /// The account is deleted, but its cloud copy is not (yet). Offer "Try again" and the steps to
+  /// delete it by hand (`manualSteps`).
+  func didFailCloudErase(title: String, message: String, manualSteps: String)
   func shouldShowLoading(_ show: Bool, message: String?)
 }

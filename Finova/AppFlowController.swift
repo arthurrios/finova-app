@@ -17,6 +17,16 @@ class AppFlowController {
         viewControllersFactory = ViewControllersFactory()
         setupAppRefreshObserver()
         CoachMarkCenter.shared.navigator = self
+        // The signed-in account was deleted on another device (its cloud "deleted" marker): sync is
+        // already off; sign out here too. This device's local data stays.
+        NotificationCenter.default.addObserver(
+            forName: .syncAccountDeletedElsewhere, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let account = note.userInfo?["account"] as? String,
+                  UIDUserDefaultsManager.shared.currentUserUID == account else { return }
+            AuthenticationManager.shared.signOut()
+            self?.logout()
+        }
     }
     
     // MARK: - startFlow

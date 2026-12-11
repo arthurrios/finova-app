@@ -317,6 +317,29 @@ extension SettingsViewController: SettingsViewModelDelegate {
     func didFailAccountDeletion(title: String, message: String) {
         showErrorAlert(title: title, message: message)
     }
+
+    func didFailCloudErase(title: String, message: String, manualSteps: String) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "settings.delete.account.cloud.retry".localized, style: .default) { [weak self] _ in
+            self?.viewModel.retryCloudErase()
+        })
+        alert.addAction(UIAlertAction(title: "settings.delete.account.cloud.manual".localized, style: .default) { [weak self] _ in
+            self?.showManualCloudEraseSteps(manualSteps)
+        })
+        present(alert, animated: true)
+    }
+
+    private func showManualCloudEraseSteps(_ steps: String) {
+        let alert = UIAlertController(
+            title: "settings.delete.account.cloud.manual.title".localized,
+            message: steps,
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "alert.ok".localized, style: .default) { [weak self] _ in
+            self?.viewModel.finishWithoutCloudErase()
+        })
+        present(alert, animated: true)
+    }
     
     func shouldShowLoading(_ show: Bool, message: String?) {
         if show, let message = message {

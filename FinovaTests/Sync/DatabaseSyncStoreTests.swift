@@ -684,6 +684,20 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertEqual(titles, [.text("Mine")])
     }
 
+    /// A device kept the rows of an account deleted on another device (it only signed out), some
+    /// still pending. A DIFFERENT login then signs in here: none of those rows is sent to its space.
+    func testPendingRowsOfADeletedAccountNeverReachTheNextLogin() throws {
+        UIDUserDefaultsManager.shared.currentUserUID = "deleted_account"
+        _ = try addTransaction(on: a, title: "Deleted account, pending")
+        UIDUserDefaultsManager.shared.currentUserUID = account
+        _ = try addTransaction(on: a, title: "New login")
+
+        _ = try a.sync(cloud)
+        let titles = cloud.rows.values.compactMap { $0.row.values["title"] }
+        XCTAssertEqual(titles, [.text("New login")])
+        XCTAssertFalse(a.store.dirtyChanges().contains { $0.values["title"] == .text("Deleted account, pending") })
+    }
+
     func testACloudOfAnotherAccountIsNotRead() throws {
         cloud.marker = "another_account"
         _ = try addTransaction(on: a, title: "Mine")
