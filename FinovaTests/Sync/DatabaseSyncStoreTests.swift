@@ -123,9 +123,9 @@ final class DatabaseSyncStoreTests: XCTestCase {
         }
         // A live series and a month of it whose pointer is dead.
         let rent = try addTransaction(on: a, title: "Rent")
-        set(rent, "is_recurring = 1, parent_transaction_id = NULL, series_period = 100")
+        set(rent, "is_recurring = 1, parent_transaction_id = NULL, series_period = 100, date = 1700000000, unadjusted_date = NULL")
         let lostRent = try addTransaction(on: a, title: "Rent")
-        set(lostRent, "is_recurring = 1, parent_transaction_id = 99999, parent_transaction_uuid = NULL, series_period = 200")
+        set(lostRent, "is_recurring = 1, parent_transaction_id = 99999, parent_transaction_uuid = NULL, series_period = 200, date = 1702592000, unadjusted_date = NULL")
         // A series head whose own pointer is dead, and one of its months.
         let gym = try addTransaction(on: a, title: "Gym")
         set(gym, "is_recurring = 1, parent_transaction_id = 88888, parent_transaction_uuid = NULL, series_period = 100")
@@ -173,13 +173,19 @@ final class DatabaseSyncStoreTests: XCTestCase {
         set(noMonth1, "is_recurring = 0, parent_transaction_id = 99998, parent_transaction_uuid = NULL, series_period = NULL, budget_month_date = NULL")
         let noMonth2 = try addTransaction(on: a, title: "Investimento")
         set(noMonth2, "is_recurring = 0, parent_transaction_id = 99997, parent_transaction_uuid = NULL, series_period = NULL, budget_month_date = NULL")
+        // A series whose head is dated in the orphan's calendar month: the ledger cleanup deletes any
+        // child dated in its head's month, whatever its slot.
+        let salary = try addTransaction(on: a, title: "Salário")
+        set(salary, "is_recurring = 1, parent_transaction_id = NULL, series_period = 100, date = 1700000000, unadjusted_date = NULL")
+        let headMonth = try addTransaction(on: a, title: "Salário")
+        set(headMonth, "is_recurring = 0, parent_transaction_id = 99996, parent_transaction_uuid = NULL, series_period = 900, date = 1700003600, unadjusted_date = NULL")
 
         _ = try a.sync(cloud)
         _ = try b.sync(cloud)
 
         for device in [a!, b!] {
             XCTAssertEqual(value(device, "parent_transaction_uuid", uuid: march) as? String, plan)
-            for uuid in [orphan, noMonth1, noMonth2] {
+            for uuid in [orphan, noMonth1, noMonth2, headMonth] {
                 XCTAssertNil(value(device, "parent_transaction_uuid", uuid: uuid), "stays a one-off row")
                 XCTAssertNotEqual(value(device, "is_deleted", uuid: uuid) as? Int, 1)
             }

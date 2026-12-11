@@ -3212,6 +3212,15 @@ class DBHelper {
                  WHERE id = \(cid)
                    AND COALESCE(series_period, budget_month_date) IS NOT NULL
                    AND NOT EXISTS (
+                       -- The head's own month: TransactionLedgerService.handleRecurringTransactionDuplicates
+                       -- deletes any child dated in the same calendar month as its head.
+                       SELECT 1 FROM Transactions h
+                        WHERE h.id = \(pid)
+                          AND (strftime('%Y-%m', h.date, 'unixepoch', 'localtime')
+                                 = strftime('%Y-%m', Transactions.date, 'unixepoch', 'localtime')
+                               OR COALESCE(h.series_period, h.budget_month_date)
+                                 = COALESCE(Transactions.series_period, Transactions.budget_month_date)))
+                   AND NOT EXISTS (
                        SELECT 1 FROM Transactions s
                         WHERE s.parent_transaction_id = \(pid) AND s.id <> \(cid)
                           AND (s.is_deleted IS NULL OR s.is_deleted = 0)
