@@ -105,6 +105,36 @@ final class WalletSplitTests: XCTestCase {
     XCTAssertEqual(wallets.splitParts(incomeId: income).first?.sourceMinor, 50_000, "the part is kept in US$")
   }
 
+  /// A converted part (like the BTG one) when the income's rate moves: its transfer is updated where
+  /// it is, and every amount matches a fresh quote at the new rate.
+  func testRepricedConvertedPartKeepsItsTransfer() throws {
+    let eur = try wallets.createWallet(name: "Wise", currency: "EUR", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+    try wallets.saveSplit(incomeId: income, parts: [
+      IncomeSplitPart(walletUuid: eur.uuid, sourceMinor: 50_000, rateMicros: 6_000_000, feeMinor: 100)])
+    let before = wallets.splitParts(incomeId: income).map(\.transferUuid)
+
+    XCTAssertTrue(db.runStatement("UPDATE Transactions SET amount = 2750000 WHERE id = ?;", [income]))  // 5,50
+    wallets.resyncSplits(incomeIds: [income])
+
+    let expected = WalletCostMath.quote(
+      sentMinor: 275_000, mainToWallet: true, marketRateMicros: 6_000_000,
+      costs: WalletCosts(fixedFeeMinor: 100, fixedFeeCurrency: "EUR"), walletCurrency: "EUR", mainCurrency: "BRL")
+    XCTAssertEqual(wallets.splitParts(incomeId: income).map(\.transferUuid), before, "same transfer")
+    XCTAssertEqual(db.queryRows("SELECT 1 AS k FROM WalletEntries WHERE is_deleted = 1;", []).count, 0)
+    XCTAssertEqual(db.queryRows("SELECT 1 AS k FROM Transactions WHERE is_deleted = 1;", []).count, 0)
+    XCTAssertEqual(legSum(), 275_000, "US$ 500 × 5,50")
+    let entry = try XCTUnwrap(wallets.splitEntries(incomeId: income).first)
+    XCTAssertEqual(entry.amountMinor, expected.netReceivedMinor)
+    XCTAssertEqual(entry.counterAmountMinor, 275_000)
+    XCTAssertEqual(entry.feeMainMinor, expected.feeMainMinor)
+    XCTAssertEqual(entry.iofMainMinor, expected.iofMainMinor)
+    XCTAssertEqual(entry.marketRateMicros, 6_000_000)
+    XCTAssertEqual(entry.rateMicros, FxMath.impliedRateMicros(
+      typedAmount: 275_000, fxAmount: expected.netReceivedMinor, fxDigits: 2, baseDigits: 2))
+    XCTAssertEqual(wallets.balance(walletUuid: eur.uuid), expected.netReceivedMinor)
+  }
+
   /// The legs of a split never count as spending, and they count as money out for "follows income".
   func testSplitLegsAreNotSpendingAndAreOutflowForFollowsIncome() throws {
     let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
