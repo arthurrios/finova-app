@@ -24,7 +24,7 @@ const pt = {
   locale: 'pt-BR',
   currency: 'BRL',
   meta: {
-    title: 'Nituva · Seu dinheiro, mês a mês',
+    title: 'Nituva · Gastos, cartão e parcelas, mês a mês',
     description:
       'Lance gastos, parcelas e faturas do cartão e veja quanto sobra no fim de cada mês. Seus lançamentos ficam no seu aparelho.',
   },
@@ -180,7 +180,7 @@ const en: Dict = {
   locale: 'en-US',
   currency: 'USD',
   meta: {
-    title: 'Nituva · Your money, month by month',
+    title: 'Nituva · Spending, cards and installments, month by month',
     description:
       'Add spending, installments and card statements, and see what is left at the end of each month. Your entries stay on your phone.',
   },

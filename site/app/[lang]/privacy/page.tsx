@@ -1,3 +1,4 @@
+import { pageMeta, fitSentences } from '@/lib/seo';
 import { HeroIn } from '@/components/HeroIn';
 import type { Metadata } from 'next';
 import { dicts, SITE_PUBLIC, type Lang } from '@/lib/content';
@@ -15,11 +16,11 @@ const NIGHT = { base: '#0F0F0F', colors: ['#DA4BDD', '#6E1F70', '#2D2D2D', '#B23
 export async function generateMetadata({ params }: { params: Promise<{ lang: string }> }): Promise<Metadata> {
   const { lang } = await params;
   const pt = lang === 'pt';
-  return {
+  return pageMeta({
+    lang, path: '/privacy', og: 'privacy',
     title: pt ? 'Política de privacidade · Nituva' : 'Privacy policy · Nituva',
-    alternates: { canonical: `/${lang}/privacy`, languages: { 'pt-BR': '/pt/privacy', en: '/en/privacy' } },
-    robots: SITE_PUBLIC ? { index: true, follow: true } : { index: false, follow: false },
-  };
+    description: pt ? 'O que o app Nituva coleta, por que coleta e quais são os seus direitos.' : 'What the Nituva app collects, why it collects it and what your rights are.',
+  });
 }
 
 const n = (t: string) => Number(/^(\d+)\./.exec(t)?.[1] ?? 0);

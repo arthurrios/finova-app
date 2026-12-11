@@ -76,7 +76,7 @@ export const SAFETY: Record<'pt' | 'en', SafetyCopy> = {
 
 export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
   pt: {
-    metaTitle: 'Seus dados · Nituva',
+    metaTitle: 'Privacidade: o que fica no seu celular · Nituva',
     h1: 'Por que seus dados financeiros estão seguros no Nituva',
     lead: (SYNC_LIVE ? 'Seus dados financeiros ficam no seu telefone, no iPhone e no Android, e só vão para a sua própria nuvem se você quiser. Aqui está o que fica, o que sai e por quê.' : 'Seus dados financeiros ficam no seu telefone, no iPhone e no Android. Aqui está o que fica, o que sai e por quê.'),
     stays: {
@@ -132,7 +132,7 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
     policy: 'Ler a política de privacidade completa',
   },
   en: {
-    metaTitle: 'Your data · Nituva',
+    metaTitle: 'Privacy: what stays on your phone · Nituva',
     h1: 'Why your financial data is safe with Nituva',
     lead: (SYNC_LIVE ? 'Your financial data stays on your phone, on iPhone and on Android, and goes to your own cloud only if you want. Here is what stays, what leaves and why.' : 'Your financial data stays on your phone, on iPhone and on Android. Here is what stays, what leaves and why.'),
     stays: {

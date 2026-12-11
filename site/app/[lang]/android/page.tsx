@@ -1,3 +1,4 @@
+import { pageMeta, fitSentences } from '@/lib/seo';
 import type { Metadata } from 'next';
 import { dicts, SITE_PUBLIC, type Lang } from '@/lib/content';
 import { ANDROID_PAGE } from '@/lib/android';
@@ -16,12 +17,7 @@ const NIGHT = { base: '#0F0F0F', colors: ['#DA4BDD', '#6E1F70', '#2D2D2D', '#B23
 export async function generateMetadata({ params }: { params: Promise<{ lang: string }> }): Promise<Metadata> {
   const { lang } = await params;
   const P = ANDROID_PAGE[lang === 'pt' ? 'pt' : 'en'];
-  return {
-    title: P.metaTitle,
-    description: P.lead,
-    alternates: { canonical: `/${lang}/android`, languages: { 'pt-BR': '/pt/android', en: '/en/android' } },
-    robots: SITE_PUBLIC ? { index: true, follow: true } : { index: false, follow: false },
-  };
+  return pageMeta({ lang, path: '/android', title: P.metaTitle, description: P.lead, og: 'android' });
 }
 
 /** Android closed test: why Google needs testers, the four steps (group, opt-in, install, 14 days), questions. */

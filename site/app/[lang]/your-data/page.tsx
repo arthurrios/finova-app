@@ -1,3 +1,4 @@
+import { pageMeta, fitSentences } from '@/lib/seo';
 import { SYNC_LIVE } from '@/lib/flags';
 import { Thread } from '@/components/Thread';
 import { HeroIn } from '@/components/HeroIn';
@@ -19,12 +20,7 @@ const NIGHT = { base: '#0F0F0F', colors: ['#DA4BDD', '#6E1F70', '#2D2D2D', '#B23
 export async function generateMetadata({ params }: { params: Promise<{ lang: string }> }): Promise<Metadata> {
   const { lang } = await params;
   const P = SAFETY_PAGE[lang === 'pt' ? 'pt' : 'en'];
-  return {
-    title: P.metaTitle,
-    description: P.lead,
-    alternates: { canonical: `/${lang}/your-data`, languages: { 'pt-BR': '/pt/your-data', en: '/en/your-data' } },
-    robots: SITE_PUBLIC ? { index: true, follow: true } : { index: false, follow: false },
-  };
+  return pageMeta({ lang, path: '/your-data', title: P.metaTitle, description: fitSentences(P.lead), og: 'your-data' });
 }
 
 const sv = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };

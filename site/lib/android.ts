@@ -5,7 +5,7 @@
  * LAWYER: the FAQ data answer is a privacy claim; it needs the lawyer's review before SITE_PUBLIC.
  * Testers join the Google Group, then opt in on Play. Links from the Android notes (2026-12-01).
  */
-export const TESTERS_GROUP_URL = 'https://groups.google.com/g/finova-testers';
+export const TESTERS_GROUP_URL = 'https://groups.google.com/g/finova-app-testers';
 export const PLAY_OPT_IN_URL = 'https://play.google.com/apps/testing/com.arthurrios.finova';
 
 type Step = { title: string; body: string; cta?: { label: string; href: string } };
@@ -17,7 +17,7 @@ type Page = {
 
 export const ANDROID_PAGE: Record<'pt' | 'en', Page> = {
   pt: {
-    metaTitle: 'Teste o Nituva no Android',
+    metaTitle: 'Nituva para Android: entre no teste · Nituva',
     kicker: 'Android',
     h1: 'Teste o Nituva no Android antes de todo mundo',
     lead: 'O Nituva para Android está em teste fechado no Google Play. Entre no teste, use o app e ajude a liberar o Nituva para todos.',
@@ -41,7 +41,7 @@ export const ANDROID_PAGE: Record<'pt' | 'en', Page> = {
     ],
   },
   en: {
-    metaTitle: 'Test Nituva on Android',
+    metaTitle: 'Nituva for Android: join the test · Nituva',
     kicker: 'Android',
     h1: 'Try Nituva on Android before everyone else',
     lead: 'Nituva for Android is in a closed test on Google Play. Join the test, use the app and help release Nituva to everyone.',

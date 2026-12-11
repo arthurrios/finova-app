@@ -1,3 +1,4 @@
+import { pageMeta, fitSentences } from '@/lib/seo';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { dicts, LANGS, SITE_PUBLIC, type Lang } from '@/lib/content';
@@ -28,12 +29,7 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
   const { lang, slug } = await params;
   const P = PAGES[slug]?.[lang as L];
   if (!P) return {};
-  return {
-    title: `${P.kicker} · Nituva`,
-    description: P.problem,
-    alternates: { canonical: `/${lang}/features/${slug}`, languages: { 'pt-BR': `/pt/features/${slug}`, en: `/en/features/${slug}` } },
-    robots: SITE_PUBLIC ? { index: true, follow: true } : { index: false, follow: false },
-  };
+  return pageMeta({ lang, path: `/features/${slug}`, title: `${P.kicker} · Nituva`, description: fitSentences(`${P.title}. ${P.problem}`).length >= 100 ? fitSentences(`${P.title}. ${P.problem}`) : fitSentences(P.problem), og: slug });
 }
 
 function Shot({ lang, name, alt, className = '', callouts = [], crop, anim }: { lang: string; name: string; alt: string; className?: string; callouts?: string[]; crop?: boolean; anim?: ShotAnimName }) {
