@@ -137,7 +137,6 @@ final class ViewControllersFactory: ViewControllersFactoryProtocol {
         return viewController
     }
     
-#if DEBUG
     func makeCloudSyncSettingsViewController(
         flowDelegate: CloudSyncSettingsFlowDelegate
     ) -> CloudSyncSettingsViewController {
@@ -147,7 +146,6 @@ final class ViewControllersFactory: ViewControllersFactoryProtocol {
             flowDelegate: flowDelegate
         )
     }
-#endif
 
     func makeNotificationHistoryViewController(
         flowDelegate: NotificationHistoryFlowDelegate

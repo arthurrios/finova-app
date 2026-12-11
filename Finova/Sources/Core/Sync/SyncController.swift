@@ -2,8 +2,9 @@
 //  SyncController.swift
 //  Finova
 //
-//  Runs iCloud sync in Debug builds only (cloud sync plan step 5). Not in Release: the whole file
-//  is inside `#if DEBUG`.
+//  Runs cloud sync (iCloud and Google Drive) in every build since 2.0 (Arthur, 2026-12-11: TestFlight
+//  builds must sync). Release builds sync the signed-in login once the user connects a cloud in
+//  Settings → Sync. The command file and the one-real-login opt-in below are Debug only.
 //
 //  Both clouds at once (Arthur, 2026-12-11): a device syncs with every connected cloud (`places`),
 //  one after the other on the sync queue. Each cloud has its own pull position and "sent" marks
@@ -11,17 +12,17 @@
 //  fails waits for its retry time; the other cloud goes on. All of it runs off the main thread.
 //
 //  Safety (docs/cloud-sync-e2e-test-plan.md section 1):
-//  - Off until the hidden switch is turned on (`enable` command).
-//  - Runs only when the signed-in Nituva login is a test login (email starts with `sync-test`).
-//    A real account never syncs from a Debug build.
-//  - Debug builds use CloudKit Development (`Finova/FinovaDebug.entitlements`).
+//  - Off until the user connects a cloud (Settings → Sync, or the `enable` command).
+//  - Debug builds: runs only for a test login (email starts with `sync-test`) or the one real
+//    login allowed on this device. Release builds: the signed-in login.
+//  - Debug builds use CloudKit Development (`Finova/FinovaDebug.entitlements`); Release and
+//    TestFlight use CloudKit Production (`Finova/Finova.entitlements`).
 //
 //  Test commands: a script writes one line into `Documents/sync-debug/command.txt`, for example
 //  `edit?table=transactions&uuid=…&field=amount&value=5000`. The app reads it within a second,
 //  runs it, and writes `result.json` (and `dump.json` / `cloud-dump.json`) next to it.
 //
 
-#if DEBUG
 import BackgroundTasks
 import CloudKit
 import CryptoKit
@@ -198,8 +199,11 @@ final class SyncController {
         // from the first screen on, not only once the run starts 2 s later.
         markFirstDownloadIfPending()
         let timer = DispatchSource.makeTimerSource(queue: queue)
+        #if DEBUG
+        // Test command channel (Debug only): a script writes Documents/sync-debug/command.txt.
         timer.schedule(deadline: .now() + 1, repeating: 1)
         timer.setEventHandler { [weak self] in self?.readCommandFile() }
+        #endif
         timer.resume()
         commandTimer = timer
 
@@ -319,12 +323,20 @@ final class SyncController {
 
     /// The account sync runs for: a test login, or the one real login opted in on this device.
     private func syncAccount() -> String? {
+        #if DEBUG
         if let test = testAccount() { return test }
         guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser,
               let allowed = defaults.string(forKey: realAccountOptInKey), allowed == user.uid,
               let uid = UIDUserDefaultsManager.shared.currentUserUID, uid == user.uid
         else { return nil }
         return uid
+        #else
+        // Release and TestFlight: the signed-in login syncs (after the user connects a cloud).
+        guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser,
+              let uid = UIDUserDefaultsManager.shared.currentUserUID, uid == user.uid
+        else { return nil }
+        return uid
+        #endif
     }
 
     private func testAccount() -> String? {
@@ -643,7 +655,7 @@ final class SyncController {
         return show
     }
 
-    // MARK: - Real login opt-in (test builds)
+    // MARK: - Real login opt-in (Debug builds; Release lets the signed-in login sync)
 
     /// The signed-in login may sync on this device (a test login, or a real one allowed here).
     var loginMaySync: Bool { syncAccount() != nil }
@@ -1126,6 +1138,9 @@ final class SyncController {
     /// allocations, cards, statements, wallets). Replaces the account's local data: only while sync
     /// is off, so nothing is sent until the test turns sync on.
     private func seedDemo() -> (Bool, String) {
+        #if !DEBUG
+        return (false, "Debug builds only")
+        #else
         guard let account = testAccount() else { return (false, "not a test login") }
         guard !isEnabled else { return (false, "turn sync off first (disable)") }
         // The demo seeder empties whole tables. Refuse when any row of another account is on
@@ -1152,6 +1167,7 @@ final class SyncController {
         DemoSeedGenerator.seed(for: account) { done.signal() }
         guard done.wait(timeout: .now() + 300) == .success else { return (false, "seed timed out") }
         return report()
+        #endif
     }
 
     /// Per table: live rows and a fingerprint of their values only (no clocks). The same report
@@ -1292,7 +1308,6 @@ private struct SimulatedCloudFailure: Error, CustomStringConvertible {
     let problem: SyncCloudProblem
     var description: String { "simulated \(problem.code)" }
 }
-#endif
 
 import Foundation
 
