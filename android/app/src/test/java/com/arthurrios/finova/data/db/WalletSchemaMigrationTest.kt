@@ -72,4 +72,25 @@ class WalletSchemaMigrationTest {
         }
         assertEquals(exported.size + indices.size, made.size)
     }
+
+    /** Every index that is new in 10 (on any table, old ones included) is made by the guard migration. */
+    @Test fun everyNewIndexIsMadeByTheGuard() {
+        fun indices(version: Int): Map<String, String> {
+            val json = File(dir, "$version.json").readText()
+            val entity = Regex("\"tableName\":\\s*\"([^\"]+)\"")
+            val index = Regex("\"name\":\\s*\"(index_[^\"]+)\",[^}]*?\"createSql\":\\s*\"([^\"]+)\"")
+            // Each index belongs to the table named last before it.
+            val tables = entity.findAll(json).map { it.range.first to it.groupValues[1] }.toList()
+            return index.findAll(json).associate { m ->
+                val table = tables.last { it.first < m.range.first }.second
+                m.groupValues[1] to m.groupValues[2].replace("\${TABLE_NAME}", table)
+            }
+        }
+        val old = indices(9)
+        val new = indices(10)
+        val made = Migration9To10.WALLET_TABLES + Migration9To10.TRANSACTIONS_INDEX
+        val added = new.filterKeys { it !in old }
+        assertTrue(added.keys.contains("index_transactions_wallet_transfer_uuid"))
+        for ((name, sql) in added) assertTrue("index $name is not made: $sql", sql in made)
+    }
 }

@@ -27,6 +27,7 @@ class Migration9To10(private val accountId: String) : Migration(9, 10) {
         if (!hasColumn(db, "transactions", "wallet_transfer_uuid")) {
             db.execSQL("ALTER TABLE transactions ADD COLUMN wallet_transfer_uuid TEXT")
         }
+        db.execSQL(TRANSACTIONS_INDEX)
     }
 
     companion object {
@@ -43,6 +44,10 @@ class Migration9To10(private val accountId: String) : Migration(9, 10) {
             "CREATE TABLE IF NOT EXISTS `currency_budget_allocations` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `uuid` TEXT NOT NULL, `currency` TEXT NOT NULL, `month` INTEGER NOT NULL, `category_key` TEXT NOT NULL, `amount` INTEGER NOT NULL, `is_recurring` INTEGER NOT NULL, `is_deleted` INTEGER NOT NULL)",
             "CREATE INDEX IF NOT EXISTS `index_currency_budget_allocations_currency_month` ON `currency_budget_allocations` (`currency`, `month`)",
         )
+
+        /** The index Room keeps on the new transactions column (a wallets-only 9 already has it). */
+        const val TRANSACTIONS_INDEX =
+            "CREATE INDEX IF NOT EXISTS `index_transactions_wallet_transfer_uuid` ON `transactions` (`wallet_transfer_uuid`)"
 
         fun hasColumn(db: SupportSQLiteDatabase, table: String, column: String): Boolean =
             db.query("PRAGMA table_info(`$table`)").use { c ->
