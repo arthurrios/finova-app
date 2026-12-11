@@ -137,6 +137,25 @@ final class DriveDiskCache: DriveFileCache, @unchecked Sendable {
     }
 }
 
+/// Where a device keeps the next number for its own change files. The list alone is not enough:
+/// Drive's list can lag behind a new file, and a number taken twice with different changes makes a
+/// device that already read the first file skip the second forever (real review, 2026-12-11).
+protocol DriveSeqStore: AnyObject {
+    func load() -> Int?
+    func save(_ next: Int)
+}
+
+/// The app's store: one UserDefaults number per space and device.
+final class UserDefaultsDriveSeqStore: DriveSeqStore {
+    private let key: String
+    init(space: String, device: String) { key = "sync.drive.nextSeq.\(space).\(device)" }
+    func load() -> Int? {
+        let value = UserDefaults.standard.integer(forKey: key)
+        return value > 0 ? value : nil
+    }
+    func save(_ next: Int) { UserDefaults.standard.set(next, forKey: key) }
+}
+
 final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
     static let maxChangesPerFile = 500
 
@@ -157,11 +176,14 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
     /// request, so a new device with a long history waits mostly on round trips.
     static let parallelDownloads = 6
     private let cache: DriveFileCache?
+    private let seqStore: DriveSeqStore?
 
-    init(api: DriveAPI, space: String, device: String, cache: DriveFileCache? = nil) {
+    init(api: DriveAPI, space: String, device: String, cache: DriveFileCache? = nil,
+         seqStore: DriveSeqStore? = nil) {
         self.api = api
         self.space = space
         self.device = device
+        self.seqStore = seqStore ?? (api is DriveRESTClient ? UserDefaultsDriveSeqStore(space: space, device: device) : nil)
         // The app keeps downloaded files on the device; tests pass their own cache or none.
         self.cache = cache ?? (api is DriveRESTClient ? DriveDiskCache(space: space) : nil)
     }
@@ -230,6 +252,12 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
         var blocked: Set<String> = []
         for entry in unread {
             if blocked.contains(entry.device) { continue }
+            // Two files with the same number (a retried upload, or a number taken twice): read both.
+            // Their changes carry clocks, so reading a change twice changes nothing.
+            if entry.seq == next[entry.device], entry.seq > (applied[entry.device] ?? 0) {
+                readable.append(entry)
+                continue
+            }
             guard entry.seq == (next[entry.device] ?? 0) + 1 else {
                 logWarning("[Sync] Drive file \(entry.seq) of device \(entry.device) waits for an earlier one")
                 blocked.insert(entry.device)
@@ -317,13 +345,19 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
                 data: Self.encodeLines(batch))
             seq += 1
             lock.withLock { nextSeq = seq }
+            seqStore?.save(seq)
             start += batch.count
         }
     }
 
     private func nextFileNumber() throws -> Int {
         let own = try api.list(properties: ["space": space, "kind": "changes", "device": device])
-        return (own.compactMap { $0.appProperties?["seq"].flatMap(Int.init) }.max() ?? 0) + 1
+        let numbers = own.compactMap { $0.appProperties?["seq"].flatMap(Int.init) }
+        // No file of this device at all: the space was emptied, so numbering starts over (as before;
+        // a kept high number would leave a new reader waiting for file 1 forever).
+        guard let highest = numbers.max() else { return 1 }
+        // The list can miss the newest files; the number this device kept never goes back.
+        return max(highest + 1, seqStore?.load() ?? 0)
     }
 
     // MARK: - Test panel

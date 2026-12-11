@@ -49,6 +49,13 @@ final class FakeDriveFolder: DriveAPI {
     }
 }
 
+/// An in-memory `DriveSeqStore`, shared by two cloud objects of one device to act as an app restart.
+final class MemoryDriveSeqStore: DriveSeqStore {
+    var next: Int?
+    func load() -> Int? { next }
+    func save(_ next: Int) { self.next = next }
+}
+
 /// An in-memory `DriveFileCache`.
 final class MemoryDriveCache: DriveFileCache {
     private let lock = NSLock()
@@ -300,5 +307,69 @@ final class DriveSyncCloudTests: XCTestCase {
         XCTAssertTrue(pause.reserve(10, now: now), "a longer ask adds only the extra 5 s")
         XCTAssertEqual(pause.waited, 10, accuracy: 0.001)
         XCTAssertFalse(pause.reserve(30, now: now), "past the budget: give up")
+    }
+
+    // MARK: - File numbers
+
+    private func numbers(of device: String) -> [Int] {
+        folder.files.filter { $0.appProperties?["device"] == device }
+            .compactMap { $0.appProperties?["seq"].flatMap(Int.init) }.sorted()
+    }
+
+    /// The list hides the newest file after an app restart: the device still takes a new number.
+    func testANumberIsNotTakenTwiceWhenTheListLags() throws {
+        let seqs = MemoryDriveSeqStore()
+        let a = device("aaaaaaaa")
+        let first = DriveSyncCloud(api: folder, space: account, device: "aaaaaaaa", seqStore: seqs)
+        let aFirst = Device(db: a.db, store: a.store, cloud: first, clock: a.clock)
+        _ = try add("One", on: aFirst); _ = try aFirst.sync()
+        _ = try add("Two", on: aFirst); _ = try aFirst.sync()
+        XCTAssertEqual(numbers(of: "aaaaaaaa"), [1, 2])
+
+        let newest = folder.files.first { $0.appProperties?["seq"] == "2" }!
+        folder.hidden = [newest.id]
+        let restarted = Device(db: a.db, store: a.store,
+                               cloud: DriveSyncCloud(api: folder, space: account, device: "aaaaaaaa", seqStore: seqs),
+                               clock: a.clock)
+        _ = try add("Three", on: restarted); _ = try restarted.sync()
+        folder.hidden = []
+        XCTAssertEqual(numbers(of: "aaaaaaaa"), [1, 2, 3], "file 2 is not written again")
+    }
+
+    /// Two files with the same number (a number taken twice before this fix, or a retried upload):
+    /// a reader takes the changes of both.
+    func testTwoFilesWithTheSameNumberAreBothRead() throws {
+        let a = device("aaaaaaaa"), b = device("bbbbbbbb")
+        let one = try add("One", on: a); _ = try a.sync()
+        let two = try add("Two", on: a); _ = try a.sync()
+        let newest = folder.files.first { $0.appProperties?["seq"] == "2" }!
+        folder.hidden = [newest.id]
+        // No kept number (the old app): the restarted device takes number 2 again.
+        let restarted = Device(db: a.db, store: a.store,
+                               cloud: DriveSyncCloud(api: folder, space: account, device: "aaaaaaaa"), clock: a.clock)
+        let three = try add("Three", on: restarted); _ = try restarted.sync()
+        folder.hidden = []
+        XCTAssertEqual(numbers(of: "aaaaaaaa"), [1, 2, 2])
+
+        _ = try b.sync()
+        for (uuid, title) in [(one, "One"), (two, "Two"), (three, "Three")] {
+            XCTAssertEqual(b.scalar("SELECT title FROM Transactions WHERE uuid = ?;", [uuid]) as? String, title)
+        }
+    }
+
+    /// The space was emptied: the device starts again at file 1, so a new reader is not left waiting.
+    func testAnEmptiedSpaceStartsAtFileOne() throws {
+        let seqs = MemoryDriveSeqStore()
+        let aDb = device("aaaaaaaa")
+        let a = Device(db: aDb.db, store: aDb.store,
+                       cloud: DriveSyncCloud(api: folder, space: account, device: "aaaaaaaa", seqStore: seqs),
+                       clock: aDb.clock)
+        _ = try add("One", on: a); _ = try a.sync()
+        for file in folder.files { try folder.delete(id: file.id) }
+        let restarted = Device(db: a.db, store: a.store,
+                               cloud: DriveSyncCloud(api: folder, space: account, device: "aaaaaaaa", seqStore: seqs),
+                               clock: a.clock)
+        _ = try add("Two", on: restarted); _ = try restarted.sync()
+        XCTAssertEqual(numbers(of: "aaaaaaaa").first, 1)
     }
 }
