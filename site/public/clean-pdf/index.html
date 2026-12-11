@@ -80,7 +80,8 @@ a { color: var(--magenta); }
 
 /* Nituva website look (site/app/globals.css): dark "night" hero, white cards on gray100, magenta-ink links. */
 body { background: var(--gray100); padding-block: 0 64px; }
-.topbar { max-width: 720px; margin: 0 auto; padding: 20px 0; }
+.topbar { max-width: 720px; margin: 0 auto; padding: 20px 0; display: flex; align-items: center; justify-content: space-between; }
+.topbar .lang { font-size: 15px; font-weight: 700; text-decoration: none; }
 .logo { display: inline-flex; align-items: center; gap: 10px; color: var(--gray700); text-decoration: none; font-weight: 900; font-size: 18px; }
 .logo-tile { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: #1c1c1c; }
 .hero { position: relative; overflow: hidden; isolation: isolate; color: #fff; background: #0F0F0F; border-radius: 20px; padding: 32px 24px; display: grid; gap: 12px; }
@@ -97,7 +98,7 @@ input[type=file], input[type=password], textarea, select { background: var(--gra
 .choice { background: #fff; }
 </style>
 
-<nav class="topbar"><a class="logo" href="/"><span class="logo-tile"><svg width="20" height="20" viewBox="0 0 144 144" aria-hidden="true"><polygon points="47,23 103,23 65,88 9,88" fill="#7A2F7C" stroke="#7A2F7C" stroke-width="9" stroke-linejoin="round"/><polygon points="94,55 136,55 96,120 40,120 52,95 67,95" fill="#DA4BDD" stroke="#DA4BDD" stroke-width="9" stroke-linejoin="round"/></svg></span>Nituva</a></nav>
+<nav class="topbar"><a class="logo" href="/"><span class="logo-tile"><svg width="20" height="20" viewBox="0 0 144 144" aria-hidden="true"><polygon points="47,23 103,23 65,88 9,88" fill="#7A2F7C" stroke="#7A2F7C" stroke-width="9" stroke-linejoin="round"/><polygon points="94,55 136,55 96,120 40,120 52,95 67,95" fill="#DA4BDD" stroke="#DA4BDD" stroke-width="9" stroke-linejoin="round"/></svg></span>Nituva</a><a class="lang" href="/clean-pdf/en" hreflang="en" lang="en">English</a></nav>
 <main>
   <header class="hero">
     <p class="kicker">Adicione seu banco ao Nituva</p>
@@ -177,7 +178,7 @@ input[type=file], input[type=password], textarea, select { background: var(--gra
 
   <section class="card" aria-labelledby="s4">
     <h2 id="s4">4. Mande o PDF limpo para nós</h2>
-    <p>Envie o PDF limpo para <a href="mailto:arthur.rios007@gmail.com?subject=Novo%20banco%20para%20o%20Nituva">arthur.rios007@gmail.com</a>. Diga o nome do banco e se é fatura do cartão ou extrato da conta.</p>
+    <p>Envie o PDF limpo para <a href="mailto:contact@nituva.com?subject=Novo%20banco%20para%20o%20Nituva">contact@nituva.com</a>. Diga o nome do banco e se é fatura do cartão ou extrato da conta.</p>
     <p class="hint">Mande só o PDF limpo, nunca o original. Usamos o arquivo só para ensinar o Nituva a ler o layout do seu banco.</p>
   </section>
   <section class="card" aria-labelledby="s5">
@@ -1570,35 +1571,6 @@ async function drawPages(n) {
   await Promise.all([drawPage(state.origDoc, n, $("cOrig")), drawPage(state.cleanDoc, n, $("cClean"))]);
 }
 
-function reportRows(r) {
-  const s = r.stats;
-  const rep = Object.entries(s.replaced).map(([k, v]) => `${k} ${v}`).join(", ") || "nenhum";
-  return [
-    ["Páginas", String(s.pages)],
-    ["Páginas sem texto", String(s.pagesWithoutText)],
-    ["Modo", r.fallback ? "versão simples (página nova)" : "no lugar (layout do banco)"],
-    ...(r.fallback ? [
-      ["Pedaços de texto", String(s.textPieces)],
-      ["Letras por pedaço (média)", String(s.averageCharsPerPiece)],
-      ["Pedaços de 1 letra", String(s.singleCharPieces)],
-      ["Pedaços girados", String(s.rotatedPieces)],
-    ] : [
-      ["Letras lidas", String(s.characters)],
-      ["Fontes", String(s.fonts)],
-      ["Lugares alterados no PDF", String(s.edits)],
-      ["Imagens removidas", String(s.imagesRemoved)],
-      ["Páginas de boleto/Pix limpas", String(s.paymentSlipPagesWiped)],
-    ]),
-    ["Trocas por regra", rep],
-    ["Vazamentos achados", String(r.leaksFound.length)],
-    ["Valores", r.amountMode === "random" ? "aleatórios" : "multiplicados"],
-    ["Palavras trocadas", String(s.wordsReplaced ?? 0)],
-    ["Linhas para ler", String(r.review.length)],
-    ["Saldos linha a linha (original)", `${r.chain.original.ok} de ${r.chain.original.checked}`],
-    ["Saldos linha a linha (limpo)", `${r.chain.clean.ok} de ${r.chain.clean.checked}`],
-    ["Refeitos", r.amounts ? `lançamentos ${r.amounts.rows}, saldos ${r.amounts.balances}, totais ${r.amounts.totals}, outros ${r.amounts.independent}, sinal trocado ${r.amounts.signFlips}` : "—"],
-  ];
-}
 
 async function showSource() {
   try { $("srcText").textContent = await (await fetch($("srcSel").value)).text(); }
@@ -1641,26 +1613,5 @@ $("save").addEventListener("click", async () => {
   hint.append(link);
 });
 
-// A fake bill for the "try it" button. Every value is made up.
-async function sampleFatura() {
-  const { PDFDocument, StandardFonts } = window.PDFLib;
-  const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const page = doc.addPage([595, 842]);
-  const t = (s, x, y, size = 10) => page.drawText(s, { x, y, size, font });
-  t("Banco Fictício S.A. — Fatura do cartão", 40, 800, 14);
-  t("Titular: Joana Exemplar Teste", 40, 770);
-  t("CPF: 987.654.321-00", 40, 755);
-  t("Endereço: Rua das Palmeiras Falsas, 123 — CEP 01234-567", 40, 740);
-  t("Cartão 5555 4444 3333 2222", 40, 725);
-  t("Agência 0001 Conta 123456-7", 40, 710);
-  t("Data", 40, 680, 9); t("Lançamento", 100, 680, 9); t("Valor", 450, 680, 9);
-  const rows = [["05/11", "MERCADO BOM PRECO", "123,45"], ["07/11", "LOJA X PARCELA 3/10", "100,00"],
-    ["09/11", "POSTO CENTRAL", "1.234,56"], ["12/11", "ESTORNO LOJA Y", "-20,01"]];
-  let y = 660;
-  for (const [d, desc, v] of rows) { t(d, 40, y); t(desc, 100, y); t("R$", 430, y); t(v, 450, y); y -= 16; }
-  t("Total desta fatura", 40, y - 20); t("R$", 430, y - 20); t("1.438,00", 450, y - 20);
-  return new Uint8Array(await doc.save());
-}
 </script>
 </body></html>

@@ -332,7 +332,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
         body: 'For these Brazilian banks, Nituva reads the card and bank account statement PDF and checks the total.',
         names: ['Nubank', 'Banco do Brasil', 'Caixa', 'C6 Bank'],
         note: 'Another bank? Nituva still tries to read the PDF, but it can make mistakes. You check and fix everything on the review screen before you import.',
-        invite: 'Want your bank on the list? Clean a PDF from your bank on our page and send it to us. The page swaps your data for fake data on your device, before you send anything. The page is in Portuguese.',
+        invite: 'Want your bank on the list? Clean a PDF from your bank on our page and send it to us. The page swaps your data for fake data on your device, before you send anything.',
         cta: 'Clean and send a PDF',
       },
       closing: 'dashboard',

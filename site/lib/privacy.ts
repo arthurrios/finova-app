@@ -26,7 +26,7 @@ export type Block = { t: 'p' | 'h3'; text: string } | { t: 'ul'; items: string[]
 export type Section = { title: string; blocks: Block[] };
 export type Policy = { title: string; updated: string; draft: boolean; sections: Section[] };
 
-export const CONTACT_EMAIL = 'arthur.rios007@gmail.com';
+export const CONTACT_EMAIL = 'contact@nituva.com';
 // Arthur approved this text to go live on 2026-12-11 (lawyer review still open; see the NEEDS LAWYER REVIEW notes).
 const DRAFT = false;
 
