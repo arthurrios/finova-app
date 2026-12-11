@@ -125,6 +125,46 @@ enum SyncToastState: Equatable {
 
 /// Decides when the toast shows. It shows only when a run really moves records, and never while
 /// the full progress screen is up: an empty 30 s check stays silent.
+/// One toast for a whole pass over every connected cloud (Arthur, 2026-12-11): "Syncing…" shows from
+/// the first cloud that brings in or sends something and stays up while the next cloud runs; "Synced"
+/// (or the failure) shows only when the last cloud ends. A cloud's own problem toast still shows at
+/// once, and then the pass ends with no second message over it. Thread-safe: clouds report from
+/// different threads.
+final class SyncPassToast {
+    private let lock = NSLock()
+    private var tracker = SyncToastTracker()
+    private var started = false
+    private var problemShown = false
+    private var anyFailed = false
+
+    /// The toast for this step, or nil to leave it as it is. Only the pass's first `.started`
+    /// reaches the tracker, so a toast the first cloud showed is not shown again.
+    func handle(_ progress: SyncProgress, screenVisible: Bool) -> SyncToastState? {
+        lock.withLock {
+            if case .started = progress {
+                if started { return nil }
+                started = true
+            }
+            return tracker.handle(progress, screenVisible: screenVisible)
+        }
+    }
+
+    /// One cloud ended. Its problem toast, if any, is the toast to show now.
+    func cloudEnded(failed: Bool, problem: String?) -> SyncToastState? {
+        lock.withLock {
+            if failed { anyFailed = true }
+            guard let problem else { return nil }
+            problemShown = true
+            return .problem(problem)
+        }
+    }
+
+    /// The pass ended: "Synced" or "failed", or nil when it never showed or a problem toast is up.
+    func finish() -> SyncToastState? {
+        lock.withLock { problemShown ? nil : tracker.finish(failed: anyFailed) }
+    }
+}
+
 struct SyncToastTracker {
     private(set) var shown = false
 

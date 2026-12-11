@@ -7,7 +7,7 @@
 //
 //  Both clouds at once (Arthur, 2026-12-11): a device syncs with every connected cloud (`places`),
 //  one after the other on the sync queue. Each cloud has its own pull position and "sent" marks
-//  (`DatabaseSyncStore(place:)`), its own health (`SyncCloudHealth`) and its own toast. A cloud that
+//  (`DatabaseSyncStore(place:)`), its own health (`SyncCloudHealth`). One toast covers the whole pass (`SyncPassToast`). A cloud that
 //  fails waits for its retry time; the other cloud goes on. All of it runs off the main thread.
 //
 //  Safety (docs/cloud-sync-e2e-test-plan.md section 1):
@@ -385,11 +385,16 @@ final class SyncController {
         // Settings → Sync and the Live Activity show every cloud of the pass, the waiting one too.
         SyncActivityHub.shared.plan(runList.map(\.displayName))
         defer { SyncActivityHub.shared.finishPlan() }
+        // "Syncing…" stays up until the last cloud ends, then "Synced" shows once.
+        let passToast = SyncPassToast()
+        defer {
+            if let shown = passToast.finish() { DispatchQueue.main.async { SyncToastWindow.shared.show(shown) } }
+        }
         for place in runList {
             // iOS asked the background run to stop: the next cloud waits for the resume task.
             if runner.shouldStop { lastOutcome.stoppedEarly = true; skippedByStop = true; break }
             let result = runPlace(place, account: account, reason: reason, userStarted: userStarted,
-                                  multi: targets.count > 1, confirmDeletes: confirmDeletes)
+                                  multi: targets.count > 1, confirmDeletes: confirmDeletes, toast: passToast)
             results.append((place, result.status, result.error))
             if let report = result.report { lastReports.append(report) }
         }
@@ -425,7 +430,7 @@ final class SyncController {
 
     /// One cloud's run. Never throws: a failure is recorded on that cloud only.
     private func runPlace(_ place: SyncPlace, account: String, reason: String, userStarted: Bool, multi: Bool,
-                          confirmDeletes: Bool) -> (status: Status, error: String?, report: SyncRunReport?) {
+                          confirmDeletes: Bool, toast: SyncPassToast) -> (status: Status, error: String?, report: SyncRunReport?) {
         let db = DBHelper.shared
         let cloud = currentCloud(place, account: account)
         let runner = backgroundRunner
@@ -450,13 +455,12 @@ final class SyncController {
             userStarted: userStarted))
         // The run and CloudKit's fetch callbacks report from different threads.
         var presenter = SyncProgressPresenter(place: cloud.placeName, check: runKind == .check)
-        var toast = SyncToastTracker()
         let presenterLock = NSLock()
         defer {
             updateHealth(place) { $0.running = false }
-            let generic = presenterLock.withLock { toast.finish(failed: failed) }
-            let shown: SyncToastState? = problemToast.map { .problem($0) } ?? generic
-            if let shown { DispatchQueue.main.async { SyncToastWindow.shared.show(shown) } }
+            if let shown = toast.cloudEnded(failed: failed, problem: problemToast) {
+                DispatchQueue.main.async { SyncToastWindow.shared.show(shown) }
+            }
             activity.finish(failure: failed ? (failure ?? "failed") : nil)
         }
         do {
@@ -486,10 +490,8 @@ final class SyncController {
                 self?.afterApply(changed, db: db)
             }
             let showProgress: (SyncProgress) -> Void = { progress in
-                let (display, toastState) = presenterLock.withLock {
-                    let display = presenter.handle(progress)
-                    return (display, toast.handle(progress, screenVisible: display != nil))
-                }
+                let display = presenterLock.withLock { presenter.handle(progress) }
+                let toastState = toast.handle(progress, screenVisible: display != nil)
                 DispatchQueue.main.async {
                     SyncProgressWindow.shared.update(display)
                     if let toastState { SyncToastWindow.shared.show(toastState) }
