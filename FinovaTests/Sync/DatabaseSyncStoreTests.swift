@@ -116,6 +116,37 @@ final class DatabaseSyncStoreTests: XCTestCase {
     /// Old data: repeat rows that point to a parent id that no longer exists. Before this fix they
     /// travelled with no parent, the other device took each one for a new series and made its
     /// months again. Now the sender fixes them first, and both devices read the same thing.
+    /// Budget months whose series head was deleted make no months on the device that has them (the
+    /// top-up only extends a row with no parent). They must not arrive elsewhere as open series
+    /// either: the other device extended them for years (real run, 2026-12-11: 141 rows).
+    func testBudgetMonthsWithADeadParentArriveAsOneOffs() throws {
+        func addAllocation(month: Int, parent: Int?, recurring: Int) -> String {
+            a.db.runStatement("""
+                INSERT INTO BudgetAllocations (month_date, category_key, allocated_amount, is_recurring, parent_allocation_id, user_id)
+                VALUES (?, 'clothing', 45500, ?, ?, ?);
+                """, [month, recurring, parent, account!])
+            return a.scalar("SELECT uuid FROM BudgetAllocations ORDER BY id DESC LIMIT 1;") as! String
+        }
+        func field(_ d: Device, _ column: String, _ uuid: String) -> Any? {
+            d.scalar("SELECT \(column) FROM BudgetAllocations WHERE uuid = ?;", [uuid])
+        }
+        // Two months of a series whose head (4898) is gone, and a live series for contrast.
+        let june = addAllocation(month: 1780272000, parent: 4898, recurring: 1)
+        let july = addAllocation(month: 1782864000, parent: 4898, recurring: 1)
+        let live = addAllocation(month: 1780272000, parent: nil, recurring: 1)
+
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+
+        for month in [june, july] {
+            XCTAssertNil(field(b, "parent_allocation_uuid", month))
+            XCTAssertEqual(field(b, "is_recurring", month) as? Int, 0, "a one-off month: no device extends it")
+            XCTAssertEqual(field(a, "is_recurring", month) as? Int, 0, "the sender reads the same")
+            XCTAssertNil(field(a, "parent_allocation_id", month), "no dead pointer is left")
+        }
+        XCTAssertEqual(field(b, "is_recurring", live) as? Int, 1, "a live series is left alone")
+    }
+
     func testRowsWithADeadParentPointerArriveLinkedOrAsOneOffs() throws {
         func id(_ uuid: String) -> Int { a.scalar("SELECT id FROM Transactions WHERE uuid = ?;", [uuid]) as! Int }
         func set(_ uuid: String, _ sql: String, _ bindings: [Any?] = []) {

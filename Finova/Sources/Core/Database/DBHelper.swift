@@ -3243,6 +3243,22 @@ class DBHelper {
             logWarning("[Series] Dead parent pointers: \(heads.count) series head(s) fixed, \(adopted) row(s) rejoined their series, \(rest.count) made one-off")
             TransactionRepository.invalidateCache()
         }
+
+        // 4. Budget allocations, same rule. The top-up here only extends a row with no parent, so a
+        //    row whose parent is gone makes no months here. It arrived elsewhere with no parent and
+        //    still recurring, and that device extended it for years (real two-device run,
+        //    2026-12-11: 141 allocations, R$ 83,030 of budget that no device had). It loses the dead
+        //    pointer and stops recurring; a row that others point to stays their bounded head.
+        let allocations = executeSyncUpdateCount("""
+            UPDATE BudgetAllocations SET parent_allocation_id = NULL, is_recurring = 0
+             WHERE (is_deleted IS NULL OR is_deleted = 0) AND user_id IS '\(userId.replacingOccurrences(of: "'", with: "''"))'
+               AND parent_allocation_id IS NOT NULL AND parent_allocation_id <> id
+               AND parent_allocation_uuid IS NULL
+               AND NOT EXISTS (SELECT 1 FROM BudgetAllocations x WHERE x.id = BudgetAllocations.parent_allocation_id);
+            """)
+        if allocations > 0 {
+            logWarning("[Series] Dead parent pointers: \(allocations) budget allocation(s) made one-off")
+        }
         return (heads.count, adopted, rest.count)
     }
 
