@@ -339,13 +339,23 @@ Open choice:
 - A) Silent push wakes the app; the app syncs, then shows a local notification with the full
   text. About 1.5 days. Limit: if the member swiped the app away, or iOS throttles silent
   pushes, the notice comes only when the app next opens or refreshes.
-- B) A, plus a visible push from the subscription that a Notification Service Extension
-  (a small helper that runs before iOS shows a push, even if the app is closed) rewrites into
-  the full text. About 3 days. Always arrives; one more target to build and test.
+- B) A, plus a visible push that a Notification Service Extension (a small helper that runs
+  before iOS shows a push, even if the app is closed) rewrites into the full text.
+  Limit: an extension can only change a visible push, not drop it, unless Apple grants the
+  `com.apple.developer.usernotifications.filtering` entitlement (on request, may say no).
+  Without it, B breaks the rules above: refused changes, "Notify me" OFF, my own other devices
+  and the first pull after join would still show a notice, and each change is its own push
+  (no summary). The extension also has about 30 s and little memory to fetch the change from
+  CloudKit, open the database through an app group and run `GroupChangeGuard`. About 3 days
+  plus Apple's answer.
+- **Pick (revised 2026-12-11): A now; ask Apple for the filtering entitlement in parallel; add B
+  only if Apple grants it.** A generic visible push ("Casa has changes") was rejected: it can
+  not be turned off per group or skip my own changes either.
 
-Drive groups: Google has no push to phones without a server. Android checks about every 15
+Drive groups: Google has no push to phones without a server. Android checks at most every 15
 minutes (WorkManager); iPhone when the app opens or iOS runs a background refresh. So Drive
-group notices can be late. Same text and rules.
+group notices can be late. Android: 15 minutes at best, often hours when the phone is idle
+(Doze, App Standby). Same text and rules.
 
 Device tests: G16 B adds a row -> A and C get one notice, B gets none. G17 B adds 6 rows offline,
 then syncs -> one summary. G18 A turns the switch off -> no notice. G19 a refused change -> no
