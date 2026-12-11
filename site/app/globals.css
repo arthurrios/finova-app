@@ -941,6 +941,8 @@ a.fm-item:hover { background: var(--gray100); }
 .policy-body { padding-top: 96px; }
 @media (min-width: 980px) { .policy-body { grid-template-columns: 260px minmax(0, 1fr); gap: 80px; } .policy-toc { position: sticky; top: 104px; } }
 .policy-toc { position: relative; padding-left: 16px; }
+/* Follows the scroll on wide screens. Must come after the rule above, which sets position: relative. */
+@media (min-width: 980px) { .policy-toc { position: sticky; top: 104px; } }
 .policy-toc-title { letter-spacing: 0.06em; }
 .policy-toc-bar { position: absolute; left: 0; top: 28px; bottom: 0; width: 2px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .policy-toc-bar i { position: absolute; inset: 0; background: var(--magenta); transform-origin: 0 0; transition: transform 120ms linear; }
