@@ -186,6 +186,7 @@ class AppFlowController {
 // MARK: - Common Navigation
 extension AppFlowController: CommonFlowDelegate {
     func navigateToDashboard() {
+        SyncController.shared.sessionOpen = true
         navigationController?.dismiss(animated: false)
         let dashboardViewController = viewControllersFactory.makeDashboardViewController(
             flowDelegate: self)
@@ -196,6 +197,7 @@ extension AppFlowController: CommonFlowDelegate {
 // MARK: - Splash
 extension AppFlowController: SplashFlowDelegate {
     func navigateToLogin() {
+        SyncController.shared.sessionOpen = false
         let viewController = viewControllersFactory.makeLoginViewController(flowDelegate: self)
         viewController.modalPresentationStyle = .overCurrentContext
         viewController.modalTransitionStyle = .crossDissolve
@@ -205,6 +207,7 @@ extension AppFlowController: SplashFlowDelegate {
     }
     
     func navigateDirectlyToDashboard() {
+        SyncController.shared.sessionOpen = true
         navigationController?.dismiss(animated: false)
         let viewController = viewControllersFactory.makeDashboardViewController(flowDelegate: self)
         navigationController?.pushViewController(viewController, animated: true)
@@ -428,6 +431,7 @@ extension AppFlowController: DashboardFlowDelegate, SettingsFlowDelegate, Profil
     }
     
     func logout() {
+        SyncController.shared.sessionOpen = false
         CoachMarkCenter.shared.stop()
         navigationController?.dismiss(animated: false)
         

@@ -27,7 +27,21 @@ final class SyncController {
     static let shared = SyncController()
 
     enum Status: String {
-        case off, idle, working, paused, error, needsConfirmation, accountMismatch, iCloudOff, notTestLogin
+        case off, idle, working, paused, error, needsConfirmation, accountMismatch, iCloudOff, notTestLogin, signedOut
+    }
+
+    /// True only while the app shows a signed-in screen. A Firebase session survives on the device
+    /// while the app shows its login screen (a new install, Face ID not passed, a logout in
+    /// progress), and sync must not run there: no screen over the login, and nothing written while
+    /// someone else may be signing in (real run, 2026-12-11: the sync screen showed on the login).
+    private let sessionLock = NSLock()
+    private var _sessionOpen = false
+    var sessionOpen: Bool {
+        get { sessionLock.withLock { _sessionOpen } }
+        set {
+            sessionLock.withLock { _sessionOpen = newValue }
+            if newValue { requestSync(reason: "signed in") }
+        }
     }
 
     private let queue = DispatchQueue(label: "com.finova.sync", qos: .utility)
@@ -151,6 +165,7 @@ final class SyncController {
     private func runNow(reason: String) {
         guard isEnabled else { status = .off; return }
         guard !isPaused else { status = .paused; return }
+        guard sessionOpen else { status = .signedOut; return }
         guard let account = testAccount() else {
             status = .notTestLogin
             lastError = "Sync runs only with a test login (\(testLoginPrefix)…)"
@@ -545,11 +560,31 @@ final class SyncController {
         // The balance the dashboard shows for today, and the start it counts from, so two devices
         // can be compared as text (real run, 2026-12-11: same data, different balance on screen).
         let start = UserDefaults.standard.object(forKey: BalanceHistoryStart.key(uid: account)) as? Int
-        let balance = TransactionLedgerService().balanceAsOf()
+        let ledger = TransactionLedgerService()
+        let balance = ledger.balanceAsOf()
+        // The same rows balanceAsOf counts, net per month, card bills apart from the rest.
+        let counted = start.flatMap { $0 == BalanceHistoryStart.allHistory ? nil : $0 }
+        let cutoff = Calendar.current.startOfDay(for: Date())
+        var byMonth: [Int: (rows: Int, bills: Int, n: Int)] = [:]
+        for tx in ledger.cashTransactionsForBalance() {
+            let day = Date(timeIntervalSince1970: TimeInterval(tx.dateTimestamp))
+            guard Calendar.current.startOfDay(for: day) <= cutoff,
+                  BalanceHistoryStart.counts(transactionMonthAnchor: day.monthAnchor, from: counted) else { continue }
+            let net = tx.type == .income ? tx.amount : -tx.amount
+            var m = byMonth[day.monthAnchor] ?? (0, 0, 0)
+            if tx.isCreditCardStatement == true { m.bills += net } else { m.rows += net }
+            m.n += 1
+            byMonth[day.monthAnchor] = m
+        }
+        let months = byMonth.keys.sorted().map { key -> String in
+            let m = byMonth[key]!
+            return "\(FxDay.string(from: Date(timeIntervalSince1970: TimeInterval(key))).prefix(7)) \(m.rows)/\(m.bills)/\(m.n)"
+        }
         var lines = ["all \(byTable.values.map(\.count).reduce(0, +)) rows, values fp \(Self.fingerprint(all))",
                      "balanceOffset \(offset)",
                      "balanceHistoryStart \(start.map(String.init) ?? "none")",
-                     "balanceToday \(balance)"]
+                     "balanceToday \(balance)",
+                     "balanceMonths rows/bills/count: " + months.joined(separator: ", ")]
         for table in byTable.keys.sorted() {
             lines.append("\(table) \(byTable[table]!.count) fp \(Self.fingerprint(byTable[table]!))")
         }
