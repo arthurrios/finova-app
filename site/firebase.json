@@ -30,8 +30,8 @@
       },
       {
         "source": "/privacidade",
-        "destination": "https://finova-privacy-policy.vercel.app/",
-        "type": 302
+        "destination": "/privacy",
+        "type": 301
       },
       {
         "source": "/privacy",
