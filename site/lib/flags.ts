@@ -2,7 +2,7 @@
  * SYNC_LIVE: ON since 2026-12-11 (Arthur: the sync feature is done). Build with NEXT_PUBLIC_SYNC_LIVE=0 to go back.
  * Off: the site reads exactly as before sync was announced ("em breve" / "coming soon", "no other copy").
  * On: sync is a 2.0 feature with Nituva Plus, with the first-sync screen and the cloud row on /your-data.
- * The policy draft has its own switch: SHOW_SYNC_POLICY_DRAFT in lib/privacy.ts.
+ * The policy has its own switch: SYNC_POLICY_MODE in lib/privacy.ts.
  */
 export const SYNC_LIVE = process.env.NEXT_PUBLIC_SYNC_LIVE !== '0';
 

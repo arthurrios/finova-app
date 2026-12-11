@@ -331,7 +331,9 @@ if (BANK_COUNT_LIVE) {
 // LGPD additions (legal bases, refusal of consent, objection, international transfer, contact channel) follow the
 // 2026-12-11 law-check note; each needs the lawyer's yes. Children's age (13 vs Brazil's 12 + ECA Digital) is left
 // as is: Arthur and the lawyer decide.
-const SHOW_SYNC_POLICY_DRAFT = false;
+// 'off': live policy unchanged. 'preview': sync text with the "Draft" banner (for the lawyer, never deploy).
+// 'live': sync text, no banner (only after the lawyer's yes, the account-delete fix and a real date in SYNC_PATCH).
+const SYNC_POLICY_MODE = 'off' as 'off' | 'preview' | 'live';
 
 type Patch = { updated: string; sections: Record<number, Block[]> };
 const SYNC_PATCH: Record<'pt' | 'en', Patch> = {
@@ -480,10 +482,11 @@ const SYNC_PATCH: Record<'pt' | 'en', Patch> = {
 };
 
 // Applies the sync version in place. Section 3 (index 2) gets the sync blocks first; the others are replaced.
-if (SHOW_SYNC_POLICY_DRAFT) {
+if (SYNC_POLICY_MODE !== 'off') {
   for (const l of ['pt', 'en'] as const) {
     const P = POLICY[l]; const patch = SYNC_PATCH[l];
-    P.updated = patch.updated; P.draft = true;
+    if (SYNC_POLICY_MODE === 'live' && /PUBLISH|PUBLICAÇÃO/.test(patch.updated)) throw new Error('privacy: set the real date in SYNC_PATCH before going live');
+    P.updated = patch.updated; P.draft = SYNC_POLICY_MODE === 'preview';
     for (const [k, blocks] of Object.entries(patch.sections)) {
       const i = Number(k);
       P.sections[i].blocks = i === 2 ? [...blocks, ...P.sections[i].blocks] : blocks;
