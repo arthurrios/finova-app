@@ -3,8 +3,8 @@ package com.arthurrios.finova.domain.sync
 /**
  * One sync run of one device: pull every page, check, apply, then send (cloud sync plan step 4).
  * Port of the iOS `SyncSession.swift`. Pure code over two interfaces: the local store (the Room
- * database in the app, memory in tests) and the cloud (Google Drive in a later step, a fake in
- * tests). Not wired to anything yet.
+ * database in the app, memory in tests) and the cloud (Google Drive: `DriveSyncCloud`; a fake in
+ * tests).
  *
  * - R2: nothing is sent before the first full pull is done; a stop in the middle of the pull
  *   resumes from the last applied page.
@@ -65,7 +65,29 @@ data class SyncRunOptions(
     /** Test hooks: act as if the app stopped after this many applied pages / sent batches. */
     val stopAfterPages: Int? = null,
     val stopAfterPushBatches: Int? = null,
+    /** The system is about to stop the work. The run ends at the next batch edge (iOS `shouldStop`). */
+    val shouldStop: () -> Boolean = { false },
 )
+
+/** Where a run is, for the progress notification (iOS `SyncProgress`). */
+sealed interface SyncProgress {
+    /** Started; [firstSync] = before the first full pull of this device. */
+    data class Started(val firstSync: Boolean) : SyncProgress
+    data class Downloading(val received: Int) : SyncProgress
+    data class Saving(val saved: Int, val total: Int) : SyncProgress
+    data class Sending(val sent: Int, val total: Int) : SyncProgress
+    data object Finished : SyncProgress
+}
+
+/**
+ * When the big progress shows (iOS `SyncProgressScreen`): a device's first sync, or a run that brings
+ * in more than 1,000 records. Day-to-day syncs show nothing.
+ */
+object SyncProgressScreen {
+    const val MIN_INCOMING = 1_000
+
+    fun shows(firstSync: Boolean, incoming: Int?): Boolean = firstSync || (incoming ?: 0) > MIN_INCOMING
+}
 
 data class SyncRunReport(
     var status: SyncRunStatus = SyncRunStatus.Ok,
@@ -73,6 +95,8 @@ data class SyncRunReport(
     var pulledPages: Int = 0,
     var pushedChanges: Int = 0,
     var deletesAwaitingConfirmation: Int = 0,
+    /** This device's own files read back right after the upload (iOS step 6). */
+    var ownUploadsReceived: Int = 0,
     /** Rows an inbound change wrote. The follow-up jobs (notifications, caches) ran for them. */
     val changed: MutableSet<SyncRowKey> = mutableSetOf(),
 )
@@ -86,6 +110,13 @@ class SyncSession(
     /** Runs the same follow-up jobs as a local edit: notification reconcile, cache reset, balances. */
     val onApplied: (Set<SyncRowKey>) -> Unit = {},
 ) {
+    /** Called on the sync thread as the run moves on. */
+    var onProgress: (SyncProgress) -> Unit = {}
+
+    /** True while step 6 runs: its download is part of the upload, not news for the user. */
+    @Volatile var receivingOwnUploads = false
+        private set
+
     fun run(options: SyncRunOptions = SyncRunOptions()): SyncRunReport {
         val report = SyncRunReport()
 
@@ -95,16 +126,34 @@ class SyncSession(
             return report
         }
 
+        onProgress(SyncProgress.Started(firstSync = !store.firstPullDone))
+        try {
+            runSteps(options, marker, report)
+        } finally {
+            onProgress(SyncProgress.Finished)
+        }
+        return report
+    }
+
+    private fun runSteps(options: SyncRunOptions, marker: String?, report: SyncRunReport) {
         // 1. Fetch every page first, so the checks below see the whole inbound batch.
         val pages = mutableListOf<SyncPullPage>()
         var token = store.pullToken
+        var received = 0
         do {
             val page = cloud.pull(token, pageSize)
             pages += page
             token = page.nextToken
+            received += page.changes.size
+            onProgress(SyncProgress.Downloading(received))
+            if (page.hasMore && options.shouldStop()) {
+                // Nothing saved yet: the pull position stays, the next run fetches these again.
+                report.status = SyncRunStatus.Interrupted
+                return
+            }
         } while (page.hasMore)
         report.pulledPages = pages.size
-        report.pulledChanges = pages.sumOf { it.changes.size }
+        report.pulledChanges = received
 
         // 2. Merge in memory, page by page.
         val working = mutableMapOf<SyncRowKey, SyncRowState>()
@@ -138,7 +187,7 @@ class SyncSession(
             store.takeBackup("pre-sync-deletes")
             report.status = SyncRunStatus.NeedsConfirmation
             report.deletesAwaitingConfirmation = deletes
-            return report
+            return
         }
         val changedRows = pageChanged.flatten().toSet().size
         if (!store.firstPullDone && liveRows > 0) {
@@ -148,21 +197,24 @@ class SyncSession(
         }
 
         // 4. Apply, one transaction per page, each with its pull position.
+        var saved = 0
         for ((index, page) in pages.withIndex()) {
             val isLast = index == pages.lastIndex
             store.commit(pageWrites[index], page.nextToken, store.firstPullDone || isLast)
             report.changed += pageChanged[index]
-            val stop = options.stopAfterPages
-            if (!isLast && stop != null && index + 1 >= stop) {
+            saved += page.changes.size
+            onProgress(SyncProgress.Saving(saved, received))
+            val testStop = options.stopAfterPages?.let { index + 1 >= it } ?: false
+            if (!isLast && (testStop || options.shouldStop())) {
                 onApplied(report.changed.toSet())
                 report.status = SyncRunStatus.Interrupted
-                return report
+                return
             }
         }
         if (report.changed.isNotEmpty()) onApplied(report.changed.toSet())
 
         // 5. Send. Only now: the first full pull is done.
-        if (!store.firstPullDone) return report
+        if (!store.firstPullDone) return
         if (marker == null) cloud.claim(store.account)
         val outbound = store.dirtyChanges()
         var batchCount = 0
@@ -170,14 +222,56 @@ class SyncSession(
             cloud.push(batch, clock.device)
             store.markSent(batch)
             report.pushedChanges += batch.size
+            onProgress(SyncProgress.Sending(report.pushedChanges, outbound.size))
             batchCount += 1
-            val stop = options.stopAfterPushBatches
-            if (stop != null && batchCount >= stop && report.pushedChanges < outbound.size) {
+            val testStop = options.stopAfterPushBatches?.let { batchCount >= it } ?: false
+            if ((testStop || options.shouldStop()) && report.pushedChanges < outbound.size) {
                 report.status = SyncRunStatus.Interrupted
-                return report
+                return
             }
         }
-        return report
+
+        // 6. Drive lists this device's own files too. Take them now, inside the upload step, so the
+        //    next run does not download what this device just wrote (iOS `takeOwnUploads`).
+        if (report.pushedChanges > 0 && !options.shouldStop()) {
+            receivingOwnUploads = true
+            try {
+                takeOwnUploads(report)
+            } finally {
+                receivingOwnUploads = false
+            }
+        }
+    }
+
+    /**
+     * Pulls what the cloud holds after this run's upload and keeps only pages that change nothing
+     * here. A page with a real change from another device is left unsaved, so the next run takes it
+     * with every check (delete brake, backups, follow-up jobs).
+     */
+    private fun takeOwnUploads(report: SyncRunReport) {
+        var token = store.pullToken
+        while (true) {
+            val page = cloud.pull(token, pageSize)
+            val writes = mutableListOf<SyncRowWrite>()
+            for (change in page.changes) {
+                val key = SyncRowKey(change.table, change.id)
+                val local = store.row(key)
+                val outcome = SyncFieldMerge.merge(local, change)
+                if (outcome.changesLocalRow || outcome.resend.isNotEmpty() || outcome.stampAndResend.isNotEmpty() ||
+                    outcome.rejected.isNotEmpty()
+                ) {
+                    return
+                }
+                if (outcome.adoptClock.isNotEmpty()) {
+                    writes += SyncRowWrite(key, SyncFieldMerge.applying(outcome, local, clock::next), emptySet(), emptySet())
+                }
+            }
+            page.changes.forEach { change -> change.clocks.values.forEach(clock::observe) }
+            store.commit(writes, page.nextToken, true)
+            report.ownUploadsReceived += page.changes.size
+            token = page.nextToken
+            if (!page.hasMore) return
+        }
     }
 
     /** After the user restored a backup and chose "All devices": the restored rows win everywhere. */

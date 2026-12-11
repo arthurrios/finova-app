@@ -1,0 +1,240 @@
+package com.arthurrios.finova.data.sync
+
+import android.content.Context
+import android.util.Log
+import androidx.room.InvalidationTracker
+import com.arthurrios.finova.AppContainer
+import com.arthurrios.finova.data.db.SyncDeviceId
+import com.arthurrios.finova.data.db.SyncFieldClocks
+import com.arthurrios.finova.domain.sync.DriveFileCache
+import com.arthurrios.finova.domain.sync.DriveSeqStore
+import com.arthurrios.finova.domain.sync.DriveSyncCloud
+import com.arthurrios.finova.domain.sync.HybridLogicalClockGenerator
+import com.arthurrios.finova.domain.sync.SyncNotificationPlan
+import com.arthurrios.finova.domain.sync.SyncProgress
+import com.arthurrios.finova.domain.sync.SyncRunOptions
+import com.arthurrios.finova.domain.sync.SyncRunStatus
+import com.arthurrios.finova.domain.sync.SyncSession
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import java.text.DateFormat
+import java.util.Date
+
+/**
+ * Runs Google Drive sync for the signed-in account. The Android side of the iOS `SyncController`,
+ * smaller: one cloud (Drive), and in this build only for test logins (`sync-test…`). A real login
+ * never syncs (Arthur's rule: no real account in tests).
+ *
+ * Runs happen in `SyncWorker` (WorkManager), one at a time. A run starts when the app comes to the
+ * front, a few seconds after a local edit, and from Settings → Sync → Sync now.
+ */
+class SyncController(private val context: Context, private val container: AppContainer) {
+    val auth = GoogleDriveAuth(context)
+    private val notification = SyncProgressNotification(context)
+    private val prefs = context.getSharedPreferences("sync_drive_state", Context.MODE_PRIVATE)
+    /** Own file numbers: never cleared, not even by a disconnect (a number taken twice is skipped by readers). */
+    private val seqPrefs = context.getSharedPreferences("sync_drive_seq", Context.MODE_PRIVATE)
+
+    data class Status(
+        val running: Boolean = false,
+        val progress: SyncProgress? = null,
+        val lastResult: String? = null,
+        val lastError: String? = null,
+        val deletesWaiting: Int = 0,
+    )
+
+    private val _status = MutableStateFlow(Status(lastResult = prefs.getString(KEY_LAST_RESULT, null)))
+    val status: StateFlow<Status> = _status.asStateFlow()
+
+    /** The account sync runs for: a test login only. */
+    fun syncAccount(): String? {
+        val user = container.authRepository.currentUser() ?: return null
+        return user.firebaseUid.takeIf { user.email.lowercase().startsWith(TEST_LOGIN_PREFIX) }
+    }
+
+    val isTestLogin: Boolean get() = syncAccount() != null
+
+    /** Asks for a run (it waits for the one going on, if any). */
+    fun requestSync(reason: String, confirmDeletes: Boolean = false) {
+        if (syncAccount() == null || !auth.isConnected) return
+        SyncWorker.enqueue(context, reason, confirmDeletes)
+    }
+
+    private var watched: Pair<String, InvalidationTracker.Observer>? = null
+
+    /** The app came to the front: watch local edits of this account and sync. */
+    fun onAppForeground() {
+        val account = syncAccount() ?: return
+        if (!auth.isConnected) return
+        if (watched?.first != account) {
+            val db = container.databases.forUser(account)
+            val observer = object : InvalidationTracker.Observer(SyncFieldClocks.tables.map { it.local }.toTypedArray()) {
+                override fun onInvalidated(tables: Set<String>) {
+                    // A run writes these tables too; its own writes are not an edit to send.
+                    if (!_status.value.running) SyncWorker.enqueueAfterEdit(context)
+                }
+            }
+            db.invalidationTracker.addObserver(observer)
+            watched = account to observer
+        }
+        requestSync("foreground")
+    }
+
+    /**
+     * One run. Called by `SyncWorker` on a background thread. [foreground] is called with the progress
+     * notification when the run becomes big (the worker keeps the process alive with it).
+     */
+    fun runOnce(
+        reason: String,
+        confirmDeletes: Boolean,
+        shouldStop: () -> Boolean,
+        foreground: (android.app.Notification) -> Unit,
+    ): Boolean {
+        val account = syncAccount() ?: return true
+        if (!auth.isConnected) return true
+        synchronized(this) {
+            _status.update { it.copy(running = true, progress = null, lastError = null) }
+            val plan = SyncNotificationPlan()
+            try {
+                val db = container.databases.forUser(account)
+                val store = RoomSyncStore(db, account, backup = { tag -> container.backupService().createBackup(db, tag) })
+                val device = SyncDeviceId.current(context)
+                val api = DriveRestClient(token = auth::accessToken, shouldKeepWaiting = { !shouldStop() })
+                val cloud = DriveSyncCloud(api, account, device, DriveDiskCache(context.cacheDir, account), PrefsSeqStore(seqPrefs, account, device))
+                val clock = HybridLogicalClockGenerator(device)
+                store.currentLocalClock()?.let(clock::observe)
+                val session = SyncSession(store, cloud, clock)
+                session.onProgress = { progress ->
+                    if (!session.receivingOwnUploads) {
+                        _status.update { it.copy(progress = progress) }
+                        when (val action = plan.progress(progress)) {
+                            is SyncNotificationPlan.Action.Show -> foreground(notification.build(action.content)).also { notification.show(action.content) }
+                            is SyncNotificationPlan.Action.End -> notification.showEnd(action.content)
+                            null -> Unit
+                        }
+                    }
+                }
+                val started = System.currentTimeMillis()
+                val report = session.run(SyncRunOptions(confirmDeletes = confirmDeletes, shouldStop = shouldStop))
+                if (report.status == SyncRunStatus.Ok && store.skippedRows.isEmpty() && report.changed.isNotEmpty()) {
+                    // Card statement totals are a local cache: bring them up to date for what arrived.
+                    runBlocking { container.financeRepository().settle() }
+                }
+                val line = "${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())} · ${report.status.wire} · " +
+                    "received ${report.pulledChanges}, sent ${report.pushedChanges}" +
+                    (if (store.skippedRows.isNotEmpty()) ", skipped ${store.skippedRows.size}" else "") +
+                    " · ${(System.currentTimeMillis() - started) / 1000}s ($reason)"
+                Log.i(TAG, "Sync: $line")
+                prefs.edit().putString(KEY_LAST_RESULT, line).apply()
+                _status.update {
+                    it.copy(
+                        running = false, progress = null, lastResult = line,
+                        deletesWaiting = if (report.status == SyncRunStatus.NeedsConfirmation) report.deletesAwaitingConfirmation else 0,
+                        lastError = if (report.status == SyncRunStatus.AccountMismatch) "This Drive space belongs to another account. Nothing was read or sent." else null,
+                    )
+                }
+                return report.status != SyncRunStatus.Interrupted
+            } catch (error: Throwable) {
+                Log.e(TAG, "Sync failed ($reason)", error)
+                plan.failed()?.let { if (it is SyncNotificationPlan.Action.End) notification.showEnd(it.content) }
+                _status.update { it.copy(running = false, progress = null, lastError = error.message ?: error.toString()) }
+                return false
+            }
+        }
+    }
+
+    /** Test screen: what the Drive space holds. Background thread. */
+    fun fileSummary(): String {
+        val account = syncAccount() ?: return "not a test login"
+        val device = SyncDeviceId.current(context)
+        val cloud = DriveSyncCloud(DriveRestClient(auth::accessToken), account, device)
+        val store = RoomSyncStore(container.databases.forUser(account), account)
+        return cloud.fileSummary() + "\nnot sent here: ${store.dirtyFieldCount()} fields, read position ${store.pullToken ?: "none"}"
+    }
+
+    /** Test screen: plays a fake big sync in the notification (like the iOS `-syncLiveActivityDemo`). */
+    fun playDemoNotification(scope: kotlinx.coroutines.CoroutineScope) {
+        scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val plan = SyncNotificationPlan(minUpdateMillis = 0)
+            val steps = buildList {
+                add(SyncProgress.Started(firstSync = true))
+                for (i in 0..5) add(SyncProgress.Downloading(i * 1_000))
+                for (i in 0..10) add(SyncProgress.Saving(i * 520, 5_200))
+                for (i in 0..4) add(SyncProgress.Sending(i * 30, 120))
+                add(SyncProgress.Finished)
+            }
+            for (step in steps) {
+                when (val action = plan.progress(step)) {
+                    is SyncNotificationPlan.Action.Show -> notification.show(action.content)
+                    is SyncNotificationPlan.Action.End -> notification.showEnd(action.content)
+                    null -> Unit
+                }
+                kotlinx.coroutines.delay(1_200)
+            }
+        }
+    }
+
+    fun disconnect() {
+        auth.disconnect()
+        DriveDiskCache.removeAll(context.cacheDir)
+        _status.update { Status() }
+        prefs.edit().remove(KEY_LAST_RESULT).apply()
+    }
+
+    companion object {
+        private const val TAG = "NituvaSync"
+        const val TEST_LOGIN_PREFIX = "sync-test"
+        private const val KEY_LAST_RESULT = "last_result"
+    }
+}
+
+/** Downloaded change files, one file each, in the app's cache folder (Android may empty it). */
+class DriveDiskCache(root: File, space: String) : DriveFileCache {
+    private val folder: File
+
+    init {
+        val safe = space.map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }.joinToString("")
+        val parent = File(root, "sync-drive")
+        folder = File(parent, safe)
+        // Copies of another login's files are of no use here.
+        parent.listFiles()?.filter { it.name != safe }?.forEach { it.deleteRecursively() }
+    }
+
+    private fun file(device: String, seq: Int, id: String) = File(folder, "$device~$seq~$id")
+
+    override fun data(device: String, seq: Int, id: String): ByteArray? = file(device, seq, id).takeIf { it.exists() }?.readBytes()
+
+    @Synchronized
+    override fun store(data: ByteArray, device: String, seq: Int, id: String) {
+        folder.mkdirs()
+        val target = file(device, seq, id)
+        val temp = File(folder, target.name + ".tmp")
+        temp.writeBytes(data)
+        temp.renameTo(target)
+    }
+
+    @Synchronized
+    override fun dropApplied(applied: Map<String, Int>) {
+        folder.listFiles()?.forEach { file ->
+            val parts = file.name.split("~", limit = 3)
+            val seq = parts.getOrNull(1)?.toIntOrNull() ?: return@forEach
+            if (seq <= (applied[parts[0]] ?: 0)) file.delete()
+        }
+    }
+
+    companion object {
+        fun removeAll(root: File) = File(root, "sync-drive").deleteRecursively()
+    }
+}
+
+/** The next number for this device's change files, per space and device (iOS: UserDefaults). */
+class PrefsSeqStore(private val prefs: android.content.SharedPreferences, space: String, device: String) : DriveSeqStore {
+    private val key = "nextSeq.$space.$device"
+    override fun load(): Int? = prefs.getInt(key, 0).takeIf { it > 0 }
+    override fun save(next: Int) { prefs.edit().putInt(key, next).commit() }
+}

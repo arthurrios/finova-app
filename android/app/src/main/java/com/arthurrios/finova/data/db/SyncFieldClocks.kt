@@ -98,7 +98,7 @@ object SyncFieldClocks {
 
     private const val NOW_MS = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"
 
-    private const val TICK = """UPDATE SyncClock SET
+    internal const val TICK = """UPDATE SyncClock SET
             last_ms = CASE WHEN $NOW_MS > last_ms THEN $NOW_MS
                            WHEN counter >= 65535 THEN last_ms + 1
                            ELSE last_ms END,
@@ -107,7 +107,7 @@ object SyncFieldClocks {
                            ELSE counter + 1 END
          WHERE id = 1;"""
 
-    private const val CLOCK = "(SELECT printf('%016d-%04x-%s', last_ms, counter, device) FROM SyncClock WHERE id = 1)"
+    internal const val CLOCK = "(SELECT printf('%016d-%04x-%s', last_ms, counter, device) FROM SyncClock WHERE id = 1)"
     private const val NOT_APPLYING = "(SELECT applying FROM SyncClock WHERE id = 1) = 0"
 
     /** A random v4 uuid in plain SQL, upper case like iOS. */

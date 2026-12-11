@@ -1154,4 +1154,32 @@
         <item quantity="one">%d transaction</item>
         <item quantity="other">%d transactions</item>
     </plurals>
+    <!-- Google Drive sync (test logins only in this build). Same words as the iOS Live Activity. -->
+    <string name="sync_channel_name">Sync progress</string>
+    <string name="sync_channel_description">Shows a big sync with Google Drive while it runs.</string>
+    <string name="sync_title_first">Syncing for the first time</string>
+    <string name="sync_title_catch_up">Syncing</string>
+    <string name="sync_title_done">Sync done</string>
+    <string name="sync_title_failed">Sync stopped</string>
+    <string name="sync_step_connecting">Connecting…</string>
+    <string name="sync_step_receiving">%1$s items received</string>
+    <string name="sync_step_saving">Saving %1$s of %2$s on this phone</string>
+    <string name="sync_step_sending">Sending %1$s of %2$s</string>
+    <string name="sync_step_done">Your data is up to date in %1$s.</string>
+    <string name="sync_step_failed">Nituva tries again later. Your data stays on this phone.</string>
+    <string name="sync_place_drive">Google Drive</string>
+    <string name="sync_settings_title">Sync</string>
+    <string name="sync_settings_subtitle">Google Drive · test logins only</string>
+    <string name="sync_settings_explainer">Your data goes to a hidden folder in your own Google Drive. Nituva can not see your other Drive files. An iPhone on the same login reads the same folder.</string>
+    <string name="sync_drive_connect">Connect Google Drive</string>
+    <string name="sync_drive_disconnect">Disconnect</string>
+    <string name="sync_drive_connected">Connected: %1$s</string>
+    <string name="sync_drive_not_connected">Not connected</string>
+    <string name="sync_now">Sync now</string>
+    <string name="sync_status_title">Status</string>
+    <string name="sync_status_never">No sync yet</string>
+    <string name="sync_test_tools">Test tools</string>
+    <string name="sync_test_files">Show Drive files</string>
+    <string name="sync_test_demo_notification">Play the progress notification</string>
+    <string name="sync_not_test_login">Sync is only on for test logins (sync-test…) in this build.</string>
 </resources>
