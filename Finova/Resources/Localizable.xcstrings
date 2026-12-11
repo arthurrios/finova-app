@@ -19054,6 +19054,23 @@
         }
       }
     },
+    "sync.toast.openHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the sync settings."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre os ajustes de sincronização."
+          }
+        }
+      }
+    },
     "sync.toast.syncing": {
       "extractionState": "manual",
       "localizations": {

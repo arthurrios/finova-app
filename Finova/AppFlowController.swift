@@ -188,6 +188,7 @@ extension AppFlowController: CommonFlowDelegate {
     func navigateToDashboard() {
         #if DEBUG
         SyncController.shared.sessionOpen = true
+        SyncToastWindow.shared.onTap = { [weak self] in self?.openSyncFromToast() }
         #endif
         navigationController?.dismiss(animated: false)
         let dashboardViewController = viewControllersFactory.makeDashboardViewController(
@@ -201,6 +202,7 @@ extension AppFlowController: SplashFlowDelegate {
     func navigateToLogin() {
         #if DEBUG
         SyncController.shared.sessionOpen = false
+        SyncToastWindow.shared.onTap = nil
         #endif
         let viewController = viewControllersFactory.makeLoginViewController(flowDelegate: self)
         viewController.modalPresentationStyle = .overCurrentContext
@@ -213,6 +215,7 @@ extension AppFlowController: SplashFlowDelegate {
     func navigateDirectlyToDashboard() {
         #if DEBUG
         SyncController.shared.sessionOpen = true
+        SyncToastWindow.shared.onTap = { [weak self] in self?.openSyncFromToast() }
         #endif
         navigationController?.dismiss(animated: false)
         let viewController = viewControllersFactory.makeDashboardViewController(flowDelegate: self)
@@ -439,6 +442,7 @@ extension AppFlowController: DashboardFlowDelegate, SettingsFlowDelegate, Profil
     func logout() {
         #if DEBUG
         SyncController.shared.sessionOpen = false
+        SyncToastWindow.shared.onTap = nil
         #endif
         CoachMarkCenter.shared.stop()
         navigationController?.dismiss(animated: false)
@@ -485,6 +489,16 @@ extension AppFlowController: DashboardFlowDelegate, SettingsFlowDelegate, Profil
         navigationController?.pushViewController(viewController, animated: true)
         #endif
     }
+
+    #if DEBUG
+    /// A tap on the sync toast opens Settings → Sync (Arthur, 2026-12-11). Not when it is already
+    /// open, and not over an open sheet: closing a sheet could lose what the user typed in it.
+    private func openSyncFromToast() {
+        guard let nav = navigationController, nav.presentedViewController == nil,
+              !(nav.topViewController is CloudSyncSettingsViewController) else { return }
+        navigateToCloudSyncSettings()
+    }
+    #endif
 }
 
 #if DEBUG

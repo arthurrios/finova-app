@@ -3,8 +3,9 @@
 //  Finova
 //
 //  The small "Syncing…" pill at the top of the screen, back from the old sync toast but on clear
-//  glass like the header buttons (Arthur, 2026-12-10). It never takes a touch: the app under it
-//  keeps working. `SyncToastTracker` decides when it shows.
+//  glass like the header buttons (Arthur, 2026-12-10). Only the pill itself takes a touch: a tap
+//  opens Settings → Sync, which shows each cloud's progress (Arthur, 2026-12-11). Every other touch
+//  goes through to the app below. `SyncToastTracker` decides when it shows.
 //
 
 import UIKit
@@ -15,8 +16,14 @@ final class SyncToastWindow {
     private var window: PassThroughWindow?
     private var pill: SyncToastPill?
     private var hideTimer: Timer?
+    /// Opens Settings → Sync. Set by the app once a session is open; nil means the pill takes no touch.
+    var onTap: (() -> Void)?
 
     private init() {}
+
+    @objc private func pillTapped() {
+        onTap?()
+    }
 
     /// Main thread only.
     func show(_ state: SyncToastState) {
@@ -63,6 +70,8 @@ final class SyncToastWindow {
 
         let pill = SyncToastPill()
         root.view.addSubview(pill)
+        pill.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(pillTapped)))
+        window.tappable = { [weak self, weak pill] in self?.onTap == nil ? nil : pill }
         NSLayoutConstraint.activate([
             pill.centerXAnchor.constraint(equalTo: root.view.centerXAnchor),
             pill.leadingAnchor.constraint(greaterThanOrEqualTo: root.view.leadingAnchor, constant: Metrics.spacing4),
@@ -80,9 +89,15 @@ final class SyncToastWindow {
     }
 }
 
-/// A window that lets every touch through to the app below.
+/// A window that lets every touch through to the app below, except a touch on the pill when
+/// tapping it does something.
 private final class PassThroughWindow: UIWindow {
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
+    var tappable: () -> UIView? = { nil }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let view = tappable(), !view.isHidden, view.alpha > 0.01 else { return nil }
+        return view.bounds.contains(view.convert(point, from: self)) ? view : nil
+    }
 }
 
 /// Internal (not private) so the screenshot test can draw it on the Sync screen.
@@ -103,7 +118,9 @@ final class SyncToastPill: UIView {
         }
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        isUserInteractionEnabled = false
+        // Takes a tap only through its window (see PassThroughWindow): the glass is not interactive.
+        isUserInteractionEnabled = true
+        background.isUserInteractionEnabled = false
 
         background.translatesAutoresizingMaskIntoConstraints = false
         background.clipsToBounds = true
@@ -135,7 +152,8 @@ final class SyncToastPill: UIView {
             widthAnchor.constraint(lessThanOrEqualToConstant: 340),
         ])
         isAccessibilityElement = true
-        accessibilityTraits = .updatesFrequently
+        accessibilityTraits = [.updatesFrequently, .button]
+        accessibilityHint = "sync.toast.openHint".localized
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
