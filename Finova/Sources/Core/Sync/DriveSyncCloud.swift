@@ -219,4 +219,25 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
     }
 
     func fileCount() throws -> Int { try api.list(properties: ["space": space]).count }
+
+    /// Test panel: per device, how many change files and their numbers (first-last, gaps listed).
+    func fileSummary() throws -> String {
+        let files = try api.list(properties: ["space": space])
+        var byDevice: [String: [Int]] = [:]
+        var owners = 0
+        for file in files {
+            if file.appProperties?["kind"] == "owner" { owners += 1; continue }
+            guard let device = file.appProperties?["device"],
+                  let seq = file.appProperties?["seq"].flatMap(Int.init) else { continue }
+            byDevice[device, default: []].append(seq)
+        }
+        var lines = ["\(files.count) files, \(owners) owner, this device \(device)"]
+        for (device, seqs) in byDevice.sorted(by: { $0.key < $1.key }) {
+            let sorted = seqs.sorted()
+            let missing = Set(1...(sorted.last ?? 1)).subtracting(sorted).sorted()
+            let doubles = sorted.count - Set(sorted).count
+            lines.append("\(device): \(sorted.count) files, \(sorted.first ?? 0)-\(sorted.last ?? 0), missing \(missing.prefix(10)), doubles \(doubles)")
+        }
+        return lines.joined(separator: "\n")
+    }
 }

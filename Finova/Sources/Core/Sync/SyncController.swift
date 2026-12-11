@@ -709,7 +709,8 @@ final class SyncController {
         guard testAccount() != nil else { return (false, "not a test login") }
         do {
             if let account = testAccount(), let drive = currentCloud(account: account) as? DriveSyncCloud {
-                return (true, "\(try drive.fileCount()) files on Google Drive")
+                let token = DatabaseSyncStore(db: .shared, account: account).pullToken ?? "none"
+                return (true, "\(try drive.fileSummary())\nread up to: \(token)")
             }
             let records = try CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared)).allRecords()
             let rows = records.sorted { ($0.table, $0.id) < ($1.table, $1.id) }.map {
