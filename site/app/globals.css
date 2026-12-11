@@ -946,8 +946,8 @@ a.fm-item:hover { background: var(--gray100); }
 .policy-toc-title { letter-spacing: 0.06em; }
 .policy-toc-bar { position: absolute; left: 0; top: 28px; bottom: 0; width: 2px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .policy-toc-bar i { position: absolute; inset: 0; background: var(--magenta); transform-origin: 0 0; transition: transform 120ms linear; }
-.policy-toc a[aria-current='location'] { color: var(--gray700); font-weight: 700; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 0 1px rgba(23, 23, 23, 0.05); }
-.policy-toc a[aria-current='location']::before { color: var(--magenta-ink); }
+.policy-toc a[data-on] { color: var(--gray700); font-weight: 700; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 0 1px rgba(23, 23, 23, 0.05); }
+.policy-toc a[data-on]::before { color: var(--magenta-ink); }
 @media (max-width: 979px) { .policy-toc { display: none; } }
 
 .policy-text { min-width: 0; }
