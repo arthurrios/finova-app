@@ -99,6 +99,19 @@ export default async function FeaturePage({ params }: { params: Promise<{ lang: 
           </ol>
         </section>
 
+        {P.banks && (
+          <section className="wrap fp-banks" aria-labelledby="fp-banks-title">
+            <h2 className="h2" id="fp-banks-title" data-th>{P.banks.title}</h2>
+            <p className="fp-banks-body">{P.banks.body}</p>
+            <ul className="fp-banks-list">{P.banks.names.map((n) => <li key={n}>{n}</li>)}</ul>
+            <p className="fp-banks-note">{P.banks.note}</p>
+            <div className="fp-banks-invite">
+              <p>{P.banks.invite}</p>
+              <a className="fp-banks-cta" href="/clean-pdf/">{P.banks.cta}</a>
+            </div>
+          </section>
+        )}
+
         <section className="fp-extras">
           <MeshGradient {...NIGHT} speed={0.4} />
           <div className="wrap">

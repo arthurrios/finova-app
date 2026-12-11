@@ -1,6 +1,6 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><base href="/clean-pdf/"></head><body><meta charset="utf-8">
 <title>Limpar um PDF de banco · Nituva</title>
-<meta name="claude:search" content="A page that cleans a bank statement or credit-card bill PDF on your own device before you share it for testing. You pick a PDF; it replaces names, document numbers and amounts with fake ones, keeps the bank layout, checks for leftovers, and saves a clean copy. Nituva website look: dark hero card, white cards and magenta buttons.">
+<meta name="claude:search" content="A page that cleans a bank statement or credit-card bill PDF on your own device before you send it to Nituva so it can support your bank. You pick a PDF; it replaces names, document numbers and amounts with fake ones, keeps the bank layout, checks for leftovers, and saves a clean copy. Nituva website look: dark hero card, white cards and magenta buttons.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 @font-face { font-family: Lato; src: url(/fonts/Lato-Regular.ttf) format("truetype"); font-weight: 400; font-display: swap; }
@@ -100,19 +100,15 @@ input[type=file], input[type=password], textarea, select { background: var(--gra
 <nav class="topbar"><a class="logo" href="/"><span class="logo-tile"><svg width="20" height="20" viewBox="0 0 144 144" aria-hidden="true"><polygon points="47,23 103,23 65,88 9,88" fill="#7A2F7C" stroke="#7A2F7C" stroke-width="9" stroke-linejoin="round"/><polygon points="94,55 136,55 96,120 40,120 52,95 67,95" fill="#DA4BDD" stroke="#DA4BDD" stroke-width="9" stroke-linejoin="round"/></svg></span>Nituva</a></nav>
 <main>
   <header class="hero">
-    <p class="kicker">Teste da fatura em PDF</p>
+    <p class="kicker">Adicione seu banco ao Nituva</p>
     <h1>Limpar um PDF de banco</h1>
-    <p class="lede">Esta página troca seus dados pessoais, os nomes e os valores do seu extrato ou fatura por dados falsos. Depois você salva um PDF limpo para mandar ao Arthur.</p>
+    <p class="lede">Esta página troca seus dados pessoais, os nomes e os valores do seu extrato ou fatura por dados falsos. Depois você salva um PDF limpo e manda para nós. Com ele, podemos adicionar o seu banco à importação de PDF do Nituva.</p>
     <p class="promise">Tudo acontece neste aparelho. O seu PDF não é enviado para lugar nenhum.</p>
   </header>
 
   <section class="card" aria-labelledby="s1">
     <h2 id="s1">1. Escolha o PDF</h2>
     <input type="file" id="file" accept="application/pdf,.pdf">
-    <div class="row">
-      <span class="hint">Sem um PDF agora?</span>
-      <button type="button" id="sample">Testar com uma fatura de exemplo</button>
-    </div>
     <div id="pwBox" hidden style="display:grid;gap:6px">
       <label for="pw">Este PDF tem senha</label>
       <input type="password" id="pw" autocomplete="off">
@@ -129,7 +125,7 @@ input[type=file], input[type=password], textarea, select { background: var(--gra
       <li>Todos os valores em R$.</li>
       <li>Imagens (logo, QR code, código de barras), que podem ter dados seus.</li>
     </ul>
-    <p class="hint">Ficam: o layout do banco, as datas, "parcela 3/10" e palavras como PIX, COMPRA, TOTAL e SALDO, porque o Nituva precisa delas para o teste.</p>
+    <p class="hint">Ficam: o layout do banco, as datas, "parcela 3/10" e palavras como PIX, COMPRA, TOTAL e SALDO, porque o Nituva precisa delas para ler o PDF.</p>
     <details>
       <summary>Opcional: esconder mais alguma palavra</summary>
       <div style="display:grid;gap:6px;margin-top:8px">
@@ -179,11 +175,10 @@ input[type=file], input[type=password], textarea, select { background: var(--gra
     </div>
   </section>
 
-  <section class="card" id="report" hidden aria-labelledby="s4">
-    <h2 id="s4">Relatório do teste</h2>
-    <p class="hint">Só números, sem nenhum dado seu. Mande ao Arthur se ele pedir.</p>
-    <dl class="stats" id="stats"></dl>
-    <div class="row"><button type="button" id="copy">Copiar relatório</button><span class="hint" id="copyHint"></span></div>
+  <section class="card" aria-labelledby="s4">
+    <h2 id="s4">4. Mande o PDF limpo para nós</h2>
+    <p>Envie o PDF limpo para <a href="mailto:arthur.rios007@gmail.com?subject=Novo%20banco%20para%20o%20Nituva">arthur.rios007@gmail.com</a>. Diga o nome do banco e se é fatura do cartão ou extrato da conta.</p>
+    <p class="hint">Mande só o PDF limpo, nunca o original. Usamos o arquivo só para ensinar o Nituva a ler o layout do seu banco.</p>
   </section>
   <section class="card" aria-labelledby="s5">
     <h2 id="s5">Código-fonte e licença</h2>
@@ -1440,12 +1435,11 @@ function wordKey() {
 
 // pdf-lib is a classic script with an integrity check. If the browser refused it, say so now and
 // stop: nothing can be cleaned without it.
-const BLOCKED = "Uma biblioteca desta página não passou na verificação de segurança e foi bloqueada. Nada foi processado. Avise o Arthur.";
+const BLOCKED = "Uma biblioteca desta página não passou na verificação de segurança e foi bloqueada. Nada foi processado. Tente de novo em outro navegador.";
 if (!window.PDFLib) {
   queueMicrotask(() => {
     $("runHint").textContent = BLOCKED;
     $("run").disabled = true;
-    $("sample").disabled = true;
     $("file").disabled = true;
   });
 }
@@ -1463,14 +1457,6 @@ $("file").addEventListener("change", async (e) => {
   state.data = new Uint8Array(await f.arrayBuffer());
   state.name = f.name;
   setRunReady();
-});
-
-$("sample").addEventListener("click", async () => {
-  state.data = await sampleFatura();
-  state.name = "fatura-de-exemplo.pdf";
-  $("pwBox").hidden = true;
-  setRunReady();
-  run();
 });
 
 $("run").addEventListener("click", run);
@@ -1517,7 +1503,6 @@ async function run() {
 
 async function showResult(pdfjs, r) {
   $("result").hidden = false;
-  $("report").hidden = false;
   const s = r.stats;
   const status = $("status");
   const leaks = $("leaks");
@@ -1529,7 +1514,7 @@ async function showResult(pdfjs, r) {
     $("save").disabled = true;
   } else if (r.leaksFound.length) {
     status.className = "status bad";
-    status.textContent = `Ainda encontrei ${r.leaksFound.length} dado(s) pessoal(is) no PDF limpo. Não salve. Mande este relatório ao Arthur.`;
+    status.textContent = `Ainda encontrei ${r.leaksFound.length} dado(s) pessoal(is) no PDF limpo. Não salve. Coloque essas palavras em "Opcional: esconder mais alguma palavra" e clique em Limpar de novo.`;
     leaks.hidden = false;
     for (const l of r.leaksFound) { const li = document.createElement("li"); li.textContent = l; leaks.append(li); }
     $("save").disabled = true;
@@ -1558,15 +1543,6 @@ async function showResult(pdfjs, r) {
   }
 
   $("cleanText").textContent = r.cleanText.map((t, i) => `— página ${i + 1} —\n${t}`).join("\n\n");
-
-  const stats = $("stats");
-  stats.replaceChildren();
-  for (const [k, v] of reportRows(r)) {
-    const d = document.createElement("div");
-    const dt = document.createElement("dt"); dt.textContent = k;
-    const dd = document.createElement("dd"); dd.textContent = v;
-    d.append(dt, dd); stats.append(d);
-  }
 
   state.origDoc?.destroy(); state.cleanDoc?.destroy();
   state.origDoc = await pdfjs.getDocument({ data: state.data.slice(0), isEvalSupported: false, verbosity: 0 }).promise.catch(() => null);
@@ -1631,12 +1607,6 @@ async function showSource() {
 $("srcBox").addEventListener("toggle", () => { if ($("srcBox").open) showSource(); });
 $("srcSel").addEventListener("change", showSource);
 
-$("copy").addEventListener("click", async () => {
-  if (!state.result) return;
-  const text = "Finova PDF Cleaner — relatório\n" + reportRows(state.result).map(([k, v]) => `${k}: ${v}`).join("\n");
-  try { await navigator.clipboard.writeText(text); $("copyHint").textContent = "Copiado."; }
-  catch { $("copyHint").textContent = "Não deu para copiar. Selecione o texto acima."; }
-});
 
 $("save").addEventListener("click", async () => {
   if (!state.result) return;

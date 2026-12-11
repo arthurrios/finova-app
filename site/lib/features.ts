@@ -75,6 +75,9 @@ export type FeaturePage = {
   stepsTitle: string;
   steps: Step[];
   extras: { title: string; items: string[] };
+  /** PDF import: the banks supported today (Arthur, 2026-12-11: Nubank, BB, Caixa, C6; the app also knows
+   *  Itaú, Bradesco, Santander, Inter and BTG by name, but they are not supported yet). */
+  banks?: { title: string; body: string; names: string[]; note: string; invite: string; cta: string };
   closing: string; // the screen on the download section's phone: never one this page already shows
 };
 

@@ -288,7 +288,14 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
           'Nada é enviado: nem o PDF, nem os lançamentos',
         ],
       },
-      closing: 'dashboard',
+      banks: {
+        title: 'Bancos com suporte hoje',
+        body: 'Para estes bancos, o Nituva lê a fatura e o extrato em PDF e confere o total.',
+        names: ['Nubank', 'Banco do Brasil', 'Caixa', 'C6 Bank'],
+        note: 'Outro banco? O Nituva tenta ler o PDF mesmo assim, mas pode errar. Você confere e corrige tudo na revisão antes de importar.',
+        invite: 'Quer o seu banco na lista? Limpe um PDF do seu banco na nossa página e mande para nós. A página troca seus dados por dados falsos no seu aparelho, antes de você enviar.',
+        cta: 'Limpar e enviar um PDF',
+      },      closing: 'dashboard',
     },
     en: {
       kicker: 'PDF statements',
@@ -319,7 +326,14 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
           'Nothing is sent: not the PDF, not the entries',
         ],
       },
-      closing: 'dashboard',
+      banks: {
+        title: 'Banks supported today',
+        body: 'For these Brazilian banks, Nituva reads the card and bank account statement PDF and checks the total.',
+        names: ['Nubank', 'Banco do Brasil', 'Caixa', 'C6 Bank'],
+        note: 'Another bank? Nituva still tries to read the PDF, but it can make mistakes. You check and fix everything on the review screen before you import.',
+        invite: 'Want your bank on the list? Clean a PDF from your bank on our page and send it to us. The page swaps your data for fake data on your device, before you send anything. The page is in Portuguese.',
+        cta: 'Clean and send a PDF',
+      },      closing: 'dashboard',
     },
   },
 
