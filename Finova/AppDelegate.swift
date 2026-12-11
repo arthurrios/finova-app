@@ -22,6 +22,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
   ) -> Bool {
     // Only perform essential synchronous operations on main thread
     configureFirebase()
+    #if DEBUG
+      // Cloud sync: the resume task must be registered before launch ends (BGTaskScheduler rule).
+      SyncController.shared.registerBackgroundTasks()
+    #endif
     registerForNotifications()
     // "Budget follows income": recompute budgets whenever income changes.
     BudgetFollowsIncomeService.shared.start()
