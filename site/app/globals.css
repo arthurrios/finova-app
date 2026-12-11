@@ -1258,3 +1258,8 @@ a.fm-item:hover { background: var(--gray100); }
 .an-step-cta { align-self: flex-start; margin-top: 4px; }
 .download-soon a { color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 520px) { .an-rule { padding: 24px; } .an-rule-row b { font-size: 40px; min-width: 76px; } }
+/* Home hero: the way in to the Android closed test, under the App Store buttons. */
+.hero-android { display: inline-flex; align-items: center; gap: 10px; align-self: flex-start; margin-top: 4px; padding: 6px 14px 6px 6px; border-radius: 999px; font-size: 14px; font-weight: 700; color: #fff; text-decoration: none; background: rgba(255, 255, 255, 0.08); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); transition: background-color 150ms var(--ease); }
+.hero-android:hover { background: rgba(255, 255, 255, 0.14); }
+.hero-android:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.hero-android-badge { padding: 4px 10px; border-radius: 999px; background: #fff; color: var(--gray700); font-size: 12px; }

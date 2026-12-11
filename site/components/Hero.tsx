@@ -72,6 +72,11 @@ export function Hero({ d }: { d: Dict }) {
             </a>
             <a className="btn btn-glass" href="#how">{d.hero.secondary}</a>
           </motion.div>
+          <motion.a className="hero-android" href={`/${d.lang}/android`} {...rise(4)}>
+            <span className="hero-android-badge">Android</span>
+            {d.lang === 'pt' ? 'Entre no teste no Google Play' : 'Join the closed test on Google Play'}
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
+          </motion.a>
         </motion.div>
 
         <div className="hero-stage">
