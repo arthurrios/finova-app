@@ -98,12 +98,42 @@ function Duo({ inner, outer, fold }: { inner: THREE.Texture; outer: THREE.Textur
   const hinge = useRef<THREE.Group>(null);
   const root = useRef<THREE.Group>(null);
   const spine = useRef<THREE.Mesh>(null);
+  // The inner screen is a canvas: while the Duo unfolds the app still shows its one-column layout
+  // (the outer screen's) in the middle; once open, it moves to the two-pane layout, as the app does.
+  const reduce = typeof window !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const relayout = useRef({ k: reduce ? 1 : 0, drawn: -1 });
+  const screen = useMemo(() => {
+    const wide = inner.image as HTMLImageElement, one = outer.image as HTMLImageElement;
+    const c = document.createElement('canvas');
+    c.width = wide.width; c.height = wide.height;
+    const ctx = c.getContext('2d')!;
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const draw = (k: number) => {
+      const e = k * k * (3 - 2 * k);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#F0F0F0'; // the app's background, on both shots
+      ctx.fillRect(0, 0, c.width, c.height);
+      if (e < 1) {
+        const h = c.height * (1 + e * 0.08), w = (one.width / one.height) * h;
+        ctx.globalAlpha = 1 - e;
+        ctx.drawImage(one, (c.width - w) / 2, (c.height - h) / 2, w, h);
+      }
+      if (e > 0) {
+        const sc = 0.96 + e * 0.04, w = c.width * sc, h = c.height * sc;
+        ctx.globalAlpha = e;
+        ctx.drawImage(wide, (c.width - w) / 2, (c.height - h) / 2, w, h);
+      }
+      tex.needsUpdate = true;
+    };
+    return { tex, draw };
+  }, [inner, outer]);
   const [left, right] = useMemo(() => {
-    const a = inner.clone(), b = inner.clone();
+    const a = screen.tex.clone(), b = screen.tex.clone();
     a.repeat.set(0.5, 1); a.offset.set(0, 0); b.repeat.set(0.5, 1); b.offset.set(0.5, 0);
     a.needsUpdate = b.needsUpdate = true;
     return [a, b];
-  }, [inner]);
+  }, [screen]);
   const geo = useMemo(() => ({
     bodyL: sideBody(W, H, D, R, 0),
     bodyR: sideBody(W, H, D, 0, R),
@@ -115,8 +145,12 @@ function Duo({ inner, outer, fold }: { inner: THREE.Texture; outer: THREE.Textur
   const mats = useMemo(() => [left, right, outer].map((t) => new THREE.MeshBasicMaterial({ map: t, toneMapped: false })), [left, right, outer]);
   const btn = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a2a2e', metalness: 0.7, roughness: 0.3 }), []);
 
-  useFrame(() => {
+  useFrame((_, dt) => {
     const open = fold.current; // 0 closed .. 1 open
+    // Relayout: starts when the hinge is nearly flat, takes 0.6 s; closing past halfway resets it.
+    const r = relayout.current;
+    if (!reduce) r.k = open > 0.93 ? Math.min(1, r.k + dt / 0.6) : open < 0.5 ? 0 : r.k;
+    if (r.k !== r.drawn) { r.drawn = r.k; screen.draw(r.k); left.needsUpdate = right.needsUpdate = true; }
     if (hinge.current) hinge.current.rotation.y = Math.PI * (1 - open);
     if (root.current) root.current.position.x = -(W / 2) * (1 - open);
     if (spine.current) { const c = 1 - open; spine.current.scale.set(c, 1, c); spine.current.visible = c > 0.02; }
