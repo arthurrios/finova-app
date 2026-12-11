@@ -216,6 +216,10 @@ extension SettingsViewController: SettingsViewDelegate {
         BackupsViewController.present(from: self)
     }
 
+    func didTapCloudSync() {
+        flowDelegate?.navigateToCloudSyncSettings()
+    }
+
     func didTapImportData() {
         flowDelegate?.navigateToImportData()
     }

@@ -102,6 +102,10 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
         }
     }
     func clearFlags() {}
+    var waitBudget: TimeInterval {
+        get { (api as? DriveRESTClient)?.waitBudget ?? DriveRESTClient.defaultWaitBudget }
+        set { (api as? DriveRESTClient)?.waitBudget = newValue }
+    }
     func ensureRealtime() throws {}
     func isReachable() throws -> Bool {
         guard let rest = api as? DriveRESTClient else { return true }

@@ -166,7 +166,9 @@ class DBHelper {
         // generation, allocation CRUD), and two threads interleaving BEGIN/COMMIT on this single
         // shared connection would nest incorrectly and commit each other's work. Recursive so a
         // nested inTransaction on the SAME thread just runs inline.
+        Self.noteWaiter(+1)
         Self.transactionLock.lock()
+        Self.noteWaiter(-1)
         defer { Self.transactionLock.unlock() }
 
         // sqlite3_get_autocommit == 0 means a transaction is already active.
@@ -185,6 +187,29 @@ class DBHelper {
     }
 
     private static let transactionLock = NSRecursiveLock()
+
+    /// Threads waiting for `transactionLock` now. The lock is not fair: a thread that writes in
+    /// many short transactions (a sync download) takes it back before a waiting UI write wakes up.
+    private static var waitingWriters = 0
+    private static let waitingWritersLock = NSLock()
+
+    private static func noteWaiter(_ change: Int) {
+        waitingWritersLock.lock(); waitingWriters += change; waitingWritersLock.unlock()
+    }
+
+    /// Between two transactions of a long job: lets every thread that waits for the database have
+    /// its turn first (at most `limit` seconds). Does nothing inside an open transaction.
+    func yieldToWaitingWriters(limit: TimeInterval = 0.05) {
+        guard let db, sqlite3_get_autocommit(db) != 0 else { return }
+        let deadline = Date().addingTimeInterval(limit)
+        while Date() < deadline {
+            Self.waitingWritersLock.lock()
+            let waiting = Self.waitingWriters
+            Self.waitingWritersLock.unlock()
+            if waiting == 0 { return }
+            usleep(500)
+        }
+    }
     
     private func createBudgetsTable() throws {
         let createTableQuery = """

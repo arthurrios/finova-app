@@ -111,6 +111,9 @@ enum SyncToastState: Equatable {
     case syncing
     case synced
     case failed
+    /// One cloud failed and says why (rate limit, sign-in expired, storage full, offline).
+    /// The text is ready to show (`SyncCloudProblem.message(place:)`).
+    case problem(String)
 }
 
 /// Decides when the toast shows. It shows only when a run really moves records, and never while

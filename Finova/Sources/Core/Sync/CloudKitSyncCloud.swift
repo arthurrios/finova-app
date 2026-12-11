@@ -112,6 +112,7 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
     private var outgoing: [CKRecord.ID: SyncChange] = [:]
     private var serverCopies: [CKRecord.ID: CKRecord] = [:]
     private var sendFailures: [CKRecord.ID: String] = [:]
+    private var storageFull = false
     /// The longest wait iCloud asked for on a refused record in the last send.
     private var throttledFor: TimeInterval = 0
 
@@ -136,7 +137,14 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
     /// iCloud answers "slow down" during a big upload or download (real run, 2026-12-11: rate
     /// limited halfway through a 5,247-record first upload, and the run stopped). Wait the time it
     /// asks for and try again, up to `throttleBudget` in all, so one run ends the job.
-    static let throttleBudget: TimeInterval = 300
+    static let defaultThrottleBudget: TimeInterval = 300
+    /// The wait budget of a run. With two clouds the controller makes it short: a cloud that asks
+    /// to wait long is left for later, and the other cloud goes on (both-at-once sync).
+    var throttleBudget: TimeInterval {
+        get { lock.withLock { budget } }
+        set { lock.withLock { budget = newValue } }
+    }
+    private var budget = CloudKitSyncCloud.defaultThrottleBudget
     static let throttleCodes: Set<CKError.Code> = [.requestRateLimited, .serviceUnavailable, .zoneBusy]
 
     static func throttleDelay(_ error: Error) -> TimeInterval? {
@@ -156,7 +164,7 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
     /// False when the budget is spent or the run should stop: the caller gives up, and the next run
     /// goes on where this one ended (every saved record stays saved).
     private func throttleSleep(_ delay: TimeInterval) -> Bool {
-        let allowed = lock.withLock { throttleWaited + delay <= Self.throttleBudget }
+        let allowed = lock.withLock { throttleWaited + delay <= budget }
         guard allowed, shouldKeepWaiting() else { return false }
         var left = delay
         while left > 0 {
@@ -303,6 +311,7 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         lock.withLock {
             for (id, change) in zip(ids, changes) { outgoing[id] = change }
             sendFailures = [:]
+            storageFull = false
         }
         engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: zoneID))])
         engine.state.add(pendingRecordZoneChanges: ids.map { .saveRecord($0) })
@@ -310,6 +319,7 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         // A conflict puts the record back in the queue with the merged copy; try a few times.
         // A record iCloud refused with "slow down" goes back too: wait, then send again.
         var conflictRounds = 0
+        var gaveUpWaiting: TimeInterval?
         while conflictRounds < 4 {
             lock.withLock { throttledFor = 0 }
             try wait { try await engine.sendChanges() }
@@ -320,7 +330,7 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
             let delay = lock.withLock { throttledFor }
             if delay > 0 {
                 logWarning("[Sync] iCloud asked to wait \(Int(delay)) s on some records")
-                guard throttleSleep(delay) else { break }
+                guard throttleSleep(delay) else { gaveUpWaiting = delay; break }
             } else {
                 conflictRounds += 1
             }
@@ -332,6 +342,8 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         }
         if !failures.isEmpty {
             engine.state.remove(pendingRecordZoneChanges: ids.map { .saveRecord($0) })
+            if lock.withLock({ storageFull }) { throw SyncCloudError.storageFull }
+            if let gaveUpWaiting { throw SyncCloudError.rateLimited(retryAfter: gaveUpWaiting) }
             throw CloudKitSyncError.sendFailed(failures)
         }
     }
@@ -437,7 +449,10 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
                     lock.withLock { throttledFor = max(throttledFor, delay) }
                     syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
                 default:
-                    lock.withLock { sendFailures[id] = "\(failure.error.code.rawValue) \(failure.error.localizedDescription)" }
+                    lock.withLock {
+                        sendFailures[id] = "\(failure.error.code.rawValue) \(failure.error.localizedDescription)"
+                        if failure.error.code == .quotaExceeded { storageFull = true }
+                    }
                 }
             }
 

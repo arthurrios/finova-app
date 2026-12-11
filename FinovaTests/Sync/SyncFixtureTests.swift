@@ -67,7 +67,7 @@ final class InMemorySyncStore: SyncLocalStore {
     func liveRowCount() -> Int { rows.values.filter { !$0.isDeleted }.count }
 
     func commit(_ writes: [SyncRowWrite], pullToken: String, firstPullDone: Bool) throws {
-        for write in writes {
+        for write in writes where !write.cloudClocksOnly {
             rows[write.key] = write.row
             var fields = dirty[write.key, default: []]
             fields.subtract(write.clean)
