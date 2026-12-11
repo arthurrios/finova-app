@@ -336,6 +336,33 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertEqual(value(b, "is_recurring", uuid: lost) as? Int, 0, "a dead link arrives as a one-off")
     }
 
+    /// A row from before sync that an app pass edited before the first sync (the USD reprice) has a
+    /// clock for the edited field only. It must still arrive whole (real run: 76 such rows were
+    /// skipped as incomplete on the Mac). The filled-in fields never beat a real edit elsewhere.
+    func testAnOldRowEditedBeforeTheFirstSyncArrivesWhole() throws {
+        let repriced = try addTransaction(on: a, title: "Salary", amount: 1_000)
+        a.db.runStatement("DELETE FROM SyncFieldState;", [])
+        a.db.runStatement("UPDATE Transactions SET amount = 1100 WHERE uuid = ?;", [repriced])
+        XCTAssertEqual(a.scalar("SELECT COUNT(*) FROM SyncFieldState WHERE uuid = ?;", [repriced]) as? Int, 1,
+                       "only the edited field has a clock, as on the real phone")
+
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+        XCTAssertEqual(value(b, "title", uuid: repriced) as? String, "Salary", "arrived whole")
+        XCTAssertEqual(value(b, "amount", uuid: repriced) as? Int, 1_100)
+
+        // The filled-in fields carry the oldest clock: a later rename on B beats them on A.
+        b.db.runStatement("UPDATE Transactions SET title = 'Pay' WHERE uuid = ?;", [repriced])
+        _ = try b.sync(cloud)
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+        for device in [a!, b!] {
+            XCTAssertEqual(value(device, "title", uuid: repriced) as? String, "Pay")
+            XCTAssertEqual(value(device, "amount", uuid: repriced) as? Int, 1_100)
+        }
+        XCTAssertEqual(dirty(a), 0)
+    }
+
     /// The months of a stopped series (its first row lost its own parent, so the repair keeps it
     /// but stops it) are still repeat months for the edit and delete choices, not installments.
     func testMonthsOfAStoppedSeriesStayRepeatMonths() throws {

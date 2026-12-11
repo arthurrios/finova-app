@@ -451,6 +451,28 @@ final class DatabaseSyncStore: SyncLocalStore {
                  WHERE r.uuid IS NOT NULL AND r.user_id = ?
                    AND NOT EXISTS (SELECT 1 FROM SyncFieldState s WHERE s.tbl = ? AND s.uuid = r.uuid);
                 """, [table.wire, SyncFieldClocks.allFieldsMarker, clock, account, table.wire])
+
+            // A row from before sync that an app pass edited before the first sync (the USD reprice
+            // at launch) has clocks for the edited fields only, and no `*`. Only those fields were
+            // ever sent, and every other device skipped the row as incomplete (real two-device run,
+            // 2026-12-11: 76 repriced rows never reached the Mac, whose statement repair then removed
+            // the card statements that looked empty). Each missing field gets the OLDEST clock: a
+            // device without the row takes it whole, and a device that has it keeps its own values.
+            // Rows that came from the cloud carry a clock for every field, so this adds nothing there.
+            // Settings are not rows of a ledger: a setting with no clock is handled above and by
+            // SyncFieldMerge (any clocked value beats it).
+            guard table.wire != "settings" else { continue }
+            let oldest = HybridLogicalClock(millis: 0, counter: 0, device: db.syncDeviceId).description
+            for column in table.columns {
+                let field = SyncFieldClocks.wireField(forColumn: column)
+                db.runStatement("""
+                    INSERT OR IGNORE INTO SyncFieldState (tbl, uuid, field, clock, dirty)
+                    SELECT ?, r.uuid, ?, ?, 1 FROM \(table.local) r
+                     WHERE r.uuid IS NOT NULL AND r.user_id = ?
+                       AND NOT EXISTS (SELECT 1 FROM SyncFieldState s
+                                        WHERE s.tbl = ? AND s.uuid = r.uuid AND s.field IN (?, ?));
+                    """, [table.wire, field, oldest, account, table.wire, SyncFieldClocks.allFieldsMarker, field])
+            }
         }
     }
 
