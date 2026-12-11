@@ -17,6 +17,7 @@
 //
 
 #if DEBUG
+import BackgroundTasks
 import CloudKit
 import CryptoKit
 import FirebaseAuth
@@ -40,6 +41,9 @@ final class SyncController {
         get { sessionLock.withLock { _sessionOpen } }
         set {
             sessionLock.withLock { _sessionOpen = newValue }
+            // Kept for a resume task that launches the app in the background: no screen there, so
+            // it may run only if the app last showed a signed-in screen (not the login).
+            defaults.set(newValue, forKey: sessionWasOpenKey)
             if newValue { requestSync(reason: "signed in") }
         }
     }
@@ -49,6 +53,14 @@ final class SyncController {
     private let enabledKey = "debug.cloudSync.enabled"
     private let pausedKey = "debug.cloudSync.paused"
     private let testLoginPrefix = "sync-test"
+    private let sessionWasOpenKey = "debug.cloudSync.sessionWasOpen"
+    /// True only inside a resume task run (`handleResumeTask`), on the sync queue.
+    private var inResumeTask = false
+    /// Keeps runs going after the app closes (SyncBackgroundRunner).
+    private let backgroundTasks: SystemSyncBackgroundTasks
+    private let backgroundRunner: SyncBackgroundRunner
+    /// What the last run left behind, for the background runner. Sync queue only.
+    private var lastOutcome = SyncBackgroundOutcome()
 
     private(set) var status: Status = .off
     private(set) var lastError: String?
@@ -82,13 +94,20 @@ final class SyncController {
     var isEnabled: Bool { defaults.bool(forKey: enabledKey) }
     var isPaused: Bool { defaults.bool(forKey: pausedKey) }
 
-    private init() {}
+    private init() {
+        let tasks = SystemSyncBackgroundTasks()
+        backgroundTasks = tasks
+        backgroundRunner = SyncBackgroundRunner(system: tasks)
+    }
 
     // MARK: - Start
 
     /// Called once at launch. Starts the command channel; syncs only when the switch is on.
     func start() {
         guard commandTimer == nil else { return }
+        // A screen is up now: until it shows a signed-in screen again, a resume task must not run
+        // (the splash may still wait for Face ID).
+        if !sessionOpen { defaults.set(false, forKey: sessionWasOpenKey) }
         // Google Drive sync needs the Google account back after a launch (the access token).
         DriveRESTClient.restore()
         // Test runs: launched with `-syncTestStartOff`, the app starts with sync off, so a device
@@ -155,20 +174,40 @@ final class SyncController {
         }
     }
 
-    /// Runs `work` on the sync queue while iOS lets the app run in the background. Today this is the
-    /// ~30 s `beginBackgroundTask`. The background-task track replaces only this body (plan
-    /// 2026-12-11): user-started runs get iOS 26's continued task, the rest resume later.
+    /// Runs `work` on the sync queue while iOS lets the app run in the background. The short time
+    /// starts now, so the app stays awake until `work` reaches the queue. Each run inside `work`
+    /// (`runNow`) is protected by SyncBackgroundRunner: user-started runs get iOS 26's continued
+    /// task, the rest resume later through a BGProcessingTask if they do not end.
     func runInBackgroundTask(name: String, _ work: @escaping () -> Void) {
-        var task = UIBackgroundTaskIdentifier.invalid
-        let end = {   // main thread only
-            guard task != .invalid else { return }
-            UIApplication.shared.endBackgroundTask(task)
-            task = .invalid
-        }
-        task = UIApplication.shared.beginBackgroundTask(withName: name, expirationHandler: end)
+        let release = backgroundRunner.hold(name: name)
         queue.async {
-            defer { DispatchQueue.main.async(execute: end) }
+            defer { release() }
             work()
+        }
+    }
+
+    /// Registers the resume task. Call from `application(_:didFinishLaunchingWithOptions:)`:
+    /// iOS requires it before the app finishes launching.
+    func registerBackgroundTasks() {
+        backgroundTasks.registerResume { [weak self] task in self?.handleResumeTask(task) }
+    }
+
+    /// iOS launched (or woke) the app to finish a run that did not end. The run itself goes to the sync queue.
+    private func handleResumeTask(_ task: BGTask) {
+        task.expirationHandler = { [weak self] in self?.backgroundRunner.requestStop() }
+        // Google Drive needs the Google account back first (the access token).
+        DispatchQueue.main.async {
+            DriveRESTClient.restore { [weak self] in
+                guard let self else { task.setTaskCompleted(success: false); return }
+                self.queue.async {
+                    self.inResumeTask = true
+                    defer { self.inResumeTask = false }
+                    self.pendingRun?.cancel()
+                    self.pendingRun = nil
+                    let outcome = self.runNow(reason: "resume task")
+                    task.setTaskCompleted(success: !outcome.failed && !outcome.stoppedEarly)
+                }
+            }
         }
     }
 
@@ -195,23 +234,44 @@ final class SyncController {
         return uid
     }
 
-    private func runNow(reason: String) {
+    /// One run, kept alive in the background by SyncBackgroundRunner. Sync queue only.
+    @discardableResult
+    private func runNow(reason: String) -> SyncBackgroundOutcome {
+        let title = "Nituva sync · " + (place == "drive" ? "Google Drive" : "iCloud")
+        return backgroundRunner.protect(title: title, userStarted: Self.userStartedReasons.contains(reason)) {
+            lastOutcome = SyncBackgroundOutcome()
+            runOnce(reason: reason)
+            return lastOutcome
+        }
+    }
+
+    /// A resume task has no screen: it may run when the app last showed a signed-in screen.
+    private var mayRunWithoutScreen: Bool { inResumeTask && defaults.bool(forKey: sessionWasOpenKey) }
+
+    private func runOnce(reason: String) {
         guard isEnabled else { status = .off; return }
         guard !isPaused else { status = .paused; return }
-        guard sessionOpen else { status = .signedOut; return }
+        guard sessionOpen || mayRunWithoutScreen else { status = .signedOut; return }
         guard let account = testAccount() else {
             status = .notTestLogin
             lastError = "Sync runs only with a test login (\(testLoginPrefix)…)"
             return
         }
         let db = DBHelper.shared
+        let runner = backgroundRunner
+        let allowedWithoutScreen = mayRunWithoutScreen
+        defer {
+            // Unsent changes or an unfinished first download: a later run has work to do.
+            let store = DatabaseSyncStore(db: db, account: account)
+            lastOutcome.workLeft = isEnabled && !isPaused && (!store.firstPullDone || store.dirtyFieldCount() > 0)
+        }
         var cloud = currentCloud(account: account)
         // One wait budget per run; a wait for iCloud ends early when sync is turned off, paused,
         // or the app shows its login screen.
         cloud.beginRun()
         cloud.shouldKeepWaiting = { [weak self] in
             guard let self else { return false }
-            return self.isEnabled && !self.isPaused && self.sessionOpen
+            return self.isEnabled && !self.isPaused && (self.sessionOpen || allowedWithoutScreen) && !runner.shouldStop
         }
         status = .working
         do {
@@ -291,9 +351,11 @@ final class SyncController {
             defer { cloud.onFetched = nil }
             var options = SyncRunOptions()
             options.confirmDeletes = confirmDeletesOnce
+            options.shouldStop = { runner.shouldStop }
             confirmDeletesOnce = false
             let report = try session.run(options)
             lastReport = report
+            lastOutcome.stoppedEarly = report.status == .interrupted
             failed = cloud.accountChanged || report.status == .accountMismatch
             if cloud.accountChanged {
                 status = .iCloudOff
@@ -317,6 +379,7 @@ final class SyncController {
         } catch {
             status = .error
             lastError = "\(error)"
+            lastOutcome.failed = true
             logError("[Sync] Run (\(reason)) failed: \(error)")
         }
     }
