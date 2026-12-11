@@ -1,0 +1,222 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "liveSync.places.two": {
+      "comment": "Two sync places: 'iCloud and Google Drive'",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ and %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ e %2$@"
+          }
+        }
+      }
+    },
+    "liveSync.title.first": {
+      "comment": "Live Activity title: the device's first sync",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syncing for the first time"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Primeira sincronização"
+          }
+        }
+      }
+    },
+    "liveSync.title.move": {
+      "comment": "Live Activity title: moving data to another cloud",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moving your data"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Movendo seus dados"
+          }
+        }
+      }
+    },
+    "liveSync.title.catchUp": {
+      "comment": "Live Activity title: a big catch-up",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syncing"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronizando"
+          }
+        }
+      }
+    },
+    "liveSync.title.done": {
+      "comment": "Live Activity title: the sync ended well",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync done"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronização concluída"
+          }
+        }
+      }
+    },
+    "liveSync.title.failed": {
+      "comment": "Live Activity title: the sync stopped",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync stopped"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronização parou"
+          }
+        }
+      }
+    },
+    "liveSync.step.connecting": {
+      "comment": "Live Activity: connecting to the cloud",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectando…"
+          }
+        }
+      }
+    },
+    "liveSync.step.receiving": {
+      "comment": "Live Activity: items received so far (%@ = count)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ items received"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ itens recebidos"
+          }
+        }
+      }
+    },
+    "liveSync.step.saving": {
+      "comment": "Live Activity: saving items on the phone (count, total)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving %1$@ of %2$@ on this phone"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvando %1$@ de %2$@ neste celular"
+          }
+        }
+      }
+    },
+    "liveSync.step.sending": {
+      "comment": "Live Activity: sending items to the cloud (count, total)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending %1$@ of %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviando %1$@ de %2$@"
+          }
+        }
+      }
+    },
+    "liveSync.step.done": {
+      "comment": "Live Activity: sync done (%@ = places)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your data is up to date in %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus dados estão em dia no %@."
+          }
+        }
+      }
+    },
+    "liveSync.step.failed": {
+      "comment": "Live Activity: sync stopped",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva tries again later. Your data stays on this phone."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Nituva tenta de novo depois. Seus dados ficam neste celular."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

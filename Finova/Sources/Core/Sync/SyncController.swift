@@ -89,6 +89,7 @@ final class SyncController {
     /// Called once at launch. Starts the command channel; syncs only when the switch is on.
     func start() {
         guard commandTimer == nil else { return }
+        SyncLiveActivityObserver.shared.register()
         // Google Drive sync needs the Google account back after a launch (the access token).
         DriveRESTClient.restore()
         // Test runs: launched with `-syncTestStartOff`, the app starts with sync off, so a device
