@@ -84,7 +84,11 @@ final class SyncController {
     private(set) var lastReport: SyncRunReport?
     /// The last 40 cloud runs, newest last, for the `runs` debug command: why each ran and what it
     /// moved. Sync queue only.
-    private var runLog: [String] = []
+    /// Each line also goes to the system log (NSLog), so a Mac run can be read with `log show`
+    /// (the app's own log is print only, and the Mac's app container is not readable from outside).
+    private var runLog: [String] = [] {
+        didSet { if let last = runLog.last, runLog.count >= oldValue.count, last != oldValue.last { NSLog("[SyncRun] %@", last) } }
+    }
     /// Sync queue only.
     private var clouds: [SyncPlace: any SyncTransport] = [:]
     private let placesKey = "debug.cloudSync.places"
