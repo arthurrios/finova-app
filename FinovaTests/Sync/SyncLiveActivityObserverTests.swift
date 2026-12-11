@@ -57,7 +57,7 @@ final class SyncLiveActivityObserverTests: XCTestCase {
 
         var saving = SyncLiveActivityPlan()
         _ = saving.start(state(.catchUp, .starting), now: t0)
-        guard case .start(let saved)? = saving.progress(state(.catchUp, .saving(saved: 50, total: 400)), now: t0) else {
+        guard case .start(let saved)? = saving.progress(state(.catchUp, .saving(saved: 500, total: 4_000)), now: t0) else {
             return XCTFail("a big save shows")
         }
         XCTAssertEqual(saved.fraction, 0.125)
