@@ -298,8 +298,43 @@ fun SettingsScreen(
             onConfirm = viewModel::dismissDialog,
             onDismiss = null,
         )
+        SettingsDialog.CloudEraseFailed -> CloudEraseFailedDialog(
+            problem = state.cloudProblem,
+            onRetry = viewModel::retryCloudErase,
+            onManual = viewModel::showManualCloudErase,
+        )
+        SettingsDialog.CloudEraseManual -> SimpleDialog(
+            title = stringResource(R.string.settings_cloud_erase_manual_title),
+            text = stringResource(R.string.settings_cloud_erase_manual_drive) + "\n\n" +
+                stringResource(R.string.settings_cloud_erase_manual_later),
+            confirm = stringResource(R.string.alert_ok),
+            onConfirm = viewModel::finishWithoutCloudErase,
+            onDismiss = null,
+        )
         null -> Unit
     }
+}
+
+/** The account is gone but its Google Drive copy is not: why, and what the user can do. */
+@Composable
+private fun CloudEraseFailedDialog(
+    problem: com.arthurrios.finova.domain.sync.DriveAccountEraser.Problem?,
+    onRetry: () -> Unit,
+    onManual: () -> Unit,
+) {
+    val reason = when (problem) {
+        com.arthurrios.finova.domain.sync.DriveAccountEraser.Problem.Offline -> stringResource(R.string.settings_cloud_erase_reason_offline)
+        com.arthurrios.finova.domain.sync.DriveAccountEraser.Problem.SignedOut -> stringResource(R.string.settings_cloud_erase_reason_signed_out)
+        com.arthurrios.finova.domain.sync.DriveAccountEraser.Problem.OtherAccount -> stringResource(R.string.settings_cloud_erase_reason_other_account)
+        else -> stringResource(R.string.settings_cloud_erase_reason_failed)
+    }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.settings_cloud_erase_failed_title)) },
+        text = { Text(stringResource(R.string.settings_cloud_erase_failed_message) + "\n\n" + reason) },
+        confirmButton = { TextButton(onClick = onRetry) { Text(stringResource(R.string.settings_cloud_erase_retry)) } },
+        dismissButton = { TextButton(onClick = onManual) { Text(stringResource(R.string.settings_cloud_erase_manual)) } },
+    )
 }
 
 @Composable
