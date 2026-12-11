@@ -57,10 +57,9 @@ class WalletMigrationTest {
             db.execSQL("INSERT INTO budgets (month, amount) VALUES (202603, 800000)")
         }
 
-        // The same migrations and open callback as FinovaDatabase.open: 8 → 9 is the hand-written sync
-        // migration, 9 → 10 the wallets auto-migration.
+        // The same migrations and open callback as FinovaDatabase.open: 8 → 9 sync, 9 → 10 wallets.
         val room = Room.databaseBuilder(context, FinovaDatabase::class.java, name)
-            .addMigrations(Migration8To9("migration-test"))
+            .addMigrations(Migration8To9("migration-test"), Migration9To10("migration-test"))
             .addCallback(FinovaDatabase.syncClocks("migration-test-device"))
             .build()
         try {

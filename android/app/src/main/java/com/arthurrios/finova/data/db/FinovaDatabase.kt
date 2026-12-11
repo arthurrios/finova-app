@@ -21,9 +21,9 @@ import java.security.MessageDigest
  * matched or joined (`import_matched_rows`, 2.0 installment import; a new table), version 9 the
  * sync identity: uuids and tombstones (`Migration8To9`, cloud sync plan step 3), plus the clock
  * tables and triggers every open installs (`SyncFieldClocks`), version 10 the wallets (2.0: four new
- * tables and the nullable `transactions.wallet_transfer_uuid`; an auto-migration, no backfill).
- * The wallets were built as a second "version 9" on their own branch; they moved to 10 when the
- * branches met, so sync's 9 (already on test phones) stays as it is.
+ * tables and the nullable `transactions.wallet_transfer_uuid`; no backfill). The wallets were built
+ * as a second "version 9" on their own branch; they moved to 10 when the branches met. The
+ * hand-written `Migration9To10` takes either 9 (sync's, or a wallets test build's) to the same 10.
  */
 @Database(
     entities = [
@@ -45,7 +45,7 @@ import java.security.MessageDigest
     ],
     version = FinovaDatabase.VERSION,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 9, to = 10)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8)],
 )
 @TypeConverters(Converters::class)
 abstract class FinovaDatabase : RoomDatabase() {
@@ -75,7 +75,7 @@ abstract class FinovaDatabase : RoomDatabase() {
         fun open(context: Context, uid: String): FinovaDatabase {
             val deviceId = SyncDeviceId.current(context.applicationContext)
             return Room.databaseBuilder(context.applicationContext, FinovaDatabase::class.java, fileName(uid))
-                .addMigrations(Migration8To9(uid))
+                .addMigrations(Migration8To9(uid), Migration9To10(uid))
                 .addCallback(syncClocks(deviceId))
                 .build()
                 .also { it.accountId = uid }

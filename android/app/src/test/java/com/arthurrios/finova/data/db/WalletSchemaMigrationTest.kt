@@ -47,9 +47,29 @@ class WalletSchemaMigrationTest {
         )
     }
 
-    @Test fun theAutoMigrationIsDeclared() {
+    @Test fun theMigrationIsDeclared() {
         val source = listOf("src/main/java", "app/src/main/java").map { File(it, "com/arthurrios/finova/data/db/FinovaDatabase.kt") }.first { it.exists() }.readText()
-        assertTrue(source.contains("AutoMigration(from = 9, to = 10)"))
+        assertTrue(source.contains("Migration9To10(uid)"))
         assertTrue(source.contains("const val VERSION = 10"))
+    }
+
+    /** The guard migration creates the wallet tables with exactly the SQL Room exported for 10. */
+    @Test fun theGuardMigrationUsesTheExportedSql() {
+        val json = File(dir, "10.json").readText()
+        val exported = Regex("\"tableName\":\\s*\"([^\"]+)\",\\s*\"createSql\":\\s*\"([^\"]+)\"").findAll(json)
+            .filter { it.groupValues[1] in setOf("wallets", "wallet_entries", "currency_budgets", "currency_budget_allocations") }
+            .map { it.groupValues[2].replace("\${TABLE_NAME}", it.groupValues[1]) }.toList()
+        val indices = Regex("\"createSql\":\\s*\"(CREATE (?:UNIQUE )?INDEX[^\"]+)\"").findAll(json)
+            .map { it.groupValues[1] }
+            .filter { s -> listOf("wallet_entries", "currency_budgets", "currency_budget_allocations").any { s.contains("index_${it}_") } }
+            .toList()
+        assertEquals(4, exported.size)
+        val made = Migration9To10.WALLET_TABLES
+        for (sql in exported) assertTrue("missing: $sql", sql in made)
+        for (sql in indices) {
+            val table = Regex("`index_(wallet_entries|currency_budgets|currency_budget_allocations)_").find(sql)!!.groupValues[1]
+            assertTrue("missing: $sql", sql.replace("\${TABLE_NAME}", table) in made)
+        }
+        assertEquals(exported.size + indices.size, made.size)
     }
 }
