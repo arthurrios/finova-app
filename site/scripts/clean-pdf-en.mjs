@@ -128,5 +128,24 @@ if (missing.length) {
   console.error('clean-pdf-en: the Portuguese page changed; update scripts/clean-pdf-en.mjs:\n  ' + missing.join('\n  '));
   process.exit(1);
 }
+// New Portuguese text added to the page would pass the check above and ship untranslated. So scan
+// the English page for Portuguese outside the cleaning code (words.mjs up to the page script keeps
+// Portuguese bank words on purpose) and outside comments.
+const lines = html.split('\n');
+const coreStart = lines.findIndex((l) => l.startsWith('// words.mjs'));
+const pageScript = lines.findIndex((l) => l.includes('const BLOCKED')) - 40;
+const PT = /[ãõçáéíóúâêô]|\b(não|você|página|limpo|escolha|valor(es)?|dados?|salvar|senha|arquivo|abrir|lançamentos?|clique|banco)\b/i;
+const ALLOWED = ['Português'];
+const leftovers = lines.flatMap((l, i) => {
+  if (coreStart >= 0 && i >= coreStart && i < pageScript) return [];
+  const t = l.trim();
+  if (t.startsWith('//') || t.startsWith('/*') || t.startsWith('*')) return [];
+  const rest = ALLOWED.reduce((s, w) => s.split(w).join(''), l);
+  return PT.test(rest) ? [`line ${i + 1}: ${t.slice(0, 90)}`] : [];
+});
+if (leftovers.length) {
+  console.error('clean-pdf-en: Portuguese left on the English page; add these to PAIRS:\n  ' + leftovers.join('\n  '));
+  process.exit(1);
+}
 writeFileSync(join(dir, 'en.html'), html);
 console.log(`clean-pdf-en: wrote public/clean-pdf/en.html (${PAIRS.length} texts translated)`);
