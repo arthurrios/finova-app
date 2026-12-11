@@ -329,7 +329,7 @@ final class BalancesViewController: WalletScreenViewController {
       icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: service.mainCurrency)),
       title: "wallet.balances.main".localized,
       subtitle: service.mainCurrency,
-      amount: WalletText.main(main), chevron: true, action: open(nil))]
+      amount: WalletText.shown(WalletText.main(main)), chevron: true, action: open(nil))]
     var rateNote: String?
     var missingRate = false
     for group in service.balancesByCurrency(asOf: asOf) {
@@ -340,12 +340,13 @@ final class BalancesViewController: WalletScreenViewController {
         subtitle: several
           ? "wallet.balances.walletCount".localized(group.currency, group.wallets.count)
           : group.currency,
-        amount: WalletText.money(group.totalMinor, group.currency), chevron: true, action: open(group.wallets[0].uuid)))
+        amount: WalletText.shown(WalletText.money(group.totalMinor, group.currency)), chevron: true,
+        action: open(group.wallets[0].uuid)))
       if several {
         for w in group.wallets {
           rows.append(WalletViews.row(
             icon: nil, title: "    " + w.name, subtitle: nil,
-            amount: WalletText.money(service.balance(walletUuid: w.uuid, asOf: asOf), w.currency),
+            amount: WalletText.shown(WalletText.money(service.balance(walletUuid: w.uuid, asOf: asOf), w.currency)),
             chevron: true, background: Colors.gray200, action: open(w.uuid)))
         }
       }

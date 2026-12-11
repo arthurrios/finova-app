@@ -49,6 +49,11 @@ enum WalletText {
   /// Main-currency amount, in the app's usual format.
   static func main(_ minor: Int) -> String { minor.currencyString }
 
+  /// An amount as a row shows it: the mask while values are hidden.
+  static func shown(_ amount: String, hidden: Bool = ValueMask.isActive) -> String {
+    hidden ? ValueMask.placeholder : amount
+  }
+
   static func shortDate(_ epoch: Int) -> String { ForeignCurrencyService.shortDate(epoch: epoch) }
 
   static func fullDate(_ date: Date) -> String { DateFormatter.fullDateFormatter.string(from: date) }
@@ -292,7 +297,9 @@ enum WalletViews {
     if action != nil {
       row.isAccessibilityElement = true
       row.accessibilityTraits = .button
-      row.accessibilityLabel = [title, subtitle, amount].compactMap { $0 }.joined(separator: ", ")
+      // A masked amount is read as "value hidden", never as bullets.
+      let spoken = amount == ValueMask.placeholder ? ValueMask.accessibilityLabel : amount
+      row.accessibilityLabel = [title, subtitle, spoken].compactMap { $0 }.joined(separator: ", ")
     }
     return row
   }

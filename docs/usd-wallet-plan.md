@@ -459,5 +459,8 @@ Android (Compose, Material 3):
   `setProgress` (or `customActions` next/previous) with the same label and value as iOS.
 - Note: `Text` (12sp, Gray400) + `IconButton(Icons.Outlined.Info)` that toggles the notes with
   `AnimatedVisibility`.
+- The rows above the card (Main, each currency, each wallet) show `ValueMask` (••••••) in place of
+  the amount while values are hidden; the row's content description says the value is hidden, never
+  the bullets (iOS: `WalletText.shown`, 2026-12-10).
 - Strings to add: `wallet_balances_estimate_short`, `wallet_balances_more_info`,
   `wallet_balances_month_picker` (same en / pt-BR text as iOS).
