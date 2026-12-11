@@ -20,6 +20,7 @@
  * multi-factor sign-in and crash analytics. None of those is in the app, so they are gone.
  */
 import { BANK_COUNT_LIVE, BANK_COUNT_POLICY } from './dataSafety';
+/** In 'p' and list text, [label](https://…) becomes a link (see app/[lang]/privacy/page.tsx). */
 export type Block = { t: 'p' | 'h3'; text: string } | { t: 'ul'; items: string[] };
 export type Section = { title: string; blocks: Block[] };
 export type Policy = { title: string; updated: string; draft: boolean; sections: Section[] };
@@ -29,7 +30,7 @@ const DRAFT = true;
 
 const en: Policy = {
   title: 'Nituva privacy policy',
-  updated: 'December 9, 2026',
+  updated: 'December 11, 2026',
   draft: DRAFT,
   sections: [
     {
@@ -66,11 +67,11 @@ const en: Policy = {
         { t: 'h3', text: 'Remote settings' },
         { t: 'p', text: 'The app uses Firebase Remote Config (Google) to turn some features on or off, for example ads. To do this, Google receives basic information about the app and the device, such as the app version.' },
         { t: 'h3', text: 'Ads' },
-        { t: 'p', text: 'The app shows ads from Google AdMob. Where the law requires it, the app first asks for your consent with Google’s consent form. On iPhone and iPad, iOS then asks if the app may track you. If you do not allow tracking, the ads are not personalized. On Android, the ads are never personalized, and the app turns on Google’s restricted data processing, which limits how Google uses the data for ads. AdMob can collect device identifiers, your IP address and how you interact with ads, as described in Google’s privacy policy. Ads never receive your financial data.' },
+        { t: 'p', text: 'The app shows ads from Google AdMob. Where the law requires it, the app first asks for your consent with Google’s consent form. On iPhone and iPad, iOS then asks if the app may track you. If you do not allow tracking, the ads are not personalized. On Android, the ads are never personalized, and the app turns on Google’s restricted data processing, which limits how Google uses the data for ads. AdMob can collect device identifiers, your IP address and how you interact with ads, as described in [Google’s privacy policy](https://policies.google.com/privacy). Google explains how it uses this data in [How Google uses information from sites or apps that use our services](https://policies.google.com/technologies/partner-sites). Ads never receive your financial data.' },
         { t: 'h3', text: 'Exchange rates' },
         { t: 'p', text: 'When you use another currency, the app gets exchange rates from Frankfurter (api.frankfurter.dev) and AwesomeAPI (economia.awesomeapi.com.br). The request contains only currency codes and dates. Like any website, these services can see your IP address.' },
         { t: 'h3', text: 'App version' },
-        { t: 'p', text: 'On iPhone and iPad, the app asks Apple’s App Store if a newer version is available.' },
+        { t: 'p', text: 'On iPhone and iPad, the app asks Apple’s App Store if a newer version is available. On Android, it asks Google Play, which receives basic information about the app and the device.' },
       ],
     },
     {
@@ -92,11 +93,11 @@ const en: Policy = {
         // NEEDS LAWYER REVIEW (2026-12-10): "do not sell" claim; AdMob ads may count as sale/sharing under US state laws.
         { t: 'p', text: 'We do not sell or rent your information. Only these services receive the information described in section 3:' },
         { t: 'ul', items: [
-          'Google: Firebase Authentication, Firebase Cloud Messaging, Firebase Remote Config, Google AdMob and Google Sign-In',
+          'Google: Firebase Authentication, Firebase Cloud Messaging, Firebase Remote Config, Google AdMob, Google Sign-In and Google Play (app updates on Android)',
           'Apple: Sign in with Apple and the App Store',
           'Frankfurter and AwesomeAPI: exchange rates',
         ] },
-        { t: 'p', text: 'Each of these services processes data under its own privacy policy. Some of them process data outside your country, including in the United States. We can also share information if the law, a court order or a public authority requires it.' },
+        { t: 'p', text: 'Each of these services processes data under its own privacy policy. We use only services that protect your data in the same way as this policy, or better. Some of them process data outside your country, including in the United States. We can also share information if the law, a court order or a public authority requires it.' },
       ],
     },
     {
@@ -168,7 +169,7 @@ const en: Policy = {
 
 const pt: Policy = {
   title: 'Política de privacidade do Nituva',
-  updated: '9 de dezembro de 2026',
+  updated: '11 de dezembro de 2026',
   draft: DRAFT,
   sections: [
     {
@@ -205,11 +206,11 @@ const pt: Policy = {
         { t: 'h3', text: 'Ajustes remotos' },
         { t: 'p', text: 'O app usa o Firebase Remote Config (Google) para ligar ou desligar alguns recursos, por exemplo os anúncios. Para isso, o Google recebe informações básicas do app e do aparelho, como a versão do app.' },
         { t: 'h3', text: 'Anúncios' },
-        { t: 'p', text: 'O app mostra anúncios do Google AdMob. Onde a lei exige, o app primeiro pede seu consentimento no formulário do Google. No iPhone e no iPad, o iOS depois pergunta se o app pode rastrear você. Se você não permitir, os anúncios não são personalizados. No Android, os anúncios nunca são personalizados, e o app liga o processamento restrito de dados do Google, que limita como o Google usa os dados para anúncios. O AdMob pode coletar identificadores do aparelho, seu endereço IP e como você interage com os anúncios, conforme a política de privacidade do Google. Os anúncios nunca recebem seus dados financeiros.' },
+        { t: 'p', text: 'O app mostra anúncios do Google AdMob. Onde a lei exige, o app primeiro pede seu consentimento no formulário do Google. No iPhone e no iPad, o iOS depois pergunta se o app pode rastrear você. Se você não permitir, os anúncios não são personalizados. No Android, os anúncios nunca são personalizados, e o app liga o processamento restrito de dados do Google, que limita como o Google usa os dados para anúncios. O AdMob pode coletar identificadores do aparelho, seu endereço IP e como você interage com os anúncios, conforme a [política de privacidade do Google](https://policies.google.com/privacy). O Google explica como usa esses dados em [Como o Google usa informações de sites ou apps que usam nossos serviços](https://policies.google.com/technologies/partner-sites). Os anúncios nunca recebem seus dados financeiros.' },
         { t: 'h3', text: 'Cotações de moedas' },
         { t: 'p', text: 'Quando você usa outra moeda, o app busca cotações no Frankfurter (api.frankfurter.dev) e na AwesomeAPI (economia.awesomeapi.com.br). O pedido leva só os códigos das moedas e as datas. Como qualquer site, esses serviços podem ver seu endereço IP.' },
         { t: 'h3', text: 'Versão do app' },
-        { t: 'p', text: 'No iPhone e no iPad, o app pergunta à App Store da Apple se existe uma versão mais nova.' },
+        { t: 'p', text: 'No iPhone e no iPad, o app pergunta à App Store da Apple se existe uma versão mais nova. No Android, ele pergunta ao Google Play, que recebe informações básicas sobre o app e o aparelho.' },
       ],
     },
     {
@@ -231,11 +232,11 @@ const pt: Policy = {
         // NEEDS LAWYER REVIEW (2026-12-10): "do not sell" claim; AdMob ads may count as sale/sharing under US state laws.
         { t: 'p', text: 'Não vendemos nem alugamos suas informações. Só estes serviços recebem as informações descritas na seção 3:' },
         { t: 'ul', items: [
-          'Google: Firebase Authentication, Firebase Cloud Messaging, Firebase Remote Config, Google AdMob e Login com Google',
+          'Google: Firebase Authentication, Firebase Cloud Messaging, Firebase Remote Config, Google AdMob, Login com Google e Google Play (atualizações do app no Android)',
           'Apple: Entrar com a Apple e App Store',
           'Frankfurter e AwesomeAPI: cotações de moedas',
         ] },
-        { t: 'p', text: 'Cada serviço trata os dados conforme a própria política de privacidade. Alguns tratam dados fora do Brasil, inclusive nos Estados Unidos. Também podemos compartilhar informações se a lei, uma ordem judicial ou uma autoridade pública exigir.' },
+        { t: 'p', text: 'Cada serviço trata os dados conforme a própria política de privacidade. Só usamos serviços que protegem seus dados da mesma forma que esta política, ou melhor. Alguns tratam dados fora do Brasil, inclusive nos Estados Unidos. Também podemos compartilhar informações se a lei, uma ordem judicial ou uma autoridade pública exigir.' },
       ],
     },
     {

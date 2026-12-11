@@ -26,10 +26,19 @@ const n = (t: string) => Number(/^(\d+)\./.exec(t)?.[1] ?? 0);
 const id = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^\d+\.\s*/, '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 
 /** "Term: text" list items get the term in bold, as a definition. */
+/** Turns [label](https://…) in policy text into a link; everything else stays plain text. */
+function Linked({ text }: { text: string }) {
+  const parts = text.split(/(\[[^\]]+\]\(https:\/\/[^)\s]+\))/);
+  return <>{parts.map((p, i) => {
+    const m = /^\[([^\]]+)\]\((https:\/\/[^)\s]+)\)$/.exec(p);
+    return m ? <a key={i} href={m[2]} target="_blank" rel="noopener noreferrer">{m[1]}</a> : p;
+  })}</>;
+}
+
 function Item({ text }: { text: string }) {
   const i = text.indexOf(': ');
-  if (i < 0 || i > 40) return <li>{text}</li>;
-  return <li><b>{text.slice(0, i)}</b>{text.slice(i)}</li>;
+  if (i < 0 || i > 40) return <li><Linked text={text} /></li>;
+  return <li><b>{text.slice(0, i)}</b><Linked text={text.slice(i)} /></li>;
 }
 
 export default async function PrivacyPage({ params }: { params: Promise<{ lang: string }> }) {
@@ -80,7 +89,7 @@ export default async function PrivacyPage({ params }: { params: Promise<{ lang: 
                   ) : b.text.endsWith(CONTACT_EMAIL) ? (
                     <p key={i}>{b.text.slice(0, -CONTACT_EMAIL.length)}<a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></p>
                   ) : (
-                    <p key={i}>{b.text}</p>
+                    <p key={i}><Linked text={b.text} /></p>
                   ),
                 )}
               </section>
