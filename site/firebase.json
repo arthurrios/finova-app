@@ -21,6 +21,11 @@
     ],
     "i18n": {
       "root": "/localized"
-    }
+    },
+    "predeploy": [
+      "test -s \"$PROJECT_DIR/out/index.html\" || (echo 'site: out/ is missing. Run: npm run build' && exit 1)",
+      "test -s \"$PROJECT_DIR/out/limpar-pdf/mupdf-wasm.wasm\" || (echo 'limpar-pdf: mupdf-wasm.wasm is missing. Run: node tools/pdf-cleaner/build.mjs <folder with node_modules> --site (on feature/pdf-import), copy it to site/public/limpar-pdf/, then npm run build' && exit 1)",
+      "echo '931bc5fd7bda904582289e4f1428d0c89d95a90d2bba0be99a773cdbb446e027  '\"$PROJECT_DIR/out/limpar-pdf/mupdf-wasm.wasm\" | shasum -a 256 -c - >/dev/null || (echo 'limpar-pdf: mupdf-wasm.wasm is not the expected file' && exit 1)"
+    ]
   }
 }

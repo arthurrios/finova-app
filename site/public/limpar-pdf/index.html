@@ -1,0 +1,1676 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><base href="/limpar-pdf/"></head><body><meta charset="utf-8">
+<title>Finova PDF Cleaner</title>
+<meta name="claude:search" content="A page that cleans a bank statement or credit-card bill PDF on your own device before you share it for testing. You pick a PDF; it replaces names, document numbers and amounts with fake ones, keeps the bank layout, checks for leftovers, and saves a clean copy. Light page with grey cards and magenta buttons.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap">
+<style>
+/* Finova's own design system (Finova/Sources/Core/Constants): Colors, Fonts (Lato), Metrics
+   (4 px grid, 48 px controls), CornerRadius. The app is light-only, so this page is too.
+   Layout: one narrow column of cards, like a Finova settings screen. */
+:root {
+  --gray100: #F9FBF9; --gray200: #EFF0EF; --gray300: #E5E6E5; --gray400: #A1A2A1;
+  --gray500: #676767; --gray600: #494A49; --gray700: #0F0F0F;
+  --magenta: #DA4BDD; --magenta-low: rgba(220, 84, 222, 0.05);
+  --green: #1FA342; --green-low: rgba(31, 163, 66, 0.06);
+  --red: #D93A4A; --red-low: rgba(217, 58, 74, 0.06);
+  --amber: #F59E0B;
+  --font: "Lato", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --r-small: 4px; --r-large: 8px; --r-xl: 12px;
+  color-scheme: light;
+}
+[hidden] { display: none !important; }
+body {
+  background: var(--gray200); color: var(--gray700); font-family: var(--font); font-size: 14px; line-height: 1.45;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 48px;
+}
+main { max-width: 720px; margin: 0 auto; display: grid; gap: 16px; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 14px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gray600); }
+.brand::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--magenta); }
+h1 { font-size: 28px; font-weight: 900; line-height: 1.15; margin: 0; text-wrap: balance; }
+h2 { font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; margin: 0; color: var(--gray600); }
+p { margin: 0; max-width: 65ch; }
+.lede { font-size: 16px; color: var(--gray600); }
+.promise { display: flex; gap: 8px; align-items: center; font-weight: 700; color: var(--green); background: var(--green-low); border: 1px solid rgba(31, 163, 66, 0.25); border-radius: var(--r-large); padding: 12px; }
+section.card { background: var(--gray100); border: 1px solid var(--gray300); border-radius: var(--r-xl); padding: 20px; display: grid; gap: 12px; min-width: 0; }
+label { font-weight: 700; font-size: 14px; }
+.hint { color: var(--gray500); font-size: 12px; }
+ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+input[type=file], input[type=password], textarea {
+  font: inherit; font-size: 16px; color: var(--gray700); background: var(--gray200); border: 1px solid var(--gray300);
+  border-radius: var(--r-large); padding: 12px; width: 100%; box-sizing: border-box; min-height: 48px;
+}
+textarea { min-height: 80px; resize: vertical; font-family: var(--mono); font-size: 13px; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+button {
+  font: inherit; font-size: 16px; font-weight: 700; border-radius: var(--r-large); min-height: 48px; padding: 0 20px; cursor: pointer;
+  border: 1px solid var(--magenta); background: var(--magenta-low); color: var(--magenta);
+}
+button.primary { background: var(--magenta); color: var(--gray100); }
+button:disabled { color: var(--gray400); border-color: var(--gray400); background: var(--gray600); cursor: not-allowed; }
+button.primary:disabled { color: var(--gray400); }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--magenta); outline-offset: 2px; }
+.choice { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; background: var(--gray100); border: 1px solid var(--gray300); border-radius: var(--r-large); padding: 12px; cursor: pointer; }
+.choice:has(input:checked) { border-color: var(--magenta); background: var(--magenta-low); }
+.choice input { accent-color: var(--magenta); margin-top: 3px; }
+.choice strong { display: block; }
+.status { border-radius: var(--r-large); padding: 12px; font-weight: 700; border: 1px solid transparent; }
+.status.ok { background: var(--green-low); color: var(--green); border-color: rgba(31, 163, 66, 0.25); }
+.status.bad { background: var(--red-low); color: var(--red); border-color: rgba(217, 58, 74, 0.25); }
+.status.info { background: var(--gray200); color: var(--gray500); }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 16px; margin: 0; }
+.stats div { display: grid; }
+.stats dt { color: var(--gray500); font-size: 12px; }
+.stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pages { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 640px) { .pages { grid-template-columns: 1fr; } }
+.pages figure { margin: 0; display: grid; gap: 6px; min-width: 0; }
+.pages figcaption { font-size: 10px; font-weight: 700; color: var(--gray500); text-transform: uppercase; letter-spacing: 0.06em; }
+.pages canvas { width: 100%; height: auto; border: 1px solid var(--gray300); border-radius: var(--r-small); background: #fff; }
+pre.text { margin: 0; max-height: 320px; overflow: auto; background: var(--gray200); border-radius: var(--r-large); padding: 12px; font-family: var(--mono); font-size: 12px; white-space: pre; }
+details summary { cursor: pointer; font-weight: 700; color: var(--magenta); }
+select { font: inherit; color: var(--gray700); background: var(--gray200); border: 1px solid var(--gray300); border-radius: var(--r-large); padding: 8px 10px; min-height: 40px; }
+.leaks { margin: 0; padding-left: 20px; font-family: var(--mono); font-size: 12px; }
+a { color: var(--magenta); }
+@media (prefers-reduced-motion: no-preference) { button { transition: filter 0.15s; } button:hover:not(:disabled) { filter: brightness(1.06); } }
+</style>
+
+<main>
+  <header style="display:grid;gap:12px">
+    <span class="brand">Finova</span>
+    <h1>Limpar um PDF de banco</h1>
+    <p class="lede">Esta página troca seus dados pessoais, os nomes e os valores do seu extrato ou fatura por dados falsos. Depois você salva um PDF limpo para mandar ao Arthur.</p>
+    <p class="promise">🔒 Tudo acontece neste aparelho. O seu PDF não é enviado para lugar nenhum.</p>
+  </header>
+
+  <section class="card" aria-labelledby="s1">
+    <h2 id="s1">1. Escolha o PDF</h2>
+    <input type="file" id="file" accept="application/pdf,.pdf">
+    <div class="row">
+      <span class="hint">Sem um PDF agora?</span>
+      <button type="button" id="sample">Testar com uma fatura de exemplo</button>
+    </div>
+    <div id="pwBox" hidden style="display:grid;gap:6px">
+      <label for="pw">Este PDF tem senha</label>
+      <input type="password" id="pw" autocomplete="off">
+      <span class="hint" id="pwHint">A senha fica só na memória desta página. Ela não é salva.</span>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="s2">
+    <h2 id="s2">O que a página troca sozinha</h2>
+    <ul class="plain">
+      <li>Seu nome, endereço e cidade, e nomes de pessoas em PIX e TED.</li>
+      <li>Nomes de lojas e empresas. A mesma loja ganha sempre o mesmo nome falso, também nas suas outras faturas.</li>
+      <li>CPF, cartão, agência, conta, CEP, telefone e e-mail.</li>
+      <li>Todos os valores em R$.</li>
+      <li>Imagens (logo, QR code, código de barras), que podem ter dados seus.</li>
+    </ul>
+    <p class="hint">Ficam: o layout do banco, as datas, "parcela 3/10" e palavras como PIX, COMPRA, TOTAL e SALDO, porque o Finova precisa delas para o teste.</p>
+    <details>
+      <summary>Opcional: esconder mais alguma palavra</summary>
+      <div style="display:grid;gap:6px;margin-top:8px">
+        <label for="terms">Uma por linha. Só se, ao conferir, alguma palavra sua ainda aparecer.</label>
+        <textarea id="terms" spellcheck="false"></textarea>
+      </div>
+    </details>
+  </section>
+
+  <section class="card" aria-labelledby="s2b">
+    <h2 id="s2b">2. Valores</h2>
+    <fieldset style="border:0;padding:0;margin:0;display:grid;gap:8px">
+      <legend class="hint" style="padding:0;margin-bottom:8px">Escolha como trocar os valores em R$.</legend>
+      <label class="choice"><input type="radio" name="amountMode" id="modeRandom" value="random" checked><span><strong>Valores aleatórios (recomendado)</strong><span class="hint">Cada lançamento ganha um valor novo, e totais e saldos são refeitos. Ninguém descobre os valores reais. A página confere os saldos e avisa se algo não bateu.</span></span></label>
+      <label class="choice"><input type="radio" name="amountMode" id="modeScale" value="scale"><span><strong>Multiplicar todos pelo mesmo número</strong><span class="hint">Os totais sempre batem, mas quem quiser consegue descobrir os valores reais. Use só se a primeira opção avisar que algo não bateu.</span></span></label>
+    </fieldset>
+  </section>
+
+  <div class="row">
+    <button type="button" class="primary" id="run" disabled>Limpar o PDF</button>
+    <span class="hint" id="runHint">Escolha um PDF primeiro.</span>
+  </div>
+
+  <section class="card" id="result" hidden aria-labelledby="s3">
+    <h2 id="s3">3. Confira e salve</h2>
+    <div class="status info" id="status" role="status"></div>
+    <ul class="leaks" id="leaks" hidden></ul>
+    <div id="reviewBox" hidden style="display:grid;gap:6px">
+      <p><strong>Confira estas linhas antes de salvar.</strong> Elas costumam ter nomes de pessoas. Se ainda aparecer algum nome real, coloque-o em "Opcional: esconder mais alguma palavra" e clique em Limpar de novo.</p>
+      <ul class="leaks" id="review"></ul>
+    </div>
+    <div class="row">
+      <label for="pageSel">Página</label>
+      <select id="pageSel"></select>
+    </div>
+    <div class="pages">
+      <figure><figcaption>Original (só neste aparelho)</figcaption><canvas id="cOrig"></canvas></figure>
+      <figure><figcaption>Limpo (o que você vai mandar)</figcaption><canvas id="cClean"></canvas></figure>
+    </div>
+    <details>
+      <summary>Ler todo o texto do PDF limpo</summary>
+      <pre class="text" id="cleanText"></pre>
+    </details>
+    <div class="row">
+      <button type="button" class="primary" id="save" disabled>Salvar PDF limpo</button>
+      <span class="hint" id="saveHint"></span>
+    </div>
+  </section>
+
+  <section class="card" id="report" hidden aria-labelledby="s4">
+    <h2 id="s4">Relatório do teste</h2>
+    <p class="hint">Só números, sem nenhum dado seu. Mande ao Arthur se ele pedir.</p>
+    <dl class="stats" id="stats"></dl>
+    <div class="row"><button type="button" id="copy">Copiar relatório</button><span class="hint" id="copyHint"></span></div>
+  </section>
+  <section class="card" aria-labelledby="s5">
+    <h2 id="s5">Código-fonte e licença</h2>
+    <p class="hint">Esta ferramenta usa o MuPDF (Artifex, licença AGPL-3.0). Por isso o código desta página também é AGPL-3.0, e você pode ler tudo abaixo. MuPDF 1.28.6: <a href="https://github.com/ArtifexSoftware/mupdf" target="_blank" rel="noopener">github.com/ArtifexSoftware/mupdf</a>. Licença: <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">gnu.org/licenses/agpl-3.0</a>. Também usa pdf.js (Apache-2.0) e pdf-lib (MIT). O código dessas bibliotecas é baixado do jsDelivr, em versões fixas e com verificação de integridade (o navegador recusa um arquivo alterado); o programa do MuPDF vem junto com esta página. Seu PDF e o texto dele nunca são enviados a nenhum servidor.</p>
+    <details id="srcBox">
+      <summary>Ver o código-fonte desta página</summary>
+      <div class="row" style="margin-top:8px">
+        <select id="srcSel" aria-label="Arquivo">
+          <option value="source/page.html">page.html</option>
+          <option value="source/words.mjs">words.mjs</option>
+          <option value="source/clean-core.mjs">clean-core.mjs</option>
+          <option value="source/redact-core.mjs">redact-core.mjs</option>
+          <option value="source/build.mjs">build.mjs</option>
+          <option value="source/LICENSE.txt">LICENSE.txt</option>
+        </select>
+      </div>
+      <pre class="text" id="srcText" style="margin-top:8px"></pre>
+    </details>
+  </section>
+</main>
+
+<!-- Integrity checks. Every library is pinned to one version, and the browser refuses a file whose
+     fingerprint (SHA-384) does not match. build.mjs fills the fingerprints in from the exact
+     package files (checked equal to what jsDelivr serves). Modules get theirs from the import map;
+     a browser too old to read "integrity" there ignores it and runs without that check. -->
+<script type="importmap">{"imports":{},"integrity":{"https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs":"sha384-+0ti2moQlmLN7WZHE2RHIf5lV8hHxhxEalN0il3YZceG26fUPyOkR0hp9daxk1i7","https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs":"sha384-ToeVvShCxKc6CEvhHeMt0Q8A06pSPDbAlngO9nokrDmh914gk/pYd0N7D0a4Lz2o","https://cdn.jsdelivr.net/npm/mupdf@1.28.6/dist/mupdf.js":"sha384-71k4B3TsupnG9S07SGbCJQJAHD3cp7jFEnzAzgr+31fio+f3KHZoCJXUAsvT2HoY","https://cdn.jsdelivr.net/npm/mupdf@1.28.6/dist/mupdf-wasm.js":"sha384-nogx/MLyfTvxFbIoZYEtjaIUdNbw2JNyTff3c2Z69kB8NqeAGbySqqqg/XP8ucoE"}}</script>
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js" integrity="sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI" crossorigin="anonymous"></script>
+<script type="module">
+// words.mjs — automatic name hiding for the Finova PDF cleaner.
+//
+// The friend types nothing. Every word is replaced by a fake word UNLESS it is on this list of
+// statement vocabulary (labels, payment rails, months, bank names, small function words). So
+// people's names, streets, cities and merchant names are all replaced, including names nobody
+// thought to type. The list errs on the side of replacing: an unknown label becomes a fake word,
+// which costs a little realism; an unknown name staying would cost privacy.
+//
+// The same real word always becomes the same fake word for one key. The page keeps its key in
+// the browser, so one friend's faturas stay consistent with each other (the same store keeps the
+// same fake name across months, which the installment matching needs). Without the key, nobody
+// can map a fake word back: it is a keyed hash, not a fixed table.
+
+const VOCABULARY = new Set(`
+a o as os e é de da do das dos em no na nos nas ao aos à às um uma uns umas para pra por pelo pela
+pelos pelas com sem sob sobre até ate entre desde após apos ou se que seu sua seus suas meu minha
+este esta estes estas esse essa desta deste nesta neste dessa desse nessa nesse isto isso aqui
+mais menos não nao sim já ja também tambem só so cada todo toda todos todas outro outra outros
+outras qualquer quando onde como qual quais quanto total subtotal totais
+data datas dia dias mês mes meses ano anos hora horas período periodo referência referencia
+emissão emissao emitido emitida gerado gerada impresso impressa página pagina pág pag folha
+de valor valores saldo saldos anterior atual final inicial disponível disponivel bloqueado
+bloqueada limite limites crédito credito créditos creditos débito debito débitos debitos
+entrada entradas saída saida saídas saidas lançamento lancamento lançamentos lancamentos
+movimentação movimentacao movimentações movimentacoes histórico historico descrição descricao
+documento documentos doc número numero nº no n nr n° identificação identificacao categoria
+fatura faturas extrato extratos conta contas corrente correntes poupança poupanca pagamento
+pagamentos pagar pago paga pague recebido recebida recebidos receber enviado enviada enviados
+transferência transferencia transferências transferencias transf trans pix ted tef dda boleto
+boletos compra compras parcela parcelas parc parcelado parcelada parceladas parcelamento
+parcelamentos à vista vista saque saques depósito deposito depósitos depositos tarifa tarifas
+anuidade anuidades juros multa multas encargo encargos iof cet rotativo financiamento estorno
+estornos estornado estornada cancelamento cancelado cancelada devolução devolucao ajuste ajustes
+crédito pagamento mínimo minimo máximo maximo vencimento vencimentos venc vence vencida vencido
+fechamento fecha fechada melhor próxima proxima próximas proximas próximo proximo próximos
+proximos futuros futuras futuro futura agendamento agendamentos agendado agendada resumo
+detalhes detalhe informações informacoes informação informacao importante atenção atencao aviso
+avisos observação observacao observações observacoes demonstrativo cartão cartao cartões
+cartoes virtual virtuais físico fisico adicional adicionais titular titulares dependente nome
+cliente portador pagador pagadora sacado sacador beneficiário beneficiario beneficiária
+beneficiaria favorecido favorecida remetente destinatário destinatario cedente endereço endereco
+cep cpf cnpj rg agência agencia ag cc ag. dv dígito digito chave aleatória aleatoria telefone
+celular email exemplo com br www http https site app aplicativo atendimento sac ouvidoria
+internacional internacionais nacional nacionais exterior dólar dolar dólares dolares usd brl
+eur euro euros real reais cotação cotacao câmbio cambio conversão conversao moeda taxa taxas
+rendimento rendimentos aplicação aplicacao aplicações aplicacoes resgate resgates investimento
+investimentos cdb cdi lci lca tesouro selic fundo fundos ações acoes bolsa dividendos proventos
+salário salario salarios salários folha remuneração remuneracao benefício beneficio inss fgts
+débito automático automatico automática automatica recorrente assinatura assinaturas cobrança
+cobranca cobranças cobrancas código codigo barras linha digitável digitavel autenticação
+autenticacao mecânica mecanica ficha compensação compensacao qr code copia cola instituição
+instituicao local pagável pagavel preferencialmente qualquer banco bancos bancário bancario
+financeira financeiro s.a sa ltda me eireli epp cia companhia
+janeiro fevereiro março marco abril maio junho julho agosto setembro outubro novembro dezembro
+jan fev mar abr mai jun jul ago set out nov dez segunda terça terca quarta quinta sexta sábado
+sabado domingo hoje ontem
+btg pactual nubank nu pagamentos brasil bb itaú itau unibanco bradesco santander caixa econômica
+economica federal inter c6 original safra sicoob sicredi banrisul mercado pago picpay neon next
+pan bmg visa mastercard master elo amex american express hipercard
+oculto
+loja lojas posto postos supermercado supermercados farmácia farmacia drogaria restaurante
+restaurantes padaria lanchonete bar academia estacionamento pedágio pedagio combustível
+combustivel
+finova test fixture cleaner pdf
+rua av avenida travessa alameda praça praca rodovia estrada bairro cidade estado uf apto apartamento
+bloco casa sala andar lote quadra
+contas compras tarifa tarifas investimento investimentos saúde saude lazer alimentação alimentacao
+transporte transportes educação educacao viagem viagens outros outras serviço servico serviços
+servicos vestuário vestuario roupas pets presentes doações doacoes doação doacao impostos imposto
+seguro seguros assinaturas moradia beleza cuidados pessoais eletrônicos eletronicos mercados
+supermercados receita federal
+`.split(/\s+/).filter(Boolean).map((w) => w.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()));
+
+const foldWord = (w) => w.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+// ---------------------------------------------------------------- keyed hash (HMAC-SHA-256)
+// Synchronous, because the rules run synchronously. A plain 32-bit hash would not do: whoever
+// gets the file knows one real/fake pair (the friend's own name on the "Titular" line) and could
+// brute-force a 32-bit state, then map any common name or store back. HMAC with the page's
+// 128-bit random key cannot be reversed that way.
+
+const K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+
+function sha256(bytes) {
+  const len = bytes.length;
+  const padded = new Uint8Array(((len + 9 + 63) >> 6) << 6);
+  padded.set(bytes);
+  padded[len] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(padded.length - 8, Math.floor((len * 8) / 2 ** 32));
+  view.setUint32(padded.length - 4, (len * 8) >>> 0);
+  const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+  const w = new Uint32Array(64);
+  const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let off = 0; off < padded.length; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, hh] = h;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;
+      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      hh = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+  }
+  const out = new Uint8Array(32);
+  const ov = new DataView(out.buffer);
+  for (let i = 0; i < 8; i++) ov.setUint32(i * 4, h[i]);
+  return out;
+}
+
+function hmacSha256(keyBytes, msgBytes) {
+  let key = keyBytes.length > 64 ? sha256(keyBytes) : keyBytes;
+  const k = new Uint8Array(64); k.set(key);
+  const ipad = k.map((x) => x ^ 0x36), opad = k.map((x) => x ^ 0x5c);
+  const inner = new Uint8Array(64 + msgBytes.length); inner.set(ipad); inner.set(msgBytes, 64);
+  const ih = sha256(inner);
+  const outer = new Uint8Array(96); outer.set(opad); outer.set(ih, 64);
+  return sha256(outer);
+}
+
+const utf8 = (s) => new TextEncoder().encode(s);
+const CONS = "bcdfgjklmnprstvz";
+const VOWELS = "aeiou";
+
+/** A pronounceable fake word with the same length and the same case style as `word`. */
+function fakeWord(word, key) {
+  const length = [...word].length;
+  const keyBytes = utf8(String(key));
+  for (let salt = 0; ; salt++) {
+    let bytes = new Uint8Array(0);
+    for (let block = 0; bytes.length < length; block++) {
+      const more = hmacSha256(keyBytes, utf8(`fake|${salt}|${block}|${foldWord(word)}`));
+      const joined = new Uint8Array(bytes.length + more.length); joined.set(bytes); joined.set(more, bytes.length);
+      bytes = joined;
+    }
+    let out = "";
+    for (let i = 0; out.length < length; i++) out += (i % 2 === 0 ? CONS[bytes[i] % CONS.length] : VOWELS[bytes[i] % VOWELS.length]);
+    if (out !== foldWord(word) && !VOCABULARY.has(out)) return applyCase(out, word);
+  }
+}
+
+function applyCase(fake, original) {
+  const letters = [...original];
+  if (letters.every((c) => c === c.toUpperCase())) return fake.toUpperCase();
+  if (letters[0] === letters[0].toUpperCase()) return fake[0].toUpperCase() + fake.slice(1);
+  return fake;
+}
+
+/** Words to replace: runs of two or more letters, also when they touch digits ("MARIA123",
+ *  "PAG*JOAO99"), but not inside an email ("@") or a "_" name. */
+const WORD_RE = /(?<![\p{L}_@])\p{L}{2,}(?![\p{L}_@])/gu;
+
+function isVocabulary(word) {
+  return VOCABULARY.has(foldWord(word));
+}
+
+// clean-core.mjs — Finova PDF cleaner, the part that does the work.
+
+
+//
+// Reads a bank PDF with pdf.js, replaces private data, and writes a BRAND-NEW PDF with pdf-lib.
+// The bank's PDF is never edited: its fonts often lack the glyphs new text would need, and an
+// edited file can keep old objects. A new file carries nothing from the old one but the text we
+// draw.
+//
+// Runs in a browser (the clean-up page) and in Node (tests). pdf.js and pdf-lib are passed in.
+
+/** Error the page shows as a password prompt. `wrong` is true after a bad try. */
+class PasswordNeeded extends Error {
+  constructor(wrong) {
+    super(wrong ? "wrong password" : "password needed");
+    this.wrong = wrong;
+  }
+}
+
+// ---------------------------------------------------------------- random
+
+function makeRng(seed = (Math.random() * 2 ** 32) >>> 0) {
+  let s = seed >>> 0 || 1;
+  return () => {
+    // xorshift32
+    s ^= s << 13; s >>>= 0;
+    s ^= s >>> 17;
+    s ^= s << 5; s >>>= 0;
+    return s / 2 ** 32;
+  };
+}
+
+// ---------------------------------------------------------------- text helpers
+
+const ACCENTS = {
+  a: "aáàâãä", e: "eéèêë", i: "iíìîï", o: "oóòôõö", u: "uúùûü", c: "cç", n: "nñ",
+};
+
+const KIND_LABELS = {
+  cpf: "CPF", cnpj: "CNPJ", card: "cartão", account: "agência ou conta", cep: "CEP",
+  phone: "telefone", email: "e-mail", "long-number": "número longo", term: "palavra da lista",
+};
+/** "123.456.789-00 (CPF)": what was found, and which rule hid it, for the leak list. */
+function leakLabel(original, rules) {
+  const kind = rules.leakKinds?.get(original);
+  return kind ? `${original} (${KIND_LABELS[kind] ?? kind})` : original;
+}
+
+/** Is `original` in the folded text? A value that ends in a digit must not run on into more
+ *  digits: "Agência: 1" is not found inside "Agência: 14". */
+function inText(folded, original) {
+  const f = fold(original);
+  if (!/\d$/.test(f)) return folded.includes(f);
+  for (let at = folded.indexOf(f); at >= 0; at = folded.indexOf(f, at + 1)) {
+    if (!/\d/.test(folded[at + f.length] ?? "")) return true;
+  }
+  return false;
+}
+
+/** Every word in a text, folded, for the word-by-word leak check. */
+function wordSet(text) {
+  return new Set([...text.matchAll(WORD_RE)].map((m) => fold(m[0])));
+}
+
+/** Lower case, no accents, no spaces. Used by the leak check. */
+function fold(text) {
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, "");
+}
+
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** A regex for a typed term: any case, any accent, any run of spaces. */
+function termRegex(term) {
+  const parts = term.trim().split(/\s+/).map((word) =>
+    [...word.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()]
+      .map((ch) => (ACCENTS[ch] ? `[${ACCENTS[ch]}${ACCENTS[ch].toUpperCase()}]` : escapeRe(ch)))
+      .join(""));
+  return new RegExp(parts.join("\\s*"), "giu");
+}
+
+// ---------------------------------------------------------------- the rules
+
+function formatCents(value) {
+  const str = (value < 0n ? -value : value).toString().padStart(3, "0");
+  const intPart = str.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${value < 0n ? "-" : ""}${intPart},${str.slice(-2)}`;
+}
+
+/**
+ * Self-check for running balances: on each row line with a row amount and a balance, does
+ * previous balance + row = this balance? Run on the original and on the clean text.
+ */
+function checkBalanceChain(lines) {
+  let prev = null, checked = 0, ok = 0;
+  for (const text of lines) {
+    const kind = classifyLine(text);
+    const amounts = [...text.matchAll(MONEY_RE)].map((m) => {
+      const before = text.slice(0, m.index);
+      const after = text.slice(m.index + m[0].length);
+      const neg = /-\s*(r\$\s*)?$/i.test(before) || /^\s*(-|d\b)/i.test(after);
+      const v = BigInt(m[1].replace(/\./g, "") + m[2]);
+      return neg ? -v : v;
+    });
+    if (kind === "balance" && amounts.length) prev = amounts[amounts.length - 1];
+    if (kind === "row" && amounts.length >= 2) {
+      if (prev !== null) { checked++; if (prev + amounts[0] === amounts[amounts.length - 1]) ok++; }
+      prev = amounts[amounts.length - 1];
+    }
+  }
+  return { checked, ok };
+}
+
+// ---------------------------------------------------------------- random amounts that still add up
+
+/** What one line is, from its words. Decided on the ORIGINAL line text. */
+function classifyLine(text) {
+  const t = fold(text.replace(/\s+/g, " ")).replace(/\s/g, "");
+  const raw = text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  if (/\b(sub)?total\b|valor da fatura|total a pagar|valor total/.test(raw)) {
+    if (/debito|saida|debit/.test(raw)) return "total-debit";
+    if (/credito|entrada|credit/.test(raw)) return "total-credit";
+    return "total";
+  }
+  if (/\bsaldo\b/.test(raw)) return "balance";
+  if (/limite|minimo|\bcet\b|taxa/.test(raw)) return "info";
+  if (/^\s*(\d{2}\/\d{2}(\/\d{2,4})?|\d{2}\s+(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)\w*)\b/.test(raw)) return "row";
+  void t;
+  return "other";
+}
+
+const MONEY_RE = /(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?![\d])(?!\s?%)/g;
+
+/**
+ * Random mode: plans every new amount BEFORE anything is written, because a fatura often prints
+ * its total at the top, above the rows it sums.
+ *
+ * Row amounts get a random factor (0.5–2.0). Every amount that is a sum of rows is rebuilt from
+ * the change in the rows, so the new file still adds up:
+ *
+ * - running balance (2nd amount on a row line) and "Saldo …" lines:
+ *     new = old + offset + (row changes up to here)
+ *   A "Saldo final/atual/disponível" line ABOVE all rows (a summary box) takes all row changes.
+ * - "Total …": new = old + (row changes in its scope) + (offset if a "Saldo" line is in scope).
+ *   Scope: the rows since the previous total; for a total above all rows, every row.
+ * - "Total de débitos / créditos": the same, counting only rows of that sign, on magnitudes.
+ * - "info" (limit, minimum payment) and "other" lines: their own random value, in no sum.
+ *
+ * `offset` (R$ 0–5.000) hides the opening balance. The sign of each amount is read from the text
+ * around it ("-", "R$ -", a trailing "-" or "D"). It works in document order, so an extrato printed
+ * newest-first gets wrong balances; the self-check reports that.
+ *
+ * Returns a map "page:line:n" → new signed value (negative = print a "-" in front).
+ */
+function planRandomAmounts(pagesLines, rng) {
+  const random = (v) => BigInt(Math.max(1, Math.round(Number(v) * (0.5 + rng() * 1.5))));
+  const offset = BigInt(Math.round(rng() * 500000));
+  const entries = [];
+  let labelAbove = null;
+  pagesLines.forEach((lines, page) => lines.forEach((text, line) => {
+    let kind = classifyLine(text);
+    const hasMoney = MONEY_RE.test(text); MONEY_RE.lastIndex = 0;
+    // A big number alone on its line under a "Saldo …" heading ("Saldo final do período" / "R$ 2.500,00")
+    // is that balance.
+    // The heading can be 1–2 lines up: a summary box beside a column of other lines interleaves.
+    if (kind === "other" && labelAbove && /^\s*(r\$)?\s*[-+]?\s*[\d.]+,\d{2}\s*$/i.test(text)) {
+      kind = "balance"; text = `${labelAbove.text} ${text}`;
+    }
+    if (text.trim()) {
+      if (kind === "balance" && !hasMoney) labelAbove = { text: text.trim(), left: 2 };
+      else if (labelAbove && --labelAbove.left <= 0) labelAbove = null;
+    }
+    let n = 0;
+    for (const m of text.matchAll(MONEY_RE)) {
+      const before = text.slice(0, m.index);
+      const after = text.slice(m.index + m[0].length);
+      // "-" or the typographic minus "−" (Nubank faturas), before or after the amount.
+      const negative = /[-−]\s*(r\$\s*)?$/i.test(before) || /^\s*([-−]|d\b)/i.test(after);
+      entries.push({ key: `${page}:${line}:${n}`, n, kind, text, negative,
+        original: BigInt(m[1].replace(/\./g, "") + m[2]) });
+      n++;
+    }
+  }));
+
+  // Grouped layout (Nubank extrato): no line starts with a date. A day heading carries a total
+  // ("14 MAR 2026 Total de entradas + 150,00") and the lines BELOW it, up to the next total, are its
+  // rows, unsigned: their sign comes from the total (entradas +, saídas -).
+  const grouped = !entries.some((e) => e.kind === "row");
+  if (grouped) {
+    let group = null;
+    entries.forEach((e, i) => {
+      if (e.kind === "total-credit" || e.kind === "total-debit") {
+        const next = entries[i + 1];
+        group = next && next.kind === "other" && next.n === 0 ? e.kind : null;
+        if (group) e.header = true;
+      } else if (e.kind === "total" || e.kind === "balance") {
+        group = null;
+      } else if (group && e.kind === "other" && e.n === 0) {
+        e.kind = "row";
+        e.negative = group === "total-debit";
+      }
+    });
+  }
+
+  // A section heading with one amount right ABOVE dated rows ("Maria F Souza  R$ 1.200,00",
+  // "Pagamentos  -R$ 800,00" in a Nubank fatura) is the sum of the rows below it.
+  if (!grouped) entries.forEach((e, i) => {
+    if (e.kind === "other" && e.n === 0 && entries[i + 1]?.kind === "row") e.section = true;
+  });
+  // Payment rows of a fatura: scrambled like purchases, but summed apart ("Pagamento recebido").
+  const PAYMENT_ROW = /\bpagamento\s+(em|recebido|efetuado|de fatura)\b/i;
+
+  const values = new Map();
+  const adjusted = { rows: 0, balances: 0, totals: 0, independent: 0, signFlips: 0 };
+  // Pass 1: rows.
+  const change = entries.map(() => ({ signed: 0n, neg: 0n, pos: 0n }));
+  entries.forEach((e, i) => {
+    if (e.kind !== "row" || e.n !== 0) return;
+    const v = random(e.original);
+    const d = v - e.original;
+    change[i] = { signed: e.negative ? -d : d, neg: e.negative ? d : 0n, pos: e.negative ? 0n : d };
+    values.set(e.key, e.negative ? v : v); // magnitude; the "-" stays in the text
+    adjusted.rows++;
+  });
+  const firstRow = entries.findIndex((e) => e.kind === "row");
+  const sum = (from, to, field) => change.slice(from, to).reduce((a, c) => a + c[field], 0n);
+  const hasBalance = (from, to) => entries.slice(from, to).some((e) => e.kind === "balance");
+  const put = (e, signed) => {
+    // The text keeps its own sign. If the value crossed zero, print a "-" (or count the flip).
+    if (!e.negative && signed < 0n) { values.set(e.key, signed); return; }
+    if (e.negative && signed > 0n) adjusted.signFlips++;
+    values.set(e.key, signed < 0n ? -signed : signed);
+  };
+
+  // Grouped layout: totals are rebuilt as plain sums of the new rows, so a file whose totals did
+  // not match its rows (an earlier clean-up) comes out consistent too.
+  const rowSum = (from, to, negative) => entries.slice(from, to)
+    .filter((x) => x.kind === "row" && x.negative === negative && values.has(x.key))
+    .reduce((a, x) => a + values.get(x.key), 0n);
+  const summaryEnd = entries.findIndex((x) => x.header);
+  const initial = entries.find((x, j) => x.kind === "balance" && j < summaryEnd && /inicial|anterior/i.test(x.text));
+  const yieldSum = entries.filter((x, j) => j < summaryEnd && x.kind === "other" && /rendimento/i.test(x.text))
+    .reduce((a, x) => a + (x.negative ? -x.original : x.original), 0n);
+
+  // Fatura summary box (Nubank style): "Fatura anterior", "Pagamento recebido", "Total de compras",
+  // "Total a pagar", above the rows. "Fatura anterior" gets a random value; the rest are rebuilt as
+  // sums of the new rows, so it adds up even when the
+  // file had already been changed: compras = purchase rows, pago = payment rows,
+  // a pagar = anterior - pago + compras.
+  const label = (re) => entries.find((x, j) => (firstRow < 0 || j < firstRow) && re.test(x.text.normalize("NFD").replace(/[\u0300-\u036f]/g, "")));
+  const fatura = {
+    previous: label(/fatura anterior/i), paid: label(/pagamento recebido/i),
+    purchases: label(/total de compras/i), due: null,
+  };
+  // "Total a pagar" also heads the installment-offer table: take the one right after "Total de compras".
+  if (fatura.purchases) {
+    const at = entries.indexOf(fatura.purchases);
+    fatura.due = entries.find((x, j) => j > at && (firstRow < 0 || j < firstRow) && /total a pagar/i.test(x.text));
+  }
+  const faturaBox = fatura.previous && fatura.paid && fatura.purchases && fatura.due && !grouped;
+  const rowValue = (x) => (values.has(x.key) ? values.get(x.key) : x.original) * (x.negative ? -1n : 1n);
+  const rowsAll = entries.filter((x) => x.kind === "row" && x.n === 0);
+  const purchasesNew = rowsAll.filter((x) => !PAYMENT_ROW.test(x.text)).reduce((a, x) => a + rowValue(x), 0n);
+  const paidNew = -rowsAll.filter((x) => PAYMENT_ROW.test(x.text)).reduce((a, x) => a + rowValue(x), 0n);
+  if (faturaBox) {
+    const previousNew = random(fatura.previous.original);
+    values.set(fatura.previous.key, previousNew);
+    put(fatura.paid, fatura.paid.negative ? -paidNew : paidNew);
+    put(fatura.purchases, purchasesNew);
+    const prev = fatura.previous.negative ? -previousNew : previousNew;
+    put(fatura.due, prev - paidNew + purchasesNew);
+    adjusted.totals += 3;
+  }
+  const done = new Set(faturaBox ? Object.values(fatura).map((x) => x.key) : []);
+
+  // Pass 2: balances and totals.
+  let lastTotal = { total: -1, "total-debit": -1, "total-credit": -1 };
+  entries.forEach((e, i) => {
+    if (done.has(e.key)) return;
+    const signedOld = e.negative ? -e.original : e.original;
+    if (e.section) {
+      let to = entries.findIndex((x, j) => j > i && x.kind !== "row");
+      if (to < 0) to = entries.length;
+      put(e, entries.slice(i + 1, to).filter((x) => x.n === 0).reduce((a, x) => a + rowValue(x), 0n));
+      adjusted.totals++;
+      return;
+    }
+    const isRowBalance = e.kind === "row" && e.n > 0;
+    if (grouped && summaryEnd >= 0 && i < summaryEnd && e.kind.startsWith("total-")) {
+      values.set(e.key, rowSum(0, entries.length, e.kind === "total-debit"));
+      adjusted.totals++;
+    } else if (grouped && e.header) {
+      let to = entries.findIndex((x, j) => j > i && x.kind !== "row");
+      values.set(e.key, rowSum(i + 1, to < 0 ? entries.length : to, e.kind === "total-debit"));
+      adjusted.totals++;
+    } else if (grouped && initial && summaryEnd >= 0 && i < summaryEnd && e.kind === "balance"
+        && /final|atual|disponivel/i.test(e.text.normalize("NFD").replace(/[\u0300-\u036f]/g, ""))) {
+      const start = (initial.negative ? -initial.original : initial.original) + offset;
+      put(e, start + yieldSum + rowSum(0, entries.length, false) - rowSum(0, entries.length, true));
+      adjusted.balances++;
+    } else if (isRowBalance || e.kind === "balance") {
+      const summaryAbove = e.kind === "balance" && firstRow >= 0 && i < firstRow
+        && /final|atual|disponivel/i.test(e.text.normalize("NFD").replace(/[̀-ͯ]/g, ""));
+      put(e, signedOld + offset + (summaryAbove ? sum(0, entries.length, "signed") : sum(0, i + 1, "signed")));
+      adjusted.balances++;
+    } else if (e.kind.startsWith("total")) {
+      const above = !e.header && firstRow >= 0 && i < firstRow;
+      let from = above ? 0 : lastTotal[e.kind] + 1;
+      let to = above ? entries.length : i;
+      if (e.header) {
+        // A group heading's total sums the rows below it, up to the next total or balance.
+        from = i + 1;
+        to = entries.findIndex((x, j) => j > i && x.kind !== "row");
+        if (to < 0) to = entries.length;
+      }
+      if (e.kind === "total") {
+        put(e, signedOld + sum(from, to, "signed") + (hasBalance(from, to) ? offset : 0n));
+      } else {
+        const v = e.original + sum(from, to, e.kind === "total-debit" ? "neg" : "pos");
+        values.set(e.key, v < 0n ? -v : v);
+      }
+      if (!above) lastTotal[e.kind] = i;
+      adjusted.totals++;
+    } else if (e.kind !== "row" && i < firstRow && /rendimento/i.test(e.text)) {
+      // Yield in the summary box is part of "saldo final" (but of no total): kept as it is, so the
+      // summary still adds up.
+      values.set(e.key, e.original);
+    } else if (e.kind !== "row") {
+      values.set(e.key, random(e.original));
+      adjusted.independent++;
+    }
+  });
+  return { values, adjusted, offset };
+}
+
+/**
+ * Builds the replacement rules. Order matters: money first (it changes length), then the
+ * identity numbers (same length, digits only).
+ */
+function makeRules({ terms, k, plan, rng, fakes, wordKey = String(rng()), reserved = new Set() }) {
+  const fakeDigits = (original) => {
+    if (!fakes.has(original)) {
+      // Never a value that is real somewhere in the file ("Agência: 30" faked to another real
+      // "Agência: 30"): the leak check could not tell it from a leftover. Short numbers collide often.
+      let fake;
+      for (let tries = 0; tries < 50; tries++) {
+        fake = original.replace(/\d/g, () => String(Math.floor(rng() * 10)));
+        if (fake !== original && !reserved.has(fake)) break;
+      }
+      fakes.set(original, fake);
+    }
+    return fakes.get(original);
+  };
+
+  const rules = [];
+
+  // Typed terms: name, street, city, merchants the friend wants hidden.
+  terms.filter((t) => t.trim().length >= 2).forEach((term, i) => {
+    rules.push({ kind: "term", re: termRegex(term), replace: () => `OCULTO${i + 1}`, leak: term });
+  });
+
+  // Money in Brazilian format: 1.234,56 or 1234,56. Signs, "R$" and "D/C" are left as they are.
+  // Not a percentage (14,25%).
+  //
+  // Two modes, and the friend picks:
+  // - "scale": every amount × k (a whole number). Totals and running balances stay exact, which is
+  //   what the totals check needs. It does NOT hide the amounts: every new amount is a multiple of
+  //   k, so anyone can find k (the common divisor) and divide it back out.
+  // - "random": every ROW amount × its own random factor (0.5–2.0), so the real amounts cannot be
+  //   found. Totals and balances are then recomputed from the new rows (see MoneyScrambler), so
+  //   they still add up, as far as the line rules can tell what each amount is.
+  rules.push({
+    kind: "money",
+    re: MONEY_RE,
+    replace: (m, ctx) => {
+      const original = BigInt(m[1].replace(/\./g, "") + m[2]);
+      const key = `${ctx.page}:${ctx.line}:${ctx.amountIndex++}`;
+      const value = plan ? (plan.values.get(key) ?? original) : original * BigInt(k);
+      return formatCents(value);
+    },
+  });
+
+  const idRule = (kind, re) => rules.push({ kind, re, replace: (m) => fakeDigits(m), leak: true });
+
+  idRule("email", /[\w.+-]+@[\w-]+(\.[\w-]+)+/g); // digits only change; letters handled below
+  idRule("cpf", /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g);
+  // Masked CPF still shows 6 digits. Also when the line wraps after them ("•••.123.456-" / "••").
+  idRule("cpf", /[*•xX]{3}\.\d{3}\.\d{3}(?:-[*•xX]{0,2})?/g);
+  idRule("cnpj", /\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g);
+  // A CNPJ cut by a line wrap ("12.345.678/0001-" / "90", or "98.765.432" / "/0001-10"). Not an amount.
+  idRule("cnpj", /\b\d{2}\.\d{3}\.\d{3}(?:\/\d{4}-?)?(?![\d,]|\.\d|\/\d)/g);
+  idRule("card", /\b(?:\d{4}[ .-]?){3}\d{4}\b/g);
+  idRule("card", /(?:[*•xX]{4}[ .-]?){1,3}\d{4}\b/g);
+  idRule("card", /\bfinal\s+\d{4}\b/gi);
+  idRule("cep", /\b\d{5}-\d{3}\b/g);
+  idRule("phone", /\(?\b\d{2}\)?\s?9?\d{4}-\d{4}\b/g);
+  // An account or branch number: digits, dots, dashes and "/" ("0001/12345-6"), no spaces. It may
+  // not START with a date, so "Extrato de conta corrente 01/12/2026 21:44" (the issue date and
+  // time) is not taken for one.
+  // Nor an amount ("Agência: 1.234,56", when the amount column sits right after a wrapped label).
+  // Short numbers count too: agências have 1 to 4 digits ("Agência: 321").
+  idRule("account", /\b(?:ag[êe]ncia|ag\.?|conta(?:\s+corrente)?|c\/c|cc)\s*[:nº°.]*\s*(?!\d{1,2}\/\d{1,2}\/\d{2,4})(?![\d.\-/]*,\d)\d(?:[\d.\-/]*\d)?(?![\d,])/gi);
+  idRule("long-number", /\b\d{5,}\b/g);
+
+  // Email: also hide the letters, not just the digits.
+  rules[rules.findIndex((r) => r.kind === "email")].replace = () => "email@exemplo.com";
+  rules.fakeDigits = fakeDigits;
+
+  // Last: every word that is not statement vocabulary becomes a fake word (names, streets,
+  // cities, merchants). See words.mjs. The originals go in their own leak set, checked word by
+  // word (a substring check would find "ana" inside "banana").
+  rules.wordLeaks = new Set();
+  rules.leakKinds = new Map();
+  rules.push({
+    kind: "word",
+    re: WORD_RE,
+    replace: (m) => {
+      if (isVocabulary(m)) return m;
+      rules.wordLeaks.add(m);
+      return fakeWord(m, wordKey);
+    },
+  });
+  return rules;
+}
+
+// ---------------------------------------------------------------- lines
+
+/**
+ * Groups text pieces into lines and joins them into one string per line, keeping, for every
+ * character, which piece it came from. Rules then run on whole lines, so a number split over
+ * two pieces ("R$" + "1.234,56", or one piece per letter) is still found.
+ */
+function buildLines(items) {
+  const sorted = items
+    .map((it, index) => ({ ...it, index }))
+    .filter((it) => it.str.length > 0)
+    .sort((a, b) => b.y - a.y || a.x - b.x);
+
+  const lines = [];
+  for (const it of sorted) {
+    const tol = Math.max(1.5, it.size * 0.35);
+    let line = lines.find((l) => Math.abs(l.y - it.y) <= tol);
+    if (!line) { line = { y: it.y, items: [] }; lines.push(line); }
+    line.items.push(it);
+  }
+  for (const line of lines) {
+    line.items.sort((a, b) => a.x - b.x);
+    const chars = [];
+    let prev = null;
+    for (const it of line.items) {
+      if (prev) {
+        const gap = it.x - (prev.x + prev.width);
+        if (gap > it.size * 0.15 && !/\s$/.test(prev.str) && !/^\s/.test(it.str)) {
+          chars.push({ ch: " ", owner: -1 });
+        }
+      }
+      for (const ch of it.str) chars.push({ ch, owner: it.index });
+      prev = it;
+    }
+    line.chars = chars;
+  }
+  return lines;
+}
+
+/** Runs every rule over one line. A match's new text goes to the piece of its first character. */
+function cleanLine(line, rules, counts, leaks, ctx) {
+  let chars = line.chars;
+  for (const rule of rules) {
+    const text = chars.map((c) => c.ch).join("");
+    rule.re.lastIndex = 0;
+    const out = [];
+    let last = 0;
+    for (const m of text.matchAll(rule.re)) {
+      const start = m.index;
+      const end = start + m[0].length;
+      const owner = chars.slice(start, end).find((c) => c.owner >= 0)?.owner ?? -1;
+      const replacement = rule.kind === "money" ? rule.replace(m, ctx) : rule.replace(...m);
+      if (replacement === m[0]) continue;
+      out.push(...chars.slice(last, start));
+      for (const ch of replacement) out.push({ ch, owner, changed: true });
+      last = end;
+      counts[rule.kind] = (counts[rule.kind] || 0) + 1;
+      if (rule.leak === true) { leaks.add(m[0]); rules.leakKinds?.set(m[0], rule.kind); }
+      else if (typeof rule.leak === "string") leaks.add(rule.leak);
+    }
+    out.push(...chars.slice(last));
+    chars = out;
+  }
+  return chars;
+}
+
+// ---------------------------------------------------------------- reading
+
+async function openPdf(pdfjs, data, password) {
+  try {
+    return await pdfjs.getDocument({
+      data, password, isEvalSupported: false, disableFontFace: true, useSystemFonts: false,
+      verbosity: 0,
+    }).promise;
+  } catch (e) {
+    if (e?.name === "PasswordException") throw new PasswordNeeded(e.code === 2);
+    throw e;
+  }
+}
+
+async function readPages(doc) {
+  const pages = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const page = await doc.getPage(n);
+    const [x0, y0, x1, y1] = page.view;
+    const content = await page.getTextContent();
+    const items = content.items
+      .filter((it) => typeof it.str === "string")
+      .map((it) => {
+        const [a, b, c, d, e, f] = it.transform;
+        return {
+          str: it.str,
+          x: e - x0,
+          y: f - y0,
+          size: Math.hypot(c, d) || it.height || 10,
+          angle: Math.atan2(b, a) * (180 / Math.PI),
+          width: it.width,
+        };
+      });
+    pages.push({ width: x1 - x0, height: y1 - y0, rotate: page.rotate, items });
+  }
+  return pages;
+}
+
+async function pageTexts(pdfjs, bytes) {
+  const doc = await openPdf(pdfjs, bytes.slice(0));
+  const pages = await readPages(doc);
+  await doc.destroy();
+  return pages.map((p) => buildLines(p.items).map((l) => l.chars.map((c) => c.ch).join("")).join("\n"));
+}
+
+// ---------------------------------------------------------------- the whole job
+
+/**
+ * @param {object} o
+ * @param {object} o.pdfjs  pdf.js module
+ * @param {object} o.PDFLib pdf-lib module
+ * @param {Uint8Array} o.data  the bank PDF (never changed, never sent anywhere)
+ * @param {string} [o.password] used once, in memory
+ * @param {string[]} [o.terms] words to hide (name, street, ...)
+ * @param {number} [o.k] amount multiplier, a whole number 2–5; random when absent
+ * @param {number} [o.seed] for tests only
+ */
+async function cleanPdf({ pdfjs, PDFLib, data, password, terms = [], k, seed, amountMode = "scale", wordKey }) {
+  const rng = makeRng(seed);
+  const factor = k ?? 2 + Math.floor(rng() * 4);
+  wordKey ??= String(rng());
+  const doc = await openPdf(pdfjs, data.slice(0), password);
+  const pages = await readPages(doc);
+  await doc.destroy();
+
+  const counts = {};
+  const leaks = new Set();
+  const pageLines = pages.map((p) => buildLines(p.items));
+  const originalText = pageLines.map((lines) => lines.map((l) => l.chars.map((c) => c.ch).join("")));
+  const plan = amountMode === "random" ? planRandomAmounts(originalText, rng) : null;
+  const rules = makeRules({ terms, k: factor, plan, rng, fakes: new Map(), wordKey });
+
+  // Clean every line, then give each piece back its new text.
+  const cleanedPages = pages.map((page, pageIndex) => {
+    const newText = page.items.map(() => "");
+    const changed = page.items.map(() => false);
+    for (const [lineIndex, line] of pageLines[pageIndex].entries()) {
+      const ctx = { page: pageIndex, line: lineIndex, amountIndex: 0 };
+      for (const c of cleanLine(line, rules, counts, leaks, ctx)) {
+        if (c.owner < 0) continue;
+        newText[c.owner] += c.ch;
+        if (c.changed) changed[c.owner] = true;
+      }
+    }
+    return { ...page, items: page.items.map((it, i) => ({ ...it, str: newText[i], changed: changed[i] })) };
+  });
+
+  // Write the new PDF.
+  const { PDFDocument, StandardFonts, degrees } = PDFLib;
+  const out = await PDFDocument.create();
+  out.setTitle("Finova test fixture");
+  out.setAuthor("");
+  out.setSubject("");
+  out.setKeywords([]);
+  out.setCreator("Finova PDF cleaner");
+  out.setProducer("Finova PDF cleaner");
+  out.setCreationDate(new Date(0));
+  out.setModificationDate(new Date(0));
+  const font = await out.embedFont(StandardFonts.Helvetica);
+
+  const safe = (s) => [...s].map((ch) => {
+    try { font.encodeText(ch); return ch; } catch { return "?"; }
+  }).join("");
+
+  for (const page of cleanedPages) {
+    const p = out.addPage([page.width, page.height]);
+    for (const it of page.items) {
+      const text = safe(it.str.replace(/\s+$/, ""));
+      if (!text.trim()) continue;
+      let size = it.size;
+      // Keep the text inside its old width (changed or not), so it does not run into the next
+      // column. This fallback path shrinks the font size; the MuPDF path squeezes sideways.
+      const w = font.widthOfTextAtSize(text, size);
+      if (it.width > 0 && w > it.width * 1.05) size *= Math.max(0.35, (it.width * 1.02) / w);
+      p.drawText(text, { x: it.x, y: it.y, size, font, rotate: degrees(it.angle) });
+    }
+  }
+  const cleanBytes = await out.save({ useObjectStreams: true });
+
+  // Leak check: read the NEW file back and look for anything we replaced.
+  const texts = await pageTexts(pdfjs, cleanBytes);
+  const folded = fold(texts.join("\n"));
+  const digitsOnly = texts.join("\n").replace(/\D/g, "");
+  const found = [];
+  for (const original of leaks) {
+    const digits = original.replace(/\D/g, "");
+    if (fold(original) && inText(folded, original)) found.push(leakLabel(original, rules));
+    else if (digits.length >= 8 && digitsOnly.includes(digits)) found.push(leakLabel(original, rules));
+  }
+  const outWords = wordSet(texts.join("\n"));
+  for (const w of rules.wordLeaks) if (outWords.has(fold(w))) found.push(`${w} (nome ou palavra)`);
+
+  // Facts for the test report.
+  const all = pages.flatMap((p) => p.items).filter((it) => it.str.trim());
+  const chars = all.reduce((n, it) => n + it.str.length, 0);
+  const stats = {
+    pages: pages.length,
+    pagesWithoutText: pages.filter((p) => !p.items.some((it) => it.str.trim())).length,
+    textPieces: all.length,
+    averageCharsPerPiece: all.length ? +(chars / all.length).toFixed(1) : 0,
+    singleCharPieces: all.filter((it) => it.str.trim().length === 1).length,
+    rotatedPieces: all.filter((it) => Math.abs(it.angle) > 1).length,
+    rotatedPages: pages.filter((p) => p.rotate).length,
+    replaced: counts,
+    hiddenValues: leaks.size,
+    wordsReplaced: rules.wordLeaks.size,
+  };
+
+  // Lines a person must read. The leak check only knows what we replaced; a name nobody typed in
+  // is not "replaced", so it is not caught. These lines often carry names: the account holder, and
+  // in an extrato the people paid or paying by PIX/TED.
+  const review = [];
+  texts.forEach((t, pageIndex) => t.split("\n").forEach((line) => {
+    if (/\b(titular|nome|cliente|portador|pagador|favorecid[oa]|benefici[aá]ri[oa]|destinat[aá]ri[oa]|remetente|sr\.?|sra\.?)\b/i.test(line)
+        || /\b(pix|ted|doc|transf\w*)\b/i.test(line)) {
+      review.push({ page: pageIndex + 1, line });
+    }
+  }));
+
+  const chain = {
+    original: checkBalanceChain(originalText.flat()),
+    clean: checkBalanceChain(texts.flatMap((t) => t.split("\n"))),
+  };
+  const amounts = plan ? { ...plan.adjusted } : null;
+
+  return { cleanBytes, factor, amountMode, stats, chain, amounts, leaksFound: found, review, cleanText: texts };
+}
+
+// redact-core.mjs — Finova PDF cleaner, version 2: change the bank's own PDF in place.
+//
+// Version 1 (clean-core.mjs) writes a brand-new PDF with plain text, which loses the bank's
+// fonts, lines, logos and structure. Here the original file is kept. Only the private values are
+// removed, with real redaction (MuPDF deletes the glyphs from the page content; a white box would
+// leave the old text underneath), and the new value is written in the same place.
+//
+// What stays from the bank's file: every other glyph with its original font and text encoding,
+// lines, boxes, logos, page sizes and the page structure. What changes: the redacted values
+// (drawn again in Helvetica), metadata, annotations, forms, bookmarks and attachments (removed),
+// and encryption (removed). The output is a full new save, never an incremental update.
+//
+// mupdf, pdf-lib and pdf.js are passed in, so this runs in a browser and in Node.
+
+
+
+const PAYMENT_SLIP = /linha digit[aá]vel|c[oó]digo de barras|ficha de compensa[cç][aã]o|autentica[cç][aã]o mec[aâ]nica|pix copia e cola|qr ?code/i;
+
+/** Every decoded stream and string in the file, folded, for the whole-file leak check. */
+async function fileStrings(PDFLib, bytes) {
+  const { PDFDocument, PDFRawStream, PDFString, PDFHexString, decodePDFRawStream } = PDFLib;
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  // Font programs are binary: by chance they hold digit runs, which are not data.
+  const fontFiles = new Set();
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    const dict = obj.dict ?? obj;
+    if (!dict?.get) continue;
+    for (const key of ["FontFile", "FontFile2", "FontFile3"]) {
+      const ref = dict.get(PDFLib.PDFName.of(key));
+      if (ref) fontFiles.add(ref.toString());
+    }
+  }
+  const parts = [];
+  for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
+    if (fontFiles.has(ref.toString())) continue;
+    if (obj instanceof PDFRawStream) {
+      try { parts.push(new TextDecoder("latin1").decode(decodePDFRawStream(obj).decode())); }
+      catch { /* a filter pdf-lib cannot decode (images): already removed above */ }
+    }
+  }
+  const walk = (o, depth = 0) => {
+    if (!o || depth > 6) return;
+    if (o instanceof PDFString || o instanceof PDFHexString) { parts.push(o.decodeText()); return; }
+    if (o.entries) for (const [, v] of o.entries()) walk(v, depth + 1);
+    if (o.asArray) for (const v of o.asArray()) walk(v, depth + 1);
+  };
+  const streamCount = parts.length;
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) walk(obj.dict ?? obj);
+  walk(doc.context.trailerInfo.Info && doc.context.lookup(doc.context.trailerInfo.Info));
+  const joined = parts.join("\n");
+  return { all: fold(joined), spaced: joined.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), strings: parts.slice(streamCount).join("\n") };
+}
+
+/** Is `original` in the file's decoded text? A number counts only as a whole number: page drawing
+ *  code is full of coordinates ("40.31337"), and folding away the spaces would also join
+ *  "1 68 557" into one run. So numbers are matched with their spaces and digit edges kept. */
+function inFile(file, original) {
+  if (!/\d/.test(original)) return file.all.includes(fold(original));
+  const parts = original.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().split(/\s+/);
+  const body = parts.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
+  // Not after a digit or "digit." (a coordinate's decimals), but after a plain dot it counts ("Ag.31337").
+  return new RegExp(`(?<!\\d)(?<!\\d\\.)${body}(?!\\.?\\d)`).test(file.spaced);
+}
+
+/** Groups MuPDF characters into visual rows (a bank table row is often several MuPDF lines). */
+function visualRows(chars) {
+  const rows = [];
+  for (const ch of chars) {
+    const tol = Math.max(1.5, ch.size * 0.35);
+    let row = rows.find((r) => Math.abs(r.y - ch.origin[1]) <= tol);
+    if (!row) { row = { y: ch.origin[1], chars: [] }; rows.push(row); }
+    row.chars.push(ch);
+  }
+  rows.sort((a, b) => a.y - b.y);
+  for (const row of rows) {
+    row.chars.sort((a, b) => a.origin[0] - b.origin[0]);
+    const out = [];
+    let prev = null;
+    for (const ch of row.chars) {
+      if (prev) {
+        const gap = ch.quad[0] - prev.quad[2];
+        if (gap > ch.size * 0.25 && prev.c !== " " && ch.c !== " ") out.push({ ch: " ", src: null });
+      }
+      out.push({ ch: ch.c, src: ch });
+      prev = ch;
+    }
+    row.cells = out;
+    row.text = out.map((c) => c.ch).join("");
+  }
+  return rows;
+}
+
+/**
+ * Runs the rules over one row and returns the edits: which original characters to remove, and
+ * the text to write in their place. A later rule that overlaps an earlier edit merges with it.
+ */
+const root = (g) => { while (g && g.into) g = g.into; return g; };
+
+// A row that ENDS with an account label, maybe followed only by the amount column
+// ("... ITAÚ (0341) Agência:        300,00"): its number wrapped onto the next row.
+const LABEL_AT_END = /\b(ag[êe]ncia|conta(?:\s+corrente)?|c\/c)\s*[:nº°.]*\s*(?:[-+]?\s*(?:R\$)?\s*[\d.]+,\d{2}\s*[DC]?\s*)?$/i;
+const WRAPPED_NUMBER = /^\s*(?!\d{1,2}\/\d{1,2}\/\d{2,4})(?![\d.\-/]*,\d)\d(?:[\d.\-/]*\d)?(?![\d,])/g;
+
+function editsForRow(row, rules, counts, leaks, ctx) {
+  let chars = row.cells.map((c) => ({ ...c, group: null }));
+  const groups = [];
+  const label = ctx.labelAbove;
+  const all = label ? [{
+    kind: "account", re: WRAPPED_NUMBER, replace: (m) => rules.fakeDigits(m),
+    leak: (m) => `${label} ${m.trim()}`,
+  }, ...rules] : rules;
+  for (const rule of all) {
+    const text = chars.map((c) => c.ch).join("");
+    rule.re.lastIndex = 0;
+    const out = [];
+    let last = 0;
+    for (const m of text.matchAll(rule.re)) {
+      const span = chars.slice(m.index, m.index + m[0].length);
+      // Text an earlier rule already wrote (a fake account number) is not matched again: it
+      // would add the FAKE value to the leak list.
+      if (span.every((c) => c.group)) continue;
+      const replacement = rule.kind === "money" ? rule.replace(m, ctx) : rule.replace(...m);
+      if (replacement === m[0]) continue;
+      const group = { src: [], dead: false, into: null };
+      for (const c of span) {
+        const g = root(c.group);
+        if (g && g !== group) {
+          if (!g.dead) { group.src.push(...g.src); g.dead = true; g.into = group; }
+        } else if (!g && c.src) group.src.push(c.src);
+      }
+      groups.push(group);
+      out.push(...chars.slice(last, m.index));
+      for (const ch of replacement) out.push({ ch, src: null, group });
+      last = m.index + m[0].length;
+      counts[rule.kind] = (counts[rule.kind] || 0) + 1;
+      if (rule.leak === true) { leaks.add(m[0]); rules.leakKinds?.set(m[0], rule.kind); }
+      else if (typeof rule.leak === "function") { const l = rule.leak(m[0]); leaks.add(l); rules.leakKinds?.set(l, rule.kind); }
+      else if (typeof rule.leak === "string") leaks.add(rule.leak);
+    }
+    out.push(...chars.slice(last));
+    chars = out;
+  }
+  // A group merged into a later one hands over ALL its characters: the ones the later rule did
+  // not touch too ("Conta 123456-7" → account rule, then "123456" → long-number rule: the text
+  // drawn is still "Conta 848222-2", not just "848222").
+  return groups.filter((g) => !g.dead && g.src.length).map((g) => ({
+    src: g.src,
+    text: chars.filter((c) => root(c.group) === g).map((c) => c.ch).join(""),
+  }));
+}
+
+const union = (quads) => quads.reduce((r, q) => [
+  Math.min(r[0], q[0], q[4]), Math.min(r[1], q[1], q[3]),
+  Math.max(r[2], q[2], q[6]), Math.max(r[3], q[5], q[7]),
+], [Infinity, Infinity, -Infinity, -Infinity]);
+
+/**
+ * @returns {{ cleanBytes, stats, chain, amounts, leaksFound, review, cleanText }}
+ */
+async function redactPdf({ mupdf, PDFLib, pdfjs, data, password, terms = [], amountMode = "random", k, seed, wordKey }) {
+  const rng = makeRng(seed);
+  const factor = k ?? 2 + Math.floor(rng() * 4);
+  wordKey ??= String(rng());
+
+  const doc = mupdf.Document.openDocument(data.slice(0), "application/pdf");
+  if (doc.needsPassword()) {
+    if (!password) throw new PasswordNeeded(false);
+    if (!doc.authenticatePassword(password)) throw new PasswordNeeded(true);
+  }
+  const pdf = doc.asPDF();
+  if (!pdf) throw new Error("not a PDF");
+
+  // 1. Read every character with its box, and build visual rows.
+  const pages = [];
+  for (let i = 0; i < doc.countPages(); i++) {
+    const page = pdf.loadPage(i);
+    const chars = [];
+    const images = [];
+    page.toStructuredText("preserve-whitespace,preserve-images").walk({
+      onChar(c, origin, font, size, quad, color) { chars.push({ c, origin, size, quad, color, font: font.getName() }); },
+      onImageBlock(bbox) { images.push(bbox); },
+    });
+    const rows = visualRows(chars);
+    // A payment slip (boleto) or Pix page carries the amount, the payee and the payer in its
+    // barcode or QR code, drawn as an image OR as vector bars. Text rules cannot see inside them.
+    const paymentSlip = PAYMENT_SLIP.test(rows.map((r) => r.text).join("\n"));
+    pages.push({ page, rows, images, paymentSlip, bounds: page.getBounds() });
+  }
+
+  // 2. Plan the new amounts and run the rules (the same rules as version 1).
+  const originalText = pages.map((p) => p.rows.map((r) => r.text));
+  const plan = amountMode === "random" ? planRandomAmounts(originalText, rng) : null;
+  const ctx = (p, pageIndex, line) => ({
+    page: pageIndex, line, amountIndex: 0,
+    labelAbove: line > 0 ? p.rows[line - 1].text.match(LABEL_AT_END)?.[1] : undefined,
+  });
+  // Dry run: every real value the rules will replace, so no fake can be equal to one of them.
+  const reserved = new Set();
+  const dry = makeRules({ terms, k: factor, plan, rng: makeRng((seed ?? 1) + 7919), fakes: new Map(), wordKey });
+  pages.forEach((p, pageIndex) => p.rows.forEach((row, line) => editsForRow(row, dry, {}, reserved, ctx(p, pageIndex, line))));
+  const rules = makeRules({ terms, k: factor, plan, rng, fakes: new Map(), wordKey, reserved });
+  const counts = {};
+  const leaks = new Set();
+  const edits = pages.map((p, pageIndex) => p.rows.flatMap((row, line) =>
+    editsForRow(row, rules, counts, leaks, ctx(p, pageIndex, line))));
+
+  // 3a. Images. A logo is harmless, but a barcode, a QR code, a signature or a scanned page is
+  //     not, and nothing here can tell them apart. So every image is removed. On a payment-slip
+  //     page, all vector drawing goes too (boletos often draw their barcode as thin bars).
+  const P = mupdf.PDFPage;
+  const removed = { images: 0, paymentSlipPages: 0 };
+  pages.forEach((p) => {
+    const rects = p.paymentSlip ? [p.bounds] : p.images;
+    if (!rects.length) return;
+    for (const rect of rects) p.page.createAnnotation("Redact").setRect(rect);
+    p.page.applyRedactions(false, P.REDACT_IMAGE_REMOVE,
+      p.paymentSlip ? P.REDACT_LINE_ART_REMOVE_IF_TOUCHED : P.REDACT_LINE_ART_NONE, P.REDACT_TEXT_NONE);
+    removed.images += p.images.length;
+    if (p.paymentSlip) removed.paymentSlipPages++;
+  });
+
+  // 3b. Text: the glyphs under each box are deleted from the page content.
+  pages.forEach((p, i) => {
+    if (!edits[i].length) return;
+    for (const e of edits[i]) {
+      e.rect = union(e.src.map((c) => c.quad));
+      // The box to erase is only the middle band of the text line (x-height), not the full glyph
+      // box: on rows set close together, the full box reaches into the row above and erased its
+      // text too. MuPDF removes a glyph when the box holds its centre, which this band still does.
+      const top = Math.min(...e.src.map((c) => c.origin[1] - 0.6 * c.size));
+      const bottom = Math.max(...e.src.map((c) => c.origin[1] - 0.1 * c.size));
+      const annot = p.page.createAnnotation("Redact");
+      annot.setRect([e.rect[0], top, e.rect[2], bottom]);
+    }
+    p.page.applyRedactions(false, P.REDACT_IMAGE_NONE, P.REDACT_LINE_ART_NONE, P.REDACT_TEXT_REMOVE);
+  });
+  const redacted = pdf.saveToBuffer("encrypt=none,garbage=4,compress").asUint8Array().slice(0);
+  doc.destroy?.();
+
+  // 4. Write the new values in place, and remove everything that can carry private data besides
+  //    the page text. pdf-lib always writes a full new file (no incremental update).
+  const { PDFDocument, StandardFonts, PDFName, rgb, grayscale, cmyk, pushGraphicsState, popGraphicsState,
+    beginText, endText, setFontAndSize, setTextMatrix, showText, setFillingColor, PDFOperator,
+    PDFOperatorNames, asPDFNumber } = PDFLib;
+  // The new value takes the color of the text it replaces (white text on a dark band stays white).
+  // MuPDF gives the color as components of the text's color space: 1 = gray, 3 = RGB, 4 = CMYK.
+  const toColor = (c) => {
+    const v = Array.from(c ?? []).map((x) => Math.min(1, Math.max(0, Number(x) || 0)));
+    if (v.length === 1) return grayscale(v[0]);
+    if (v.length === 3) return rgb(v[0], v[1], v[2]);
+    if (v.length === 4) return cmyk(v[0], v[1], v[2], v[3]);
+    return rgb(0, 0, 0);
+  };
+  const out = await PDFDocument.load(redacted, { updateMetadata: false });
+  const font = await out.embedFont(StandardFonts.Helvetica);
+  const safe = (s) => [...s].map((ch) => { try { font.encodeText(ch); return ch; } catch { return "?"; } }).join("");
+  out.getPages().forEach((page, i) => {
+    const [bx0, by0] = pages[i].bounds;
+    const height = page.getHeight();
+    for (const e of edits[i]) {
+      const first = e.src.reduce((a, b) => (b.origin[0] < a.origin[0] ? b : a));
+      const text = safe(e.text);
+      // Same font size as the bank's text, squeezed sideways (Tz) so it fits the width of what it
+      // replaces: Helvetica is wider than most bank fonts, and a fake word must not run into the
+      // next word or amount.
+      const room = e.rect[2] - e.rect[0];
+      const natural = font.widthOfTextAtSize(text, first.size);
+      const squeeze = natural > room && room > 0 ? Math.max(25, (100 * room) / natural) : 100;
+      const fontKey = page.node.newFontDictionary(font.name, font.ref);
+      page.pushOperators(
+        pushGraphicsState(),
+        setFillingColor(toColor(first.color)),
+        beginText(),
+        setFontAndSize(fontKey, first.size),
+        PDFOperator.of(PDFOperatorNames.SetTextHorizontalScaling, [asPDFNumber(squeeze)]),
+        setTextMatrix(1, 0, 0, 1, first.origin[0] - bx0, height - (first.origin[1] - by0)),
+        showText(font.encodeText(text)),
+        endText(),
+        popGraphicsState(),
+      );
+    }
+    // Page-level extras: a /Thumb is a picture of the ORIGINAL page, private values included.
+    for (const key of ["Annots", "Thumb", "Metadata", "PieceInfo", "B", "AA"]) page.node.delete(PDFName.of(key));
+  });
+  for (const key of ["Metadata", "AcroForm", "Outlines", "Names", "OpenAction", "PieceInfo", "StructTreeRoot"]) {
+    out.catalog.delete(PDFName.of(key));
+  }
+  const info = out.getInfoDict();
+  for (const key of info.keys()) info.delete(key);
+  out.setTitle("Finova test fixture");
+  out.setProducer("Finova PDF cleaner");
+  out.setCreator("Finova PDF cleaner");
+  // pdf-lib keeps objects that nothing points to any more (the old XMP, thumbnails, …) in the
+  // file. A last MuPDF save with garbage collection drops them.
+  const withOrphans = await out.save({ useObjectStreams: false });
+  const finalDoc = mupdf.Document.openDocument(withOrphans, "application/pdf");
+  const cleanBytes = finalDoc.asPDF().saveToBuffer("garbage=4,compress").asUint8Array().slice(0);
+  finalDoc.destroy?.();
+
+  // 4b. Leak check over the whole FILE, not just the page text: every decoded stream (XMP,
+  //     content, fonts) and every string object, read back from the saved bytes.
+  const file = await fileStrings(PDFLib, cleanBytes);
+  const fileWords = file.strings;
+
+  // 5. Leak check on the new file, as in version 1.
+  const texts = await pageTexts(pdfjs, cleanBytes);
+  const folded = fold(texts.join("\n"));
+  const digitsOnly = texts.join("\n").replace(/\D/g, "");
+  const leaksFound = [];
+  for (const original of leaks) {
+    const digits = original.replace(/\D/g, "");
+    if (fold(original) && inText(folded, original)) leaksFound.push(leakLabel(original, rules));
+    else if (digits.length >= 8 && digitsOnly.includes(digits)) leaksFound.push(leakLabel(original, rules));
+    else if (original.trim().length >= 4 && inFile(file, original)) leaksFound.push(`${leakLabel(original, rules)}, dentro do arquivo`);
+  }
+  // Words: page text and the file's string objects (metadata, names), whole words only. Font
+  // programs are left out on purpose: a font named "Times" must not count as the word "times".
+  const outWords = wordSet(texts.join("\n") + "\n" + fileWords);
+  for (const w of rules.wordLeaks) if (outWords.has(fold(w))) leaksFound.push(`${w} (nome ou palavra)`);
+
+  const review = [];
+  texts.forEach((t, page) => t.split("\n").forEach((line) => {
+    if (/\b(titular|nome|cliente|portador|pagador|favorecid[oa]|benefici[aá]ri[oa]|destinat[aá]ri[oa]|remetente|sr\.?|sra\.?)\b/i.test(line)
+        || /\b(pix|ted|doc|transf\w*)\b/i.test(line)) review.push({ page: page + 1, line });
+  }));
+
+  const allChars = pages.flatMap((p) => p.rows.flatMap((r) => r.cells.filter((c) => c.src)));
+  const stats = {
+    pages: pages.length,
+    pagesWithoutText: pages.filter((p) => !p.rows.length).length,
+    characters: allChars.length,
+    fonts: [...new Set(allChars.map((c) => c.src.font))].length,
+    edits: edits.flat().length,
+    imagesRemoved: removed.images,
+    paymentSlipPagesWiped: removed.paymentSlipPages,
+    replaced: counts,
+    hiddenValues: leaks.size,
+    wordsReplaced: rules.wordLeaks.size,
+  };
+  return {
+    cleanBytes, factor, amountMode, stats, leaksFound, review, cleanText: texts,
+    amounts: plan ? { ...plan.adjusted } : null,
+    chain: {
+      original: checkBalanceChain(originalText.flat()),
+      clean: checkBalanceChain(texts.flatMap((t) => t.split("\n"))),
+    },
+  };
+}
+
+
+const PDFJS_BASE = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
+const $ = (id) => document.getElementById(id);
+const state = { data: null, name: "", result: null, origDoc: null, cleanDoc: null };
+
+let pdfjsPromise = null;
+function loadPdfjs() {
+  // The worker runs on this page's own thread: importing it first registers it, so pdf.js needs
+  // no separate Worker (the frame's rules make a worker from another host unreliable).
+  pdfjsPromise ??= (async () => {
+    await import(PDFJS_BASE + "pdf.worker.min.mjs");
+    return import(PDFJS_BASE + "pdf.min.mjs");
+  })();
+  return pdfjsPromise;
+}
+
+// MuPDF (in-place cleaning). Its WebAssembly program is published WITH this page, so it is
+// fetched from the artifact itself; the bank PDF never leaves this device. If this view cannot
+// run WebAssembly, the page falls back to version 1 (a new plain page) and says so.
+const MUPDF_JS = "https://cdn.jsdelivr.net/npm/mupdf@1.28.6/dist/mupdf.js";
+const WASM_SHA256 = "931bc5fd7bda904582289e4f1428d0c89d95a90d2bba0be99a773cdbb446e027";
+let mupdfPromise = null;
+function loadMupdf() {
+  mupdfPromise ??= (async () => {
+    const res = await fetch("mupdf-wasm.wasm");
+    if (!res.ok) throw new Error(`wasm ${res.status}`);
+    const wasm = await res.arrayBuffer();
+    // Check the program file before running it.
+    const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", wasm))]
+      .map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (digest !== WASM_SHA256) throw new Error("MuPDF program file failed its integrity check");
+    globalThis["$libmupdf_wasm_Module"] = { wasmBinary: wasm };
+    return import(MUPDF_JS);
+  })();
+  return mupdfPromise;
+}
+
+// One random key per browser: the same store gets the same fake name in all of this person's
+// files, and nobody without the key can map a fake name back.
+function wordKey() {
+  try {
+    let k = localStorage.getItem("finova-cleaner-key");
+    if (!k) { k = crypto.getRandomValues(new Uint32Array(4)).join("-"); localStorage.setItem("finova-cleaner-key", k); }
+    return k;
+  } catch { return (state.sessionKey ??= crypto.getRandomValues(new Uint32Array(4)).join("-")); }
+}
+
+// pdf-lib is a classic script with an integrity check. If the browser refused it, say so now and
+// stop: nothing can be cleaned without it.
+const BLOCKED = "Uma biblioteca desta página não passou na verificação de segurança e foi bloqueada. Nada foi processado. Avise o Arthur.";
+if (!window.PDFLib) {
+  queueMicrotask(() => {
+    $("runHint").textContent = BLOCKED;
+    $("run").disabled = true;
+    $("sample").disabled = true;
+    $("file").disabled = true;
+  });
+}
+
+function setRunReady() {
+  if (!window.PDFLib) return;
+  $("run").disabled = !state.data;
+  $("runHint").textContent = state.data ? `Pronto: ${state.name}` : "Escolha um PDF primeiro.";
+}
+
+$("file").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  $("pwBox").hidden = true; $("pw").value = "";
+  if (!f) { state.data = null; setRunReady(); return; }
+  state.data = new Uint8Array(await f.arrayBuffer());
+  state.name = f.name;
+  setRunReady();
+});
+
+$("sample").addEventListener("click", async () => {
+  state.data = await sampleFatura();
+  state.name = "fatura-de-exemplo.pdf";
+  $("pwBox").hidden = true;
+  setRunReady();
+  run();
+});
+
+$("run").addEventListener("click", run);
+$("pw").addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+
+async function run() {
+  if (!state.data) return;
+  const terms = $("terms").value.split("\n").map((s) => s.trim()).filter(Boolean);
+  $("run").disabled = true;
+  $("runHint").textContent = "Limpando…";
+  try {
+    const pdfjs = await loadPdfjs();
+    const password = $("pwBox").hidden ? undefined : $("pw").value;
+    const amountMode = $("modeRandom").checked ? "random" : "scale";
+    let mupdf = null;
+    $("runHint").textContent = "Carregando o leitor de PDF (10 MB, só na primeira vez)…";
+    try { mupdf = await loadMupdf(); } catch (err) { console.warn("MuPDF unavailable", err); }
+    $("runHint").textContent = "Limpando…";
+    const result = mupdf
+      ? await redactPdf({ mupdf, PDFLib: window.PDFLib, pdfjs, data: state.data, password, terms, amountMode, wordKey: wordKey() })
+      : { ...(await cleanPdf({ pdfjs, PDFLib: window.PDFLib, data: state.data, password, terms, amountMode, wordKey: wordKey() })), fallback: true };
+    $("pw").value = ""; // the password is not kept after use
+    state.result = result;
+    await showResult(pdfjs, result);
+    $("runHint").textContent = "Feito. Confira abaixo.";
+  } catch (e) {
+    if (e instanceof PasswordNeeded) {
+      $("pwBox").hidden = false;
+      $("pwHint").textContent = e.wrong
+        ? "Senha errada. Tente de novo. (Inter: os 6 primeiros dígitos do CPF.)"
+        : "Digite a senha e clique em Limpar. Ela fica só na memória desta página.";
+      $("pw").focus();
+      $("runHint").textContent = "Precisa da senha.";
+    } else {
+      $("runHint").textContent = !window.PDFLib || /integrity|Failed to fetch dynamically imported module|error loading dynamically imported module/i.test(String(e?.message))
+        ? BLOCKED
+        : "Não deu para ler este arquivo. Ele é mesmo um PDF?";
+      console.error(e);
+    }
+  } finally {
+    $("run").disabled = !state.data;
+  }
+}
+
+async function showResult(pdfjs, r) {
+  $("result").hidden = false;
+  $("report").hidden = false;
+  const s = r.stats;
+  const status = $("status");
+  const leaks = $("leaks");
+  leaks.replaceChildren();
+
+  if (s.pagesWithoutText === s.pages) {
+    status.className = "status bad";
+    status.textContent = "Este PDF é só imagem (escaneado). Não há texto para limpar, então ele não serve. Baixe o PDF direto do app ou site do banco.";
+    $("save").disabled = true;
+  } else if (r.leaksFound.length) {
+    status.className = "status bad";
+    status.textContent = `Ainda encontrei ${r.leaksFound.length} dado(s) pessoal(is) no PDF limpo. Não salve. Mande este relatório ao Arthur.`;
+    leaks.hidden = false;
+    for (const l of r.leaksFound) { const li = document.createElement("li"); li.textContent = l; leaks.append(li); }
+    $("save").disabled = true;
+  } else {
+    status.className = "status ok";
+    status.textContent = `Troquei ${s.hiddenValues} dado(s) pessoal(is) diferente(s) e ${s.replaced.money ?? 0} valor(es). Conferi o arquivo novo inteiro: nada do que troquei aparece nele. Nomes de pessoas e lojas foram trocados sozinhos. Leia o texto abaixo para conferir.`;
+    if (r.fallback) {
+      status.textContent += " Aviso: este aparelho não rodou o leitor completo, então usei a versão simples: o PDF limpo é uma página branca só com o texto.";
+    } else {
+      status.textContent += ` O PDF mantém o layout do banco. Removi ${s.imagesRemoved} imagem(ns) (logos, QR codes, códigos de barras)${s.paymentSlipPagesWiped ? ` e os desenhos de ${s.paymentSlipPagesWiped} página(s) de boleto/Pix` : ""}.`;
+    }
+    leaks.hidden = true;
+    $("save").disabled = false;
+  }
+  const ch = r.chain;
+  if (r.amountMode === "random" && ch.original.checked && ch.clean.ok < ch.original.ok) {
+    status.className = "status bad";
+    status.textContent += ` Atenção: os saldos linha a linha batiam no original (${ch.original.ok} de ${ch.original.checked}) e não batem no limpo (${ch.clean.ok} de ${ch.clean.checked}). Tente a opção "Multiplicar todos pelo mesmo número".`;
+  }
+  const review = $("review");
+  review.replaceChildren();
+  for (const r2 of result_review(r)) { const li = document.createElement("li"); li.textContent = r2; review.append(li); }
+  $("reviewBox").hidden = !review.children.length;
+  if (s.pagesWithoutText && s.pagesWithoutText < s.pages) {
+    status.textContent += ` Atenção: ${s.pagesWithoutText} página(s) são imagem e ficaram em branco.`;
+  }
+
+  $("cleanText").textContent = r.cleanText.map((t, i) => `— página ${i + 1} —\n${t}`).join("\n\n");
+
+  const stats = $("stats");
+  stats.replaceChildren();
+  for (const [k, v] of reportRows(r)) {
+    const d = document.createElement("div");
+    const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = v;
+    d.append(dt, dd); stats.append(d);
+  }
+
+  state.origDoc?.destroy(); state.cleanDoc?.destroy();
+  state.origDoc = await pdfjs.getDocument({ data: state.data.slice(0), isEvalSupported: false, verbosity: 0 }).promise.catch(() => null);
+  state.cleanDoc = await pdfjs.getDocument({ data: r.cleanBytes.slice(0), isEvalSupported: false, verbosity: 0 }).promise;
+  const sel = $("pageSel");
+  sel.replaceChildren();
+  for (let i = 1; i <= s.pages; i++) { const o = document.createElement("option"); o.value = i; o.textContent = i; sel.append(o); }
+  sel.onchange = () => drawPages(+sel.value);
+  await drawPages(1);
+}
+
+function result_review(r) {
+  return r.review.slice(0, 60).map((x) => `p. ${x.page}: ${x.line}`);
+}
+
+async function drawPage(doc, n, canvas) {
+  const ctx = canvas.getContext("2d");
+  if (!doc) { canvas.width = 300; canvas.height = 60; ctx.fillStyle = "#888"; ctx.fillText("Prévia indisponível (PDF com senha)", 10, 30); return; }
+  const page = await doc.getPage(n);
+  const vp = page.getViewport({ scale: 1.6 });
+  canvas.width = vp.width; canvas.height = vp.height;
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+}
+async function drawPages(n) {
+  await Promise.all([drawPage(state.origDoc, n, $("cOrig")), drawPage(state.cleanDoc, n, $("cClean"))]);
+}
+
+function reportRows(r) {
+  const s = r.stats;
+  const rep = Object.entries(s.replaced).map(([k, v]) => `${k} ${v}`).join(", ") || "nenhum";
+  return [
+    ["Páginas", String(s.pages)],
+    ["Páginas sem texto", String(s.pagesWithoutText)],
+    ["Modo", r.fallback ? "versão simples (página nova)" : "no lugar (layout do banco)"],
+    ...(r.fallback ? [
+      ["Pedaços de texto", String(s.textPieces)],
+      ["Letras por pedaço (média)", String(s.averageCharsPerPiece)],
+      ["Pedaços de 1 letra", String(s.singleCharPieces)],
+      ["Pedaços girados", String(s.rotatedPieces)],
+    ] : [
+      ["Letras lidas", String(s.characters)],
+      ["Fontes", String(s.fonts)],
+      ["Lugares alterados no PDF", String(s.edits)],
+      ["Imagens removidas", String(s.imagesRemoved)],
+      ["Páginas de boleto/Pix limpas", String(s.paymentSlipPagesWiped)],
+    ]),
+    ["Trocas por regra", rep],
+    ["Vazamentos achados", String(r.leaksFound.length)],
+    ["Valores", r.amountMode === "random" ? "aleatórios" : "multiplicados"],
+    ["Palavras trocadas", String(s.wordsReplaced ?? 0)],
+    ["Linhas para ler", String(r.review.length)],
+    ["Saldos linha a linha (original)", `${r.chain.original.ok} de ${r.chain.original.checked}`],
+    ["Saldos linha a linha (limpo)", `${r.chain.clean.ok} de ${r.chain.clean.checked}`],
+    ["Refeitos", r.amounts ? `lançamentos ${r.amounts.rows}, saldos ${r.amounts.balances}, totais ${r.amounts.totals}, outros ${r.amounts.independent}, sinal trocado ${r.amounts.signFlips}` : "—"],
+  ];
+}
+
+async function showSource() {
+  try { $("srcText").textContent = await (await fetch($("srcSel").value)).text(); }
+  catch { $("srcText").textContent = "Não deu para abrir este arquivo aqui."; }
+}
+$("srcBox").addEventListener("toggle", () => { if ($("srcBox").open) showSource(); });
+$("srcSel").addEventListener("change", showSource);
+
+$("copy").addEventListener("click", async () => {
+  if (!state.result) return;
+  const text = "Finova PDF Cleaner — relatório\n" + reportRows(state.result).map(([k, v]) => `${k}: ${v}`).join("\n");
+  try { await navigator.clipboard.writeText(text); $("copyHint").textContent = "Copiado."; }
+  catch { $("copyHint").textContent = "Não deu para copiar. Selecione o texto acima."; }
+});
+
+$("save").addEventListener("click", async () => {
+  if (!state.result) return;
+  const filename = state.name.replace(/\.pdf$/i, "") + "-limpo.pdf";
+  const downloads = window.claude ? await window.claude.use("downloads") : null;
+  if (downloads) {
+    try { await downloads.save({ filename, data: state.result.cleanBytes }); $("saveHint").textContent = "Salvo."; }
+    catch (e) {
+      $("saveHint").textContent = e?.code === "declined" ? "Você cancelou. Clique de novo para salvar." :
+        e?.code === "host_unavailable" ? "Este app não salva arquivos. Abra a página num navegador ou computador." :
+        "Não deu para salvar aqui. Tente de novo daqui a pouco.";
+    }
+    return;
+  }
+  if (!window.claude) {
+    // Outside Claude (the copy on Finova's website): a plain download link works.
+    const url = URL.createObjectURL(new Blob([state.result.cleanBytes], { type: "application/pdf" }));
+    const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    $("saveHint").textContent = "Salvo na pasta de downloads.";
+    return;
+  }
+  // This Claude view gives the page no downloads (e.g. viewers without a Claude account). Send
+  // them to the same page on Finova's website, where saving is a normal download.
+  const hint = $("saveHint");
+  hint.textContent = "Salvar não funciona nesta visualização. Abra a mesma página no site do Finova e limpe o PDF lá: ";
+  const link = document.createElement("a");
+  link.href = "https://mybudget-9ac94.web.app/limpar-pdf/";
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.textContent = "mybudget-9ac94.web.app/limpar-pdf";
+  hint.append(link);
+});
+
+// A fake bill for the "try it" button. Every value is made up.
+async function sampleFatura() {
+  const { PDFDocument, StandardFonts } = window.PDFLib;
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const page = doc.addPage([595, 842]);
+  const t = (s, x, y, size = 10) => page.drawText(s, { x, y, size, font });
+  t("Banco Fictício S.A. — Fatura do cartão", 40, 800, 14);
+  t("Titular: Joana Exemplar Teste", 40, 770);
+  t("CPF: 987.654.321-00", 40, 755);
+  t("Endereço: Rua das Palmeiras Falsas, 123 — CEP 01234-567", 40, 740);
+  t("Cartão 5555 4444 3333 2222", 40, 725);
+  t("Agência 0001 Conta 123456-7", 40, 710);
+  t("Data", 40, 680, 9); t("Lançamento", 100, 680, 9); t("Valor", 450, 680, 9);
+  const rows = [["05/11", "MERCADO BOM PRECO", "123,45"], ["07/11", "LOJA X PARCELA 3/10", "100,00"],
+    ["09/11", "POSTO CENTRAL", "1.234,56"], ["12/11", "ESTORNO LOJA Y", "-20,01"]];
+  let y = 660;
+  for (const [d, desc, v] of rows) { t(d, 40, y); t(desc, 100, y); t("R$", 430, y); t(v, 450, y); y -= 16; }
+  t("Total desta fatura", 40, y - 20); t("R$", 430, y - 20); t("1.438,00", 450, y - 20);
+  return new Uint8Array(await doc.save());
+}
+</script>
+</body></html>
