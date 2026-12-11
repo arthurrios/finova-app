@@ -40,7 +40,7 @@ final class CategoryPickerViewController: UITableViewController, UISearchResults
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "categories.picker.title".localized
-        tableView.backgroundColor = Colors.gray100
+        tableView.backgroundColor = Colors.sheetSurface
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
@@ -118,7 +118,7 @@ final class CategoryPickerViewController: UITableViewController, UISearchResults
         content.textProperties.font = Fonts.textSM.font
         content.textProperties.adjustsFontForContentSizeCategory = true
         cell.accessoryType = .none
-        cell.backgroundColor = Colors.surface
+        cell.backgroundColor = Colors.sheetRow
         switch sections[indexPath.section] {
         case .create:
             content.text = "categories.new".localized

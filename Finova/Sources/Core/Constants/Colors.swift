@@ -47,6 +47,8 @@ enum Colors {
         /// The "untagged" chip: a dot on the page and a fill under `textOnColor` when selected.
         static let untaggedInk = Role(name: "untaggedInk (untagged chip)", light: "#676767", dark: "#727472")
         static let surface = Role(name: "surface (cards, cells)", light: "#FFFFFF", dark: "#1C1E1C")
+        /// Sheets, modals, dialogs and menus: the highest layer, so the lightest grey in dark mode.
+        static let sheetSurface = Role(name: "sheetSurface (sheets, dialogs)", light: "#F9FBF9", dark: "#242724")
         /// A dark card on any page: the budget cards, tooltips, the dark wallet card.
         static let inverseSurface = Role(name: "inverseSurface (dark card)", light: "#0F0F0F", dark: "#2C302C")
         static let inverseSurfaceEnd = Role(name: "inverseSurfaceEnd (dark card gradient end)", light: "#2D2D2D", dark: "#303330")
@@ -65,7 +67,7 @@ enum Colors {
         static let warningAmber = Role(name: "warningAmber (warning text)", light: "#956006", dark: "#F2A93B")
 
         static let all: [Role] = [
-            gray100, gray200, gray300, gray400, gray500, gray600, gray700, controlMuted, untaggedInk, surface,
+            gray100, gray200, gray300, gray400, gray500, gray600, gray700, controlMuted, untaggedInk, surface, sheetSurface,
             inverseSurface, inverseSurfaceEnd, mainMagenta, accentText, accentFill, mainGreen, mainRed, warningAmber,
         ]
     }
@@ -80,6 +82,9 @@ enum Colors {
     static let controlMuted = Roles.controlMuted.color
     static let untaggedInk = Roles.untaggedInk.color
     static let surface = Roles.surface.color
+    static let sheetSurface = Roles.sheetSurface.color
+    /// Rows of a list inside a sheet: white in light mode (as before), the sheet colour in dark mode.
+    static let sheetRow = UIColor { $0.userInterfaceStyle == .dark ? sheetSurface.resolvedColor(with: $0) : surface.resolvedColor(with: $0) }
     static let inverseSurface = Roles.inverseSurface.color
 
     static let mainMagenta = Roles.mainMagenta.color

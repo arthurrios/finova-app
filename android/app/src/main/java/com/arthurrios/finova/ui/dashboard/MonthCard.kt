@@ -434,11 +434,11 @@ private fun AdjustBalanceButton(onAdjust: () -> Unit) {
                 tint = FinovaColors.OnDark.Text,
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.SheetSurface) {
             Text(
                 text = stringResource(R.string.month_card_balance_menu_title),
                 style = FinovaType.TextXS,
-                color = FinovaColors.OnDark.Secondary,
+                color = FinovaColors.Gray500,
                 modifier = Modifier.padding(horizontal = Spacing.S4, vertical = Spacing.S2),
             )
             DropdownMenuItem(

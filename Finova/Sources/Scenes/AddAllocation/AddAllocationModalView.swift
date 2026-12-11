@@ -260,7 +260,7 @@ final class AddAllocationModalView: UIView {
     }
 
     private func setupViews() {
-        backgroundColor = Colors.gray100
+        backgroundColor = Colors.sheetSurface; applyDarkCardEdge()
         layer.cornerRadius = CornerRadius.bottomSheet
 
         // Build category display view for edit mode

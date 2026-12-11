@@ -18,7 +18,7 @@ class WalletFormViewController: UIViewController {
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    view.backgroundColor = Colors.gray100
+    view.backgroundColor = Colors.sheetSurface
 
     titleLabel.fontStyle = Fonts.titleXS
     titleLabel.textColor = Colors.gray700
@@ -483,7 +483,7 @@ final class TransferFormViewController: WalletFormViewController {
     let swap = UIButton(type: .system)
     swap.setImage(UIImage(named: "lucide_arrowRightLeft")?.withRenderingMode(.alwaysTemplate), for: .normal)
     swap.tintColor = Colors.gray700
-    swap.backgroundColor = Colors.gray100
+    swap.backgroundColor = Colors.sheetSurface
     swap.layer.cornerRadius = CornerRadius.extraLarge
     swap.layer.borderWidth = 1
     swap.dynamicBorderColor = Colors.gray300

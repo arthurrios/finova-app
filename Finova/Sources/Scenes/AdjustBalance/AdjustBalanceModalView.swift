@@ -122,7 +122,7 @@ final class AdjustBalanceModalView: UIView {
     }
 
     private func setupViews() {
-        backgroundColor = Colors.gray100
+        backgroundColor = Colors.sheetSurface; applyDarkCardEdge()
         layer.cornerRadius = CornerRadius.bottomSheet
 
         addSubview(contentStackView)

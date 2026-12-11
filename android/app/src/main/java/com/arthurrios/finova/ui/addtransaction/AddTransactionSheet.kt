@@ -575,7 +575,7 @@ private fun BusinessDayRuleButton(rule: BusinessDayRule, onSelect: (BusinessDayR
                 .padding(vertical = Spacing.S1)
                 .clickable { open = true },
         )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.SheetSurface) {
             BusinessDayRule.entries.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(stringResource(option.label)) },

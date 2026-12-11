@@ -199,7 +199,7 @@ class TransactionFilterModalView: UIView {
   // MARK: - Setup
   
   private func setupViews() {
-    backgroundColor = Colors.gray100
+    backgroundColor = Colors.sheetSurface; applyDarkCardEdge()
     layer.cornerRadius = CornerRadius.bottomSheet
     layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
     

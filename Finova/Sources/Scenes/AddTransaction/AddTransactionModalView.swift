@@ -856,7 +856,7 @@ final class AddTransactionModalView: UIView {
   }
 
   private func setupViews() {
-    backgroundColor = Colors.gray100
+    backgroundColor = Colors.sheetSurface; applyDarkCardEdge()
     layer.cornerRadius = CornerRadius.bottomSheet
 
     // Add the default content stack view (for add mode) inside scroll view

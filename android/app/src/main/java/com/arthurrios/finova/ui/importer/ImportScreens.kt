@@ -1275,7 +1275,7 @@ private fun ReviewRow(
             }
         }
         if (onRename != null) {
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = FinovaColors.SheetSurface) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.import_review_edit_title)) },
                     leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },

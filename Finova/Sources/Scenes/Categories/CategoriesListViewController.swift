@@ -36,7 +36,7 @@ final class CategoriesListViewController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "categories.title".localized
-        tableView.backgroundColor = Colors.gray100
+        tableView.backgroundColor = Colors.sheetSurface
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
         tableView.allowsSelectionDuringEditing = false
         navigationItem.leftBarButtonItem = UIBarButtonItem(
@@ -101,7 +101,7 @@ final class CategoriesListViewController: UITableViewController {
         content.imageProperties.maximumSize = CGSize(width: 24, height: 24)
         cell.contentConfiguration = content
         cell.accessoryType = .disclosureIndicator
-        cell.backgroundColor = Colors.surface
+        cell.backgroundColor = Colors.sheetRow
         return cell
     }
 

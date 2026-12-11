@@ -82,7 +82,7 @@ final class IconPickerViewController: UIViewController, UICollectionViewDelegate
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = Colors.gray100
+        view.backgroundColor = Colors.sheetSurface
         title = "icons.picker.title".localized
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.close() })
