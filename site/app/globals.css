@@ -1263,3 +1263,5 @@ a.fm-item:hover { background: var(--gray100); }
 .hero-android:hover { background: rgba(255, 255, 255, 0.14); }
 .hero-android:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .hero-android-badge { padding: 4px 10px; border-radius: 999px; background: #fff; color: var(--gray700); font-size: 12px; }
+/* Phones: the rail sits 12px from the edge and text starts at 24px, so a 10px ring nearly touches the text. */
+@media (max-width: 979px) { .th-head-ring { r: 7px; } }
