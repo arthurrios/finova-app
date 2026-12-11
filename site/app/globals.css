@@ -1320,3 +1320,20 @@ a.fm-item:hover { background: var(--gray100); }
 .fv-lock-bar span { display: block; height: 100%; border-radius: 3px; background: var(--magenta); }
 .fv-cloud-t small { white-space: nowrap; }
 @media (max-width: 420px) { .fv-cloud-btn { display: none; } }
+
+/* Sync first-sync loop on the hero screenshot (components/ShotAnim.tsx, SyncLoop) */
+.sa-sync-hero { overflow: hidden; -webkit-mask-image: radial-gradient(ellipse closest-side, #000 74%, transparent 100%); mask-image: radial-gradient(ellipse closest-side, #000 74%, transparent 100%); }
+.sa-sync-glow { transform-box: fill-box; transform-origin: center; animation: sa-sync-breathe 1.6s ease-in-out infinite alternate; }
+.sa-sync-orbit { transform-box: view-box; animation: sa-sync-spin 1.8s linear infinite; }
+.sa-sync-comet { animation: sa-sync-tail 0.9s ease-in-out infinite alternate; }
+.sa-sync-head { filter: drop-shadow(0 0 3px rgba(218, 75, 221, 0.9)); }
+.sa-sync-cloud { transform-box: fill-box; transform-origin: 50% 100%; animation: sa-sync-bounce 1.3s cubic-bezier(0.3, 0, 0.3, 1) infinite; }
+.sa-sync-bar { background: none; }
+.sa-sync-bar i { position: absolute; border-radius: 999px; background: #E5E5E5; overflow: hidden; }
+.sa-sync-bar b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: linear-gradient(90deg, rgba(218, 75, 221, 0.75), #DA4BDD); overflow: hidden; }
+.sa-sync-bar em { position: absolute; top: 0; bottom: 0; left: 0; width: 60%; background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0)); animation: sa-sync-sheen 1.4s linear infinite; }
+@keyframes sa-sync-spin { to { transform: rotate(360deg); } }
+@keyframes sa-sync-tail { from { stroke-dasharray: 0.06 1; stroke-dashoffset: -0.16; } to { stroke-dasharray: 0.22 1; stroke-dashoffset: 0; } }
+@keyframes sa-sync-breathe { from { transform: scale(0.86); opacity: 0.55; } to { transform: scale(1.08); opacity: 1; } }
+@keyframes sa-sync-bounce { 0%, 46%, 100% { transform: translateY(0); } 14% { transform: translateY(5px) scaleY(0.97); } 30% { transform: translateY(-1.5px); } }
+@keyframes sa-sync-sheen { from { transform: translateX(-100%); } to { transform: translateX(167%); } }

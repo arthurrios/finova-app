@@ -11,7 +11,7 @@ import { Mark } from './Logo';
  * phone is half on screen. After the play, the cover layers are removed, so what is left is the
  * screenshot as it is (plus the reminder banner, which is part of the final picture).
  */
-export type ShotAnimName = 'pdf-check' | 'bars-grow' | 'reminder' | 'transfer-type' | 'color-pick';
+export type ShotAnimName = 'pdf-check' | 'bars-grow' | 'reminder' | 'transfer-type' | 'color-pick' | 'sync-loop';
 
 const W = 640;
 const H = 1391;
@@ -201,7 +201,55 @@ function ColorPick({ state }: { state: State }) {
   );
 }
 
+/* ---------- 6. Sync: the first-sync screen's own loop (SyncProgressWindow.swift on release/v2.0.0) ----------
+ * Not play-once: like the app, it runs while the screen shows. A comet orbits the ring (1.8 s a turn) and its tail
+ * stretches and shrinks (0.9 s), the magenta glow breathes (1.6 s), the cloud bounces down, and a sheen sweeps
+ * the bar fill (1.4 s). Measured on the 640 × 1391 screenshot: ring centre (319.5, 617.5), radius 81; bar
+ * x 116–524, y 848–860, fill to x 324. The cloud is cut from the screenshot (public/screens/sync-cloud-icon.png).
+ * With reduced motion nothing is drawn, so the screenshot stays as it is. */
+const RING = { cx: 319.5, cy: 617.5, r: 81 };
+const COVER = { x: 150, y: 478, w: 340, h: 272 };
+const HEAD = -Math.PI / 2 + 0.22 * 2 * Math.PI;
+
+function SyncLoop() {
+  const [on, setOn] = useState(false);
+  useEffect(() => { setOn(!window.matchMedia('(prefers-reduced-motion: reduce)').matches); }, []);
+  if (!on) return null;
+  const { cx, cy, r } = RING;
+  return (
+    <>
+      <svg className="sa-sync-hero" style={box(COVER.x, COVER.y, COVER.w, COVER.h)} viewBox={`${COVER.x} ${COVER.y} ${COVER.w} ${COVER.h}`}>
+        <defs>
+          <radialGradient id="sa-sync-glow">
+            <stop offset="0" stopColor="#DA4BDD" stopOpacity="0.28" />
+            <stop offset="0.55" stopColor="#DA4BDD" stopOpacity="0.08" />
+            <stop offset="1" stopColor="#DA4BDD" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <rect x={COVER.x} y={COVER.y} width={COVER.w} height={COVER.h} fill="#F9FCF8" />
+        <circle className="sa-sync-glow" cx={cx} cy={cy} r={122} fill="url(#sa-sync-glow)" />
+        <circle cx={cx} cy={cy} r={r} fill="none" stroke="#DA4BDD" strokeOpacity="0.12" strokeWidth="2.9" />
+        <g className="sa-sync-orbit" style={{ transformOrigin: `${cx}px ${cy}px` }}>
+          <circle className="sa-sync-comet" cx={cx} cy={cy} r={r} fill="none" stroke="#DA4BDD" strokeWidth="3.6" strokeLinecap="round" pathLength={1} transform={`rotate(-90 ${cx} ${cy})`} />
+          <circle cx={cx + Math.cos(HEAD) * r} cy={cy + Math.sin(HEAD) * r} r="4.3" fill="#DA4BDD" className="sa-sync-head" />
+        </g>
+        <image href="/screens/sync-cloud-icon.png" className="sa-sync-cloud" x="268" y="576" width="104" height="90" />
+      </svg>
+      <span className="sa-sync-bar" style={box(112, 844, 416, 20)}>
+        <i style={{ left: `${(4 / 416) * 100}%`, top: '20%', width: `${(408 / 416) * 100}%`, height: '60%' }}>
+          <b style={{ width: `${(208 / 408) * 100}%` }}><em /></b>
+        </i>
+      </span>
+    </>
+  );
+}
+
 export function ShotAnim({ name, lang }: { name: ShotAnimName; lang: 'pt' | 'en' }) {
+  if (name === 'sync-loop') return <div className="sa sa-sync-loop" aria-hidden="true"><SyncLoop /></div>;
+  return <PlayOnce name={name} lang={lang} />;
+}
+
+function PlayOnce({ name, lang }: { name: Exclude<ShotAnimName, 'sync-loop'>; lang: 'pt' | 'en' }) {
   const ref = useRef<HTMLDivElement>(null);
   const delay = name === 'pdf-check' ? 1300 : name === 'color-pick' ? 700 : name === 'transfer-type' ? 500 : 250;
   const length = { 'pdf-check': PDF_LEN, 'bars-grow': BARS_LEN, reminder: 1200, 'transfer-type': TRANSFER_LEN, 'color-pick': PICK_LEN }[name];

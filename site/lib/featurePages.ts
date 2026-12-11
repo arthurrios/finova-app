@@ -406,6 +406,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       title: 'Seu iPhone e seu Android com os mesmos dados, na sua nuvem',
       problem: 'Quase todo app sincroniza guardando seus dados num servidor da empresa. O Nituva não tem servidor, e não quer ter.',
       heroShot: SYNC_LIVE ? 'sync-first' : undefined,
+      heroAnim: SYNC_LIVE ? 'sync-loop' : undefined,
       heroAlt: SYNC_LIVE ? 'Tela Trazendo seus dados do iCloud: 1.200 de 2.347 itens, com a barra de progresso e o aviso para manter o Nituva aberto.' : undefined,
       story: {
         title: (SYNC_LIVE ? 'Um caso real' : 'Como vai ser'),
@@ -445,6 +446,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       title: 'Your iPhone and your Android with the same data, in your own cloud',
       problem: 'Almost every app syncs by keeping your data on the company’s server. Nituva has no server, and does not want one.',
       heroShot: SYNC_LIVE ? 'sync-first' : undefined,
+      heroAnim: SYNC_LIVE ? 'sync-loop' : undefined,
       heroAlt: SYNC_LIVE ? 'Bringing your data from iCloud screen: 1,200 of 2,347 items, with a progress bar and a note to keep Nituva open.' : undefined,
       story: {
         title: (SYNC_LIVE ? 'A real case' : 'How it will work'),
