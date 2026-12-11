@@ -284,8 +284,8 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
         items: [
           'Histórico das importações, com cada fatura e extrato que entrou',
           'O Nituva soma as linhas e confere com o total da fatura ou o saldo do extrato',
-          'O telefone aprende com as suas correções',
-          'Nada é enviado: nem o PDF, nem os lançamentos',
+          'O Nituva reconhece o banco sozinho, e você pode trocar',
+          'O app não envia nada: nem o PDF, nem os lançamentos',
         ],
       },
       banks: {
@@ -295,7 +295,8 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
         note: 'Outro banco? O Nituva tenta ler o PDF mesmo assim, mas pode errar. Você confere e corrige tudo na revisão antes de importar.',
         invite: 'Quer o seu banco na lista? Limpe um PDF do seu banco na nossa página e mande para nós. A página troca seus dados por dados falsos no seu aparelho, antes de você enviar.',
         cta: 'Limpar e enviar um PDF',
-      },      closing: 'dashboard',
+      },
+      closing: 'dashboard',
     },
     en: {
       kicker: 'PDF statements',
@@ -322,8 +323,8 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
         items: [
           'An import history, with every statement that came in',
           'Nituva adds up the rows and checks them against the card total or the closing balance',
-          'The phone learns from your fixes',
-          'Nothing is sent: not the PDF, not the entries',
+          'Nituva recognizes the bank on its own, and you can change it',
+          'The app sends nothing: not the PDF, not the entries',
         ],
       },
       banks: {
@@ -333,7 +334,8 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
         note: 'Another bank? Nituva still tries to read the PDF, but it can make mistakes. You check and fix everything on the review screen before you import.',
         invite: 'Want your bank on the list? Clean a PDF from your bank on our page and send it to us. The page swaps your data for fake data on your device, before you send anything. The page is in Portuguese.',
         cta: 'Clean and send a PDF',
-      },      closing: 'dashboard',
+      },
+      closing: 'dashboard',
     },
   },
 
