@@ -27,7 +27,8 @@ import java.util.UUID
 
 /**
  * Sync plan step 3c/3d on a real device: a version 8 database, made from the exported 8.json schema
- * and filled with a small ledger, is opened by the app's own code. Room runs `Migration8To9`, then
+ * and filled with a small ledger, is opened by the app's own code. Room runs `Migration8To9` and
+ * `Migration9To10` (wallets, version 10), then
  * every open installs the clock triggers. Each test uses its own made-up account, so the app's own
  * data on the device is never touched. Nothing is sent anywhere.
  */
@@ -148,7 +149,7 @@ class SyncMigrationDeviceTest {
         assertEquals(7, db().transactions().count())
         assertEquals("0", one("SELECT COUNT(*) FROM transactions WHERE uuid IS NULL"))
         assertEquals("0", one("SELECT COUNT(*) FROM SyncFieldState"))
-        assertEquals("9", one("PRAGMA user_version"))
+        assertEquals(FinovaDatabase.VERSION.toString(), one("PRAGMA user_version")) // 8 → 9 (sync) → 10 (wallets)
 
         // Derived names, the same ones iOS makes.
         val rentUuid = uuidOf("transactions", rent)
