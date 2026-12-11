@@ -26,6 +26,7 @@ struct DriveFile: Codable, Equatable {
     let id: String
     let name: String
     let appProperties: [String: String]?
+    var createdTime: String? = nil
 }
 
 /// The few Drive calls sync needs. The app uses `DriveRESTClient`; tests use a fake folder.
@@ -237,6 +238,18 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
             let missing = Set(1...(sorted.last ?? 1)).subtracting(sorted).sorted()
             let doubles = sorted.count - Set(sorted).count
             lines.append("\(device): \(sorted.count) files, \(sorted.first ?? 0)-\(sorted.last ?? 0), missing \(missing.prefix(10)), doubles \(doubles)")
+        }
+        // The newest 3 files of each other device: when written, and which fields they carry.
+        for file in files where file.appProperties?["kind"] == "changes" && file.appProperties?["device"] != device {
+            guard let seq = file.appProperties?["seq"].flatMap(Int.init),
+                  let other = file.appProperties?["device"],
+                  seq > (byDevice[other]?.max() ?? 0) - 3 else { continue }
+            let changes = (try? Self.decodeLines(api.download(id: file.id), name: file.name)) ?? []
+            var fields: [String: Int] = [:]
+            for change in changes { for field in change.values.keys { fields["\(change.table).\(field)", default: 0] += 1 } }
+            let top = fields.sorted { $0.value > $1.value }.prefix(4).map { "\($0.key)×\($0.value)" }
+            let clocks = changes.flatMap { $0.clocks.values }.map(\.description).sorted()
+            lines.append("  \(other) #\(seq) at \(file.createdTime ?? "?"): \(changes.count) changes \(top), clocks \(clocks.first?.prefix(16) ?? "")…\(clocks.last?.prefix(16) ?? "")")
         }
         return lines.joined(separator: "\n")
     }

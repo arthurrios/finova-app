@@ -137,7 +137,7 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
                 URLQueryItem(name: "spaces", value: "appDataFolder"),
                 URLQueryItem(name: "q", value: query),
                 URLQueryItem(name: "pageSize", value: "1000"),
-                URLQueryItem(name: "fields", value: "nextPageToken,files(id,name,appProperties)"),
+                URLQueryItem(name: "fields", value: "nextPageToken,files(id,name,appProperties,createdTime)"),
             ] + (pageToken.map { [URLQueryItem(name: "pageToken", value: $0)] } ?? [])
             let url = parts.url!
             let data = try send { token in
