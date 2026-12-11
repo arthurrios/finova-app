@@ -315,39 +315,178 @@ if (BANK_COUNT_LIVE) {
   }
 }
 
-// DRAFT (2026-12-10), NEEDS ARTHUR + LAWYER REVIEW: sync ships in 2.0 with Nituva Plus.
-// Facts from the coordinator (feature/cloud-sync): optional, off by default, Plus only; the copy is in the user's
-// own iCloud (CloudKit private database) and/or Google Drive (app folder, drive.appdata; both at once allowed since 2026-12-11); no
-// Nituva server; identity = Nituva login (Firebase uid), the Apple ID / Google account is storage only; a
-// "Plus until <date>" record may sit in the user's Drive space; turning sync off or ending Plus deletes nothing.
-// Arthur chose 2026-12-11: deleting the Nituva account MUST delete the sync copy (CloudKit zone / Drive space).
-// Not built yet on feature/cloud-sync df288930 (deleteSpace() runs only in the debug "wipe-cloud" command).
-// Lines this touches but that are NOT changed here (the lawyer must review them with this text):
-// section 1 ("stays on your device"), 2 ("stored only" + "no cloud sync yet"), 4 ("does not leave your device"),
-// 5 (Apple iCloud and Google Drive are not in the list), 6 (security of the cloud copy), 7 (the cloud copy is not
-// deleted with the account or the app), 8 (turning sync off), 9 (LGPD: where the copy is and who processes it).
-export const SYNC_POLICY_DRAFT: Record<'pt' | 'en', Block[]> = {
-  en: [
-    { t: 'h3', text: 'Sync with Nituva Plus (draft)' },
-    { t: 'p', text: 'Sync is optional. It is part of Nituva Plus, the app’s subscription, and it stays off until you turn it on.' },
-    { t: 'p', text: 'When sync is on, the app keeps a copy of your data in your own storage: your iCloud (Apple), in the private CloudKit database of your Apple ID, or your Google Drive, in a folder that only the app can use (Google’s drive.appdata access). On iPhone and iPad you can use one of these places or both; on Android, Google Drive. Nituva runs no server for this data and cannot read the copy there.' },
-    { t: 'p', text: 'Sync is linked to your Nituva account (your Firebase user ID). Your Apple ID or Google account is used only to store the copy. The app’s Sync settings show which account is used.' },
-    { t: 'p', text: 'So that Nituva Plus works on both iPhone and Android, the app can keep a small record in your Google Drive space that says your Plus plan is active until a date.' },
-    { t: 'p', text: 'Turning sync off or ending Nituva Plus does not delete the copy in your iCloud or Google Drive. You can delete it yourself.' },
-    { t: 'p', text: 'Deleting your Nituva account also deletes the sync copy in your iCloud or Google Drive.' },
-  ],
-  pt: [
-    { t: 'h3', text: 'Sincronização com o Nituva Plus (rascunho)' },
-    { t: 'p', text: 'A sincronização é opcional. Ela faz parte do Nituva Plus, a assinatura do app, e fica desligada até você ligar.' },
-    { t: 'p', text: 'Com a sincronização ligada, o app guarda uma cópia dos seus dados no seu próprio armazenamento: o seu iCloud (Apple), no banco de dados privado do CloudKit do seu Apple ID, ou o seu Google Drive, numa pasta que só o app pode usar (acesso drive.appdata do Google). No iPhone e no iPad você pode usar um desses lugares ou os dois; no Android, o Google Drive. O Nituva não tem servidor para esses dados e não consegue ler a cópia lá.' },
-    { t: 'p', text: 'A sincronização é ligada à sua conta do Nituva (o seu identificador no Firebase). O seu Apple ID ou a sua conta Google serve só para guardar a cópia. Os ajustes de sincronização do app mostram qual conta é usada.' },
-    { t: 'p', text: 'Para o Nituva Plus funcionar no iPhone e no Android, o app pode guardar um pequeno registro no espaço do seu Google Drive, dizendo até que data o seu plano Plus está ativo.' },
-    { t: 'p', text: 'Desligar a sincronização ou encerrar o Nituva Plus não apaga a cópia no seu iCloud ou Google Drive. Você pode apagar essa cópia quando quiser.' },
-    { t: 'p', text: 'Excluir a sua conta do Nituva também apaga a cópia da sincronização no seu iCloud ou Google Drive.' },
-  ],
-};
-// Off by default: section 2 still says the app has no cloud sync. Set to true to read the draft in place.
+// ─── SYNC VERSION (2.0), DRAFT, NEEDS ARTHUR + LAWYER REVIEW ─────────────────────────────────────────────────────
+// Written 2026-12-11 from release/v2.0.0 (c91b487d). Facts checked in code:
+//  - Sync is optional. iPhone/iPad: iCloud (CloudKit private database, one zone per Nituva login) and/or
+//    Google Drive; both at once allowed (SyncController keeps a list of places). Android: Google Drive only.
+//  - Drive access scope is drive.appdata on iOS (DriveRESTClient) and Android (GoogleDriveAuth): an app-only folder.
+//  - Tables synced (DatabaseSyncStore.applyOrder): cards, statements, wallets, categories, budgets, currency
+//    budgets, allocations, transactions, wallet entries, plus a few settings (SyncedSettings). The profile photo
+//    is NOT synced.
+//  - Disconnecting a cloud keeps the copy there (cloudSync.disconnect.message).
+//  - Joining a cloud that already has data keeps a backup of the device first (cloudSync.join.message).
+//  - No Nituva Plus check exists in the sync code yet, so this text does not mention Plus.
+// BLOCKER: "deleting the account deletes the cloud copy" is NOT built on release/v2.0.0 (deleteSpace() runs only
+// from the debug wipe-cloud command). Session account-delete-also-dele is building it. Do not publish before it merges.
+// LGPD additions (legal bases, refusal of consent, objection, international transfer, contact channel) follow the
+// 2026-12-11 law-check note; each needs the lawyer's yes. Children's age (13 vs Brazil's 12 + ECA Digital) is left
+// as is: Arthur and the lawyer decide.
 const SHOW_SYNC_POLICY_DRAFT = false;
+
+type Patch = { updated: string; sections: Record<number, Block[]> };
+const SYNC_PATCH: Record<'pt' | 'en', Patch> = {
+  en: {
+    updated: 'DATE AT PUBLISH',
+    sections: {
+      0: [
+        { t: 'p', text: 'Nituva (formerly Finova) is a personal finance app for iPhone, iPad and Android. This policy explains what information the app handles, where it is kept, who receives it and what you can do about it.' },
+        { t: 'p', text: 'In short: your financial data stays on your device. Nituva has no server for it, and we never sell it. If you turn on sync, the app also keeps a copy in your own iCloud or Google Drive, which Nituva cannot access. To sign in, send notifications, show ads and look up exchange rates, the app uses a few outside services, listed below.' },
+      ],
+      1: [
+        { t: 'p', text: 'This information is stored in the app’s private storage on your device. It leaves the device only if you turn on sync (section 3):' },
+        { t: 'ul', items: [
+          'Entries: income and spending, with amounts, descriptions, dates, categories and notes',
+          'Budgets: monthly limits, allocations, tags and your own categories',
+          'Cards and statements: card names, the last four digits you type, closing and due days, limits and statements',
+          'Installments, repeating entries and wallets, including entries in other currencies',
+          'Imported files: when you import a statement, the app reads the file on your device. The file itself is never sent anywhere, and sync does not copy it',
+          'Your profile photo, currency and app settings. Sync does not copy your profile photo',
+          'Face ID, Touch ID or Android fingerprint and face unlock: only the on/off setting. The phone’s system checks your face or finger; the app never receives that data',
+        ] },
+        { t: 'p', text: 'On iPhone and iPad, if you use iCloud Backup or a computer backup, iOS can include the app’s data in that backup, under Apple’s terms. On Android, the app’s data is not included in Google’s device backup.' },
+      ],
+      2: [
+        { t: 'h3', text: 'Sync (optional)' },
+        { t: 'p', text: 'Sync is off until you turn it on. When it is on, the app keeps a copy of your entries, budgets, categories, cards, statements, wallets and some app settings in your own storage, so your other devices show the same data. On iPhone and iPad you can use iCloud (Apple), Google Drive, or both. On Android you can use Google Drive.' },
+        { t: 'p', text: 'In iCloud, the copy is in the private CloudKit database of your Apple ID. In Google Drive, it is in a hidden folder that only the Nituva app can open (Google’s drive.appdata access); the app cannot see your other files. Apple or Google stores the copy under their own terms. Nituva runs no server for this data and has no access to the copy.' },
+        { t: 'p', text: 'The copy is linked to your Nituva account, so two Nituva accounts that use the same Apple ID or Google account keep separate copies. Your Apple ID or Google account is used only to store the copy.' },
+      ],
+      3: [
+        { t: 'ul', items: [
+          'To create your account, sign you in and keep your data apart from other accounts on the same device',
+          'To keep your devices in step, only if you turn on sync',
+          'To send notifications you agreed to receive',
+          'To show ads, following the choices you made about consent and tracking',
+          'To answer you when you write to us',
+          'To obey the law',
+        ] },
+        { t: 'p', text: 'We do not use your financial data for ads, profiles or any purpose outside the app. It stays on your device, and with sync, in your own cloud storage, where Nituva cannot read it.' },
+      ],
+      4: [
+        { t: 'p', text: 'We never sell or rent your financial data. Only these services receive the information described in section 3:' },
+        { t: 'ul', items: [
+          'Google: Firebase Authentication, Firebase Cloud Messaging, Firebase Remote Config, Google AdMob, Google Sign-In, Google Play (app updates on Android), and Google Drive if you turn on sync with it',
+          'Apple: Sign in with Apple, the App Store, and iCloud if you turn on sync with it',
+          'Frankfurter and AwesomeAPI: exchange rates',
+        ] },
+        { t: 'p', text: 'Each of these services processes data under its own privacy policy. We use only services that protect your data in the same way as this policy, or better. Some of them, including iCloud and Google Drive, process and store data outside your country, including in the United States. We can also share information if the law, a court order or a public authority requires it.' },
+      ],
+      5: [
+        { t: 'p', text: 'Your data is kept in the app’s private storage, which other apps cannot read. On iPhone and iPad, iOS protects it with your device passcode. You can also lock the app with Face ID or Touch ID, or on Android with fingerprint or face unlock. The app connects to the services above, including iCloud and Google Drive, over encrypted connections (HTTPS). The sync copy is protected by your Apple ID or Google account, so use a strong password and two-step sign-in there. No system is completely secure, so we also recommend a strong passcode or screen lock on your device.' },
+      ],
+      6: [
+        { t: 'p', text: 'Data on your device stays there until you delete it, delete your account or delete the app. A sync copy stays in your iCloud or Google Drive until you delete it or delete your Nituva account.' },
+        { t: 'p', text: 'You can delete your account in the app’s Settings, or by following the steps at /delete-account. This deletes your sign-in account and the sync copy in your iCloud and Google Drive. Then, on that device, it deletes your entries, budgets, profile photo and settings. Other data, such as cards, statements, allocations and wallets, stays on the device until you delete the app. Google and Apple keep sign-in, notification and ad records under their own policies.' },
+        { t: 'p', text: 'Turning sync off or disconnecting a cloud does not delete the copy there. You can delete it yourself in your iCloud or Google Drive storage settings.' },
+      ],
+      7: [
+        { t: 'ul', items: [
+          'Sync: in the app’s Settings, then Sync, connect or disconnect iCloud and Google Drive at any time',
+          'Ad consent: open Settings in the app and choose Privacy choices (shown where the law requires it)',
+          'Tracking on iPhone and iPad: iOS Settings, then Privacy & Security, then Tracking',
+          'Notifications: iOS Settings, then Notifications, then Nituva; on Android, Settings, then Apps, then Nituva, then Notifications',
+          'Your account: sign out or delete your account at any time',
+        ] },
+      ],
+      8: [
+        { t: 'p', text: 'If you are in Brazil, the Lei Geral de Proteção de Dados (Law 13.709/2018) gives you the right to: confirm whether we process your data; access it; correct it; have it anonymized, blocked or deleted; move it to another provider; know who we share it with; know that you can refuse consent and what happens if you do; withdraw your consent; and object to processing that is not based on consent.' },
+        { t: 'p', text: 'Why we process data (legal bases): your account, sync and exchange rates are needed to provide the app you asked for (performance of a contract); notifications and personalized ads rely on your consent; non-personalized ads rely on our legitimate interest in funding the free plan; and we keep some records when the law requires it. If you refuse ad tracking, you still see ads, but they are not personalized. If you refuse notifications, the app works the same, without those notices.' },
+        { t: 'p', text: 'Some services in section 5 store data outside Brazil, including in the United States. This transfer is needed to provide the services you use, such as sign-in and sync, and these companies commit to protect the data.' },
+        { t: 'p', text: 'Most of your data is only on your device or in your own cloud storage, where you control it directly. For the rest, write to us at the email in section 14, which is also our channel for data protection requests. You can also complain to the ANPD (Autoridade Nacional de Proteção de Dados).' },
+      ],
+    },
+  },
+  pt: {
+    updated: 'DATA NA PUBLICAÇÃO',
+    sections: {
+      0: [
+        { t: 'p', text: 'O Nituva (antes Finova) é um app de finanças pessoais para iPhone, iPad e Android. Esta política explica quais informações o app usa, onde elas ficam, quem as recebe e o que você pode fazer.' },
+        { t: 'p', text: 'Em resumo: seus dados financeiros ficam no seu aparelho. O Nituva não tem servidor para eles, e nunca os vendemos. Se você ligar a sincronização, o app também guarda uma cópia no seu próprio iCloud ou Google Drive, que o Nituva não consegue acessar. Para entrar na conta, enviar notificações, mostrar anúncios e buscar cotações de moedas, o app usa alguns serviços de fora, listados abaixo.' },
+      ],
+      1: [
+        { t: 'p', text: 'Estas informações ficam guardadas no armazenamento privado do app, no seu aparelho. Elas só saem do aparelho se você ligar a sincronização (seção 3):' },
+        { t: 'ul', items: [
+          'Lançamentos: entradas e gastos, com valores, descrições, datas, categorias e observações',
+          'Orçamentos: limites do mês, alocações, etiquetas e suas próprias categorias',
+          'Cartões e faturas: nome do cartão, os quatro últimos dígitos que você digita, dias de fechamento e vencimento, limites e faturas',
+          'Parcelas, lançamentos que se repetem e carteiras, inclusive lançamentos em outras moedas',
+          'Arquivos importados: quando você importa uma fatura ou um extrato, o app lê o arquivo no seu aparelho. O arquivo nunca é enviado para lugar nenhum, e a sincronização não copia o arquivo',
+          'Sua foto de perfil, a moeda e os ajustes do app. A sincronização não copia sua foto de perfil',
+          'Face ID, Touch ID ou desbloqueio por digital e rosto do Android: só a opção ligada ou desligada. Quem confere seu rosto ou dedo é o sistema do telefone; o app nunca recebe esses dados',
+        ] },
+        { t: 'p', text: 'No iPhone e no iPad, se você usa o Backup do iCloud ou faz backup no computador, o iOS pode incluir os dados do app nesse backup, conforme as regras da Apple. No Android, os dados do app não entram no backup do Google.' },
+      ],
+      2: [
+        { t: 'h3', text: 'Sincronização (opcional)' },
+        { t: 'p', text: 'A sincronização fica desligada até você ligar. Com ela ligada, o app guarda uma cópia dos seus lançamentos, orçamentos, categorias, cartões, faturas, carteiras e alguns ajustes do app no seu próprio armazenamento, para seus outros aparelhos mostrarem os mesmos dados. No iPhone e no iPad você pode usar o iCloud (Apple), o Google Drive, ou os dois. No Android você pode usar o Google Drive.' },
+        { t: 'p', text: 'No iCloud, a cópia fica no banco de dados privado do CloudKit do seu Apple ID. No Google Drive, ela fica numa pasta oculta que só o app Nituva consegue abrir (acesso drive.appdata do Google); o app não vê seus outros arquivos. A Apple ou o Google guarda a cópia conforme os próprios termos. O Nituva não tem servidor para esses dados e não tem acesso à cópia.' },
+        { t: 'p', text: 'A cópia é ligada à sua conta do Nituva, então duas contas do Nituva que usam o mesmo Apple ID ou a mesma conta Google têm cópias separadas. Seu Apple ID ou sua conta Google serve só para guardar a cópia.' },
+      ],
+      3: [
+        { t: 'ul', items: [
+          'Para criar sua conta, fazer seu login e manter seus dados separados de outras contas no mesmo aparelho',
+          'Para manter seus aparelhos com os mesmos dados, só se você ligar a sincronização',
+          'Para enviar as notificações que você aceitou receber',
+          'Para mostrar anúncios, seguindo suas escolhas de consentimento e rastreamento',
+          'Para responder quando você fala com a gente',
+          'Para cumprir a lei',
+        ] },
+        { t: 'p', text: 'Não usamos seus dados financeiros para anúncios, perfis ou qualquer outro fim fora do app. Eles ficam no seu aparelho e, com a sincronização, no seu próprio armazenamento na nuvem, onde o Nituva não consegue ler.' },
+      ],
+      4: [
+        { t: 'p', text: 'Nunca vendemos nem alugamos seus dados financeiros. Só estes serviços recebem as informações descritas na seção 3:' },
+        { t: 'ul', items: [
+          'Google: Firebase Authentication, Firebase Cloud Messaging, Firebase Remote Config, Google AdMob, Login com Google, Google Play (atualizações do app no Android) e Google Drive, se você ligar a sincronização com ele',
+          'Apple: Entrar com a Apple, App Store e iCloud, se você ligar a sincronização com ele',
+          'Frankfurter e AwesomeAPI: cotações de moedas',
+        ] },
+        { t: 'p', text: 'Cada serviço trata os dados conforme a própria política de privacidade. Só usamos serviços que protegem seus dados da mesma forma que esta política, ou melhor. Alguns, inclusive o iCloud e o Google Drive, tratam e guardam dados fora do Brasil, inclusive nos Estados Unidos. Também podemos compartilhar informações se a lei, uma ordem judicial ou uma autoridade pública exigir.' },
+      ],
+      5: [
+        { t: 'p', text: 'Seus dados ficam no armazenamento privado do app, que outros apps não conseguem ler. No iPhone e no iPad, o iOS protege esse armazenamento com o código do seu aparelho. Você também pode travar o app com Face ID ou Touch ID, ou, no Android, com o desbloqueio por digital ou rosto. O app se conecta aos serviços acima, inclusive o iCloud e o Google Drive, por conexões criptografadas (HTTPS). A cópia da sincronização é protegida pelo seu Apple ID ou pela sua conta Google, então use uma senha forte e a verificação em duas etapas nelas. Nenhum sistema é totalmente seguro, então também recomendamos um código ou bloqueio de tela forte no aparelho.' },
+      ],
+      6: [
+        { t: 'p', text: 'Os dados no seu aparelho ficam lá até você apagá-los, excluir sua conta ou apagar o app. A cópia da sincronização fica no seu iCloud ou Google Drive até você apagá-la ou excluir sua conta do Nituva.' },
+        { t: 'p', text: 'Você pode excluir sua conta nos Ajustes do app, ou seguindo os passos em /delete-account. Isso apaga sua conta de login e a cópia da sincronização no seu iCloud e no seu Google Drive. Depois, naquele aparelho, apaga seus lançamentos, orçamentos, foto de perfil e ajustes. Outros dados, como cartões, faturas, alocações e carteiras, ficam no aparelho até você apagar o app. Google e Apple guardam registros de login, notificações e anúncios conforme as próprias políticas.' },
+        { t: 'p', text: 'Desligar a sincronização ou desconectar uma nuvem não apaga a cópia que está lá. Você mesmo pode apagar a cópia nos ajustes de armazenamento do iCloud ou do Google Drive.' },
+      ],
+      7: [
+        { t: 'ul', items: [
+          'Sincronização: nos Ajustes do app, depois Sincronização, conecte ou desconecte o iCloud e o Google Drive quando quiser',
+          'Consentimento de anúncios: abra os Ajustes do app e escolha Opções de privacidade (aparece onde a lei exige)',
+          'Rastreamento no iPhone e no iPad: Ajustes do iOS, depois Privacidade e Segurança, depois Rastreamento',
+          'Notificações: Ajustes do iOS, depois Notificações, depois Nituva; no Android, Configurações, depois Apps, depois Nituva, depois Notificações',
+          'Sua conta: saia da conta ou exclua a conta quando quiser',
+        ] },
+      ],
+      8: [
+        { t: 'p', text: 'A Lei Geral de Proteção de Dados (Lei 13.709/2018) garante a você o direito de: confirmar se tratamos seus dados; acessá-los; corrigi-los; pedir anonimização, bloqueio ou exclusão; levá-los para outro fornecedor; saber com quem os compartilhamos; saber que pode negar o consentimento e o que acontece se negar; retirar seu consentimento; e se opor a um tratamento que não dependa do seu consentimento.' },
+        { t: 'p', text: 'Por que tratamos os dados (bases legais): sua conta, a sincronização e as cotações de moedas são necessárias para entregar o app que você pediu (execução de contrato); as notificações e os anúncios personalizados dependem do seu consentimento; os anúncios não personalizados se baseiam no nosso legítimo interesse em manter o plano grátis; e guardamos alguns registros quando a lei exige. Se você negar o rastreamento, continua vendo anúncios, mas não personalizados. Se você negar as notificações, o app funciona igual, sem esses avisos.' },
+        { t: 'p', text: 'Alguns serviços da seção 5 guardam dados fora do Brasil, inclusive nos Estados Unidos. Essa transferência é necessária para entregar os serviços que você usa, como o login e a sincronização, e essas empresas se comprometem a proteger os dados.' },
+        { t: 'p', text: 'A maior parte dos seus dados fica só no seu aparelho ou no seu próprio armazenamento na nuvem, onde você mesmo controla. Para o restante, escreva para o e-mail da seção 14, que também é nosso canal para pedidos sobre proteção de dados. Você também pode reclamar na ANPD (Autoridade Nacional de Proteção de Dados).' },
+      ],
+    },
+  },
+};
+
+// Applies the sync version in place. Section 3 (index 2) gets the sync blocks first; the others are replaced.
 if (SHOW_SYNC_POLICY_DRAFT) {
-  for (const l of ['pt', 'en'] as const) POLICY[l].sections[2].blocks.push(...SYNC_POLICY_DRAFT[l]);
+  for (const l of ['pt', 'en'] as const) {
+    const P = POLICY[l]; const patch = SYNC_PATCH[l];
+    P.updated = patch.updated; P.draft = true;
+    for (const [k, blocks] of Object.entries(patch.sections)) {
+      const i = Number(k);
+      P.sections[i].blocks = i === 2 ? [...blocks, ...P.sections[i].blocks] : blocks;
+    }
+  }
 }
