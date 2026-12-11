@@ -495,6 +495,7 @@ final class SyncController {
                 if updateFailure(place, .signedOut, userStarted: userStarted) {
                     problemToast = SyncCloudProblem.signedOut.message(place: place)
                 }
+                runLog.append("\(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)) \(reason) \(place.rawValue): FAILED (not reachable)")
                 return (.iCloudOff, failure, nil)
             }
             // Real-time: iCloud pushes this device when another device changes the data.
@@ -596,6 +597,11 @@ final class SyncController {
             failure = "\(error)"
             lastOutcome.failed = true
             logError("[Sync] \(cloud.placeName) run (\(reason)) failed (\(problem.code)): \(error)")
+            // Failed runs go to the `runs` log too: a Live Activity that showed "failed" for a moment
+            // (real app, first iCloud upload, 2026-12-11) left no trace there.
+            let failStamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+            runLog.append("\(failStamp) \(reason) \(place.rawValue): FAILED (\(problem.code)) \(String(describing: error).prefix(300))")
+            if runLog.count > 40 { runLog.removeFirst(runLog.count - 40) }
             if updateFailure(place, problem, userStarted: userStarted) {
                 problemToast = problem.message(place: place)
             }
