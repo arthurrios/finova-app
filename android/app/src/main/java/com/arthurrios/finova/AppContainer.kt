@@ -20,6 +20,9 @@ class AppContainer(private val context: Context) {
     val databases = UserDatabaseProvider(context)
     val profileImages = ProfileImageStore(context)
 
+    /** Google Drive sync (test logins only in this build). */
+    val sync: com.arthurrios.finova.data.sync.SyncController by lazy { com.arthurrios.finova.data.sync.SyncController(context, this) }
+
     /** The signed-in account, or the local one in a build without Firebase. */
     fun currentUid(): String = authRepository.currentUser()?.firebaseUid ?: UserDatabaseProvider.LOCAL_UID
 

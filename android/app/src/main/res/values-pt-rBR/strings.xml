@@ -1183,4 +1183,32 @@
         <item quantity="many">%d transações</item>
         <item quantity="other">%d transações</item>
     </plurals>
+    <!-- Sincronização com o Google Drive (só logins de teste nesta versão). Mesmas palavras da Live Activity do iOS. -->
+    <string name="sync_channel_name">Progresso da sincronização</string>
+    <string name="sync_channel_description">Mostra uma sincronização grande com o Google Drive enquanto ela acontece.</string>
+    <string name="sync_title_first">Primeira sincronização</string>
+    <string name="sync_title_catch_up">Sincronizando</string>
+    <string name="sync_title_done">Sincronização concluída</string>
+    <string name="sync_title_failed">Sincronização parou</string>
+    <string name="sync_step_connecting">Conectando…</string>
+    <string name="sync_step_receiving">%1$s itens recebidos</string>
+    <string name="sync_step_saving">Salvando %1$s de %2$s neste celular</string>
+    <string name="sync_step_sending">Enviando %1$s de %2$s</string>
+    <string name="sync_step_done">Seus dados estão em dia no %1$s.</string>
+    <string name="sync_step_failed">O Nituva tenta de novo depois. Seus dados ficam neste celular.</string>
+    <string name="sync_place_drive">Google Drive</string>
+    <string name="sync_settings_title">Sincronização</string>
+    <string name="sync_settings_subtitle">Google Drive · só logins de teste</string>
+    <string name="sync_settings_explainer">Seus dados vão para uma pasta oculta no seu próprio Google Drive. O Nituva não vê os outros arquivos do seu Drive. Um iPhone com o mesmo login lê a mesma pasta.</string>
+    <string name="sync_drive_connect">Conectar Google Drive</string>
+    <string name="sync_drive_disconnect">Desconectar</string>
+    <string name="sync_drive_connected">Conectado: %1$s</string>
+    <string name="sync_drive_not_connected">Não conectado</string>
+    <string name="sync_now">Sincronizar agora</string>
+    <string name="sync_status_title">Situação</string>
+    <string name="sync_status_never">Nenhuma sincronização ainda</string>
+    <string name="sync_test_tools">Ferramentas de teste</string>
+    <string name="sync_test_files">Mostrar arquivos do Drive</string>
+    <string name="sync_test_demo_notification">Mostrar a notificação de progresso</string>
+    <string name="sync_not_test_login">A sincronização só funciona para logins de teste (sync-test…) nesta versão.</string>
 </resources>

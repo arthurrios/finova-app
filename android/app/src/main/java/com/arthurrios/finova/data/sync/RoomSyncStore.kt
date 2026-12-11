@@ -1,0 +1,508 @@
+package com.arthurrios.finova.data.sync
+
+import android.content.ContentValues
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.util.Log
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.arthurrios.finova.data.db.FinovaDatabase
+import com.arthurrios.finova.data.db.SyncFieldClocks
+import com.arthurrios.finova.domain.sync.HybridLogicalClock
+import com.arthurrios.finova.domain.sync.HybridLogicalClockGenerator
+import com.arthurrios.finova.domain.sync.SYNC_DELETED_FIELD
+import com.arthurrios.finova.domain.sync.SyncChange
+import com.arthurrios.finova.domain.sync.SyncLocalStore
+import com.arthurrios.finova.domain.sync.SyncRowKey
+import com.arthurrios.finova.domain.sync.SyncRowState
+import com.arthurrios.finova.domain.sync.SyncRowWrite
+import com.arthurrios.finova.domain.sync.SyncValue
+import java.time.ZoneId
+
+/**
+ * The `SyncLocalStore` of the app: the account's Room database. Port of the iOS `DatabaseSyncStore`
+ * (one cloud: Google Drive).
+ *
+ * - Values: the travelling columns of `SyncFieldClocks.tables`, turned into what iOS sends by
+ *   `WireValues` (days, months, milliseconds, yes/no, links as uuids).
+ * - Clocks: `SyncFieldState`. The clock of a field is the larger of its own row and the `*` row.
+ * - Inbound rows are written with `SyncClock.applying = 1`, so the triggers stamp nothing; this file
+ *   writes the arriving clocks itself, in the same transaction as the rows and the pull position.
+ * - Fields and tables Android does not have (wallets, settings, iOS-only columns) are kept in
+ *   `SyncExtraFields` and sent again with the row: a device never drops a field it does not know.
+ * - A link whose row has not arrived yet is kept there too, and set once that row is in.
+ * - One database per account on Android, so no `user_id` filter is needed.
+ */
+class RoomSyncStore(
+    private val database: FinovaDatabase,
+    override val account: String,
+    private val zone: ZoneId = ZoneId.systemDefault(),
+    private val backup: (String) -> Unit = {},
+    private val now: () -> Long = System::currentTimeMillis,
+) : SyncLocalStore {
+    private val db: SupportSQLiteDatabase get() = database.openHelper.writableDatabase
+
+    /** Rows per write transaction while applying inbound changes. */
+    var writeBatchSize = 50
+
+    /** Rows that could not be written. Logged; the rest of the page is still applied. */
+    val skippedRows = mutableListOf<Pair<SyncRowKey, String>>()
+
+    init {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS SyncExtraFields (
+                tbl TEXT NOT NULL, uuid TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL,
+                PRIMARY KEY (tbl, uuid, field)) WITHOUT ROWID""",
+        )
+    }
+
+    private class Column(val notNull: Boolean, val hasDefault: Boolean, val primaryKey: Boolean, val type: String)
+
+    private val columnCache = mutableMapOf<String, Map<String, Column>>()
+
+    private fun columns(table: String): Map<String, Column> = columnCache.getOrPut(table) {
+        db.query("SELECT name, \"notnull\", dflt_value, pk, type FROM pragma_table_info('$table')").use { c ->
+            buildMap {
+                while (c.moveToNext()) {
+                    put(c.getString(0), Column(c.getInt(1) == 1, !c.isNull(2), c.getInt(3) > 0, c.getString(4).uppercase()))
+                }
+            }
+        }
+    }
+
+    private fun table(wire: String) = SyncFieldClocks.tables.firstOrNull { it.wire == wire }
+
+    /** The travelling columns this database really has: local column → wire field. */
+    private fun travelling(table: SyncFieldClocks.Table) = table.columns.filterKeys { it in columns(table.local) }
+
+    private fun linkFields(table: SyncFieldClocks.Table): Map<String, String> =
+        travelling(table).filterKeys { it in WireValues.linkTargets }.entries.associate { (local, wire) -> wire to local }
+
+    // State
+
+    private fun stateKey(name: String) = "sync_$name@drive:$account"
+
+    private fun state(name: String): String? =
+        db.query("SELECT value FROM SyncState WHERE key = ?", arrayOf(stateKey(name))).use { if (it.moveToFirst()) it.getString(0) else null }
+
+    private fun setState(name: String, value: String?) {
+        if (value == null) db.execSQL("DELETE FROM SyncState WHERE key = ?", arrayOf(stateKey(name)))
+        else db.execSQL("INSERT OR REPLACE INTO SyncState (key, value) VALUES (?, ?)", arrayOf(stateKey(name), value))
+    }
+
+    override val firstPullDone: Boolean get() = state("first_pull_done") == "1"
+    override val pullToken: String? get() = state("pull_token")
+
+    // Read
+
+    override fun row(key: SyncRowKey): SyncRowState? {
+        val values = mutableMapOf<String, SyncValue>()
+        var found = false
+        val table = table(key.table)
+        val localLinks = mutableSetOf<String>()
+
+        if (table != null) {
+            val cols = travelling(table)
+            db.query("SELECT ${cols.keys.joinToString()} FROM ${table.local} WHERE uuid = ? LIMIT 1", arrayOf(key.id)).use { c ->
+                if (c.moveToFirst()) {
+                    found = true
+                    cols.entries.forEachIndexed { index, (local, wire) ->
+                        val raw = c.raw(index)
+                        val kind = WireValues.kind(table.local, local)
+                        values[wire] = if (kind == WireValues.Kind.LINK) {
+                            val uuid = (raw as? Long)?.let { uuidOf(WireValues.linkTargets.getValue(local), it) }
+                            if (uuid != null) localLinks += wire
+                            uuid?.let { SyncValue.Text(it) } ?: SyncValue.Null
+                        } else {
+                            WireValues.toWire(kind, raw, zone)
+                        }
+                    }
+                }
+            }
+        }
+        db.query("SELECT field, value FROM SyncExtraFields WHERE tbl = ? AND uuid = ?", arrayOf(key.table, key.id)).use { c ->
+            while (c.moveToNext()) {
+                val field = c.getString(0)
+                if (field in localLinks) continue // the link is set locally now
+                decode(c.getString(1))?.let { values[field] = it; found = true }
+            }
+        }
+
+        var star: HybridLogicalClock? = null
+        val own = mutableMapOf<String, HybridLogicalClock>()
+        db.query("SELECT field, clock FROM SyncFieldState WHERE tbl = ? AND uuid = ?", arrayOf(key.table, key.id)).use { c ->
+            while (c.moveToNext()) {
+                val clock = HybridLogicalClock.parse(c.getString(1)) ?: continue
+                if (c.getString(0) == SyncFieldClocks.ALL_FIELDS) star = clock else own[c.getString(0)] = clock
+            }
+        }
+        // A hard-deleted row: only its `_deleted` clock is left.
+        if (!found) {
+            val deleted = own[SYNC_DELETED_FIELD] ?: return null
+            return SyncRowState(mapOf(SYNC_DELETED_FIELD to SyncValue.Bool(true)), mapOf(SYNC_DELETED_FIELD to deleted))
+        }
+        val clocks = values.keys.mapNotNull { field ->
+            listOfNotNull(own[field], star).maxOrNull()?.let { field to it }
+        }.toMap()
+        return SyncRowState(values, clocks)
+    }
+
+    private fun Cursor.raw(index: Int): Any? = when (getType(index)) {
+        Cursor.FIELD_TYPE_NULL -> null
+        Cursor.FIELD_TYPE_INTEGER -> getLong(index)
+        Cursor.FIELD_TYPE_FLOAT -> getDouble(index).toLong()
+        else -> getString(index)
+    }
+
+    private fun uuidOf(localTable: String, id: Long): String? =
+        db.query("SELECT uuid FROM $localTable WHERE id = ?", arrayOf(id)).use { if (it.moveToFirst()) it.getString(0) else null }
+
+    private fun idOf(localTable: String, uuid: String): Long? =
+        db.query("SELECT id FROM $localTable WHERE uuid = ? LIMIT 1", arrayOf(uuid)).use { if (it.moveToFirst()) it.getLong(0) else null }
+
+    override fun liveRowCount(): Int = SyncFieldClocks.tables.sumOf { table ->
+        db.query("SELECT COUNT(*) FROM ${table.local} WHERE is_deleted = 0 AND uuid IS NOT NULL").use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    }
+
+    // Write
+
+    override fun commit(writes: List<SyncRowWrite>, pullToken: String, firstPullDone: Boolean) {
+        val ordered = writes.sortedBy { APPLY_ORDER.indexOf(it.key.table).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+        val chunks = ordered.chunked(writeBatchSize.coerceAtLeast(1)).ifEmpty { listOf(emptyList()) }
+        chunks.forEachIndexed { index, batch ->
+            val isLast = index == chunks.lastIndex
+            database.runInTransaction {
+                db.execSQL("UPDATE SyncClock SET applying = 1 WHERE id = 1")
+                try {
+                    batch.forEach(::apply)
+                    if (isLast) resolvePendingLinks()
+                    advanceLocalClock(batch.flatMap { it.row.clocks.values })
+                    if (isLast) {
+                        setState("pull_token", pullToken)
+                        if (firstPullDone) setState("first_pull_done", "1")
+                    }
+                } finally {
+                    db.execSQL("UPDATE SyncClock SET applying = 0 WHERE id = 1")
+                }
+            }
+        }
+    }
+
+    private fun apply(write: SyncRowWrite) {
+        val key = write.key
+        val extras = mutableMapOf<String, SyncValue>()
+        val pending = mutableMapOf<String, SyncValue>()
+        val table = table(key.table)
+
+        if (table != null) {
+            val existing = columns(table.local)
+            val byWire = travelling(table).entries.associate { (local, wire) -> wire to local }
+            val values = ContentValues()
+            for ((field, value) in write.row.values) {
+                val column = byWire[field]
+                if (column == null) {
+                    extras[field] = value
+                    continue
+                }
+                val kind = WireValues.kind(table.local, column)
+                if (kind == WireValues.Kind.LINK) {
+                    val target = (value as? SyncValue.Text)?.value
+                    val id = target?.let { idOf(WireValues.linkTargets.getValue(column), it) }
+                    if (target != null && id == null) {
+                        // The linked row has not arrived yet: kept, and set by resolvePendingLinks.
+                        pending[field] = value
+                        if (existing[column]?.notNull == true) values.put(column, 0L) else values.putNull(column)
+                    } else {
+                        values.putAny(column, id)
+                        deleteExtra(key, field)
+                    }
+                } else {
+                    val local = WireValues.toLocal(kind, value, zone)
+                    // An empty value for a column Android requires (iOS may leave the budget month
+                    // empty): keep what the row has, or let `insert` fill it.
+                    if (local == null && existing[column]?.notNull == true) continue
+                    values.putAny(column, local)
+                }
+            }
+            val exists = db.query("SELECT 1 FROM ${table.local} WHERE uuid = ? LIMIT 1", arrayOf(key.id)).use { it.moveToFirst() }
+            when {
+                exists -> if (values.size() > 0 &&
+                    db.update(table.local, SQLiteDatabase.CONFLICT_ABORT, values, "uuid = ?", arrayOf(key.id)) < 0
+                ) {
+                    skip(key, "update failed")
+                }
+                // Only a delete mark for a row this device never had: keep the clock, make no row.
+                write.row.isDeleted && values.size() <= 1 -> Unit
+                else -> if (!insert(key, table, values, existing)) return
+            }
+        } else {
+            extras += write.row.values
+        }
+
+        for ((field, value) in extras + pending) {
+            db.execSQL(
+                "INSERT OR REPLACE INTO SyncExtraFields (tbl, uuid, field, value) VALUES (?, ?, ?, ?)",
+                arrayOf(key.table, key.id, field, encode(value)),
+            )
+        }
+        for ((field, clock) in write.row.clocks) {
+            val dirty: Int? = when (field) {
+                in write.dirty -> 1
+                in write.clean -> 0
+                else -> null
+            }
+            // No upsert: SQLite 3.18 (Android 8) has none (docs/sync-wire-format.md section 7).
+            val updated = db.compileStatement(
+                "UPDATE SyncFieldState SET clock = ?, dirty = COALESCE(?, dirty) WHERE tbl = ? AND uuid = ? AND field = ?",
+            ).use { s ->
+                s.bindString(1, clock.toString())
+                if (dirty == null) s.bindNull(2) else s.bindLong(2, dirty.toLong())
+                s.bindString(3, key.table); s.bindString(4, key.id); s.bindString(5, field)
+                s.executeUpdateDelete()
+            }
+            if (updated == 0) {
+                db.execSQL(
+                    "INSERT INTO SyncFieldState (tbl, uuid, field, clock, dirty) VALUES (?, ?, ?, ?, ?)",
+                    arrayOf(key.table, key.id, field, clock.toString(), dirty ?: 0),
+                )
+            }
+        }
+    }
+
+    /** Inserts a row this device does not have yet. Required columns iOS does not send get local values. */
+    private fun insert(key: SyncRowKey, table: SyncFieldClocks.Table, values: ContentValues, existing: Map<String, Column>): Boolean {
+        values.put("uuid", key.id)
+        for ((name, column) in existing) {
+            if (values.containsKey(name) || !column.notNull || column.hasDefault) continue
+            if (column.primaryKey && column.type == "INTEGER" && name == "id") continue
+            when {
+                // iOS may leave the budget month empty: the month of the date, as Android always stores one.
+                name == "budget_month" -> values.getAsLong("date")?.let {
+                    val day = java.time.LocalDate.ofEpochDay(it)
+                    values.put(name, day.year * 100 + day.monthValue)
+                }
+                name == "created_at" || name == "updated_at" ->
+                    values.put(name, if (table.local == "categories") now() / 1000 else now())
+                name == "business_day_rule" -> values.put(name, "exact")
+                name == "card_color" -> values.put(name, "blue")
+                name == "sync_status" -> values.put(name, "pending")
+                column.type == "TEXT" -> values.put(name, "")
+                else -> values.put(name, 0L)
+            }
+            if (!values.containsKey(name)) {
+                skip(key, "missing required field $name")
+                return false
+            }
+        }
+        val id = runCatching { db.insert(table.local, SQLiteDatabase.CONFLICT_ABORT, values) }.getOrElse { -1L }
+        if (id < 0) {
+            skip(key, "insert failed (a unique key may be held by another row)")
+            return false
+        }
+        return true
+    }
+
+    /** Links that arrived before their row: set them now that the row may be here. */
+    private fun resolvePendingLinks() {
+        for (table in SyncFieldClocks.tables) {
+            val links = linkFields(table)
+            if (links.isEmpty()) continue
+            val marks = links.keys.joinToString { "?" }
+            val rows = db.query(
+                "SELECT uuid, field, value FROM SyncExtraFields WHERE tbl = ? AND field IN ($marks)",
+                (listOf<Any?>(table.wire) + links.keys).toTypedArray(),
+            ).use { c: Cursor -> buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), c.getString(2))) } }
+            for ((uuid, field, json) in rows) {
+                val target = (decode(json) as? SyncValue.Text)?.value ?: continue
+                val column = links.getValue(field)
+                val id = idOf(WireValues.linkTargets.getValue(column), target) ?: continue
+                db.execSQL("UPDATE ${table.local} SET $column = ? WHERE uuid = ?", arrayOf(id, uuid))
+                deleteExtra(SyncRowKey(table.wire, uuid), field)
+            }
+        }
+    }
+
+    private fun deleteExtra(key: SyncRowKey, field: String) =
+        db.execSQL("DELETE FROM SyncExtraFields WHERE tbl = ? AND uuid = ? AND field = ?", arrayOf(key.table, key.id, field))
+
+    private fun skip(key: SyncRowKey, reason: String) {
+        skippedRows += key to reason
+        Log.e(TAG, "Skipped ${key.table} ${key.id}: $reason")
+    }
+
+    /** Moves the SQL clock past what this run saw, so the next local edit is later than all of it. */
+    private fun advanceLocalClock(clocks: List<HybridLogicalClock>) {
+        val limit = now() + HybridLogicalClockGenerator.MAX_ADOPTED_DRIFT_MILLIS
+        val top = clocks.filter { it.millis <= limit }.maxOrNull() ?: return
+        db.execSQL(
+            """UPDATE SyncClock SET
+                counter = CASE WHEN ? > last_ms THEN ? WHEN ? = last_ms THEN MAX(counter, ?) ELSE counter END,
+                last_ms = MAX(last_ms, ?)
+             WHERE id = 1""",
+            arrayOf(top.millis, top.counter, top.millis, top.counter, top.millis),
+        )
+    }
+
+    /** The SQL clock as it is now, to start the in-memory clock of a run from it. */
+    fun currentLocalClock(): HybridLogicalClock? =
+        db.query("SELECT last_ms, counter, device FROM SyncClock WHERE id = 1").use { c ->
+            if (!c.moveToFirst()) null
+            else runCatching { HybridLogicalClock(c.getLong(0), c.getInt(1), c.getString(2)) }.getOrNull()
+        }
+
+    private fun newSqlClock(): String {
+        db.execSQL(SyncFieldClocks.TICK)
+        return db.query("SELECT ${SyncFieldClocks.CLOCK}").use { it.moveToFirst(); it.getString(0) }
+    }
+
+    // Send
+
+    override fun dirtyChanges(): List<SyncChange> {
+        stampRowsWithoutClocks()
+        val dirty = linkedMapOf<SyncRowKey, MutableSet<String>>()
+        db.query("SELECT tbl, uuid, field FROM SyncFieldState WHERE dirty = 1 ORDER BY tbl, uuid").use { c ->
+            while (c.moveToNext()) dirty.getOrPut(SyncRowKey(c.getString(0), c.getString(1))) { mutableSetOf() } += c.getString(2)
+        }
+        return dirty.mapNotNull { (key, fields) ->
+            val row = row(key) ?: return@mapNotNull null
+            // Only what changed here: a row this device made (`*`) goes whole; a row from the cloud
+            // sends just its edited fields. Untouched fields are not sent back in Android's units
+            // (a day sent back as local noon under the iPhone's clock would replace 22:30 on a device
+            // that had not read the iPhone's file yet).
+            val wanted = if (SyncFieldClocks.ALL_FIELDS in fields) row.values.keys else fields
+            val values = row.values.filterKeys { it in wanted && it in row.clocks }
+            if (values.isEmpty()) null
+            else SyncChange(key.table, key.id, values, row.clocks.filterKeys { it in values }, 1)
+        }
+    }
+
+    /**
+     * Rows from before sync have no clock. After the first full pull they get one `*` clock and are
+     * sent. A row with clocks for some fields only (an edit before the first sync) gets the oldest
+     * clock for the others, so a device without the row takes it whole (iOS `stampRowsWithoutClocks`).
+     */
+    private fun stampRowsWithoutClocks() {
+        if (!firstPullDone) return
+        database.runInTransaction {
+            val fresh = newSqlClock()
+            val device = currentLocalClock()?.device ?: return@runInTransaction
+            val oldest = HybridLogicalClock(0, 0, device).toString()
+            for (table in SyncFieldClocks.tables) {
+                db.execSQL(
+                    """INSERT INTO SyncFieldState (tbl, uuid, field, clock, dirty)
+                       SELECT ?, r.uuid, ?, ?, 1 FROM ${table.local} r
+                        WHERE r.uuid IS NOT NULL
+                          AND NOT EXISTS (SELECT 1 FROM SyncFieldState s WHERE s.tbl = ? AND s.uuid = r.uuid)""",
+                    arrayOf(table.wire, SyncFieldClocks.ALL_FIELDS, fresh, table.wire),
+                )
+                for (field in travelling(table).values) {
+                    db.execSQL(
+                        """INSERT OR IGNORE INTO SyncFieldState (tbl, uuid, field, clock, dirty)
+                           SELECT ?, r.uuid, ?, ?, 1 FROM ${table.local} r
+                            WHERE r.uuid IS NOT NULL
+                              AND NOT EXISTS (SELECT 1 FROM SyncFieldState s
+                                               WHERE s.tbl = ? AND s.uuid = r.uuid AND s.field IN (?, ?))
+                              -- Only rows never read from the cloud: a row another device sent has clean
+                              -- clocks, and its missing fields are fields that device does not have.
+                              AND NOT EXISTS (SELECT 1 FROM SyncFieldState k
+                                               WHERE k.tbl = ? AND k.uuid = r.uuid AND k.dirty = 0)""",
+                        arrayOf(table.wire, field, oldest, table.wire, SyncFieldClocks.ALL_FIELDS, field, table.wire),
+                    )
+                }
+            }
+        }
+    }
+
+    override fun markSent(changes: List<SyncChange>) {
+        database.runInTransaction {
+            for (change in changes) {
+                for ((field, clock) in change.clocks) {
+                    db.execSQL(
+                        "UPDATE SyncFieldState SET dirty = 0 WHERE tbl = ? AND uuid = ? AND field = ? AND dirty = 1 AND clock <= ?",
+                        arrayOf(change.table, change.id, field, clock.toString()),
+                    )
+                }
+                // `*` is sent when every field it covers went out at least as new as it.
+                change.clocks.values.minOrNull()?.let { oldest ->
+                    db.execSQL(
+                        "UPDATE SyncFieldState SET dirty = 0 WHERE tbl = ? AND uuid = ? AND field = ? AND dirty = 1 AND clock <= ?",
+                        arrayOf(change.table, change.id, SyncFieldClocks.ALL_FIELDS, oldest.toString()),
+                    )
+                }
+            }
+        }
+    }
+
+    override fun takeBackup(reason: String) = backup(reason)
+
+    override fun restampAll(newClock: () -> HybridLogicalClock) {
+        database.runInTransaction {
+            for (table in SyncFieldClocks.tables) {
+                val uuids = db.query("SELECT uuid FROM ${table.local} WHERE uuid IS NOT NULL").use { c ->
+                    buildList { while (c.moveToNext()) add(c.getString(0)) }
+                }
+                for (uuid in uuids) {
+                    db.execSQL("DELETE FROM SyncFieldState WHERE tbl = ? AND uuid = ?", arrayOf(table.wire, uuid))
+                    db.execSQL(
+                        "INSERT INTO SyncFieldState (tbl, uuid, field, clock, dirty) VALUES (?, ?, ?, ?, 1)",
+                        arrayOf(table.wire, uuid, SyncFieldClocks.ALL_FIELDS, newClock().toString()),
+                    )
+                }
+            }
+            setState("pull_token", null)
+        }
+    }
+
+    /** Test screen: forget the Drive read position and the "read in full" mark. Data stays. */
+    fun forgetPlace() {
+        database.runInTransaction {
+            db.execSQL("UPDATE SyncFieldState SET dirty = 1")
+            setState("pull_token", null)
+            setState("first_pull_done", null)
+        }
+    }
+
+    /** Fields not sent yet, for the test screen. */
+    fun dirtyFieldCount(): Int = db.query("SELECT COUNT(*) FROM SyncFieldState WHERE dirty = 1").use { it.moveToFirst(); it.getInt(0) }
+
+    companion object {
+        private const val TAG = "RoomSyncStore"
+
+        /** Tables in the order inbound rows are written: a row's links point at rows written before it. */
+        val APPLY_ORDER = listOf(
+            "credit_cards", "credit_card_statements", "wallets", "categories", "budgets", "currency_budgets",
+            "budget_allocations", "currency_budget_allocations", "transactions", "wallet_entries",
+        )
+
+        /** Stored like iOS: a one-item JSON list, so `null` round-trips. */
+        fun encode(value: SyncValue): String = com.arthurrios.finova.domain.sync.SyncJson.write(
+            listOf(
+                when (value) {
+                    is SyncValue.Int -> value.value
+                    is SyncValue.Text -> value.value
+                    is SyncValue.Bool -> value.value
+                    SyncValue.Null -> null
+                },
+            ),
+        )
+
+        fun decode(json: String): SyncValue? {
+            val list = runCatching { com.arthurrios.finova.domain.sync.SyncJson.parse(json) as? List<*> }.getOrNull() ?: return null
+            return when (val v = list.firstOrNull()) {
+                null -> SyncValue.Null
+                is Boolean -> SyncValue.Bool(v)
+                is Long -> SyncValue.Int(v)
+                is String -> SyncValue.Text(v)
+                else -> null
+            }
+        }
+
+        private fun ContentValues.putAny(column: String, value: Any?) = when (value) {
+            null -> putNull(column)
+            is Long -> put(column, value)
+            is Int -> put(column, value)
+            is String -> put(column, value)
+            is Boolean -> put(column, if (value) 1L else 0L)
+            else -> put(column, value.toString())
+        }
+    }
+}
