@@ -204,17 +204,41 @@ function ColorPick({ state }: { state: State }) {
 /* ---------- 6. Sync: the first-sync screen's own loop (SyncProgressWindow.swift on release/v2.0.0) ----------
  * Not play-once: like the app, it runs while the screen shows. A comet orbits the ring (1.8 s a turn) and its tail
  * stretches and shrinks (0.9 s), the magenta glow breathes (1.6 s), the cloud bounces down, and a sheen sweeps
- * the bar fill (1.4 s). Measured on the 640 × 1391 screenshot: ring centre (319.5, 617.5), radius 81; bar
+ * the bar fill (1.4 s). The count climbs to the total and the bar follows it (0.45 s spring, as in the app). Measured on the 640 × 1391 screenshot: ring centre (319.5, 617.5), radius 81; bar
  * x 116–524, y 848–860, fill to x 324. The cloud is cut from the screenshot (public/screens/sync-cloud-icon.png).
  * With reduced motion nothing is drawn, so the screenshot stays as it is. */
 const RING = { cx: 319.5, cy: 617.5, r: 81 };
 const COVER = { x: 150, y: 478, w: 340, h: 272 };
 const HEAD = -Math.PI / 2 + 0.22 * 2 * Math.PI;
 
-function SyncLoop() {
+const SYNC_TOTAL = 2347;
+const SYNC_START = 1200;
+
+/** The count climbs like a real first sync (uneven batches every 0.3 s), holds at the total, then starts again. */
+function useSyncCount(on: boolean) {
+  const [count, setCount] = useState(SYNC_START);
+  useEffect(() => {
+    if (!on) return;
+    let n = SYNC_START; let t = 0;
+    const tick = () => {
+      if (n >= SYNC_TOTAL) { t = window.setTimeout(() => { n = SYNC_START; setCount(n); t = window.setTimeout(tick, 900); }, 1800); return; }
+      n = Math.min(SYNC_TOTAL, n + 18 + Math.round(Math.random() * 30));
+      setCount(n);
+      t = window.setTimeout(tick, 300);
+    };
+    t = window.setTimeout(tick, 600);
+    return () => clearTimeout(t);
+  }, [on]);
+  return count;
+}
+
+function SyncLoop({ lang }: { lang: 'pt' | 'en' }) {
   const [on, setOn] = useState(false);
   useEffect(() => { setOn(!window.matchMedia('(prefers-reduced-motion: reduce)').matches); }, []);
+  const count = useSyncCount(on);
   if (!on) return null;
+  const nf = new Intl.NumberFormat(lang === 'pt' ? 'pt-BR' : 'en-US');
+  const label = lang === 'pt' ? `${nf.format(count)} de ${nf.format(SYNC_TOTAL)}` : `${nf.format(count)} of ${nf.format(SYNC_TOTAL)}`;
   const { cx, cy, r } = RING;
   return (
     <>
@@ -235,9 +259,13 @@ function SyncLoop() {
         </g>
         <image href="/screens/sync-cloud-icon.png" className="sa-sync-cloud" x="268" y="576" width="104" height="90" />
       </svg>
+      <svg className="sa-sync-count" style={box(220, 792, 200, 32)} viewBox="220 792 200 32">
+        <rect x="220" y="792" width="200" height="32" fill="#F9FCF8" />
+        <text x="320" y="815.5" textAnchor="middle">{label}</text>
+      </svg>
       <span className="sa-sync-bar" style={box(112, 844, 416, 20)}>
         <i style={{ left: `${(4 / 416) * 100}%`, top: '20%', width: `${(408 / 416) * 100}%`, height: '60%' }}>
-          <b style={{ width: `${(208 / 408) * 100}%` }}><em /></b>
+          <b style={{ width: `${(count / SYNC_TOTAL) * 100}%` }}><em /></b>
         </i>
       </span>
     </>
@@ -245,7 +273,7 @@ function SyncLoop() {
 }
 
 export function ShotAnim({ name, lang }: { name: ShotAnimName; lang: 'pt' | 'en' }) {
-  if (name === 'sync-loop') return <div className="sa sa-sync-loop" aria-hidden="true"><SyncLoop /></div>;
+  if (name === 'sync-loop') return <div className="sa sa-sync-loop" aria-hidden="true"><SyncLoop lang={lang} /></div>;
   return <PlayOnce name={name} lang={lang} />;
 }
 
