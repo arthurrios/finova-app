@@ -396,6 +396,7 @@ final class DatabaseSyncStore: SyncLocalStore {
         if firstPullDone {
             // A pointer to a row that does not exist can not get a uuid twin; fix those first, or
             // the other device reads those rows as new series and makes their months again.
+            db.relinkOrphanInstallments(userId: account)
             db.repairDanglingSeriesLinks(userId: account)
             // Links that exist only as a local integer (rows from before step 3, the demo seeder,
             // older write paths) get their uuid twin: only the uuid travels. Without it the other

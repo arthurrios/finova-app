@@ -135,6 +135,46 @@ final class DatabaseSyncStoreTests: XCTestCase {
     /// Budget months whose series head was deleted make no months on the device that has them (the
     /// top-up only extends a row with no parent). They must not arrive elsewhere as open series
     /// either: the other device extended them for years (real run, 2026-12-11: 141 rows).
+    /// Installments whose parent id is dead: here they count on their statement, but the link did not
+    /// travel, so the other device took each one for a header and left it out (real run, 2026-12-11:
+    /// R$ 1,409.71 apart). Now they join their header again, or a new one, on both devices.
+    func testInstallmentsWithADeadParentJoinAHeaderOnBothDevices() throws {
+        func addRow(_ title: String, number: Int?, parent: Int?, amount: Int) -> String {
+            a.db.runStatement("""
+                INSERT INTO Transactions (title, category, type, amount, date, budget_month_date, is_recurring,
+                    has_installments, parent_transaction_id, installment_number, total_installments, user_id, is_deleted)
+                VALUES (?, 'education', 'expense', ?, ?, ?, 0, 1, ?, ?, 3, ?, 0);
+                """, [title, amount, 1_741_748_400 + (number ?? 0) * 2_592_000, 1_740_798_000 + (number ?? 0) * 2_592_000,
+                      parent, number, account!])
+            return a.scalar("SELECT uuid FROM Transactions ORDER BY id DESC LIMIT 1;") as! String
+        }
+        // A purchase whose header still exists, and one whose header is gone.
+        let header = addRow("JStack - Installment Parent", number: nil, parent: nil, amount: 0)
+        let kept = (1...3).map { addRow("JStack", number: $0, parent: 3631, amount: 11_014) }
+        let lost = (2...3).map { addRow("Seguro", number: $0, parent: 7630, amount: 21_291) }
+
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+
+        for device in [a!, b!] {
+            for uuid in kept {
+                XCTAssertEqual(device.scalar("SELECT parent_transaction_uuid FROM Transactions WHERE uuid = ?;", [uuid]) as? String,
+                               header, "joins the header that is still there")
+            }
+            let made = lost.compactMap {
+                device.scalar("SELECT parent_transaction_uuid FROM Transactions WHERE uuid = ?;", [$0]) as? String
+            }
+            XCTAssertEqual(made.count, 2)
+            XCTAssertEqual(Set(made).count, 1, "one new header for the whole purchase")
+            XCTAssertEqual(device.scalar("SELECT title FROM Transactions WHERE uuid = ?;", [made.first ?? ""]) as? String,
+                           "Seguro - Installment Parent")
+            XCTAssertEqual(device.scalar("SELECT amount FROM Transactions WHERE uuid = ?;", [made.first ?? ""]) as? Int, 0,
+                           "a header moves no totals")
+            XCTAssertEqual(device.scalar("SELECT installment_number FROM Transactions WHERE uuid = ?;", [made.first ?? ""]) as? Int, nil)
+        }
+        XCTAssertEqual(try a.sync(cloud).pushedChanges, 0, "settled after one run")
+    }
+
     func testBudgetMonthsWithADeadParentArriveAsOneOffs() throws {
         func addAllocation(month: Int, parent: Int?, recurring: Int) -> String {
             a.db.runStatement("""

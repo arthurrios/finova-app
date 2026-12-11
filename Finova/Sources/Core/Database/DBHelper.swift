@@ -3162,7 +3162,124 @@ class DBHelper {
     /// 3. Any other row becomes a one-off row. No live series here matches it, so nothing changes;
     ///    it just stops another device from taking it for a series.
     ///
-    /// Installment rows are left alone: no device makes months from them.
+    /// Installments whose parent id points at a row this device does not hold, with no parent uuid.
+    ///
+    /// Here such a row still has a parent id, so it counts as an installment on its statement. The
+    /// link can not travel (no uuid), so on another device it arrives with no parent, looks like a
+    /// series header, and is left out of the statements and the balance (real two-device run,
+    /// 2026-12-11: R$ 1,409.71 apart, from 23 such rows on 3 purchases).
+    ///
+    /// Each purchase (same dead id) joins its header again: a live header with the same title (plain
+    /// or with " - Installment Parent"), installment count and type, holding none of these numbers.
+    /// Only when exactly one qualifies. With none, a header is made as the add screen makes it: zero
+    /// amount, so totals do not move. Its uuid comes from the purchase's first installment, so two
+    /// devices repairing the same purchase make the same header. Personal rows only.
+    @discardableResult
+    func relinkOrphanInstallments(userId: String) -> (linked: Int, headersMade: Int) {
+        guard isInitialized else { return (0, 0) }
+        let groups = queryRows("""
+            SELECT c.parent_transaction_id AS dead, c.title AS title, c.total_installments AS m,
+                   c.type AS type, c.category AS category, MAX(c.amount) AS amount,
+                   group_concat(c.installment_number) AS numbers,
+                   (SELECT f.uuid FROM Transactions f WHERE f.parent_transaction_id = c.parent_transaction_id
+                      AND (f.is_deleted IS NULL OR f.is_deleted = 0) AND f.user_id IS c.user_id
+                    ORDER BY f.installment_number, f.uuid LIMIT 1) AS first_uuid,
+                   (SELECT f.date FROM Transactions f WHERE f.parent_transaction_id = c.parent_transaction_id
+                      AND (f.is_deleted IS NULL OR f.is_deleted = 0) AND f.user_id IS c.user_id
+                    ORDER BY f.installment_number, f.uuid LIMIT 1) AS first_date,
+                   MIN(c.installment_number) AS first_number
+              FROM Transactions c
+             WHERE (c.is_deleted IS NULL OR c.is_deleted = 0) AND c.user_id IS ? AND c.shared_group_id IS NULL
+               AND c.has_installments = 1 AND c.installment_number IS NOT NULL AND c.total_installments IS NOT NULL
+               AND c.parent_transaction_id IS NOT NULL AND c.parent_transaction_id <> c.id
+               AND c.parent_transaction_uuid IS NULL
+               AND NOT EXISTS (SELECT 1 FROM Transactions x WHERE x.id = c.parent_transaction_id)
+             GROUP BY c.parent_transaction_id, c.title, c.total_installments, c.type;
+            """, [userId])
+        var linked = 0
+        var made = 0
+        for g in groups {
+            guard let dead = g["dead"] as? Int, let title = g["title"] as? String, let m = g["m"] as? Int,
+                  let type = g["type"] as? String, let firstUuid = g["first_uuid"] as? String else { continue }
+            let numbers = ((g["numbers"] as? String) ?? "").split(separator: ",").compactMap { Int($0) }
+            guard !numbers.isEmpty, Set(numbers).count == numbers.count else {
+                logWarning("[Series] Installments '\(title)': a number appears twice, left alone")
+                continue
+            }
+            let inList = numbers.map(String.init).joined(separator: ",")
+            let heads = queryRows("""
+                SELECT h.id AS id FROM Transactions h
+                 WHERE (h.is_deleted IS NULL OR h.is_deleted = 0) AND h.user_id IS ? AND h.shared_group_id IS NULL
+                   AND h.has_installments = 1 AND h.installment_number IS NULL
+                   AND (h.parent_transaction_id IS NULL OR h.parent_transaction_id = h.id)
+                   AND (h.title = ? OR h.title = ?) AND h.total_installments = ? AND h.type = ?
+                   AND NOT EXISTS (SELECT 1 FROM Transactions k WHERE k.parent_transaction_id = h.id AND k.id <> h.id
+                                     AND (k.is_deleted IS NULL OR k.is_deleted = 0)
+                                     AND k.installment_number IN (\(inList)));
+                """, [userId, title, "\(title) - Installment Parent", m, type]).compactMap { $0["id"] as? Int }
+            var headId: Int?
+            if heads.count == 1 {
+                headId = heads[0]
+            } else if heads.isEmpty {
+                let uuid = Self.derivedUuid(from: firstUuid, salt: "installment-header")
+                if let existing = queryRows("SELECT id FROM Transactions WHERE uuid = ?;", [uuid]).first?["id"] as? Int {
+                    headId = existing
+                } else {
+                    let firstDate = Date(timeIntervalSince1970: TimeInterval(g["first_date"] as? Int ?? 0))
+                    let back = -((g["first_number"] as? Int ?? 1) - 1)
+                    let start = Calendar.current.date(byAdding: .month, value: back, to: firstDate) ?? firstDate
+                    let now = Int(Date().timeIntervalSince1970)
+                    runStatement("""
+                        INSERT INTO Transactions (title, category, type, amount, date, budget_month_date,
+                            is_recurring, has_installments, total_installments, original_amount,
+                            is_credit_card_statement, user_id, is_deleted, uuid, ck_record_id,
+                            sync_status, updated_at, ck_modified_at)
+                        VALUES (?, ?, ?, 0, ?, ?, 0, 1, ?, ?, 0, ?, 0, ?, ?, 'pending', ?, ?);
+                        """, ["\(title) - Installment Parent", g["category"] as? String ?? "", type,
+                              Int(start.timeIntervalSince1970), start.monthAnchor, m,
+                              (g["amount"] as? Int ?? 0) * m, userId, uuid, "transaction-\(uuid)", now, now])
+                    headId = queryRows("SELECT id FROM Transactions WHERE uuid = ?;", [uuid]).first?["id"] as? Int
+                    if headId != nil { made += 1 }
+                }
+            } else {
+                logWarning("[Series] Installments '\(title)': \(heads.count) headers fit, left alone")
+            }
+            guard let head = headId else { continue }
+            linked += executeSyncUpdateCount("""
+                UPDATE Transactions SET parent_transaction_id = \(head),
+                       parent_transaction_uuid = (SELECT x.uuid FROM Transactions x WHERE x.id = \(head))
+                 WHERE parent_transaction_id = \(dead) AND parent_transaction_uuid IS NULL
+                   AND user_id IS ? AND shared_group_id IS NULL
+                   AND has_installments = 1 AND installment_number IS NOT NULL AND title = ?
+                   AND total_installments = \(m) AND (is_deleted IS NULL OR is_deleted = 0);
+                """, textBindings: [userId, title])
+        }
+        if linked > 0 {
+            logWarning("[Series] Installments with a dead parent: \(linked) row(s) joined a header, \(made) header(s) made")
+            TransactionRepository.invalidateCache()
+        }
+        return (linked, made)
+    }
+
+    /// A uuid that every device computes the same from `source` (FNV-1a over source + salt).
+    static func derivedUuid(from source: String, salt: String) -> String {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        for half in 0..<2 {
+            var hash: UInt64 = 0xcbf29ce484222325
+            for byte in Array("\(half)|\(salt)|\(source)".utf8) {
+                hash ^= UInt64(byte)
+                hash = hash &* 0x100000001b3
+            }
+            for i in 0..<8 { bytes[half * 8 + i] = UInt8((hash >> (UInt64(i) * 8)) & 0xff) }
+        }
+        bytes[6] = (bytes[6] & 0x0f) | 0x50
+        bytes[8] = (bytes[8] & 0x3f) | 0x80
+        let u = bytes
+        return UUID(uuid: (u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7],
+                           u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15])).uuidString
+    }
+
+    /// Installment rows are left alone here: `relinkOrphanInstallments` handles them.
     @discardableResult
     func repairDanglingSeriesLinks(userId: String) -> (heads: Int, adopted: Int, detached: Int) {
         guard isInitialized else { return (0, 0, 0) }
