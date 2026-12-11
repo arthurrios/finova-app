@@ -363,6 +363,39 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertEqual(dirty(a), 0)
     }
 
+    /// A synced statement that looks empty here (its rows are still on their way, or never came) is
+    /// not deleted for it: the delete would reach every device. A statement no other device has
+    /// seen is still cleaned up.
+    func testAnEmptyLookingSyncedStatementIsNotDeleted() throws {
+        func addStatement(on device: Device) -> String {
+            device.db.runStatement("""
+                INSERT INTO CreditCardStatements (credit_card_id, closing_date, due_date, user_id, created_at, updated_at)
+                VALUES (1, 1700000000, 1700600000, ?, 1700000000, 1700000000);
+                """, [account!])
+            return device.scalar("SELECT uuid FROM CreditCardStatements ORDER BY id DESC LIMIT 1;") as! String
+        }
+        func emptyCleanup(on device: Device, uuid: String) {
+            let id = device.scalar("SELECT id FROM CreditCardStatements WHERE uuid = ?;", [uuid]) as! Int
+            CreditCardService(stmtRepo: StatementRepository(db: device.db),
+                              transactionRepo: TransactionRepository(db: device.db))
+                .recalculateStatementTotal(statementId: id)
+        }
+        func deleted(_ device: Device, _ uuid: String) -> Int? {
+            device.scalar("SELECT is_deleted FROM CreditCardStatements WHERE uuid = ?;", [uuid]) as? Int
+        }
+        let synced = addStatement(on: a)
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+        XCTAssertEqual(deleted(b, synced), 0, "arrived")
+        emptyCleanup(on: b, uuid: synced)
+        XCTAssertEqual(deleted(b, synced), 0, "a synced statement stays")
+        XCTAssertEqual(dirty(b), 0, "and no delete goes out")
+
+        let local = addStatement(on: b)
+        emptyCleanup(on: b, uuid: local)
+        XCTAssertEqual(deleted(b, local), 1, "a statement only this device has is still cleaned up")
+    }
+
     /// The months of a stopped series (its first row lost its own parent, so the repair keeps it
     /// but stops it) are still repeat months for the edit and delete choices, not installments.
     func testMonthsOfAStoppedSeriesStayRepeatMonths() throws {
