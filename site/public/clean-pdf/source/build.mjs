@@ -45,20 +45,20 @@ for (const f of ["page.html", "words.mjs", "clean-core.mjs", "redact-core.mjs", 
 copyFileSync(join(here, "LICENSE.txt"), join(dist, "source", "LICENSE.txt"));
 console.log("wrote", dist);
 
-// --site: also copy the page into Finova's website (site/public/limpar-pdf), where saving works as
+// --site: also copy the page into Finova's website (site/public/clean-pdf; the old /limpar-pdf link redirects there), where saving works as
 // a normal download. The .wasm is ignored by git there (10 MB); this copy puts it in place before
 // `firebase deploy --only hosting` from site/.
 if (process.argv.includes("--site")) {
-  const site = join(here, "..", "..", "site", "public", "limpar-pdf");
+  const site = join(here, "..", "..", "site", "public", "clean-pdf");
   mkdirSync(join(site, "source"), { recursive: true });
   // Claude's viewer wraps the page in its own document; a website needs the wrapper itself,
   // above all the viewport tag, or phones render it at desktop width.
   const wrapped = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
     + '<meta name="robots" content="noindex">'
-    // Relative paths (mupdf-wasm.wasm, source/...) must resolve inside /limpar-pdf/ even when
-    // the page is opened as /limpar-pdf with no trailing slash.
-    + '<base href="/limpar-pdf/"></head><body>' + html + "</body></html>";
+    // Relative paths (mupdf-wasm.wasm, source/...) must resolve inside /clean-pdf/ even when
+    // the page is opened as /clean-pdf with no trailing slash.
+    + '<base href="/clean-pdf/"></head><body>' + html + "</body></html>";
   writeFileSync(join(site, "index.html"), wrapped);
   copyFileSync(join(dist, "mupdf-wasm.wasm"), join(site, "mupdf-wasm.wasm"));
   for (const f of ["page.html", "words.mjs", "clean-core.mjs", "redact-core.mjs", "build.mjs", "LICENSE.txt"]) {

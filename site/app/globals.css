@@ -1265,3 +1265,19 @@ a.fm-item:hover { background: var(--gray100); }
 .hero-android-badge { padding: 4px 10px; border-radius: 999px; background: #fff; color: var(--gray700); font-size: 12px; }
 /* Phones: the rail sits 12px from the edge and text starts at 24px, so a 10px ring nearly touches the text. */
 @media (max-width: 979px) { .th-head-ring { r: 7px; } }
+/* Delete account (/delete-account) */
+.da-hero .yd-hero-copy { max-width: 720px; }
+.da-body { padding-top: 64px; padding-bottom: 96px; }
+.da-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+@media (min-width: 900px) { .da-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.da .an-step h2 { margin: 0; font-size: 20px; line-height: 26px; font-weight: 900; color: var(--gray700); }
+.da .an-step p, .da .an-step li { font-size: 16px; line-height: 25px; color: var(--gray600); }
+.da .an-step strong { color: var(--gray700); }
+.da .an-step a, .da-foot a { color: var(--magenta-ink); font-weight: 700; text-underline-offset: 3px; }
+.da-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.da-steps li { display: flex; gap: 12px; align-items: baseline; }
+.da-num { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--gray700); color: #fff; font-size: 14px; font-weight: 700; transform: translateY(-2px); }
+.da-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.da-list li { position: relative; padding-left: 20px; }
+.da-list li::before { content: ""; position: absolute; left: 4px; top: 0.7em; width: 7px; height: 7px; border-radius: 50%; background: var(--magenta); }
+.da-foot { margin: 24px 0 0; font-size: 15px; color: var(--gray600); }

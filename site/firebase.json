@@ -14,6 +14,16 @@
     ],
     "redirects": [
       {
+        "source": "/limpar-pdf",
+        "destination": "/clean-pdf",
+        "type": 301
+      },
+      {
+        "source": "/limpar-pdf/:rest*",
+        "destination": "/clean-pdf/:rest*",
+        "type": 301
+      },
+      {
         "source": "/excluir-conta",
         "destination": "/delete-account",
         "type": 301
@@ -44,8 +54,8 @@
     },
     "predeploy": [
       "test -s \"$PROJECT_DIR/out/index.html\" || { echo site out folder missing, run npm run build; exit 1; }",
-      "test -s \"$PROJECT_DIR/out/limpar-pdf/mupdf-wasm.wasm\" || { echo limpar-pdf wasm missing, see site-deploy notes; exit 1; }",
-      "echo \"931bc5fd7bda904582289e4f1428d0c89d95a90d2bba0be99a773cdbb446e027  $PROJECT_DIR/out/limpar-pdf/mupdf-wasm.wasm\" | shasum -a 256 -c - >/dev/null || { echo limpar-pdf wasm is not the expected file; exit 1; }"
+      "test -s \"$PROJECT_DIR/out/clean-pdf/mupdf-wasm.wasm\" || { echo clean-pdf wasm missing, see site-deploy notes; exit 1; }",
+      "echo \"931bc5fd7bda904582289e4f1428d0c89d95a90d2bba0be99a773cdbb446e027  $PROJECT_DIR/out/clean-pdf/mupdf-wasm.wasm\" | shasum -a 256 -c - >/dev/null || { echo clean-pdf wasm is not the expected file; exit 1; }"
     ]
   }
 }
