@@ -76,6 +76,20 @@ extension CloudSyncSettingsViewController: CloudSyncSettingsViewDelegate {
     }
 
     func didTapCloudAction(_ place: SyncPlace) {
+        if !connected.contains(place), !SyncController.shared.loginMaySync {
+            // Test builds sync only test logins unless this login is allowed on this device.
+            let alert = UIAlertController(
+                title: "Allow this login to sync?",
+                message: "Test build: your real data will sync with \(place.displayName) on this device.",
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "common.cancel".localized, style: .cancel))
+            alert.addAction(UIAlertAction(title: "Allow", style: .default) { [weak self] _ in
+                SyncController.shared.allowSignedInLogin()
+                self?.didTapCloudAction(place)
+            })
+            present(alert, animated: true)
+            return
+        }
         if connected.contains(place) {
             confirmDisconnect(place)
         } else if place == .drive {

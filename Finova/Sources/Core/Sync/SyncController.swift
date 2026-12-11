@@ -639,6 +639,18 @@ final class SyncController {
         return show
     }
 
+    // MARK: - Real login opt-in (test builds)
+
+    /// The signed-in login may sync on this device (a test login, or a real one allowed here).
+    var loginMaySync: Bool { syncAccount() != nil }
+
+    /// Same as the `allow-real-account` command, from the Sync screen (the Mac blocks the command
+    /// file of an iPad app, 2026-12-11). The user taps "Allow" first.
+    func allowSignedInLogin() {
+        guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser else { return }
+        defaults.set(user.uid, forKey: realAccountOptInKey)
+    }
+
     // MARK: - Joining a space that already has data
 
     /// Every waiting run asks; the Sync screen shows the question when it is on screen and no other
