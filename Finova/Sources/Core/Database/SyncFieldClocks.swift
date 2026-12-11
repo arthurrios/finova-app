@@ -295,3 +295,18 @@ enum SyncDeviceId {
         return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
     }
 }
+
+extension DBHelper {
+    /// When a synced field of a local row last changed, on any device: the ms part of its sync
+    /// clock. A new row has one clock for all its fields ("*") until the fields get their own;
+    /// the newer of the two counts (clocks compare as text). Nil when the row has no clock.
+    func syncClockMs(table: String, localTable: String, localId: Int, field: String) -> Int64? {
+        let rows = queryRows(
+            "SELECT MAX(s.clock) AS clock FROM SyncFieldState s JOIN \(localTable) t ON t.uuid = s.uuid "
+                + "WHERE t.id = ? AND s.tbl = ? AND s.field IN (?, '\(SyncFieldClocks.allFieldsMarker)');",
+            [localId, table, field])
+        guard let clock = rows.first?["clock"] as? String,
+              let ms = clock.split(separator: "-").first.flatMap({ Int64($0) }) else { return nil }
+        return ms
+    }
+}

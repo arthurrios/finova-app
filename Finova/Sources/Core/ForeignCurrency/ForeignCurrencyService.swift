@@ -335,8 +335,27 @@ final class ForeignCurrencyService {
         historical: historicalByKey["\(row.foreign.currency)|\(payday)"],
         now: stamp, calendar: calendar)
     }
-    guard !changes.isEmpty else { return }
-    await MainActor.run { self.apply(changes, latest: latestByCurrency) }
+    let rowsById = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let fresh = changes.filter { change in
+      guard change.isLiveMove, let currency = rowsById[change.id]?.foreign.currency else { return true }
+      let fetchedAt = db.cachedFxRate(base: currency, quote: app, requested: "latest")?.fetchedAt
+      return Self.rateMayReplace(
+        lastAmountWriteMs: db.syncClockMs(table: "transactions", localTable: "Transactions",
+                                          localId: change.id, field: "amount"),
+        rateFetchedAt: fetchedAt)
+    }
+    guard !fresh.isEmpty else { return }
+    await MainActor.run { self.apply(fresh, latest: latestByCurrency) }
+  }
+
+  /// Synced devices each fetch their own rate (real run, 2026-12-11): a device holding an older rate
+  /// re-priced rows another device had just moved to a newer one, and the two kept overwriting each
+  /// other. A live move is allowed only with a rate fetched after the row's amount last changed,
+  /// on any device (the amount's sync clock). A row with no clock yet is free to move.
+  static func rateMayReplace(lastAmountWriteMs: Int64?, rateFetchedAt: Int?) -> Bool {
+    guard let last = lastAmountWriteMs else { return true }
+    guard let fetched = rateFetchedAt else { return false }
+    return Int64(fetched) * 1000 > last
   }
 
   /// Foreign rows the pass may still change: live ones, plus any whose currency now equals the app's.
