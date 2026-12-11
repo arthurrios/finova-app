@@ -154,6 +154,7 @@ extension TransactionDetailsViewController: TransactionDetailsViewDelegate {
       switch self.viewModel.undoEarlyPayment() {
       case .success:
         // The debit no longer exists, so this screen has nothing left to show.
+        Haptics.play(.deleted)
         self.flowDelegate?.didDeleteTransaction()
       case .failure(let error):
         self.showErrorAlert(message: error.localizedDescription)
@@ -197,6 +198,7 @@ extension TransactionDetailsViewController: TransactionDetailsViewDelegate {
       switch self.viewModel.undoCancellation() {
       case .success:
         // The credit is gone, so this screen has nothing left to show.
+        Haptics.play(.deleted)
         self.flowDelegate?.didDeleteTransaction()
       case .failure(let error):
         self.showErrorAlert(message: error.localizedDescription)
@@ -210,6 +212,7 @@ extension TransactionDetailsViewController: TransactionDetailsViewDelegate {
       self?.contentView.stopDeleteLoading()
       switch result {
       case .success:
+        Haptics.play(.deleted)
         self?.flowDelegate?.didDeleteTransaction()
       case .failure(let error):
         self?.showErrorAlert(message: error.localizedDescription)
@@ -287,6 +290,7 @@ extension TransactionDetailsViewController: TransactionDetailsViewDelegate {
       self?.contentView.stopDeleteLoading()
       switch result {
       case .success:
+        Haptics.play(.deleted)
         self?.flowDelegate?.didDeleteTransaction()
       case .failure(let error):
         self?.showErrorAlert(message: error.localizedDescription)

@@ -406,7 +406,7 @@ final class LoginView: UIView {
         
         let invalids = inputs.filter { !$0.textField.hasText }
         
-        invalids.forEach { $0.setError(true) }
+        invalids.forEach { $0.setError(true, nudge: true) }
         
         guard invalids.isEmpty else { return }
         

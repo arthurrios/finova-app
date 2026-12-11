@@ -60,8 +60,9 @@ extension CreditCardsViewController: CreditCardsViewDelegate {
             onOk: { [weak self] in
                 guard let self else { return }
                 LoadingManager.shared.showLoading(on: self)
-                self.viewModel.deleteCard(card) { _ in
+                self.viewModel.deleteCard(card) { deleted in
                     LoadingManager.shared.hideLoading()
+                    if deleted { Haptics.play(.deleted) }
                 }
             }
         )

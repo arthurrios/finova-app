@@ -118,6 +118,7 @@ final class WalletTransactionFlow: TransactionDetailsFlowDelegate, AddTransactio
     guard let screen, let id = transaction.id, let uuid = WalletLedger.entryUuid(forId: id),
           let entry = WalletService.shared.entry(uuid: uuid) else { return }
     let sheet = AddTransactionModalViewController.forEdit(transaction: transaction, flowDelegate: self)
+    SaveFeedbackFlowDelegate.install(on: sheet)
     sheet.contentView.lockToWallet(walletUuid: entry.walletUuid, editingEntryUuid: uuid)
     sheet.modalPresentationStyle = .overCurrentContext
     sheet.modalTransitionStyle = .crossDissolve
@@ -1835,7 +1836,7 @@ extension WalletAccountView {
         }
         return
       }
-      UISelectionFeedbackGenerator().selectionChanged()
+      Haptics.play(.selection)
       // Show the new month at once, beside the old page, then tell the dashboard. Its own update
       // of `month` comes later with the same value and does nothing.
       let shots = snapshotPage(offset: x)
@@ -1974,7 +1975,9 @@ extension WalletAccountView: UITextFieldDelegate {
     }
   }
 
+  /// A tap on the slim bar gives one tick. Folds that come from a scroll stay silent.
   @objc private func foldBarTapped() {
+    if isFolded { Haptics.play(.selection) }
     if isSearchOpen { closeSearch(animated: true) }
     table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
     setFolded(false, animated: true)

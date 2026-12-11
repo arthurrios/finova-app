@@ -213,6 +213,18 @@ final class SettingsView: UIView {
     private let guidesLabel = createSettingLabel(text: "settings.guides.title".localized)
     private let guidesChevron = createChevronView()
 
+    /// Internal builds only (Xcode, Nituva Demo, TestFlight): the micro-interactions tour.
+    /// `InternalBuild` keeps it out of the App Store build.
+    private let microTourContainer: UIView = {
+        let container = createSettingContainer()
+        container.isUserInteractionEnabled = true
+        return container
+    }()
+    private let microTourIconView = createIconView(imageName: "hand.tap")
+    private let microTourLabel = createSettingLabel(text: "settings.microTour.title".localized)
+    private let microTourChevron = createChevronView()
+    private let microTourFooterLabel = createSectionFooter(text: "settings.microTour.footer".localized)
+
     // Notifications Section
     private let notificationsHeaderView = createSectionHeader(title: "settings.section.notifications".localized)
 
@@ -403,6 +415,11 @@ final class SettingsView: UIView {
         contentStackView.addArrangedSubview(guidesHeaderView)
         setupGuidesContainer()
         contentStackView.addArrangedSubview(guidesContainer)
+        if InternalBuild.isInternal {
+            setupMicroTourContainer()
+            contentStackView.addArrangedSubview(microTourContainer)
+            contentStackView.addArrangedSubview(microTourFooterLabel)
+        }
 
         // About section
         contentStackView.addArrangedSubview(aboutHeaderView)
@@ -802,6 +819,34 @@ final class SettingsView: UIView {
             guidesChevron.trailingAnchor.constraint(equalTo: guidesContainer.trailingAnchor, constant: -Metrics.spacing4),
             guidesChevron.centerYAnchor.constraint(equalTo: guidesContainer.centerYAnchor)
         ])
+    }
+
+    private func setupMicroTourContainer() {
+        microTourContainer.addSubview(microTourIconView)
+        microTourContainer.addSubview(microTourLabel)
+        microTourContainer.addSubview(microTourChevron)
+
+        microTourContainer.isAccessibilityElement = true
+        microTourContainer.accessibilityTraits = .button
+        microTourContainer.accessibilityLabel = microTourLabel.text
+
+        NSLayoutConstraint.activate([
+            microTourIconView.leadingAnchor.constraint(equalTo: microTourContainer.leadingAnchor, constant: Metrics.spacing4),
+            microTourIconView.centerYAnchor.constraint(equalTo: microTourContainer.centerYAnchor),
+
+            microTourLabel.leadingAnchor.constraint(equalTo: microTourIconView.trailingAnchor, constant: Metrics.spacing3),
+            microTourLabel.centerYAnchor.constraint(equalTo: microTourContainer.centerYAnchor),
+
+            microTourChevron.trailingAnchor.constraint(equalTo: microTourContainer.trailingAnchor, constant: -Metrics.spacing4),
+            microTourChevron.centerYAnchor.constraint(equalTo: microTourContainer.centerYAnchor)
+        ])
+
+        microTourContainer.addGestureRecognizer(
+            UITapGestureRecognizer(target: self, action: #selector(microTourTapped)))
+    }
+
+    @objc private func microTourTapped() {
+        delegate?.didTapMicroInteractionsTour()
     }
 
     private func setupVersionContainer() {

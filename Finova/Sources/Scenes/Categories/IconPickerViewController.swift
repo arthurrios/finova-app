@@ -241,7 +241,7 @@ final class IconPickerViewController: UIViewController, UICollectionViewDelegate
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         guard let item = dataSource.itemIdentifier(for: indexPath) else { return }
-        UISelectionFeedbackGenerator().selectionChanged()
+        Haptics.play(.selection)
         onPick(item.storedValue)
         close()
     }

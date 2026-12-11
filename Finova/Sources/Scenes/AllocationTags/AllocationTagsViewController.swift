@@ -90,6 +90,7 @@ final class AllocationTagsViewController: UIViewController {
             UIAlertAction(title: "allocationTags.delete.confirm".localized, style: .destructive) {
                 [weak self] _ in
                 self?.viewModel.deleteTag(at: index)
+                Haptics.play(.deleted)
                 completion(true)
             })
 

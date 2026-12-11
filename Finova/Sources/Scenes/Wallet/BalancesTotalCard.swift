@@ -211,7 +211,7 @@ final class BalancesTotalCard: UIView {
   var isNumberMasked: Bool { !maskedLabel.isHidden }
 
   @objc private func todayTapped() {
-    UISelectionFeedbackGenerator().selectionChanged()
+    Haptics.play(.selection)
     show(months: 0)
     onToday?()
   }
@@ -236,7 +236,6 @@ final class MonthBarsView: UIView {
   private(set) var selected = 0
   private var barLayers: [CAShapeLayer] = []
   private var labels: [UILabel] = []
-  private let feedback = UISelectionFeedbackGenerator()
   private static let labelHeight: CGFloat = 16
   private static let labelGap: CGFloat = 6
   private static let selectedFont = Fonts(size: 12, weight: .bold)
@@ -341,7 +340,7 @@ final class MonthBarsView: UIView {
   private func move(to index: Int) {
     guard index != selected else { return }
     setSelected(index)
-    feedback.selectionChanged()
+    Haptics.play(.selection)
     onChange?(index)
   }
 
@@ -354,7 +353,6 @@ final class MonthBarsView: UIView {
   @objc private func panned(_ g: UIPanGestureRecognizer) {
     switch g.state {
     case .began:
-      feedback.prepare()
       move(to: index(atX: g.location(in: self).x))
     case .changed:
       move(to: index(atX: g.location(in: self).x))

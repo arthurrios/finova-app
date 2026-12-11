@@ -15,8 +15,6 @@ struct AllCurrenciesBudgetContentView: View {
     @ObservedObject var viewModel: AllCurrenciesBudgetViewModel
 
     @State private var contentWidth: CGFloat = 0
-    private let selectionFeedback = UISelectionFeedbackGenerator()
-
     /// Chart and breakdown side by side from 700 pt (plan §7), and only while the chart's column
     /// keeps room for twelve month labels side by side. A narrower window (an iPad app beside
     /// another, at two thirds) stacks the cards as on the phone.
@@ -68,7 +66,7 @@ struct AllCurrenciesBudgetContentView: View {
 
     private func select(month anchor: Int) {
         guard anchor != viewModel.selectedAnchor else { return }
-        selectionFeedback.selectionChanged()
+        Haptics.play(.selection)
         withAnimation(.easeInOut(duration: 0.15)) { viewModel.select(month: anchor) }
     }
 
@@ -125,7 +123,7 @@ struct AllCurrenciesBudgetContentView: View {
             ForEach(BudgetHistoryViewModel.Span.allCases) { range in
                 let isSelected = range == viewModel.range
                 SwiftUI.Button {
-                    selectionFeedback.selectionChanged()
+                    Haptics.play(.selection)
                     withAnimation(.snappy(duration: 0.3)) { viewModel.select(range: range) }
                 } label: {
                     Text(range.label)
@@ -301,7 +299,7 @@ struct AllCurrenciesBudgetContentView: View {
 
     private func currencyRow(_ segment: AllCurrenciesMonth.Segment, month: AllCurrenciesMonth) -> some View {
         SwiftUI.Button {
-            selectionFeedback.selectionChanged()
+            Haptics.play(.selection)
             viewModel.onOpenCurrency?(segment.currency, month.monthAnchor)
         } label: {
             VStack(alignment: .leading, spacing: Metrics.spacing1) {

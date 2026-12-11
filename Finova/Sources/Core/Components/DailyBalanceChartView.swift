@@ -188,7 +188,7 @@ final class DailyBalanceChartView: UIView {
       setSelectedDay(day)
       if day != lastReportedDay {
         lastReportedDay = day
-        UISelectionFeedbackGenerator().selectionChanged()
+        Haptics.play(.selection)
         delegate?.dailyBalanceChart(self, didChangeDay: day)
       }
     case .ended, .cancelled:

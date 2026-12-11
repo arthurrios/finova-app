@@ -17,16 +17,19 @@ struct AnimatedNumberLabel: View {
     var foreignCurrency: String? = nil
     /// Text before the amount, e.g. "≈ " for an estimate.
     var prefix: String = ""
+    /// With Reduce Motion the digits swap at once instead of rolling.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Text(prefix + (foreignCurrency.map { WalletText.money(value, $0) } ?? value.currencyString))
             .font(Font(font))
             .foregroundColor(Color(color))
             .if(iOS17OrLater) { view in
-                view.contentTransition(.numericText())  // iOS 17+ smooth animation
+                // Digits roll up when the amount grows and down when it shrinks.
+                view.contentTransition(.numericText(value: Double(value)))
 
             }
-            .animation(.easeInOut(duration: 0.3), value: value)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: value)
             .animation(.easeInOut(duration: 0.2), value: currencyCode)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -29,6 +29,7 @@ final class ViewControllersFactory: ViewControllersFactoryProtocol {
         let viewModel = AddTransactionModalViewModel()
         let viewController = AddTransactionModalViewController(
             contentView: contentView, flowDelegate: flowDelegate, viewModel: viewModel)
+        SaveFeedbackFlowDelegate.install(on: viewController)
         return viewController
     }
     
@@ -36,10 +37,12 @@ final class ViewControllersFactory: ViewControllersFactoryProtocol {
         transaction: Transaction,
         flowDelegate: AddTransactionModalFlowDelegate
     ) -> AddTransactionModalViewController {
-        return AddTransactionModalViewController.forEdit(
+        let viewController = AddTransactionModalViewController.forEdit(
             transaction: transaction,
             flowDelegate: flowDelegate
         )
+        SaveFeedbackFlowDelegate.install(on: viewController)
+        return viewController
     }
     
     func makeSplashViewController(flowDelegate: SplashFlowDelegate) -> SplashViewController {

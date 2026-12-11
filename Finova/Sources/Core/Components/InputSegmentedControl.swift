@@ -70,6 +70,9 @@ class InputSegmentedControl: UIView {
   @objc
   private func segmentChanged() {
     let selectedMode = TransactionMode(rawValue: segmentedControl.selectedSegmentIndex) ?? .normal
+    // `.valueChanged` fires for the user's tap only, never for `setSelectedMode`, so this stays
+    // quiet when the edit form fills itself in.
+    Haptics.play(.selection)
     onSelectionChanged?(selectedMode)
   }
 

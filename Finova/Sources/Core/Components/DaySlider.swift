@@ -382,17 +382,15 @@ class DaySlider: UIView {
   }
 
   private func triggerHapticFeedback(for day: Int) {
-    // Regular haptic feedback for each day
+    // A tick for each day the finger crosses
     if day != lastHapticDay {
-      let impactFeedback = UIImpactFeedbackGenerator(style: .light)
-      impactFeedback.impactOccurred()
+      Haptics.play(.selection)
       lastHapticDay = day
     }
 
-    // Stronger haptic feedback for current day (only for current month)
+    // A firmer tap on today (only for current month)
     if currentMonthDay > 0 && day == currentMonthDay && day != lastCurrentDayHaptic {
-      let impactFeedback = UIImpactFeedbackGenerator(style: .medium)
-      impactFeedback.impactOccurred()
+      Haptics.play(.tap)
       lastCurrentDayHaptic = day
       delegate?.daySlider(self, didReachCurrentDay: day)
     }
@@ -401,16 +399,9 @@ class DaySlider: UIView {
   // MARK: - Public Methods
   func setDay(_ day: Int, animated: Bool = true) {
     let clampedDay = max(1, min(day, totalDaysInMonth))
-    let previousDay = currentDay
     updateSliderToDay(clampedDay, animated: animated)
-
-    // Add subtle haptic feedback for foreground refresh animation
-    if animated && previousDay != clampedDay {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-        let impactFeedback = UIImpactFeedbackGenerator(style: .light)
-        impactFeedback.impactOccurred()
-      }
-    }
+    // No haptic: this runs for the app coming back to the front and for the chart beside the
+    // slider, which already ticked under the finger. Only a drag on the slider itself buzzes.
   }
 
   /// Animates the slider to the current day with a subtle bounce effect for foreground refresh
@@ -432,11 +423,8 @@ class DaySlider: UIView {
         self.thumbCenterConstraint?.constant = originalPosition
         self.progressWidthConstraint?.constant = originalPosition
         self.layoutIfNeeded()
-      } completion: { _ in
-        // Add haptic feedback
-        let impactFeedback = UIImpactFeedbackGenerator(style: .light)
-        impactFeedback.impactOccurred()
       }
+      // No haptic: the app coming back to the front is not a touch.
     }
   }
 
