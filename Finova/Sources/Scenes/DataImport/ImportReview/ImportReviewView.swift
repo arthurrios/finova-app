@@ -43,7 +43,7 @@ final class ImportReviewView: UIView {
 
     // MARK: Step bar
 
-    /// "Step 2 of 4 · Cards". Fixed above the list, so the user always sees where they are.
+    /// "Step 2 of 4 · Transactions". Fixed above the list, so the user always sees where they are.
     private let stepLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textSMBold.font

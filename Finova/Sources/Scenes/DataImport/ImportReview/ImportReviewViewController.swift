@@ -291,7 +291,8 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
             category: viewModel.category(for: row),
             isIncluded: viewModel.isIncluded(row),
             installment: viewModel.installment(for: row),
-            mark: item.kind.isCardStep ? .card(name: viewModel.card(id: viewModel.cardId(for: row))?.name) : .include)
+            mark: item.kind.isCardStep ? .card(name: viewModel.card(id: viewModel.cardId(for: row))?.name) : .include,
+            chosenType: viewModel.chosenType(for: row))
 
         let onCards = item.kind.isCardStep
         cell.onToggleInclusion = { [weak self] in

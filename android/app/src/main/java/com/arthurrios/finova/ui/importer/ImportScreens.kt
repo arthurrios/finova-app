@@ -1170,6 +1170,10 @@ private data class CardMark(val name: String?)
  * One proposed transaction. A skipped row is dimmed, never hidden: it must stay visible and reversible.
  * With a [mark] (the "Cartões" step) the round button is a card: filled when the row is on the card.
  */
+/** The amount a review row shows: its value with the sign of the resolved direction. */
+internal fun importRowShownCents(signedCents: Long, type: TransactionType): Long =
+    if (type == TransactionType.Income) kotlin.math.abs(signedCents) else -kotlin.math.abs(signedCents)
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ReviewRow(
@@ -1234,13 +1238,15 @@ private fun ReviewRow(
                     Text(title, style = FinovaType.TitleSM, color = FinovaColors.Gray700, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     if (parsed != null) {
                         Spacer(Modifier.width(Spacing.S2))
+                        // The sign and the colour both follow the resolved direction (a flipped row too).
+                        val cents = importRowShownCents(parsed.signedCents, type)
                         Text(
-                            (if (isIncome) "+" else "-") + Money.format(kotlin.math.abs(parsed.signedCents), currencyCode),
+                            (if (cents > 0) "+" else if (cents < 0) "-" else "") + Money.format(kotlin.math.abs(cents), currencyCode),
                             style = FinovaType.TextSMBold,
                             color = when {
                                 !included && mark == null -> FinovaColors.Gray400
                                 // Income green, so an expense is red. A skipped row stays grey.
-                                else -> FinovaColors.signedAmount(parsed.signedCents)
+                                else -> FinovaColors.signedAmount(cents)
                             },
                         )
                     }

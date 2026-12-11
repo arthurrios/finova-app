@@ -138,9 +138,19 @@ final class ImportRowCell: UITableViewCell {
         case card(name: String?)
     }
 
+    /// The amount the row shows: the bank's sign, or the direction the user picked (the sign
+    /// question or "invert all"). The sign and the colour both come from this one number.
+    static func shownCents(_ signedCents: Int, chosenType: TransactionType?) -> Int {
+        switch chosenType {
+        case .income: return abs(signedCents)
+        case .expense: return -abs(signedCents)
+        case nil: return signedCents
+        }
+    }
+
     func configure(
         row: ImportRow, title: String, category: TransactionCategory, isIncluded: Bool,
-        installment: InstallmentHint? = nil, mark: Mark = .include
+        installment: InstallmentHint? = nil, mark: Mark = .include, chosenType: TransactionType? = nil
     ) {
         defer { applyMark(mark, row: row, isIncluded: isIncluded) }
         titleLabel.text = title
@@ -164,11 +174,11 @@ final class ImportRowCell: UITableViewCell {
             let formatter = DateFormatter.displayDate
             subtitleLabel.text = "\(formatter.string(from: parsed.date)) · \(category.displayName)"
 
-            let isIncome = parsed.signedCents > 0
-            amountLabel.text = (isIncome ? "+" : "-") + abs(parsed.signedCents).currencyString
+            let cents = Self.shownCents(parsed.signedCents, chosenType: chosenType)
+            amountLabel.text = (cents > 0 ? "+" : cents < 0 ? "-" : "") + abs(cents).currencyString
             // Income green, so an expense is red (Colors.signedAmount). A skipped row stays grey.
             amountLabel.textColor = isIncluded
-                ? Colors.signedAmount(parsed.signedCents)
+                ? Colors.signedAmount(cents)
                 : Colors.gray400
         } else {
             subtitleLabel.text = row.rawCells.joined(separator: " · ")
