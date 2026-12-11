@@ -61,9 +61,21 @@ enum FxRowPlanner {
       let amount = FxConversion.convert(
         fxAmount: fx.amount, currency: fx.currency, rateMicros: latest.rateMicros,
         appCurrency: appCurrency, feeBps: fx.feeBps, spreadMicros: fx.spreadMicros)
-      guard amount != row.amount else { return nil }  // Write only rows that really change.
+      // Write only rows that really move: a live row follows the rate only past 0.5% (Arthur,
+      // 2026-12-11). Each write is a synced edit, so tiny moves made every app open sync ~200 rows.
+      guard movedEnough(old: row.amount, new: amount) else { return nil }
       return Change(id: row.id, foreign: fx, amount: amount, isLiveMove: true)
     }
+  }
+
+  /// The smallest move of a live row's amount that is written: 0.5% (50 basis points).
+  static let liveMoveMinBps = 50
+
+  /// True when `new` differs from `old` by at least `liveMoveMinBps`. A zero amount moves on any change.
+  static func movedEnough(old: Int, new: Int) -> Bool {
+    guard new != old else { return false }
+    guard old != 0 else { return true }
+    return abs(Int64(new) - Int64(old)) * 10_000 >= abs(Int64(old)) * Int64(liveMoveMinBps)
   }
 }
 

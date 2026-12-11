@@ -91,4 +91,29 @@ final class FxSyncGuardTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(ms, before)
         XCTAssertNil(db.syncClockMs(table: "transactions", localTable: "Transactions", localId: id + 999, field: "amount"))
     }
+
+    func testALiveRowFollowsTheRateOnlyPastHalfAPercent() {
+        XCTAssertFalse(FxRowPlanner.movedEnough(old: 500_000, new: 500_000))
+        XCTAssertFalse(FxRowPlanner.movedEnough(old: 500_000, new: 502_499), "0.4998%: stays")
+        XCTAssertTrue(FxRowPlanner.movedEnough(old: 500_000, new: 502_500), "0.5%: moves")
+        XCTAssertTrue(FxRowPlanner.movedEnough(old: 500_000, new: 497_500), "down 0.5%: moves")
+        XCTAssertFalse(FxRowPlanner.movedEnough(old: -500_000, new: -501_000), "negative amounts too")
+        XCTAssertTrue(FxRowPlanner.movedEnough(old: 0, new: 1))
+    }
+
+    func testThePlanSkipsASmallLiveMove() {
+        let app = "BRL"
+        let live = ForeignAmount(currency: "USD", amount: 100_000, rateMicros: nil, rateDate: nil, lockedAt: nil,
+                                 entryRateMicros: 5_000_000, entryRateDate: nil)
+        let future = Int(Date().timeIntervalSince1970) + 40 * 86_400
+        let row = FxRowPlanner.Row(id: 1, dateTimestamp: future, amount: 500_000, foreign: live)
+        let today = FxDay.string(from: Date(), calendar: .current)
+        func plan(rate: Int) -> FxRowPlanner.Change? {
+            FxRowPlanner.plan(row: row, appCurrency: app, today: today,
+                              latest: FxQuote(base: "USD", quote: app, date: today, rateMicros: rate),
+                              historical: nil, now: Int(Date().timeIntervalSince1970))
+        }
+        XCTAssertNil(plan(rate: 5_010_000), "0.2% move: no write, no sync")
+        XCTAssertEqual(plan(rate: 5_100_000)?.isLiveMove, true, "2% move: written")
+    }
 }
