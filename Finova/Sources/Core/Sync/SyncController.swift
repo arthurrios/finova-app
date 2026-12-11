@@ -375,7 +375,7 @@ final class SyncController {
             lastReport = nil
             runNow(reason: "command")
             let numbers = lastReport.map {
-                ", \($0.status.rawValue), pulled \($0.pulledChanges), sent \($0.pushedChanges)"
+                ", \($0.status.rawValue), pulled \($0.pulledChanges), sent \($0.pushedChanges) (\($0.seconds.summary))"
             } ?? ", no run"
             return (status == .idle, (lastError ?? status.rawValue) + numbers)
         case "confirm-deletes":
