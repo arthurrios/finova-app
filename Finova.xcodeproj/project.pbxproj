@@ -602,7 +602,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				/* Keep in step with the Finova app target (iOS rejects an extension whose versions differ). */
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				DEVELOPMENT_TEAM = AVJYPRL2JA;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -633,7 +633,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				/* Keep in step with the Finova app target (iOS rejects an extension whose versions differ). */
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				DEVELOPMENT_TEAM = AVJYPRL2JA;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -664,7 +664,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				/* Keep in step with the Finova app target (iOS rejects an extension whose versions differ). */
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				DEVELOPMENT_TEAM = AVJYPRL2JA;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -695,7 +695,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				/* Keep in step with the Finova app target (iOS rejects an extension whose versions differ). */
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				DEVELOPMENT_TEAM = AVJYPRL2JA;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -794,7 +794,7 @@
 				CODE_SIGN_ENTITLEMENTS = Finova/FinovaDemo.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				DEVELOPMENT_TEAM = AVJYPRL2JA;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				/* Ads: Google test ids, always, in Demo builds. */
@@ -834,7 +834,7 @@
 				CODE_SIGN_ENTITLEMENTS = Finova/FinovaSyncTest.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				DEVELOPMENT_TEAM = AVJYPRL2JA;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				/* Ads: Google test ids, always, in Debug builds. */
@@ -999,7 +999,7 @@
 				CODE_SIGN_ENTITLEMENTS = Finova/FinovaDebug.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				DEVELOPMENT_TEAM = AVJYPRL2JA;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				/* Ads: Google test ids, always, in Debug builds. */
@@ -1038,7 +1038,7 @@
 				CODE_SIGN_ENTITLEMENTS = Finova/Finova.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				DEVELOPMENT_TEAM = AVJYPRL2JA;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				/* TODO(ads): paste the real AdMob ids here. The "Check AdMob ids" build phase fails a Release build that still has test ids. */
