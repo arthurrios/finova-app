@@ -30,8 +30,8 @@ object FinovaColors {
 
     object Roles {
         // Neutrals. The names keep the old scale: 100 is the page, 700 is the main text.
-        val Gray100 = ColorRole("gray100 (background)", Color(0xFFF9FBF9), Color(0xFF121312))
-        val Gray200 = ColorRole("gray200 (subtle fill)", Color(0xFFEFF0EF), Color(0xFF232523))
+        val Gray100 = ColorRole("gray100 (background)", Color(0xFFF9FBF9), Color(0xFF1A1C1A))
+        val Gray200 = ColorRole("gray200 (subtle fill)", Color(0xFFEFF0EF), Color(0xFF111211))
         val Gray300 = ColorRole("gray300 (separator)", Color(0xFFE5E6E5), Color(0xFF333533))
         val Gray400 = ColorRole("gray400 (disabled, placeholder)", Color(0xFFA1A2A1), Color(0xFF808280))
         val Gray500 = ColorRole("gray500 (secondary text)", Color(0xFF676767), Color(0xFFA3A5A3))

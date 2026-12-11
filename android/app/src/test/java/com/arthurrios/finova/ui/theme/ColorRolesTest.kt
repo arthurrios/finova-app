@@ -83,15 +83,17 @@ class ColorRolesTest {
         FinovaColors.isDark = true
         assertTrue("page is dark grey, not #000", luminance(FinovaColors.Gray100) > 0.003)
         assertTrue("cards are lighter than the page", luminance(FinovaColors.Surface) > luminance(FinovaColors.Gray100))
+        assertTrue("rows (gray100) are lighter than the gray200 page", luminance(FinovaColors.Gray100) > luminance(FinovaColors.Gray200))
         assertTrue("main text is not pure white", luminance(FinovaColors.Gray700) < 1.0)
     }
 
     @Test
     fun darkCardStandsOutFromThePage() {
         FinovaColors.isDark = true
-        assertTrue(contrast(FinovaColors.InverseSurface, FinovaColors.Gray100) >= 1.35)
+        // Home: the month card sits on the gray200 page body.
+        assertTrue(contrast(FinovaColors.InverseSurface, FinovaColors.Gray200) >= 1.35)
         val edge = FinovaColors.CardEdge.compositeOver(FinovaColors.InverseSurface)
-        assertTrue(contrast(edge, FinovaColors.Gray100) >= 2.0)
+        assertTrue(contrast(edge, FinovaColors.Gray200) >= 2.0)
         FinovaColors.isDark = false
         assertEquals(0f, FinovaColors.CardEdge.alpha, 0f)
     }
@@ -114,7 +116,7 @@ class ColorRolesTest {
     fun rolesMatchIos() {
         // Same values as Colors.swift. A change on one platform must be made on the other.
         val expected = mapOf(
-            "gray100 (background)" to (0xFFF9FBF9 to 0xFF121312),
+            "gray100 (background)" to (0xFFF9FBF9 to 0xFF1A1C1A),
             "gray700 (primary text)" to (0xFF0F0F0F to 0xFFF2F4F2),
             "mainMagenta (accent fill, icons)" to (0xFFDA4BDD to 0xFFCF62D2),
             "mainGreen (money in)" to (0xFF187C32 to 0xFF4FC46F),

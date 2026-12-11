@@ -101,7 +101,7 @@ class MainActivity : FragmentActivity() {
         /** The scrim enableEdgeToEdge puts behind a light three-button navigation bar. */
         val LIGHT_NAV_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
 
-        /** The same scrim in dark mode: the dark page colour (gray100 dark, #121312). */
-        val DARK_NAV_SCRIM = Color.argb(0xe6, 0x12, 0x13, 0x12)
+        /** The same scrim in dark mode: the dark page colour (gray100 dark, #1A1C1A). */
+        val DARK_NAV_SCRIM = Color.argb(0xe6, 0x1A, 0x1C, 0x1A)
     }
 }
