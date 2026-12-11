@@ -158,12 +158,19 @@ final class WalletSplitTests: XCTestCase {
     let income = try addUSDSalary(on: day(2))
     try wallets.saveSplit(incomeId: income, parts: [IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 200_000)])
 
+    let before = wallets.splitParts(incomeId: income).map(\.transferUuid)
     XCTAssertTrue(db.runStatement("UPDATE Transactions SET amount = 2750000 WHERE id = ?;", [income]))  // 5,50
     wallets.resyncSplits(incomeIds: [income])
 
     XCTAssertEqual(legSum(), 1_100_000, "US$ 2.000 × 5,50")
     XCTAssertEqual(wallets.balance(walletUuid: usd.uuid), 200_000)
     XCTAssertEqual(wallets.splitEntries(incomeId: income).count, 1, "the old part was replaced, not duplicated")
+    // Updated where it is: two devices that both reprice edit the same rows, so sync keeps one.
+    XCTAssertEqual(wallets.splitParts(incomeId: income).map(\.transferUuid), before, "same transfer")
+    XCTAssertEqual(db.queryRows("SELECT 1 AS k FROM WalletEntries WHERE is_deleted = 1;", []).count, 0,
+                   "no deleted copy left behind")
+    let entry = try XCTUnwrap(wallets.splitEntries(incomeId: income).first)
+    XCTAssertEqual(entry.counterAmountMinor, 1_100_000, "the wallet side knows the new main amount")
   }
 
   /// The income moves to another day: its parts move with it.
