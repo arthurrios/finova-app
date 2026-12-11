@@ -108,6 +108,7 @@ final class SyncController {
         // A screen is up now: until it shows a signed-in screen again, a resume task must not run
         // (the splash may still wait for Face ID).
         if !sessionOpen { defaults.set(false, forKey: sessionWasOpenKey) }
+        SyncLiveActivityObserver.shared.register()
         // Google Drive sync needs the Google account back after a launch (the access token).
         DriveRESTClient.restore()
         // Test runs: launched with `-syncTestStartOff`, the app starts with sync off, so a device

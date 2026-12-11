@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		5C0A11FE000000000000000F /* NituvaSyncActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5C0A11FE0000000000000001 /* NituvaSyncActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		25DA072F8ABE7A92867D08F4 /* Pods_Finova.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4C1213A9FB6A1739B3AE0F31 /* Pods_Finova.framework */; };
 		2746A2C9A11B7AF8115ADCF4 /* WalletBudgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4877EBCCDDE9D6D608AFE81C /* WalletBudgets.swift */; };
 		3C0223149A9424762821563D /* WalletModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B99E2477C7C8C8CAF34B8F49 /* WalletModels.swift */; };
@@ -23,6 +24,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		5C0A11FE0000000000000011 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C6D36BD22DCB81B700A9AB2E /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5C0A11FE0000000000000005;
+			remoteInfo = NituvaSyncActivity;
+		};
 		C667CFB02DFC7D0500B864E8 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = C6D36BD22DCB81B700A9AB2E /* Project object */;
@@ -32,7 +40,22 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		5C0A11FE000000000000000E /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				5C0A11FE000000000000000F /* NituvaSyncActivity.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		5C0A11FE0000000000000001 /* NituvaSyncActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NituvaSyncActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		142A5A4F50FBB26CAD8D0112 /* Pods-Finova.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Finova.release.xcconfig"; path = "Target Support Files/Pods-Finova/Pods-Finova.release.xcconfig"; sourceTree = "<group>"; };
 		250257ACA5DE64D4C77BF72A /* WalletForms.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WalletForms.swift; sourceTree = "<group>"; };
 		368924A4C493636AE9030A68 /* Pods_FinovaTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_FinovaTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -62,6 +85,23 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		5C0A11FE0000000000000004 /* Exceptions for "Finova" folder in "NituvaSyncActivity" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Resources/Lato/Lato-Bold.ttf,
+				Resources/Lato/Lato-Regular.ttf,
+				Sources/Core/Constants/Colors.swift,
+				Sources/Core/Sync/SyncLiveActivityAttributes.swift,
+			);
+			target = 5C0A11FE0000000000000005 /* NituvaSyncActivity */;
+		};
+		5C0A11FE0000000000000003 /* Exceptions for "NituvaSyncActivity" folder in "NituvaSyncActivity" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 5C0A11FE0000000000000005 /* NituvaSyncActivity */;
+		};
 		C6D36BEC2DCB81B800A9AB2E /* Exceptions for "Finova" folder in "Finova" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -72,6 +112,14 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		5C0A11FE0000000000000002 /* NituvaSyncActivity */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				5C0A11FE0000000000000003 /* Exceptions for "NituvaSyncActivity" folder in "NituvaSyncActivity" target */,
+			);
+			path = NituvaSyncActivity;
+			sourceTree = "<group>";
+		};
 		C667CFAD2DFC7D0500B864E8 /* FinovaTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -83,6 +131,7 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				C6D36BEC2DCB81B800A9AB2E /* Exceptions for "Finova" folder in "Finova" target */,
+				5C0A11FE0000000000000004 /* Exceptions for "Finova" folder in "NituvaSyncActivity" target */,
 			);
 			path = Finova;
 			sourceTree = "<group>";
@@ -90,6 +139,13 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		5C0A11FE0000000000000007 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		C667CFA92DFC7D0500B864E8 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -222,6 +278,7 @@
 			children = (
 				C6D36BDC2DCB81B700A9AB2E /* Finova */,
 				C667CFAD2DFC7D0500B864E8 /* FinovaTests */,
+				5C0A11FE0000000000000002 /* NituvaSyncActivity */,
 				C6D36BDB2DCB81B700A9AB2E /* Products */,
 				B6EF22C3E549CEB7DB518A3F /* Pods */,
 				3C7D365F56378FE2A0877202 /* Frameworks */,
@@ -235,6 +292,7 @@
 			children = (
 				C6D36BDA2DCB81B700A9AB2E /* Finova.app */,
 				C667CFAC2DFC7D0500B864E8 /* FinovaTests.xctest */,
+				5C0A11FE0000000000000001 /* NituvaSyncActivity.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -242,6 +300,28 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		5C0A11FE0000000000000005 /* NituvaSyncActivity */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5C0A11FE0000000000000009 /* Build configuration list for PBXNativeTarget "NituvaSyncActivity" */;
+			buildPhases = (
+				5C0A11FE0000000000000006 /* Sources */,
+				5C0A11FE0000000000000007 /* Frameworks */,
+				5C0A11FE0000000000000008 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				5C0A11FE0000000000000002 /* NituvaSyncActivity */,
+			);
+			name = NituvaSyncActivity;
+			packageProductDependencies = (
+			);
+			productName = NituvaSyncActivity;
+			productReference = 5C0A11FE0000000000000001 /* NituvaSyncActivity.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		C667CFAB2DFC7D0500B864E8 /* FinovaTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = C667CFB22DFC7D0500B864E8 /* Build configuration list for PBXNativeTarget "FinovaTests" */;
@@ -275,10 +355,12 @@
 				C6D36BD82DCB81B700A9AB2E /* Resources */,
 				BA8363F7F315816E2B9EB6DC /* [CP] Embed Pods Frameworks */,
 				EF648FE762B3A96DA3B5DFA7 /* [CP] Copy Pods Resources */,
+				5C0A11FE000000000000000E /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				5C0A11FE0000000000000010 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				C6D36BDC2DCB81B700A9AB2E /* Finova */,
@@ -309,6 +391,9 @@
 					C6D36BD92DCB81B700A9AB2E = {
 						CreatedOnToolsVersion = 16.3;
 					};
+					5C0A11FE0000000000000005 = {
+						CreatedOnToolsVersion = 26.0;
+					};
 				};
 			};
 			buildConfigurationList = C6D36BD52DCB81B700A9AB2E /* Build configuration list for PBXProject "Finova" */;
@@ -331,11 +416,19 @@
 			targets = (
 				C6D36BD92DCB81B700A9AB2E /* Finova */,
 				C667CFAB2DFC7D0500B864E8 /* FinovaTests */,
+				5C0A11FE0000000000000005 /* NituvaSyncActivity */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		5C0A11FE0000000000000008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		C667CFAA2DFC7D0500B864E8 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -455,6 +548,13 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		5C0A11FE0000000000000006 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		C667CFA82DFC7D0500B864E8 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -482,6 +582,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		5C0A11FE0000000000000010 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5C0A11FE0000000000000005 /* NituvaSyncActivity */;
+			targetProxy = 5C0A11FE0000000000000011 /* PBXContainerItemProxy */;
+		};
 		C667CFB12DFC7D0500B864E8 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = C6D36BD92DCB81B700A9AB2E /* Finova */;
@@ -490,6 +595,130 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		5C0A11FE000000000000000A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				/* Keep in step with the Finova app target (iOS rejects an extension whose versions differ). */
+				CURRENT_PROJECT_VERSION = 8;
+				DEVELOPMENT_TEAM = AVJYPRL2JA;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NituvaSyncActivity/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Nituva;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.arthurrios.FinanceApp.SyncActivity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		5C0A11FE000000000000000B /* SyncTest */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				/* Keep in step with the Finova app target (iOS rejects an extension whose versions differ). */
+				CURRENT_PROJECT_VERSION = 8;
+				DEVELOPMENT_TEAM = AVJYPRL2JA;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NituvaSyncActivity/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Nituva;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.arthurrios.FinanceApp.synctest.SyncActivity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG SYNCTEST $(inherited)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = SyncTest;
+		};
+		5C0A11FE000000000000000C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				/* Keep in step with the Finova app target (iOS rejects an extension whose versions differ). */
+				CURRENT_PROJECT_VERSION = 8;
+				DEVELOPMENT_TEAM = AVJYPRL2JA;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NituvaSyncActivity/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Nituva;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.arthurrios.FinanceApp.SyncActivity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		5C0A11FE000000000000000D /* Demo */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				/* Keep in step with the Finova app target (iOS rejects an extension whose versions differ). */
+				CURRENT_PROJECT_VERSION = 8;
+				DEVELOPMENT_TEAM = AVJYPRL2JA;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NituvaSyncActivity/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Nituva;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.arthurrios.FinanceApp.demo.SyncActivity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEMO $(inherited)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Demo;
+		};
 		4A77D8C7A65145BCBACD451E /* SyncTest */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -991,6 +1220,17 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		5C0A11FE0000000000000009 /* Build configuration list for PBXNativeTarget "NituvaSyncActivity" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5C0A11FE000000000000000A /* Debug */,
+				5C0A11FE000000000000000B /* SyncTest */,
+				5C0A11FE000000000000000C /* Release */,
+				5C0A11FE000000000000000D /* Demo */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		C667CFB22DFC7D0500B864E8 /* Build configuration list for PBXNativeTarget "FinovaTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
