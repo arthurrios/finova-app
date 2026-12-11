@@ -54,6 +54,11 @@ enum WalletText {
     hidden ? ValueMask.placeholder : amount
   }
 
+  /// What VoiceOver reads for a text that may hold the mask: "value hidden", never the bullets.
+  static func spoken(_ text: String) -> String {
+    text.replacingOccurrences(of: ValueMask.placeholder, with: ValueMask.accessibilityLabel)
+  }
+
   static func shortDate(_ epoch: Int) -> String { ForeignCurrencyService.shortDate(epoch: epoch) }
 
   static func fullDate(_ date: Date) -> String { DateFormatter.fullDateFormatter.string(from: date) }
@@ -77,6 +82,7 @@ class WalletScreenViewController: UIViewController {
   let stack = UIStackView()
   private let scrollView = UIScrollView()
   private var observer: NSObjectProtocol?
+  private var visibility: ValueVisibilityObservation?
   private weak var backGlass: UIView?
   private weak var headerTexts: UIView?
 
@@ -155,6 +161,8 @@ class WalletScreenViewController: UIViewController {
 
     observer = NotificationCenter.default.addObserver(
       forName: .walletDataChanged, object: nil, queue: .main) { [weak self] _ in self?.reload() }
+    // Every wallet screen masks its amounts while values are hidden, so it redraws on a toggle.
+    visibility = ValueVisibilityStore.shared.observe { [weak self] _ in self?.reload() }
     reload()
   }
 
@@ -227,6 +235,7 @@ enum WalletViews {
     l.font = Fonts.titleLG.font
     l.textColor = color
     l.text = text
+    if text.contains(ValueMask.placeholder) { l.accessibilityLabel = WalletText.spoken(text) }
     l.adjustsFontSizeToFitWidth = true
     l.minimumScaleFactor = 0.6
     return l
@@ -298,8 +307,7 @@ enum WalletViews {
       row.isAccessibilityElement = true
       row.accessibilityTraits = .button
       // A masked amount is read as "value hidden", never as bullets.
-      let spoken = amount == ValueMask.placeholder ? ValueMask.accessibilityLabel : amount
-      row.accessibilityLabel = [title, subtitle, spoken].compactMap { $0 }.joined(separator: ", ")
+      row.accessibilityLabel = WalletText.spoken([title, subtitle, amount].compactMap { $0 }.joined(separator: ", "))
     }
     return row
   }
@@ -357,6 +365,7 @@ enum WalletViews {
   static func keyValue(_ key: String, _ value: String, valueColor: UIColor = Colors.gray700, bold: Bool = true) -> UIView {
     let k = label(key, Fonts.textSM, Colors.gray700)
     let v = label(value, bold ? Fonts.textSMBold : Fonts.textSM, valueColor)
+    if value.contains(ValueMask.placeholder) { v.accessibilityLabel = WalletText.spoken(value) }
     v.textAlignment = .right
     v.setContentCompressionResistancePriority(.required, for: .horizontal)
     return UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [k, v])

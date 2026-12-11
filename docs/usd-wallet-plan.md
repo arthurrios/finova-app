@@ -462,5 +462,13 @@ Android (Compose, Material 3):
 - The rows above the card (Main, each currency, each wallet) show `ValueMask` (••••••) in place of
   the amount while values are hidden; the row's content description says the value is hidden, never
   the bullets (iOS: `WalletText.shown`, 2026-12-10).
+- Every wallet screen masks while values are hidden and redraws on the eye toggle (iOS 2026-12-10):
+  Wallets list rows; a wallet's big balance and its "≈ R$ … today" line; its month budget (used and
+  "of"); its entry rows and their "sent/received R$ …" subtitles; an entry's big amount, "value
+  then", split-income total ("Parte de … (total)"), both transfer legs, and saved fee / IOF / fixed
+  fee lines; the transfer form's wallet picker subtitles. VoiceOver reads "value hidden" wherever
+  the mask shows. Left visible on purpose: exchange rates and spread per unit (a price, not the
+  user's money) and the fee/quote lines inside the open transfer and split forms (the user is
+  typing those amounts). The month card already masks itself.
 - Strings to add: `wallet_balances_estimate_short`, `wallet_balances_more_info`,
   `wallet_balances_month_picker` (same en / pt-BR text as iOS).
