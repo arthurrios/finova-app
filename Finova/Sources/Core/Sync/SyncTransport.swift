@@ -27,6 +27,8 @@ protocol SyncTransport: SyncCloud {
     var shouldKeepWaiting: () -> Bool { get set }
     /// Test runs only: removes this account's whole space.
     func deleteSpace() throws
+    /// The most a run waits on "slow down" answers, in seconds.
+    var waitBudget: TimeInterval { get set }
 }
 
 extension CloudKitSyncCloud: SyncTransport {
@@ -35,4 +37,8 @@ extension CloudKitSyncCloud: SyncTransport {
     func ensureRealtime() throws { try ensureSubscription() }
     var spaceWasReset: Bool { zoneWasDeleted }
     func deleteSpace() throws { try deleteZone() }
+    var waitBudget: TimeInterval {
+        get { throttleBudget }
+        set { throttleBudget = newValue }
+    }
 }

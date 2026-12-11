@@ -77,7 +77,11 @@ private final class SyncTestPanelViewController: UIViewController, UITextFieldDe
     private let commandField = UITextField()
 
     private let quickCommands = ["enable", "sync-now", "report", "dump", "cloud-dump", "confirm-deletes",
-                                 "pause", "resume", "disable", "seed-demo", "wipe-local"]
+                                 "pause", "resume", "disable", "seed-demo", "wipe-local",
+                                 // Both clouds at once (2026-12-11)
+                                 "places", "connect?place=drive", "connect?place=icloud",
+                                 "cloud-dump?place=drive", "fail?place=icloud&kind=rateLimited",
+                                 "fail?place=icloud&kind=none"]
 
     override func viewDidLoad() {
         super.viewDidLoad()

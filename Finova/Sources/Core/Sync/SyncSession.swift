@@ -46,18 +46,27 @@ struct SyncRowWrite {
     let dirty: Set<String>
     /// Fields the cloud just set: nothing to send for them.
     let clean: Set<String>
+    /// The clocks the cloud this write came from holds, per field. That cloud has these, so they
+    /// count as sent to it, and only to it: the other cloud still gets them (both-at-once sync).
+    var inbound: [String: HybridLogicalClock] = [:]
+    /// Nothing changes here: the cloud sent what this device already has. Only `inbound` is kept,
+    /// so the row is not sent back to a cloud that already holds it.
+    var cloudClocksOnly = false
 }
 
 /// The local side of sync, for one account.
 protocol SyncLocalStore: AnyObject {
     var account: String { get }
+    /// This store's cloud was read in full once (sending to it is allowed from then on).
     var firstPullDone: Bool { get }
+    /// Any cloud was read in full once: this device holds the whole ledger.
+    var anyPlacePulled: Bool { get }
     var pullToken: String? { get }
 
     func row(_ key: SyncRowKey) -> SyncRowState?
     /// Rows not marked deleted, in all synced tables.
     func liveRowCount() -> Int
-    /// Writes the rows and the new pull position in ONE transaction.
+    /// Writes the rows in short transactions; the new pull position goes in with the last one.
     func commit(_ writes: [SyncRowWrite], pullToken: String, firstPullDone: Bool) throws
     /// One change per row that has fields not sent yet.
     func dirtyChanges() -> [SyncChange]
@@ -67,6 +76,10 @@ protocol SyncLocalStore: AnyObject {
     /// After a local restore to all devices: every field gets a new clock and is sent, and the
     /// next pull starts from the beginning (so rows newer than the backup come back).
     func restampAll(newClock: () -> HybridLogicalClock) throws
+}
+
+extension SyncLocalStore {
+    var anyPlacePulled: Bool { firstPullDone }
 }
 
 enum SyncRunStatus: String {
@@ -174,7 +187,7 @@ final class SyncSession {
             return report
         }
 
-        onProgress(.started(firstSync: !store.firstPullDone))
+        onProgress(.started(firstSync: !store.anyPlacePulled))
         defer { onProgress(.finished) }
         var stageStart = Date()
         func endStage(_ keyPath: WritableKeyPath<SyncStageSeconds, Double>) {
@@ -212,10 +225,19 @@ final class SyncSession {
                 let local = working[key] ?? store.row(key)
                 let outcome = SyncFieldMerge.merge(local: local, inbound: change)
                 let dirty = outcome.resend.union(outcome.stampAndResend)
-                guard outcome.changesLocalRow || !dirty.isEmpty || !outcome.adoptClock.isEmpty else { continue }
+                guard outcome.changesLocalRow || !dirty.isEmpty || !outcome.adoptClock.isEmpty else {
+                    // Nothing new here, but this cloud holds these clocks now: note it, so the row
+                    // is not sent back to it (the other cloud's copy may have brought it first).
+                    if let local, !change.clocks.isEmpty {
+                        writes.append(SyncRowWrite(key: key, row: local, dirty: [], clean: [],
+                                                   inbound: change.clocks, cloudClocksOnly: true))
+                    }
+                    continue
+                }
                 let merged = SyncFieldMerge.applying(outcome, to: local, newClock: clock.next)
                 working[key] = merged
-                writes.append(SyncRowWrite(key: key, row: merged, dirty: dirty, clean: Set(outcome.apply.keys)))
+                writes.append(SyncRowWrite(key: key, row: merged, dirty: dirty, clean: Set(outcome.apply.keys),
+                                           inbound: change.clocks))
                 if outcome.changesLocalRow { changed.insert(key) }
             }
             pageWrites.append(writes)
@@ -314,7 +336,7 @@ final class SyncSession {
                 }
                 if !outcome.adoptClock.isEmpty {
                     let merged = SyncFieldMerge.applying(outcome, to: local, newClock: clock.next)
-                    writes.append(SyncRowWrite(key: key, row: merged, dirty: [], clean: []))
+                    writes.append(SyncRowWrite(key: key, row: merged, dirty: [], clean: [], inbound: change.clocks))
                 }
             }
             for change in page.changes {

@@ -30426,6 +30426,384 @@
           }
         }
       }
+    },
+    "settings.cloudSync.title": {
+      "comment": "Settings row that opens Settings → Sync. Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronização"
+          }
+        }
+      }
+    },
+    "cloudSync.header.title": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronização"
+          }
+        }
+      }
+    },
+    "cloudSync.intro": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your data stays on this phone. Nituva keeps a copy in your own cloud, so your other devices get it too. You can turn on one cloud or both."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus dados ficam neste celular. O Nituva guarda uma cópia na sua própria nuvem, para seus outros aparelhos também receberem. Você pode ligar uma nuvem ou as duas."
+          }
+        }
+      }
+    },
+    "cloudSync.section.clouds": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clouds"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuvens"
+          }
+        }
+      }
+    },
+    "cloudSync.footer": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If one cloud fails, Nituva keeps syncing with the other one and tries the failed one again later."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se uma nuvem falhar, o Nituva continua sincronizando com a outra e tenta de novo mais tarde."
+          }
+        }
+      }
+    },
+    "cloudSync.connect": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectar"
+          }
+        }
+      }
+    },
+    "cloudSync.disconnect": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnect"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconectar"
+          }
+        }
+      }
+    },
+    "cloudSync.syncNow": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync now"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronizar agora"
+          }
+        }
+      }
+    },
+    "cloudSync.status.notConnected": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not connected"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não conectado"
+          }
+        }
+      }
+    },
+    "cloudSync.status.syncing": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syncing…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronizando…"
+          }
+        }
+      }
+    },
+    "cloudSync.status.synced": {
+      "comment": "%@ is a relative time, for example \"2 min ago\". Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synced %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronizado %@"
+          }
+        }
+      }
+    },
+    "cloudSync.status.waiting": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for the first sync"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando a primeira sincronização"
+          }
+        }
+      }
+    },
+    "cloudSync.disconnect.title": {
+      "comment": "%@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnect %@?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconectar %@?"
+          }
+        }
+      }
+    },
+    "cloudSync.disconnect.message": {
+      "comment": "%@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva stops syncing with %@. Your data stays on this phone and in the cloud."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Nituva para de sincronizar com %@. Seus dados continuam neste celular e na nuvem."
+          }
+        }
+      }
+    },
+    "cloudSync.connectFailed": {
+      "comment": "%@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not connect %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível conectar %@."
+          }
+        }
+      }
+    },
+    "sync.toast.rateLimited": {
+      "comment": "%1$@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ asked us to slow down. Trying again in %2$ld min."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %1$@ pediu para ir mais devagar. Nova tentativa em %2$ld min."
+          }
+        }
+      }
+    },
+    "sync.toast.signedOut.icloud": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to iCloud to keep syncing."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entre no iCloud para continuar sincronizando."
+          }
+        }
+      }
+    },
+    "sync.toast.signedOut.drive": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Google sign-in expired. Connect again in Settings → Sync."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu login do Google expirou. Conecte de novo em Configurações → Sincronização."
+          }
+        }
+      }
+    },
+    "sync.toast.storageFull": {
+      "comment": "%@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ storage is full. Sync with it is paused."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O armazenamento do %@ está cheio. A sincronização com ele está pausada."
+          }
+        }
+      }
+    },
+    "sync.toast.offline": {
+      "comment": "%@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No internet. %@ will sync later."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem internet. O %@ sincroniza mais tarde."
+          }
+        }
+      }
+    },
+    "sync.toast.failed": {
+      "comment": "%@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sync failed. Trying again later."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falha ao sincronizar com o %@. Nova tentativa mais tarde."
+          }
+        }
+      }
     }
   },
   "version": "1.1"

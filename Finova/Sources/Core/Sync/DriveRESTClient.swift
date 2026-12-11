@@ -13,7 +13,13 @@ import UIKit
 final class DriveRESTClient: DriveAPI, @unchecked Sendable {
     static let scope = "https://www.googleapis.com/auth/drive.appdata"
     /// The whole wait for "slow down" answers in one sync run.
-    static let waitBudget: TimeInterval = 300
+    static let defaultWaitBudget: TimeInterval = 300
+    /// Shorter with two clouds: a long wait is left for later and the other cloud goes on.
+    var waitBudget: TimeInterval {
+        get { lock.withLock { budget } }
+        set { lock.withLock { budget = newValue } }
+    }
+    private var budget = DriveRESTClient.defaultWaitBudget
 
     private let session: URLSession
     private let lock = NSLock()
@@ -108,7 +114,7 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
             guard slowDown else { throw DriveSyncError.http(code, body) }
             let retryAfter = (result.1 as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
             let delay = min(max(retryAfter ?? 5, 1), 60)
-            let allowed = lock.withLock { waited + delay <= Self.waitBudget }
+            let allowed = lock.withLock { waited + delay <= budget }
             guard allowed, lock.withLock({ shouldKeepWaiting }()) else { throw DriveSyncError.http(code, body) }
             logWarning("[Sync] Google Drive asked to wait \(Int(delay)) s")
             var left = delay

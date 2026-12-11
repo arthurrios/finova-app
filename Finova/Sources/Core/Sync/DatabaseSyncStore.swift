@@ -13,6 +13,13 @@
 //    file writes the arriving clocks itself, in the same transaction as the rows and the pull token.
 //  - Fields and tables this app does not know are kept in `SyncExtraFields` and sent again.
 //  - Only rows of the signed-in account (`user_id`) are read, counted or sent (case C12).
+//  - One store per cloud (`place`). Since 2026-12-11 a device may sync with iCloud AND Google Drive.
+//    `SyncSent (tbl, uuid, field, place, clock)` holds the newest clock each cloud has of a field.
+//    A field is unsent to a cloud while that cloud holds no clock as new as the field's. What
+//    arrives from one cloud is recorded for that cloud only, so the other cloud gets it too.
+//    `SyncFieldState.dirty` keeps its old meaning: 1 = no cloud has this clock yet.
+//  - Inbound pages are written in short transactions (`writeBatchSize` rows), so a UI write never
+//    waits long behind a big download. The pull position moves only with a page's last batch.
 //
 
 import Foundation
@@ -29,6 +36,12 @@ enum SyncStoreError: Error, CustomStringConvertible {
 
 final class DatabaseSyncStore: SyncLocalStore {
     let account: String
+    /// The cloud this store reads and sends for.
+    let place: SyncPlace
+    /// Rows per write transaction while applying inbound changes.
+    var writeBatchSize = 50
+    /// The longest a write transaction of this store held the database, in seconds (tests, logs).
+    private(set) var longestWriteHold: TimeInterval = 0
     private let db: DBHelper
     private let backup: (String) -> Bool
     private let now: () -> Date
@@ -45,12 +58,13 @@ final class DatabaseSyncStore: SyncLocalStore {
         "budget_allocations", "currency_budget_allocations", "transactions", "wallet_entries",
     ]
 
-    init(db: DBHelper, account: String,
+    init(db: DBHelper, account: String, place: SyncPlace = .icloud,
          backup: ((String) -> Bool)? = nil,
          now: @escaping () -> Date = Date.init,
          settingsApplied: ((String) -> Void)? = nil) {
         self.db = db
         self.account = account
+        self.place = place
         self.now = now
         self.settingsApplied = settingsApplied ?? { account in
             guard SyncedSettings.applyToDefaults(uid: account, db: db) else { return }
@@ -68,11 +82,97 @@ final class DatabaseSyncStore: SyncLocalStore {
                 PRIMARY KEY (tbl, uuid, field)
             ) WITHOUT ROWID;
             """, [])
+        Self.createSentTable(db)
+        Self.migrateToPerPlace(db: db, legacyPlace: SyncPlace.legacy)
+    }
+
+    // MARK: - Per-cloud sent marks
+
+    static func createSentTable(_ db: DBHelper) {
+        db.runStatement("""
+            CREATE TABLE IF NOT EXISTS SyncSent (
+                tbl TEXT NOT NULL,
+                uuid TEXT NOT NULL,
+                field TEXT NOT NULL,
+                place TEXT NOT NULL,
+                clock TEXT NOT NULL,
+                PRIMARY KEY (tbl, uuid, field, place)
+            ) WITHOUT ROWID;
+            """, [])
+    }
+
+    private static let perPlaceMigrationKey = "sync_per_place_v1"
+
+    /// Once per database: the single-cloud state becomes the state of the cloud the device used.
+    /// Every clock that cloud took (`dirty = 0`) is recorded as sent to it, and its pull position
+    /// and "read in full" mark move to its own keys. Nothing is sent again, nothing is read again.
+    static func migrateToPerPlace(db: DBHelper, legacyPlace: SyncPlace) {
+        guard db.queryRows("SELECT value FROM SyncState WHERE key = ?;", [perPlaceMigrationKey]).first == nil else { return }
+        do {
+            try db.inTransaction {
+                guard db.runStatement("""
+                    INSERT OR IGNORE INTO SyncSent (tbl, uuid, field, place, clock)
+                    SELECT tbl, uuid, field, ?, clock FROM SyncFieldState WHERE dirty = 0;
+                    """, [legacyPlace.rawValue]) else { throw SyncStoreError.writeFailed("migrate sent") }
+                for name in ["pull_token", "first_pull_done"] {
+                    // "sync_pull_token:<account>" -> "sync_pull_token@icloud:<account>"
+                    let old = "sync_\(name)"
+                    guard db.runStatement("""
+                        UPDATE OR IGNORE SyncState SET key = ? || substr(key, ?)
+                         WHERE substr(key, 1, ?) = ?;
+                        """, ["\(old)@\(legacyPlace.rawValue)", old.count + 1, old.count + 1, old + ":"]) else {
+                        throw SyncStoreError.writeFailed("migrate \(name)")
+                    }
+                }
+                guard db.runStatement("INSERT OR REPLACE INTO SyncState (key, value) VALUES (?, '1');",
+                                      [perPlaceMigrationKey]) else { throw SyncStoreError.writeFailed("migrate flag") }
+            }
+            logInfo("[Sync] Sync state moved to per-cloud marks (\(legacyPlace.rawValue))")
+        } catch {
+            logError("[Sync] Per-cloud migration failed, will retry: \(error)")
+        }
+    }
+
+    /// Fields this store's cloud does not hold yet. A field no cloud took (`dirty = 1`) is unsent
+    /// everywhere; a field some cloud took is unsent to every other cloud until it takes it too.
+    /// A clean field no cloud is on record for (a local template, a seeded default) is not sent.
+    private var unsentSQL: String {
+        """
+        FROM SyncFieldState s
+        WHERE (s.dirty = 1 OR EXISTS (SELECT 1 FROM SyncSent a
+                                       WHERE a.tbl = s.tbl AND a.uuid = s.uuid AND a.field = s.field))
+          AND NOT EXISTS (SELECT 1 FROM SyncSent x
+                           WHERE x.tbl = s.tbl AND x.uuid = s.uuid AND x.field = s.field
+                             AND x.place = '\(place.rawValue)' AND x.clock >= s.clock)
+        """
+    }
+
+    /// Records that this store's cloud holds `clock` (or newer) for the field.
+    private func noteSent(table: String, id: String, field: String, clock: HybridLogicalClock) throws {
+        guard db.runStatement("""
+            INSERT INTO SyncSent (tbl, uuid, field, place, clock) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (tbl, uuid, field, place) DO UPDATE SET clock = MAX(SyncSent.clock, excluded.clock);
+            """, [table, id, field, place.rawValue, clock.description]) else {
+            throw SyncStoreError.writeFailed("sent mark \(table).\(field)")
+        }
+    }
+
+    /// The cloud holds these clocks of the row. `*` ("every field, at this clock") counts as held
+    /// when the cloud holds every field of the row at least as new.
+    private func noteCloudHas(_ key: SyncRowKey, _ clocks: [String: HybridLogicalClock], rowFields: Set<String>) throws {
+        for (field, clock) in clocks {
+            try noteSent(table: key.table, id: key.id, field: field, clock: clock)
+        }
+        if !rowFields.isEmpty, rowFields.isSubset(of: clocks.keys), let oldest = rowFields.compactMap({ clocks[$0] }).min() {
+            try noteSent(table: key.table, id: key.id, field: SyncFieldClocks.allFieldsMarker, clock: oldest)
+        }
     }
 
     // MARK: - State
 
     private func stateKey(_ name: String) -> String { "sync_\(name):\(account)" }
+    /// The key of a per-cloud value: "sync_pull_token@drive:<account>".
+    private func placeKey(_ name: String, _ place: SyncPlace) -> String { "\(name)@\(place.rawValue)" }
 
     private func state(_ name: String) -> String? {
         db.queryRows("SELECT value FROM SyncState WHERE key = ?;", [stateKey(name)]).first?["value"] as? String
@@ -88,8 +188,12 @@ final class DatabaseSyncStore: SyncLocalStore {
         if !ok { throw SyncStoreError.writeFailed("state \(name)") }
     }
 
-    var firstPullDone: Bool { state("first_pull_done") == "1" }
-    var pullToken: String? { state("pull_token") }
+    var firstPullDone: Bool { state(placeKey("first_pull_done", place)) == "1" }
+    var anyPlacePulled: Bool { SyncPlace.allCases.contains { state(placeKey("first_pull_done", $0)) == "1" } }
+    var pullToken: String? { state(placeKey("pull_token", place)) }
+
+    /// Forgets this cloud's pull position (the next pull starts from the beginning).
+    private func clearPullToken(_ place: SyncPlace) throws { try setState(placeKey("pull_token", place), nil) }
 
     // MARK: - Columns
 
@@ -221,37 +325,63 @@ final class DatabaseSyncStore: SyncLocalStore {
         let ordered = writes.sorted {
             (Self.applyOrder.firstIndex(of: $0.key.table) ?? Int.max) < (Self.applyOrder.firstIndex(of: $1.key.table) ?? Int.max)
         }
+        // Short transactions: a UI write waits at most one batch. Writing a batch twice (the app
+        // stopped before the last one) changes nothing: equal clocks merge to the same row.
+        let size = max(1, writeBatchSize)
+        var start = 0
+        repeat {
+            let end = min(start + size, ordered.count)
+            let isLast = end == ordered.count
+            try commitBatch(Array(ordered[start..<end]), pullToken: isLast ? pullToken : nil,
+                            firstPullDone: isLast && firstPullDone, isLast: isLast)
+            start = end
+            // The database lock is not fair: taken back at once, a waiting UI write never gets in.
+            // Hand it over to every waiting writer before the next batch.
+            if !isLast { db.yieldToWaitingWriters() }
+        } while start < ordered.count
+        TransactionRepository.invalidateCache()
+        if writes.contains(where: { $0.key.table == "settings" && !$0.cloudClocksOnly }) {
+            settingsApplied(account)
+        }
+    }
+
+    private func commitBatch(_ batch: [SyncRowWrite], pullToken: String?, firstPullDone: Bool, isLast: Bool) throws {
+        let started = Date()
+        defer { longestWriteHold = max(longestWriteHold, Date().timeIntervalSince(started)) }
         try db.inTransaction {
             guard db.runStatement("UPDATE SyncClock SET applying = 1 WHERE id = 1;", []) else {
                 throw SyncStoreError.writeFailed("applying flag")
             }
             do {
-                for write in ordered { try apply(write) }
-                db.resolveUuidForeignKeys()
-                db.runStatement("""
-                    UPDATE WalletEntries
-                       SET split_of_tx_id = (SELECT t.id FROM Transactions t WHERE t.uuid = WalletEntries.split_of_tx_uuid)
-                     WHERE split_of_tx_uuid IS NOT NULL
-                       AND EXISTS (SELECT 1 FROM Transactions t WHERE t.uuid = WalletEntries.split_of_tx_uuid)
-                       AND split_of_tx_id IS NOT (SELECT t.id FROM Transactions t WHERE t.uuid = WalletEntries.split_of_tx_uuid);
-                    """, [])
-                advanceLocalClock(past: writes.flatMap { $0.row.clocks.values })
-                try setState("pull_token", pullToken)
-                if firstPullDone { try setState("first_pull_done", "1") }
+                for write in batch { try apply(write) }
+                if isLast {
+                    // Whole-table passes: once per page, after its last batch.
+                    db.resolveUuidForeignKeys()
+                    db.runStatement("""
+                        UPDATE WalletEntries
+                           SET split_of_tx_id = (SELECT t.id FROM Transactions t WHERE t.uuid = WalletEntries.split_of_tx_uuid)
+                         WHERE split_of_tx_uuid IS NOT NULL
+                           AND EXISTS (SELECT 1 FROM Transactions t WHERE t.uuid = WalletEntries.split_of_tx_uuid)
+                           AND split_of_tx_id IS NOT (SELECT t.id FROM Transactions t WHERE t.uuid = WalletEntries.split_of_tx_uuid);
+                        """, [])
+                }
+                advanceLocalClock(past: batch.filter { !$0.cloudClocksOnly }.flatMap { $0.row.clocks.values })
+                if let pullToken { try setState(placeKey("pull_token", place), pullToken) }
+                if firstPullDone { try setState(placeKey("first_pull_done", place), "1") }
             } catch {
                 db.runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", [])
                 throw error
             }
             db.runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", [])
         }
-        TransactionRepository.invalidateCache()
-        if writes.contains(where: { $0.key.table == "settings" }) {
-            settingsApplied(account)
-        }
     }
 
     private func apply(_ write: SyncRowWrite) throws {
         let key = write.key
+        if write.cloudClocksOnly {
+            try noteCloudHas(key, write.inbound, rowFields: Set(write.row.values.keys))
+            return
+        }
         var extras: [String: SyncValue] = [:]
 
         if let table = table(key.table) {
@@ -309,6 +439,9 @@ final class DatabaseSyncStore: SyncLocalStore {
                 """, [key.table, key.id, field, clock.description, dirty, dirty]) else {
                 throw SyncStoreError.writeFailed("clock \(key.table).\(field)")
             }
+        }
+        if !write.inbound.isEmpty {
+            try noteCloudHas(key, write.inbound, rowFields: Set(write.row.values.keys))
         }
     }
 
@@ -404,7 +537,7 @@ final class DatabaseSyncStore: SyncLocalStore {
             db.deriveUuidForeignKeys()
         }
         pruneOrphanClocks()
-        let keys = db.queryRows("SELECT DISTINCT tbl, uuid FROM SyncFieldState WHERE dirty = 1;", [])
+        let keys = db.queryRows("SELECT DISTINCT s.tbl AS tbl, s.uuid AS uuid \(unsentSQL);", [])
         return keys.compactMap { entry -> SyncChange? in
             guard let tbl = entry["tbl"] as? String, let uuid = entry["uuid"] as? String,
                   let row = row(SyncRowKey(table: tbl, id: uuid)) else { return nil }
@@ -428,10 +561,10 @@ final class DatabaseSyncStore: SyncLocalStore {
                                     WHERE d.tbl = s.tbl AND d.uuid = s.uuid AND d.field = ?)
                    AND NOT EXISTS (SELECT 1 FROM SyncExtraFields e WHERE e.tbl = s.tbl AND e.uuid = s.uuid)
                 """
-            let before = dirtyFieldCount()
+            let before = rawDirtyCount()
             db.runStatement("DELETE FROM SyncFieldState WHERE tbl = ? AND uuid IN (\(orphan));",
                             [table.wire, table.wire, syncDeletedField])
-            removed += before - dirtyFieldCount()
+            removed += before - rawDirtyCount()
         }
         if removed > 0 { logInfo("[Sync] Removed \(removed) clocks of rows that no longer exist") }
     }
@@ -478,8 +611,13 @@ final class DatabaseSyncStore: SyncLocalStore {
     }
 
     func markSent(_ changes: [SyncChange]) throws {
+        let started = Date()
+        defer { longestWriteHold = max(longestWriteHold, Date().timeIntervalSince(started)) }
         try db.inTransaction {
             for change in changes {
+                // This cloud holds what was sent. `dirty` below means "no cloud has it".
+                try noteCloudHas(SyncRowKey(table: change.table, id: change.id), change.clocks,
+                                 rowFields: Set(change.clocks.keys))
                 for (field, clock) in change.clocks {
                     guard db.runStatement("""
                         UPDATE SyncFieldState SET dirty = 0
@@ -516,25 +654,60 @@ final class DatabaseSyncStore: SyncLocalStore {
                     }
                 }
             }
-            try setState("pull_token", nil)
+            for place in SyncPlace.allCases { try clearPullToken(place) }
         }
     }
 
-    /// The cloud lost its copy (zone deleted): send every row again with the clocks it has, and
-    /// pull from the start. No clock changes, so no device's newer edit loses.
+    /// This store's cloud lost its copy (zone deleted): send every row to it again with the clocks
+    /// it has, and pull it from the start. No clock changes, so no device's newer edit loses. The
+    /// other cloud keeps its marks: it still holds its copy.
     func markAllForResend() throws {
         try db.inTransaction {
-            guard db.runStatement("UPDATE SyncFieldState SET dirty = 1;", []) else {
+            guard db.runStatement("DELETE FROM SyncSent WHERE place = ?;", [place.rawValue]) else {
                 throw SyncStoreError.writeFailed("resend")
             }
-            try setState("pull_token", nil)
+            // A field no other cloud holds is now held by none: back to "no cloud has it".
+            guard db.runStatement("""
+                UPDATE SyncFieldState SET dirty = 1
+                 WHERE NOT EXISTS (SELECT 1 FROM SyncSent a
+                                    WHERE a.tbl = SyncFieldState.tbl AND a.uuid = SyncFieldState.uuid
+                                      AND a.field = SyncFieldState.field);
+                """, []) else {
+                throw SyncStoreError.writeFailed("resend")
+            }
+            try clearPullToken(place)
+        }
+    }
+
+    /// The user disconnected this cloud: forget its pull position, its "read in full" mark and
+    /// what it holds, so a later connect reads it again and sends what it lacks. Local data stays.
+    func forgetPlace() throws {
+        try db.inTransaction {
+            guard db.runStatement("DELETE FROM SyncSent WHERE place = ?;", [place.rawValue]) else {
+                throw SyncStoreError.writeFailed("forget place")
+            }
+            guard db.runStatement("""
+                UPDATE SyncFieldState SET dirty = 1
+                 WHERE NOT EXISTS (SELECT 1 FROM SyncSent a
+                                    WHERE a.tbl = SyncFieldState.tbl AND a.uuid = SyncFieldState.uuid
+                                      AND a.field = SyncFieldState.field);
+                """, []) else {
+                throw SyncStoreError.writeFailed("forget place")
+            }
+            try clearPullToken(place)
+            try setState(placeKey("first_pull_done", place), nil)
         }
     }
 
     // MARK: - Debug
 
-    /// Fields not sent yet, for the sync status line and the debug dump.
+    /// Fields this store's cloud does not hold yet, for the sync status line and the debug dump.
     func dirtyFieldCount() -> Int {
+        db.queryRows("SELECT COUNT(*) AS n \(unsentSQL);", []).first?["n"] as? Int ?? 0
+    }
+
+    /// Fields no cloud holds yet.
+    private func rawDirtyCount() -> Int {
         db.queryRows("SELECT COUNT(*) AS n FROM SyncFieldState WHERE dirty = 1;", []).first?["n"] as? Int ?? 0
     }
 

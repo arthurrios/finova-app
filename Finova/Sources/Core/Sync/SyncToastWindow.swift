@@ -29,6 +29,7 @@ final class SyncToastWindow {
         case .syncing: break
         case .synced: hide(after: 2)
         case .failed: hide(after: 4)
+        case .problem: hide(after: 6)
         }
     }
 
@@ -64,6 +65,7 @@ final class SyncToastWindow {
         root.view.addSubview(pill)
         NSLayoutConstraint.activate([
             pill.centerXAnchor.constraint(equalTo: root.view.centerXAnchor),
+            pill.leadingAnchor.constraint(greaterThanOrEqualTo: root.view.leadingAnchor, constant: Metrics.spacing4),
             pill.topAnchor.constraint(equalTo: root.view.safeAreaLayoutGuide.topAnchor, constant: Metrics.spacing2),
         ])
         pill.alpha = 0
@@ -83,7 +85,8 @@ private final class PassThroughWindow: UIWindow {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
 }
 
-private final class SyncToastPill: UIView {
+/// Internal (not private) so the screenshot test can draw it on the Sync screen.
+final class SyncToastPill: UIView {
     private let background: UIVisualEffectView
     private let icon = UIImageView()
     private let label = UILabel()
@@ -111,6 +114,9 @@ private final class SyncToastPill: UIView {
         icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
         label.font = Fonts.textSM.font
         label.adjustsFontForContentSizeCategory = true
+        // A problem toast is a sentence: it wraps instead of running off the screen.
+        label.numberOfLines = 0
+        label.lineBreakMode = .byWordWrapping
 
         let stack = UIStackView(arrangedSubviews: [icon, label])
         stack.axis = .horizontal
@@ -126,6 +132,7 @@ private final class SyncToastPill: UIView {
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),
             heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
+            widthAnchor.constraint(lessThanOrEqualToConstant: 340),
         ])
         isAccessibilityElement = true
         accessibilityTraits = .updatesFrequently
@@ -135,7 +142,7 @@ private final class SyncToastPill: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        background.layer.cornerRadius = bounds.height / 2
+        background.layer.cornerRadius = min(bounds.height / 2, 22)
     }
 
     func apply(_ state: SyncToastState) {
@@ -158,6 +165,10 @@ private final class SyncToastPill: UIView {
         case .failed:
             icon.image = UIImage(systemName: "exclamationmark.icloud")
             label.text = "sync.toast.error".localized
+            color = Colors.mainRed
+        case .problem(let text):
+            icon.image = UIImage(systemName: "exclamationmark.icloud")
+            label.text = text
             color = Colors.mainRed
         }
         icon.tintColor = color
