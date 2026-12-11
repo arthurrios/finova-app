@@ -19,6 +19,78 @@
         }
       }
     },
+    "liveSync.step.checking": {
+      "comment": "Sync Live Activity: a second cloud's first read (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferindo…"
+          }
+        }
+      }
+    },
+    "liveSync.step.cloudDone": {
+      "comment": "Sync Live Activity: one cloud's row (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Up to date"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em dia"
+          }
+        }
+      }
+    },
+    "liveSync.step.cloudFailed": {
+      "comment": "Sync Live Activity: one cloud's row (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped. Tries again later."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parou. Tenta de novo depois."
+          }
+        }
+      }
+    },
+    "liveSync.step.waiting": {
+      "comment": "Sync Live Activity: one cloud's row (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for its turn"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando a vez"
+          }
+        }
+      }
+    },
     "liveSync.title.first": {
       "comment": "Live Activity title: the device's first sync",
       "extractionState": "manual",

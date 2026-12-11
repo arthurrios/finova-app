@@ -30481,6 +30481,96 @@
         }
       }
     },
+    "cloudSync.progress.checking": {
+      "comment": "Per-cloud sync progress: a second cloud's first read (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferindo…"
+          }
+        }
+      }
+    },
+    "cloudSync.progress.connecting": {
+      "comment": "Per-cloud sync progress (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectando…"
+          }
+        }
+      }
+    },
+    "cloudSync.progress.receiving": {
+      "comment": "Per-cloud sync progress (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ items received"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ itens recebidos"
+          }
+        }
+      }
+    },
+    "cloudSync.progress.saving": {
+      "comment": "Per-cloud sync progress (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving %1$@ of %2$@ on this phone"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvando %1$@ de %2$@ neste celular"
+          }
+        }
+      }
+    },
+    "cloudSync.progress.sending": {
+      "comment": "Per-cloud sync progress (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending %1$@ of %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviando %1$@ de %2$@"
+          }
+        }
+      }
+    },
     "cloudSync.section.clouds": {
       "comment": "Both-at-once sync (2026-12-11)",
       "extractionState": "manual",
@@ -30549,6 +30639,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Desconectar"
+          }
+        }
+      }
+    },
+    "cloudSync.status.queued": {
+      "comment": "Per-cloud sync progress (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for its turn"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando a vez"
           }
         }
       }
