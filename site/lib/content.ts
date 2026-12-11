@@ -160,9 +160,9 @@ const pt = {
   },
   download: {
     title: 'Comece pelo mês que vem',
-    body: 'Na App Store para iPhone, iPad e iPhone Duo. Android em breve.',
+    body: 'Na App Store para iPhone, iPad e iPhone Duo. Android em teste fechado.',
     cta: 'Baixar na App Store',
-    android: 'Android em breve',
+    android: 'Android: entre no teste',
   },
   footer: {
     privacy: 'Política de privacidade',
@@ -316,9 +316,9 @@ const en: Dict = {
   },
   download: {
     title: 'Start with next month',
-    body: 'On the App Store for iPhone, iPad and iPhone Duo. Android is coming soon.',
+    body: 'On the App Store for iPhone, iPad and iPhone Duo. Android is in a closed test.',
     cta: 'Download on the App Store',
-    android: 'Android coming soon',
+    android: 'Android: join the test',
   },
   footer: {
     privacy: 'Privacy policy',

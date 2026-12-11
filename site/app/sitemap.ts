@@ -12,5 +12,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
       url: `${SITE_URL}/${l}/your-data`, changeFrequency: 'monthly' as const, priority: 0.7,
       alternates: { languages: { 'pt-BR': `${SITE_URL}/pt/your-data`, en: `${SITE_URL}/en/your-data` } },
     })),
+    ...(['pt', 'en'] as const).map((l) => ({
+      url: `${SITE_URL}/${l}/android`, changeFrequency: 'monthly' as const, priority: 0.6,
+      alternates: { languages: { 'pt-BR': `${SITE_URL}/pt/android`, en: `${SITE_URL}/en/android` } },
+    })),
   ];
 }

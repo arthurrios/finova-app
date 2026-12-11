@@ -40,7 +40,7 @@ export function Download({ d, screen = 'installments' }: { d: Dict; screen?: str
           <p className="lead">{d.download.body}</p>
           <div className="download-actions">
             <a className="btn btn-light" href={APP_STORE_URL}><AppleLogo className="apple" />{d.download.cta}</a>
-            <span className="download-soon">{d.download.android}</span>
+            <span className="download-soon"><a href={`/${d.lang}/android`}>{d.download.android}</a></span>
           </div>
         </div>
         <div className="download-stage" ref={stage}>
