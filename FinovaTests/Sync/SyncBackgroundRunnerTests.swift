@@ -108,7 +108,43 @@ final class SyncBackgroundRunnerTests: XCTestCase {
         XCTAssertGreaterThan(seen[2], seen[1], "downloading still moves without a known total")
     }
 
+    func testResumeTaskRunsOnlyAfterASignedInScreenAndBeforeAnyOtherScreen() {
+        XCTAssertTrue(SyncBackgroundPolicy.resumeMayRun(
+            inResumeTask: true, lastScreenWasSignedIn: true, screenShownWithoutSession: false),
+            "background launch after the dashboard: runs, even if iOS connected a scene")
+        XCTAssertFalse(SyncBackgroundPolicy.resumeMayRun(
+            inResumeTask: true, lastScreenWasSignedIn: false, screenShownWithoutSession: false),
+            "last screen was the login or a logout")
+        XCTAssertFalse(SyncBackgroundPolicy.resumeMayRun(
+            inResumeTask: true, lastScreenWasSignedIn: true, screenShownWithoutSession: true),
+            "the app came to the front on the splash or login in this launch")
+        XCTAssertFalse(SyncBackgroundPolicy.resumeMayRun(
+            inResumeTask: false, lastScreenWasSignedIn: true, screenShownWithoutSession: false),
+            "only the resume task may run without a screen")
+    }
+
     // MARK: Runner
+
+    func testPanelShowsWhichPathKeptEachRunAlive() {
+        let system = FakeSystem()
+        let (runner, _) = makeRunner(system)
+        runner.protect(title: "t", userStarted: true) { SyncBackgroundOutcome() }
+        runner.protect(title: "t", userStarted: false) { self.unfinished }
+        XCTAssertEqual(runner.lastPath, "you started: continued started; automatic: short + resume",
+                       "the automatic run after a lock does not hide the user's run")
+
+        let refused = FakeSystem()
+        refused.submitFails = true
+        let (runner2, _) = makeRunner(refused)
+        runner2.protect(title: "t", userStarted: true) { SyncBackgroundOutcome() }
+        XCTAssertTrue(runner2.lastPath.hasPrefix("you started: continued refused"), runner2.lastPath)
+
+        let late = FakeSystem()
+        late.launchAtOnce = false
+        let (runner3, _) = makeRunner(late)
+        runner3.protect(title: "t", userStarted: true) { SyncBackgroundOutcome() }
+        XCTAssertTrue(runner3.lastPath.hasPrefix("you started: continued not started by iOS"), runner3.lastPath)
+    }
 
     func testUserStartedRunGetsAContinuedTaskThatFollowsTheProgress() {
         let system = FakeSystem()
