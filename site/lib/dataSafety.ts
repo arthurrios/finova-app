@@ -122,8 +122,8 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
       contact: 'Ficou alguma dúvida? Escreva para',
       items: [
         ['O PDF da fatura passa por algum servidor?', 'Não. A importação de PDF chega na versão 2.0. O arquivo é aberto e lido no próprio aparelho. Ele não é enviado para nós nem para outra empresa.'],
-        // NEEDS LAWYER REVIEW (2026-12-10): "do not sell" claim; AdMob ads may count as sale/sharing under US state laws.
-        ['O Nituva vende meus dados?', 'Não. Não vendemos nem alugamos dados de ninguém. Seus dados financeiros nunca chegam aos anúncios.'],
+        // NEEDS LAWYER REVIEW (2026-12-11): narrowed to financial data on Arthur's call; AdMob still gets device data (section 3).
+        ['O Nituva vende meus dados?', 'Nunca vendemos seus dados financeiros. Eles ficam no seu aparelho e nunca chegam aos anúncios.'],
         ['E se eu perder o telefone?', (SYNC_LIVE ? 'No iPhone, se o Backup do iCloud estiver ligado, o iOS guarda os dados do app nesse backup. No Android, hoje os dados do Nituva não entram no backup do Google. A sincronização na sua nuvem, do Nituva Plus, resolve isso nos dois.' : 'No iPhone, se o Backup do iCloud estiver ligado, o iOS guarda os dados do app nesse backup. No Android, hoje os dados do Nituva não entram no backup do Google. A sincronização na sua nuvem, que chega em breve no Nituva Plus, resolve isso nos dois.')],
         ['Por que preciso de uma conta?', 'A conta separa os seus dados financeiros dos de outras pessoas que usem o mesmo aparelho. O login fica com o Google (Firebase). Seus lançamentos, não.'],
         ['Como apago minha conta?', 'Nos Ajustes do app, ou pela página Excluir conta. A política de privacidade diz exatamente o que é apagado.'],
@@ -178,8 +178,8 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
       contact: 'Still have a question? Write to',
       items: [
         ['Does my statement PDF go through a server?', 'No. PDF import comes in version 2.0. The file is opened and read on the device itself. It is not sent to us or to any other company.'],
-        // NEEDS LAWYER REVIEW (2026-12-10): "do not sell" claim; AdMob ads may count as sale/sharing under US state laws.
-        ['Does Nituva sell my data?', 'No. We do not sell or rent anyone’s data. Your financial data never reaches the ads.'],
+        // NEEDS LAWYER REVIEW (2026-12-11): narrowed to financial data on Arthur's call; AdMob still gets device data (section 3).
+        ['Does Nituva sell my data?', 'We never sell your financial data. It stays on your device and never reaches the ads.'],
         ['What if I lose my phone?', (SYNC_LIVE ? 'On iPhone, if iCloud Backup is on, iOS keeps the app’s data in that backup. On Android, Nituva’s data is not in Google’s backup today. Sync to your own cloud, with Nituva Plus, solves this on both.' : 'On iPhone, if iCloud Backup is on, iOS keeps the app’s data in that backup. On Android, Nituva’s data is not in Google’s backup today. Sync to your own cloud, coming soon with Nituva Plus, solves this on both.')],
         ['Why do I need an account?', 'The account keeps your financial data apart from other people who use the same device. Your sign-in is held by Google (Firebase). Your entries are not.'],
         ['How do I delete my account?', 'In the app’s Settings, or on the Delete account page. The privacy policy says exactly what is deleted.'],

@@ -39,7 +39,6 @@ const en: Policy = {
       title: '1. Introduction',
       blocks: [
         { t: 'p', text: 'Nituva (formerly Finova) is a personal finance app for iPhone, iPad and Android. This policy explains what information the app handles, where it is kept, who receives it and what you can do about it.' },
-        // NEEDS LAWYER REVIEW (2026-12-10): "do not sell" claim; AdMob ads may count as sale/sharing under US state laws.
         { t: 'p', text: 'In short: your financial data stays on your device. We do not send it to our servers, because we have none for it, and we never sell it. To sign in, send notifications, show ads and look up exchange rates, the app uses a few outside services, listed below.' },
       ],
     },
@@ -92,8 +91,8 @@ const en: Policy = {
     {
       title: '5. Sharing',
       blocks: [
-        // NEEDS LAWYER REVIEW (2026-12-10): "do not sell" claim; AdMob ads may count as sale/sharing under US state laws.
-        { t: 'p', text: 'We do not sell or rent your information. Only these services receive the information described in section 3:' },
+        // NEEDS LAWYER REVIEW (2026-12-11): narrowed to financial data on Arthur's call; AdMob still gets device data (section 3).
+        { t: 'p', text: 'We never sell or rent your financial data. Only these services receive the information described in section 3:' },
         { t: 'ul', items: [
           'Google: Firebase Authentication, Firebase Cloud Messaging, Firebase Remote Config, Google AdMob, Google Sign-In and Google Play (app updates on Android)',
           'Apple: Sign in with Apple and the App Store',
@@ -137,8 +136,8 @@ const en: Policy = {
       // "sharing" under the CPRA. Keep the 'do not sell or share' wording only if a lawyer agrees. Same for the pt copy.
       title: '10. California',
       blocks: [
-        // NEEDS LAWYER REVIEW (2026-12-10): "do not sell" claim; AdMob ads may count as sale/sharing under US state laws.
-        { t: 'p', text: 'We do not sell personal information and do not share it with third parties for their own direct marketing. If you live in California, you can ask us once a year, free of charge, for information about such sharing under Civil Code Section 1798.83.' },
+        // NEEDS LAWYER REVIEW (2026-12-11): narrowed to financial data on Arthur's call; AdMob still gets device data (section 3).
+        { t: 'p', text: 'We never sell your financial data. We do not share personal information with third parties for their own direct marketing. If you live in California, you can ask us once a year, free of charge, for information about such sharing under Civil Code Section 1798.83.' },
       ],
     },
     {
@@ -178,7 +177,6 @@ const pt: Policy = {
       title: '1. Introdução',
       blocks: [
         { t: 'p', text: 'O Nituva (antes Finova) é um app de finanças pessoais para iPhone, iPad e Android. Esta política explica quais informações o app usa, onde elas ficam, quem as recebe e o que você pode fazer.' },
-        // NEEDS LAWYER REVIEW (2026-12-10): "do not sell" claim; AdMob ads may count as sale/sharing under US state laws.
         { t: 'p', text: 'Em resumo: seus dados financeiros ficam no seu aparelho. Não enviamos esses dados para servidores nossos, porque não temos servidores para eles, e nunca os vendemos. Para entrar na conta, enviar notificações, mostrar anúncios e buscar cotações de moedas, o app usa alguns serviços de fora, listados abaixo.' },
       ],
     },
@@ -231,8 +229,8 @@ const pt: Policy = {
     {
       title: '5. Compartilhamento',
       blocks: [
-        // NEEDS LAWYER REVIEW (2026-12-10): "do not sell" claim; AdMob ads may count as sale/sharing under US state laws.
-        { t: 'p', text: 'Não vendemos nem alugamos suas informações. Só estes serviços recebem as informações descritas na seção 3:' },
+        // NEEDS LAWYER REVIEW (2026-12-11): narrowed to financial data on Arthur's call; AdMob still gets device data (section 3).
+        { t: 'p', text: 'Nunca vendemos nem alugamos seus dados financeiros. Só estes serviços recebem as informações descritas na seção 3:' },
         { t: 'ul', items: [
           'Google: Firebase Authentication, Firebase Cloud Messaging, Firebase Remote Config, Google AdMob, Login com Google e Google Play (atualizações do app no Android)',
           'Apple: Entrar com a Apple e App Store',
@@ -274,8 +272,8 @@ const pt: Policy = {
     {
       title: '10. Califórnia',
       blocks: [
-        // NEEDS LAWYER REVIEW (2026-12-10): "do not sell" claim; AdMob ads may count as sale/sharing under US state laws.
-        { t: 'p', text: 'Não vendemos informações pessoais e não as compartilhamos com terceiros para o marketing direto deles. Quem mora na Califórnia pode pedir, uma vez por ano e sem custo, informações sobre esse tipo de compartilhamento, conforme a Seção 1798.83 do Código Civil da Califórnia.' },
+        // NEEDS LAWYER REVIEW (2026-12-11): narrowed to financial data on Arthur's call; AdMob still gets device data (section 3).
+        { t: 'p', text: 'Nunca vendemos seus dados financeiros. Não compartilhamos informações pessoais com terceiros para o marketing direto deles. Quem mora na Califórnia pode pedir, uma vez por ano e sem custo, informações sobre esse tipo de compartilhamento, conforme a Seção 1798.83 do Código Civil da Califórnia.' },
       ],
     },
     {
