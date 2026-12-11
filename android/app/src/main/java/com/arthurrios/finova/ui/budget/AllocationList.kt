@@ -61,7 +61,7 @@ fun OffPlanRowView(spending: UnallocatedSpending, currencyCode: String, valuesHi
         category = spending.category,
         iconTint = FinovaColors.Gray500,
         subtitle = stringResource(R.string.alloc_unallocated_row),
-        subtitleColor = FinovaColors.Gray400,
+        subtitleColor = FinovaColors.Gray500,
         value = Money.compactMasked(spending.spent, currencyCode, valuesHidden),
         up = false,
         onClick = onClick,

@@ -11,6 +11,7 @@ protocol SettingsViewDelegate: AnyObject {
     func didTapDeleteAccount()
     func didTapNotifications()
     func didTapCurrency()
+    func didTapAppearance()
     func didToggleTagTranslation(_ isEnabled: Bool)
     func didTapDownloadTranslationLanguages()
     func didTapImportData()

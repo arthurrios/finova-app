@@ -98,6 +98,15 @@ struct AllCurrenciesMonth: Equatable, Identifiable {
     let segments: [Segment]
     /// Currencies with a budget or spending this month but no rate: left out of the totals.
     let missing: [String]
+    /// The `missing` currencies' figures in their own money. Their own line needs no rate.
+    var unconverted: [OwnFigures] = []
+
+    /// A currency's month in its own money, unconverted.
+    struct OwnFigures: Equatable {
+        let currency: String
+        let used: Int
+        let budget: Int
+    }
 
     var id: Int { monthAnchor }
 
@@ -114,6 +123,15 @@ struct AllCurrenciesMonth: Equatable, Identifiable {
     var isEmpty: Bool { segments.isEmpty && missing.isEmpty }
 
     func segment(_ currency: String) -> Segment? { segments.first { $0.currency == currency } }
+
+    /// A currency's used and budget in its own money, whether or not it had a rate. Nil when it had
+    /// nothing this month.
+    func ownFigures(_ currency: String) -> OwnFigures? {
+        if let segment = segment(currency) {
+            return OwnFigures(currency: currency, used: segment.usedOriginal, budget: segment.budgetOriginal)
+        }
+        return unconverted.first { $0.currency == currency }
+    }
 }
 
 struct AllCurrenciesBudgetSummary: Equatable {
@@ -162,6 +180,7 @@ struct AllCurrenciesBudgetSummary: Equatable {
         func month(_ anchor: Int, isForecast: Bool) -> AllCurrenciesMonth {
             var segments: [AllCurrenciesMonth.Segment] = []
             var missing: [String] = []
+            var unconverted: [AllCurrenciesMonth.OwnFigures] = []
             for item in ordered {
                 let figures: (used: Int, budget: Int)?
                 if isForecast {
@@ -173,6 +192,7 @@ struct AllCurrenciesBudgetSummary: Equatable {
                 guard let figures, figures.used > 0 || figures.budget > 0 else { continue }
                 guard let rate = rates.rate(for: item.currency, month: anchor) else {
                     missing.append(item.currency)
+                    unconverted.append(.init(currency: item.currency, used: figures.used, budget: figures.budget))
                     continue
                 }
                 segments.append(AllCurrenciesMonth.Segment(
@@ -183,7 +203,7 @@ struct AllCurrenciesBudgetSummary: Equatable {
             }
             return AllCurrenciesMonth(
                 monthAnchor: anchor, isForecast: isForecast, isCurrent: anchor == current,
-                segments: segments, missing: missing)
+                segments: segments, missing: missing, unconverted: unconverted)
         }
 
         self.init(

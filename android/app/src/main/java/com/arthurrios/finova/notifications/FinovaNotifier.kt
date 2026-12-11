@@ -21,7 +21,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Turns planned reminders into Android notifications and records each one in the history. */
-class FinovaNotifier(private val context: Context) {
+class FinovaNotifier(base: Context) {
+    /**
+     * Strings in the language the user picked for this app (Android 13+ per-app language), not
+     * the phone's: a worker's context can carry the system locale, which sent English reminders
+     * from the Portuguese app.
+     */
+    private val context: Context = inAppLanguage(base)
 
     fun send(planned: List<PlannedNotification>, currencyCode: String, history: NotificationHistoryStore) {
         if (planned.isEmpty()) return
@@ -94,14 +100,24 @@ class FinovaNotifier(private val context: Context) {
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java)
-        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, context.getString(R.string.notif_channel_name), NotificationManager.IMPORTANCE_DEFAULT),
-            )
-        }
+        // Created again every run: Android keeps the user's settings and only updates the name,
+        // so a language change also renames the channel.
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, context.getString(R.string.notif_channel_name), NotificationManager.IMPORTANCE_DEFAULT),
+        )
     }
 
     companion object {
+        /** [base] with the app's own language applied, when the user picked one. */
+        fun inAppLanguage(base: Context): Context {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return base
+            val locales = base.getSystemService(android.app.LocaleManager::class.java)?.applicationLocales
+            if (locales == null || locales.isEmpty) return base
+            val config = android.content.res.Configuration(base.resources.configuration)
+            config.setLocales(locales)
+            return base.createConfigurationContext(config)
+        }
+
         private const val CHANNEL_ID = "finova_reminders"
         const val EXTRA_NOTIFICATION_ID = "finova.notification.id"
         const val EXTRA_TARGET = "finova.notification.target"

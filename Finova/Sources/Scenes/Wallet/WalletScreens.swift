@@ -271,22 +271,23 @@ final class BalancesViewController: WalletScreenViewController {
     return total
   }
 
-  /// "mar/27" for the bubble over the slider's thumb; "Hoje" at the left end.
-  static func bubbleTitle(months: Int, now: Date = Date()) -> String {
-    guard months > 0 else { return "wallet.balances.asOfToday".localized }
+  /// The letter under a bar: the month's first letter ("M" for March), and "Today"'s for today.
+  static func barTitle(months: Int, now: Date = Date(), calendar: Calendar = .current) -> String {
+    guard months > 0 else { return String("wallet.balances.asOfToday".localized.prefix(1)).uppercased() }
     let f = DateFormatter()
     f.locale = Locale.current
-    f.dateFormat = "MMM/yy"
-    return f.string(from: readDate(projectionMonths: months, now: now))
-      .replacingOccurrences(of: ".", with: "").lowercased()
+    f.calendar = calendar
+    f.dateFormat = "MMMMM"
+    return f.string(from: readDate(projectionMonths: months, now: now, calendar: calendar)).uppercased()
   }
 
   private func makeTotalCard() -> BalancesTotalCard {
     if let totalCard { return totalCard }
     let card = BalancesTotalCard(
       caption: "wallet.balances.totalTitle".localized, noRateText: "wallet.balances.noRate".localized,
+      shortNote: "wallet.balances.estimateShort".localized,
       maxMonths: Self.maxAheadMonths,
-      monthTitle: { Self.aheadTitle(months: $0) }, bubbleTitle: { Self.bubbleTitle(months: $0) })
+      monthTitle: { Self.aheadTitle(months: $0) }, barTitle: { Self.barTitle(months: $0) })
     // On release the rows above follow too.
     card.onSelect = { [weak self] months in
       guard let self, months != self.aheadMonths else { return }
@@ -321,7 +322,7 @@ final class BalancesViewController: WalletScreenViewController {
       icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: service.mainCurrency)),
       title: "wallet.balances.main".localized,
       subtitle: service.mainCurrency,
-      amount: WalletText.main(main), chevron: true, action: open(nil))]
+      amount: WalletText.shown(WalletText.main(main)), chevron: true, action: open(nil))]
     var rateNote: String?
     var missingRate = false
     for group in service.balancesByCurrency(asOf: asOf) {
@@ -332,12 +333,13 @@ final class BalancesViewController: WalletScreenViewController {
         subtitle: several
           ? "wallet.balances.walletCount".localized(group.currency, group.wallets.count)
           : group.currency,
-        amount: WalletText.money(group.totalMinor, group.currency), chevron: true, action: open(group.wallets[0].uuid)))
+        amount: WalletText.shown(WalletText.money(group.totalMinor, group.currency)), chevron: true,
+        action: open(group.wallets[0].uuid)))
       if several {
         for w in group.wallets {
           rows.append(WalletViews.row(
             icon: nil, title: "    " + w.name, subtitle: nil,
-            amount: WalletText.money(service.balance(walletUuid: w.uuid, asOf: asOf), w.currency),
+            amount: WalletText.shown(WalletText.money(service.balance(walletUuid: w.uuid, asOf: asOf), w.currency)),
             chevron: true, background: Colors.gray200, action: open(w.uuid)))
         }
       }
@@ -365,7 +367,8 @@ final class BalancesViewController: WalletScreenViewController {
       let card = makeTotalCard()
       card.update(
         totals: totals, months: aheadMonths,
-        notes: [rateNote, "wallet.balances.estimateNote".localized].compactMap { $0 })
+        notes: [rateNote, "wallet.balances.estimateNote".localized].compactMap { $0 },
+        isValuesHidden: ValueMask.isActive)
       stack.addArrangedSubview(card)
       let buttons = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [
         WalletViews.ghostButton("wallet.screen.transfer".localized, target: self, action: #selector(transfer)),
@@ -396,11 +399,12 @@ final class BalancesViewController: WalletScreenViewController {
 // MARK: - Wallet (mockup c)
 
 final class WalletViewController: WalletScreenViewController {
-  private let service = WalletService.shared
+  private let service: WalletService
   private let walletUuid: String
 
-  init(walletUuid: String) {
+  init(walletUuid: String, service: WalletService = .shared) {
     self.walletUuid = walletUuid
+    self.service = service
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -420,19 +424,20 @@ final class WalletViewController: WalletScreenViewController {
     // Today, like the main balance: an entry dated ahead is not money held yet.
     let balance = service.balance(walletUuid: walletUuid, asOf: BalancesViewController.readDate(projectionMonths: nil))
     let dark = UIStackView(axis: .vertical, spacing: Metrics.spacing2, arrangedSubviews: [])
-    dark.backgroundColor = Colors.gray700
+    dark.backgroundColor = Colors.inverseSurface
     dark.layer.cornerRadius = CornerRadius.extraLarge
+    dark.applyDarkCardEdge()
     dark.isLayoutMarginsRelativeArrangement = true
     dark.layoutMargins = UIEdgeInsets(top: Metrics.spacing5, left: Metrics.spacing5, bottom: Metrics.spacing5, right: Metrics.spacing5)
-    dark.addArrangedSubview(WalletViews.caption("wallet.screen.balance".localized, color: Colors.gray400))
-    dark.addArrangedSubview(WalletViews.big(WalletText.money(balance, wallet.currency), color: Colors.gray100))
+    dark.addArrangedSubview(WalletViews.caption("wallet.screen.balance".localized, color: Colors.OnDark.secondary))
+    dark.addArrangedSubview(WalletViews.big(WalletText.shown(WalletText.money(balance, wallet.currency)), color: Colors.OnDark.text))
     var note = "wallet.screen.notInMain".localized
     if let quote = ForeignCurrencyService.shared.cachedLatest(for: wallet.currency) {
       let approx = FxConversion.convert(
         fxAmount: balance, currency: wallet.currency, rateMicros: quote.rateMicros, appCurrency: service.mainCurrency)
-      note = "wallet.screen.approxToday".localized(WalletText.main(approx)) + " · " + note
+      note = "wallet.screen.approxToday".localized(WalletText.shown(WalletText.main(approx))) + " · " + note
     }
-    dark.addArrangedSubview(WalletViews.label(note, Fonts.textSM, Colors.gray400, lines: 0))
+    dark.addArrangedSubview(WalletViews.label(note, Fonts.textSM, Colors.OnDark.secondary, lines: 0))
     let transfer = actionButton("wallet.screen.transfer".localized, primary: true, action: #selector(didTapTransfer))
     let expense = actionButton("wallet.screen.addExpense".localized, primary: false, action: #selector(didTapExpense))
     let income = actionButton("wallet.screen.addIncome".localized, primary: false, action: #selector(didTapIncome))
@@ -454,8 +459,9 @@ final class WalletViewController: WalletScreenViewController {
       ]),
     ]
     let amounts = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [
-      WalletViews.big(WalletText.money(used, wallet.currency)),
-      WalletViews.label(budget.map { "wallet.budget.of".localized(WalletText.money($0, wallet.currency)) }
+      // Masked while values are hidden, like the main budget card.
+      WalletViews.big(WalletText.shown(WalletText.money(used, wallet.currency))),
+      WalletViews.label(budget.map { "wallet.budget.of".localized(WalletText.shown(WalletText.money($0, wallet.currency))) }
         ?? "wallet.budget.noBudget".localized, Fonts.textSM, Colors.gray500),
     ])
     amounts.alignment = .lastBaseline
@@ -496,7 +502,7 @@ final class WalletViewController: WalletScreenViewController {
       title = e.kind == .transferIn ? "wallet.entry.fromMain".localized : "wallet.entry.toMain".localized
       if let counter = e.counterAmountMinor, let rate = e.rateMicros {
         let key = e.kind == .transferIn ? "wallet.entry.sentDetail" : "wallet.entry.receivedDetail"
-        subtitle += " · " + key.localized(WalletText.main(counter), WalletText.rate(rate))
+        subtitle += " · " + key.localized(WalletText.shown(WalletText.main(counter)), WalletText.rate(rate))
       }
       icon = UIImage(named: e.kind == .transferIn ? "lucide_iconTransferDown" : "lucide_iconTransferUp")?
         .withRenderingMode(.alwaysTemplate)
@@ -511,9 +517,10 @@ final class WalletViewController: WalletScreenViewController {
     }
     let signed = e.signedAmount
     let color: UIColor = e.kind == .income ? Colors.mainGreen : (e.kind == .expense ? Colors.mainRed : Colors.gray700)
-    let text = e.kind == .transferIn || e.kind == .transferOut
+    // Masked while values are hidden, like the main transaction list.
+    let text = WalletText.shown(e.kind == .transferIn || e.kind == .transferOut
       ? (signed < 0 ? "\u{2212}" : "+") + WalletText.money(abs(signed), wallet.currency)
-      : WalletText.signed(signed, wallet.currency)
+      : WalletText.signed(signed, wallet.currency))
     return WalletViews.row(
       icon: WalletViews.icon(icon), title: title, subtitle: subtitle, amount: text, amountColor: color,
       chevron: true,
@@ -528,8 +535,8 @@ final class WalletViewController: WalletScreenViewController {
     b.setTitle(title, for: .normal)
     b.titleLabel?.font = Fonts.buttonSM.font
     b.titleLabel?.adjustsFontSizeToFitWidth = true
-    b.setTitleColor(Colors.gray100, for: .normal)
-    b.backgroundColor = primary ? Colors.mainMagenta : Colors.gray600
+    b.setTitleColor(primary ? Colors.textOnColor : Colors.gray100, for: .normal)
+    b.backgroundColor = primary ? Colors.accentFill : Colors.gray600
     b.layer.cornerRadius = CornerRadius.large
     b.heightAnchor.constraint(equalToConstant: Metrics.spacing10).isActive = true
     b.addTarget(self, action: action, for: .touchUpInside)
@@ -569,7 +576,14 @@ final class WalletViewController: WalletScreenViewController {
 // MARK: - Settings → Carteiras: every wallet, archived ones apart
 
 final class WalletsListViewController: WalletScreenViewController {
-  private let service = WalletService.shared
+  private let service: WalletService
+
+  init(service: WalletService = .shared) {
+    self.service = service
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
   override func reload() {
     titleLabel.text = "wallet.list.title".localized
@@ -613,7 +627,8 @@ final class WalletsListViewController: WalletScreenViewController {
     return WalletViews.row(
       icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: w.currency)),
       title: w.name, subtitle: subtitle,
-      amount: WalletText.money(service.balance(walletUuid: w.uuid, asOf: BalancesViewController.readDate(projectionMonths: nil)), w.currency),
+      amount: WalletText.shown(WalletText.money(
+        service.balance(walletUuid: w.uuid, asOf: BalancesViewController.readDate(projectionMonths: nil)), w.currency)),
       amountColor: w.isArchived ? Colors.gray500 : Colors.gray700, chevron: true,
       action: { [weak self] in
         guard let self else { return }
@@ -633,11 +648,12 @@ final class WalletsListViewController: WalletScreenViewController {
 // MARK: - One wallet entry (details, edit, delete). A transfer shows both legs.
 
 final class WalletEntryDetailsViewController: WalletScreenViewController {
-  private let service = WalletService.shared
+  private let service: WalletService
   private let entryUuid: String
 
-  init(entryUuid: String) {
+  init(entryUuid: String, service: WalletService = .shared) {
     self.entryUuid = entryUuid
+    self.service = service
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -667,7 +683,8 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
     }
     var head: [UIView] = [
       WalletViews.caption(kindName(e)),
-      WalletViews.big(amountText, color: color),
+      // Masked while values are hidden, like Transaction Details.
+      WalletViews.big(WalletText.shown(amountText), color: color),
     ]
     if let title = e.title, !title.isEmpty { head.append(WalletViews.label(title, Fonts.textSMBold)) }
     stack.addArrangedSubview(WalletViews.card(head, spacing: Metrics.spacing2))
@@ -680,13 +697,14 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
     }
     info.append(WalletViews.keyValue("wallet.details.wallet".localized, "\(wallet.name) · \(wallet.currency)", bold: false))
     if e.kind == .income, let counter = e.counterAmountMinor {
-      info.append(WalletViews.keyValue("wallet.details.valueThen".localized, "≈ " + WalletText.main(counter), bold: false))
+      info.append(WalletViews.keyValue("wallet.details.valueThen".localized,
+        WalletText.shown("≈ " + WalletText.main(counter)), bold: false))
     }
     stack.addArrangedSubview(WalletViews.card(info, spacing: Metrics.spacing3))
 
     // A part of a split income: "Parte de <título> (<total>)", linked to the income.
     if let incomeId = e.splitOfTransactionId, let parent = service.splitIncome(transactionId: incomeId) {
-      let total = WalletText.money(parent.income.sourceMinor, parent.income.currency)
+      let total = WalletText.shown(WalletText.money(parent.income.sourceMinor, parent.income.currency))
       stack.addArrangedSubview(WalletViews.card([WalletViews.row(
         icon: WalletViews.icon(UIImage(systemName: "arrow.triangle.branch")),
         title: "wallet.split.partOf".localized(parent.title, total), subtitle: nil, amount: nil, chevron: true,
@@ -708,12 +726,12 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
             icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: main)),
             title: "wallet.balances.main".localized,
             subtitle: (toWallet ? "wallet.details.legOut" : "wallet.details.legIn").localized,
-            amount: (toWallet ? "\u{2212}" : "+") + mainText),
+            amount: WalletText.shown((toWallet ? "\u{2212}" : "+") + mainText)),
           WalletViews.row(
             icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: wallet.currency)),
             title: wallet.name,
             subtitle: (toWallet ? "wallet.details.legIn" : "wallet.details.legOut").localized,
-            amount: (toWallet ? "+" : "\u{2212}") + walletText),
+            amount: WalletText.shown((toWallet ? "+" : "\u{2212}") + walletText)),
         ]))
 
       var costs: [UIView] = [WalletViews.caption("wallet.details.costs".localized)]
@@ -736,16 +754,17 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
         if c.feeBps > 0 {
           costs.append(WalletViews.keyValue(
             "wallet.costs.feeLine".localized(AddTransactionModalView.feeDisplay(c.feeBps)),
-            e.feeMainMinor.map { WalletText.main($0) } ?? "—", bold: false))
+            e.feeMainMinor.map { WalletText.shown(WalletText.main($0)) } ?? "—", bold: false))
         }
         if let iof = c.iofBps, iof > 0 {
           costs.append(WalletViews.keyValue(
             "wallet.costs.iofLine".localized(AddTransactionModalView.feeDisplay(iof)),
-            e.iofMainMinor.map { WalletText.main($0) } ?? "—", bold: false))
+            e.iofMainMinor.map { WalletText.shown(WalletText.main($0)) } ?? "—", bold: false))
         }
         if c.fixedFeeMinor > 0 {
           costs.append(WalletViews.keyValue(
-            "wallet.costs.fixedLine".localized, WalletText.money(c.fixedFeeMinor, c.fixedFeeCurrency ?? wallet.currency),
+            "wallet.costs.fixedLine".localized,
+            WalletText.shown(WalletText.money(c.fixedFeeMinor, c.fixedFeeCurrency ?? wallet.currency)),
             bold: false))
         }
       }
@@ -764,7 +783,7 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
       (isTransfer ? "wallet.details.deleteTransfer" : "wallet.details.delete").localized,
       target: self, action: #selector(didTapDelete))
     delete.setTitleColor(Colors.mainRed, for: .normal)
-    delete.layer.borderColor = Colors.mainRed.cgColor
+    delete.dynamicBorderColor = Colors.mainRed
     delete.backgroundColor = .clear
     stack.addArrangedSubview(delete)
   }
@@ -826,6 +845,11 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       if newValue != month, !isSliding { outgoingPage = snapshotPage() }
     }
     didSet {
+      // A new month's list starts at its top. The old month's scroll offset was kept, so a short
+      // month opened with its first rows scrolled out of sight above the header.
+      if month != oldValue {
+        table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
+      }
       reload()
       // A new month slides in from its side, like the main account's pages.
       if month != oldValue, !isSliding { slide(direction: month > oldValue ? 1 : -1, from: 0) }
@@ -932,6 +956,13 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     reload()
   }
 
+  /// The dashboard this page is shown in, if any.
+  private var dashboardView: DashboardView? {
+    var view = superview
+    while let current = view, !(current is DashboardView) { view = current.superview }
+    return view as? DashboardView
+  }
+
   /// The card sizes itself like the main card, from its own content.
   func matchCardHeight(_ height: CGFloat) {}
 
@@ -972,7 +1003,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     card.setFlipControlHidden(false)
     card.setShowingBudgetView(false)
 
-    searchInput.layer.backgroundColor = Colors.gray100.cgColor
+    searchInput.dynamicLayerBackgroundColor = Colors.gray100
     searchInput.translatesAutoresizingMaskIntoConstraints = false
     searchInput.textField.addTarget(self, action: #selector(searchChanged), for: .editingChanged)
     searchInput.textField.returnKeyType = .search
@@ -1011,7 +1042,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     tableHeader.layer.cornerRadius = CornerRadius.extraLarge
     tableHeader.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
     tableHeader.layer.borderWidth = 1
-    tableHeader.layer.borderColor = Colors.gray300.cgColor
+    tableHeader.dynamicBorderColor = Colors.gray300
     tableHeader.layoutMargins = UIEdgeInsets(top: 0, left: Metrics.spacing5, bottom: 0, right: Metrics.spacing4)
     tableHeader.isLayoutMarginsRelativeArrangement = true
     tableHeader.translatesAutoresizingMaskIntoConstraints = false
@@ -1052,7 +1083,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     table.rowHeight = Self.rowHeight
     table.backgroundColor = Colors.gray100
     table.layer.borderWidth = 1
-    table.layer.borderColor = Colors.gray300.cgColor
+    table.dynamicBorderColor = Colors.gray300
     table.layer.cornerRadius = CornerRadius.extraLarge
     table.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     table.separatorInset = .zero
@@ -1068,7 +1099,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     // The dashboard's empty list, same look and text.
     emptyState.backgroundColor = Colors.gray100
     emptyState.layer.borderWidth = 1
-    emptyState.layer.borderColor = Colors.gray300.cgColor
+    emptyState.dynamicBorderColor = Colors.gray300
     emptyState.layer.cornerRadius = CornerRadius.extraLarge
     emptyState.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     emptyState.translatesAutoresizingMaskIntoConstraints = false
@@ -1104,7 +1135,9 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
 
       searchTopToCard,
       searchRow.leadingAnchor.constraint(equalTo: card.leadingAnchor),
-      searchRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
+      // Ends with the card: on the closed Duo the row moves up under the status capsule while the
+      // header is folded away for a search, and Cancel must stay clear of it.
+      searchRow.trailingAnchor.constraint(equalTo: card.trailingAnchor),
       searchRowHeight,
       searchInput.topAnchor.constraint(equalTo: searchRow.topAnchor),
       searchInput.leadingAnchor.constraint(equalTo: searchRow.leadingAnchor),
@@ -1150,7 +1183,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
 
     allocHeader.isHidden = true
     allocHeader.layer.borderWidth = 1
-    allocHeader.layer.borderColor = Colors.gray300.cgColor
+    allocHeader.dynamicBorderColor = Colors.gray300
     // A wallet card has no projected balance, so there is nothing for the (?) to explain.
     allocHeader.explainButton.isHidden = true
     allocHeader.tagsButton.addTarget(self, action: #selector(manageTagsTapped), for: .touchUpInside)
@@ -1178,7 +1211,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     allocTable.delegate = allocList
     allocTable.backgroundColor = Colors.gray100
     allocTable.layer.borderWidth = 1
-    allocTable.layer.borderColor = Colors.gray300.cgColor
+    allocTable.dynamicBorderColor = Colors.gray300
     allocTable.layer.cornerRadius = CornerRadius.extraLarge
     allocTable.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     allocTable.separatorInset = .zero
@@ -1194,7 +1227,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     allocList.onSpending = { [weak self] in self?.didTapUnallocatedSpending($0) }
     allocEmpty.backgroundColor = Colors.gray100
     allocEmpty.layer.borderWidth = 1
-    allocEmpty.layer.borderColor = Colors.gray300.cgColor
+    allocEmpty.dynamicBorderColor = Colors.gray300
     allocEmpty.layer.cornerRadius = CornerRadius.extraLarge
     allocEmpty.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     allocEmpty.isHidden = true
@@ -1333,7 +1366,11 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       self.searchRow.isHidden = budget || !self.isSearchOpen
       self.foldBar.isHidden = budget
       self.budgetCard.isHidden = !budget
-      if !budget { [self.allocEmpty, self.allocHeader, self.tagStrip].forEach { $0.isHidden = true } }
+      // The allocation list too: left out, it stayed on screen under the "Lançamentos" header
+      // after flipping back, in place of the transactions.
+      if !budget {
+        [self.allocEmpty, self.allocHeader, self.tagStrip, self.allocTable].forEach { $0.isHidden = true }
+      }
       if budget {
         self.table.isHidden = true
         self.emptyState.isHidden = true
@@ -1384,6 +1421,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     } else {
       card.updateFilteredState(isActive: true, sum: rows.reduce(0) { $0 + $1.signedAmount })
     }
+    refreshFoldBar()
     countLabel.text = String(rows.count)
     emptyState.isHidden = showingBudget || !rows.isEmpty
     table.isHidden = showingBudget || rows.isEmpty
@@ -1846,6 +1884,11 @@ extension WalletAccountView: UITextFieldDelegate {
     searchButton.tintColor = Colors.mainMagenta
     searchRow.isHidden = false
     setFolded(true, animated: true)
+    // Guide section 6: on a phone the dashboard header (greeting, month row) folds up too, so the
+    // results stay visible above the keyboard.
+    if canFold, !LayoutMetrics.isWide(window?.bounds.width ?? bounds.width) {
+      dashboardView?.setPageHeaderHiddenForSearch(true, animated: true)
+    }
     searchRowHeight.constant = Metrics.inputHeight + Metrics.spacing3
     UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
       self.layoutIfNeeded()
@@ -1861,6 +1904,7 @@ extension WalletAccountView: UITextFieldDelegate {
     searchInput.textField.text = nil
     searchInput.textField.resignFirstResponder()
     searchRowHeight.constant = 0
+    dashboardView?.setPageHeaderHiddenForSearch(false, animated: animated && window != nil)
     if hadText { reloadList() }
     let atTop = table.contentOffset.y + table.adjustedContentInset.top <= 0
     let changes = { self.layoutIfNeeded() }

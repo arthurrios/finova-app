@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.arthurrios.finova.ui.categories.TransactionCategorySaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,7 +96,7 @@ fun AllocationSheet(
     preselected: TransactionCategory? = null,
 ) {
     val available = remember(allocations, month) { Allocations.availableCategories(allocations, month) }
-    var category by rememberSaveable { mutableStateOf(editing?.category ?: preselected) }
+    var category by rememberSaveable(stateSaver = TransactionCategorySaver) { mutableStateOf(editing?.category ?: preselected) }
     var amount by rememberSaveable { mutableStateOf(editing?.allocated ?: 0L) }
     var repeating by rememberSaveable { mutableStateOf(false) }
     var endMonth by rememberSaveable { mutableStateOf<YearMonth?>(null) }
@@ -132,7 +133,7 @@ fun AllocationSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = FinovaColors.Gray100,
+        containerColor = FinovaColors.SheetSurface,
     ) { CoachMarkSheet {
         Column(
             verticalArrangement = Arrangement.spacedBy(Spacing.S3),
@@ -283,9 +284,9 @@ fun DurationPicker(
             Text(stringResource(R.string.alloc_repeat_for), style = FinovaType.TextSM, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
             ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                 TextButton(onClick = { expanded = true }, modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)) {
-                    Text("$title  ⌄", color = FinovaColors.MainMagenta, style = FinovaType.TextSMBold)
+                    Text("$title  ⌄", color = FinovaColors.AccentText, style = FinovaType.TextSMBold)
                 }
-                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, containerColor = FinovaColors.Gray100,
+                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, containerColor = FinovaColors.SheetSurface,
                     modifier = Modifier.width(220.dp)) {
                     DropdownMenuItem(text = { Text(noEndLabel) }, onClick = { expanded = false; onChange(null) })
                     DurationPresets.forEach { preset ->
@@ -325,7 +326,7 @@ fun ChoiceDialog(title: String, message: String?, choices: List<Pair<String, () 
                 if (message != null) Text(message, modifier = Modifier.padding(bottom = Spacing.S2))
                 choices.forEach { (label, action) ->
                     TextButton(onClick = { onDismiss(); action() }, modifier = Modifier.fillMaxWidth()) {
-                        Text(label, color = FinovaColors.MainMagenta, modifier = Modifier.fillMaxWidth())
+                        Text(label, color = FinovaColors.AccentText, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }

@@ -14,7 +14,7 @@ final class PaymentMethodOptionView: UIView {
         let view = UIView()
         view.layer.cornerRadius = 10
         view.layer.borderWidth = 2
-        view.layer.borderColor = Colors.gray400.cgColor
+        view.dynamicBorderColor = Colors.controlMuted
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
     }()
@@ -61,7 +61,7 @@ final class PaymentMethodOptionView: UIView {
         backgroundColor = Colors.gray200
         layer.cornerRadius = CornerRadius.large
         layer.borderWidth = 1
-        layer.borderColor = Colors.gray300.cgColor
+        dynamicBorderColor = Colors.gray300
         translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(radioView)
@@ -107,7 +107,7 @@ final class PaymentMethodOptionView: UIView {
     func setSelected(_ selected: Bool) {
         isSelectedOption = selected
         radioFill.isHidden = !selected
-        radioView.layer.borderColor = selected ? Colors.mainMagenta.cgColor : Colors.gray400.cgColor
-        layer.borderColor = selected ? Colors.mainMagenta.cgColor : Colors.gray300.cgColor
+        radioView.dynamicBorderColor = selected ? Colors.mainMagenta : Colors.controlMuted
+        dynamicBorderColor = selected ? Colors.mainMagenta : Colors.gray300
     }
 }

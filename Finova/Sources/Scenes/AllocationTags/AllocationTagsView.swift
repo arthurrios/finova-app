@@ -99,7 +99,7 @@ final class AllocationTagsView: UIView {
         let label = UILabel()
         label.font = Fonts.textSM.font
         label.text = "allocationTags.emptyState.description".localized
-        label.textColor = Colors.gray400
+        label.textColor = Colors.gray500
         label.textAlignment = .center
         label.numberOfLines = 0
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -149,8 +149,8 @@ final class AllocationTagsView: UIView {
             button.tintColor = Colors.mainMagenta
             button.backgroundColor = .clear
         } else {
-            button.tintColor = Colors.gray100
-            button.backgroundColor = Colors.gray700
+            button.tintColor = Colors.textOnColor
+            button.backgroundColor = Colors.inverseSurface
             button.layer.shadowColor = UIColor.black.cgColor
             button.layer.shadowOffset = CGSize(width: 0, height: 4)
             button.layer.shadowOpacity = 0.25

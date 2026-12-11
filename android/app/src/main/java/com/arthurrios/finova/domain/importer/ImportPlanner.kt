@@ -65,7 +65,10 @@ class ImportPlanner(
             var suggestion = categorizer.categorize(parsed.title, type, parsed.bankCategory)
             var disposition = classify(parsed, fingerprint, row.line, seenInFile, consumed, signUnproven, dateUnproven, debitAndCreditBothSet(row, schema))
             // A card-bill payment that would go in is left out by default (R7). Rows already out stay as they are.
-            if (disposition.isIncludedByDefault && CardBillPayment.isStatementPayment(parsed.title, type, isFatura)) {
+            // As on iOS, any money out filed as Credit Card is one ("Pagamento Fatura de Fulano"); the
+            // phrase list is an extra signal, and the only one for a fatura's payment credit.
+            val creditCardOut = type == TransactionType.Expense && suggestion.category == com.arthurrios.finova.domain.model.TransactionCategory.CreditCard
+            if (disposition.isIncludedByDefault && (creditCardOut || CardBillPayment.isStatementPayment(parsed.title, type, isFatura))) {
                 disposition = Disposition.StatementPayment
                 if (isFatura) suggestion = CardBillPayment.faturaCategory(suggestion)
             }

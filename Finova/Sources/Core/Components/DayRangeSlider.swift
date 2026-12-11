@@ -45,7 +45,7 @@ class DayRangeSlider: UIView {
     let view = UIView()
     view.backgroundColor = Colors.gray100
     view.layer.cornerRadius = 12
-    view.layer.shadowColor = Colors.gray700.cgColor
+    view.layer.shadowColor = UIColor.black.cgColor
     view.layer.shadowOffset = CGSize(width: 0, height: 2)
     view.layer.shadowRadius = 4
     view.layer.shadowOpacity = 0.3
@@ -74,7 +74,7 @@ class DayRangeSlider: UIView {
     let view = UIView()
     view.backgroundColor = Colors.gray100
     view.layer.cornerRadius = 12
-    view.layer.shadowColor = Colors.gray700.cgColor
+    view.layer.shadowColor = UIColor.black.cgColor
     view.layer.shadowOffset = CGSize(width: 0, height: 2)
     view.layer.shadowRadius = 4
     view.layer.shadowOpacity = 0.3

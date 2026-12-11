@@ -138,7 +138,7 @@ struct BudgetHistoryContentView: View {
                         BudgetHistoryViewModel.title(for: previous)))
                         .font(Font(Fonts.textSMBold.font))
                 }
-                .foregroundStyle(Color(Colors.mainMagenta))
+                .foregroundStyle(Color(Colors.accentText))
                 .padding(.horizontal, Metrics.spacing3)
                 .frame(height: 32)
                 .background(Capsule().fill(Color(Colors.mainMagenta).opacity(0.1)))
@@ -238,7 +238,7 @@ struct BudgetHistoryContentView: View {
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(isSelected ? Color.white : Color(Colors.gray500))
                         .frame(width: 40, height: 28)
-                        .background(Capsule().fill(isSelected ? Color(Colors.mainMagenta) : Color.clear))
+                        .background(Capsule().fill(isSelected ? Color(Colors.accentFill) : Color.clear))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -265,7 +265,7 @@ struct BudgetHistoryContentView: View {
                 if month.isCurrent {
                     Text("budgetHistory.status.inProgress".localized)
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color(Colors.mainMagenta))
+                        .foregroundStyle(Color(Colors.accentText))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(Capsule().fill(Color(Colors.mainMagenta).opacity(0.1)))
@@ -390,7 +390,7 @@ struct BudgetHistoryContentView: View {
         } label: {
             Image(systemName: offset < 0 ? "chevron.left" : "chevron.right")
                 .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(target == nil ? Color(Colors.gray300) : Color(Colors.mainMagenta))
+                .foregroundStyle(target == nil ? Color(Colors.gray300) : Color(Colors.accentText))
                 // The back arrow's glyph sits on the card's left edge, in line with the amount
                 // under it; the tap area still extends 28pt to the right of it.
                 .frame(width: offset < 0 ? 20 : 28, height: 28, alignment: offset < 0 ? .leading : .center)
@@ -682,7 +682,7 @@ struct BudgetHistoryContentView: View {
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
                         .frame(height: 28)
-                        .background(Capsule().fill(isSelected ? Color(Colors.mainMagenta) : Color.clear))
+                        .background(Capsule().fill(isSelected ? Color(Colors.accentFill) : Color.clear))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -717,7 +717,7 @@ struct BudgetHistoryContentView: View {
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .bold))
             }
-            .foregroundStyle(Color(Colors.mainMagenta))
+            .foregroundStyle(Color(Colors.accentText))
         }
     }
 
@@ -1023,7 +1023,7 @@ struct BudgetHistoryContentView: View {
         VStack(spacing: Metrics.spacing3) {
             Image(systemName: "chart.bar.xaxis")
                 .font(.system(size: 36, weight: .regular))
-                .foregroundStyle(Color(Colors.gray400))
+                .foregroundStyle(Color(Colors.gray500))
             Text("budgetHistory.empty.title".localized)
                 .font(Font(Fonts.titleMD.font))
                 .foregroundStyle(Color(Colors.gray700))
@@ -1038,7 +1038,7 @@ struct BudgetHistoryContentView: View {
                         .foregroundStyle(Color.white)
                         .padding(.horizontal, Metrics.spacing5)
                         .frame(height: 40)
-                        .background(Capsule().fill(Color(Colors.mainMagenta)))
+                        .background(Capsule().fill(Color(Colors.accentFill)))
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Metrics.spacing2)
@@ -1162,7 +1162,7 @@ struct BudgetHistoryInsightsRow: View {
             VerticalSeparator()
             InsightTile(
                 icon: "flame.fill",
-                tint: streak > 0 ? Color(Colors.warningAmber) : Color(Colors.gray400),
+                tint: streak > 0 ? Color(Colors.warningAmber) : Color(Colors.controlMuted),
                 title: "budgetHistory.insight.streak.title".localized,
                 value: streakValue,
                 caption: "budgetHistory.insight.streak.caption".localized)
@@ -1196,7 +1196,7 @@ private struct InsightTile: View {
                 .contentTransition(.numericText())
             Text(caption)
                 .font(.system(size: 10))
-                .foregroundStyle(Color(Colors.gray400))
+                .foregroundStyle(Color(Colors.gray500))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -1245,7 +1245,7 @@ private struct ContributorRow<Icon: View>: View {
                     .fixedSize()
                 Image(systemName: accessory)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(Colors.gray400))
+                    .foregroundStyle(Color(Colors.gray500))
             }
             .padding(.horizontal, Metrics.spacing5)
             .frame(minHeight: Self.rowHeight)
@@ -1320,7 +1320,7 @@ private struct IconBox<Icon: View>: View {
     var body: some View {
         icon()
             .frame(width: 16, height: 16)
-            .foregroundStyle(Color(Colors.mainMagenta))
+            .foregroundStyle(Color(Colors.accentText))
             .frame(width: Metrics.spacing8, height: Metrics.spacing8)
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.medium).fill(Color(Colors.gray200)))
@@ -1378,7 +1378,7 @@ private struct ExpenseRow: View {
                     .fixedSize()
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(Colors.gray400))
+                    .foregroundStyle(Color(Colors.gray500))
             }
             .padding(.horizontal, Metrics.spacing5)
             .frame(minHeight: ContributorRow<EmptyView>.rowHeight)
@@ -1546,7 +1546,7 @@ private struct FilterPickerSheet: View {
                     .fixedSize()
                 Image(systemName: "checkmark")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Color(Colors.mainMagenta))
+                    .foregroundStyle(Color(Colors.accentText))
                     .opacity(isSelected ? 1 : 0)
             }
             .padding(.horizontal, Metrics.spacing5)
@@ -1584,7 +1584,7 @@ private struct FilterPickerSheet: View {
                     .fixedSize()
                 Image(systemName: "checkmark")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Color(Colors.mainMagenta))
+                    .foregroundStyle(Color(Colors.accentText))
                     .opacity(isSelected ? 1 : 0)
             }
             .padding(.horizontal, Metrics.spacing5)

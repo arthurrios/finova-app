@@ -92,7 +92,7 @@ public class BudgetsCell: UITableViewCell {
 
   private let actionContainerView: UIView = {
     let view = UIView()
-    view.backgroundColor = Colors.mainMagenta
+    view.backgroundColor = Colors.accentFill
     view.translatesAutoresizingMaskIntoConstraints = false
     return view
   }()
@@ -100,7 +100,7 @@ public class BudgetsCell: UITableViewCell {
   private let actionIconView: UIImageView = {
     let imageView = UIImageView()
     imageView.image = UIImage(named: "trash")
-    imageView.tintColor = Colors.gray100
+    imageView.tintColor = Colors.textOnColor
     imageView.contentMode = .scaleAspectFit
     imageView.translatesAutoresizingMaskIntoConstraints = false
     return imageView
@@ -109,7 +109,7 @@ public class BudgetsCell: UITableViewCell {
   private let actionLabel: UILabel = {
     let label = UILabel()
     label.font = Fonts.buttonSM.font
-    label.textColor = Colors.gray100
+    label.textColor = Colors.textOnColor
     label.text = "delete.action.label".localized
     label.translatesAutoresizingMaskIntoConstraints = false
     return label
@@ -237,9 +237,9 @@ public class BudgetsCell: UITableViewCell {
 
   private func applyStyleForDate(isPreviousMonth: Bool) {
     if isPreviousMonth {
-      monthLabel.textColor = Colors.gray400
-      yearLabel.textColor = Colors.gray400
-      valueLabel.textColor = Colors.gray400
+      monthLabel.textColor = Colors.gray500
+      yearLabel.textColor = Colors.gray500
+      valueLabel.textColor = Colors.gray500
       iconView.tintColor = Colors.gray400
       trashIconView.isHidden = true
     } else {

@@ -28,16 +28,19 @@ final class ImportMappingView: UIView {
         addSubview(tableView)
         addSubview(confirmButton)
 
+        // Sides on the safe area: on the closed iPhone Duo the status column on the right covered
+        // the end of the Continue button. No side inset elsewhere, so nothing moves there.
+        let sides = safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             tableView.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
-            tableView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            tableView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            tableView.leadingAnchor.constraint(equalTo: sides.leadingAnchor),
+            tableView.trailingAnchor.constraint(equalTo: sides.trailingAnchor),
             tableView.bottomAnchor.constraint(
                 equalTo: confirmButton.topAnchor, constant: -Metrics.spacing3),
 
-            confirmButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing4),
+            confirmButton.leadingAnchor.constraint(equalTo: sides.leadingAnchor, constant: Metrics.spacing4),
             confirmButton.trailingAnchor.constraint(
-                equalTo: trailingAnchor, constant: -Metrics.spacing4),
+                equalTo: sides.trailingAnchor, constant: -Metrics.spacing4),
             confirmButton.heightAnchor.constraint(equalToConstant: Metrics.buttonHeight),
             confirmButton.bottomAnchor.constraint(
                 equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -Metrics.spacing4),

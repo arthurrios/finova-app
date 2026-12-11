@@ -383,6 +383,10 @@
     <string name="settings_section_about">About</string>
     <string name="settings_section_account">Account</string>
     <string name="settings_currency">Currency</string>
+    <string name="settings_appearance">Theme</string>
+    <string name="settings_appearance_system">System</string>
+    <string name="settings_appearance_light">Light</string>
+    <string name="settings_appearance_dark">Dark</string>
     <string name="settings_currency_auto">Auto</string>
     <string name="settings_currency_picker_title">Select Currency</string>
     <string name="settings_currency_picker_message">Choose the currency for displaying amounts</string>
@@ -519,7 +523,7 @@
     <string name="tags_edit_categories">Categories</string>
     <string name="tags_edit_delete">Delete tag</string>
     <string name="tags_name_required_title">Name required</string>
-    <string name="tags_name_required_message">Give this tag a name so you can recognise it.</string>
+    <string name="tags_name_required_message">Give this tag a name so you can recognize it.</string>
     <string name="tags_categories_subtitle">Pick the categories this tag covers</string>
     <string name="tags_in_other">In %1$s</string>
     <string name="tags_move_title">Move category?</string>
@@ -696,13 +700,19 @@
     <string name="history_title">Budget history</string>
 
     <!-- Statement import (iOS 1.6.0). -->
-    <string name="import_confirm_message">%d transaction(s) will be added to your ledger. You can undo this import later.</string>
+    <plurals name="import_confirm_message">
+        <item quantity="one">%d transaction will be added to your ledger. You can undo this import later.</item>
+        <item quantity="other">%d transactions will be added to your ledger. You can undo this import later.</item>
+    </plurals>
     <string name="import_confirm_ok">Add</string>
     <string name="import_confirm_title">Add these transactions?</string>
     <string name="import_discard_message">Nothing has been added yet. Your review will be lost.</string>
     <string name="import_discard_ok">Discard</string>
     <string name="import_discard_title">Discard this import?</string>
-    <string name="import_done_message">%d transaction(s) added.</string>
+    <plurals name="import_done_message">
+        <item quantity="one">%d transaction added.</item>
+        <item quantity="other">%d transactions added.</item>
+    </plurals>
     <string name="import_done_title">Import complete</string>
     <string name="import_error_apply_failed">The transactions could not be added.</string>
     <string name="import_error_batch_too_large">This import has %1$d rows; %2$d is the most that can be added at once. Try splitting the file.</string>
@@ -710,7 +720,7 @@
     <string name="import_error_empty">That file is empty.</string>
     <string name="import_error_inconsistent_dates">The dates in that file contradict each other — some read as day/month, others as month/day.</string>
     <string name="import_error_no_usable_columns">No date and amount columns could be found in that file.</string>
-    <string name="import_error_not_tabular">This file didn\'t resolve into columns. It may be a spreadsheet or PDF saved with a .csv name, or use a separator we don\'t recognise.\n\nWhat we read:\n%s</string>
+    <string name="import_error_not_tabular">This file didn\'t resolve into columns. It may be a spreadsheet or PDF saved with a .csv name, or use a separator we don\'t recognize.\n\nWhat we read:\n%s</string>
     <string name="import_error_not_textual">That does not look like a text or CSV file.</string>
     <string name="import_error_title">Could not import</string>
     <string name="import_error_pdf_password_required">This PDF is protected by a password.</string>
@@ -718,6 +728,7 @@
     <string name="import_pdf_password_title">Password needed</string>
     <string name="import_pdf_password_field">Password</string>
     <string name="import_pdf_password_open">Open</string>
+    <string name="import_error_pdf_only">For now, Nituva imports PDF statements only. Download your statement or card bill as a PDF from your bank and try again.</string>
     <string name="import_error_pdf_no_transactions">We could not find transactions in this PDF.</string>
     <string name="import_error_too_large">That file is %1$d MB. The limit is %2$d MB.</string>
     <string name="import_error_too_many_rows">That file has %1$d rows. The limit is %2$d.</string>
@@ -731,9 +742,9 @@
     <string name="import_format_spreadsheet">an Excel spreadsheet (.xlsx)</string>
     <string name="import_history_detail_rows">%1$d entries written (all installments included), %2$d still in your ledger</string>
     <string name="import_history_detail_skipped">%1$d skipped, %2$d could not be read</string>
-    <string name="import_history_empty">No imports yet.\nChoose a CSV export from your bank to bring your history in.</string>
+    <string name="import_history_empty">No imports yet.\nChoose a PDF statement from your bank to bring your history in.</string>
     <string name="import_history_footnote">Import history is kept on this phone only.</string>
-    <string name="import_history_pick_file">Choose a CSV file</string>
+    <string name="import_history_pick_file">Choose a PDF file</string>
     <string name="import_history_status_applied">%1$d transactions · %2$s</string>
     <string name="import_history_status_cancelled">Cancelled</string>
     <string name="import_history_status_failed">Failed</string>
@@ -741,9 +752,20 @@
     <string name="import_history_status_rolled_back">Undone on %s</string>
     <string name="import_history_title">Import statement</string>
     <string name="import_history_undo">Undo import</string>
-    <string name="import_history_undo_confirm_message">This removes the %1$d transaction(s) still in your ledger from “%2$s”. Anything you edited afterwards is kept.</string>
+    <plurals name="import_history_undo_confirm_message">
+        <item quantity="one">This removes the %1$d transaction imported from “%2$s”.</item>
+        <item quantity="other">This removes the %1$d transactions imported from “%2$s”.</item>
+    </plurals>
+    <plurals name="import_history_undo_confirm_installments">
+        <item quantity="one">And %d other installment the import created.</item>
+        <item quantity="other">And %d other installments the import created.</item>
+    </plurals>
+    <string name="import_history_undo_confirm_kept_edited">Anything you edited afterwards is kept.</string>
     <string name="import_history_undo_confirm_title">Undo this import?</string>
-    <string name="import_history_undo_kept_edited">%d transaction(s) were kept because you edited them after importing.</string>
+    <plurals name="import_history_undo_kept_edited">
+        <item quantity="one">%d transaction was kept because you edited it after importing.</item>
+        <item quantity="other">%d transactions were kept because you edited them after importing.</item>
+    </plurals>
     <string name="import_history_undo_not_found">That import could not be found.</string>
     <string name="import_mapping_column_none">Not set</string>
     <string name="import_mapping_column_number">Column %d</string>
@@ -1031,6 +1053,8 @@
     <string name="fx_received_message">How much arrived in your account for %s?</string>
     <string name="fx_received_save">Save</string>
     <string name="fx_source_market">Market rate · %s</string>
+    <string name="fx_day_today">today</string>
+    <string name="fx_day_yesterday">yesterday</string>
     <string name="fx_details_market">Market rate</string>
     <string name="fx_fee_placeholder">Fee</string>
     <string name="fx_fee_accessibility">Fee percent</string>
@@ -1082,7 +1106,7 @@
     <string name="categories_edit_defaultName_format">Default name: %s</string>
     <string name="categories_edit_name">Name</string>
     <string name="categories_edit_name_placeholder">Pets</string>
-    <string name="categories_edit_color">Colour</string>
+    <string name="categories_edit_color">Color</string>
     <string name="categories_edit_color_default">Magenta (default)</string>
     <string name="categories_edit_icon">Icon</string>
     <string name="categories_edit_reset">Reset to default</string>
@@ -1096,7 +1120,10 @@
     <string name="categories_hide">Hide</string>
     <string name="categories_show">Show</string>
     <string name="categories_delete">Delete</string>
-    <string name="categories_delete_inUse_title">%1$s is used %2$d times</string>
+    <plurals name="categories_delete_inUse_title">
+        <item quantity="one">%1$s is used once</item>
+        <item quantity="other">%1$s is used %2$d times</item>
+    </plurals>
     <string name="categories_delete_inUse_body">You can\'t delete a category that has transactions or budgets. Hide it instead? Your totals stay the same.</string>
     <string name="categories_unknown">Unknown category</string>
     <string name="categories_edit_nameIn_format">Name in %s</string>

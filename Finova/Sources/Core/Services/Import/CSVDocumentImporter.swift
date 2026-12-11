@@ -25,12 +25,10 @@ struct PickedFiles {
 @MainActor
 final class CSVDocumentImporter: NSObject {
 
-    /// `.data` is in the list because banks mislabel CSV exports as `public.data` and would otherwise
-    /// be unselectable. The cost is that a PDF can be picked; validation is by CONTENT, never by
-    /// declared type, so that lands as a clear "this isn't text" rather than as garbage rows.
-    static let acceptedTypes: [UTType] = [
-        .commaSeparatedText, .tabSeparatedText, .plainText, .text, .pdf, .data,
-    ]
+    /// 2.0 imports PDF statements only (Arthur, 2026-12-10): CSV and Excel were never tested against
+    /// real bank exports. The picker offers only PDFs, and `load` checks the CONTENT too, so a file
+    /// that is not really a PDF ends as `.pdfOnly`. The CSV/Excel engine stays for a later release.
+    static let acceptedTypes: [UTType] = [.pdf]
 
     private var completion: ((Result<PickedFiles, ImportError>) -> Void)?
 
@@ -85,6 +83,7 @@ extension CSVDocumentImporter: UIDocumentPickerDelegate {
             guard data.count <= CSVImportEngine.maxFileBytes else {
                 return .failure(.fileTooLarge(bytes: data.count, limit: CSVImportEngine.maxFileBytes))
             }
+            if let error = PdfOnlyGate.check(data) { return .failure(error) }
             return .success(LoadedFile(
                 displayName: url.lastPathComponent,
                 byteCount: data.count,

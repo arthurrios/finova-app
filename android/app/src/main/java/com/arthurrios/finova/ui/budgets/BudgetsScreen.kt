@@ -412,7 +412,7 @@ private fun FollowIncomeSection(
                 onCheckedChange = onToggle,
                 colors = androidx.compose.material3.SwitchDefaults.colors(
                     checkedTrackColor = FinovaColors.MainMagenta,
-                    checkedThumbColor = FinovaColors.Gray100,
+                    checkedThumbColor = FinovaColors.TextOnColor,
                 ),
             )
         }
@@ -422,9 +422,9 @@ private fun FollowIncomeSection(
                 var open by remember { mutableStateOf(false) }
                 Box {
                     TextButton(onClick = { open = true }) {
-                        Text("$percent%  ⌄", style = FinovaType.TextSM, color = FinovaColors.MainMagenta)
+                        Text("$percent%  ⌄", style = FinovaType.TextSM, color = FinovaColors.AccentText)
                     }
-                    androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.Gray100) {
+                    androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.SheetSurface) {
                         BudgetFollowsIncome.PERCENT_PRESETS.forEach { preset ->
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("$preset%") },

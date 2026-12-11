@@ -196,7 +196,7 @@ extension ImportHistoryViewController: UITableViewDataSource, UITableViewDelegat
             self?.confirmUndo(of: batch)
             done(true)
         }
-        undo.backgroundColor = Colors.mainRed
+        undo.backgroundColor = Colors.negativeFill
         return UISwipeActionsConfiguration(actions: [undo])
     }
 
@@ -204,9 +204,9 @@ extension ImportHistoryViewController: UITableViewDataSource, UITableViewDelegat
         tableView.deselectRow(at: indexPath, animated: true)
         let batch = viewModel.batches[indexPath.row]
 
-        let live = viewModel.liveRowCount(for: batch)
+        let counts = viewModel.detailCounts(for: batch)
         let details = [
-            String(format: "import.history.detail.rows".localized, batch.rowsInserted, live),
+            String(format: "import.history.detail.rows".localized, counts.written, counts.live),
             String(format: "import.history.detail.skipped".localized, batch.rowsSkipped, batch.rowsFailed),
             batch.notes,
         ].compactMap { $0 }.joined(separator: "\n\n")
@@ -229,11 +229,9 @@ extension ImportHistoryViewController: UITableViewDataSource, UITableViewDelegat
     }
 
     private func confirmUndo(of batch: ImportBatch) {
-        let live = viewModel.liveRowCount(for: batch)
         showConfirmation(
             title: "import.history.undo.confirm.title".localized,
-            message: String(format: "import.history.undo.confirm.message".localized,
-                            live, batch.sourceFilename),
+            message: viewModel.undoConfirmMessage(for: batch),
             okTitle: "import.history.undo".localized,
             onOk: { [weak self] in self?.viewModel.rollback(batch) })
     }

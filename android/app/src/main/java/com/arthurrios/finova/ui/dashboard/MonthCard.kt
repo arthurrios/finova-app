@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +55,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
@@ -111,7 +113,8 @@ fun MonthCard(
             .coachMarkTarget(CoachMarkTarget.DashboardMonthCard)
             .fillMaxWidth()
             .clip(RoundedCornerShape(FinovaCorners.ExtraLarge))
-            .background(CardGradient),
+            .background(CardGradient)
+            .border(1.dp, FinovaColors.CardEdge, RoundedCornerShape(FinovaCorners.ExtraLarge)),
     ) {
         Column(
             modifier = Modifier.padding(
@@ -122,10 +125,10 @@ fun MonthCard(
                 Text(
                     text = monthNames[page.month.monthValue - 1].uppercase(),
                     style = FinovaType.TitleSM,
-                    color = FinovaColors.Gray100,
+                    color = FinovaColors.OnDark.Text,
                 )
                 Spacer(Modifier.width(Spacing.S2))
-                Text(text = "/ ${page.month.year}", style = FinovaType.TitleXS, color = FinovaColors.Gray400)
+                Text(text = "/ ${page.month.year}", style = FinovaType.TitleXS, color = FinovaColors.OnDark.Secondary)
                 Spacer(Modifier.weight(1f))
                 if (!page.hasBudget) {
                     HideValuesButton(valuesHidden, onToggleValues)
@@ -139,7 +142,7 @@ fun MonthCard(
                             contentDescription = stringResource(
                                 if (showsChart) R.string.month_card_chart_toggle_show_slider else R.string.month_card_chart_toggle_show_chart,
                             ),
-                            tint = FinovaColors.Gray100,
+                            tint = FinovaColors.OnDark.Text,
                             modifier = Modifier.size(Spacing.S6),
                         )
                     }
@@ -149,7 +152,7 @@ fun MonthCard(
                     Icon(
                         imageVector = Icons.Filled.PieChart,
                         contentDescription = stringResource(R.string.month_card_budget_view),
-                        tint = FinovaColors.Gray100,
+                        tint = FinovaColors.OnDark.Text,
                         // Same box as the gear; the Material glyph has its own padding inside.
                         modifier = Modifier.size(Spacing.S6),
                     )
@@ -160,7 +163,7 @@ fun MonthCard(
                     Icon(
                         imageVector = Icons.Outlined.BarChart,
                         contentDescription = stringResource(R.string.history_a11y_open),
-                        tint = FinovaColors.Gray100,
+                        tint = FinovaColors.OnDark.Text,
                         modifier = Modifier.size(Spacing.S6),
                     )
                 }
@@ -169,7 +172,7 @@ fun MonthCard(
                     Icon(
                         painter = painterResource(R.drawable.ic_settings_icon),
                         contentDescription = stringResource(R.string.month_card_settings),
-                        tint = FinovaColors.Gray100,
+                        tint = FinovaColors.OnDark.Text,
                         modifier = Modifier.size(Spacing.S6),
                     )
                 }
@@ -185,7 +188,7 @@ fun MonthCard(
                 Text(
                     text = Money.formatMasked(filteredTotal, currencyCode, valuesHidden),
                     style = FinovaType.TitleLG,
-                    color = FinovaColors.Gray100,
+                    color = FinovaColors.OnDark.Text,
                 )
             } else if (page.hasBudget) {
                 val balance = filteredTotal ?: balanceForDay(selectedDay)
@@ -195,7 +198,7 @@ fun MonthCard(
                     Text(
                         text = stringResource(R.string.month_card_balance_on_day, localizedDayOfMonth(selectedDay)),
                         style = FinovaType.TextSM,
-                        color = FinovaColors.Gray400,
+                        color = FinovaColors.OnDark.Secondary,
                     )
                 }
                 Spacer(Modifier.height(Spacing.S3))
@@ -205,7 +208,7 @@ fun MonthCard(
                     Text(
                         text = Money.formatMasked(balance, currencyCode, valuesHidden),
                         style = FinovaType.TitleLG,
-                        color = FinovaColors.Gray100,
+                        color = FinovaColors.OnDark.Text,
                         // Holding the balance adjusts it, as on iOS (the button next to it does too).
                         modifier = Modifier
                             .weight(1f)
@@ -264,20 +267,20 @@ fun MonthCard(
 
             Row {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.S2), modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.month_card_used_budget), style = FinovaType.TextXS, color = FinovaColors.Gray400)
+                    Text(stringResource(R.string.month_card_used_budget), style = FinovaType.TextXS, color = FinovaColors.OnDark.Secondary)
                     Text(
                         Money.formatMasked(page.usedValue, currencyCode, valuesHidden),
                         style = FinovaType.TextSM,
-                        color = FinovaColors.Gray100,
+                        color = FinovaColors.OnDark.Text,
                     )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.S2), horizontalAlignment = Alignment.End) {
-                    Text(stringResource(R.string.month_card_limit_budget), style = FinovaType.TextXS, color = FinovaColors.Gray400)
+                    Text(stringResource(R.string.month_card_limit_budget), style = FinovaType.TextXS, color = FinovaColors.OnDark.Secondary)
                     if (page.hasBudget) {
                         Text(
                             Money.formatMasked(page.budgetLimit ?: 0, currencyCode, valuesHidden),
                             style = FinovaType.TextSM,
-                            color = FinovaColors.Gray100,
+                            color = FinovaColors.OnDark.Text,
                         )
                     } else {
                         Image(painterResource(R.drawable.ic_infinity), contentDescription = null, modifier = Modifier.size(20.dp))
@@ -306,12 +309,12 @@ private fun FilteredLabel() {
             Icon(
                 painterResource(R.drawable.ic_filter),
                 contentDescription = null,
-                tint = FinovaColors.Gray100,
+                tint = FinovaColors.OnDark.Text,
                 modifier = Modifier.size(12.dp),
             )
         }
         Spacer(Modifier.width(Spacing.S2))
-        Text(stringResource(R.string.filter_result_label), style = FinovaType.TextSM, color = FinovaColors.MainMagenta)
+        Text(stringResource(R.string.filter_result_label), style = FinovaType.TextSM, color = FinovaColors.OnDark.Magenta)
     }
 }
 
@@ -320,15 +323,15 @@ private fun FilteredLabel() {
 internal fun BudgetStatusBar(used: Long, limit: Long, modifier: Modifier = Modifier) {
     val fraction = if (limit > 0) used.toFloat() / limit else 0f
     val color = when {
-        fraction > 1f -> FinovaColors.MainRed
-        fraction >= 0.75f -> FinovaColors.WarningAmber
-        else -> FinovaColors.MainMagenta
+        fraction > 1f -> FinovaColors.OnDark.Red
+        fraction >= 0.75f -> FinovaColors.OnDark.Amber
+        else -> FinovaColors.OnDark.Magenta
     }
     val progress by animateFloatAsState(fraction.coerceIn(0f, 1f), label = "budget")
     LinearProgressIndicator(
         progress = { progress },
         color = color,
-        trackColor = FinovaColors.Gray600,
+        trackColor = FinovaColors.OnDark.Track,
         strokeCap = StrokeCap.Round,
         gapSize = 0.dp,
         drawStopIndicator = {},
@@ -353,8 +356,8 @@ private fun DaySlider(day: Int, daysInMonth: Int, todayInMonth: Int?, onDayChang
             Box(
                 Modifier
                     .size(24.dp)
-                    .shadow(4.dp, CircleShape, ambientColor = FinovaColors.Gray700, spotColor = FinovaColors.Gray700)
-                    .background(FinovaColors.Gray100, CircleShape),
+                    .shadow(4.dp, CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
+                    .background(FinovaColors.OnDark.Text, CircleShape),
             )
         },
         track = { sliderState ->
@@ -376,13 +379,13 @@ private fun DaySliderTrack(fraction: Float, selectedDay: Int, daysInMonth: Int, 
         val y = size.height / 2
         val radius = CornerRadius(trackHeight / 2)
         drawRoundRect(
-            color = FinovaColors.Gray600,
+            color = FinovaColors.OnDark.Track,
             topLeft = Offset(0f, y - trackHeight / 2),
             size = Size(size.width, trackHeight),
             cornerRadius = radius,
         )
         drawRoundRect(
-            color = FinovaColors.MainMagenta,
+            color = FinovaColors.OnDark.Magenta,
             topLeft = Offset(0f, y - trackHeight / 2),
             size = Size(size.width * fraction.coerceIn(0f, 1f), trackHeight),
             cornerRadius = radius,
@@ -391,9 +394,9 @@ private fun DaySliderTrack(fraction: Float, selectedDay: Int, daysInMonth: Int, 
         for (d in 1..daysInMonth) {
             val x = if (daysInMonth == 1) 0f else size.width * (d - 1) / (daysInMonth - 1)
             val (color, height) = when {
-                d == selectedDay -> FinovaColors.MainMagenta to 1.5.dp.toPx()
-                d == todayInMonth -> FinovaColors.Gray100 to 16.dp.toPx()
-                else -> FinovaColors.Gray400.copy(alpha = 0.6f) to 1.dp.toPx()
+                d == selectedDay -> FinovaColors.OnDark.Magenta to 1.5.dp.toPx()
+                d == todayInMonth -> FinovaColors.OnDark.Text to 16.dp.toPx()
+                else -> FinovaColors.OnDark.Secondary.copy(alpha = 0.6f) to 1.dp.toPx()
             }
             drawRoundRect(
                 color = color,
@@ -413,7 +416,7 @@ private fun HideValuesButton(hidden: Boolean, onToggle: () -> Unit) {
             contentDescription = stringResource(
                 if (hidden) R.string.month_card_show_values else R.string.month_card_hide_values
             ),
-            tint = FinovaColors.Gray100,
+            tint = FinovaColors.OnDark.Text,
             modifier = Modifier.size(24.dp),
         )
     }
@@ -428,10 +431,10 @@ private fun AdjustBalanceButton(onAdjust: () -> Unit) {
             Icon(
                 imageVector = Icons.Outlined.Edit,
                 contentDescription = stringResource(R.string.month_card_adjust_balance),
-                tint = FinovaColors.Gray100,
+                tint = FinovaColors.OnDark.Text,
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.SheetSurface) {
             Text(
                 text = stringResource(R.string.month_card_balance_menu_title),
                 style = FinovaType.TextXS,
@@ -465,4 +468,4 @@ internal fun CompactIconButton(onClick: () -> Unit, size: Dp, modifier: Modifier
 }
 
 /** Colors.gradientBlack on iOS. */
-internal val CardGradient = Brush.horizontalGradient(listOf(FinovaColors.Gray700, FinovaColors.GradientBlackEnd))
+internal val CardGradient get() = Brush.horizontalGradient(listOf(FinovaColors.InverseSurface, FinovaColors.GradientBlackEnd))

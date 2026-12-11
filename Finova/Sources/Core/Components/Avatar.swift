@@ -52,7 +52,7 @@ class Avatar: UIView {
   private func setupView() {
     layer.borderWidth = 1
     backgroundColor = Colors.gray300
-    layer.borderColor = Colors.gray700.cgColor
+    dynamicBorderColor = Colors.gray700
     layer.masksToBounds = true
     isUserInteractionEnabled = true
     translatesAutoresizingMaskIntoConstraints = false

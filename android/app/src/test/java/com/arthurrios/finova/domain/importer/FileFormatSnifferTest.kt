@@ -84,4 +84,27 @@ class FileFormatSnifferTest {
         assertEquals(3, result.rows.size)
         assertTrue(result.failedRows.isEmpty())
     }
+
+    // ---- PDF header and the 2.0 PDF-only gate
+
+    @Test fun pdfHeaderAfterLeadingBytesIsStillAPdf() {
+        val data = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte(), 0x0A, 0x20) + "%PDF-1.7\n1 0 obj\n".toByteArray()
+        assertEquals(DetectedFileFormat.Pdf, FileFormatSniffer.detect(data))
+    }
+
+    @Test fun pdfHeaderPast1024BytesIsNotAPdf() {
+        val data = ByteArray(1024) { 0x20 } + "%PDF-1.7\n".toByteArray()
+        assertTrue(FileFormatSniffer.detect(data) != DetectedFileFormat.Pdf)
+    }
+
+    @Test fun pdfOnlyGateAcceptsAPdf() {
+        assertEquals(null, PdfOnlyGate.check("%PDF-1.4\n1 0 obj\n".toByteArray()))
+    }
+
+    @Test fun pdfOnlyGateRejectsCsvAndExcel() {
+        val csv = "Data;Descrição;Valor\n15/07/2026;MERCADO;-50,00\n".toByteArray()
+        val xls = byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte(), 0xA1.toByte(), 0xB1.toByte(), 0x1A, 0xE1.toByte()) + ByteArray(512)
+        val xlsx = byteArrayOf(0x50, 0x4B, 0x03, 0x04) + ByteArray(64)
+        for (data in listOf(csv, xls, xlsx)) assertEquals(ImportError.PdfOnly, PdfOnlyGate.check(data))
+    }
 }

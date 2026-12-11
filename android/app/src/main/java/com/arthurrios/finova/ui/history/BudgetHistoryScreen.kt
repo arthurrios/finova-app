@@ -307,7 +307,7 @@ private fun BackToButton(previous: String, onClick: () -> Unit) {
             .padding(horizontal = Spacing.S3),
     ) {
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(18.dp))
-        Text(stringResource(R.string.history_back_format, previous), style = FinovaType.TextSMBold, color = FinovaColors.MainMagenta)
+        Text(stringResource(R.string.history_back_format, previous), style = FinovaType.TextSMBold, color = FinovaColors.AccentText)
     }
 }
 
@@ -509,7 +509,7 @@ private fun SpanPicker(selected: HistorySpan, onSpan: (HistorySpan) -> Unit) {
                 modifier = Modifier
                     .size(width = 40.dp, height = 28.dp)
                     .clip(CircleShape)
-                    .background(if (isSelected) FinovaColors.MainMagenta else Color.Transparent)
+                    .background(if (isSelected) FinovaColors.AccentFill else Color.Transparent)
                     .clickable { onSpan(span) },
             ) {
                 Text(
@@ -993,7 +993,7 @@ private fun SavingsScopePicker(selected: SavingsScope, month: YearMonth, onScope
                     .weight(1f)
                     .height(28.dp)
                     .clip(CircleShape)
-                    .background(if (isSelected) FinovaColors.MainMagenta else Color.Transparent)
+                    .background(if (isSelected) FinovaColors.AccentFill else Color.Transparent)
                     .clickable(enabled = !isSelected) { onScope(scope) },
             ) {
                 Text(
@@ -1031,10 +1031,10 @@ private fun SavingsStartMenu(state: BudgetHistoryUiState, onStart: (YearMonth?) 
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.clip(RoundedCornerShape(CornerRadius.Small)).clickable { open = true }.padding(vertical = 2.dp),
         ) {
-            Text(savingsStartTitle(state.savingsStart), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = FinovaColors.MainMagenta)
+            Text(savingsStartTitle(state.savingsStart), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = FinovaColors.AccentText)
             Icon(Icons.Filled.UnfoldMore, null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(14.dp))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.Gray100) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.SheetSurface) {
             StartOption(null, state.savingsStart) { open = false; onStart(it) }
             androidx.compose.material3.HorizontalDivider(color = FinovaColors.Gray300)
             state.savingsStartOptions.asReversed().forEach { month ->
@@ -1271,7 +1271,7 @@ private fun Insights(series: BudgetHistorySeries) {
             InsightTile(Icons.Filled.SwapHoriz, FinovaColors.MainMagenta, stringResource(R.string.history_insight_range_title), range,
                 stringResource(R.string.history_insight_range_caption), Modifier.weight(1f))
             VerticalSeparator()
-            InsightTile(Icons.Filled.LocalFireDepartment, if (streak > 0) FinovaColors.WarningAmber else FinovaColors.Gray400,
+            InsightTile(Icons.Filled.LocalFireDepartment, if (streak > 0) FinovaColors.WarningAmber else FinovaColors.ControlMuted,
                 stringResource(R.string.history_insight_streak_title), streakValue, stringResource(R.string.history_insight_streak_caption), Modifier.weight(1f))
         }
     }
@@ -1288,7 +1288,7 @@ private fun InsightTile(icon: ImageVector, tint: Color, title: String, value: St
             Text(title, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = FinovaColors.Gray500, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(value, style = FinovaType.TitleMD, color = FinovaColors.Gray700, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(caption, fontSize = 10.sp, lineHeight = 13.sp, color = FinovaColors.Gray400, maxLines = 2)
+        Text(caption, fontSize = 10.sp, lineHeight = 13.sp, color = FinovaColors.Gray500, maxLines = 2)
     }
 }
 
@@ -1301,7 +1301,7 @@ private fun InsightTile(icon: ImageVector, tint: Color, title: String, value: St
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FilterPickerSheet(state: BudgetHistoryUiState, onDismiss: () -> Unit, onPick: (BudgetHistoryFilter) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(), containerColor = FinovaColors.Gray100) { CoachMarkSheet {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(), containerColor = FinovaColors.SheetSurface) { CoachMarkSheet {
         Column(
             verticalArrangement = Arrangement.spacedBy(Spacing.S1),
             modifier = Modifier.padding(start = Spacing.S5, end = Spacing.S5, bottom = Spacing.S3),

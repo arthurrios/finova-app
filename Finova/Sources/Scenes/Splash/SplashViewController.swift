@@ -15,7 +15,12 @@ final class SplashViewController: UIViewController {
   let contentView: SplashView
   public weak var flowDelegate: SplashFlowDelegate?
 
-  private let gradientLayer = Colors.gradientBlack
+  // The splash matches the launch screen: the same dark picture in both modes.
+  private let gradientLayer: CAGradientLayer = {
+    let gradient = Colors.gradientBlack
+    Colors.applyGradientBlack(to: gradient, traits: UITraitCollection(userInterfaceStyle: .light))
+    return gradient
+  }()
 
   #if DEBUG || DEMO
   /// Set to `true` to skip login and go straight to Dashboard with test credentials.
@@ -64,6 +69,14 @@ final class SplashViewController: UIViewController {
   }
 
   private func decideNavigationFlow() {
+    #if DEBUG
+    // `SPLASH_FORCE_LOGIN=1`: always play the move to Login (to check where the logo lands),
+    // without signing anyone out.
+    if ProcessInfo.processInfo.environment["SPLASH_FORCE_LOGIN"] == "1" {
+      animateLogoUp()
+      return
+    }
+    #endif
     #if DEBUG || DEMO
     if shouldAutoLogin {
       performDebugAutoLogin()
@@ -229,20 +242,50 @@ extension SplashViewController {
     }
   }
 
+  /// The logo moves up and lands on the logo mark of the Login screen: the same place and size on
+  /// every device. The target comes from a real `LoginView`, laid out in the window exactly as Login
+  /// will be, so Login's layout is the one source of truth (no numbers per device here).
   private func animateLogoUp() {
+    guard let window = view.window else {
+      gradientLayer.removeFromSuperlayer()
+      navigateToLogin()
+      return
+    }
+    let ghost = makeLoginGhost(in: window)
+    let logo = contentView.logoImageView
+    logo.transform = .identity
+    contentView.layoutIfNeeded()
+
+    var landing = CGAffineTransform.identity
+    if let target = ghost.login.logoMarkFrame(in: window),
+       let markInLogo = logo.imageContentFrame(markFraction: LogoMark.inAppLogo),
+       let logoParent = logo.superview,
+       case let start = logo.convert(markInLogo, to: window),
+       target.width > 0, target.height > 0, start.width > 0 {
+      let center = logoParent.convert(logo.center, to: window)
+      // Same size: the two pictures draw the mark in the same shape, so one scale fits both sides.
+      let scale = (target.width / start.width + target.height / start.height) / 2
+      // A transform works around the view's center: move the mark's center onto the target's.
+      landing = CGAffineTransform(
+        translationX: target.midX - center.x - scale * (start.midX - center.x),
+        y: target.midY - center.y - scale * (start.midY - center.y)
+      ).scaledBy(x: scale, y: scale)
+    }
+
     UIView.animate(
       withDuration: 1, delay: 0, options: [.curveEaseOut],
       animations: {
-        self.contentView.logoImageView.transform = self.contentView.logoImageView.transform
-          .translatedBy(x: 0, y: -200)
-          .scaledBy(x: 1.15, y: 1.15)
+        logo.transform = landing
       },
       completion: { _ in
-        UIView.animate(
-          withDuration: 1,
-          animations: {
-            self.contentView.loginImageView.alpha = 1
-          })
+        #if DEBUG
+        if self.holdsLandingForCheck(logo: logo, window: window) { return }
+        #endif
+        // Login's own picture fades in around the logo, at the place Login shows it.
+        UIView.animate(withDuration: 1) { ghost.host.alpha = 1 }
+        // Then the moving logo goes: Login's picture now shows the mark in the same place. Where
+        // Login crops its picture (iPad on its side), the parts of the mark outside it fade away too.
+        UIView.animate(withDuration: 0.5, delay: 0.5, options: []) { logo.alpha = 0 }
 
         let fadeAnimation = CABasicAnimation(keyPath: "opacity")
         fadeAnimation.fromValue = 1
@@ -254,11 +297,75 @@ extension SplashViewController {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
           self.gradientLayer.removeFromSuperlayer()
+          // Login is presented without animation, so it goes on screen in this same update: the
+          // ghost leaves in that update too, and nothing sits on top of the real Login.
           self.navigateToLogin()
+          ghost.host.removeFromSuperview()
+          // Splash stays under Login; its logo must not show through above Login's safe area.
+          logo.isHidden = true
+          #if DEBUG
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            self.logLandingCheck(logo: logo, window: window)
+          }
+          #endif
         }
       })
   }
+
+  /// A `LoginView` with no background and its form hidden (as Login starts), laid out in the window
+  /// the way Login is when it is shown on top of Splash: the full window, the content inside the safe
+  /// area (see `setupContentViewToBounds`). Hidden (alpha 0) until the logo lands.
+  private func makeLoginGhost(in window: UIWindow) -> (host: UIView, login: LoginView) {
+    let host = UIView(frame: window.bounds)
+    host.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    host.isUserInteractionEnabled = false
+    host.alpha = 0
+    let login = LoginView()
+    login.backgroundColor = .clear
+    login.translatesAutoresizingMaskIntoConstraints = false
+    host.addSubview(login)
+    NSLayoutConstraint.activate([
+      login.topAnchor.constraint(equalTo: host.safeAreaLayoutGuide.topAnchor),
+      login.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+      login.leadingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.leadingAnchor),
+      login.trailingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.trailingAnchor),
+    ])
+    window.addSubview(host)
+    // Twice: the first pass picks the phone or wide layout, the second places the picture in it.
+    host.layoutIfNeeded()
+    login.setNeedsLayout()
+    host.layoutIfNeeded()
+    return (host, login)
+  }
 }
+
+#if DEBUG
+// MARK: - Landing check (debug only)
+extension SplashViewController {
+  /// The logo mark where it landed, in window coordinates.
+  private func landedMarkFrame(logo: UIImageView, window: UIWindow) -> CGRect? {
+    guard let mark = logo.imageContentFrame(markFraction: LogoMark.inAppLogo) else { return nil }
+    return logo.convert(mark, to: window)
+  }
+
+  /// `SPLASH_HOLD_LANDING=1` stops on the last animation frame, so a screenshot can show it.
+  private func holdsLandingForCheck(logo: UIImageView, window: UIWindow) -> Bool {
+    guard ProcessInfo.processInfo.environment["SPLASH_HOLD_LANDING"] == "1" else { return false }
+    NSLog("[SplashLanding] landed=%@", NSCoder.string(for: landedMarkFrame(logo: logo, window: window) ?? .null))
+    return true
+  }
+
+  /// Logs the landed mark next to the mark of the Login screen now on top.
+  private func logLandingCheck(logo: UIImageView, window: UIWindow) {
+    var presented = presentedViewController ?? navigationController?.presentedViewController
+    while let next = presented?.presentedViewController { presented = next }
+    guard let login = presented as? LoginViewController else { return }
+    let landed = landedMarkFrame(logo: logo, window: window) ?? .null
+    let target = login.contentView.logoMarkFrame(in: window) ?? .null
+    NSLog("[SplashLanding] landed=%@ login=%@", NSCoder.string(for: landed), NSCoder.string(for: target))
+  }
+}
+#endif
 
 // MARK: - FaceID
 extension SplashViewController {

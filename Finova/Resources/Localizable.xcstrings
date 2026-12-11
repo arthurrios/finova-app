@@ -73,528 +73,6 @@
         }
       }
     },
-    "backups.action.import": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Importar"
-          }
-        }
-      }
-    },
-    "backups.action.restore": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restore"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restaurar"
-          }
-        }
-      }
-    },
-    "backups.action.share": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Share"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compartilhar"
-          }
-        }
-      }
-    },
-    "backups.backupNow": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Back up now"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fazer backup agora"
-          }
-        }
-      }
-    },
-    "backups.count": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d transactions"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d transações"
-          }
-        }
-      }
-    },
-    "backups.done.title": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Backup saved"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Backup salvo"
-          }
-        }
-      }
-    },
-    "backups.empty": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No backups yet."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nenhum backup ainda."
-          }
-        }
-      }
-    },
-    "backups.failed": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not make the backup."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível fazer o backup."
-          }
-        }
-      }
-    },
-    "backups.footer": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Backups stay on this device. Use Share to keep a copy in Files, Drive or on your computer."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Os backups ficam neste aparelho. Use Compartilhar para guardar uma cópia no Arquivos, no Drive ou no computador."
-          }
-        }
-      }
-    },
-    "backups.import.failed": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file is not a backup of this app, or it is damaged."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este arquivo não é um backup deste app, ou está danificado."
-          }
-        }
-      }
-    },
-    "backups.import.newer": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This backup was made by a newer version of the app. Update the app first."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este backup foi feito por uma versão mais nova do app. Atualize o app antes."
-          }
-        }
-      }
-    },
-    "backups.pending": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A restore is waiting. Close the app and open it again to finish."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uma restauração está esperando. Feche o app e abra de novo para terminar."
-          }
-        }
-      }
-    },
-    "backups.pending.cancel": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cancel restore"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cancelar restauração"
-          }
-        }
-      }
-    },
-    "backups.reason.imported": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imported file"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arquivo importado"
-          }
-        }
-      }
-    },
-    "backups.reason.manual": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your backup"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seu backup"
-          }
-        }
-      }
-    },
-    "backups.reason.preImport": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Before an import"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Antes de importar"
-          }
-        }
-      }
-    },
-    "backups.reason.preRepair": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Before a repair"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Antes de um reparo"
-          }
-        }
-      }
-    },
-    "backups.reason.preRestore": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Before a restore"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Antes de restaurar"
-          }
-        }
-      }
-    },
-    "backups.reason.preUpdate": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Before an app update"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Antes de uma atualização"
-          }
-        }
-      }
-    },
-    "backups.restore.message": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your current data is saved as a backup first, so you can go back. The restore finishes when you close the app and open it again."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seus dados atuais são salvos como backup antes, então você pode voltar. A restauração termina quando você fechar o app e abrir de novo."
-          }
-        }
-      }
-    },
-    "backups.restore.staged.message": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Close the app and open it again to finish the restore."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feche o app e abra de novo para terminar a restauração."
-          }
-        }
-      }
-    },
-    "backups.restore.staged.title": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Almost done"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quase pronto"
-          }
-        }
-      }
-    },
-    "backups.restore.title": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restore this backup?"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restaurar este backup?"
-          }
-        }
-      }
-    },
-    "backups.restored.message": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your data from before the restore was saved as a backup in Settings → Backups."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seus dados de antes da restauração foram salvos como backup em Ajustes → Backups."
-          }
-        }
-      }
-    },
-    "backups.restored.title": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Backup restored"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Backup restaurado"
-          }
-        }
-      }
-    },
-    "backups.restoreFailed.message": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nothing changed. Your data is as it was."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nada mudou. Seus dados estão como antes."
-          }
-        }
-      }
-    },
-    "backups.restoreFailed.title": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The restore did not run"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A restauração não foi feita"
-          }
-        }
-      }
-    },
-    "backups.section.list": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saved backups"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Backups salvos"
-          }
-        }
-      }
-    },
-    "backups.title": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Backups"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Backups"
-          }
-        }
-      }
-    },
     "fx.day.today": {
       "comment": "Day word before a quote time, e.g. 'today 08:30'",
       "extractionState": "manual",
@@ -645,24 +123,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seu perfil e preferências"
-          }
-        }
-      }
-    },
-    "settings.backups.title": {
-      "comment": "Backups (cloud sync plan step 2)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Backups"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Backups"
           }
         }
       }
@@ -3248,7 +2708,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Give this tag a name so you can recognise it."
+            "value": "Give this tag a name so you can recognize it."
           }
         },
         "pt-BR": {
@@ -10438,15 +9898,39 @@
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d transaction(s) will be added to your ledger. You can undo this import later."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transaction will be added to your ledger. You can undo this import later."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transactions will be added to your ledger. You can undo this import later."
+                }
+              }
+            }
           }
         },
         "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d transação(ões) serão adicionadas ao seu histórico. Você pode desfazer esta importação depois."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transação será adicionada ao seu histórico. Você pode desfazer esta importação depois."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transações serão adicionadas ao seu histórico. Você pode desfazer esta importação depois."
+                }
+              }
+            }
           }
         }
       }
@@ -10540,15 +10024,39 @@
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d transaction(s) added."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transaction added."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transactions added."
+                }
+              }
+            }
           }
         },
         "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d transação(ões) adicionadas."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transação adicionada."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transações adicionadas."
+                }
+              }
+            }
           }
         }
       }
@@ -10695,7 +10203,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This file didn't resolve into columns. It may be a spreadsheet or PDF saved with a .csv name, or use a separator we don't recognise.\n\nWhat we read:\n%@"
+            "value": "This file didn't resolve into columns. It may be a spreadsheet or PDF saved with a .csv name, or use a separator we don't recognize.\n\nWhat we read:\n%@"
           }
         },
         "pt-BR": {
@@ -10950,13 +10458,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No imports yet.\nChoose a PDF statement or a CSV export from your bank to bring your history in."
+            "value": "No imports yet.\nChoose a PDF statement from your bank to bring your history in."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nenhuma importação ainda.\nEscolha uma fatura em PDF ou um extrato CSV do seu banco para trazer seu histórico."
+            "value": "Nenhuma importação ainda.\nEscolha um extrato ou fatura em PDF do seu banco para trazer seu histórico."
           }
         }
       }
@@ -10984,13 +10492,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose a PDF or CSV file"
+            "value": "Choose a PDF file"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escolher arquivo PDF ou CSV"
+            "value": "Escolher arquivo PDF"
           }
         }
       }
@@ -11001,13 +10509,57 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$d transactions · %2$@"
+            "value": "%#@count@ · %2$@"
+          },
+          "substitutions": {
+            "count": {
+              "argNum": 1,
+              "formatSpecifier": "d",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg transaction"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg transactions"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$d transações · %2$@"
+            "value": "%#@count@ · %2$@"
+          },
+          "substitutions": {
+            "count": {
+              "argNum": 1,
+              "formatSpecifier": "d",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg transação"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg transações"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -11137,13 +10689,57 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This removes the %1$d transaction(s) still in your ledger from “%2$@”. Anything you edited afterwards is kept."
+            "value": "This removes %#@count@ from “%2$@”."
+          },
+          "substitutions": {
+            "count": {
+              "argNum": 1,
+              "formatSpecifier": "d",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "the %arg transaction imported"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "the %arg transactions imported"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Isso remove as %1$d transação(ões) ainda no seu histórico vindas de “%2$@”. O que você editou depois é mantido."
+            "value": "Isso remove %#@count@ de “%2$@”."
+          },
+          "substitutions": {
+            "count": {
+              "argNum": 1,
+              "formatSpecifier": "d",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "a %arg transação importada"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "as %arg transações importadas"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -11186,15 +10782,39 @@
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d transaction(s) were kept because you edited them after importing."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transaction was kept because you edited it after importing."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transactions were kept because you edited them after importing."
+                }
+              }
+            }
           }
         },
         "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d transação(ões) foram mantidas porque você as editou depois de importar."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transação foi mantida porque você a editou depois de importar."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d transações foram mantidas porque você as editou depois de importar."
+                }
+              }
+            }
           }
         }
       }
@@ -16494,6 +16114,78 @@
         }
       }
     },
+    "settings.appearance.title": {
+      "comment": "Settings row: app theme (light or dark)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theme"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tema"
+          }
+        }
+      }
+    },
+    "settings.appearance.system": {
+      "comment": "Theme option: follow the phone setting",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sistema"
+          }
+        }
+      }
+    },
+    "settings.appearance.light": {
+      "comment": "Theme option: always light",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claro"
+          }
+        }
+      }
+    },
+    "settings.appearance.dark": {
+      "comment": "Theme option: always dark",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escuro"
+          }
+        }
+      }
+    },
     "settings.biometric.enable.reason": {
       "extractionState": "manual",
       "localizations": {
@@ -18792,132 +18484,6 @@
         }
       }
     },
-    "sync.progress.checking": {
-      "comment": "Sync progress screen: before the first count is known",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Checking iCloud…"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verificando o iCloud…"
-          }
-        }
-      }
-    },
-    "sync.progress.count": {
-      "comment": "Sync progress screen: e.g. 1,200 of 2,347",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ of %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ de %@"
-          }
-        }
-      }
-    },
-    "sync.progress.note": {
-      "comment": "Sync progress screen: note under the bar",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keep Nituva open until it ends."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantenha o Nituva aberto até terminar."
-          }
-        }
-      }
-    },
-    "sync.progress.received": {
-      "comment": "Sync progress screen: items downloaded so far",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ items received"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ itens recebidos"
-          }
-        }
-      }
-    },
-    "sync.progress.sendingTitle": {
-      "comment": "Sync progress screen: title while this device sends its data",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saving your data to iCloud…"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Salvando seus dados no iCloud…"
-          }
-        }
-      }
-    },
-    "sync.progress.startTitle": {
-      "comment": "Sync progress screen: title before anything is received or sent",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connecting to iCloud…"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conectando ao iCloud…"
-          }
-        }
-      }
-    },
-    "sync.progress.title": {
-      "comment": "Sync progress screen: title while data comes in",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bringing your data from iCloud…"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trazendo seus dados do iCloud…"
-          }
-        }
-      }
-    },
     "sync.status.error": {
       "extractionState": "manual",
       "localizations": {
@@ -19050,91 +18616,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tudo sincronizado"
-          }
-        }
-      }
-    },
-    "cloudSync.join.addMine": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add this device's data"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Juntar dados deste aparelho"
-          }
-        }
-      }
-    },
-    "cloudSync.join.message": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your %@ already has your Nituva data from another device. Use it, or add this device's data to it? A backup of this device is kept either way."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seu %@ já tem seus dados do Nituva de outro aparelho. Usar esses dados, ou juntar os dados deste aparelho a eles? Um backup deste aparelho é guardado nos dois casos."
-          }
-        }
-      }
-    },
-    "cloudSync.join.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This device already has data"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este aparelho já tem dados"
-          }
-        }
-      }
-    },
-    "cloudSync.join.useCloud": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use %@ data"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usar dados do %@"
-          }
-        }
-      }
-    },
-    "sync.toast.openHint": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opens the sync settings."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abre os ajustes de sincronização."
           }
         }
       }
@@ -27499,26 +26980,8 @@
         }
       }
     },
-    "wallet.balances.asOfDate": {
-      "comment": "Balances screen: read the balances on a date ahead.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "On %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Em %@"
-          }
-        }
-      }
-    },
     "wallet.balances.until": {
-      "comment": "Balances screen: the month slider reads the balances at the end of this month (e.g. \"By Mar 2027\").",
+      "comment": "Balances screen: the month bars read the balances at the end of this month (e.g. \"By Mar 2027\").",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -27535,20 +26998,56 @@
         }
       }
     },
-    "wallet.balances.projectTo": {
-      "comment": "Balances screen: menu section of dates ahead.",
+    "wallet.balances.estimateShort": {
+      "comment": "Balances screen, approximate total: the one short line under the month bars; the (i) next to it opens the full notes.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project to"
+            "value": "Estimate at today's exchange rate"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Projetar para"
+            "value": "Estimativa com a cotação de hoje"
+          }
+        }
+      }
+    },
+    "wallet.balances.moreInfo": {
+      "comment": "Balances screen, approximate total: VoiceOver label of the (i) button that shows or hides the full notes.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More about this total"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais sobre este total"
+          }
+        }
+      }
+    },
+    "wallet.balances.monthPicker": {
+      "comment": "Balances screen, approximate total: VoiceOver label of the month bars (swipe up or down to change the month).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Month"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mês"
           }
         }
       }
@@ -28298,7 +27797,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Colour"
+            "value": "Color"
           }
         },
         "pt-BR": {
@@ -28550,13 +28049,57 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ is used %2$ld times"
+            "value": "%1$@ is used %#@count@"
+          },
+          "substitutions": {
+            "count": {
+              "argNum": 2,
+              "formatSpecifier": "ld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg time"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg times"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ é usada %2$ld vezes"
+            "value": "%1$@ é usada %#@count@"
+          },
+          "substitutions": {
+            "count": {
+              "argNum": 2,
+              "formatSpecifier": "ld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg vez"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg vezes"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -29160,15 +28703,39 @@
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The undo stopped. %d row(s) are still there. Try Undo again."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "The undo stopped. %d row is still there. Try Undo again."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "The undo stopped. %d rows are still there. Try Undo again."
+                }
+              }
+            }
           }
         },
         "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O desfazer parou. %d linha(s) ainda estão lá. Tente desfazer de novo."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "O desfazer parou. %d linha ainda está lá. Tente desfazer de novo."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "O desfazer parou. %d linhas ainda estão lá. Tente desfazer de novo."
+                }
+              }
+            }
           }
         }
       }
@@ -29691,6 +29258,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Essa senha não abriu o PDF. Tente de novo."
+          }
+        }
+      }
+    },
+    "import.error.pdfOnly": {
+      "comment": "Import (PDF only in 2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For now, Nituva imports PDF statements only. Download your statement or card bill as a PDF from your bank and try again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por enquanto, o Nituva importa só extratos em PDF. Baixe o extrato ou a fatura em PDF no app do seu banco e tente de novo."
           }
         }
       }
@@ -30229,15 +29814,39 @@
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d rows"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d row"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d rows"
+                }
+              }
+            }
           }
         },
         "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d linhas"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d linha"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d linhas"
+                }
+              }
+            }
           }
         }
       }
@@ -30512,20 +30121,692 @@
         }
       }
     },
-    "settings.cloudSync.title": {
-      "comment": "Settings row that opens Settings → Sync. Both-at-once sync (2026-12-11)",
+    "import.history.undo.confirm.installments": {
       "extractionState": "manual",
+      "comment": "Undo-import alert: installments an \"n/m\" row created beyond the file's own row",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "And %d other installment the import created."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "And %d other installments the import created."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "E também %d outra parcela que a importação criou."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "E também %d outras parcelas que a importação criou."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "import.history.undo.confirm.keptEdited": {
+      "extractionState": "manual",
+      "comment": "Undo-import alert, last sentence",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sync"
+            "value": "Anything you edited afterwards is kept."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sincronização"
+            "value": "O que você editou depois é mantido."
+          }
+        }
+      }
+    },
+    "backups.action.import": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importar"
+          }
+        }
+      }
+    },
+    "backups.action.restore": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar"
+          }
+        }
+      }
+    },
+    "backups.action.share": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compartilhar"
+          }
+        }
+      }
+    },
+    "backups.backupNow": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back up now"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer backup agora"
+          }
+        }
+      }
+    },
+    "backups.count": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d transactions"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d transações"
+          }
+        }
+      }
+    },
+    "backups.done.title": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup saved"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup salvo"
+          }
+        }
+      }
+    },
+    "backups.empty": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No backups yet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum backup ainda."
+          }
+        }
+      }
+    },
+    "backups.failed": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not make the backup."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível fazer o backup."
+          }
+        }
+      }
+    },
+    "backups.footer": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backups stay on this device. Use Share to keep a copy in Files, Drive or on your computer."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os backups ficam neste aparelho. Use Compartilhar para guardar uma cópia no Arquivos, no Drive ou no computador."
+          }
+        }
+      }
+    },
+    "backups.import.failed": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file is not a backup of this app, or it is damaged."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este arquivo não é um backup deste app, ou está danificado."
+          }
+        }
+      }
+    },
+    "backups.import.newer": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This backup was made by a newer version of the app. Update the app first."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este backup foi feito por uma versão mais nova do app. Atualize o app antes."
+          }
+        }
+      }
+    },
+    "backups.pending": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A restore is waiting. Close the app and open it again to finish."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma restauração está esperando. Feche o app e abra de novo para terminar."
+          }
+        }
+      }
+    },
+    "backups.pending.cancel": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel restore"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar restauração"
+          }
+        }
+      }
+    },
+    "backups.reason.imported": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported file"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivo importado"
+          }
+        }
+      }
+    },
+    "backups.reason.manual": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your backup"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu backup"
+          }
+        }
+      }
+    },
+    "backups.reason.preImport": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before an import"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de importar"
+          }
+        }
+      }
+    },
+    "backups.reason.preRepair": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before a repair"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de um reparo"
+          }
+        }
+      }
+    },
+    "backups.reason.preRestore": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before a restore"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de restaurar"
+          }
+        }
+      }
+    },
+    "backups.reason.preUpdate": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before an app update"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de uma atualização"
+          }
+        }
+      }
+    },
+    "backups.restore.message": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your current data is saved as a backup first, so you can go back. The restore finishes when you close the app and open it again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus dados atuais são salvos como backup antes, então você pode voltar. A restauração termina quando você fechar o app e abrir de novo."
+          }
+        }
+      }
+    },
+    "backups.restore.staged.message": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close the app and open it again to finish the restore."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feche o app e abra de novo para terminar a restauração."
+          }
+        }
+      }
+    },
+    "backups.restore.staged.title": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Almost done"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quase pronto"
+          }
+        }
+      }
+    },
+    "backups.restore.title": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore this backup?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar este backup?"
+          }
+        }
+      }
+    },
+    "backups.restoreFailed.message": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing changed. Your data is as it was."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada mudou. Seus dados estão como antes."
+          }
+        }
+      }
+    },
+    "backups.restoreFailed.title": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The restore did not run"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A restauração não foi feita"
+          }
+        }
+      }
+    },
+    "backups.restored.message": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your data from before the restore was saved as a backup in Settings → Backups."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus dados de antes da restauração foram salvos como backup em Ajustes → Backups."
+          }
+        }
+      }
+    },
+    "backups.restored.title": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup restored"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup restaurado"
+          }
+        }
+      }
+    },
+    "backups.section.list": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved backups"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backups salvos"
+          }
+        }
+      }
+    },
+    "backups.title": {
+      "comment": "Backups (cloud sync plan step 2)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backups"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backups"
+          }
+        }
+      }
+    },
+    "cloudSync.connect": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectar"
+          }
+        }
+      }
+    },
+    "cloudSync.connectFailed": {
+      "comment": "%@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not connect %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível conectar %@."
+          }
+        }
+      }
+    },
+    "cloudSync.disconnect": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnect"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconectar"
+          }
+        }
+      }
+    },
+    "cloudSync.disconnect.message": {
+      "comment": "%@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva stops syncing with %@. Your data stays on this phone and in the cloud."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Nituva para de sincronizar com %@. Seus dados continuam neste celular e na nuvem."
+          }
+        }
+      }
+    },
+    "cloudSync.disconnect.title": {
+      "comment": "%@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnect %@?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconectar %@?"
+          }
+        }
+      }
+    },
+    "cloudSync.footer": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If one cloud fails, Nituva keeps syncing with the other one and tries the failed one again later."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se uma nuvem falhar, o Nituva continua sincronizando com a outra e tenta de novo mais tarde."
           }
         }
       }
@@ -30562,6 +30843,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seus dados ficam neste celular. O Nituva guarda uma cópia na sua própria nuvem, para seus outros aparelhos também receberem. Você pode ligar uma nuvem ou as duas."
+          }
+        }
+      }
+    },
+    "cloudSync.join.addMine": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add this device's data"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Juntar dados deste aparelho"
+          }
+        }
+      }
+    },
+    "cloudSync.join.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your %@ already has your Nituva data from another device. Use it, or add this device's data to it? A backup of this device is kept either way."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu %@ já tem seus dados do Nituva de outro aparelho. Usar esses dados, ou juntar os dados deste aparelho a eles? Um backup deste aparelho é guardado nos dois casos."
+          }
+        }
+      }
+    },
+    "cloudSync.join.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device already has data"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este aparelho já tem dados"
+          }
+        }
+      }
+    },
+    "cloudSync.join.useCloud": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use %@ data"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar dados do %@"
           }
         }
       }
@@ -30674,56 +31023,20 @@
         }
       }
     },
-    "cloudSync.footer": {
+    "cloudSync.status.notConnected": {
       "comment": "Both-at-once sync (2026-12-11)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "If one cloud fails, Nituva keeps syncing with the other one and tries the failed one again later."
+            "value": "Not connected"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se uma nuvem falhar, o Nituva continua sincronizando com a outra e tenta de novo mais tarde."
-          }
-        }
-      }
-    },
-    "cloudSync.connect": {
-      "comment": "Both-at-once sync (2026-12-11)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connect"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conectar"
-          }
-        }
-      }
-    },
-    "cloudSync.disconnect": {
-      "comment": "Both-at-once sync (2026-12-11)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disconnect"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Desconectar"
+            "value": "Não conectado"
           }
         }
       }
@@ -30746,38 +31059,20 @@
         }
       }
     },
-    "cloudSync.syncNow": {
-      "comment": "Both-at-once sync (2026-12-11)",
+    "cloudSync.status.synced": {
+      "comment": "%@ is a relative time, for example \"2 min ago\". Both-at-once sync (2026-12-11)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sync now"
+            "value": "Synced %@"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sincronizar agora"
-          }
-        }
-      }
-    },
-    "cloudSync.status.notConnected": {
-      "comment": "Both-at-once sync (2026-12-11)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not connected"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não conectado"
+            "value": "Sincronizado %@"
           }
         }
       }
@@ -30800,24 +31095,6 @@
         }
       }
     },
-    "cloudSync.status.synced": {
-      "comment": "%@ is a relative time, for example \"2 min ago\". Both-at-once sync (2026-12-11)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Synced %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sincronizado %@"
-          }
-        }
-      }
-    },
     "cloudSync.status.waiting": {
       "comment": "Both-at-once sync (2026-12-11)",
       "extractionState": "manual",
@@ -30836,128 +31113,200 @@
         }
       }
     },
-    "cloudSync.disconnect.title": {
-      "comment": "%@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disconnect %@?"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Desconectar %@?"
-          }
-        }
-      }
-    },
-    "cloudSync.disconnect.message": {
-      "comment": "%@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nituva stops syncing with %@. Your data stays on this phone and in the cloud."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Nituva para de sincronizar com %@. Seus dados continuam neste celular e na nuvem."
-          }
-        }
-      }
-    },
-    "cloudSync.connectFailed": {
-      "comment": "%@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not connect %@."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível conectar %@."
-          }
-        }
-      }
-    },
-    "sync.toast.rateLimited": {
-      "comment": "%1$@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ asked us to slow down. Trying again in %2$ld min."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O %1$@ pediu para ir mais devagar. Nova tentativa em %2$ld min."
-          }
-        }
-      }
-    },
-    "sync.toast.signedOut.icloud": {
+    "cloudSync.syncNow": {
       "comment": "Both-at-once sync (2026-12-11)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sign in to iCloud to keep syncing."
+            "value": "Sync now"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Entre no iCloud para continuar sincronizando."
+            "value": "Sincronizar agora"
           }
         }
       }
     },
-    "sync.toast.signedOut.drive": {
-      "comment": "Both-at-once sync (2026-12-11)",
+    "settings.backups.title": {
+      "comment": "Backups (cloud sync plan step 2)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your Google sign-in expired. Connect again in Settings → Sync."
+            "value": "Backups"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seu login do Google expirou. Conecte de novo em Configurações → Sincronização."
+            "value": "Backups"
           }
         }
       }
     },
-    "sync.toast.storageFull": {
+    "settings.cloudSync.title": {
+      "comment": "Settings row that opens Settings → Sync. Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronização"
+          }
+        }
+      }
+    },
+    "sync.progress.checking": {
+      "comment": "Sync progress screen: before the first count is known",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking iCloud…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificando o iCloud…"
+          }
+        }
+      }
+    },
+    "sync.progress.count": {
+      "comment": "Sync progress screen: e.g. 1,200 of 2,347",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ of %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ de %@"
+          }
+        }
+      }
+    },
+    "sync.progress.note": {
+      "comment": "Sync progress screen: note under the bar",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Nituva open until it ends."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantenha o Nituva aberto até terminar."
+          }
+        }
+      }
+    },
+    "sync.progress.received": {
+      "comment": "Sync progress screen: items downloaded so far",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ items received"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ itens recebidos"
+          }
+        }
+      }
+    },
+    "sync.progress.sendingTitle": {
+      "comment": "Sync progress screen: title while this device sends its data",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving your data to iCloud…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvando seus dados no iCloud…"
+          }
+        }
+      }
+    },
+    "sync.progress.startTitle": {
+      "comment": "Sync progress screen: title before anything is received or sent",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting to iCloud…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectando ao iCloud…"
+          }
+        }
+      }
+    },
+    "sync.progress.title": {
+      "comment": "Sync progress screen: title while data comes in",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bringing your data from iCloud…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trazendo seus dados do iCloud…"
+          }
+        }
+      }
+    },
+    "sync.toast.failed": {
       "comment": "%@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ storage is full. Sync with it is paused."
+            "value": "%@ sync failed. Trying again later."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O armazenamento do %@ está cheio. A sincronização com ele está pausada."
+            "value": "Falha ao sincronizar com o %@. Nova tentativa mais tarde."
           }
         }
       }
@@ -30980,20 +31329,91 @@
         }
       }
     },
-    "sync.toast.failed": {
+    "sync.toast.openHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the sync settings."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre os ajustes de sincronização."
+          }
+        }
+      }
+    },
+    "sync.toast.rateLimited": {
+      "comment": "%1$@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ asked us to slow down. Trying again in %2$ld min."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %1$@ pediu para ir mais devagar. Nova tentativa em %2$ld min."
+          }
+        }
+      }
+    },
+    "sync.toast.signedOut.drive": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Google sign-in expired. Connect again in Settings → Sync."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu login do Google expirou. Conecte de novo em Configurações → Sincronização."
+          }
+        }
+      }
+    },
+    "sync.toast.signedOut.icloud": {
+      "comment": "Both-at-once sync (2026-12-11)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to iCloud to keep syncing."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entre no iCloud para continuar sincronizando."
+          }
+        }
+      }
+    },
+    "sync.toast.storageFull": {
       "comment": "%@ is iCloud or Google Drive. Both-at-once sync (2026-12-11)",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ sync failed. Trying again later."
+            "value": "%@ storage is full. Sync with it is paused."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Falha ao sincronizar com o %@. Nova tentativa mais tarde."
+            "value": "O armazenamento do %@ está cheio. A sincronização com ele está pausada."
           }
         }
       }

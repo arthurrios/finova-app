@@ -58,6 +58,9 @@ enum FileFormatSniffer {
         // OLE2 compound document — legacy .xls.
         if head.starts(with: [0xD0, 0xCF, 0x11, 0xE0]) { return .ole2Document }
         if head.starts(with: Array("%PDF".utf8)) { return .pdf }
+        // The PDF spec lets the "%PDF-" header sit anywhere in the first 1024 bytes, and some bank
+        // PDFs carry a BOM, whitespace or junk before it. PDF readers open those, so we must too.
+        if containsPDFHeader(data.prefix(1024)) { return .pdf }
         if head.starts(with: Array("{\\rtf".utf8)) { return .rtf }
 
         // No signature we know. Fall back to measuring how much of it is control bytes, which
@@ -69,5 +72,18 @@ enum FileFormatSniffer {
         }.count
         let ratio = Double(controls) / Double(sample.count)
         return ratio > binaryControlRatioThreshold ? .otherBinary : .text
+    }
+
+    private static func containsPDFHeader(_ head: Data) -> Bool {
+        head.range(of: Data("%PDF-".utf8)) != nil
+    }
+}
+
+/// 2.0 imports PDF statements only (Arthur, 2026-12-10): CSV and Excel were never tested on real
+/// bank exports. The picker offers only PDFs; this checks the CONTENT of what was picked.
+enum PdfOnlyGate {
+    /// `nil` when the bytes are a PDF; `.pdfOnly` for CSV, Excel or anything else.
+    static func check(_ data: Data) -> ImportError? {
+        FileFormatSniffer.detect(data) == .pdf ? nil : .pdfOnly
     }
 }

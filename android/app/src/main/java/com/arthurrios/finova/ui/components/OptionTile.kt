@@ -44,7 +44,7 @@ fun OptionTile(title: String, subtitle: String, selected: Boolean, onClick: () -
         RadioButton(
             selected = selected,
             onClick = null,
-            colors = RadioButtonDefaults.colors(selectedColor = FinovaColors.MainMagenta, unselectedColor = FinovaColors.Gray400),
+            colors = RadioButtonDefaults.colors(selectedColor = FinovaColors.MainMagenta, unselectedColor = FinovaColors.ControlMuted),
         )
         Spacer(Modifier.width(Spacing.S2))
         // The tile is half the sheet wide, so long labels ("Cartão de Crédito") shrink to fit

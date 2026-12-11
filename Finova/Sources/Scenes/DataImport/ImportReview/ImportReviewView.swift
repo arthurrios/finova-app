@@ -43,7 +43,7 @@ final class ImportReviewView: UIView {
 
     // MARK: Step bar
 
-    /// "Step 2 of 4 · Cards". Fixed above the list, so the user always sees where they are.
+    /// "Step 2 of 4 · Transactions". Fixed above the list, so the user always sees where they are.
     private let stepLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textSMBold.font
@@ -191,7 +191,7 @@ final class ImportReviewView: UIView {
         let button = UIButton(type: .system)
         button.setTitle(key.localized, for: .normal)
         button.titleLabel?.font = Fonts.textSMBold.font
-        button.setTitleColor(Colors.mainMagenta, for: .normal)
+        button.setTitleColor(Colors.accentText, for: .normal)
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
     }
@@ -274,8 +274,11 @@ final class ImportReviewView: UIView {
             fadeView.trailingAnchor.constraint(equalTo: trailingAnchor),
             fadeView.bottomAnchor.constraint(equalTo: footerContainer.topAnchor),
             fadeView.heightAnchor.constraint(equalToConstant: 28),
-            tableView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            tableView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            // The side safe area, not the edges: on the closed iPhone Duo the status column on the
+            // right covered the end of the card chip strip and of the picked rows' highlight.
+            // No side inset elsewhere, so nothing moves on iPhone or iPad.
+            tableView.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
+            tableView.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
             tableView.bottomAnchor.constraint(equalTo: footerContainer.topAnchor),
 
             footerContainer.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -295,10 +298,11 @@ final class ImportReviewView: UIView {
             reconcileLabel.bottomAnchor.constraint(
                 equalTo: reconcileContainer.bottomAnchor, constant: -Metrics.spacing2),
 
+            // The footer's colour runs to the edge; its content keeps to the side safe area.
             warningLabel.leadingAnchor.constraint(
-                equalTo: footerContainer.leadingAnchor, constant: Metrics.spacing4),
+                equalTo: safeAreaLayoutGuide.leadingAnchor, constant: Metrics.spacing4),
             warningLabel.trailingAnchor.constraint(
-                equalTo: footerContainer.trailingAnchor, constant: -Metrics.spacing4),
+                equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -Metrics.spacing4),
 
             signPromptContainer.topAnchor.constraint(
                 equalTo: warningLabel.bottomAnchor, constant: Metrics.spacing2),
@@ -396,7 +400,8 @@ final class ImportReviewView: UIView {
         case .reviewing(let summary, let net, let canApply, let warning, let needsSignDecision):
             summaryLabel.text = summary
             netLabel.text = net.map { ($0 >= 0 ? "+" : "-") + abs($0).currencyString }
-            netLabel.textColor = (net ?? 0) >= 0 ? Colors.mainGreen : Colors.gray700
+            // Green when the import adds money, red when it takes money out, neutral at zero.
+            netLabel.textColor = Colors.signedAmount(net ?? 0)
 
             warningLabel.text = warning
             warningLabel.isHidden = warning == nil

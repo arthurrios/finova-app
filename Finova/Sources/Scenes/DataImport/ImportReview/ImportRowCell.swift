@@ -138,9 +138,19 @@ final class ImportRowCell: UITableViewCell {
         case card(name: String?)
     }
 
+    /// The amount the row shows: the bank's sign, or the direction the user picked (the sign
+    /// question or "invert all"). The sign and the colour both come from this one number.
+    static func shownCents(_ signedCents: Int, chosenType: TransactionType?) -> Int {
+        switch chosenType {
+        case .income: return abs(signedCents)
+        case .expense: return -abs(signedCents)
+        case nil: return signedCents
+        }
+    }
+
     func configure(
         row: ImportRow, title: String, category: TransactionCategory, isIncluded: Bool,
-        installment: InstallmentHint? = nil, mark: Mark = .include
+        installment: InstallmentHint? = nil, mark: Mark = .include, chosenType: TransactionType? = nil
     ) {
         defer { applyMark(mark, row: row, isIncluded: isIncluded) }
         titleLabel.text = title
@@ -148,13 +158,13 @@ final class ImportRowCell: UITableViewCell {
         categoryIconView.tintColor = isIncluded
             ? (CategoryCatalog.shared.hasCustomColor(category) ? category.color
                : (category.builtIn?.legacyColor ?? category.color))
-            : Colors.gray400
+            : Colors.controlMuted
 
         let symbol = UIImage.SymbolConfiguration(pointSize: 24, weight: .regular)
         includeButton.setPreferredSymbolConfiguration(symbol, forImageIn: .normal)
         includeButton.setImage(
             UIImage(systemName: isIncluded ? "checkmark.circle.fill" : "circle"), for: .normal)
-        includeButton.tintColor = isIncluded ? Colors.mainMagenta : Colors.gray400
+        includeButton.tintColor = isIncluded ? Colors.mainMagenta : Colors.controlMuted
         includeButton.isHidden = row.disposition.isFailure
         includeButton.accessibilityLabel = isIncluded
             ? "import.review.a11y.included".localized
@@ -164,11 +174,12 @@ final class ImportRowCell: UITableViewCell {
             let formatter = DateFormatter.displayDate
             subtitleLabel.text = "\(formatter.string(from: parsed.date)) · \(category.displayName)"
 
-            let isIncome = parsed.signedCents > 0
-            amountLabel.text = (isIncome ? "+" : "-") + abs(parsed.signedCents).currencyString
+            let cents = Self.shownCents(parsed.signedCents, chosenType: chosenType)
+            amountLabel.text = (cents > 0 ? "+" : cents < 0 ? "-" : "") + abs(cents).currencyString
+            // Income green, so an expense is red (Colors.signedAmount). A skipped row stays grey.
             amountLabel.textColor = isIncluded
-                ? (isIncome ? Colors.mainGreen : Colors.gray700)
-                : Colors.gray400
+                ? Colors.signedAmount(cents)
+                : Colors.gray500
         } else {
             subtitleLabel.text = row.rawCells.joined(separator: " · ")
             amountLabel.text = nil
@@ -190,7 +201,7 @@ final class ImportRowCell: UITableViewCell {
         let symbol = UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)
         includeButton.setPreferredSymbolConfiguration(symbol, forImageIn: .normal)
         includeButton.setImage(UIImage(systemName: name == nil ? "creditcard" : "creditcard.fill"), for: .normal)
-        includeButton.tintColor = name == nil ? Colors.gray400 : Colors.mainMagenta
+        includeButton.tintColor = name == nil ? Colors.controlMuted : Colors.mainMagenta
         includeButton.accessibilityLabel = name ?? "import.review.a11y.notOnCard".localized
         contentView.alpha = 1.0
         contentView.backgroundColor = name == nil ? .clear : Colors.mainMagenta.withAlphaComponent(0.08)
@@ -201,7 +212,7 @@ final class ImportRowCell: UITableViewCell {
                 ? String(format: "import.review.billPaid.onCard".localized, name)
                 : [onCard, badgeLabel.text].compactMap { $0 }.joined(separator: " · ")
             badgeLabel.isHidden = false
-            badgeLabel.textColor = Colors.mainMagenta
+            badgeLabel.textColor = Colors.accentText
         }
     }
 

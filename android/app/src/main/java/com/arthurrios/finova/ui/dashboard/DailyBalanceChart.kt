@@ -113,7 +113,7 @@ fun DailyBalanceChart(
         if (low < 0f && high > 0f) {
             val y = top + plotH - plotH * (0f - low) / (high - low)
             drawLine(
-                color = FinovaColors.Gray600,
+                color = FinovaColors.OnDark.Track,
                 start = Offset(left, y),
                 end = Offset(left + plotW, y),
                 strokeWidth = 1.dp.toPx(),
@@ -133,7 +133,7 @@ fun DailyBalanceChart(
                 point(1).let { moveTo(it.x, it.y) }
                 for (d in 2..lastKnown) point(d).let { lineTo(it.x, it.y) }
             }
-            drawPath(past, FinovaColors.MainMagenta, style = Stroke(lineWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(past, FinovaColors.OnDark.Magenta, style = Stroke(lineWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         if (lastKnown < count || isFutureMonth) {
             val start = if (isFutureMonth) 1 else lastKnown
@@ -142,7 +142,7 @@ fun DailyBalanceChart(
                 for (d in (start + 1)..count) point(d).let { lineTo(it.x, it.y) }
             }
             drawPath(
-                future, FinovaColors.MainMagenta.copy(alpha = 0.6f),
+                future, FinovaColors.OnDark.Magenta.copy(alpha = 0.6f),
                 style = Stroke(
                     lineWidth, cap = StrokeCap.Round, join = StrokeJoin.Round,
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx())),
@@ -151,7 +151,7 @@ fun DailyBalanceChart(
         }
 
         val center = point(selectedDay.coerceIn(1, count))
-        drawLine(FinovaColors.Gray100.copy(alpha = 0.35f), Offset(center.x, 0f), Offset(center.x, size.height), 1.dp.toPx())
-        drawCircle(FinovaColors.Gray100, radius = 5.dp.toPx(), center = center)
+        drawLine(FinovaColors.OnDark.Text.copy(alpha = 0.35f), Offset(center.x, 0f), Offset(center.x, size.height), 1.dp.toPx())
+        drawCircle(FinovaColors.OnDark.Text, radius = 5.dp.toPx(), center = center)
     }
 }

@@ -2,6 +2,8 @@ package com.arthurrios.finova
 
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
+import android.graphics.Color
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -27,7 +29,11 @@ class MainActivity : FragmentActivity() {
         // splash shows the same picture, and a fade would dim the logo for a moment.
         installSplashScreen().setOnExitAnimationListener { it.remove() }
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Bar icons follow the phone: dark icons on the light screens, light icons in dark mode.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(LIGHT_NAV_SCRIM, DARK_NAV_SCRIM),
+        )
         // A staged restore swaps the database file. That is disk work, so it runs on a background
         // thread, and every screen waits for it (the dashboard then shows the result).
         if (appContainer.backupService().hasPendingRestore) {
@@ -40,6 +46,8 @@ class MainActivity : FragmentActivity() {
             }
         }
         if (isDebuggable() && savedInstanceState == null) DebugEntry.applyLaunchExtras(intent, appContainer)
+        // A debug route opens a screen without signing in: start the local account's catalog too.
+        if (debugStartRoute() != null) appContainer.categoryRepository()
         if (isDebuggable() && intent.getBooleanExtra("finova.debug.seed", false)) {
             lifecycleScope.launch { restoreJob?.join(); DebugSeeder.seedIfEmpty(appContainer.financeRepository(), appContainer.allocationRepository(), fx = appContainer.fx, categories = appContainer.categoryRepository()) }
         }
@@ -50,8 +58,18 @@ class MainActivity : FragmentActivity() {
             )
         }
         if (savedInstanceState == null) readNotificationTap(intent)
+        com.arthurrios.finova.ui.theme.AppearancePreference.mode =
+            com.arthurrios.finova.ui.theme.AppearanceMode.fromKey(appContainer.settings.appearanceMode)
         setContent {
-            FinovaTheme {
+            val dark = com.arthurrios.finova.ui.theme.AppearancePreference.mode.isDark(androidx.compose.foundation.isSystemInDarkTheme())
+            // The bar icons follow the app's theme, which can differ from the phone's.
+            androidx.compose.runtime.LaunchedEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                    navigationBarStyle = if (dark) SystemBarStyle.dark(DARK_NAV_SCRIM) else SystemBarStyle.light(LIGHT_NAV_SCRIM, DARK_NAV_SCRIM),
+                )
+            }
+            FinovaTheme(darkTheme = dark) {
                 if (!restoring.value) FinovaNavHost(
                     startRoute = debugStartRoute(),
                     notificationTarget = notificationTarget.value,
@@ -93,4 +111,12 @@ class MainActivity : FragmentActivity() {
     /** `--ez finova.debug.seed true` fills an empty database with sample data (debug builds). */
     private fun isDebuggable(): Boolean =
         DebugEntry.ENABLED && applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+    private companion object {
+        /** The scrim enableEdgeToEdge puts behind a light three-button navigation bar. */
+        val LIGHT_NAV_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+
+        /** The same scrim in dark mode: the dark page colour (gray100 dark, #1A1C1A). */
+        val DARK_NAV_SCRIM = Color.argb(0xe6, 0x1A, 0x1C, 0x1A)
+    }
 }

@@ -106,13 +106,13 @@ class TransactionFilterModalView: UIView {
       "filter.mode.custom".localized
     ])
     control.selectedSegmentIndex = 0
-    control.selectedSegmentTintColor = Colors.mainMagenta
+    control.selectedSegmentTintColor = Colors.accentFill
     control.setTitleTextAttributes([
       .foregroundColor: Colors.gray600,
       .font: Fonts.textSM.font
     ], for: .normal)
     control.setTitleTextAttributes([
-      .foregroundColor: Colors.gray100,
+      .foregroundColor: Colors.textOnColor,
       .font: Fonts.textSMBold.font
     ], for: .selected)
     control.translatesAutoresizingMaskIntoConstraints = false
@@ -199,7 +199,7 @@ class TransactionFilterModalView: UIView {
   // MARK: - Setup
   
   private func setupViews() {
-    backgroundColor = Colors.gray100
+    backgroundColor = Colors.sheetSurface; applyDarkCardEdge()
     layer.cornerRadius = CornerRadius.bottomSheet
     layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
     
@@ -334,7 +334,7 @@ class TransactionFilterModalView: UIView {
     button.backgroundColor = Colors.gray200
     button.layer.cornerRadius = 16
     button.layer.borderWidth = 1
-    button.layer.borderColor = Colors.gray300.cgColor
+    button.dynamicBorderColor = Colors.gray300
     button.contentEdgeInsets = UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
     button.translatesAutoresizingMaskIntoConstraints = false
     return button
@@ -342,14 +342,14 @@ class TransactionFilterModalView: UIView {
   
   private func updateChipAppearance(_ chip: UIButton, isSelected: Bool) {
     if isSelected {
-      chip.backgroundColor = Colors.mainMagenta
-      chip.setTitleColor(Colors.gray100, for: .normal)
+      chip.backgroundColor = Colors.accentFill
+      chip.setTitleColor(Colors.textOnColor, for: .normal)
       chip.layer.borderWidth = 0
     } else {
       chip.backgroundColor = Colors.gray200
       chip.setTitleColor(Colors.gray600, for: .normal)
       chip.layer.borderWidth = 1
-      chip.layer.borderColor = Colors.gray300.cgColor
+      chip.dynamicBorderColor = Colors.gray300
     }
   }
   

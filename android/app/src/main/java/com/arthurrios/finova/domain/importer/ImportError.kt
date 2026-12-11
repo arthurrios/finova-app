@@ -40,6 +40,9 @@ sealed class ImportError : Exception() {
 
     /** A PDF that opened but held no line the statement parser could read as a transaction. */
     data object PdfNoTransactions : ImportError()
+
+    /** 2.0 imports PDF statements only; the picked file is CSV, Excel or anything else. */
+    data object PdfOnly : ImportError()
 }
 
 /**

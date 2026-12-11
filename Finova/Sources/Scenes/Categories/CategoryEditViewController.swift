@@ -96,8 +96,10 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate {
         scrollView.addSubview(stack)
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            // The side safe area, not the edges: on the closed iPhone Duo the sheet's bar buttons
+            // (back, close) sit in the status column on the right, over the Name field.
+            scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: Metrics.spacing4),
             stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -Metrics.spacing8),
@@ -108,7 +110,7 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate {
         preview.contentMode = .scaleAspectFit
         preview.translatesAutoresizingMaskIntoConstraints = false
         let previewBox = UIView()
-        previewBox.backgroundColor = .white
+        previewBox.backgroundColor = Colors.surface
         previewBox.layer.cornerRadius = 20
         previewBox.translatesAutoresizingMaskIntoConstraints = false
         previewBox.addSubview(preview)
@@ -195,7 +197,9 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate {
 
         stack.addArrangedSubview(sectionLabel("categories.edit.color".localized))
         let swatches = UIStackView()
-        swatches.spacing = Metrics.spacing2
+        // The least gap between swatches; `.equalSpacing` spreads the rest. 4, not 8: nine swatches
+        // with 8 between them did not fit beside the closed Duo's status column and the last was cut.
+        swatches.spacing = Metrics.spacing1
         swatches.distribution = .equalSpacing
         let palette: [UIColor] = [Colors.mainMagenta] + AllocationTagPalette.entries.map(\.ink)
         for (index, color) in palette.enumerated() {
@@ -239,7 +243,7 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate {
 
     private func card(_ content: UIView, height: CGFloat?) -> UIView {
         let box = UIView()
-        box.backgroundColor = .white
+        box.backgroundColor = Colors.surface
         box.layer.cornerRadius = CornerRadius.extraLarge
         content.translatesAutoresizingMaskIntoConstraints = false
         box.addSubview(content)

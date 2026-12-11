@@ -84,7 +84,7 @@ final class ProjectionExplainerView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = Colors.gray100
+        backgroundColor = Colors.sheetSurface
         setupView()
     }
 

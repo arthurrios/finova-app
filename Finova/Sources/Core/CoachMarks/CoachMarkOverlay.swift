@@ -53,7 +53,7 @@ final class CoachMarkBubbleView: UIView {
         let label = InsetLabel()
         label.font = Fonts.textXS.font
         label.adjustsFontForContentSizeCategory = true
-        label.textColor = Colors.mainMagenta
+        label.textColor = Colors.accentText
         label.backgroundColor = Colors.mainMagenta.withAlphaComponent(0.12)
         label.layer.cornerRadius = CornerRadius.medium
         label.layer.masksToBounds = true
@@ -72,7 +72,7 @@ final class CoachMarkBubbleView: UIView {
         let label = UILabel()
         label.font = Fonts.textXS.font
         label.adjustsFontForContentSizeCategory = true
-        label.textColor = Colors.mainMagenta
+        label.textColor = Colors.accentText
         label.numberOfLines = 0
         return label
     }()
@@ -91,7 +91,7 @@ final class CoachMarkBubbleView: UIView {
     private lazy var stopButton = makeButton(
         background: Colors.gray200, foreground: Colors.gray600, action: #selector(stopTapped))
     private lazy var nextButton = makeButton(
-        background: Colors.mainMagenta, foreground: Colors.gray100, action: #selector(nextTapped))
+        background: Colors.accentFill, foreground: Colors.textOnColor, action: #selector(nextTapped))
 
     private let buttonSpacer: UIView = {
         let spacer = UIView()

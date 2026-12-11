@@ -144,4 +144,8 @@ interface ImportDao {
     /** Rows of the batch still in the ledger. A deleted row is a tombstone now (sync plan step 3d), so it is left out. */
     @Query("SELECT COUNT(*) FROM import_batch_rows r JOIN transactions t ON t.id = r.transaction_id WHERE r.batch_uuid = :uuid AND t.is_deleted = 0")
     suspend fun liveCount(uuid: String): Int
+
+    /** [liveCount] without the hidden parent of an installment series: the rows the user sees. */
+    @Query("SELECT COUNT(*) FROM import_batch_rows r JOIN transactions t ON t.id = r.transaction_id WHERE r.batch_uuid = :uuid AND NOT (t.has_installments = 1 AND t.parent_transaction_id IS NULL)")
+    suspend fun visibleCount(uuid: String): Int
 }

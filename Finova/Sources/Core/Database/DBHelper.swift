@@ -6397,6 +6397,41 @@ class DBHelper {
         return Int(sqlite3_column_int64(s, 0))
     }
 
+    /// Live rows of this batch the user can see: everything but the hidden parent of an
+    /// installment series the import created. Undo-alert wording only; undo itself still removes
+    /// every row `liveTransactionCount` counts.
+    func liveVisibleTransactionCount(importBatchUuid: String) -> Int {
+        guard isInitialized else { return 0 }
+        let query = """
+            SELECT COUNT(*) FROM Transactions
+             WHERE import_batch_uuid = ? AND (is_deleted IS NULL OR is_deleted = 0)
+               AND NOT (COALESCE(has_installments, 0) = 1 AND parent_transaction_id IS NULL);
+            """
+        var s: OpaquePointer?
+        guard sqlite3_prepare_v2(db, query, -1, &s, nil) == SQLITE_OK else { return 0 }
+        defer { sqlite3_finalize(s) }
+        sqlite3_bind_text(s, 1, importBatchUuid, -1, SQLITE_TRANSIENT)
+        guard sqlite3_step(s) == SQLITE_ROW else { return 0 }
+        return Int(sqlite3_column_int64(s, 0))
+    }
+
+    /// The hidden installment parents a batch wrote, deleted ones included. The history detail
+    /// leaves them out of "written", as it does of "still in your ledger".
+    func hiddenParentCount(importBatchUuid: String) -> Int {
+        guard isInitialized else { return 0 }
+        let query = """
+            SELECT COUNT(*) FROM Transactions
+             WHERE import_batch_uuid = ?
+               AND COALESCE(has_installments, 0) = 1 AND parent_transaction_id IS NULL;
+            """
+        var s: OpaquePointer?
+        guard sqlite3_prepare_v2(db, query, -1, &s, nil) == SQLITE_OK else { return 0 }
+        defer { sqlite3_finalize(s) }
+        sqlite3_bind_text(s, 1, importBatchUuid, -1, SQLITE_TRANSIENT)
+        guard sqlite3_step(s) == SQLITE_ROW else { return 0 }
+        return Int(sqlite3_column_int64(s, 0))
+    }
+
     /// The minimum a rollback needs to know about each row this batch created.
     struct ImportedRowState {
         let id: Int

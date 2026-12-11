@@ -175,15 +175,15 @@ final class ImportReviewViewController: UIViewController {
         config.image = UIImage(systemName: symbol)
         config.imagePadding = Metrics.spacing1
         config.cornerStyle = .capsule
-        config.baseBackgroundColor = picked ? Colors.mainMagenta : Colors.gray100
-        config.baseForegroundColor = picked ? Colors.gray100 : (dashed ? Colors.mainMagenta : Colors.gray700)
+        config.baseBackgroundColor = picked ? Colors.accentFill : Colors.gray100
+        config.baseForegroundColor = picked ? Colors.textOnColor : (dashed ? Colors.mainMagenta : Colors.gray700)
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
             var out = $0; out.font = Fonts.textSMBold.font; return out
         }
         let button = UIButton(configuration: config, primaryAction: UIAction { _ in action() })
         button.layer.cornerRadius = 22
         button.layer.borderWidth = picked ? 0 : 1
-        button.layer.borderColor = (dashed ? Colors.mainMagenta : Colors.gray300).cgColor
+        button.dynamicBorderColor = (dashed ? Colors.mainMagenta : Colors.gray300)
         button.accessibilityTraits.insert(picked ? .selected : [])
         return button
     }
@@ -291,7 +291,8 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
             category: viewModel.category(for: row),
             isIncluded: viewModel.isIncluded(row),
             installment: viewModel.installment(for: row),
-            mark: item.kind.isCardStep ? .card(name: viewModel.card(id: viewModel.cardId(for: row))?.name) : .include)
+            mark: item.kind.isCardStep ? .card(name: viewModel.card(id: viewModel.cardId(for: row))?.name) : .include,
+            chosenType: viewModel.chosenType(for: row))
 
         let onCards = item.kind.isCardStep
         cell.onToggleInclusion = { [weak self] in
@@ -324,7 +325,7 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
         var content = UIListContentConfiguration.valueCell()
         content.text = viewModel.cardRowText
         content.textProperties.font = Fonts.titleSM.font
-        content.textProperties.color = viewModel.chosenCard == nil ? Colors.mainMagenta : Colors.gray700
+        content.textProperties.color = viewModel.chosenCard == nil ? Colors.accentText : Colors.gray700
         content.image = UIImage(systemName: "creditcard")
         content.imageProperties.tintColor = Colors.gray500
         cell.contentConfiguration = content
@@ -338,7 +339,7 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
         var content = UIListContentConfiguration.valueCell()
         content.text = viewModel.bankRowText
         content.textProperties.font = Fonts.titleSM.font
-        content.textProperties.color = viewModel.bankIsUnknown ? Colors.mainMagenta : Colors.gray700
+        content.textProperties.color = viewModel.bankIsUnknown ? Colors.accentText : Colors.gray700
         content.image = UIImage(systemName: "building.columns")
         content.imageProperties.tintColor = Colors.gray500
         cell.contentConfiguration = content

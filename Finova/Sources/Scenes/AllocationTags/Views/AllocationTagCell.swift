@@ -166,7 +166,7 @@ final class AllocationTagCell: UITableViewCell {
         let ink = tag.color.ink
         iconContainer.backgroundColor = ink.withAlphaComponent(0.12)
         iconView.image = tag.icon.image
-        iconView.tintColor = ink
+        iconView.tintColor = tag.color.icon
 
         nameLabel.text = tag.displayName
 

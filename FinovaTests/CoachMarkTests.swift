@@ -508,7 +508,7 @@ final class CoachMarkOverlayTests: XCTestCase {
         let found = buttons(in: layOutCard(width: 370, next: "Próximo"))
         let next = found.first { $0.configuration?.title == "Próximo" }
         let skip = found.first { $0.configuration?.title == "Parar" }
-        XCTAssertEqual(next?.configuration?.baseBackgroundColor, Colors.mainMagenta)
+        XCTAssertEqual(next?.configuration?.baseBackgroundColor, Colors.accentFill)
         XCTAssertEqual(skip?.configuration?.baseBackgroundColor, Colors.gray200)
     }
 

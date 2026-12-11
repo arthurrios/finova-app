@@ -69,7 +69,7 @@ final class TrackingExplainerViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = Colors.gray100
+        view.backgroundColor = Colors.sheetSurface
 
         iconContainer.addSubview(iconView)
         let stack = UIStackView(arrangedSubviews: [iconContainer, titleLabel, bodyLabel, continueButton])

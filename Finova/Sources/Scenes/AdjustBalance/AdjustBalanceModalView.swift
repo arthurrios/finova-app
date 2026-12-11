@@ -69,7 +69,7 @@ final class AdjustBalanceModalView: UIView {
     private let currentBalanceLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textSM.font
-        label.textColor = Colors.gray400
+        label.textColor = Colors.gray500
         label.text = "adjustBalance.currentBalance".localized
         label.setContentHuggingPriority(.required, for: .vertical)
         label.setContentCompressionResistancePriority(.required, for: .vertical)
@@ -88,7 +88,7 @@ final class AdjustBalanceModalView: UIView {
     private let realBalanceLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textSM.font
-        label.textColor = Colors.gray400
+        label.textColor = Colors.gray500
         label.text = "adjustBalance.realBalance".localized
         label.setContentHuggingPriority(.required, for: .vertical)
         label.setContentCompressionResistancePriority(.required, for: .vertical)
@@ -122,7 +122,7 @@ final class AdjustBalanceModalView: UIView {
     }
 
     private func setupViews() {
-        backgroundColor = Colors.gray100
+        backgroundColor = Colors.sheetSurface; applyDarkCardEdge()
         layer.cornerRadius = CornerRadius.bottomSheet
 
         addSubview(contentStackView)

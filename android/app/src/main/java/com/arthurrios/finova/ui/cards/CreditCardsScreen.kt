@@ -142,7 +142,7 @@ private fun EmptyState() {
         modifier = Modifier.fillMaxWidth().padding(top = Spacing.S4 + Spacing.S12, start = Spacing.S4, end = Spacing.S4),
     ) {
         Text(stringResource(R.string.credit_cards_empty_title), style = FinovaType.TitleMD, color = FinovaColors.Gray500, textAlign = TextAlign.Center)
-        Text(stringResource(R.string.credit_cards_empty_subtitle), style = FinovaType.TextSM, color = FinovaColors.Gray400, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.credit_cards_empty_subtitle), style = FinovaType.TextSM, color = FinovaColors.Gray500, textAlign = TextAlign.Center)
     }
 }
 

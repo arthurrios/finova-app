@@ -88,7 +88,7 @@ fun AllocationTagCategoriesScreen(viewModel: TagsViewModel, tagId: String, onBac
                 TextButton(onClick = {
                     moving = null
                     viewModel.toggle(tagId, category)
-                }) { Text(stringResource(R.string.tags_move_button), color = FinovaColors.MainMagenta) }
+                }) { Text(stringResource(R.string.tags_move_button), color = FinovaColors.AccentText) }
             },
             dismissButton = { TextButton(onClick = { moving = null }) { Text(stringResource(R.string.alert_cancel)) } },
         )

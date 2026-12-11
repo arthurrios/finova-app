@@ -116,7 +116,7 @@ fun SplashScreen(animateToLogin: Boolean, onAnimationDone: () -> Unit) {
             Modifier
                 .fillMaxSize()
                 .alpha(darkAlpha.value)
-                .background(FinovaColors.Gray700),
+                .background(FinovaColors.Roles.Gray700.light),
         ) {
             Box(Modifier.fillMaxSize().alpha(gradientAlpha.value).background(SplashGradient))
         }
@@ -149,7 +149,7 @@ fun SplashScreen(animateToLogin: Boolean, onAnimationDone: () -> Unit) {
     }
 }
 
-/** Colors.gradientBlack on iOS: Gray700 to #2D2D2D, nearly left to right. */
+/** Colors.gradientBlack on iOS: #0F0F0F to #2D2D2D, nearly left to right. The same in both modes, like the system launch screen. */
 private val SplashGradient = Brush.horizontalGradient(
-    colors = listOf(FinovaColors.Gray700, FinovaColors.GradientBlackEnd),
+    colors = listOf(FinovaColors.Roles.Gray700.light, FinovaColors.Roles.InverseSurfaceEnd.light),
 )

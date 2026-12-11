@@ -10,6 +10,7 @@ import com.arthurrios.finova.domain.model.CategoryCatalog
 import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.model.TransactionType
 import com.arthurrios.finova.domain.tags.AllocationTagPalette
+import com.arthurrios.finova.ui.tags.iconColor
 import com.arthurrios.finova.ui.theme.FinovaColors
 
 /** One icon of the picker: the iOS asset name the table stores, its drawable and its search words. */
@@ -79,9 +80,9 @@ fun TransactionCategory.icon(type: TransactionType): Int =
         ?: builtIn?.defaultIcon(type)
         ?: R.drawable.ic_lucide_icon_dollar
 
-/** The icon tint: the colour the user picked (the palette's dark tone), else the app's magenta. */
+/** The icon tint: the colour the user picked (the palette's icon tone), else the app's icon magenta. */
 val TransactionCategory.tint: Color
     get() = CategoryCatalog.entry(this)?.colorIndex
         ?.takeIf { it in AllocationTagPalette.entries.indices }
-        ?.let { Color(AllocationTagPalette.entries[it].ink) }
-        ?: FinovaColors.MainMagenta
+        ?.let { AllocationTagPalette.entries[it].iconColor }
+        ?: FinovaColors.IconAccent

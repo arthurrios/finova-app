@@ -418,3 +418,57 @@ Wallet (c) ─ Transferir ─► Transfer form (d/m; wallet picker with 2+ walle
 Add transaction (foreign income) ─ "Recebido em: Carteira" (e)
 Transaction details (income) ─ "Enviar parte para uma carteira" ─► Transfer form (n)
 ```
+
+## 15. Balances total card (Arthur picked option A, 2026-12-10)
+
+The ≈ total card on Balances replaced its line chart, scrubber and month slider with ONE control:
+13 month bars. iOS: `Finova/Sources/Scenes/Wallet/BalancesTotalCard.swift` (`BalancesTotalCard`,
+`MonthBarsView`). Android has no Balances screen yet; the port builds this design, not the old one.
+
+What the card shows, top to bottom:
+1. Caption "TOTAL APROXIMADO" / "APPROXIMATE TOTAL" (`wallet.balances.totalTitle`).
+2. Month row: magenta month label on the left — "Hoje" / "Today" at index 0, else "Até mar/2027" /
+   "By Mar 2027" (`wallet.balances.until`, end of that month). On the right, an outlined magenta
+   capsule "Hoje" / "Today" that jumps back to today. The capsule is there only when not at today.
+3. The big number "≈ R$ 50.400,00" (rolls when it changes). Hidden values: the mask `••••••` instead;
+   VoiceOver reads the hidden-value label, never the amount.
+4. The bars: index 0 = today (known, solid gray600), 1...12 = end of each month ahead (forecast,
+   dashed outline gray500). Selected bar = magenta (today: solid magenta; ahead: magenta dashed
+   outline + 35% magenta fill). One letter under each bar (the month's first letter; today = first
+   letter of "Hoje"/"Today"); the selected letter is magenta and bold. Height = 0.15 + 0.85 ×
+   (value − min) / (max − min); all equal → 0.6 each. Hidden values: bars keep their shape (as on
+   the Budgets tab).
+   Tap a bar = pick it. Drag sideways across the bars = the number and label follow live, with a
+   selection haptic per bar; on release the rows above reload for that month. A vertical drag
+   still scrolls the screen. Accessibility: one adjustable element, label "Mês"/"Month", value
+   "<month label>, ≈ <amount>"; swipe up/down = next/previous month.
+5. One short line "Estimativa com a cotação de hoje" / "Estimate at today's exchange rate" with an
+   (i) button. The (i) opens/closes the full notes under it: each rate line ("US$ 1 = R$ 5,42 · source")
+   and "Só uma estimativa. Os saldos ficam separados: nada é convertido."
+6. No rate yet: no month row, number or bars; show `wallet.balances.noRate`.
+
+Android (Compose, Material 3):
+- Card: same dark gradient `Card`, 12dp corners.
+- Month row: `Text` (MainMagenta, bold 14sp) + `OutlinedButton` (or `AssistChip`) "Hoje", shown only
+  when `months != 0`.
+- Number: `AnimatedContent`/`Text` with the "≈ " prefix; `ValueMask` when values are hidden.
+- Bars: one `Canvas` (height 128dp) with `pointerInput { detectTapGestures }` and
+  `detectHorizontalDragGestures` (so a vertical drag still scrolls the `LazyColumn`);
+  `LocalHapticFeedback` `TextHandleMove` per bar; dashed outline via
+  `PathEffect.dashPathEffect(floatArrayOf(3f, 2f))`. Semantics: `progressBarRangeInfo` +
+  `setProgress` (or `customActions` next/previous) with the same label and value as iOS.
+- Note: `Text` (12sp, Gray400) + `IconButton(Icons.Outlined.Info)` that toggles the notes with
+  `AnimatedVisibility`.
+- The rows above the card (Main, each currency, each wallet) show `ValueMask` (••••••) in place of
+  the amount while values are hidden; the row's content description says the value is hidden, never
+  the bullets (iOS: `WalletText.shown`, 2026-12-10).
+- Every wallet screen masks while values are hidden and redraws on the eye toggle (iOS 2026-12-10):
+  Wallets list rows; a wallet's big balance and its "≈ R$ … today" line; its month budget (used and
+  "of"); its entry rows and their "sent/received R$ …" subtitles; an entry's big amount, "value
+  then", split-income total ("Parte de … (total)"), both transfer legs, and saved fee / IOF / fixed
+  fee lines; the transfer form's wallet picker subtitles. VoiceOver reads "value hidden" wherever
+  the mask shows. Left visible on purpose: exchange rates and spread per unit (a price, not the
+  user's money) and the fee/quote lines inside the open transfer and split forms (the user is
+  typing those amounts). The month card already masks itself.
+- Strings to add: `wallet_balances_estimate_short`, `wallet_balances_more_info`,
+  `wallet_balances_month_picker` (same en / pt-BR text as iOS).

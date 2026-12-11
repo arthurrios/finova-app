@@ -141,11 +141,13 @@ final class AppNavigationController: UINavigationController, UINavigationControl
   }
 
   /// The dashboard keeps its full width: its header and month row run to the right edge and only
-  /// its cards and lists leave `railRoom` (`DashboardView`). The other tab pages (Orçamentos,
-  /// Carteiras, Perfil) lay out from their own edges, so there the whole page ends `railRoom`
-  /// before the right edge. The navigation controller lays its views out first; this runs after.
+  /// its cards and lists leave `railRoom` (`DashboardView`). Orçamentos does the same
+  /// (`LeavesRoomForRailItself`). The other tab pages (Carteiras, Perfil) lay out from their own
+  /// edges, so there the whole page ends `railRoom` before the right edge. The navigation
+  /// controller lays its views out first; this runs after.
   private func movePagesBesideRail() {
-    let inset = !tabBar.isHidden && !(topViewController is DashboardViewController) ? railRoom : 0
+    let fullWidth = topViewController is DashboardViewController || topViewController is LeavesRoomForRailItself
+    let inset = !tabBar.isHidden && !fullWidth ? railRoom : 0
     let wanted = CGRect(x: 0, y: 0, width: view.bounds.width - inset, height: view.bounds.height)
     for sub in view.subviews where sub !== tabBar && !(sub is UINavigationBar) {
       if sub.frame != wanted { sub.frame = wanted }
@@ -223,6 +225,15 @@ final class AppNavigationController: UINavigationController, UINavigationControl
   }
 
   private var lastCapsuleWidth: CGFloat = 0
+}
+
+/// A tab page that keeps the full width, like the dashboard: its header background runs to the
+/// right edge and the page itself ends its content `railRoom` before it (see `movePagesBesideRail`).
+protocol LeavesRoomForRailItself: UIViewController {}
+
+extension UIViewController {
+  /// The room the app's side rail takes on the right; 0 with the bottom bar.
+  var tabRailRoom: CGFloat { (navigationController as? AppNavigationController)?.railRoom ?? 0 }
 }
 
 extension Notification.Name {

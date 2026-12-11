@@ -83,8 +83,8 @@ fun TransactionSearchBar(
             // Magenta and filled while a filter is on, like updateFilterButtonAppearance on iOS.
             border = if (filterActive) null else BorderStroke(1.dp, FinovaColors.Gray300),
             colors = androidx.compose.material3.IconButtonDefaults.outlinedIconButtonColors(
-                containerColor = if (filterActive) FinovaColors.MainMagenta else FinovaColors.Gray100,
-                contentColor = if (filterActive) FinovaColors.Gray100 else FinovaColors.Gray600,
+                containerColor = if (filterActive) FinovaColors.AccentFill else FinovaColors.Gray100,
+                contentColor = if (filterActive) FinovaColors.TextOnColor else FinovaColors.Gray600,
             ),
             modifier = Modifier.size(Spacing.InputHeight),
         ) {
@@ -268,7 +268,9 @@ private fun RowContent(
                 .border(1.dp, FinovaColors.Gray300, RoundedCornerShape(CornerRadius.Medium)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(row.icon), contentDescription = null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(Spacing.S5))
+            // The category's own colour, as the picker shows it; a whole statement stays magenta.
+            val tint = if (isStatement) FinovaColors.IconAccent else row.category.tint
+            Icon(painterResource(row.icon), contentDescription = null, tint = tint, modifier = Modifier.size(Spacing.S5))
         }
         Spacer(Modifier.width(Spacing.S4))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.S1)) {
@@ -305,7 +307,7 @@ private fun RowContent(
                     Icon(
                         painterResource(R.drawable.ic_lucide_icon_credit_card),
                         contentDescription = null,
-                        tint = FinovaColors.MainMagenta,
+                        tint = FinovaColors.IconAccent,
                         modifier = Modifier.size(16.dp),
                     )
                 }
@@ -345,7 +347,7 @@ private fun RowContent(
                 Icon(
                     painterResource(R.drawable.ic_trash),
                     contentDescription = stringResource(R.string.delete_action_label),
-                    tint = FinovaColors.MainMagenta,
+                    tint = FinovaColors.IconAccent,
                     modifier = Modifier.size(Spacing.S4),
                 )
             }
@@ -358,13 +360,13 @@ private fun RowContent(
 @Composable
 internal fun DeleteBackground() {
     Row(
-        modifier = Modifier.fillMaxSize().background(FinovaColors.MainMagenta).padding(end = Spacing.S5),
+        modifier = Modifier.fillMaxSize().background(FinovaColors.AccentFill).padding(end = Spacing.S5),
         horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.ic_trash), contentDescription = null, tint = FinovaColors.Gray100, modifier = Modifier.size(Spacing.S4))
+        Icon(painterResource(R.drawable.ic_trash), contentDescription = null, tint = FinovaColors.TextOnColor, modifier = Modifier.size(Spacing.S4))
         Spacer(Modifier.width(Spacing.S2))
-        Text(stringResource(R.string.delete_action_label), style = FinovaType.ButtonSM, color = FinovaColors.Gray100)
+        Text(stringResource(R.string.delete_action_label), style = FinovaType.ButtonSM, color = FinovaColors.TextOnColor)
     }
 }
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark mode window theme: dark page behind Compose, light system bar icons. -->
+    <style name="Theme.Finova" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/gray100</item>
+    </style>
+</resources>

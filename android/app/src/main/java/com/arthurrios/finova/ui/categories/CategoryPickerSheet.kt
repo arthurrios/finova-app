@@ -118,7 +118,7 @@ fun CategoryPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = FinovaColors.Gray100,
+        containerColor = FinovaColors.SheetSurface,
     ) {
         Text(
             stringResource(R.string.categories_picker_title),
@@ -145,7 +145,7 @@ fun CategoryPickerSheet(
                 ) {
                     Icon(Icons.Filled.Add, null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(Spacing.S3))
-                    Text(stringResource(R.string.categories_new), style = FinovaType.TextSMBold, color = FinovaColors.MainMagenta)
+                    Text(stringResource(R.string.categories_new), style = FinovaType.TextSMBold, color = FinovaColors.AccentText)
                 }
             }
             if (yours.isNotEmpty()) {

@@ -18,7 +18,7 @@ class WalletFormViewController: UIViewController {
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    view.backgroundColor = Colors.gray100
+    view.backgroundColor = Colors.sheetSurface
 
     titleLabel.fontStyle = Fonts.titleXS
     titleLabel.textColor = Colors.gray700
@@ -44,21 +44,25 @@ class WalletFormViewController: UIViewController {
     saveButton.addTarget(self, action: #selector(didTapSave), for: .touchUpInside)
     view.addSubview(saveButton)
 
+    // Sides on the safe area, not the edges: on the closed iPhone Duo a sheet runs under the status
+    // column on the right, which covered the close button and the end of each field. Every other
+    // phone and the iPad have no side inset here, so nothing moves there.
+    let sides = view.safeAreaLayoutGuide
     NSLayoutConstraint.activate([
       header.topAnchor.constraint(equalTo: view.topAnchor, constant: Metrics.spacing7),
-      header.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Metrics.spacing6),
-      header.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Metrics.spacing6),
+      header.leadingAnchor.constraint(equalTo: sides.leadingAnchor, constant: Metrics.spacing6),
+      header.trailingAnchor.constraint(equalTo: sides.trailingAnchor, constant: -Metrics.spacing6),
       close.widthAnchor.constraint(equalToConstant: Metrics.spacing5), close.heightAnchor.constraint(equalToConstant: Metrics.spacing5),
       scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: Metrics.spacing5),
-      scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      scroll.leadingAnchor.constraint(equalTo: sides.leadingAnchor),
+      scroll.trailingAnchor.constraint(equalTo: sides.trailingAnchor),
       scroll.bottomAnchor.constraint(equalTo: saveButton.topAnchor, constant: -Metrics.spacing4),
       stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
       stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
       stack.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: Metrics.spacing6),
       stack.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -Metrics.spacing6),
-      saveButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Metrics.spacing6),
-      saveButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Metrics.spacing6),
+      saveButton.leadingAnchor.constraint(equalTo: sides.leadingAnchor, constant: Metrics.spacing6),
+      saveButton.trailingAnchor.constraint(equalTo: sides.trailingAnchor, constant: -Metrics.spacing6),
       saveButton.heightAnchor.constraint(equalToConstant: Metrics.buttonHeight),
       saveButton.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -Metrics.spacing4),
     ])
@@ -242,7 +246,7 @@ final class WalletCostsEditor: UIStackView {
     b.backgroundColor = Colors.gray200
     b.layer.cornerRadius = CornerRadius.large
     b.layer.borderWidth = 1
-    b.layer.borderColor = Colors.gray300.cgColor
+    b.dynamicBorderColor = Colors.gray300
     b.contentEdgeInsets = UIEdgeInsets(top: 0, left: Metrics.spacing4, bottom: 0, right: Metrics.spacing4)
     b.heightAnchor.constraint(equalToConstant: Metrics.inputHeight).isActive = true
     b.showsMenuAsPrimaryAction = true
@@ -471,7 +475,7 @@ final class TransferFormViewController: WalletFormViewController {
       box.backgroundColor = Colors.gray200
       box.layer.cornerRadius = CornerRadius.large
       box.layer.borderWidth = 1
-      box.layer.borderColor = Colors.gray300.cgColor
+      box.dynamicBorderColor = Colors.gray300
       box.contentEdgeInsets = UIEdgeInsets(top: Metrics.spacing2, left: Metrics.spacing4, bottom: Metrics.spacing2, right: Metrics.spacing2)
       box.heightAnchor.constraint(equalToConstant: Metrics.spacing15).isActive = true
       box.showsMenuAsPrimaryAction = true
@@ -479,10 +483,10 @@ final class TransferFormViewController: WalletFormViewController {
     let swap = UIButton(type: .system)
     swap.setImage(UIImage(named: "lucide_arrowRightLeft")?.withRenderingMode(.alwaysTemplate), for: .normal)
     swap.tintColor = Colors.gray700
-    swap.backgroundColor = Colors.gray100
+    swap.backgroundColor = Colors.sheetSurface
     swap.layer.cornerRadius = CornerRadius.extraLarge
     swap.layer.borderWidth = 1
-    swap.layer.borderColor = Colors.gray300.cgColor
+    swap.dynamicBorderColor = Colors.gray300
     swap.accessibilityLabel = "wallet.transfer.swap".localized
     swap.widthAnchor.constraint(equalToConstant: Metrics.spacing9).isActive = true
     swap.heightAnchor.constraint(equalToConstant: Metrics.spacing9).isActive = true
@@ -501,7 +505,7 @@ final class TransferFormViewController: WalletFormViewController {
     stack.addArrangedSubview(field("wallet.transfer.youGet".localized, receivedInput))
     stack.addArrangedSubview(WalletViews.card([breakdown], spacing: Metrics.spacing2))
 
-    costsToggle.setTitleColor(Colors.mainMagenta, for: .normal)
+    costsToggle.setTitleColor(Colors.accentText, for: .normal)
     costsToggle.titleLabel?.font = Fonts.textSMBold.font
     costsToggle.contentHorizontalAlignment = .leading
     costsToggle.addTarget(self, action: #selector(didTapCosts), for: .touchUpInside)
@@ -571,7 +575,8 @@ final class TransferFormViewController: WalletFormViewController {
       title: "wallet.transfer.pickWallet".localized,
       children: wallets.map { w in
         UIAction(
-          title: w.name, subtitle: WalletText.money(service.balance(walletUuid: w.uuid, asOf: BalancesViewController.readDate(projectionMonths: nil)), w.currency),
+          title: w.name, subtitle: WalletText.shown(WalletText.money(
+            service.balance(walletUuid: w.uuid, asOf: BalancesViewController.readDate(projectionMonths: nil)), w.currency)),
           state: w.uuid == walletUuid ? .on : .off
         ) { [weak self] _ in
           guard let self else { return }

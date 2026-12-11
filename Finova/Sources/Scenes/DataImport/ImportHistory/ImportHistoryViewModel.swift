@@ -78,8 +78,35 @@ final class ImportHistoryViewModel {
         onBatchesUpdated?()
     }
 
-    func liveRowCount(for batch: ImportBatch) -> Int {
-        batchRepo.liveTransactionCount(batchUuid: batch.uuid)
+    /// The history detail's two numbers, in rows the user can see: what the import wrote and what
+    /// of it is still in the ledger. The hidden parent of an installment series is in neither, as
+    /// on Android. `rowsInserted` itself still counts it, and undo still removes it.
+    func detailCounts(for batch: ImportBatch) -> (written: Int, live: Int) {
+        let parents = batchRepo.hiddenParentCount(batchUuid: batch.uuid)
+        return (max(0, batch.rowsInserted - parents), batchRepo.liveVisibleTransactionCount(batchUuid: batch.uuid))
+    }
+
+    /// What an undo removes, in the user's terms: the file's rows still in the ledger (the number
+    /// the history row shows, less any the user deleted since) and the extra installments the
+    /// import created for an "n/m" row. The hidden series parent is not counted. Undo itself is
+    /// unchanged and still removes every live row of the batch.
+    func undoCounts(for batch: ImportBatch) -> (rows: Int, extraInstallments: Int) {
+        let visible = batchRepo.liveVisibleTransactionCount(batchUuid: batch.uuid)
+        let rows = min(batch.rowsAddedFromFile, visible)
+        return (rows, visible - rows)
+    }
+
+    /// The undo confirmation text.
+    func undoConfirmMessage(for batch: ImportBatch) -> String {
+        let counts = undoCounts(for: batch)
+        var sentences = [String(format: "import.history.undo.confirm.message".localized,
+                                counts.rows, batch.sourceFilename)]
+        if counts.extraInstallments > 0 {
+            sentences.append(String(format: "import.history.undo.confirm.installments".localized,
+                                    counts.extraInstallments))
+        }
+        sentences.append("import.history.undo.confirm.keptEdited".localized)
+        return sentences.joined(separator: " ")
     }
 
     // MARK: - Reading a file

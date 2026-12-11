@@ -79,7 +79,7 @@ internal fun CurrencyPickerButton(selected: String, appCurrency: String, onSelec
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false; showMore = false },
-            containerColor = FinovaColors.Gray100,
+            containerColor = FinovaColors.SheetSurface,
         ) {
             Text(
                 stringResource(R.string.fx_picker_title),

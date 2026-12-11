@@ -383,7 +383,7 @@ final class BudgetCardLayoutTests: XCTestCase {
         let card = makeCard()  // summary: cap 350.000, allocated 100.000
 
         XCTAssertEqual(unallocatedValue(in: card)?.text, 250_000.currencyString)
-        XCTAssertEqual(unallocatedValue(in: card)?.textColor, Colors.gray100)
+        XCTAssertEqual(unallocatedValue(in: card)?.textColor, Colors.OnDark.text)
     }
 
     /// The card's only warning that more has been earmarked than the cap allows.
@@ -391,7 +391,7 @@ final class BudgetCardLayoutTests: XCTestCase {
         let card = makeCard(totalBudget: 80_000)  // allocated 100.000 against an 80.000 cap
 
         XCTAssertEqual(unallocatedValue(in: card)?.text, "-" + 20_000.currencyString)
-        XCTAssertEqual(unallocatedValue(in: card)?.textColor, Colors.warningAmber)
+        XCTAssertEqual(unallocatedValue(in: card)?.textColor, Colors.OnDark.amber)
     }
 
     /// It comes from the summary, not the projection, so a missing ledger row must not blank it.
@@ -426,13 +426,13 @@ final class BudgetCardLayoutTests: XCTestCase {
 
         UserDefaultsManager.setHideValues(false)
         let visible = makeCard(totalBudget: 50_000)
-        XCTAssertEqual(unallocatedValue(in: visible)?.textColor, Colors.warningAmber)
+        XCTAssertEqual(unallocatedValue(in: visible)?.textColor, Colors.OnDark.amber)
         XCTAssertTrue(unallocatedValue(in: visible)?.text?.hasPrefix("-") ?? false)
 
         UserDefaultsManager.setHideValues(true)
         let hidden = makeCard(totalBudget: 50_000)
         XCTAssertEqual(unallocatedValue(in: hidden)?.text, ValueMask.placeholder)
-        XCTAssertEqual(unallocatedValue(in: hidden)?.textColor, Colors.gray100)
+        XCTAssertEqual(unallocatedValue(in: hidden)?.textColor, Colors.OnDark.text)
     }
 
     /// The card re-renders from the store rather than from a mirrored copy, so a change reaches it
@@ -463,12 +463,12 @@ final class BudgetCardLayoutTests: XCTestCase {
     func testGaugeStatusColoursMatchTheTransactionFace() {
         // Thresholds: > 1.0 red, >= 0.75 amber, else magenta. Boundaries included deliberately.
         let cases: [(used: Int, limit: Int, expected: UIColor, label: String)] = [
-            (100_000, 350_000, Colors.mainMagenta, "29% — under"),
-            (262_499, 350_000, Colors.mainMagenta, "just under 0.75"),
-            (262_500, 350_000, Colors.warningAmber, "exactly 0.75"),
-            (350_000, 350_000, Colors.warningAmber, "exactly 1.0 is not yet over"),
-            (350_001, 350_000, Colors.mainRed, "just over 1.0"),
-            (420_000, 350_000, Colors.mainRed, "120% — over"),
+            (100_000, 350_000, Colors.OnDark.magenta, "29% — under"),
+            (262_499, 350_000, Colors.OnDark.magenta, "just under 0.75"),
+            (262_500, 350_000, Colors.OnDark.amber, "exactly 0.75"),
+            (350_000, 350_000, Colors.OnDark.amber, "exactly 1.0 is not yet over"),
+            (350_001, 350_000, Colors.OnDark.red, "just over 1.0"),
+            (420_000, 350_000, Colors.OnDark.red, "120% — over"),
         ]
 
         for probe in cases {
@@ -483,7 +483,7 @@ final class BudgetCardLayoutTests: XCTestCase {
         let card = makeCard(usedValue: 700_000, budgetLimit: 350_000)
 
         XCTAssertEqual(progressBar(in: card)?.progress ?? 0, 1.0, accuracy: 0.001)
-        XCTAssertEqual(progressBar(in: card)?.progressTintColor, Colors.mainRed)
+        XCTAssertEqual(progressBar(in: card)?.progressTintColor, Colors.OnDark.red)
     }
 
     func testGaugeHidesWhenNoBudgetLimitIsKnown() {
@@ -608,7 +608,7 @@ final class BudgetCardLayoutTests: XCTestCase {
 
         let saved = makeCard(anchor: past, unallocatedSpending: 0)
         XCTAssertEqual(headlineValue(in: saved)?.textColor, Colors.brightGreen)
-        XCTAssertNotEqual(headlineValue(in: saved)?.textColor, Colors.gray100)
+        XCTAssertNotEqual(headlineValue(in: saved)?.textColor, Colors.OnDark.text)
 
         let overspent = makeCard(anchor: past, unallocatedSpending: 400_000)
         XCTAssertEqual(headlineValue(in: overspent)?.textColor, Colors.brightRed)

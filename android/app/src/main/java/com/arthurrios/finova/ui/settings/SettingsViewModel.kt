@@ -69,6 +69,12 @@ class SettingsViewModel(private val container: AppContainer, val appVersion: Str
         container.biometrics.openEnrollSettings()
     }
 
+    /** Saves the theme and applies it at once. */
+    fun setAppearance(mode: com.arthurrios.finova.ui.theme.AppearanceMode) {
+        settings.appearanceMode = mode.key
+        com.arthurrios.finova.ui.theme.AppearancePreference.mode = mode
+    }
+
     fun setCurrency(code: String) {
         settings.currencySetting = code
         refresh()

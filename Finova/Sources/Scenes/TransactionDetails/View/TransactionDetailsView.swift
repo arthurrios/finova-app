@@ -130,7 +130,7 @@ final class TransactionDetailsView: UIView {
     stackView.distribution = .fill
     stackView.backgroundColor = Colors.gray100
     stackView.layer.borderWidth = 1
-    stackView.layer.borderColor = Colors.gray300.cgColor
+    stackView.dynamicBorderColor = Colors.gray300
     stackView.layer.cornerRadius = CornerRadius.extraLarge
     stackView.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     stackView.clipsToBounds = true
@@ -170,7 +170,7 @@ final class TransactionDetailsView: UIView {
     let view = UIView()
     view.layer.cornerRadius = CornerRadius.medium
     view.backgroundColor = Colors.gray200
-    view.layer.borderColor = Colors.gray300.cgColor
+    view.dynamicBorderColor = Colors.gray300
     view.layer.borderWidth = 1
     view.layer.masksToBounds = true
     view.heightAnchor.constraint(equalToConstant: Metrics.spacing8).isActive = true
@@ -277,7 +277,7 @@ final class TransactionDetailsView: UIView {
     stackView.distribution = .fill
     stackView.backgroundColor = Colors.gray100
     stackView.layer.borderWidth = 1
-    stackView.layer.borderColor = Colors.gray300.cgColor
+    stackView.dynamicBorderColor = Colors.gray300
     stackView.layer.cornerRadius = CornerRadius.extraLarge
     stackView.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     stackView.clipsToBounds = true
@@ -304,7 +304,7 @@ final class TransactionDetailsView: UIView {
     stack.axis = .vertical
     stack.backgroundColor = Colors.gray100
     stack.layer.borderWidth = 1
-    stack.layer.borderColor = Colors.gray300.cgColor
+    stack.dynamicBorderColor = Colors.gray300
     stack.layer.cornerRadius = CornerRadius.extraLarge
     stack.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     stack.clipsToBounds = true
@@ -457,7 +457,7 @@ final class TransactionDetailsView: UIView {
     stack.isLayoutMarginsRelativeArrangement = true
     stack.backgroundColor = Colors.gray100
     stack.layer.borderWidth = 1
-    stack.layer.borderColor = Colors.gray300.cgColor
+    stack.dynamicBorderColor = Colors.gray300
     stack.layer.cornerRadius = CornerRadius.extraLarge
     stack.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     stack.clipsToBounds = true
@@ -486,7 +486,7 @@ final class TransactionDetailsView: UIView {
     let stack = UIStackView(axis: .vertical, spacing: 0)
     stack.backgroundColor = Colors.gray100
     stack.layer.borderWidth = 1
-    stack.layer.borderColor = Colors.gray300.cgColor
+    stack.dynamicBorderColor = Colors.gray300
     stack.layer.cornerRadius = CornerRadius.extraLarge
     stack.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     stack.clipsToBounds = true
@@ -553,7 +553,7 @@ final class TransactionDetailsView: UIView {
     stack.axis = .vertical
     stack.backgroundColor = Colors.gray100
     stack.layer.borderWidth = 1
-    stack.layer.borderColor = Colors.gray300.cgColor
+    stack.dynamicBorderColor = Colors.gray300
     stack.layer.cornerRadius = CornerRadius.extraLarge
     stack.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     stack.clipsToBounds = true

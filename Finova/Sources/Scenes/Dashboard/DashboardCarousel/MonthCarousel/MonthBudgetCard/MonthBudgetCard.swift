@@ -86,7 +86,7 @@ class MonthBudgetCard: UIView {
         axis: .horizontal,
         alignment: .center,
         arrangedSubviews: [
-            headerDateStackView, headerHideValuesButton, chartToggleButton, budgetViewToggleButton,
+            headerDateStackView, headerHideValuesSlot, chartToggleButton, budgetViewToggleButton,
             configIcon,
         ])
     
@@ -181,7 +181,7 @@ class MonthBudgetCard: UIView {
     private let monthLabel: UILabel = {
         let label = UILabel()
         label.fontStyle = Fonts.titleSM
-        label.textColor = Colors.gray100
+        label.textColor = Colors.textOnColor
         label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         label.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         return label
@@ -190,7 +190,7 @@ class MonthBudgetCard: UIView {
     private let yearLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.titleXS.font
-        label.textColor = Colors.gray400
+        label.textColor = Colors.OnDark.secondary
         // The year takes the header's spare width, so the icons stay together on the right. The
         // buttons and the date had equal hugging, and UIKit's pick between them moved when the
         // chart button joined the row.
@@ -206,8 +206,26 @@ class MonthBudgetCard: UIView {
 
     private lazy var headerHideValuesButton: HideValuesButton = {
         let button = HideValuesButton(style: .onCard)
-        button.isHidden = true
+        button.translatesAutoresizingMaskIntoConstraints = false
         return button
+    }()
+
+    /// Holds the header eye at the header icons' height (24 pt). The 36 pt button sat in the row
+    /// directly and made it 12 pt taller whenever a search or filter moved the eye up there; the
+    /// card keeps a fixed height, so "Usado" and "Limite" were squeezed and cut. The button draws
+    /// past this slot's top and bottom instead.
+    private lazy var headerHideValuesSlot: UIView = {
+        let slot = UIView()
+        slot.translatesAutoresizingMaskIntoConstraints = false
+        slot.isHidden = true
+        slot.addSubview(headerHideValuesButton)
+        NSLayoutConstraint.activate([
+            slot.widthAnchor.constraint(equalToConstant: Metrics.hideValuesButtonSize),
+            slot.heightAnchor.constraint(equalToConstant: Metrics.spacing6),
+            headerHideValuesButton.centerXAnchor.constraint(equalTo: slot.centerXAnchor),
+            headerHideValuesButton.centerYAnchor.constraint(equalTo: slot.centerYAnchor),
+        ])
+        return slot
     }()
 
     /// Says out loud that the balance is editable.
@@ -225,7 +243,7 @@ class MonthBudgetCard: UIView {
         let config = UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)
         button.setImage(
             UIImage(systemName: "square.and.pencil", withConfiguration: config), for: .normal)
-        button.tintColor = Colors.gray100
+        button.tintColor = Colors.textOnColor
         button.translatesAutoresizingMaskIntoConstraints = false
         button.showsMenuAsPrimaryAction = true
         button.accessibilityLabel = "monthCard.adjustBalance.a11y".localized
@@ -239,7 +257,7 @@ class MonthBudgetCard: UIView {
         let button = UIButton(type: .system)
         let config = UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)
         button.setImage(UIImage(systemName: "chart.pie.fill", withConfiguration: config), for: .normal)
-        button.tintColor = Colors.gray100
+        button.tintColor = Colors.textOnColor
         button.addTarget(self, action: #selector(toggleBudgetView), for: .touchUpInside)
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
@@ -248,7 +266,7 @@ class MonthBudgetCard: UIView {
     private let configIcon: UIImageView = {
         let imageView = UIImageView(image: UIImage(named: "settingsIcon"))
         imageView.contentMode = .scaleAspectFit
-        imageView.tintColor = Colors.gray100
+        imageView.tintColor = Colors.textOnColor
         imageView.widthAnchor.constraint(equalToConstant: Metrics.spacing6).isActive = true
         imageView.heightAnchor.constraint(equalToConstant: Metrics.spacing6).isActive = true
         imageView.isUserInteractionEnabled = true
@@ -266,7 +284,7 @@ class MonthBudgetCard: UIView {
     private let availableBudgetTextLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textSM.font
-        label.textColor = Colors.gray400
+        label.textColor = Colors.OnDark.secondary
         label.numberOfLines = 1
         label.setContentHuggingPriority(.required, for: .vertical)
         label.setContentCompressionResistancePriority(.required, for: .vertical)
@@ -291,7 +309,7 @@ class MonthBudgetCard: UIView {
         
         let iconImageView = UIImageView()
         iconImageView.image = UIImage(named: "filter")?.withRenderingMode(.alwaysTemplate)
-        iconImageView.tintColor = Colors.gray100
+        iconImageView.tintColor = Colors.textOnColor
         iconImageView.contentMode = .scaleAspectFit
         iconImageView.translatesAutoresizingMaskIntoConstraints = false
         
@@ -311,7 +329,7 @@ class MonthBudgetCard: UIView {
     private let filteredTextLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textSM.font
-        label.textColor = Colors.mainMagenta
+        label.textColor = Colors.OnDark.magenta
         label.text = "filter.result.label".localized
         label.numberOfLines = 1
         label.setContentHuggingPriority(.required, for: .vertical)
@@ -322,7 +340,7 @@ class MonthBudgetCard: UIView {
     private var availableBudgetValueLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.titleLG.font
-        label.textColor = Colors.gray100
+        label.textColor = Colors.textOnColor
         label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         label.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         return label
@@ -333,14 +351,14 @@ class MonthBudgetCard: UIView {
      private let balanceToggleIcon: UIImageView = {
      let imageView = UIImageView()
      imageView.image = UIImage(named: "lucide_arrowRightLeft")
-     imageView.tintColor = Colors.gray100
+     imageView.tintColor = Colors.textOnColor
      imageView.translatesAutoresizingMaskIntoConstraints = false
      return imageView
      }()
      
      private lazy var balanceToggleContainer: UIView = {
      let container = UIView()
-     container.backgroundColor = Colors.gray600
+     container.backgroundColor = Colors.OnDark.track
      container.translatesAutoresizingMaskIntoConstraints = false
      
      // Aplicar cornerRadius desde o início
@@ -369,14 +387,14 @@ class MonthBudgetCard: UIView {
         let label = UILabel()
         label.font = Fonts.textXS.font
         label.text = "monthCard.usedBudget".localized
-        label.textColor = Colors.gray400
+        label.textColor = Colors.OnDark.secondary
         return label
     }()
     
     private var usedBudgetValueLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textSM.font
-        label.textColor = Colors.gray100
+        label.textColor = Colors.textOnColor
         label.accessibilityIdentifier = MonthBudgetCard.usedValueIdentifier
         return label
     }()
@@ -385,14 +403,14 @@ class MonthBudgetCard: UIView {
         let label = UILabel()
         label.font = Fonts.textXS.font
         label.text = "monthCard.limitBudget".localized
-        label.textColor = Colors.gray400
+        label.textColor = Colors.OnDark.secondary
         return label
     }()
     
     private var limitBudgetValueLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textSM.font
-        label.textColor = Colors.gray100
+        label.textColor = Colors.textOnColor
         label.accessibilityIdentifier = MonthBudgetCard.limitValueIdentifier
         return label
     }()
@@ -401,14 +419,14 @@ class MonthBudgetCard: UIView {
         let imageView = UIImageView()
         imageView.image = UIImage(named: "infinity")
         imageView.contentMode = .scaleAspectFit
-        imageView.tintColor = Colors.gray100
+        imageView.tintColor = Colors.textOnColor
         return imageView
     }()
     
     private let progressBar: RoundedProgressBar = {
         let progressBar = RoundedProgressBar()
-        progressBar.trackTintColor = Colors.gray600
-        progressBar.progressTintColor = Colors.mainMagenta
+        progressBar.trackTintColor = Colors.OnDark.track
+        progressBar.progressTintColor = Colors.OnDark.magenta
         progressBar.cornerRadius = 4.0
         return progressBar
     }()
@@ -416,6 +434,8 @@ class MonthBudgetCard: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         layer.insertSublayer(gradientLayer, at: 0)
+        onAppearanceChange { [gradientLayer] traits in Colors.applyGradientBlack(to: gradientLayer, traits: traits) }
+        applyDarkCardEdge()
         layer.cornerRadius = CornerRadius.extraLarge
         layer.masksToBounds = true
         
@@ -525,11 +545,11 @@ class MonthBudgetCard: UIView {
 
             // Status-based colors: magenta (under), amber (near), red (over)
             if rawFraction > 1.0 {
-                self.progressBar.progressTintColor = Colors.mainRed
+                self.progressBar.progressTintColor = Colors.OnDark.red
             } else if rawFraction >= 0.75 {
-                self.progressBar.progressTintColor = Colors.warningAmber
+                self.progressBar.progressTintColor = Colors.OnDark.amber
             } else {
-                self.progressBar.progressTintColor = Colors.mainMagenta
+                self.progressBar.progressTintColor = Colors.OnDark.magenta
             }
         }
     }
@@ -629,7 +649,7 @@ class MonthBudgetCard: UIView {
         mainStackView.setCustomSpacing(Metrics.spacing2, after: availableBudgetStackView)
 
         // Add spacing between header icons
-        headerHorizontalStackView.setCustomSpacing(Metrics.spacing2, after: headerHideValuesButton)
+        headerHorizontalStackView.setCustomSpacing(Metrics.spacing2, after: headerHideValuesSlot)
         headerHorizontalStackView.setCustomSpacing(Metrics.spacing3, after: chartToggleButton)
         headerHorizontalStackView.setCustomSpacing(Metrics.spacing3, after: budgetViewToggleButton)
         
@@ -718,7 +738,7 @@ class MonthBudgetCard: UIView {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             let currentFont = self.availableBudgetValueLabel.font ?? Fonts.titleLG.font
-            let currentColor = self.availableBudgetValueLabel.textColor ?? Colors.gray100
+            let currentColor = self.availableBudgetValueLabel.textColor ?? Colors.textOnColor
             logDebug("MonthBudgetCard updating with currencyCode: \(AppConfig.currencyCode)")
             host.rootView = AnimatedNumberLabel(
                 value: self.currentDisplayValue,
@@ -772,7 +792,7 @@ class MonthBudgetCard: UIView {
         
         currentDisplayValue = value
         let currentFont = availableBudgetValueLabel.font ?? Fonts.titleLG.font
-        let currentColor = availableBudgetValueLabel.textColor ?? Colors.gray100
+        let currentColor = availableBudgetValueLabel.textColor ?? Colors.textOnColor
         
         if animatedNumberHost == nil {
             let swiftUIView = AnimatedNumberLabel(value: value, font: currentFont, color: currentColor, currencyCode: currencyCode ?? AppConfig.currencyCode, foreignCurrency: currencyCode)
@@ -864,8 +884,11 @@ class MonthBudgetCard: UIView {
 
     /// What the collapsed bar shows on a short screen: this card's caption ("Balance on the 28th")
     /// and the number the card shows under it.
+    /// While a search or filter is on, the full card shows the filtered rows' sum under the
+    /// "filtered total" label, so the folded bar shows the same pair.
     var collapsedSummary: (caption: String, value: Int) {
-        (availableBudgetTextLabel.text ?? "", currentDisplayValue)
+        if isFilterActive { return (filteredTextLabel.text ?? "", filteredSum) }
+        return (availableBudgetTextLabel.text ?? "", currentDisplayValue)
     }
 
     // MARK: - Daily balance chart
@@ -895,7 +918,7 @@ class MonthBudgetCard: UIView {
     /// shows both, and on a month without a budget, which has no slider.
     private lazy var chartToggleButton: UIButton = {
         let button = UIButton(type: .system)
-        button.tintColor = Colors.gray100
+        button.tintColor = Colors.textOnColor
         button.addTarget(self, action: #selector(chartToggleTapped), for: .touchUpInside)
         button.translatesAutoresizingMaskIntoConstraints = false
         button.isHidden = true
@@ -1032,6 +1055,7 @@ class MonthBudgetCard: UIView {
         // the toggle beside it — so it moves to the header rather than disappearing.
         let showsBalanceToggle = hasBudget && !isFilterActive
         balanceHideValuesButton.isHidden = !showsBalanceToggle
+        headerHideValuesSlot.isHidden = showsBalanceToggle
         headerHideValuesButton.isHidden = showsBalanceToggle
 
         applyAdjustAffordanceVisibility()
@@ -1581,7 +1605,7 @@ class MonthBudgetCard: UIView {
             
             if let host = animatedNumberHost {
                 let currentFont = availableBudgetValueLabel.font ?? Fonts.titleLG.font
-                let currentColor = availableBudgetValueLabel.textColor ?? Colors.gray100
+                let currentColor = availableBudgetValueLabel.textColor ?? Colors.textOnColor
 
                 host.rootView = AnimatedNumberLabel(
                     value: value,

@@ -19,7 +19,9 @@ struct PDFText {
 enum SyntheticPDF {
 
     /// A4 portrait, one array of texts per page. `y` is the top of the text, from the page top.
-    static func make(pages: [[PDFText]], password: String? = nil, fontSize: CGFloat = 9) -> Data {
+    static func make(
+        pages: [[PDFText]], password: String? = nil, fontSize: CGFloat = 9, fontName: String = "Helvetica"
+    ) -> Data {
         let format = UIGraphicsPDFRendererFormat()
         var info: [String: Any] = [kCGPDFContextCreator as String: "FinovaTests"]
         if let password {
@@ -30,7 +32,7 @@ enum SyntheticPDF {
         let bounds = CGRect(x: 0, y: 0, width: 595, height: 842)
         let renderer = UIGraphicsPDFRenderer(bounds: bounds, format: format)
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont(name: "Helvetica", size: fontSize) ?? UIFont.systemFont(ofSize: fontSize),
+            .font: UIFont(name: fontName, size: fontSize) ?? UIFont.systemFont(ofSize: fontSize),
         ]
         return renderer.pdfData { context in
             for page in pages {
@@ -40,6 +42,15 @@ enum SyntheticPDF {
                 }
             }
         }
+    }
+
+    /// A made-up fatura printed like a plain-text file: monospace, every line in one string, and
+    /// lines closer together than the font is tall. PDFKit merges such rows into one "line".
+    static func tightMonospace(_ lines: [String], fontSize: CGFloat = 12, leading: Double = 10) -> Data {
+        let texts = lines.enumerated().map { index, line in
+            PDFText(x: 16, y: 16 + Double(index) * leading, text: line)
+        }
+        return make(pages: [texts], fontSize: fontSize, fontName: "Courier")
     }
 
     /// A made-up extrato: a title, a period line, then one line per row, then a footer.

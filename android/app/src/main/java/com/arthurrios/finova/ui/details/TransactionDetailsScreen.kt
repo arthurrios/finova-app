@@ -296,7 +296,7 @@ private fun EditScopeDialog(kind: SeriesKind, onPick: (SeriesEditOption) -> Unit
                 Text(stringResource(if (recurring) R.string.edit_alert_recurring_message else R.string.edit_alert_installments_message))
                 choices.forEach { (option, label) ->
                     TextButton(onClick = { onPick(option) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(label), color = FinovaColors.MainMagenta, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
+                        Text(stringResource(label), color = FinovaColors.AccentText, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
                     }
                 }
             }
@@ -624,7 +624,7 @@ private fun MoveToStatementSheet(
     onDismiss: () -> Unit,
 ) {
     val format = DateTimeFormatter.ofPattern("MMMM yyyy", java.util.Locale.getDefault())
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = FinovaColors.Gray100) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = FinovaColors.SheetSurface) {
         Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = Spacing.S4)) {
             Text(stringResource(R.string.move_statement_title), style = FinovaType.TitleSM, color = FinovaColors.Gray700,
                 modifier = Modifier.padding(horizontal = Spacing.S6))

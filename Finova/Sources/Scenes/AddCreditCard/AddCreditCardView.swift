@@ -71,7 +71,7 @@ final class AddCreditCardView: UIView {
         let view = UIView()
         view.backgroundColor = Colors.gray100
         view.layer.borderWidth = 1
-        view.layer.borderColor = Colors.gray300.cgColor
+        view.dynamicBorderColor = Colors.gray300
         view.layer.cornerRadius = CornerRadius.extraLarge
         view.clipsToBounds = true
         view.translatesAutoresizingMaskIntoConstraints = false
@@ -235,7 +235,7 @@ final class AddCreditCardView: UIView {
             button.addTarget(self, action: #selector(colorSelected(_:)), for: .touchUpInside)
             if color == selectedColor {
                 button.layer.borderWidth = 3
-                button.layer.borderColor = Colors.mainMagenta.cgColor
+                button.dynamicBorderColor = Colors.mainMagenta
             }
             colorButtons.append(button)
             colorStackView.addArrangedSubview(button)
@@ -246,10 +246,10 @@ final class AddCreditCardView: UIView {
         selectedColor = CardColor.allCases[sender.tag]
         colorButtons.forEach {
             $0.layer.borderWidth = 0
-            $0.layer.borderColor = nil
+            $0.dynamicBorderColor = nil
         }
         sender.layer.borderWidth = 3
-        sender.layer.borderColor = Colors.mainMagenta.cgColor
+        sender.dynamicBorderColor = Colors.mainMagenta
     }
 
     private func createLabeledField(label: String, field: UIView, hint: String? = nil) -> UIStackView {
@@ -265,7 +265,7 @@ final class AddCreditCardView: UIView {
             let hintLabel = UILabel()
             hintLabel.text = hint
             hintLabel.font = Fonts.textXS.font
-            hintLabel.textColor = Colors.gray400
+            hintLabel.textColor = Colors.gray500
             hintLabel.translatesAutoresizingMaskIntoConstraints = false
             views.append(hintLabel)
         }
@@ -287,7 +287,7 @@ final class AddCreditCardView: UIView {
         let hintLabel = UILabel()
         hintLabel.text = "addCreditCard.input.defaultCard.hint".localized
         hintLabel.font = Fonts.textXS.font
-        hintLabel.textColor = Colors.gray400
+        hintLabel.textColor = Colors.gray500
         hintLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let labelStack = UIStackView(arrangedSubviews: [titleLabel, hintLabel])
@@ -483,7 +483,7 @@ final class AddCreditCardView: UIView {
         if let colorIndex = CardColor.allCases.firstIndex(of: card.cardColor),
            colorIndex < colorButtons.count {
             colorButtons[colorIndex].layer.borderWidth = 3
-            colorButtons[colorIndex].layer.borderColor = Colors.mainMagenta.cgColor
+            colorButtons[colorIndex].dynamicBorderColor = Colors.mainMagenta
         }
     }
 }

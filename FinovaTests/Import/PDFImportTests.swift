@@ -179,6 +179,80 @@ final class PDFImportTests: XCTestCase {
         XCTAssertEqual(info.periodEnd.map { Calendar(identifier: .gregorian).component(.day, from: $0) }, 31)
     }
 
+    // MARK: - A fatura from a bank the importer does not know
+
+    /// A made-up card bill with no "Vencimento" line: only its title and its total say it is a fatura.
+    private func unknownFatura(title: String = "Banco Fake S.A. — Fatura do cartão",
+                               total: String = "Total desta fatura") -> Data {
+        var texts: [PDFText] = [
+            PDFText(x: 40, y: 40, text: title),
+            PDFText(x: 40, y: 60, text: "Titular: Fulano de Tal"),
+            PDFText(x: 40, y: 100, text: "Data"),
+            PDFText(x: 110, y: 100, text: "Lançamento"),
+            PDFText(x: 460, y: 100, text: "Valor"),
+        ]
+        let rows = [("05/11", "MERCADO FAKE", "R$ 100,00"), ("07/11", "LOJA X PARCELA 3/10", "R$ 120,00"),
+                    ("09/11", "POSTO FAKE", "R$ 1.008,00"), ("12/11", "ESTORNO LOJA Y", "R$ -10,00")]
+        for (index, row) in rows.enumerated() {
+            let y = 120 + Double(index) * 16
+            texts += [PDFText(x: 40, y: y, text: row.0), PDFText(x: 110, y: y, text: row.1),
+                      PDFText(x: 460, y: y, text: row.2)]
+        }
+        texts += [PDFText(x: 40, y: 200, text: total), PDFText(x: 460, y: 200, text: "R$ 1.218,00")]
+        return SyntheticPDF.make(pages: [texts])
+    }
+
+    func testAnUnknownBanksFaturaIsReadAsAFatura() throws {
+        let plan = try PDFImportEngine.makePlan(input(unknownFatura()))
+        XCTAssertEqual(plan.document?.kind, .fatura)
+        // Charges are money out, the refund is money in.
+        XCTAssertEqual(plan.rows.map { $0.parsed?.signedCents }, [-10000, -12000, -100800, 1000])
+        XCTAssertEqual(plan.rows.map { $0.parsed?.title.title }, ["Mercado Fake", "Loja X", "Posto Fake", "Estorno Loja Y"])
+        XCTAssertEqual(plan.rows[1].parsed?.title.installmentHint, InstallmentHint(index: 3, total: 10))
+    }
+
+    func testAnUnknownBanksFaturaTotalIsChecked() throws {
+        let plan = try PDFImportEngine.makePlan(input(unknownFatura()))
+        XCTAssertEqual(plan.document?.totalDueCents, 121800)
+        let check = try XCTUnwrap(plan.reconciliation?.checks.first { $0.kind == .totalDue })
+        XCTAssertTrue(check.matches)
+    }
+
+    func testATotalLineAloneMarksAFatura() throws {
+        let plan = try PDFImportEngine.makePlan(input(unknownFatura(title: "Banco Fake S.A.")))
+        XCTAssertEqual(plan.document?.kind, .fatura)
+        XCTAssertEqual(plan.rows.first?.parsed?.signedCents, -10000)
+    }
+
+    func testAnExtratoWithABillPaymentRowStaysAnExtrato() throws {
+        // "Fatura" in a row and a card name in another is not a fatura (Banco do Brasil, C6).
+        let data = SyntheticPDF.extrato(rows: [
+            ("15/07/2026", "Pagamento Fatura de Fulano", "-150,00"),
+            ("16/07/2026", "Fatura do cartao Fulano", "-50,00"),
+            ("17/07/2026", "COMPRA CARTAO FAKE", "R$ -8,00"),
+            ("18/07/2026", "SALARIO FAKE", "3.000,00"),
+        ])
+        let plan = try PDFImportEngine.makePlan(input(data))
+        XCTAssertEqual(plan.document?.kind, .extrato)
+        XCTAssertEqual(plan.rows.map { $0.parsed?.signedCents }, [-15000, -5000, -800, 300000])
+        XCTAssertEqual(plan.rows[0].disposition, .statementPayment)
+        XCTAssertEqual(plan.rows[2].parsed?.title.title, "Compra Cartao Fake")
+    }
+
+    func testTheHeaderReaderNeedsAStrongFaturaMarker() {
+        let extrato = StatementHeaderReader.read([
+            statementLine("BANCO FAKE extrato", y: 10),
+            statementLine("15/07 Pagamento Fatura de Fulano -150,00", y: 30),
+            statementLine("16/07 Fatura do cartao -50,00", y: 42),
+        ])
+        XCTAssertEqual(extrato.kind, .extrato)
+        let titled = StatementHeaderReader.read([
+            statementLine("Banco Fake — Fatura do cartão", y: 10),
+            statementLine("05/11 LOJA FAKE 10,00", y: 30),
+        ])
+        XCTAssertEqual(titled.kind, .fatura)
+    }
+
     // MARK: - Step 2: plan and content fingerprint
 
     func testStep2PlanUsesTheFixedSchemaAndPDFSource() throws {

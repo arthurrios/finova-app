@@ -212,7 +212,7 @@ fun DashboardScreen(
             },
             shape = CircleShape,
             containerColor = FinovaColors.Gray100,
-            contentColor = FinovaColors.MainMagenta,
+            contentColor = FinovaColors.AccentText,
             elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
             modifier = Modifier
                 .align(Alignment.BottomCenter)

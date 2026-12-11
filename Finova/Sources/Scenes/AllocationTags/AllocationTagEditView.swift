@@ -80,7 +80,7 @@ final class AllocationTagEditView: UIView {
         view.backgroundColor = Colors.gray100
         view.layer.cornerRadius = CornerRadius.extraLarge
         view.layer.borderWidth = 1
-        view.layer.borderColor = Colors.gray300.cgColor
+        view.dynamicBorderColor = Colors.gray300
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
     }()
@@ -128,7 +128,7 @@ final class AllocationTagEditView: UIView {
         configuration.attributedTitle = AttributedString(
             "allocationTags.edit.translation.reset".localized,
             attributes: AttributeContainer([.font: Fonts.textXS.font]))
-        configuration.baseForegroundColor = Colors.mainMagenta
+        configuration.baseForegroundColor = Colors.accentText
         // Padding to a 44pt target: at textXS this is otherwise a sub-minimum tap area.
         configuration.contentInsets = NSDirectionalEdgeInsets(
             top: 12, leading: 0, bottom: 12, trailing: 0)
@@ -167,7 +167,7 @@ final class AllocationTagEditView: UIView {
         let button = IconChoiceButton()
         button.backgroundColor = Colors.gray200
         button.layer.borderWidth = 1
-        button.layer.borderColor = Colors.gray300.cgColor
+        button.dynamicBorderColor = Colors.gray300
         button.addTarget(self, action: #selector(iconTapped), for: .touchUpInside)
         return button
     }()
@@ -177,7 +177,7 @@ final class AllocationTagEditView: UIView {
         row.backgroundColor = Colors.gray200
         row.layer.cornerRadius = CornerRadius.medium
         row.layer.borderWidth = 1
-        row.layer.borderColor = Colors.gray300.cgColor
+        row.dynamicBorderColor = Colors.gray300
         row.translatesAutoresizingMaskIntoConstraints = false
         row.heightAnchor.constraint(equalToConstant: Metrics.inputHeight).isActive = true
 
@@ -230,7 +230,7 @@ final class AllocationTagEditView: UIView {
         let button = Button(
             variant: .outlined, label: "allocationTags.edit.delete.button".localized)
         button.setTitleColor(Colors.mainRed, for: .normal)
-        button.layer.borderColor = Colors.mainRed.cgColor
+        button.dynamicBorderColor = Colors.mainRed
         button.backgroundColor = Colors.lightRed
         return button
     }()
@@ -453,14 +453,14 @@ final class AllocationTagEditView: UIView {
         delegate?.didChangeIconAssetName(stored)
     }
 
-    var iconTint: UIColor { AllocationTagPalette.entry(at: selectedColorIndex).ink }
+    var iconTint: UIColor { AllocationTagPalette.entry(at: selectedColorIndex).icon }
 
     /// Same 3pt magenta ring the credit-card colour row uses, so selection reads identically.
     private func refreshColorSelection() {
         for button in colorButtons {
             let isSelected = button.tag == selectedColorIndex
             button.layer.borderWidth = isSelected ? 3 : 0
-            button.layer.borderColor = isSelected ? Colors.mainMagenta.cgColor : nil
+            button.dynamicBorderColor = isSelected ? Colors.mainMagenta : nil
         }
     }
 

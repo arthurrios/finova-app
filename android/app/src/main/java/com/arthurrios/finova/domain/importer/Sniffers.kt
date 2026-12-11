@@ -30,6 +30,9 @@ object FileFormatSniffer {
         if (startsWith(0x50, 0x4B)) return DetectedFileFormat.ZipContainer
         if (startsWith(0xD0, 0xCF, 0x11, 0xE0)) return DetectedFileFormat.Ole2Document
         if (startsWith('%'.code, 'P'.code, 'D'.code, 'F'.code)) return DetectedFileFormat.Pdf
+        // The PDF spec lets the "%PDF-" header sit anywhere in the first 1024 bytes, and some bank
+        // PDFs carry a BOM, whitespace or junk before it. PDF readers open those, so we must too.
+        if (containsPdfHeader(data)) return DetectedFileFormat.Pdf
         if (startsWith('{'.code, '\\'.code, 'r'.code, 't'.code, 'f'.code)) return DetectedFileFormat.Rtf
         // A UTF-16 or UTF-32 byte-order mark is text, even though half its bytes are NUL. (iOS counts
         // those NULs as control bytes and turns Excel's "Unicode text" export away.)
@@ -40,6 +43,15 @@ object FileFormatSniffer {
         val controls = sample.count { val b = it.toInt() and 0xFF; b < 0x09 || (b in 0x0E..0x1F) || b == 0x7F }
         return if (controls.toDouble() / sample.size > BINARY_CONTROL_RATIO) DetectedFileFormat.OtherBinary else DetectedFileFormat.Text
     }
+
+    private val PDF_HEADER = "%PDF-".toByteArray(Charsets.US_ASCII)
+
+    private fun containsPdfHeader(data: ByteArray): Boolean {
+        val end = minOf(data.size, 1024) - PDF_HEADER.size
+        for (start in 0..end) if (PDF_HEADER.indices.all { data[start + it] == PDF_HEADER[it] }) return true
+        return false
+    }
+
 }
 
 /**
@@ -138,4 +150,14 @@ object EncodingSniffer {
         }
         return false
     }
+}
+
+/**
+ * 2.0 imports PDF statements only (Arthur, 2026-12-10): CSV and Excel were never tested on real bank
+ * exports. The picker offers only PDFs; this checks the CONTENT of what was picked.
+ */
+object PdfOnlyGate {
+    /** `null` when the bytes are a PDF; [ImportError.PdfOnly] for CSV, Excel or anything else. */
+    fun check(data: ByteArray): ImportError? =
+        if (FileFormatSniffer.detect(data) == DetectedFileFormat.Pdf) null else ImportError.PdfOnly
 }

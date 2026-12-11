@@ -139,7 +139,7 @@ final class AddTransactionModalView: UIView {
     let label = UILabel()
     label.text = "addTransactionModal.label.initialDate".localized
     label.font = Fonts.textSM.font
-    label.textColor = Colors.gray400
+    label.textColor = Colors.gray500
     label.isHidden = true
     label.translatesAutoresizingMaskIntoConstraints = false
 
@@ -330,7 +330,7 @@ final class AddTransactionModalView: UIView {
     let suffixLabel = UILabel()
     suffixLabel.text = suffixText
     suffixLabel.font = Fonts.textSM.font
-    suffixLabel.textColor = Colors.gray400
+    suffixLabel.textColor = Colors.gray500
     suffixLabel.sizeToFit()
 
     input.textField.rightView = suffixLabel
@@ -344,7 +344,7 @@ final class AddTransactionModalView: UIView {
     let label = UILabel()
     label.text = "addTransactionModal.totalValue".localized
     label.font = Fonts.textSM.font
-    label.textColor = Colors.gray400
+    label.textColor = Colors.gray500
     label.isHidden = true
     label.translatesAutoresizingMaskIntoConstraints = false
 
@@ -587,7 +587,7 @@ final class AddTransactionModalView: UIView {
     let card = UIView()
     card.layer.cornerRadius = CornerRadius.extraLarge
     card.layer.borderWidth = 1
-    card.layer.borderColor = Colors.gray300.cgColor
+    card.dynamicBorderColor = Colors.gray300
     card.backgroundColor = Colors.gray200.withAlphaComponent(0.5)
     card.addSubview(stack)
     NSLayoutConstraint.activate([
@@ -619,7 +619,7 @@ final class AddTransactionModalView: UIView {
     stack.backgroundColor = Colors.gray100
     stack.layer.cornerRadius = CornerRadius.large
     stack.layer.borderWidth = 1
-    stack.layer.borderColor = Colors.gray300.cgColor
+    stack.dynamicBorderColor = Colors.gray300
     stack.clipsToBounds = true
     stack.isHidden = true
     return stack
@@ -697,11 +697,11 @@ final class AddTransactionModalView: UIView {
     let control = UISegmentedControl(items: ["", ""])
     control.selectedSegmentIndex = 0
     control.backgroundColor = Colors.gray200
-    control.selectedSegmentTintColor = Colors.mainMagenta
+    control.selectedSegmentTintColor = Colors.accentFill
     control.layer.borderWidth = 1
-    control.layer.borderColor = Colors.gray300.cgColor
+    control.dynamicBorderColor = Colors.gray300
     control.setTitleTextAttributes([.foregroundColor: Colors.gray700, .font: Fonts.input.font], for: .normal)
-    control.setTitleTextAttributes([.foregroundColor: Colors.gray100, .font: Fonts.input.font], for: .selected)
+    control.setTitleTextAttributes([.foregroundColor: Colors.textOnColor, .font: Fonts.input.font], for: .selected)
     control.heightAnchor.constraint(equalToConstant: Metrics.inputHeight).isActive = true
     control.addTarget(self, action: #selector(receivedIntoChanged), for: .valueChanged)
     return control
@@ -856,7 +856,7 @@ final class AddTransactionModalView: UIView {
   }
 
   private func setupViews() {
-    backgroundColor = Colors.gray100
+    backgroundColor = Colors.sheetSurface; applyDarkCardEdge()
     layer.cornerRadius = CornerRadius.bottomSheet
 
     // Add the default content stack view (for add mode) inside scroll view
@@ -1702,7 +1702,7 @@ final class AddTransactionModalView: UIView {
       fxMathLabel.isHidden = true
       fxFeeLineLabel.isHidden = true
       fxRateButton.setTitle("fx.hint.typeRate".localized, for: .normal)
-      fxRateButton.setTitleColor(Colors.mainMagenta, for: .normal)
+      fxRateButton.setTitleColor(Colors.accentText, for: .normal)
       fxRateButton.isEnabled = true
       return
     }
@@ -1770,7 +1770,7 @@ final class AddTransactionModalView: UIView {
       fxDefaultButton.isEnabled = false
     } else {
       fxDefaultButton.setTitle("fx.diff.saveDefault".localized(selectedCurrency), for: .normal)
-      fxDefaultButton.setTitleColor(Colors.mainMagenta, for: .normal)
+      fxDefaultButton.setTitleColor(Colors.accentText, for: .normal)
       fxDefaultButton.isEnabled = true
     }
   }

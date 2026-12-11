@@ -84,7 +84,7 @@ fun MonthTabs(
                     selected = isSelected,
                     onClick = { onSelect(index) },
                     selectedContentColor = FinovaColors.Gray700,
-                    unselectedContentColor = FinovaColors.Gray400,
+                    unselectedContentColor = FinovaColors.Gray500,
                     text = {
                         Text(
                             text = names[month.monthValue - 1].uppercase(),

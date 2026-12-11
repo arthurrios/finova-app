@@ -249,7 +249,7 @@ private fun InstallmentLine(
         Checkbox(
             checked = checked,
             onCheckedChange = null,
-            colors = CheckboxDefaults.colors(checkedColor = FinovaColors.MainMagenta, uncheckedColor = FinovaColors.Gray400),
+            colors = CheckboxDefaults.colors(checkedColor = FinovaColors.MainMagenta, uncheckedColor = FinovaColors.ControlMuted),
         )
         Spacer(Modifier.width(Spacing.S3))
         Text(text, style = if (bold) FinovaType.TextSMBold else FinovaType.TextSM, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))

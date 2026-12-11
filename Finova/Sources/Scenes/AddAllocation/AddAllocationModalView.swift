@@ -62,7 +62,7 @@ final class AddAllocationModalView: UIView {
     private let recurringSectionLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textSM.font
-        label.textColor = Colors.gray400
+        label.textColor = Colors.gray500
         label.text = "allocation.add.recurring.section".localized
         label.setContentHuggingPriority(.required, for: .vertical)
         label.setContentCompressionResistancePriority(.required, for: .vertical)
@@ -115,7 +115,7 @@ final class AddAllocationModalView: UIView {
         view.backgroundColor = Colors.gray200
         view.layer.cornerRadius = CornerRadius.medium
         view.layer.borderWidth = 1
-        view.layer.borderColor = Colors.gray300.cgColor
+        view.dynamicBorderColor = Colors.gray300
         view.isHidden = true
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
@@ -219,7 +219,7 @@ final class AddAllocationModalView: UIView {
     private lazy var durationButton: UIButton = {
         let button = UIButton(type: .system)
         button.titleLabel?.font = Fonts.textSM.font
-        button.setTitleColor(Colors.mainMagenta, for: .normal)
+        button.setTitleColor(Colors.accentText, for: .normal)
         button.showsMenuAsPrimaryAction = true
         button.setContentHuggingPriority(.required, for: .horizontal)
         button.setContentCompressionResistancePriority(.required, for: .vertical)
@@ -260,7 +260,7 @@ final class AddAllocationModalView: UIView {
     }
 
     private func setupViews() {
-        backgroundColor = Colors.gray100
+        backgroundColor = Colors.sheetSurface; applyDarkCardEdge()
         layer.cornerRadius = CornerRadius.bottomSheet
 
         // Build category display view for edit mode
@@ -370,7 +370,7 @@ final class AddAllocationModalView: UIView {
         // Set recurring switch (disabled in edit mode)
         recurringSwitch.isOn = allocation.isRecurring || allocation.parentAllocationId != nil
         recurringSwitch.isEnabled = false
-        recurringLabel.textColor = Colors.gray400
+        recurringLabel.textColor = Colors.gray500
     }
 
     // MARK: - Actions

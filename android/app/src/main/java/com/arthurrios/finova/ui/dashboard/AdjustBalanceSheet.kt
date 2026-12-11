@@ -54,7 +54,7 @@ fun AdjustBalanceSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = FinovaColors.Gray100,
+        containerColor = FinovaColors.SheetSurface,
     ) { CoachMarkSheet {
         Column(
             Modifier
@@ -73,11 +73,11 @@ fun AdjustBalanceSheet(
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.S2)) {
-                Text(stringResource(R.string.adjust_balance_current), style = FinovaType.TextSM, color = FinovaColors.Gray400)
+                Text(stringResource(R.string.adjust_balance_current), style = FinovaType.TextSM, color = FinovaColors.Gray500)
                 Text(Money.format(currentBalance, currencyCode), style = FinovaType.TitleSM, color = FinovaColors.Gray700)
             }
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.S2)) {
-                Text(stringResource(R.string.adjust_balance_real), style = FinovaType.TextSM, color = FinovaColors.Gray400)
+                Text(stringResource(R.string.adjust_balance_real), style = FinovaType.TextSM, color = FinovaColors.Gray500)
                 CurrencyTextField(
                     cents = real,
                     onCentsChange = { real = it },

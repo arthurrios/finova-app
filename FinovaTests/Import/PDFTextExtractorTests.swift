@@ -55,4 +55,43 @@ final class PDFTextExtractorTests: XCTestCase {
         }
         XCTAssertFalse(try PDFTextExtractor.extract(data: data, password: secret).pages[0].words.isEmpty)
     }
+
+    // MARK: - Tight monospace rows
+
+    /// A text file printed to PDF (monospace, line spacing below the font height): PDFKit merges
+    /// the four rows into one line and shuffles them in `page.string`. Each row must still come
+    /// back as its own line, with its own amount.
+    func testTightMonospaceRowsStaySeparate() throws {
+        let data = SyntheticPDF.tightMonospace([
+            "Banco Exemplo S.A. - Fatura do cartao",
+            "",
+            "Titular: Cliente Teste",
+            "Cartao final 4321",
+            "Vencimento: 15/12/2026",
+            "",
+            "Data   Lancamento                         Valor",
+            "03/11  MERCADO TESTE                      R$ 120,50",
+            "05/11  LOJA FICTICIA PARCELA 2/5          R$ 80,00",
+            "08/11  POSTO EXEMPLO                      R$ 210,30",
+            "10/11  ESTORNO LOJA FICTICIA              R$ -15,00",
+            "",
+            "Total desta fatura                        R$ 395,80",
+        ])
+        let doc = try PDFTextExtractor.extract(data: data)
+        let lines = StatementLineBuilder.build(doc).map(\.text)
+        XCTAssertTrue(lines.contains("03/11 MERCADO TESTE R$ 120,50"), lines.joined(separator: "\n"))
+        XCTAssertTrue(lines.contains("05/11 LOJA FICTICIA PARCELA 2/5 R$ 80,00"), lines.joined(separator: "\n"))
+        XCTAssertTrue(lines.contains("08/11 POSTO EXEMPLO R$ 210,30"), lines.joined(separator: "\n"))
+        XCTAssertTrue(lines.contains("10/11 ESTORNO LOJA FICTICIA R$ -15,00"), lines.joined(separator: "\n"))
+
+        let plan = try CSVImportEngine.makePlan(CSVImportEngine.Input(
+            filename: "fatura.pdf", data: data, alreadyImported: [], existing: []))
+        XCTAssertEqual(plan.rows.count, 4)
+        let resolved = plan.resolve(with: ImportOverrides())
+        XCTAssertEqual(resolved.rows.count, 4)
+        let total = resolved.rows.reduce(0) {
+            $0 + ($1.model.data.type.lowercased() == "income" ? $1.model.data.amount : -$1.model.data.amount)
+        }
+        XCTAssertEqual(total, -39_580)
+    }
 }

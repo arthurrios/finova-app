@@ -33,7 +33,7 @@ final class EarlyPaymentInstallmentRow: UIView {
         let view = UIView()
         view.layer.cornerRadius = CornerRadius.small
         view.layer.borderWidth = 2
-        view.layer.borderColor = Colors.gray400.cgColor
+        view.dynamicBorderColor = Colors.controlMuted
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
     }()
@@ -41,7 +41,7 @@ final class EarlyPaymentInstallmentRow: UIView {
     private let checkmark: UIImageView = {
         let imageView = UIImageView()
         imageView.image = UIImage(systemName: "checkmark")?.withRenderingMode(.alwaysTemplate)
-        imageView.tintColor = Colors.gray100
+        imageView.tintColor = Colors.textOnColor
         imageView.contentMode = .scaleAspectFit
         imageView.isHidden = true
         imageView.translatesAutoresizingMaskIntoConstraints = false
@@ -111,8 +111,7 @@ final class EarlyPaymentInstallmentRow: UIView {
     func setSelected(_ isSelected: Bool) {
         checkmark.isHidden = !isSelected
         checkbox.backgroundColor = isSelected ? Colors.mainMagenta : .clear
-        checkbox.layer.borderColor =
-            isSelected ? Colors.mainMagenta.cgColor : Colors.gray400.cgColor
+        checkbox.dynamicBorderColor = isSelected ? Colors.mainMagenta : Colors.controlMuted
         accessibilityTraits = isSelected ? [.button, .selected] : [.button]
     }
 }

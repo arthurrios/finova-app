@@ -155,7 +155,7 @@ final class AllocationTagStripView: UIView {
             let chip = makeChip(
                 title: "budget.tags.strip.untagged".localized,
                 amount: untagged.allocated,
-                inkColor: Colors.gray400,
+                inkColor: Colors.untaggedInk,
                 isValuesHidden: isValuesHidden)
             chip.button.isUserInteractionEnabled = false
             chipsStackView.addArrangedSubview(chip.button)
@@ -189,7 +189,7 @@ final class AllocationTagStripView: UIView {
         chip.translatesAutoresizingMaskIntoConstraints = false
         chip.backgroundColor = Colors.gray200
         chip.layer.borderWidth = 1
-        chip.layer.borderColor = Colors.gray300.cgColor
+        chip.dynamicBorderColor = Colors.gray300
         // Pill radius set here, not in `layoutSubviews`: the height is a constant, so deferring it only
         // creates an ordering dependency on when the chip's bounds are first resolved.
         chip.layer.cornerRadius = Self.chipHeight / 2
@@ -238,7 +238,7 @@ final class AllocationTagStripView: UIView {
         chip.translatesAutoresizingMaskIntoConstraints = false
         chip.backgroundColor = Colors.lowMagenta
         chip.layer.borderWidth = 1
-        chip.layer.borderColor = Colors.mainMagenta.cgColor
+        chip.dynamicBorderColor = Colors.mainMagenta
         chip.layer.cornerRadius = Self.chipHeight / 2
         chip.setImage(
             UIImage(
@@ -258,7 +258,7 @@ final class AllocationTagStripView: UIView {
         chip.translatesAutoresizingMaskIntoConstraints = false
         chip.backgroundColor = Colors.gray200
         chip.layer.borderWidth = 1
-        chip.layer.borderColor = Colors.gray300.cgColor
+        chip.dynamicBorderColor = Colors.gray300
         // Sized explicitly: the default symbol weight is body-sized and fills a 28pt chip edge to edge.
         chip.setImage(
             UIImage(
@@ -323,12 +323,12 @@ final class AllocationTagStripView: UIView {
                 chip.button.backgroundColor = chip.inkColor
                 chip.button.layer.borderWidth = 0
                 chip.dot.backgroundColor = Colors.gray100
-                chip.nameLabel.textColor = Colors.gray100
-                chip.amountLabel.textColor = Colors.gray100
+                chip.nameLabel.textColor = Colors.textOnColor
+                chip.amountLabel.textColor = Colors.textOnColor
             } else {
                 chip.button.backgroundColor = Colors.gray200
                 chip.button.layer.borderWidth = 1
-                chip.button.layer.borderColor = Colors.gray300.cgColor
+                chip.button.dynamicBorderColor = Colors.gray300
                 chip.dot.backgroundColor = chip.inkColor
                 chip.nameLabel.textColor = Colors.gray600
                 chip.amountLabel.textColor = Colors.gray700

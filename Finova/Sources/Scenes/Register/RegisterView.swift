@@ -86,7 +86,7 @@ final class RegisterView: UIView {
   let loginLinkButton: UIButton = {
     let button = UIButton(type: .system)
     button.setTitle("register.loginLink".localized, for: .normal)
-    button.setTitleColor(Colors.mainMagenta, for: .normal)
+    button.setTitleColor(Colors.accentText, for: .normal)
     button.titleLabel?.font = Fonts.textSM.font
     button.translatesAutoresizingMaskIntoConstraints = false
     return button

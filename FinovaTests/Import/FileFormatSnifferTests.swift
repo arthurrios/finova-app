@@ -78,4 +78,34 @@ final class FileFormatSnifferTests: XCTestCase {
         XCTAssertEqual(result.rows.count, 3)
         XCTAssertTrue(result.failedRows.isEmpty)
     }
+
+    // MARK: - PDF header and the 2.0 PDF-only gate
+
+    func testPDFHeaderAfterLeadingBytesIsStillAPDF() {
+        var data = Data([0xEF, 0xBB, 0xBF, 0x0A, 0x20])   // BOM + newline + space before the header
+        data.append(Data("%PDF-1.7\n%âãÏÓ\n1 0 obj\n".utf8))
+        XCTAssertEqual(FileFormatSniffer.detect(data), .pdf)
+    }
+
+    func testPDFHeaderPast1024BytesIsNotAPDF() {
+        var data = Data(repeating: 0x20, count: 1024)
+        data.append(Data("%PDF-1.7\n".utf8))
+        XCTAssertNotEqual(FileFormatSniffer.detect(data), .pdf)
+    }
+
+    func testPdfOnlyGateAcceptsAPDF() {
+        XCTAssertNil(PdfOnlyGate.check(Data("%PDF-1.4\n1 0 obj\n".utf8)))
+    }
+
+    func testPdfOnlyGateRejectsCSVAndExcel() {
+        let csv = Data("Data;Descrição;Valor\n15/07/2026;MERCADO;-50,00\n".utf8)
+        var xls = Data([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1])
+        xls.append(Data(repeating: 0x00, count: 512))
+        let xlsx = Data(Array("PK\u{03}\u{04}".utf8) + [UInt8](repeating: 0x00, count: 64))
+        for data in [csv, xls, xlsx] {
+            guard case .pdfOnly? = PdfOnlyGate.check(data) else {
+                return XCTFail("expected .pdfOnly for a non-PDF file")
+            }
+        }
+    }
 }

@@ -71,4 +71,27 @@ class ImportUiStateTest {
         val duplicate = fatura.copy(plan = fatura.plan!!.copy(rows = listOf(marked.copy(disposition = com.arthurrios.finova.domain.importer.Disposition.DuplicateExact(1L)))))
         assertEquals("a duplicate is not added, so it has no note", null, duplicate.installment(marked.copy(disposition = com.arthurrios.finova.domain.importer.Disposition.DuplicateExact(1L))))
     }
+
+    // ---- Sign question ----
+
+    /** No balance column: the sign is unproven and every row asks "money in or out?" until answered. */
+    @Test fun answeringTheSignQuestionClearsItFromEveryRow() {
+        val unproven = CsvImportEngine.makePlan(
+            CsvImportEngine.Input(
+                "fatura.csv",
+                "Data;Descrição;Valor\n02/11/2026;PADARIA FAKE;-18,50\n05/11/2026;LOJA FAKE;-120,00\n20/11/2026;ESTORNO FAKE;35,00\n"
+                    .toByteArray(Charsets.UTF_8),
+                emptySet(), emptyList(),
+            ),
+        )
+        val state = ImportUiState(plan = unproven)
+        assertTrue(state.needsSignDecision)
+        val first = unproven.undecidedRows.first()
+        assertTrue(state.isUndecided(first))
+        var overrides = ImportOverrides()
+        for (row in unproven.undecidedRows) overrides = overrides.update(row.fingerprint) { it.copy(type = state.type(row), isIncluded = true) }
+        val answered = state.copy(overrides = overrides)
+        assertFalse(answered.needsSignDecision)
+        assertFalse(answered.isUndecided(first))
+    }
 }

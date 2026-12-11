@@ -42,7 +42,7 @@ fun MonthYearPickerDialog(initial: YearMonth, onPick: (YearMonth) -> Unit, onDis
     val names = stringArrayResource(R.array.month_short)
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = FinovaColors.Gray100,
+        containerColor = FinovaColors.SheetSurface,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { year-- }) {
@@ -65,8 +65,8 @@ fun MonthYearPickerDialog(initial: YearMonth, onPick: (YearMonth) -> Unit, onDis
                                 onClick = { month = value },
                                 label = { Text(names[value - 1], modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = FinovaColors.MainMagenta,
-                                    selectedLabelColor = FinovaColors.Gray100,
+                                    selectedContainerColor = FinovaColors.AccentFill,
+                                    selectedLabelColor = FinovaColors.TextOnColor,
                                 ),
                                 modifier = Modifier.weight(1f).height(40.dp),
                             )

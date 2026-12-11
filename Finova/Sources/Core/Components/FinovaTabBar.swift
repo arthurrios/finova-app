@@ -208,18 +208,19 @@ final class FinovaTabBar: UIView {
         }
     }
 
-    /// Liquid Glass tinted to the dashboard +'s gray100 on iOS 26; a gray100 blur before it.
+    /// Liquid Glass tinted to the dashboard +'s gray100 on iOS 26 (lighter tint in dark mode); a blur before it.
     private static func glassView(cornerRadius: CGFloat) -> UIVisualEffectView {
         let view: UIVisualEffectView
         if #available(iOS 26.0, *) {
             // Not interactive: an interactive glass claims the touches of the buttons on top of it.
             let glass = UIGlassEffect(style: .regular)
-            glass.tintColor = Colors.gray100.withAlphaComponent(0.92)
+            // Dark mode: a light tint so the page shows through. A near-solid dark tint reads as a slab.
+            glass.tintColor = Colors.glassBarTint
             view = UIVisualEffectView(effect: glass)
             view.cornerConfiguration = .capsule()
         } else {
-            view = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialLight))
-            view.contentView.backgroundColor = Colors.gray100.withAlphaComponent(0.6)
+            view = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+            view.contentView.backgroundColor = Colors.glassBarFallbackTint
             view.layer.cornerRadius = cornerRadius
             view.clipsToBounds = true
         }

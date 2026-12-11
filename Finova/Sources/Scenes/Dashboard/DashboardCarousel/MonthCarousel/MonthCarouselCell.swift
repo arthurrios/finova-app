@@ -363,7 +363,7 @@ class MonthCarouselCell: UICollectionViewCell {
             icon: UIImage(named: "search")?.withRenderingMode(.alwaysTemplate),
             iconPosition: .left
         )
-        input.layer.backgroundColor = Colors.gray100.cgColor
+        input.dynamicLayerBackgroundColor = Colors.gray100
         input.textField.addTarget(self, action: #selector(searchTextChanged), for: .editingChanged)
         input.textField.returnKeyType = .search
         input.textField.delegate = self
@@ -412,13 +412,16 @@ class MonthCarouselCell: UICollectionViewCell {
     /// Open while the search field shows.
     private(set) var isSearchOpen = false
     private var searchContainerHeight: NSLayoutConstraint?
+    /// The search row's right edge. On the closed Duo it ends where the folded bar ends, so the
+    /// Cancel button stays clear of the status capsule when the search row moves up under it.
+    private var searchContainerTrailing: NSLayoutConstraint?
     private var tableHeaderTopToSearch: NSLayoutConstraint?
 
     private let emptyStateView: UIView = {
         let view = UIView()
         view.backgroundColor = Colors.gray100
         view.layer.borderWidth = 1
-        view.layer.borderColor = Colors.gray300.cgColor
+        view.dynamicBorderColor = Colors.gray300
         view.layer.cornerRadius = CornerRadius.extraLarge
         view.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         view.isHidden = true
@@ -449,7 +452,7 @@ class MonthCarouselCell: UICollectionViewCell {
         let tableView = UITableView()
         tableView.backgroundColor = Colors.gray100
         tableView.layer.borderWidth = 1
-        tableView.layer.borderColor = Colors.gray300.cgColor
+        tableView.dynamicBorderColor = Colors.gray300
         tableView.layer.cornerRadius = CornerRadius.extraLarge
         tableView.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         tableView.separatorStyle = .singleLine
@@ -508,7 +511,7 @@ class MonthCarouselCell: UICollectionViewCell {
         let tableView = UITableView()
         tableView.backgroundColor = Colors.gray100
         tableView.layer.borderWidth = 1
-        tableView.layer.borderColor = Colors.gray300.cgColor
+        tableView.dynamicBorderColor = Colors.gray300
         tableView.layer.cornerRadius = CornerRadius.extraLarge
         tableView.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         tableView.separatorStyle = .singleLine
@@ -527,7 +530,7 @@ class MonthCarouselCell: UICollectionViewCell {
         let view = UIView()
         view.backgroundColor = Colors.gray100
         view.layer.borderWidth = 1
-        view.layer.borderColor = Colors.gray300.cgColor
+        view.dynamicBorderColor = Colors.gray300
         view.layer.cornerRadius = CornerRadius.extraLarge
         view.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         view.isHidden = true
@@ -900,9 +903,11 @@ class MonthCarouselCell: UICollectionViewCell {
         searchContainerHeight = searchHeight
         let headerTop = tableHeaderView.topAnchor.constraint(equalTo: searchContainerView.bottomAnchor, constant: 0)
         tableHeaderTopToSearch = headerTop
+        let searchTrailing = searchContainerView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor)
+        searchContainerTrailing = searchTrailing
         NSLayoutConstraint.activate([
             searchContainerView.leadingAnchor.constraint(equalTo: listColumnGuide.leadingAnchor),
-            searchContainerView.trailingAnchor.constraint(equalTo: listColumnGuide.trailingAnchor),
+            searchTrailing,
             searchHeight,
 
             searchInput.topAnchor.constraint(equalTo: searchContainerView.topAnchor),
@@ -1396,6 +1401,7 @@ class MonthCarouselCell: UICollectionViewCell {
         } else {
             monthCard.clearFilteredState()
         }
+        refreshCollapsedBar()
     }
     
     private func updateFilterButtonAppearance() {
@@ -1406,7 +1412,7 @@ class MonthCarouselCell: UICollectionViewCell {
         } else {
             // Active state - magenta filled with white icon
             filterButton.backgroundColor = Colors.mainMagenta
-            filterButton.tintColor = Colors.gray100
+            filterButton.tintColor = Colors.textOnColor
         }
     }
     
@@ -1957,6 +1963,11 @@ class MonthCarouselCell: UICollectionViewCell {
         // the capsule covered its right end), so the bar itself moves in, not only its contents.
         let barInset = isWideLayout ? 0 : max(0, rightInset - cardInset - Metrics.spacing4)
         if collapsedBarTrailing.constant != -barInset { collapsedBarTrailing.constant = -barInset }
+        // The search row ends where the card and its folded bar end.
+        let searchInset = isWideLayout ? 0 : cardInset + barInset
+        if let searchContainerTrailing, searchContainerTrailing.constant != -searchInset {
+            searchContainerTrailing.constant = -searchInset
+        }
         collapsedBar.setTrailingInset(0)
     }
 
@@ -2420,9 +2431,14 @@ extension MonthCarouselCell {
 
     /// Tells the dashboard to look again at `blocksPullToRefresh`.
     func reportPullToRefreshBlock() {
+        dashboardView?.updatePullToRefreshAvailability()
+    }
+
+    /// The dashboard this page is in, if any.
+    var dashboardView: DashboardView? {
         var view = superview
         while let current = view, !(current is DashboardView) { view = current.superview }
-        (view as? DashboardView)?.updatePullToRefreshAvailability()
+        return view as? DashboardView
     }
 
     @objc private func pageDragged(_ pan: UIPanGestureRecognizer) {
@@ -2515,7 +2531,7 @@ final class CollapsedCardBar: UIControl {
     private let captionLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textSM.font
-        label.textColor = Colors.gray400
+        label.textColor = Colors.gray500
         label.lineBreakMode = .byTruncatingTail
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
@@ -2524,7 +2540,7 @@ final class CollapsedCardBar: UIControl {
     private let valueLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.titleSM.font
-        label.textColor = Colors.gray100
+        label.textColor = Colors.textOnColor
         label.textAlignment = .right
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -2552,7 +2568,7 @@ final class CollapsedCardBar: UIControl {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = Colors.gray700
+        backgroundColor = Colors.inverseSurface
         layer.cornerRadius = CornerRadius.extraLarge
         layer.cornerCurve = .continuous
         alpha = 0
@@ -2610,6 +2626,9 @@ extension MonthCarouselCell {
         searchContainerHeight?.constant = Metrics.inputHeight
         tableHeaderTopToSearch?.constant = Metrics.spacing3
         setCardCollapsed(true, animated: true)
+        // Guide section 6: on the closed Duo the header folds up too (greeting and month row), so
+        // the field and the results sit at the top and stay visible above the keyboard.
+        if foldsCardOnScroll { dashboardView?.setPageHeaderHiddenForSearch(true, animated: true) }
         let txCount = isSearchActive ? filteredTransactions.count : transactions.count
         updateTableHeight(txsCount: txCount)
         UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
@@ -2630,6 +2649,7 @@ extension MonthCarouselCell {
         if hadText { searchTextChanged() }
         searchContainerHeight?.constant = 0
         tableHeaderTopToSearch?.constant = 0
+        dashboardView?.setPageHeaderHiddenForSearch(false, animated: animated && window != nil)
         let atTop = transactionTableView.contentOffset.y + transactionTableView.adjustedContentInset.top <= 0
         if atTop { setCardCollapsed(false, animated: animated) }
         let txCount = isSearchActive ? filteredTransactions.count : transactions.count

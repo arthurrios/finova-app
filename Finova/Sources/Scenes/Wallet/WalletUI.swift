@@ -49,6 +49,16 @@ enum WalletText {
   /// Main-currency amount, in the app's usual format.
   static func main(_ minor: Int) -> String { minor.currencyString }
 
+  /// An amount as a row shows it: the mask while values are hidden.
+  static func shown(_ amount: String, hidden: Bool = ValueMask.isActive) -> String {
+    hidden ? ValueMask.placeholder : amount
+  }
+
+  /// What VoiceOver reads for a text that may hold the mask: "value hidden", never the bullets.
+  static func spoken(_ text: String) -> String {
+    text.replacingOccurrences(of: ValueMask.placeholder, with: ValueMask.accessibilityLabel)
+  }
+
   static func shortDate(_ epoch: Int) -> String { ForeignCurrencyService.shortDate(epoch: epoch) }
 
   static func fullDate(_ date: Date) -> String { DateFormatter.fullDateFormatter.string(from: date) }
@@ -72,6 +82,7 @@ class WalletScreenViewController: UIViewController {
   let stack = UIStackView()
   private let scrollView = UIScrollView()
   private var observer: NSObjectProtocol?
+  private var visibility: ValueVisibilityObservation?
   private weak var backGlass: UIView?
   private weak var headerTexts: UIView?
 
@@ -134,17 +145,24 @@ class WalletScreenViewController: UIViewController {
       header.bottomAnchor.constraint(equalTo: glass.bottomAnchor, constant: Metrics.spacing5),
 
       scrollView.topAnchor.constraint(equalTo: header.bottomAnchor),
-      scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      // The side safe area: on the closed iPhone Duo the status column on the right covered the
+      // end of each card (the same rule as `setupContentViewToBounds`). The header's colour still
+      // runs to the edge.
+      scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+      scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
       scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
       stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: Metrics.spacing5),
       stack.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor, constant: Metrics.spacing5),
       stack.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor, constant: -Metrics.spacing5),
       stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -Metrics.spacing8),
     ])
+    // An iPad window's corner buttons sit where the back button (or, on the tab root, the title) starts.
+    glass.keepClearOfWindowControls()
 
     observer = NotificationCenter.default.addObserver(
       forName: .walletDataChanged, object: nil, queue: .main) { [weak self] _ in self?.reload() }
+    // Every wallet screen masks its amounts while values are hidden, so it redraws on a toggle.
+    visibility = ValueVisibilityStore.shared.observe { [weak self] _ in self?.reload() }
     reload()
   }
 
@@ -169,7 +187,7 @@ enum WalletViews {
     s.backgroundColor = Colors.gray100
     s.layer.cornerRadius = CornerRadius.extraLarge
     s.layer.borderWidth = 1
-    s.layer.borderColor = Colors.gray300.cgColor
+    s.dynamicBorderColor = Colors.gray300
     s.clipsToBounds = true
     if padded {
       s.isLayoutMarginsRelativeArrangement = true
@@ -217,6 +235,7 @@ enum WalletViews {
     l.font = Fonts.titleLG.font
     l.textColor = color
     l.text = text
+    if text.contains(ValueMask.placeholder) { l.accessibilityLabel = WalletText.spoken(text) }
     l.adjustsFontSizeToFitWidth = true
     l.minimumScaleFactor = 0.6
     return l
@@ -234,11 +253,11 @@ enum WalletViews {
     box.backgroundColor = Colors.gray200
     box.layer.cornerRadius = CornerRadius.large
     box.layer.borderWidth = 1
-    box.layer.borderColor = Colors.gray300.cgColor
+    box.dynamicBorderColor = Colors.gray300
     box.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([box.widthAnchor.constraint(equalToConstant: Metrics.spacing10), box.heightAnchor.constraint(equalToConstant: Metrics.spacing10)])
     if let text {
-      let l = label(text, Fonts.titleXS, Colors.mainMagenta)
+      let l = label(text, Fonts.titleXS, Colors.accentText)
       l.textAlignment = .center
       l.translatesAutoresizingMaskIntoConstraints = false
       box.addSubview(l)
@@ -287,7 +306,8 @@ enum WalletViews {
     if action != nil {
       row.isAccessibilityElement = true
       row.accessibilityTraits = .button
-      row.accessibilityLabel = [title, subtitle, amount].compactMap { $0 }.joined(separator: ", ")
+      // A masked amount is read as "value hidden", never as bullets.
+      row.accessibilityLabel = WalletText.spoken([title, subtitle, amount].compactMap { $0 }.joined(separator: ", "))
     }
     return row
   }
@@ -345,6 +365,7 @@ enum WalletViews {
   static func keyValue(_ key: String, _ value: String, valueColor: UIColor = Colors.gray700, bold: Bool = true) -> UIView {
     let k = label(key, Fonts.textSM, Colors.gray700)
     let v = label(value, bold ? Fonts.textSMBold : Fonts.textSM, valueColor)
+    if value.contains(ValueMask.placeholder) { v.accessibilityLabel = WalletText.spoken(value) }
     v.textAlignment = .right
     v.setContentCompressionResistancePriority(.required, for: .horizontal)
     return UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [k, v])
@@ -391,7 +412,7 @@ final class AccountSwitcher: UIView {
     config.imageColorTransformer = UIConfigurationColorTransformer { _ in Colors.gray500 }
     chip.configuration = config
     chip.layer.borderWidth = 1
-    chip.layer.borderColor = Colors.gray300.cgColor
+    chip.dynamicBorderColor = Colors.gray300
     chip.layer.cornerRadius = Metrics.spacing9 / 2
     chip.showsMenuAsPrimaryAction = true
     chip.accessibilityLabel = "wallet.switcher.accessibility".localized

@@ -36,7 +36,7 @@ final class CategoriesListViewController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "categories.title".localized
-        tableView.backgroundColor = Colors.gray100
+        tableView.backgroundColor = Colors.sheetSurface
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
         tableView.allowsSelectionDuringEditing = false
         navigationItem.leftBarButtonItem = UIBarButtonItem(
@@ -97,11 +97,11 @@ final class CategoriesListViewController: UITableViewController {
             content.secondaryTextProperties.color = Colors.gray500
         }
         content.image = CategoryIconImage.image(entry.category.iconName(for: .expense))?.withRenderingMode(.alwaysTemplate)
-        content.imageProperties.tintColor = entry.isHidden ? Colors.gray400 : entry.category.color
+        content.imageProperties.tintColor = entry.isHidden ? Colors.controlMuted : entry.category.color
         content.imageProperties.maximumSize = CGSize(width: 24, height: 24)
         cell.contentConfiguration = content
         cell.accessoryType = .disclosureIndicator
-        cell.backgroundColor = .white
+        cell.backgroundColor = Colors.sheetRow
         return cell
     }
 
@@ -132,7 +132,7 @@ final class CategoriesListViewController: UITableViewController {
                 try? self?.catalog.setHidden(entry.category, false)
                 done(true)
             }
-            show.backgroundColor = Colors.mainMagenta
+            show.backgroundColor = Colors.accentFill
             actions.append(show)
         } else if !CategoryCatalog.neverHidden.contains(entry.category) {
             let hide = UIContextualAction(style: .normal, title: "categories.hide".localized) {

@@ -107,6 +107,11 @@ final class BudgetsTabViewController: UIViewController {
         image: UIImage(systemName: "gearshape.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)),
         accessibilityLabel: "budgetsTab.a11y.settings".localized)
 
+    /// Both end `railRoom` before the right edge, where the header background still runs.
+    private lazy var contentTrailingConstraint = contentContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+    private lazy var headerItemsTrailingConstraint = headerItemsView.trailingAnchor.constraint(
+        equalTo: headerContainerView.trailingAnchor)
+
     private let contentContainer: UIView = {
         let view = UIView()
         view.translatesAutoresizingMaskIntoConstraints = false
@@ -130,7 +135,18 @@ final class BudgetsTabViewController: UIViewController {
                 self.reload()
             })
         }
+        // The header runs to the right edge behind the side rail; the content ends before it.
+        observers.append(center.addObserver(forName: .tabRailDidChange, object: nil, queue: .main) { [weak self] _ in
+            self?.view.setNeedsLayout()
+        })
         reload()
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        let room = -tabRailRoom
+        if contentTrailingConstraint.constant != room { contentTrailingConstraint.constant = room }
+        if headerItemsTrailingConstraint.constant != room { headerItemsTrailingConstraint.constant = room }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -245,7 +261,8 @@ final class BudgetsTabViewController: UIViewController {
         accountSwitcher.isHidden = items.count < 2
     }
 
-    /// "R$ 12.480 de R$ 14.000": the open month's spending of its plan, from the All summary.
+    /// "R$ 12.480 de R$ 14.000": the open month's spending of its plan, from the All summary. A
+    /// currency's row reads its own money, so it does not need a rate.
     private func monthLine(for item: Item) -> String? {
         if ValueMask.isActive { return ValueMask.placeholder }
         guard let month = allViewModel.summary.month(allViewModel.summary.currentAnchor) else { return nil }
@@ -258,10 +275,11 @@ final class BudgetsTabViewController: UIViewController {
                 prefix + AccountSwitcher.whole(month.totalUsed, mainCurrency),
                 prefix + AccountSwitcher.whole(month.totalBudget, mainCurrency))
         case .currency(let code):
-            guard let segment = month.segment(code) else { return nil }
+            // Its own money, so a currency with no rate (left out of All) still has its line.
+            guard let own = month.ownFigures(code) else { return nil }
             return String(
                 format: "budgetsTab.all.ofPlain".localized,
-                AccountSwitcher.whole(segment.usedOriginal, code), AccountSwitcher.whole(segment.budgetOriginal, code))
+                AccountSwitcher.whole(own.used, code), AccountSwitcher.whole(own.budget, code))
         }
     }
 
@@ -346,7 +364,7 @@ final class BudgetsTabViewController: UIViewController {
 
             headerItemsView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             headerItemsView.leadingAnchor.constraint(equalTo: headerContainerView.leadingAnchor),
-            headerItemsView.trailingAnchor.constraint(equalTo: headerContainerView.trailingAnchor),
+            headerItemsTrailingConstraint,
             headerItemsView.bottomAnchor.constraint(equalTo: headerContainerView.bottomAnchor),
 
             headerBorderView.leadingAnchor.constraint(equalTo: headerContainerView.leadingAnchor),
@@ -363,9 +381,11 @@ final class BudgetsTabViewController: UIViewController {
 
             contentContainer.topAnchor.constraint(equalTo: headerContainerView.bottomAnchor),
             contentContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            contentContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            contentTrailingConstraint,
             contentContainer.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
+        // An iPad window's corner buttons sit where ORÇAMENTOS starts.
+        textStack.keepClearOfWindowControls()
     }
 }
 
@@ -376,6 +396,9 @@ extension BudgetsTabViewController: BudgetHistoryFlowDelegate {
         flowDelegate?.navigateToTransactionDetails(transaction: transaction)
     }
 }
+
+/// Like the dashboard, the header background runs to the right edge behind the side rail.
+extension BudgetsTabViewController: LeavesRoomForRailItself {}
 
 /// A tab root has no back button.
 extension BudgetsTabViewController: TabRootScreen {

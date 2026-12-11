@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.arthurrios.finova.ui.categories.TransactionCategorySaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -137,7 +138,7 @@ fun AddTransactionSheet(
     }
 
     var title by rememberSaveable { mutableStateOf(editing?.draft?.title ?: "") }
-    var category by rememberSaveable { mutableStateOf(editing?.draft?.category) }
+    var category by rememberSaveable(stateSaver = TransactionCategorySaver) { mutableStateOf(editing?.draft?.category) }
     var mode by rememberSaveable { mutableStateOf(editing?.mode ?: AddMode.Normal) }
     var installments by rememberSaveable { mutableStateOf(editing?.installments?.takeIf { it > 0 }?.toString() ?: "") }
     // A foreign income is edited in its own money: the field shows the foreign amount.
@@ -200,7 +201,7 @@ fun AddTransactionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = FinovaColors.Gray100,
+        containerColor = FinovaColors.SheetSurface,
     ) { CoachMarkSheet {
         Column(
             modifier = Modifier
@@ -290,7 +291,7 @@ fun AddTransactionSheet(
                             .coachMarkFill(CoachMarkTarget.TransactionAmount) { amount > 0 },
                     )
                     if (mode == AddMode.Installments) {
-                        Text(stringResource(R.string.add_transaction_total_value), style = FinovaType.TextSM, color = FinovaColors.Gray400)
+                        Text(stringResource(R.string.add_transaction_total_value), style = FinovaType.TextSM, color = FinovaColors.Gray500)
                     }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.S1)) {
@@ -528,14 +529,14 @@ private fun ModeSelector(mode: AddMode, onSelect: (AddMode) -> Unit, enabled: Bo
                 enabled = enabled || mode == option,
                 shape = SegmentedButtonDefaults.itemShape(index, AddMode.entries.size),
                 colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = FinovaColors.MainMagenta,
-                    activeContentColor = FinovaColors.Gray100,
+                    activeContainerColor = FinovaColors.AccentFill,
+                    activeContentColor = FinovaColors.TextOnColor,
                     activeBorderColor = FinovaColors.Gray300,
                     inactiveContainerColor = FinovaColors.Gray200,
                     inactiveContentColor = FinovaColors.Gray700,
                     inactiveBorderColor = FinovaColors.Gray300,
                     disabledActiveContainerColor = FinovaColors.MainMagenta,
-                    disabledActiveContentColor = FinovaColors.Gray100,
+                    disabledActiveContentColor = FinovaColors.TextOnColor,
                     disabledActiveBorderColor = FinovaColors.Gray300,
                     disabledInactiveContainerColor = FinovaColors.Gray200,
                     disabledInactiveContentColor = FinovaColors.Gray400,
@@ -574,7 +575,7 @@ private fun BusinessDayRuleButton(rule: BusinessDayRule, onSelect: (BusinessDayR
                 .padding(vertical = Spacing.S1)
                 .clickable { open = true },
         )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.SheetSurface) {
             BusinessDayRule.entries.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(stringResource(option.label)) },
@@ -658,7 +659,7 @@ private fun PaymentMethodSection(
                         ExposedDropdownMenu(
                             expanded = expanded,
                             onDismissRequest = { expanded = false },
-                            containerColor = FinovaColors.Gray100,
+                            containerColor = FinovaColors.SheetSurface,
                         ) {
                             cards.forEach { option ->
                                 DropdownMenuItem(

@@ -26,7 +26,9 @@ import com.arthurrios.finova.ui.dashboard.icon
 import com.arthurrios.finova.ui.theme.FinovaColors
 
 val AllocationTagPalette.Entry.arcColor: Color get() = Color(arc)
-val AllocationTagPalette.Entry.inkColor: Color get() = Color(ink)
+val AllocationTagPalette.Entry.inkColor: Color get() = Color(if (FinovaColors.isDark) inkDark else ink)
+/** For icons in the tag colour. Light: same as [inkColor]. Dark: brighter. Never under light text. */
+val AllocationTagPalette.Entry.iconColor: Color get() = Color(if (FinovaColors.isDark) iconDark else ink)
 
 /** The tag's icon: a category glyph, or the tag glyph by default. */
 @Composable
@@ -62,7 +64,7 @@ fun CreateTagDialog(onCreate: (String) -> Unit, onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name.trim()) }) {
-                Text(stringResource(R.string.tags_create_button), color = if (name.isNotBlank()) FinovaColors.MainMagenta else FinovaColors.Gray400)
+                Text(stringResource(R.string.tags_create_button), color = if (name.isNotBlank()) FinovaColors.AccentText else FinovaColors.Gray500)
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.alert_cancel)) } },

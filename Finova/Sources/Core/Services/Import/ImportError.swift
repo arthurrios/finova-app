@@ -41,6 +41,8 @@ enum ImportError: Error, Equatable {
     case pdfPasswordWrong
     /// The PDF opened but no statement line could be read from it.
     case pdfNoTransactions
+    /// 2.0 imports PDF statements only; the picked file is CSV, Excel or anything else.
+    case pdfOnly
 }
 
 extension ImportError {
@@ -77,6 +79,8 @@ extension ImportError {
             return "import.error.pdfPasswordWrong".localized
         case .pdfNoTransactions:
             return "import.error.pdfNoTransactions".localized
+        case .pdfOnly:
+            return "import.error.pdfOnly".localized
         }
     }
 }

@@ -238,7 +238,7 @@ class ValidatedInput: UIView {
     
     private func showValidation(message: String, isValid: Bool) {
         validationLabel.text = message
-        validationLabel.textColor = isValid ? Colors.mainMagenta : Colors.mainRed
+        validationLabel.textColor = isValid ? Colors.accentText : Colors.mainRed
         
         // Update constraints to show validation
         validationLabelTopConstraint?.constant = Metrics.spacing1
@@ -269,9 +269,9 @@ class ValidatedInput: UIView {
     private func updateValidationAppearance() {
         // Update input field border color based on validation state
         if validationLabel.alpha > 0 && !isValid {
-            inputField.layer.borderColor = Colors.mainRed.cgColor
+            inputField.dynamicBorderColor = Colors.mainRed
         } else {
-            inputField.layer.borderColor = Colors.gray300.cgColor
+            inputField.dynamicBorderColor = Colors.gray300
         }
     }
     

@@ -45,7 +45,7 @@ struct AllCurrenciesBudgetChartView: View {
         .chartXAxis {
             AxisMarks(values: anchors.map(String.init)) { value in
                 AxisValueLabel {
-                    if let key = value.as(String.self), let anchor = Int(key) {
+                    if let key = value.as(String.self), let anchor = Int(key), showsLabel(for: anchor) {
                         BudgetChartMonthLabel(
                             anchor: anchor, columns: anchors.count, isSelected: anchor == selectedAnchor)
                     }
@@ -60,7 +60,7 @@ struct AllCurrenciesBudgetChartView: View {
                     if !isValuesHidden, let amount = value.as(Double.self) {
                         Text(BudgetChartStyle.axisLabel(Int(amount), currencyCode: mainCurrency))
                             .font(.system(size: 10))
-                            .foregroundStyle(Color(Colors.gray400))
+                            .foregroundStyle(Color(Colors.gray500))
                     }
                 }
             }
@@ -91,6 +91,19 @@ struct AllCurrenciesBudgetChartView: View {
             select(anchor)
         }
         .animation(.snappy(duration: 0.3), value: months)
+    }
+
+    /// Narrowest column that fits a three-letter month ("Ago") with a gap to its neighbours. Below
+    /// it (the open Duo, a narrow iPad window) every other month keeps its label, the selected one always.
+    private static let minLabelColumnWidth: CGFloat = 26
+
+    private func showsLabel(for anchor: Int) -> Bool {
+        guard anchors.count > 6, plotRect.width > 0,
+              plotRect.width / CGFloat(anchors.count) < Self.minLabelColumnWidth,
+              let index = anchors.firstIndex(of: anchor)
+        else { return true }
+        let pivot = selectedAnchor.flatMap { anchors.firstIndex(of: $0) } ?? 0
+        return (index - pivot).isMultiple(of: 2)
     }
 
     private func select(_ anchor: Int) {

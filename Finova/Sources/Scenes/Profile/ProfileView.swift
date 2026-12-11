@@ -112,7 +112,7 @@ final class ProfileView: UIView {
         let view = UIView()
         view.backgroundColor = Colors.gray300
         view.layer.borderWidth = 1
-        view.layer.borderColor = Colors.gray700.cgColor
+        view.dynamicBorderColor = Colors.gray700
         view.layer.masksToBounds = true
         view.isUserInteractionEnabled = true
         view.translatesAutoresizingMaskIntoConstraints = false
@@ -139,7 +139,7 @@ final class ProfileView: UIView {
 
     private let editBadge: UIView = {
         let badge = UIView()
-        badge.backgroundColor = Colors.mainMagenta
+        badge.backgroundColor = Colors.accentFill
         badge.translatesAutoresizingMaskIntoConstraints = false
 
         let iconView = UIImageView()
@@ -248,7 +248,7 @@ final class ProfileView: UIView {
     let versionLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textXS.font
-        label.textColor = Colors.gray400
+        label.textColor = Colors.gray500
         label.textAlignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
         return label

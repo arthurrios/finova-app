@@ -264,7 +264,7 @@ private fun Summary(state: AllocationDetailsUiState) {
 /** Port of CircularProgressView: a 120pt ring with the usage percentage and status inside. */
 @Composable
 private fun UsageRing(state: AllocationDetailsUiState) {
-    val color = if (state.isUnallocated) FinovaColors.Gray400 else state.status.color
+    val color = if (state.isUnallocated) FinovaColors.Gray500 else state.status.color
     val progress = if (state.isUnallocated) 1f else (state.percentage / 100f).coerceIn(0f, 1f)
     Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
@@ -311,7 +311,7 @@ private fun RecurringBadge() {
     ) {
         Icon(painterResource(R.drawable.ic_reload), contentDescription = null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(12.dp))
         Spacer(Modifier.width(Spacing.S1))
-        Text(stringResource(R.string.alloc_summary_recurring), style = FinovaType.TextXS, color = FinovaColors.MainMagenta)
+        Text(stringResource(R.string.alloc_summary_recurring), style = FinovaType.TextXS, color = FinovaColors.AccentText)
     }
 }
 

@@ -374,6 +374,10 @@
     <string name="settings_section_about">Sobre</string>
     <string name="settings_section_account">Conta</string>
     <string name="settings_currency">Moeda</string>
+    <string name="settings_appearance">Tema</string>
+    <string name="settings_appearance_system">Sistema</string>
+    <string name="settings_appearance_light">Claro</string>
+    <string name="settings_appearance_dark">Escuro</string>
     <string name="settings_currency_auto">Automático</string>
     <string name="settings_currency_picker_title">Selecionar Moeda</string>
     <string name="settings_currency_picker_message">Escolha a moeda para exibir valores</string>
@@ -691,13 +695,21 @@
     <string name="history_title">Histórico do orçamento</string>
 
     <!-- Statement import (iOS 1.6.0). -->
-    <string name="import_confirm_message">%d transação(ões) serão adicionadas ao seu histórico. Você pode desfazer esta importação depois.</string>
+    <plurals name="import_confirm_message">
+        <item quantity="one">%d transação será adicionada ao seu histórico. Você pode desfazer esta importação depois.</item>
+        <item quantity="many">%d transações serão adicionadas ao seu histórico. Você pode desfazer esta importação depois.</item>
+        <item quantity="other">%d transações serão adicionadas ao seu histórico. Você pode desfazer esta importação depois.</item>
+    </plurals>
     <string name="import_confirm_ok">Adicionar</string>
     <string name="import_confirm_title">Adicionar estas transações?</string>
     <string name="import_discard_message">Nada foi adicionado ainda. Sua revisão será perdida.</string>
     <string name="import_discard_ok">Descartar</string>
     <string name="import_discard_title">Descartar esta importação?</string>
-    <string name="import_done_message">%d transação(ões) adicionadas.</string>
+    <plurals name="import_done_message">
+        <item quantity="one">%d transação adicionada.</item>
+        <item quantity="many">%d transações adicionadas.</item>
+        <item quantity="other">%d transações adicionadas.</item>
+    </plurals>
     <string name="import_done_title">Importação concluída</string>
     <string name="import_error_apply_failed">Não foi possível adicionar as transações.</string>
     <string name="import_error_batch_too_large">Esta importação tem %1$d linhas; %2$d é o máximo por vez. Tente dividir o arquivo.</string>
@@ -713,6 +725,7 @@
     <string name="import_pdf_password_title">Senha necessária</string>
     <string name="import_pdf_password_field">Senha</string>
     <string name="import_pdf_password_open">Abrir</string>
+    <string name="import_error_pdf_only">Por enquanto, o Nituva importa só extratos em PDF. Baixe o extrato ou a fatura em PDF no app do seu banco e tente de novo.</string>
     <string name="import_error_pdf_no_transactions">Não encontramos transações neste PDF.</string>
     <string name="import_error_too_large">Esse arquivo tem %1$d MB. O limite é %2$d MB.</string>
     <string name="import_error_too_many_rows">Esse arquivo tem %1$d linhas. O limite é %2$d.</string>
@@ -726,9 +739,9 @@
     <string name="import_format_spreadsheet">uma planilha do Excel (.xlsx)</string>
     <string name="import_history_detail_rows">%1$d lançamentos gravados (com todas as parcelas), %2$d ainda no seu histórico</string>
     <string name="import_history_detail_skipped">%1$d ignoradas, %2$d não puderam ser lidas</string>
-    <string name="import_history_empty">Nenhuma importação ainda.\nEscolha um extrato CSV do seu banco para trazer seu histórico.</string>
+    <string name="import_history_empty">Nenhuma importação ainda.\nEscolha um extrato ou fatura em PDF do seu banco para trazer seu histórico.</string>
     <string name="import_history_footnote">O histórico de importações fica só neste aparelho.</string>
-    <string name="import_history_pick_file">Escolher arquivo CSV</string>
+    <string name="import_history_pick_file">Escolher arquivo PDF</string>
     <string name="import_history_status_applied">%1$d transações · %2$s</string>
     <string name="import_history_status_cancelled">Cancelada</string>
     <string name="import_history_status_failed">Falhou</string>
@@ -736,9 +749,23 @@
     <string name="import_history_status_rolled_back">Desfeita em %s</string>
     <string name="import_history_title">Importar extrato</string>
     <string name="import_history_undo">Desfazer importação</string>
-    <string name="import_history_undo_confirm_message">Isso remove as %1$d transação(ões) ainda no seu histórico vindas de “%2$s”. O que você editou depois é mantido.</string>
+    <plurals name="import_history_undo_confirm_message">
+        <item quantity="one">Isso remove a %1$d transação importada de “%2$s”.</item>
+        <item quantity="many">Isso remove as %1$d transações importadas de “%2$s”.</item>
+        <item quantity="other">Isso remove as %1$d transações importadas de “%2$s”.</item>
+    </plurals>
+    <plurals name="import_history_undo_confirm_installments">
+        <item quantity="one">E também %d outra parcela que a importação criou.</item>
+        <item quantity="many">E também %d outras parcelas que a importação criou.</item>
+        <item quantity="other">E também %d outras parcelas que a importação criou.</item>
+    </plurals>
+    <string name="import_history_undo_confirm_kept_edited">O que você editou depois é mantido.</string>
     <string name="import_history_undo_confirm_title">Desfazer esta importação?</string>
-    <string name="import_history_undo_kept_edited">%d transação(ões) foram mantidas porque você as editou depois de importar.</string>
+    <plurals name="import_history_undo_kept_edited">
+        <item quantity="one">%d transação foi mantida porque você a editou depois de importar.</item>
+        <item quantity="many">%d transações foram mantidas porque você as editou depois de importar.</item>
+        <item quantity="other">%d transações foram mantidas porque você as editou depois de importar.</item>
+    </plurals>
     <string name="import_history_undo_not_found">Essa importação não foi encontrada.</string>
     <string name="import_mapping_column_none">Não definida</string>
     <string name="import_mapping_column_number">Coluna %d</string>
@@ -1026,6 +1053,8 @@
     <string name="fx_received_message">Quanto caiu na sua conta pelos %s?</string>
     <string name="fx_received_save">Salvar</string>
     <string name="fx_source_market">Cotação de mercado · %s</string>
+    <string name="fx_day_today">hoje</string>
+    <string name="fx_day_yesterday">ontem</string>
     <string name="fx_details_market">Cotação de mercado</string>
     <string name="fx_fee_placeholder">Taxa</string>
     <string name="fx_fee_accessibility">Taxa em porcentagem</string>
@@ -1091,7 +1120,11 @@
     <string name="categories_hide">Ocultar</string>
     <string name="categories_show">Mostrar</string>
     <string name="categories_delete">Excluir</string>
-    <string name="categories_delete_inUse_title">%1$s é usada %2$d vezes</string>
+    <plurals name="categories_delete_inUse_title">
+        <item quantity="one">%1$s é usada %2$d vez</item>
+        <item quantity="many">%1$s é usada %2$d vezes</item>
+        <item quantity="other">%1$s é usada %2$d vezes</item>
+    </plurals>
     <string name="categories_delete_inUse_body">Não é possível excluir uma categoria com transações ou orçamentos. Ocultar? Seus totais continuam iguais.</string>
     <string name="categories_unknown">Categoria desconhecida</string>
     <string name="categories_edit_nameIn_format">Nome em %s</string>

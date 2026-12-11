@@ -619,6 +619,12 @@ final class ImportReviewViewModel {
         onPlanUpdated?()
     }
 
+    /// The direction the user picked for this row (the sign question or "invert all"), if any.
+    func chosenType(for row: ImportRow) -> TransactionType? {
+        guard let key = overrides.override(for: row.fingerprint)?.typeKey else { return nil }
+        return TransactionType.allCases.first { $0.key == key }
+    }
+
     /// Resolves an ambiguous-sign row by stating its direction.
     func setType(_ type: TransactionType, for row: ImportRow) {
         overrides.update(row.fingerprint) {

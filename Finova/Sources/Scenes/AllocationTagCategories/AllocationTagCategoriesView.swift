@@ -81,7 +81,7 @@ final class AllocationTagCategoriesView: UIView {
         table.separatorInset = .zero
         table.separatorColor = Colors.gray300
         table.layer.borderWidth = 1
-        table.layer.borderColor = Colors.gray300.cgColor
+        table.dynamicBorderColor = Colors.gray300
         table.layer.cornerRadius = CornerRadius.extraLarge
         table.clipsToBounds = true
         table.showsVerticalScrollIndicator = false

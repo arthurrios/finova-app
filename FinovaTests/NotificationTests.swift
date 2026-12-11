@@ -485,12 +485,18 @@ class NotificationTests: XCTestCase {
     XCTAssertTrue(instance2Result.isSuccess, "Second recurring instance should be created")
 
     // When: Check for duplicate notifications
+    // A recurring add materializes the whole series eagerly (parent + every occurrence up to the
+    // horizon, all sharing the parent's id), so the row count depends on the horizon, not on 3.
+    // The two adds with isRecurring: false are plain one-offs with no parent.
     let transactions = transactionRepo.fetchAllTransactions()
-    XCTAssertEqual(transactions.count, 3, "Should have 1 parent + 2 instances")
 
-    // Verify that the instances have parent transaction IDs (indicating they're recurring instances)
-    let instances = transactions.filter { $0.parentTransactionId != nil }
-    XCTAssertEqual(instances.count, 2, "Should have 2 recurring instances")
+    let seriesRows = transactions.filter { $0.parentTransactionId != nil }
+    let oneOffs = transactions.filter { $0.parentTransactionId == nil }
+    XCTAssertGreaterThan(seriesRows.count, 1, "Recurring add should materialize its series")
+    XCTAssertEqual(
+      Set(seriesRows.compactMap(\.parentTransactionId)).count, 1,
+      "All series rows should belong to one parent")
+    XCTAssertEqual(oneOffs.count, 2, "Should have 2 non-recurring one-offs")
 
     // Test the duplicate detection logic
     let debugManager = NotificationDebugManager.shared

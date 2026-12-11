@@ -82,7 +82,7 @@ final class BudgetCard: UIView {
     private lazy var monthLabel: UILabel = {
         let label = UILabel()
         label.fontStyle = Fonts.titleSM
-        label.textColor = Colors.gray100
+        label.textColor = Colors.textOnColor
         label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         label.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         return label
@@ -91,7 +91,7 @@ final class BudgetCard: UIView {
     private lazy var yearLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.titleXS.font
-        label.textColor = Colors.gray400
+        label.textColor = Colors.OnDark.secondary
         return label
     }()
 
@@ -101,7 +101,7 @@ final class BudgetCard: UIView {
         let button = UIButton(type: .system)
         let config = UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)
         button.setImage(UIImage(systemName: "creditcard.fill", withConfiguration: config), for: .normal)
-        button.tintColor = Colors.gray100
+        button.tintColor = Colors.textOnColor
         button.addTarget(self, action: #selector(flipBack), for: .touchUpInside)
         button.accessibilityIdentifier = CoachMarkTarget.dashboardFlipBack.rawValue
         button.translatesAutoresizingMaskIntoConstraints = false
@@ -119,7 +119,7 @@ final class BudgetCard: UIView {
     private lazy var configButton: UIButton = {
         let button = UIButton(type: .system)
         button.setImage(UIImage(named: "settingsIcon")?.withRenderingMode(.alwaysTemplate), for: .normal)
-        button.tintColor = Colors.gray100
+        button.tintColor = Colors.textOnColor
         button.addTarget(self, action: #selector(configTapped), for: .touchUpInside)
         button.accessibilityIdentifier = CoachMarkTarget.dashboardConfig.rawValue
         button.translatesAutoresizingMaskIntoConstraints = false
@@ -156,14 +156,14 @@ final class BudgetCard: UIView {
     private lazy var unallocatedTextLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textXS.font
-        label.textColor = Colors.gray400
+        label.textColor = Colors.OnDark.secondary
         return label
     }()
 
     private lazy var unallocatedValueLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textSM.font
-        label.textColor = Colors.gray100
+        label.textColor = Colors.textOnColor
         label.accessibilityIdentifier = BudgetCard.unallocatedValueIdentifier
         return label
     }()
@@ -181,14 +181,14 @@ final class BudgetCard: UIView {
         label.font = Fonts.textXS.font
         // Same word the transaction face uses for the same quantity.
         label.text = "monthCard.usedBudget".localized
-        label.textColor = Colors.gray400
+        label.textColor = Colors.OnDark.secondary
         return label
     }()
 
     private lazy var usedValueLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textSM.font
-        label.textColor = Colors.gray100
+        label.textColor = Colors.textOnColor
         label.accessibilityIdentifier = BudgetCard.usedValueIdentifier
         return label
     }()
@@ -212,14 +212,14 @@ final class BudgetCard: UIView {
     private lazy var balanceTextLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.title2XS.font
-        label.textColor = Colors.gray400
+        label.textColor = Colors.OnDark.secondary
         return label
     }()
 
     private lazy var balanceValueLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textSMBold.font
-        label.textColor = Colors.gray100
+        label.textColor = Colors.textOnColor
         label.numberOfLines = 1
         label.adjustsFontSizeToFitWidth = true
         label.minimumScaleFactor = 0.7
@@ -243,7 +243,7 @@ final class BudgetCard: UIView {
     private lazy var projectionTextLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.title2XS.font
-        label.textColor = Colors.gray400
+        label.textColor = Colors.OnDark.secondary
         label.textAlignment = .right
         return label
     }()
@@ -252,7 +252,7 @@ final class BudgetCard: UIView {
         let label = UILabel()
         label.accessibilityIdentifier = BudgetCard.headlineValueIdentifier
         label.font = Fonts.textSMBold.font
-        label.textColor = Colors.gray100
+        label.textColor = Colors.textOnColor
         label.textAlignment = .right
         label.numberOfLines = 1
         label.adjustsFontSizeToFitWidth = true
@@ -262,7 +262,7 @@ final class BudgetCard: UIView {
 
     private lazy var projectionBar: SegmentedBarView = {
         let bar = SegmentedBarView()
-        bar.trackTintColor = Colors.gray600
+        bar.trackTintColor = Colors.OnDark.track
         bar.cornerRadius = 2.0
         bar.translatesAutoresizingMaskIntoConstraints = false
         return bar
@@ -271,8 +271,8 @@ final class BudgetCard: UIView {
     // Progress bar - edge to edge like MonthBudgetCard
     private lazy var progressBar: RoundedProgressBar = {
         let bar = RoundedProgressBar()
-        bar.trackTintColor = Colors.gray600
-        bar.progressTintColor = Colors.mainMagenta
+        bar.trackTintColor = Colors.OnDark.track
+        bar.progressTintColor = Colors.OnDark.magenta
         bar.cornerRadius = 4.0
         bar.translatesAutoresizingMaskIntoConstraints = false
         return bar
@@ -300,7 +300,7 @@ final class BudgetCard: UIView {
         let imageView = UIImageView()
         imageView.image = UIImage(systemName: "chart.pie")
         imageView.contentMode = .scaleAspectFit
-        imageView.tintColor = Colors.gray500
+        imageView.tintColor = Colors.OnDark.tertiary
         imageView.translatesAutoresizingMaskIntoConstraints = false
         return imageView
     }()
@@ -309,7 +309,7 @@ final class BudgetCard: UIView {
         let label = UILabel()
         label.text = "budget.noBudget.message".localized
         label.font = Fonts.textSM.font
-        label.textColor = Colors.gray400
+        label.textColor = Colors.OnDark.secondary
         label.textAlignment = .center
         label.numberOfLines = 0
         return label
@@ -342,6 +342,8 @@ final class BudgetCard: UIView {
     private func setupUI() {
         // Apply gradient background like MonthBudgetCard
         layer.insertSublayer(gradientLayer, at: 0)
+        onAppearanceChange { [gradientLayer] traits in Colors.applyGradientBlack(to: gradientLayer, traits: traits) }
+        applyDarkCardEdge()
         layer.cornerRadius = CornerRadius.extraLarge
         clipsToBounds = true
 
@@ -700,19 +702,19 @@ final class BudgetCard: UIView {
             // The amber-and-minus treatment is suppressed along with the digits: a warning-coloured
             // "-••••••" still tells the reader they have over-allocated.
             unallocatedValueLabel.text = ValueMask.placeholder
-            unallocatedValueLabel.textColor = Colors.gray100
+            unallocatedValueLabel.textColor = Colors.textOnColor
         } else if unallocated >= 0 {
             unallocatedValueLabel.text = unallocated.currencyString(in: currencyCode)
-            unallocatedValueLabel.textColor = Colors.gray100
+            unallocatedValueLabel.textColor = Colors.textOnColor
         } else {
             unallocatedValueLabel.text = "-" + abs(unallocated).currencyString(in: currencyCode)
-            unallocatedValueLabel.textColor = Colors.warningAmber
+            unallocatedValueLabel.textColor = Colors.OnDark.amber
         }
 
         // Footer slot 2 - Used: everything spent this month, planned or not. Names the progress
         // bar's numerator directly above it, so the bar stops being an unlabelled graphic.
         usedValueLabel.text = (currentUsedValue ?? 0).maskedCurrencyString(hidden: isHidden, in: currencyCode)
-        usedValueLabel.textColor = Colors.gray100
+        usedValueLabel.textColor = Colors.textOnColor
 
         updateSpendGauge()
 
@@ -753,11 +755,11 @@ final class BudgetCard: UIView {
         // deferred write can land after the next configure and paint a stale status colour, and
         // this card reconfigures on cell reuse and on .allocationDataChanged.
         if rawFraction > 1.0 {
-            progressBar.progressTintColor = Colors.mainRed
+            progressBar.progressTintColor = Colors.OnDark.red
         } else if rawFraction >= 0.75 {
-            progressBar.progressTintColor = Colors.warningAmber
+            progressBar.progressTintColor = Colors.OnDark.amber
         } else {
-            progressBar.progressTintColor = Colors.mainMagenta
+            progressBar.progressTintColor = Colors.OnDark.magenta
         }
     }
 
@@ -800,7 +802,7 @@ final class BudgetCard: UIView {
             balanceValueLabel.text = basis.amount.maskedSignedCompactString(hidden: isHidden, in: currencyCode)
             // Colour stays neutral when masked - red bullets would still say "overdrawn".
             balanceValueLabel.textColor =
-                (!isHidden && basis.amount < 0) ? Colors.brightRed : Colors.gray100
+                (!isHidden && basis.amount < 0) ? Colors.brightRed : Colors.OnDark.text
         } else {
             balanceBlock.isHidden = true
         }
@@ -853,7 +855,7 @@ final class BudgetCard: UIView {
         // spend gauge along the card's bottom edge, which plots the same idea.
         let shares = projection.barShares
         projectionBar.setSegments([
-            SegmentedBarView.Segment(share: shares.projected, color: Colors.mainMagenta),
+            SegmentedBarView.Segment(share: shares.projected, color: Colors.OnDark.magenta),
             SegmentedBarView.Segment(share: shares.saved, color: Colors.brightGreen),
             SegmentedBarView.Segment(share: shares.overspent, color: Colors.brightRed),
         ])
@@ -861,7 +863,7 @@ final class BudgetCard: UIView {
         guard !isHidden else {
             // Also skips the spoken breakdown below, which names the saved and overspent amounts.
             projectionValueLabel.text = valueText
-            projectionValueLabel.textColor = Colors.gray100
+            projectionValueLabel.textColor = Colors.textOnColor
             projectionBlock.isAccessibilityElement = true
             projectionBlock.accessibilityLabel = "\(caption), \(ValueMask.accessibilityLabel)"
             return

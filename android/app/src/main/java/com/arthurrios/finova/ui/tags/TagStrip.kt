@@ -77,7 +77,7 @@ fun TagStrip(
             }
             breakdown.untagged?.let {
                 Chip(stringResource(R.string.tags_strip_untagged), Money.compactMasked(it.allocated, currencyCode, valuesHidden),
-                    FinovaColors.Gray400, selected = false, onClick = null)
+                    FinovaColors.UntaggedInk, selected = false, onClick = null)
             }
             RoundChip(FinovaColors.LowMagenta, FinovaColors.MainMagenta, onClick = onCreate) {
                 Icon(Icons.Filled.Add, stringResource(R.string.tags_create_title), tint = FinovaColors.MainMagenta, modifier = Modifier.size(14.dp))
@@ -100,9 +100,9 @@ private fun Chip(title: String, amount: String, ink: Color, selected: Boolean, o
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = Spacing.S3),
     ) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(if (selected) FinovaColors.Gray100 else ink))
-        Text(title, style = FinovaType.TextXS, color = if (selected) FinovaColors.Gray100 else FinovaColors.Gray600, maxLines = 1)
-        Text(amount, style = FinovaType.TitleXS, color = if (selected) FinovaColors.Gray100 else FinovaColors.Gray700, maxLines = 1)
+        Box(Modifier.size(7.dp).clip(CircleShape).background(if (selected) FinovaColors.TextOnColor else ink))
+        Text(title, style = FinovaType.TextXS, color = if (selected) FinovaColors.TextOnColor else FinovaColors.Gray600, maxLines = 1)
+        Text(amount, style = FinovaType.TitleXS, color = if (selected) FinovaColors.TextOnColor else FinovaColors.Gray700, maxLines = 1)
     }
 }
 

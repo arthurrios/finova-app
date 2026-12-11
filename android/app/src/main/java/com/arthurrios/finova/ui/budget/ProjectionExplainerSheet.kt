@@ -53,7 +53,7 @@ fun ProjectionExplainerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(),
-        containerColor = FinovaColors.Gray100,
+        containerColor = FinovaColors.SheetSurface,
     ) {
         Column(
             modifier = Modifier

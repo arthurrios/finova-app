@@ -18,12 +18,6 @@ class DaySlider: UIView {
 
   // MARK: - Properties
   weak var delegate: DaySliderDelegate?
-  /// Snaps near today and the last day. Off for a slider of months, where every step counts.
-  var snapsToMarkers = true
-  /// The day bubble over the thumb. Off when the screen shows its own label.
-  var showsTooltip = true
-  /// The bubble's text for a step. Nil shows the day number (the month card).
-  var tooltipText: ((Int) -> String)?
 
   private var currentDay: Int = 1
   private var totalDaysInMonth: Int = 31
@@ -36,7 +30,7 @@ class DaySlider: UIView {
   // MARK: - UI Components
   private let trackView: UIView = {
     let view = UIView()
-    view.backgroundColor = Colors.gray600
+    view.backgroundColor = Colors.OnDark.track
     view.layer.cornerRadius = 2
     view.translatesAutoresizingMaskIntoConstraints = false
     return view
@@ -52,9 +46,9 @@ class DaySlider: UIView {
 
   private let thumbView: UIView = {
     let view = UIView()
-    view.backgroundColor = Colors.gray100
+    view.backgroundColor = Colors.OnDark.text
     view.layer.cornerRadius = 12
-    view.layer.shadowColor = Colors.gray700.cgColor
+    view.layer.shadowColor = UIColor.black.cgColor
     view.layer.shadowOffset = CGSize(width: 0, height: 2)
     view.layer.shadowRadius = 4
     view.layer.shadowOpacity = 0.3
@@ -157,13 +151,6 @@ class DaySlider: UIView {
   }
 
   // MARK: - Configuration
-  /// For a light card: a light track and a thin ring around the white thumb, so both stay visible.
-  func applyLightStyle() {
-    trackView.backgroundColor = Colors.gray300
-    thumbView.layer.borderWidth = 1
-    thumbView.layer.borderColor = Colors.gray300.cgColor
-  }
-
   func configure(currentDay: Int, totalDaysInMonth: Int, currentMonthDay: Int) {
     logDebug(
       "DaySlider: configure called with currentDay=\(currentDay), totalDaysInMonth=\(totalDaysInMonth), currentMonthDay=\(currentMonthDay)"
@@ -194,7 +181,7 @@ class DaySlider: UIView {
     switch gesture.state {
     case .began:
       // Show tooltip when starting to slide
-      if showsTooltip { tooltipView.show() }
+      tooltipView.show()
       updateSliderToDay(day, animated: false)
       triggerHapticFeedback(for: day)
       lastUpdateDay = day  // Reset tracking for new gesture
@@ -230,7 +217,7 @@ class DaySlider: UIView {
     let snappedDay = snapToValidDay(day)
 
     // Show tooltip briefly for tap
-    if showsTooltip { tooltipView.show() }
+    tooltipView.show()
     updateSliderToDay(snappedDay, animated: true)
     triggerHapticFeedback(for: snappedDay)
     delegate?.daySlider(self, didSelectDay: snappedDay)
@@ -256,7 +243,6 @@ class DaySlider: UIView {
   }
 
   private func snapToValidDay(_ day: Int) -> Int {
-    guard snapsToMarkers else { return max(1, min(day, totalDaysInMonth)) }
     // Snap to current day if within reasonable range (only for current month)
     if currentMonthDay > 0 && abs(day - currentMonthDay) <= 2 {
       return currentMonthDay
@@ -299,7 +285,7 @@ class DaySlider: UIView {
   }
 
   private func updateTooltip() {
-    if let tooltipText { tooltipView.updateText(tooltipText(currentDay)) } else { tooltipView.updateDay(currentDay) }
+    tooltipView.updateDay(currentDay)
   }
 
   private func setupDayIndicators() {
@@ -356,11 +342,11 @@ class DaySlider: UIView {
       indicator.transform = CGAffineTransform(scaleX: 1.5, y: 1.5)
     } else if day == currentMonthDay && currentMonthDay > 0 {
       // Only show current day indicator for current month (currentMonthDay > 0)
-      indicator.backgroundColor = Colors.gray100
+      indicator.backgroundColor = Colors.OnDark.text
       indicator.alpha = 1.0
       indicator.transform = .identity
     } else {
-      indicator.backgroundColor = Colors.gray400
+      indicator.backgroundColor = Colors.OnDark.secondary
       indicator.alpha = 0.6
       indicator.transform = .identity
     }
@@ -384,11 +370,11 @@ class DaySlider: UIView {
         indicator.transform = CGAffineTransform(scaleX: 1.5, y: 1.5)
       } else if day == currentMonthDay && currentMonthDay > 0 {
         // Only show current day indicator for current month (currentMonthDay > 0)
-        indicator.backgroundColor = Colors.gray100
+        indicator.backgroundColor = Colors.OnDark.text
         indicator.alpha = 1.0
         indicator.transform = .identity
       } else {
-        indicator.backgroundColor = Colors.gray400
+        indicator.backgroundColor = Colors.OnDark.secondary
         indicator.alpha = 0.6
         indicator.transform = .identity
       }

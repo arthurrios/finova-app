@@ -70,7 +70,7 @@ final class NotificationHistoryView: UIView {
     let button = UIButton(type: .system)
     button.setTitle("notificationHistory.clearAll".localized, for: .normal)
     button.titleLabel?.font = Fonts.textSM.font
-    button.setTitleColor(Colors.mainMagenta, for: .normal)
+    button.setTitleColor(Colors.accentText, for: .normal)
     button.translatesAutoresizingMaskIntoConstraints = false
     return button
   }()
@@ -114,7 +114,7 @@ final class NotificationHistoryView: UIView {
     let label = UILabel()
     label.text = "notificationHistory.empty.subtitle".localized
     label.font = Fonts.textSM.font
-    label.textColor = Colors.gray400
+    label.textColor = Colors.gray500
     label.textAlignment = .center
     label.numberOfLines = 0
     label.translatesAutoresizingMaskIntoConstraints = false
@@ -279,7 +279,7 @@ final class NotificationHistoryCell: UITableViewCell {
 
   private let unreadBadge: UIView = {
     let badge = UIView()
-    badge.backgroundColor = Colors.mainMagenta
+    badge.backgroundColor = Colors.accentFill
     badge.layer.cornerRadius = 4
     badge.translatesAutoresizingMaskIntoConstraints = false
     return badge
@@ -307,7 +307,7 @@ final class NotificationHistoryCell: UITableViewCell {
   private let dateLabel: UILabel = {
     let label = UILabel()
     label.font = Fonts.textXS.font
-    label.textColor = Colors.gray400
+    label.textColor = Colors.gray500
     label.textAlignment = .right
     label.translatesAutoresizingMaskIntoConstraints = false
     return label

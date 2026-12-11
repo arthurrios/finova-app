@@ -43,6 +43,24 @@ object StatementHeaderReader {
     private val CardMask = Regex("""(?:•|\*){2,}\s*(\d{4})""")
     private val Joiner = Regex("""\s(a|ate)\s""")
 
+    /** A line that prints the bill's total. Folded text. */
+    val FaturaTotalPrefixes = listOf("total desta fatura", "total da fatura", "total da sua fatura")
+
+    /** A title that names a card bill. Read in the header part only: an extrato's rows say "Pagamento Fatura de …" too. */
+    private val FaturaTitles = listOf("fatura do cartao", "fatura de cartao", "fatura do seu cartao")
+
+    /**
+     * Whether the statement is a card bill. Any bank: "fatura" with "vencimento" anywhere, or a strong
+     * marker (a "Total desta fatura" line, a "Fatura do cartão" title before the first row). "fatura"
+     * alone is never enough: a bill payment row in an extrato says it.
+     */
+    fun isFatura(lines: List<StatementLine>, folded: List<String>): Boolean {
+        val all = folded.joinToString("\n")
+        if ("fatura" in all && "vencimento" in all) return true
+        if (folded.any { text -> FaturaTotalPrefixes.any { text.startsWith(it) } }) return true
+        return folded.take(firstDatedIndex(lines)).any { text -> FaturaTitles.any { it in text } }
+    }
+
     /** Index of the first line that starts with a date: every line before it is the header part. */
     fun firstDatedIndex(lines: List<StatementLine>): Int =
         lines.indexOfFirst { line -> StatementText.leadingDate(line.words.map { it.text }) != null }.let { if (it < 0) lines.size else it }
@@ -75,7 +93,7 @@ object StatementHeaderReader {
     fun read(lines: List<StatementLine>, pageOne: List<StatementLine> = emptyList()): StatementDocumentInfo {
         val folded = lines.map { StatementText.fold(it.text) }
         val all = folded.joinToString("\n")
-        val kind = if ("fatura" in all && "vencimento" in all) StatementKind.Fatura else StatementKind.Extrato
+        val kind = if (isFatura(lines, folded)) StatementKind.Fatura else StatementKind.Extrato
         val bank = StatementBankDetector.detect(lines, pageOne)
 
         val account = Account.find(all)?.groupValues?.get(1)?.filter(Char::isDigit)?.takeIf { it.length >= 4 }?.takeLast(4)
@@ -120,6 +138,13 @@ object StatementHeaderReader {
                 previousDue == null && text.startsWith("fatura anterior") -> previousDue = amount
                 interest == null && text.startsWith("rendimento") -> interest = amount
             }
+        }
+        // With no "Total a pagar" in the header, a fatura may print its total below the rows
+        // ("Total desta fatura R$ 1.234,56").
+        if (kind == StatementKind.Fatura && totalDue == null) {
+            totalDue = folded.indices
+                .filter { i -> FaturaTotalPrefixes.any { folded[i].startsWith(it) } }
+                .firstNotNullOfOrNull { i -> StatementText.trailingAmounts(lines[i].words).singleOrNull()?.cents?.let { abs(it) } }
         }
         return StatementDocumentInfo(
             kind, bank, last4, periodStart, periodEnd, dueDate, opening, closing, totalIn, totalOut, totalDue, previousDue,
