@@ -53,7 +53,26 @@ final class SyncController {
     private(set) var status: Status = .off
     private(set) var lastError: String?
     private(set) var lastReport: SyncRunReport?
-    private var cloud: CloudKitSyncCloud?
+    private var cloud: (any SyncTransport)?
+    private let placeKey = "debug.cloudSync.place"
+
+    /// Where this test device syncs: "icloud" (default) or "drive". One place at a time.
+    var place: String { defaults.string(forKey: placeKey) == "drive" ? "drive" : "icloud" }
+
+    private func makeCloud(account: String) -> any SyncTransport {
+        if place == "drive" {
+            return DriveSyncCloud(api: DriveRESTClient(), space: account, device: DBHelper.shared.syncDeviceId)
+        }
+        return CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared))
+    }
+
+    /// The cloud for this run: rebuilt when the place changed.
+    private func currentCloud(account: String) -> any SyncTransport {
+        if let cloud, cloud.placeName == (place == "drive" ? "Google Drive" : "iCloud") { return cloud }
+        let made = makeCloud(account: account)
+        cloud = made
+        return made
+    }
     private var pendingRun: DispatchWorkItem?
     private var commandTimer: DispatchSourceTimer?
     private var pollTimer: DispatchSourceTimer?
@@ -70,6 +89,8 @@ final class SyncController {
     /// Called once at launch. Starts the command channel; syncs only when the switch is on.
     func start() {
         guard commandTimer == nil else { return }
+        // Google Drive sync needs the Google account back after a launch (the access token).
+        DriveRESTClient.restore()
         // Test runs: launched with `-syncTestStartOff`, the app starts with sync off, so a device
         // holding old test data sends nothing before the test resets it (wipe-local).
         if ProcessInfo.processInfo.arguments.contains("-syncTestStartOff") {
@@ -172,8 +193,7 @@ final class SyncController {
             return
         }
         let db = DBHelper.shared
-        let cloud = self.cloud ?? CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: db))
-        self.cloud = cloud
+        var cloud = currentCloud(account: account)
         // One wait budget per run; a wait for iCloud ends early when sync is turned off, paused,
         // or the app shows its login screen.
         cloud.beginRun()
@@ -183,16 +203,18 @@ final class SyncController {
         }
         status = .working
         do {
-            guard try cloud.accountStatus() == .available else {
+            guard try cloud.isReachable() else {
                 status = .iCloudOff
-                lastError = "iCloud is off on this device. Local data stays."
+                lastError = cloud.placeName == "iCloud"
+                    ? "iCloud is off on this device. Local data stays."
+                    : "Google Drive is not connected on this device (test panel: connect-drive). Local data stays."
                 return
             }
             // Settings this device had before sync get their row now, with no clock.
             SyncedSettings.backfill(uid: account, db: db)
             // Real-time: iCloud pushes this device when another device changes the data.
             // A failure only means changes wait for the 30 s check.
-            do { try cloud.ensureSubscription() } catch { logWarning("[Sync] Push subscription failed: \(error)") }
+            do { try cloud.ensureRealtime() } catch { logWarning("[Sync] Push subscription failed: \(error)") }
             let store = DatabaseSyncStore(db: db, account: account)
             // Until the first full download ends, the repeat generator and the repairs wait
             // (LegacySyncState.isFirstDownloadRunning): they must not decide on half the ledger.
@@ -209,7 +231,7 @@ final class SyncController {
                     Task { await ForeignCurrencyService.shared.refresh() }
                 }
             }
-            if cloud.zoneWasDeleted {
+            if cloud.spaceWasReset {
                 logWarning("[Sync] The iCloud zone was deleted; sending every row again")
                 try store.markAllForResend()
                 cloud.clearFlags()
@@ -416,8 +438,10 @@ final class SyncController {
             // reaches the users' data. It deletes only the new sync zone.
             guard testAccount() != nil else { return (false, "not a test login") }
             do {
-                try (cloud ?? CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared))).deleteZone()
-                return (true, "zone deleted")
+                guard let account = testAccount() else { return (false, "not a test login") }
+                let target = currentCloud(account: account)
+                try target.deleteSpace()
+                return (true, "\(target.placeName) space deleted")
             } catch { return (false, "\(error)") }
         case "edit", "delete":
             return edit(args, delete: name == "delete")
@@ -431,6 +455,30 @@ final class SyncController {
             return wipeLocal()
         case "forget-sync":
             return forgetSync()
+        case "place":
+            // Switching place: like a user moving to another cloud. Sync must be off; the sync state
+            // is forgotten so every row goes to the new place.
+            guard let to = args["to"], to == "drive" || to == "icloud" else { return (false, "place?to=drive or place?to=icloud") }
+            if to == place { return (true, "already \(to)") }
+            let forgot = forgetSync()
+            guard forgot.0 else { return forgot }
+            defaults.set(to, forKey: placeKey)
+            cloud = nil
+            return (true, "place is \(to) now; sync state forgotten (data kept)")
+        case "connect-drive":
+            DispatchQueue.main.async {
+                guard let top = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                    .flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController else { return }
+                var presenting = top
+                while let next = presenting.presentedViewController { presenting = next }
+                DriveRESTClient.connect(presenting: presenting) { result in
+                    switch result {
+                    case .success(let email): logInfo("[Sync] Google Drive connected: \(email)")
+                    case .failure(let error): logWarning("[Sync] Google Drive not connected: \(error)")
+                    }
+                }
+            }
+            return (true, "Google sign-in opened on screen (now: \(DriveRESTClient.connectedEmail ?? "not connected"))")
         case "seed-demo":
             return seedDemo()
         case "report":
@@ -634,7 +682,7 @@ final class SyncController {
         let store = DatabaseSyncStore(db: .shared, account: account)
         let rows = dumpRows(store)
         var icloud = "unknown"
-        if let status = try? (cloud ?? CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared))).accountStatus() {
+        if let status = try? CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared)).accountStatus() {
             icloud = status == .available ? "available" : "not available (\(status.rawValue))"
         }
         let dump: [String: Any] = [
@@ -644,6 +692,8 @@ final class SyncController {
             "dirtyFields": store.dirtyFieldCount(),
             "firstPullDone": store.firstPullDone,
             "icloud": icloud,
+            "place": place,
+            "drive": DriveRESTClient.connectedEmail ?? "not connected",
             "liveRows": store.liveRowCount(),
             "skippedRows": store.skippedRows.map { "\($0.key.table) \($0.key.id): \($0.reason)" },
             "backups": BackupService.shared.list().map {
@@ -658,7 +708,10 @@ final class SyncController {
     private func writeCloudDump() -> (Bool, String) {
         guard testAccount() != nil else { return (false, "not a test login") }
         do {
-            let records = try (cloud ?? CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared))).allRecords()
+            if let account = testAccount(), let drive = currentCloud(account: account) as? DriveSyncCloud {
+                return (true, "\(try drive.fileCount()) files on Google Drive")
+            }
+            let records = try CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared)).allRecords()
             let rows = records.sorted { ($0.table, $0.id) < ($1.table, $1.id) }.map {
                 Self.json(table: $0.table, id: $0.id, row: SyncRowState(values: $0.values, clocks: $0.clocks))
             }
