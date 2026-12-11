@@ -199,6 +199,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
   ) {
     // Pass device token to Firebase
     Messaging.messaging().apnsToken = deviceToken
+#if DEBUG
+    SyncController.shared.notePushEvent("device token registered (\(deviceToken.count) bytes)")
+#endif
     let tokenString = deviceToken.map { String(format: "%02.2hhx", $0) }.joined()
     print("📱 APNs device token: \(tokenString)")
 
@@ -214,6 +217,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
   ) {
 #if DEBUG
+    SyncController.shared.notePushEvent("remote notification arrived, sync push: \(CloudKitSyncCloud.isSyncPush(userInfo)), state \(application.applicationState.rawValue)")
     if CloudKitSyncCloud.isSyncPush(userInfo) {
       SyncController.shared.handlePush { completionHandler(.newData) }
       return
@@ -227,6 +231,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     didFailToRegisterForRemoteNotificationsWithError error: Error
   ) {
     print("❌ Failed to register for remote notifications: \(error.localizedDescription)")
+#if DEBUG
+    SyncController.shared.notePushEvent("device token FAILED: \(error.localizedDescription)")
+#endif
   }
 
   // MARK: - MessagingDelegate

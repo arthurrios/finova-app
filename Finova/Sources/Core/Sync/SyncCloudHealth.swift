@@ -103,7 +103,9 @@ enum SyncCloudProblem: Equatable {
     func retryDelay(failuresInARow: Int) -> TimeInterval {
         switch self {
         case .rateLimited(let seconds): return min(max(seconds, 30), 3600)
-        case .offline: return 60
+        // Short: a dropped connection usually comes back in seconds (2026-12-11: a 60 s wait plus
+        // the next check made a change take 90 s to reach the other device).
+        case .offline: return 10
         case .signedOut: return 15 * 60
         case .storageFull: return 30 * 60
         case .other:

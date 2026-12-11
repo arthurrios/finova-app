@@ -228,6 +228,7 @@ final class SyncController {
     /// A silent iCloud push: another device changed the data. Pull at once. iOS also wakes a
     /// suspended app for this and gives it about 30 s; `done` tells iOS the run ended.
     func handlePush(done: @escaping () -> Void) {
+        notePushEvent("iCloud push received")
         queue.async { [weak self] in
             defer { DispatchQueue.main.async(execute: done) }
             guard let self, self.isEnabled else { return }
@@ -296,6 +297,17 @@ final class SyncController {
             let item = DispatchWorkItem { [weak self] in self?.runNow(reason: reason) }
             self.pendingRun = item
             self.queue.asyncAfter(deadline: .now() + delay, execute: item)
+        }
+    }
+
+    /// Push diagnostics for the `runs` log (2026-12-11: a change took a 30 s check to arrive, and
+    /// no run was started by a push). Lines start with "push:".
+    func notePushEvent(_ text: String) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let stamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+            self.runLog.append("\(stamp) push: \(text)")
+            if self.runLog.count > 40 { self.runLog.removeFirst(self.runLog.count - 40) }
         }
     }
 
@@ -501,7 +513,12 @@ final class SyncController {
             }
             // Real-time: iCloud pushes this device when another device changes the data.
             // A failure only means changes wait for the 30 s check.
-            do { try cloud.ensureRealtime() } catch { logWarning("[Sync] Push subscription failed: \(error)") }
+            do {
+                try cloud.ensureRealtime()
+            } catch {
+                logWarning("[Sync] Push subscription failed: \(error)")
+                notePushEvent("\(place.rawValue) push subscription FAILED: \(String(describing: error).prefix(200))")
+            }
             if cloud.spaceWasReset {
                 logWarning("[Sync] The \(cloud.placeName) space was deleted; sending every row to it again")
                 try store.markAllForResend()
