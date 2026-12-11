@@ -155,6 +155,39 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertEqual(dirty(a), 0)
     }
 
+    func testAnOrphanNeverTakesAMonthItsSeriesAlreadyFills() throws {
+        func id(_ uuid: String) -> Int { a.scalar("SELECT id FROM Transactions WHERE uuid = ?;", [uuid]) as! Int }
+        func set(_ uuid: String, _ sql: String, _ bindings: [Any?] = []) {
+            XCTAssertTrue(a.db.runStatement("UPDATE Transactions SET \(sql) WHERE uuid = ?;", bindings + [uuid]))
+        }
+        let plan = try addTransaction(on: a, title: "Investimento")
+        set(plan, "is_recurring = 1, parent_transaction_id = NULL, series_period = 100")
+        let march = try addTransaction(on: a, title: "Investimento", amount: 2_000)
+        set(march, "is_recurring = 0, parent_transaction_id = ?, series_period = 300", [id(plan)])
+        // An old orphan for the same month: joining would give the series two rows in March, and the
+        // duplicate cleanup would then remove one of them.
+        let orphan = try addTransaction(on: a, title: "Investimento", amount: 1_300)
+        set(orphan, "is_recurring = 0, parent_transaction_id = 99999, parent_transaction_uuid = NULL, series_period = 300")
+        // Two orphans with no month at all: the cleanup reads both as month 0.
+        let noMonth1 = try addTransaction(on: a, title: "Investimento")
+        set(noMonth1, "is_recurring = 0, parent_transaction_id = 99998, parent_transaction_uuid = NULL, series_period = NULL, budget_month_date = NULL")
+        let noMonth2 = try addTransaction(on: a, title: "Investimento")
+        set(noMonth2, "is_recurring = 0, parent_transaction_id = 99997, parent_transaction_uuid = NULL, series_period = NULL, budget_month_date = NULL")
+
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+
+        for device in [a!, b!] {
+            XCTAssertEqual(value(device, "parent_transaction_uuid", uuid: march) as? String, plan)
+            for uuid in [orphan, noMonth1, noMonth2] {
+                XCTAssertNil(value(device, "parent_transaction_uuid", uuid: uuid), "stays a one-off row")
+                XCTAssertNotEqual(value(device, "is_deleted", uuid: uuid) as? Int, 1)
+            }
+            XCTAssertEqual(RecurringDuplicateCleanup.findDuplicates(db: device.db).count, 0,
+                           "no month holds two rows, so the cleanup removes nothing")
+        }
+    }
+
     // MARK: - Round trip
 
     func testATransactionTravelsToTheOtherDeviceAndLeavesNothingToSend() throws {

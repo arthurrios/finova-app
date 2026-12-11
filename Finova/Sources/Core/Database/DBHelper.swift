@@ -3199,10 +3199,26 @@ class DBHelper {
               FROM Transactions c
              WHERE \(live) AND c.user_id IS ? AND \(dangling) AND c.installment_number IS NULL;
             """, [userId])
+        // Only into a month the series does not fill yet. RecurringDuplicateCleanup keeps ONE live row
+        // per (series, month) and removes the others, so adopting into a filled month deletes a real
+        // row (seen on a real copy: an old R$13,000 orphan took March 2028 and the real R$20,000 row
+        // was removed). A row without a month is never adopted: the cleanup reads a missing month as 0,
+        // so two of them would collide too. Checked per row, so two orphans cannot take the same month.
         var adopted = 0
         for pair in pairs {
             guard let cid = pair["cid"] as? Int, let pid = pair["pid"] as? Int else { continue }
-            if runStatement("UPDATE Transactions SET parent_transaction_id = ? WHERE id = ?;", [pid, cid]) { adopted += 1 }
+            let changed = executeSyncUpdateCount("""
+                UPDATE Transactions SET parent_transaction_id = \(pid)
+                 WHERE id = \(cid)
+                   AND COALESCE(series_period, budget_month_date) IS NOT NULL
+                   AND NOT EXISTS (
+                       SELECT 1 FROM Transactions s
+                        WHERE s.parent_transaction_id = \(pid) AND s.id <> \(cid)
+                          AND (s.is_deleted IS NULL OR s.is_deleted = 0)
+                          AND COALESCE(s.series_period, s.budget_month_date)
+                              = COALESCE(Transactions.series_period, Transactions.budget_month_date));
+                """)
+            adopted += changed
         }
 
         // 3. The rest become one-off rows.
