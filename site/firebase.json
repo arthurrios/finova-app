@@ -5,12 +5,7 @@
     "trailingSlash": false,
     "ignore": [
       "firebase.json",
-      "**/.*",
-      "privacy.*",
-      "privacy/**",
-      "*/privacy.*",
-      "*/privacy/**",
-      "localized/*/privacy.*"
+      "**/.*"
     ],
     "redirects": [
       {
@@ -32,21 +27,6 @@
         "source": "/privacidade",
         "destination": "/privacy",
         "type": 301
-      },
-      {
-        "source": "/privacy",
-        "destination": "https://finova-privacy-policy.vercel.app/",
-        "type": 302
-      },
-      {
-        "source": "/pt/privacy",
-        "destination": "https://finova-privacy-policy.vercel.app/",
-        "type": 302
-      },
-      {
-        "source": "/en/privacy",
-        "destination": "https://finova-privacy-policy.vercel.app/",
-        "type": 302
       }
     ],
     "i18n": {

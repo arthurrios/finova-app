@@ -1,5 +1,6 @@
 /**
- * The Nituva privacy policy, in English and Portuguese. DRAFT for Arthur's approval (2026-12-09).
+ * The Nituva privacy policy, in English and Portuguese. Live on nituva.com since 2026-12-11 (Arthur approved it;
+ * the lawyer review is still open).
  *
  * Written from the release/v2.0.0 code, not from the old page:
  *  - Podfile: Firebase Auth, Firebase Messaging, Firebase Remote Config, Google Mobile Ads, Google Sign-In.
@@ -26,7 +27,8 @@ export type Section = { title: string; blocks: Block[] };
 export type Policy = { title: string; updated: string; draft: boolean; sections: Section[] };
 
 export const CONTACT_EMAIL = 'arthur.rios007@gmail.com';
-const DRAFT = true;
+// Arthur approved this text to go live on 2026-12-11 (lawyer review still open; see the NEEDS LAWYER REVIEW notes).
+const DRAFT = false;
 
 const en: Policy = {
   title: 'Nituva privacy policy',
