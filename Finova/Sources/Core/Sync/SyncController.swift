@@ -568,6 +568,7 @@ final class SyncController {
             logInfo("[Sync] \(cloud.placeName) run (\(reason)): \(report.status.rawValue), pulled \(report.pulledChanges), sent \(report.pushedChanges) (\(report.seconds.summary))")
             if cloud.accountChanged {
                 failure = "The iCloud account changed. Sync stopped. Local data stays."
+                runLog.append("\(stamp) \(reason) \(place.rawValue): FAILED (account changed)")
                 if updateFailure(place, .signedOut, userStarted: userStarted) {
                     problemToast = SyncCloudProblem.signedOut.message(place: place)
                 }
@@ -584,6 +585,7 @@ final class SyncController {
                 updateHealth(place) { $0.lastSync = Date() }
             case .accountMismatch:
                 failure = "This \(cloud.placeName) sync space belongs to another Nituva account. Nothing was read or sent."
+                runLog.append("\(stamp) \(reason) \(place.rawValue): FAILED (space belongs to another account)")
                 result = (.accountMismatch, failure)
                 _ = updateFailure(place, .other("account mismatch"), userStarted: userStarted)
             }
