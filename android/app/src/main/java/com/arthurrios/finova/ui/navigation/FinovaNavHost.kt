@@ -1,5 +1,6 @@
 package com.arthurrios.finova.ui.navigation
 
+import kotlinx.coroutines.launch
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
@@ -8,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -106,6 +109,22 @@ object Routes {
     const val IMPORT_MAPPING = "import/mapping"
     const val IMPORT_REVIEW = "import/review"
     fun budgets(month: java.time.YearMonth?) = "budgets?month=" + (month?.let { it.year * 100 + it.monthValue } ?: 0)
+    /** 2.0 tabs and wallet screens. */
+    const val BUDGETS_TAB = "budgetsTab"
+    const val WALLETS = "wallets"
+    const val WALLET = "wallet/{uuid}"
+    fun wallet(uuid: String) = "wallet/$uuid"
+    const val WALLET_ENTRY = "wallet/entry/{uuid}"
+    fun walletEntry(uuid: String) = "wallet/entry/$uuid"
+    const val WALLET_BUDGET = "wallet/budget/{currency}"
+    /** A wallet currency's budgets on the main Budgets screen (iOS WalletNavigator.showBudget). */
+    const val WALLET_BUDGETS = "wallet/budgets/{currency}"
+    fun walletBudgets(currency: String) = "wallet/budgets/$currency"
+    /** A wallet currency's plan for one category, on the main Allocation Details screen. */
+    const val WALLET_ALLOCATION = "wallet/allocation/{currency}/{category}/{month}"
+    fun walletAllocation(currency: String, month: java.time.YearMonth, category: com.arthurrios.finova.domain.model.TransactionCategory) =
+        "wallet/allocation/$currency/${category.key}/${month.year * 100 + month.monthValue}"
+    fun walletBudget(currency: String) = "wallet/budget/$currency"
 }
 
 @Composable
@@ -129,6 +148,24 @@ fun FinovaNavHost(
     val coachMarks = androidx.compose.runtime.remember { appContext.appContainer.coachMarks }
     androidx.compose.runtime.CompositionLocalProvider(com.arthurrios.finova.ui.coachmarks.LocalCoachMarks provides coachMarks) {
     com.arthurrios.finova.ui.coachmarks.CoachMarkRoot(coachMarks, navController, Routes.DASHBOARD)
+    // 2.0: Home, Budgets, +, Wallets and Profile in a tab bar under the tab roots.
+    val currentTab = FinovaTab.entries.firstOrNull { it.route == currentEntry?.destination?.route }
+    var addRequests by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    var addOverTab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    fun selectTab(tab: FinovaTab) {
+        if (tab == FinovaTab.Home) navController.popBackStack(Routes.DASHBOARD, inclusive = false)
+        else navController.navigate(tab.route) {
+            popUpTo(Routes.DASHBOARD) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+    androidx.compose.foundation.layout.Box(
+        Modifier.weight(1f).then(
+            if (currentTab != null) Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.navigationBars) else Modifier
+        )
+    ) {
     NavHost(navController = navController, startDestination = startRoute ?: Routes.SPLASH) {
         composable(
             Routes.SPLASH,
@@ -216,7 +253,7 @@ fun FinovaNavHost(
                         val container = appContext.appContainer
                         // Seeds the categories and starts the catalog for this account.
                         container.categoryRepository()
-                        DashboardViewModel(container.financeRepository(), container.settings, container.cardRepository(), container.allocationRepository(), container.tagRepository(), fx = container.fx, followIncome = container.followIncome)
+                        DashboardViewModel(container.financeRepository(), container.settings, container.cardRepository(), container.allocationRepository(), container.tagRepository(), fx = container.fx, followIncome = container.followIncome, wallets = container.wallets)
                     }
                 }
             )
@@ -249,10 +286,26 @@ fun FinovaNavHost(
             }
             val notificationPrefs by appContext.appContainer.notificationSettings.preferences.collectAsStateWithLifecycle()
             // Asks here, on every return: the only place an automatic guide can begin.
+            // Wallet repeats are written a year ahead; this tops them up, like the main ledger's pass.
+            androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { appContext.appContainer.wallets.topUpSeries() } }
             androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
                 coachMarks.dashboardDidAppear()
                 onPauseOrDispose { }
             }
+            // 2.0: the account chip. A wallet takes the card and list's place, like iOS selectAccount.
+            val wallets = walletsViewModel(appContext)
+            val walletRevision by wallets.revision.collectAsStateWithLifecycle()
+            var activeWallet by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+            var addToWallet by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            var planForWallet by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<java.time.YearMonth?>(null) }
+            val accounts by androidx.compose.runtime.produceState(emptyList<com.arthurrios.finova.ui.wallets.SwitcherAccount>(), walletRevision) {
+                value = wallets.switcherAccounts()
+            }
+            // An archived or deleted wallet falls back to the main balance.
+            androidx.compose.runtime.LaunchedEffect(accounts) {
+                if (activeWallet != null && accounts.isNotEmpty() && accounts.none { it.walletUuid == activeWallet }) activeWallet = null
+            }
+            val walletUuid = activeWallet
             androidx.compose.foundation.layout.Box {
             DashboardScreen(
                 state.copy(unreadNotifications = unread.count { !it.isRead }),
@@ -268,7 +321,73 @@ fun FinovaNavHost(
                 onOpenTags = { navController.navigate(Routes.TAGS) },
                 onEditTag = { navController.navigate(Routes.tagEdit(it)) },
                 onOpenHistory = { navController.navigate(Routes.history(it)) },
+                addRequests = addRequests,
+                showAddButton = false,
+                accountChip = {
+                    com.arthurrios.finova.ui.wallets.AccountSwitcherChip(
+                        accounts = accounts,
+                        selected = walletUuid,
+                        hidden = state.valuesHidden,
+                        onSelect = { activeWallet = it },
+                        onManage = { selectTab(FinovaTab.Wallets) },
+                    )
+                },
+                walletPage = walletUuid?.let { uuid ->
+                    { month, budgetSide, onFlip ->
+                        com.arthurrios.finova.ui.wallets.WalletMonthPage(
+                            viewModel = wallets,
+                            walletUuid = uuid,
+                            month = month,
+                            showingBudget = budgetSide,
+                            onFlip = onFlip,
+                            tagBook = state.tagBook,
+                            onOpenAllocation = { code, m, category -> navController.navigate(Routes.walletAllocation(code, m, category)) },
+                            onOpenTags = { navController.navigate(Routes.TAGS) },
+                            onEditTag = { navController.navigate(Routes.tagEdit(it)) },
+                            createTag = viewModel::createTag,
+                            hidden = state.valuesHidden,
+                            showsChart = state.showsDailyChart,
+                            onToggleChart = viewModel::onToggleDailyChart,
+                            onToggleValues = viewModel::onToggleValues,
+                            onOpenEntry = { navController.navigate(Routes.walletEntry(it)) },
+                            onOpenBudget = { navController.navigate(Routes.walletBudget(it)) },
+                            onOpenBudgets = { navController.navigate(Routes.walletBudgets(it)) },
+                        )
+                    }
+                },
+                onAddToWallet = walletUuid?.let { { budget, month -> if (budget && month != null) planForWallet = month else addToWallet = true } },
             )
+            val planMonth = planForWallet
+            val planCurrency = accounts.firstOrNull { it.walletUuid == walletUuid }?.currency
+            if (planMonth != null && walletUuid != null && planCurrency != null) {
+                // The + on a wallet's budget side: the main allocation sheet, for that currency (iOS walletCurrency).
+                val walletCategories by androidx.compose.runtime.produceState<List<com.arthurrios.finova.domain.model.TransactionCategory>?>(null, planCurrency, planMonth) {
+                    value = com.arthurrios.finova.ui.wallets.WalletBudgetFace.available(appContext.appContainer.wallets.categoryLines(planCurrency, planMonth))
+                }
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                walletCategories?.let { available ->
+                    com.arthurrios.finova.ui.budget.AllocationSheet(
+                        month = planMonth,
+                        allocations = emptyList(),
+                        currencyCode = planCurrency,
+                        actions = object : com.arthurrios.finova.ui.budget.AllocationSheetActions {
+                            override fun createAllocation(category: com.arthurrios.finova.domain.model.TransactionCategory, amount: Long, month: java.time.YearMonth, repeating: Boolean, endMonth: java.time.YearMonth?, overwrite: List<Long>) {
+                                scope.launch { appContext.appContainer.wallets.setAllocation(planCurrency, month, category.key, amount) }
+                            }
+                            override fun editAllocation(id: Long, amount: Long, scope: com.arthurrios.finova.domain.allocation.AllocationEditScope, through: java.time.YearMonth?) {}
+                        },
+                        onDismiss = { planForWallet = null },
+                        walletCategories = available,
+                    )
+                }
+            }
+            if (addToWallet && walletUuid != null) {
+                com.arthurrios.finova.ui.wallets.WalletEntrySheet(
+                    wallets, walletUuid, com.arthurrios.finova.domain.wallet.WalletEntryKind.Expense,
+                    defaultRule = state.defaultBusinessDayRule,
+                    onDismiss = { addToWallet = false },
+                )
+            }
             // The "App updates" switch also governs this in-app prompt (Android has no update push).
             com.arthurrios.finova.ui.update.UpdatePrompt(enabled = notificationPrefs.appUpdates && !notificationPrefs.allDisabled)            // "Rate updated: US$ 1 = R$ 5,7651", once, only when a refresh really moved live income.
             com.arthurrios.finova.ui.fx.FxRateHintHost(viewModel.rateHints, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
@@ -391,7 +510,7 @@ fun FinovaNavHost(
                 factory = viewModelFactory {
                     initializer {
                         val container = appContext.appContainer
-                        TransactionDetailsViewModel(container.financeRepository(), container.settings, id, container.cardRepository(), fx = container.fx)
+                        TransactionDetailsViewModel(container.financeRepository(), container.settings, id, container.cardRepository(), fx = container.fx, splits = container.wallets)
                     }
                 }
             )
@@ -401,6 +520,7 @@ fun FinovaNavHost(
                 onCreateCard = { navController.navigate(Routes.cardForm()) },
                 onPayEarly = { navController.navigate(Routes.early(id)) },
                 onOpenTransaction = { navController.navigate(Routes.details(it)) },
+                onOpenWalletEntry = { navController.navigate(Routes.walletEntry(it)) },
             )
         }
         composable(Routes.EARLY, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
@@ -450,7 +570,8 @@ fun FinovaNavHost(
             )
             ProfileScreen(
                 viewModel,
-                onBack = { navController.popBackStack() },
+                // Profile is a tab root (the tab bar shows), so no back button, like iOS hideBackButtonForTabRoot.
+                onBack = null,
                 onCreditCards = { navController.navigate(Routes.CARDS) },
                 onSettings = { navController.navigate(Routes.SETTINGS) },
                 onLoggedOut = {
@@ -598,6 +719,42 @@ fun FinovaNavHost(
                 },
             )
         }
+        walletRoutes(navController, appContext, ::selectTab)
+    }
+    }
+    if (currentTab != null) FinovaTabBar(
+        current = currentTab,
+        onSelect = ::selectTab,
+        onAdd = {
+            // Like iOS (nav.onPlus): on another tab the add sheet opens over that tab.
+            if (currentTab == FinovaTab.Home) addRequests++ else addOverTab = true
+        },
+    )
+    if (addOverTab) {
+        // The dashboard sits under every tab, so its view model (made by the dashboard) is there.
+        val dashboardEntry = androidx.compose.runtime.remember(currentEntry) { runCatching { navController.getBackStackEntry(Routes.DASHBOARD) }.getOrNull() }
+        if (dashboardEntry == null) {
+            addOverTab = false
+        } else {
+            val dashboard: DashboardViewModel = viewModel(dashboardEntry)
+            val dashboardState by dashboard.state.collectAsStateWithLifecycle()
+            com.arthurrios.finova.ui.addtransaction.AddTransactionSheet(
+                currencyCode = dashboardState.currencyCode,
+                defaultRule = dashboardState.defaultBusinessDayRule,
+                onSave = {
+                    addOverTab = false
+                    dashboard.onSaveTransaction(it)
+                    coachMarks.post(com.arthurrios.finova.domain.coachmarks.CoachMarkEvent.TransactionSaved)
+                },
+                onDismiss = { addOverTab = false },
+                cards = dashboardState.cards,
+                onCreateCard = {
+                    addOverTab = false
+                    navController.navigate(Routes.cardForm())
+                },
+            )
+        }
+    }
     }
     }
 }

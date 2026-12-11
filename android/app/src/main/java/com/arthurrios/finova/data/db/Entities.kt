@@ -24,6 +24,7 @@ import java.time.YearMonth
         Index("settled_by_transaction_id"),
         Index("cancelled_by_transaction_id"),
         Index("statement_payment_id"),
+        Index("wallet_transfer_uuid"),
     ],
 )
 data class TransactionEntity(
@@ -73,6 +74,8 @@ data class TransactionEntity(
     val uuid: String? = null,
     /** A tombstone: deleted, kept so the delete can reach other devices (sync plan step 3d). */
     @ColumnInfo(name = "is_deleted", defaultValue = "0") val isDeleted: Boolean = false,
+    /** The main leg of a wallet transfer (2.0). Null on every other row, and on every row before 2.0. */
+    @ColumnInfo(name = "wallet_transfer_uuid") val walletTransferUuid: String? = null,
 )
 
 /** The iOS `Budgets` table: one cap per month. */

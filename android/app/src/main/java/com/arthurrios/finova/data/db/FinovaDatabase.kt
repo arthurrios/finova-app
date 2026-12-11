@@ -20,7 +20,10 @@ import java.security.MessageDigest
  * (2.0; a new table, seeded by `CategoryRepository.ensureBuiltIns`), version 7 the rows an import
  * matched or joined (`import_matched_rows`, 2.0 installment import; a new table), version 9 the
  * sync identity: uuids and tombstones (`Migration8To9`, cloud sync plan step 3), plus the clock
- * tables and triggers every open installs (`SyncFieldClocks`).
+ * tables and triggers every open installs (`SyncFieldClocks`), version 10 the wallets (2.0: four new
+ * tables and the nullable `transactions.wallet_transfer_uuid`; an auto-migration, no backfill).
+ * The wallets were built as a second "version 9" on their own branch; they moved to 10 when the
+ * branches met, so sync's 9 (already on test phones) stays as it is.
  */
 @Database(
     entities = [
@@ -35,10 +38,14 @@ import java.security.MessageDigest
         ImportBatchRowEntity::class,
         ImportMatchedRowEntity::class,
         CategoryEntity::class,
+        WalletEntity::class,
+        WalletEntryEntity::class,
+        CurrencyBudgetEntity::class,
+        CurrencyBudgetAllocationEntity::class,
     ],
     version = FinovaDatabase.VERSION,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 9, to = 10)],
 )
 @TypeConverters(Converters::class)
 abstract class FinovaDatabase : RoomDatabase() {
@@ -51,6 +58,7 @@ abstract class FinovaDatabase : RoomDatabase() {
     abstract fun allocations(): AllocationDao
     abstract fun imports(): ImportDao
     abstract fun categories(): CategoryDao
+    abstract fun wallets(): WalletDao
 
     /**
      * The signed-in account this file belongs to. Budgets derive their uuid from it, the same way on
@@ -62,7 +70,7 @@ abstract class FinovaDatabase : RoomDatabase() {
 
     companion object {
         /** The schema version. A backup made by a newer schema is refused (BackupService.validate). */
-        const val VERSION = 9
+        const val VERSION = 10
 
         fun open(context: Context, uid: String): FinovaDatabase {
             val deviceId = SyncDeviceId.current(context.applicationContext)

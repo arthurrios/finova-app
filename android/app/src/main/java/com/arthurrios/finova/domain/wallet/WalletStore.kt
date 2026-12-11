@@ -1,0 +1,65 @@
+package com.arthurrios.finova.domain.wallet
+
+import com.arthurrios.finova.domain.model.Transaction
+import java.time.YearMonth
+
+/** One currency's budget for a month on (iOS `CurrencyBudgets`). A month with none uses the last one set before it. */
+data class CurrencyBudgetRow(
+    val currency: String,
+    val month: YearMonth,
+    val amount: Long,
+    val uuid: String = "",
+    val isDeleted: Boolean = false,
+)
+
+/** One category's allocation in a wallet currency from [month] on (iOS `CurrencyBudgetAllocations`). */
+data class CurrencyAllocationRow(
+    val id: Long = 0,
+    val uuid: String = "",
+    val currency: String,
+    val month: YearMonth,
+    val categoryKey: String,
+    val amount: Long,
+    val isRecurring: Boolean = true,
+    val isDeleted: Boolean = false,
+)
+
+/** "Budget follows income" for one wallet currency (keyed per currency and account). */
+data class WalletFollowSettings(
+    val isEnabled: Boolean = false,
+    val percent: Int = 100,
+    val startMonth: YearMonth? = null,
+    /** Months that keep a fixed budget while the switch is on. */
+    val optedOutMonths: Set<YearMonth> = emptySet(),
+)
+
+/**
+ * Where [WalletService] reads and writes. The app uses Room ([com.arthurrios.finova.data.repo.RoomWalletStore]);
+ * the tests use an in-memory copy, so every wallet rule runs as a plain JVM test.
+ *
+ * Reads return every row, soft-deleted ones too; the service filters. Writes are upserts by uuid.
+ */
+interface WalletStore {
+    /** All or nothing: a failure inside [block] writes none of it. */
+    suspend fun <T> inTransaction(block: suspend () -> T): T
+
+    suspend fun wallets(): List<Wallet>
+    suspend fun upsertWallet(wallet: Wallet)
+
+    suspend fun entries(): List<WalletEntry>
+    suspend fun upsertEntries(entries: List<WalletEntry>)
+
+    suspend fun currencyBudgets(): List<CurrencyBudgetRow>
+    suspend fun upsertCurrencyBudget(row: CurrencyBudgetRow)
+
+    suspend fun currencyAllocations(): List<CurrencyAllocationRow>
+    suspend fun insertCurrencyAllocation(row: CurrencyAllocationRow)
+
+    /** The main ledger: a transfer's main-currency leg is an ordinary `transactions` row. */
+    suspend fun insertMainRow(row: Transaction): Long
+    suspend fun mainRows(): List<Transaction>
+    suspend fun deleteMainRows(ids: List<Long>)
+
+    fun followSettings(currency: String): WalletFollowSettings
+    fun setFollowSettings(currency: String, settings: WalletFollowSettings)
+}

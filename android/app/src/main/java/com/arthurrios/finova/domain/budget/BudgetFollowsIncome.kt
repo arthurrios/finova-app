@@ -53,6 +53,16 @@ object BudgetFollowsIncome {
         rows.filter(::isCountedIncome).groupBy { it.budgetMonth }.mapValues { (_, list) -> list.sumOf { it.amount } }
 
     /**
+     * Money available per month: counted income, minus reais sent to wallets (Q4 = (b),
+     * docs/usd-wallet-plan.md §5). A negative month shows 0 and carries into the next. Reais received
+     * from a wallet are already income rows. With no wallet this equals [incomeByMonth].
+     */
+    fun availableByMonth(rows: List<Transaction>): Map<YearMonth, Long> =
+        com.arthurrios.finova.domain.wallet.WalletMath.netAvailable(
+            incomeByMonth(rows), com.arthurrios.finova.domain.wallet.WalletMath.mainTransfersOutByMonth(rows),
+        )
+
+    /**
      * The budget each following month must have, only where the stored value differs. Covers every
      * month from the start through the later of this month and the last month with income.
      */
@@ -63,7 +73,7 @@ object BudgetFollowsIncome {
         currentMonth: YearMonth,
     ): Map<YearMonth, Long> {
         if (!settings.isEnabled) return emptyMap()
-        val byMonth = incomeByMonth(rows)
+        val byMonth = availableByMonth(rows)
         val last = maxOf(currentMonth, byMonth.keys.maxOrNull() ?: currentMonth)
         val start = settings.startMonth ?: currentMonth
         val out = linkedMapOf<YearMonth, Long>()

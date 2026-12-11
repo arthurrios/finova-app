@@ -51,6 +51,7 @@ fun TransactionEntity.toDomain() = Transaction(
         )
     },
     uuid = uuid,
+    walletTransferUuid = walletTransferUuid,
 )
 
 fun Transaction.toEntity() = TransactionEntity(
@@ -94,6 +95,7 @@ fun Transaction.toEntity() = TransactionEntity(
     // A new row (no id yet) gets its own uuid from the insert trigger, or a derived one right after
     // the insert. Never the uuid of the row it was copied from.
     uuid = uuid.takeIf { id != 0L },
+    walletTransferUuid = walletTransferUuid,
 )
 
 fun BudgetEntity.toDomain() = Budget(month, amount)

@@ -83,6 +83,8 @@ fun TransactionDetailsScreen(
     onCreateCard: () -> Unit = {},
     onPayEarly: () -> Unit = {},
     onOpenTransaction: (Long) -> Unit = {},
+    /** Opens one part of a split income (its wallet entry). */
+    onOpenWalletEntry: (String) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
@@ -101,6 +103,7 @@ fun TransactionDetailsScreen(
     val cards by viewModel.cards.collectAsStateWithLifecycle()
     var showEdit by rememberSaveable { mutableStateOf(false) }
     var showDelete by rememberSaveable { mutableStateOf(false) }
+    var splitDelete by remember { mutableStateOf<com.arthurrios.finova.domain.series.SeriesDeleteOption?>(null) }
     var pendingEdit by remember { mutableStateOf<AddTransactionRequest?>(null) }
 
     LaunchedEffect(state.gone) { if (state.gone) onBack() }
@@ -142,6 +145,7 @@ fun TransactionDetailsScreen(
                     )
                 }
             }
+            state.split?.let { SplitCard(it, onOpenWalletEntry) }
             if (state.installments.isNotEmpty()) InstallmentsCard(row, state)
             state.statementDue?.let { due ->
                 ActionRow(
@@ -169,7 +173,11 @@ fun TransactionDetailsScreen(
             verticalArrangement = Arrangement.spacedBy(Spacing.S3),
         ) {
             FinovaButton(text = stringResource(R.string.details_edit), onClick = { showEdit = true })
-            FinovaAccentOutlinedButton(text = stringResource(R.string.details_delete), onClick = { showDelete = true })
+            FinovaAccentOutlinedButton(text = stringResource(R.string.details_delete), onClick = {
+                // A split one-time income asks about its parts instead (iOS SplitDeleteAlert).
+                if (state.kind == SeriesKind.Simple && state.splitCount > 0) splitDelete = com.arthurrios.finova.domain.series.SeriesDeleteOption.ThisOnly
+                else showDelete = true
+            })
         }
     }
 
@@ -192,6 +200,7 @@ fun TransactionDetailsScreen(
             defaultRule = viewModel.defaultRule,
             editing = state.editRequest,
             cards = cards,
+            allowForeignAndCards = !viewModel.isWallet,
             onCreateCard = {
                 showEdit = false
                 onCreateCard()
@@ -275,6 +284,13 @@ fun TransactionDetailsScreen(
                 viewModel.delete(option)
             },
             onDismiss = { showDelete = false },
+        )
+    }
+    splitDelete?.let { option ->
+        com.arthurrios.finova.ui.wallets.SplitDeleteDialog(
+            onDeleteAll = { splitDelete = null; viewModel.deleteSplit(true, option) },
+            onDeleteIncomeOnly = { splitDelete = null; viewModel.deleteSplit(false, option) },
+            onDismiss = { splitDelete = null },
         )
     }
 }
@@ -641,6 +657,35 @@ private fun MoveToStatementSheet(
                         .padding(horizontal = Spacing.S6, vertical = Spacing.S4),
                 )
             }
+        }
+    }
+}
+
+/** "SPLIT ACROSS WALLETS": the main account's rest, then each part (iOS configureSplit). */
+@Composable
+private fun SplitCard(card: SplitCardUi, onOpen: (String) -> Unit) {
+    val money = { amount: Long, currency: String -> com.arthurrios.finova.ui.wallets.WalletText.money(amount, currency) }
+    val symbol = { currency: String -> com.arthurrios.finova.ui.fx.FxFormat.symbol(currency) }
+    com.arthurrios.finova.ui.wallets.WalletListCard(stringResource(R.string.wallet_split_details_header), null) {
+        com.arthurrios.finova.ui.wallets.WalletRow(
+            title = stringResource(R.string.wallet_balances_main) + " (" + symbol(card.mainCurrency) + ")",
+            subtitle = card.restInMainMinor?.let { "→ " + money(it, card.mainCurrency) } ?: stringResource(R.string.wallet_split_rest),
+            amount = money(card.restMinor, card.incomeCurrency),
+            iconText = symbol(card.mainCurrency),
+        )
+        card.parts.forEach { p ->
+            val details = listOfNotNull(
+                p.receivedMinor?.let { "→ " + money(it, p.walletCurrency) },
+                p.feeMinor.takeIf { it > 0 }?.let { stringResource(R.string.wallet_split_fee_line, money(it, p.walletCurrency)) },
+            )
+            com.arthurrios.finova.ui.wallets.WalletRow(
+                title = p.walletName + " (" + symbol(p.walletCurrency) + ")",
+                subtitle = details.joinToString(" · ").ifEmpty { null },
+                amount = money(p.sourceMinor, card.incomeCurrency),
+                iconText = symbol(p.walletCurrency),
+                chevron = p.entryUuid != null,
+                onClick = p.entryUuid?.let { uuid -> { onOpen(uuid) } },
+            )
         }
     }
 }

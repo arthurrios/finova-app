@@ -8,6 +8,9 @@ import com.arthurrios.finova.ui.coachmarks.coachMarkFill
 import com.arthurrios.finova.ui.coachmarks.coachMarkTarget
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.arthurrios.finova.ui.theme.CornerRadius
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
@@ -101,7 +104,15 @@ import java.time.format.DateTimeFormatter
 enum class AddMode { Normal, Recurring, Installments }
 
 /** What the sheet hands back on Save. */
-data class AddTransactionRequest(val draft: TransactionDraft, val mode: AddMode, val installments: Int)
+data class AddTransactionRequest(
+    val draft: TransactionDraft,
+    val mode: AddMode,
+    val installments: Int,
+    /** An income's parts in wallets ("Split across wallets"); null: leave the saved parts alone. */
+    val split: List<com.arthurrios.finova.domain.wallet.IncomeSplitPart>? = null,
+    /** True once the user changed the parts in this sheet. */
+    val splitEdited: Boolean = false,
+)
 
 // Display only, in the user's own order (en_US 12/20/2026, pt_BR 20/12/2026).
 private val DateFormat: DateTimeFormatter get() = com.arthurrios.finova.ui.format.LocaleDates.numericDate()
@@ -124,6 +135,8 @@ fun AddTransactionSheet(
     cards: List<CreditCard> = emptyList(),
     /** "Create Card" when there is none yet: the sheet closes and the card form opens. */
     onCreateCard: () -> Unit = {},
+    /** False for a wallet entry (2.0): it is already in its own currency and never on a card. */
+    allowForeignAndCards: Boolean = true,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val focusManager = LocalFocusManager.current
@@ -170,7 +183,7 @@ fun AddTransactionSheet(
     var showManualRate by rememberSaveable { mutableStateOf(false) }
     var defaultsVersion by remember { mutableStateOf(0) }
     val isForeign = selectedCurrency != currencyCode
-    val fxAvailable = type == TransactionType.Income && mode != AddMode.Installments && FxCurrency.isAvailable(currencyCode)
+    val fxAvailable = allowForeignAndCards && type == TransactionType.Income && mode != AddMode.Installments && FxCurrency.isAvailable(currencyCode)
     /** A row's own difference and fee when editing it; otherwise the defaults saved for [code]. */
     fun selectCurrency(code: String) {
         selectedCurrency = code
@@ -189,6 +202,26 @@ fun AddTransactionSheet(
         if (selectedCurrency != currencyCode) fx.latest(selectedCurrency)
     }
     val card = cards.firstOrNull { it.id == cardId }?.takeIf { payWithCard && isExpense }
+
+    // Split across wallets (2.0): an income's parts, in the income's currency. Port of the iOS split row.
+    val walletService = remember { context.appContainer.wallets }
+    var hasWallets by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { hasWallets = walletService.wallets().isNotEmpty() }
+    var splitParts by remember { mutableStateOf(editing?.split ?: emptyList()) }
+    var splitTouched by remember { mutableStateOf(!editing?.split.isNullOrEmpty()) }
+    var splitEdited by remember { mutableStateOf(false) }
+    var showSplit by remember { mutableStateOf(false) }
+    val splitAvailable = allowForeignAndCards && hasWallets && type == TransactionType.Income &&
+        (if (editing != null) editing.mode != AddMode.Installments else mode == AddMode.Normal)
+    val splitIncome = com.arthurrios.finova.domain.wallet.SplitIncome(
+        currency = selectedCurrency,
+        sourceMinor = amount,
+        rateMicros = if (!isForeign) null else editingForeign?.takeIf { it.currency == selectedCurrency }?.rateMicros
+            ?: manualRate ?: fx.cachedLatest(selectedCurrency)?.rateMicros,
+        date = date ?: LocalDate.now(),
+    )
+    val splitRest = com.arthurrios.finova.ui.wallets.splitRemainder(splitIncome, splitParts)
+    val splitInvalid = splitAvailable && splitParts.isNotEmpty() && splitRest < 0
 
     val installmentCount = installments.toIntOrNull() ?: 0
     val titleError = showErrors && title.isBlank()
@@ -379,6 +412,18 @@ fun AddTransactionSheet(
                 )
             }
 
+            AnimatedVisibility(visible = splitAvailable) {
+                SplitRow(
+                    summary = if (splitParts.isEmpty()) null
+                    else stringResource(R.string.wallet_split_summary, com.arthurrios.finova.ui.wallets.WalletText.money(splitRest, splitIncome.currency)),
+                    invalid = splitInvalid,
+                    onClick = {
+                        closeKeyboard()
+                        showSplit = true
+                    },
+                )
+            }
+
             TransactionTypeSelector(
                 selected = type,
                 onSelect = {
@@ -388,7 +433,7 @@ fun AddTransactionSheet(
                 modifier = Modifier.coachMarkTarget(CoachMarkTarget.TransactionType),
             )
 
-            AnimatedVisibility(visible = isExpense) {
+            AnimatedVisibility(visible = isExpense && allowForeignAndCards) {
                 PaymentMethodSection(
                     payWithCard = payWithCard,
                     cards = cards,
@@ -419,6 +464,8 @@ fun AddTransactionSheet(
                     val valid = title.isNotBlank() && category != null && amount > 0 && date != null &&
                         (mode != AddMode.Installments || installmentCount >= 2)
                     if (!valid) return@FinovaButton
+                    // Parts larger than the income: the row shows the rest in red and nothing is saved.
+                    if (splitInvalid) return@FinovaButton
                     val chosenType = type ?: run {
                         showTypeAlert = true
                         return@FinovaButton
@@ -461,6 +508,8 @@ fun AddTransactionSheet(
                             ),
                             mode = mode,
                             installments = installmentCount,
+                            split = splitParts.takeIf { splitAvailable && splitTouched && chosenType == TransactionType.Income },
+                            splitEdited = splitEdited,
                         )
                     )
                 },
@@ -468,6 +517,21 @@ fun AddTransactionSheet(
             )
         }
     } }
+
+    if (showSplit) {
+        com.arthurrios.finova.ui.wallets.WalletSplitSheet(
+            service = walletService,
+            fx = fx,
+            income = splitIncome,
+            initialParts = splitParts,
+            onDone = { parts ->
+                if (parts != splitParts) splitEdited = true
+                splitParts = parts
+                splitTouched = true
+            },
+            onDismiss = { showSplit = false },
+        )
+    }
 
     if (showDatePicker) {
         val pickerState = rememberDatePickerState(
@@ -519,7 +583,7 @@ fun AddTransactionSheet(
 /** Normal / Recurring / Installments. iOS uses the system segmented control; this is Android's. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ModeSelector(mode: AddMode, onSelect: (AddMode) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
+internal fun ModeSelector(mode: AddMode, onSelect: (AddMode) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
     val labels = listOf(R.string.transaction_mode_normal, R.string.transaction_mode_recurring, R.string.transaction_mode_installments)
     SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth().height(Spacing.InputHeight)) {
         AddMode.entries.forEachIndexed { index, option ->
@@ -564,7 +628,7 @@ private fun CategoryField(selected: TransactionCategory?, isError: Boolean, onSe
 
 /** "Exact date ▾" under the date, opening a menu of the three rules (a UIMenu on iOS). */
 @Composable
-private fun BusinessDayRuleButton(rule: BusinessDayRule, onSelect: (BusinessDayRule) -> Unit, modifier: Modifier = Modifier) {
+internal fun BusinessDayRuleButton(rule: BusinessDayRule, onSelect: (BusinessDayRule) -> Unit, modifier: Modifier = Modifier) {
     var open by rememberSaveable { mutableStateOf(false) }
     Box(modifier) {
         Text(
@@ -685,5 +749,26 @@ private fun PaymentMethodSection(
                 }
             }
         }
+    }
+}
+
+/** "Split across wallets ›" and, with parts, what stays in the account the income was added to. */
+@Composable
+private fun SplitRow(summary: String?, invalid: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(CornerRadius.Large))
+            .border(1.dp, FinovaColors.Gray300, RoundedCornerShape(CornerRadius.Large))
+            .background(FinovaColors.Gray100)
+            .clickable(onClick = onClick)
+            .padding(horizontal = Spacing.S4, vertical = Spacing.S3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.wallet_split_row), style = FinovaType.TextSMBold, color = FinovaColors.Gray700)
+            if (summary != null) Text(summary, style = FinovaType.TextXS, color = if (invalid) FinovaColors.MainRed else FinovaColors.Gray500)
+        }
+        Icon(painterResource(R.drawable.ic_chevron_right), null, tint = FinovaColors.Gray400, modifier = Modifier.size(12.dp))
     }
 }

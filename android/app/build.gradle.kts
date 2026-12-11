@@ -101,6 +101,8 @@ kotlin {
     jvmToolchain(17)
 }
 
+android.sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
+
 ksp {
     // Room writes the schema here so later migrations can be checked against it.
     arg("room.schemaLocation", "$projectDir/schemas")
@@ -144,6 +146,8 @@ dependencies {
 
     testImplementation(libs.junit)
     // Device tests for code that needs real SQLite (backups).
+    // The Room migration test runs on a device (androidTest/WalletMigrationTest) against the exported schemas.
+    androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
 }

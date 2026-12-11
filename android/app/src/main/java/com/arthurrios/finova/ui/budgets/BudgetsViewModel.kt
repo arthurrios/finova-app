@@ -19,24 +19,29 @@ import java.time.YearMonth
 
 /** Port of BudgetsViewModel.swift plus the confirmations BudgetsViewController asks for. */
 class BudgetsViewModel(
-    private val repository: FinanceRepository,
+    /** The main account, or one wallet currency (2.0: a wallet's budgets use this same screen). */
+    private val source: BudgetsSource,
     private val settings: UserSettingsStore,
     initialMonth: YearMonth?,
-    /** "Budget follows income"; null in previews and tests. */
-    private val followIncome: com.arthurrios.finova.data.BudgetFollowsIncomeService? = null,
 ) : ViewModel() {
 
+    constructor(
+        repository: FinanceRepository,
+        settings: UserSettingsStore,
+        initialMonth: YearMonth?,
+        /** "Budget follows income"; null in previews and tests. */
+        followIncome: com.arthurrios.finova.data.BudgetFollowsIncomeService? = null,
+    ) : this(MainBudgetsSource(repository, settings, followIncome), settings, initialMonth)
+
     val followSettings: StateFlow<BudgetFollowsIncome.Settings> =
-        followIncome?.settings ?: MutableStateFlow(BudgetFollowsIncome.Settings())
+        source.followSettings.stateIn(viewModelScope, SharingStarted.Eagerly, source.currentFollow())
 
     /** Counted income per month, for each row's "80% of income" note. */
-    val incomeByMonth: StateFlow<Map<YearMonth, Long>> = repository.transactions
-        .map(BudgetFollowsIncome::incomeByMonth)
+    val incomeByMonth: StateFlow<Map<YearMonth, Long>> = source.incomeByMonth
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     init {
-        followIncome?.reload()
-        viewModelScope.launch { followIncome?.recompute(repository) }
+        viewModelScope.launch { source.start() }
     }
 
     /** Whether [month]'s budget is set from income right now. */
@@ -44,23 +49,18 @@ class BudgetsViewModel(
         BudgetFollowsIncome.follows(month, followSettings.value, incomeByMonth.value, YearMonth.now())
 
     fun enableFollow(includePastMonths: Boolean) {
-        val service = followIncome ?: return
-        viewModelScope.launch { service.enable(repository, followSettings.value.percent, includePastMonths) }
+        viewModelScope.launch { source.enableFollow(followSettings.value.percent, includePastMonths) }
     }
 
-    fun disableFollow() {
-        followIncome?.disable()
-    }
+    fun disableFollow() = source.disableFollow()
 
     fun setFollowPercent(percent: Int) {
-        val service = followIncome ?: return
-        viewModelScope.launch { service.setPercent(repository, percent) }
+        viewModelScope.launch { source.setFollowPercent(percent) }
     }
 
     /** A fixed month inside the range follows income again. */
     fun rejoin(month: YearMonth) {
-        val service = followIncome ?: return
-        viewModelScope.launch { service.optIn(repository, month) }
+        viewModelScope.launch { source.optIn(month) }
     }
 
     /** A month opted out while the switch is on, inside its range: it can rejoin instead of being deleted. */
@@ -70,14 +70,14 @@ class BudgetsViewModel(
     }
 
     /** A budget typed by hand while the switch is on keeps that month fixed. */
-    private fun keepFixed(months: Collection<YearMonth>) = followIncome?.optOut(months)
+    private fun keepFixed(months: Collection<YearMonth>) = source.optOut(months)
 
     /** Newest month first, as the iOS table lists them. */
-    val budgets: StateFlow<List<Budget>> = repository.budgets
+    val budgets: StateFlow<List<Budget>> = source.budgets
         .map { list -> list.sortedByDescending { it.month } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val currencyCode: String get() = settings.currencyCode
+    val currencyCode: String get() = source.currencyCode
 
     private val _valuesHidden = MutableStateFlow(settings.hideValues)
     val valuesHidden: StateFlow<Boolean> = _valuesHidden.asStateFlow()
@@ -97,7 +97,7 @@ class BudgetsViewModel(
             return false
         }
         keepFixed(listOf(month))
-        viewModelScope.launch { repository.setBudget(budget) }
+        viewModelScope.launch { source.setBudget(budget.month, budget.amount) }
         return true
     }
 
@@ -105,7 +105,7 @@ class BudgetsViewModel(
         val budget = _pendingOverwrite.value ?: return
         _pendingOverwrite.value = null
         keepFixed(listOf(budget.month))
-        viewModelScope.launch { repository.setBudget(budget) }
+        viewModelScope.launch { source.setBudget(budget.month, budget.amount) }
     }
 
     fun cancelOverwrite() {
@@ -149,18 +149,17 @@ class BudgetsViewModel(
     private fun writeRange(start: YearMonth, end: YearMonth, amount: Long, replaceExisting: Boolean) {
         val months = BudgetRange.monthsToWrite(budgets.value.map { it.month }, start, end, replaceExisting)
         keepFixed(months)
-        viewModelScope.launch { repository.setBudgets(months, amount) }
+        viewModelScope.launch { source.setBudgets(months, amount) }
     }
 
     /** What comes in during a month, which the guide offers as its budget. Zero with no month. */
-    fun incomeOf(month: YearMonth?): kotlinx.coroutines.flow.Flow<Long> =
-        repository.transactions.map { rows -> month?.let { BudgetSuggestion.monthlyIncome(rows, it) } ?: 0L }
+    fun incomeOf(month: YearMonth?): kotlinx.coroutines.flow.Flow<Long> = source.incomeOf(month)
 
     fun delete(month: YearMonth) {
         // Deleting a month that follows income keeps it empty: without the opt-out the next
         // recompute would write it straight back.
         if (follows(month)) keepFixed(listOf(month))
-        viewModelScope.launch { repository.deleteBudget(month) }
+        viewModelScope.launch { source.deleteBudget(month) }
     }
 
     fun toggleValues() {

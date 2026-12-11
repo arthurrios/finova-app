@@ -105,6 +105,63 @@ object DebugSeeder {
         )
     }
 
+    /**
+     * `--ez finova.debug.wallets true`: a US$ wallet and a € wallet with transfers, expenses, a
+     * repeating income, budgets and saved rates (today and each month close), so the Wallets and
+     * Budgets tabs can be checked offline. Only when there is no wallet yet. BRL main only.
+     */
+    suspend fun seedWallets(
+        wallets: com.arthurrios.finova.domain.wallet.WalletService,
+        fx: com.arthurrios.finova.data.fx.ForeignCurrencyService,
+        today: LocalDate = LocalDate.now(),
+    ) {
+        if (fx.appCurrency != "BRL" || wallets.hasWallets()) return
+        val now = System.currentTimeMillis() / 1000
+        val thisMonth = YearMonth.from(today)
+        val rates = mapOf("USD" to 5_420_000L, "EUR" to 6_150_000L)
+        for ((code, rate) in rates) {
+            fx.store.store(FxQuote(code, "BRL", today.toString(), rate, FxSource.Market, quotedAt = now), "latest", fetchedAt = now)
+            (1..6).forEach { back ->
+                val month = thisMonth.minusMonths(back.toLong())
+                val day = month.atEndOfMonth().toString()
+                val close = rate - back * 40_000L
+                fx.store.store(FxQuote(code, "BRL", day, close, FxSource.Market, quotedAt = now), "close:$day", fetchedAt = now)
+            }
+        }
+        val usd = wallets.createWallet("Dollar account", "USD", 300_00, thisMonth.minusMonths(5).atDay(1))
+        val eur = wallets.createWallet("Euro trip", "EUR", 0, thisMonth.minusMonths(2).atDay(1))
+        val main = com.arthurrios.finova.domain.wallet.WalletTransferSide.Main
+        val toUsd = com.arthurrios.finova.domain.wallet.WalletTransferSide.Of(usd.uuid)
+        val toEur = com.arthurrios.finova.domain.wallet.WalletTransferSide.Of(eur.uuid)
+        (5 downTo 0).forEach { back ->
+            val month = thisMonth.minusMonths(back.toLong())
+            wallets.transfer(main, toUsd, 2_000_00, 365_00 + back * 3_00L, month.atDay(3), marketRateMicros = rates.getValue("USD"))
+            listOf(
+                Triple("Coffee & lunch", TransactionCategory.Meals, 180_00L + back * 11_00),
+                Triple("Groceries", TransactionCategory.Groceries, 140_00L + (back % 3) * 25_00),
+                Triple("Spotify", TransactionCategory.Subscriptions, 11_99L),
+            ).forEachIndexed { i, (title, category, amount) ->
+                wallets.addEntry(usd.uuid, com.arthurrios.finova.domain.wallet.WalletEntryKind.Expense, amount, month.atDay(6 + i * 5), title, category.key)
+            }
+        }
+        wallets.addRecurring(
+            com.arthurrios.finova.domain.wallet.WalletService.SeriesDraft(
+                usd.uuid, com.arthurrios.finova.domain.wallet.WalletEntryKind.Income, 250_00, thisMonth.minusMonths(3).atDay(15),
+                title = "Freelance", category = TransactionCategory.Salary.key,
+            )
+        )
+        wallets.transfer(toUsd, main, 100_00, 538_00, thisMonth.atDay(2), marketRateMicros = rates.getValue("USD"))
+        (2 downTo 0).forEach { back ->
+            val month = thisMonth.minusMonths(back.toLong())
+            wallets.transfer(main, toEur, 1_500_00, 238_00, month.atDay(4), marketRateMicros = rates.getValue("EUR"))
+            wallets.addEntry(eur.uuid, com.arthurrios.finova.domain.wallet.WalletEntryKind.Expense, 95_00 + back * 20_00L, month.atDay(12), "Hotel", TransactionCategory.Travel.key)
+        }
+        wallets.setBudget("USD", thisMonth.minusMonths(5), 600_00)
+        wallets.setBudget("EUR", thisMonth.minusMonths(2), 200_00)
+        wallets.setAllocation("USD", thisMonth.minusMonths(5), TransactionCategory.Meals.key, 250_00)
+        wallets.setAllocation("USD", thisMonth.minusMonths(5), TransactionCategory.Groceries.key, 180_00)
+    }
+
     /** The demo custom category; same key as the iOS demo seed. */
     private val Pets = TransactionCategory.fromKey("custom_demo_pets")
 

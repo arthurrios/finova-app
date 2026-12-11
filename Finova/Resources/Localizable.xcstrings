@@ -22497,6 +22497,150 @@
         }
       }
     },
+    "wallet.income.estimateNote": {
+      "comment": "Income card note.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "≈ uses today's rate for income not received yet, or received with no rate kept."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "≈ usa a cotação de hoje para receitas ainda não recebidas, ou recebidas sem cotação guardada."
+          }
+        }
+      }
+    },
+    "wallet.income.missingRate": {
+      "comment": "Income card note. %@ = currency codes.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No rate for %@ right now. Its income shows in its own currency and is not in the total."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem cotação para %@ agora. A receita aparece na própria moeda e fica fora do total."
+          }
+        }
+      }
+    },
+    "wallet.income.next": {
+      "comment": "Accessibility: income card's right arrow.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next month"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próximo mês"
+          }
+        }
+      }
+    },
+    "wallet.income.noRateShort": {
+      "comment": "Income card row: the wallet's value in the main currency is unknown (offline).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no rate now"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sem cotação agora"
+          }
+        }
+      }
+    },
+    "wallet.income.previous": {
+      "comment": "Accessibility: income card's left arrow.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous month"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mês anterior"
+          }
+        }
+      }
+    },
+    "wallet.income.title": {
+      "comment": "Card title on the Wallets page: every account's income in one month.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Income this month"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receitas do mês"
+          }
+        }
+      }
+    },
+    "wallet.income.total": {
+      "comment": "Under the income total. %@ = main currency code.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All accounts, in %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas as contas, em %@"
+          }
+        }
+      }
+    },
+    "wallet.income.transfersNote": {
+      "comment": "Income card note.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfers between your accounts are not income. Fees and IOF are not taken off."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transferências entre suas contas não são receita. Taxas e IOF não são descontados."
+          }
+        }
+      }
+    },
     "wallet.intro.body1": {
       "comment": "Empty state.",
       "extractionState": "manual",

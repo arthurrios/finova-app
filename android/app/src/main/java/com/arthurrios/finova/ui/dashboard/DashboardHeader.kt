@@ -46,6 +46,8 @@ fun DashboardHeader(
     onNotifications: () -> Unit,
     modifier: Modifier = Modifier,
     avatar: androidx.compose.ui.graphics.ImageBitmap? = null,
+    /** The account chip (2.0), between the greeting and the bell. */
+    accountChip: @Composable () -> Unit = {},
 ) {
     Row(
         modifier = modifier
@@ -89,6 +91,7 @@ fun DashboardHeader(
                 }
             }
         }
+        accountChip()
         IconButton(onClick = onNotifications, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardNotifications)) {
             BadgedBox(
                 badge = {

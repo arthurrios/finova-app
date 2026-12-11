@@ -39,6 +39,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -346,10 +347,18 @@ internal fun BudgetStatusBar(used: Long, limit: Long, modifier: Modifier = Modif
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DaySlider(day: Int, daysInMonth: Int, todayInMonth: Int?, onDayChange: (Int) -> Unit) {
+internal fun DaySlider(
+    day: Int,
+    daysInMonth: Int,
+    todayInMonth: Int?,
+    onDayChange: (Int) -> Unit,
+    onChangeFinished: (() -> Unit)? = null,
+    stateText: String? = null,
+) {
     Slider(
         value = day.toFloat(),
         onValueChange = { onDayChange(it.roundToInt()) },
+        onValueChangeFinished = onChangeFinished,
         valueRange = 1f..daysInMonth.toFloat(),
         steps = (daysInMonth - 2).coerceAtLeast(0),
         thumb = {
@@ -368,7 +377,8 @@ private fun DaySlider(day: Int, daysInMonth: Int, todayInMonth: Int?, onDayChang
                 todayInMonth = todayInMonth,
             )
         },
-        modifier = Modifier.fillMaxWidth().height(40.dp),
+        modifier = Modifier.fillMaxWidth().height(40.dp)
+            .then(if (stateText != null) Modifier.semantics { stateDescription = stateText } else Modifier),
     )
 }
 
