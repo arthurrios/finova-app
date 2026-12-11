@@ -98,6 +98,10 @@ struct SyncRunOptions {
     /// Test hooks: act as if the app stopped after this many applied pages / sent batches.
     var stopAfterPages: Int?
     var stopAfterPushBatches: Int?
+    /// iOS is about to take the background time away (SyncBackgroundRunner). The run stops at the
+    /// next batch edge: a page is saved whole with its pull position, a sent batch is marked sent,
+    /// never half of either. The next run goes on from there.
+    var shouldStop: () -> Bool = { false }
 }
 
 struct SyncRunReport {
@@ -205,6 +209,11 @@ final class SyncSession {
             token = page.nextToken
             received += page.changes.count
             onProgress(.downloading(received: received))
+            if page.hasMore, options.shouldStop() {
+                // Nothing saved yet: the pull position stays, the next run fetches these again.
+                report.status = .interrupted
+                return report
+            }
         } while pages.last?.hasMore == true
         report.pulledPages = pages.count
         report.pulledChanges = received
@@ -273,7 +282,8 @@ final class SyncSession {
             report.changed.formUnion(pageChanged[index])
             saved += page.changes.count
             onProgress(.saving(saved: saved, total: received))
-            if !isLast, let stop = options.stopAfterPages, index + 1 >= stop {
+            let testStop = options.stopAfterPages.map { index + 1 >= $0 } ?? false
+            if !isLast, testStop || options.shouldStop() {
                 onApplied(report.changed)
                 report.status = .interrupted
                 return report
@@ -294,8 +304,8 @@ final class SyncSession {
             report.pushedChanges += batch.count
             onProgress(.sending(sent: report.pushedChanges, total: outbound.count))
             batchCount += 1
-            if let stop = options.stopAfterPushBatches, batchCount >= stop,
-               start + pushBatchSize < outbound.count {
+            let testStop = options.stopAfterPushBatches.map { batchCount >= $0 } ?? false
+            if testStop || options.shouldStop(), start + pushBatchSize < outbound.count {
                 endStage(\.send)
                 report.status = .interrupted
                 return report
@@ -306,7 +316,7 @@ final class SyncSession {
         // 6. iCloud sends a device its own uploads back once. Take them now, inside the upload
         //    step, so the next run does not show a second "Bringing your data" screen for records
         //    this device already has (real run, 2026-12-11: 5,247 of them after the first upload).
-        if report.pushedChanges > 0 {
+        if report.pushedChanges > 0, !options.shouldStop() {
             receivingOwnUploads = true
             defer { receivingOwnUploads = false }
             try takeOwnUploads(&report)

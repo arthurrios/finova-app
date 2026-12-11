@@ -57,7 +57,7 @@
 	     unfinished automatic run resumes later (processing task). -->
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>$(PRODUCT_BUNDLE_IDENTIFIER).sync.continued</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).sync.continued.*</string>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).sync.resume</string>
 	</array>
 	<key>NSSupportsLiveActivities</key>
