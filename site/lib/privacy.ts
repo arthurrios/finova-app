@@ -319,6 +319,8 @@ if (BANK_COUNT_LIVE) {
 // own iCloud (CloudKit private database) or Google Drive (app folder, drive.appdata), one place at a time; no
 // Nituva server; identity = Nituva login (Firebase uid), the Apple ID / Google account is storage only; a
 // "Plus until <date>" record may sit in the user's Drive space; turning sync off or ending Plus deletes nothing.
+// Arthur chose 2026-12-11: deleting the Nituva account MUST delete the sync copy (CloudKit zone / Drive space).
+// Not built yet on feature/cloud-sync df288930 (deleteSpace() runs only in the debug "wipe-cloud" command).
 // Lines this touches but that are NOT changed here (the lawyer must review them with this text):
 // section 1 ("stays on your device"), 2 ("stored only" + "no cloud sync yet"), 4 ("does not leave your device"),
 // 5 (Apple iCloud and Google Drive are not in the list), 6 (security of the cloud copy), 7 (the cloud copy is not
