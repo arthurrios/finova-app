@@ -75,6 +75,13 @@ enum SyncBackgroundPolicy {
         return nil
     }
 
+    /// A resume task has no screen. It may sync without a signed-in screen only when the app last
+    /// showed one (not the login, not a logout) and has not come to the front in this launch
+    /// without one (the splash may wait for Face ID).
+    static func resumeMayRun(inResumeTask: Bool, lastScreenWasSignedIn: Bool, screenShownWithoutSession: Bool) -> Bool {
+        inResumeTask && lastScreenWasSignedIn && !screenShownWithoutSession
+    }
+
     static func resumeIdentifier(permitted: [String], bundleID: String) -> String? {
         let id = "\(bundleID).sync.resume"
         return permitted.contains(id) ? id : nil
@@ -150,6 +157,17 @@ final class SyncBackgroundRunner: SyncActivityObserver {
     private var job: Job?
     /// Short holds that bridge the hop onto the sync queue (`hold`).
     private var holds: Set<Int> = []
+    private var lastUserPath = "none yet"
+    private var lastAutoPath = "none yet"
+
+    /// What kept the last runs alive, for the test panel: "continued started", "continued refused
+    /// (…)", "continued not started by iOS", "short", plus "+ resume" when a resume task was set.
+    /// The last user-started run and the last automatic run are kept apart: locking the phone
+    /// starts an automatic run right after the user's.
+    var lastPath: String { lock.withLock { "you started: \(lastUserPath); automatic: \(lastAutoPath)" } }
+    private func setPath(_ text: String, userStarted: Bool) {
+        lock.withLock { if userStarted { lastUserPath = text } else { lastAutoPath = text } }
+    }
 
     init(system: SyncBackgroundSystem, hub: SyncActivityHub = .shared) {
         self.system = system
@@ -181,15 +199,18 @@ final class SyncBackgroundRunner: SyncActivityObserver {
             // Without a continued task, the run must stop: iOS pauses the app now.
             self?.lock.withLock { if current.handle == nil { current.stop = true } }
         }
+        var path = "short"
         if SyncBackgroundPolicy.plan(userStarted: userStarted, continuedAvailable: system.continuedAvailable) == .continued {
             do {
                 try system.submitContinued(title: title, subtitle: "Starting") { [weak self] handle in
                     self?.attach(handle, to: current)
                 }
+                path = "continued submitted"
             } catch {
                 // iOS said no (busy, the app not in front, the key missing). The short time and the
                 // resume task still cover the run.
                 logWarning("[Sync] Continued task not started: \(error)")
+                path = "continued refused (\((error as NSError).domain) \((error as NSError).code))"
             }
         }
 
@@ -197,6 +218,9 @@ final class SyncBackgroundRunner: SyncActivityObserver {
 
         let handle: SyncContinuedTaskHandle? = lock.withLock {
             if current.stop { outcome.stoppedEarly = true }
+            if path == "continued submitted" {
+                path = current.handle == nil ? "continued not started by iOS" : "continued started"
+            }
             job = nil
             let handle = current.handle
             current.handle = nil
@@ -207,8 +231,15 @@ final class SyncBackgroundRunner: SyncActivityObserver {
             handle.complete(success: !outcome.failed && !outcome.stoppedEarly)
         }
         if SyncBackgroundPolicy.followUp(after: outcome) == .resume {
-            do { try system.scheduleResume() } catch { logWarning("[Sync] Resume task not scheduled: \(error)") }
+            do {
+                try system.scheduleResume()
+                path += " + resume"
+            } catch {
+                logWarning("[Sync] Resume task not scheduled: \(error)")
+                path += " + resume refused"
+            }
         }
+        setPath(path, userStarted: userStarted)
         system.endShortTask(shortToken)
         return outcome
     }

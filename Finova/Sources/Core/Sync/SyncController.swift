@@ -40,7 +40,10 @@ final class SyncController {
     var sessionOpen: Bool {
         get { sessionLock.withLock { _sessionOpen } }
         set {
-            sessionLock.withLock { _sessionOpen = newValue }
+            sessionLock.withLock {
+                _sessionOpen = newValue
+                if newValue { _screenShownWithoutSession = false }
+            }
             // Kept for a resume task that launches the app in the background: no screen there, so
             // it may run only if the app last showed a signed-in screen (not the login).
             defaults.set(newValue, forKey: sessionWasOpenKey)
@@ -54,6 +57,9 @@ final class SyncController {
     private let pausedKey = "debug.cloudSync.paused"
     private let testLoginPrefix = "sync-test"
     private let sessionWasOpenKey = "debug.cloudSync.sessionWasOpen"
+    /// The app came to the front in this launch while no signed-in screen showed (splash waiting
+    /// for Face ID, the login). A resume task must not run then. Guarded by `sessionLock`.
+    private var _screenShownWithoutSession = false
     /// True only inside a resume task run (`handleResumeTask`), on the sync queue.
     private var inResumeTask = false
     /// Keeps runs going after the app closes (SyncBackgroundRunner).
@@ -98,6 +104,14 @@ final class SyncController {
         let tasks = SystemSyncBackgroundTasks()
         backgroundTasks = tasks
         backgroundRunner = SyncBackgroundRunner(system: tasks)
+        // A launch in the background (resume task) may still connect a scene and call `start()`,
+        // so "a screen is up" is known only when the app really comes to the front.
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.sessionLock.withLock { if !self._sessionOpen { self._screenShownWithoutSession = true } }
+        }
     }
 
     // MARK: - Start
@@ -105,9 +119,6 @@ final class SyncController {
     /// Called once at launch. Starts the command channel; syncs only when the switch is on.
     func start() {
         guard commandTimer == nil else { return }
-        // A screen is up now: until it shows a signed-in screen again, a resume task must not run
-        // (the splash may still wait for Face ID).
-        if !sessionOpen { defaults.set(false, forKey: sessionWasOpenKey) }
         SyncLiveActivityObserver.shared.register()
         // Google Drive sync needs the Google account back after a launch (the access token).
         DriveRESTClient.restore()
@@ -247,7 +258,12 @@ final class SyncController {
     }
 
     /// A resume task has no screen: it may run when the app last showed a signed-in screen.
-    private var mayRunWithoutScreen: Bool { inResumeTask && defaults.bool(forKey: sessionWasOpenKey) }
+    private var mayRunWithoutScreen: Bool {
+        SyncBackgroundPolicy.resumeMayRun(
+            inResumeTask: inResumeTask,
+            lastScreenWasSignedIn: defaults.bool(forKey: sessionWasOpenKey),
+            screenShownWithoutSession: sessionLock.withLock { _screenShownWithoutSession })
+    }
 
     private func runOnce(reason: String) {
         guard isEnabled else { status = .off; return }
@@ -455,7 +471,7 @@ final class SyncController {
     func summary(done: @escaping (String) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
-            var text = "status \(self.status.rawValue)"
+            var text = "status \(self.status.rawValue), background \(self.backgroundRunner.lastPath)"
             if let account = self.testAccount() {
                 let store = DatabaseSyncStore(db: .shared, account: account)
                 let rows = self.dumpRows(store)
