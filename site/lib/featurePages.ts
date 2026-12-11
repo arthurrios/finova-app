@@ -209,7 +209,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'Como o Nituva resolve',
       steps: [
-        { visual: 'shot', shot: 'wallet-transfer', alt: 'Tela Nova transferência: R$ 5.000,00 da carteira Principal viram US$ 852,30 na Wise, com a cotação de mercado, a tarifa de 0,5% e a cotação usada.', title: 'Transfira com a sua cotação', body: 'Lance a transferência com o valor que saiu, o que chegou e a taxa. O Nituva guarda a sua cotação e mostra a do mercado do lado.' },
+        { visual: 'shot', shot: 'wallet-transfer', anim: 'transfer-type', alt: 'Tela Nova transferência: R$ 5.000,00 da carteira Principal viram US$ 852,30 na Wise, com a cotação de mercado, a tarifa de 0,5% e a cotação usada.', title: 'Transfira com a sua cotação', body: 'Lance a transferência com o valor que saiu, o que chegou e a taxa. O Nituva guarda a sua cotação e mostra a do mercado do lado.' },
         { visual: 'drawn', drawn: 'currencies', title: 'Um orçamento para cada moeda', body: 'Gastos em dólar saem do orçamento em dólar. Nada é convertido sem você pedir. O total em reais é só uma estimativa.' },
       ],
       extras: {
@@ -238,7 +238,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'How Nituva solves it',
       steps: [
-        { visual: 'shot', shot: 'wallet-transfer', alt: 'New transfer screen: $1,000.00 from Main becomes €912.40 in Wise, with the market rate, the 0.5% fee and the rate used.', title: 'Transfer at your own rate', body: 'Add the transfer with the amount sent, the amount received and the fee. Nituva keeps your rate and shows the market rate next to it.' },
+        { visual: 'shot', shot: 'wallet-transfer', anim: 'transfer-type', alt: 'New transfer screen: $1,000.00 from Main becomes €912.40 in Wise, with the market rate, the 0.5% fee and the rate used.', title: 'Transfer at your own rate', body: 'Add the transfer with the amount sent, the amount received and the fee. Nituva keeps your rate and shows the market rate next to it.' },
         { visual: 'drawn', drawn: 'currencies', title: 'One budget for each currency', body: 'Spending in euros comes out of the euro budget. Nothing is converted unless you ask. The total in dollars is only an estimate.' },
       ],
       extras: {
@@ -333,7 +333,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'Como o Nituva resolve',
       steps: [
-        { visual: 'shot', shot: 'category-new', alt: 'Tela Nova categoria: nome Pet, ícone de pata e a cor laranja escolhida.', title: 'Crie a categoria com nome, ícone e cor', body: 'Escolha entre 180 ícones, em grupos e com busca. A categoria nova aparece no topo da lista, acima das padrão.' },
+        { visual: 'shot', shot: 'category-new', anim: 'color-pick', alt: 'Tela Nova categoria: nome Pet, ícone de pata e a cor laranja escolhida.', title: 'Crie a categoria com nome, ícone e cor', body: 'Escolha entre 180 ícones, em grupos e com busca. A categoria nova aparece no topo da lista, acima das padrão.' },
         { visual: 'drawn', drawn: 'catuse', title: 'Use em tudo, como as padrão', body: 'Use a categoria nova nos lançamentos e nas alocações do orçamento. Agora o gasto com o gato tem um total só dele.' },
       ],
       extras: {
@@ -362,7 +362,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'How Nituva solves it',
       steps: [
-        { visual: 'shot', shot: 'category-new', alt: 'New category screen: the name Pets, a paw icon and the orange color picked.', title: 'Create a category with a name, icon and color', body: 'Pick from 180 icons, in groups and with search. The new category goes to the top of the list, above the default ones.' },
+        { visual: 'shot', shot: 'category-new', anim: 'color-pick', alt: 'New category screen: the name Pets, a paw icon and the orange color picked.', title: 'Create a category with a name, icon and color', body: 'Pick from 180 icons, in groups and with search. The new category goes to the top of the list, above the default ones.' },
         { visual: 'drawn', drawn: 'catuse', title: 'Use it everywhere, like the default ones', body: 'Use the new category in transactions and in budget allocations. Now the cats have a total of their own.' },
       ],
       extras: {

@@ -1,7 +1,8 @@
 'use client';
 import dynamic from 'next/dynamic';
-import { useRef } from 'react';
-import { useScroll } from 'motion/react';
+import { useEffect, useMemo, useRef } from 'react';
+import { useReducedMotion, useScroll } from 'motion/react';
+import { liveHidden, type HiddenControl } from './three/liveHidden';
 import type { Dict } from '@/lib/content';
 import { APP_STORE_URL } from '@/lib/content';
 import { MeshGradient, PALETTES } from './MeshGradient';
@@ -14,6 +15,22 @@ const PhoneCanvas = dynamic(() => import('./three/Phone3D').then((m) => m.PhoneC
 export function Download({ d, screen = 'installments' }: { d: Dict; screen?: string }) {
   const ref = useRef<HTMLElement>(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start end', 'end start'] });
+  // The 'hidden' screen plays once: amounts shown, the eye is tapped, they turn to dots.
+  const stage = useRef<HTMLDivElement>(null);
+  const control = useRef<HiddenControl>({ start: null });
+  const reduce = useReducedMotion();
+  const live = useMemo(() => (screen === 'hidden' ? { 0: liveHidden(d.lang, !!reduce, control.current) } : undefined), [screen, d.lang, reduce]);
+  useEffect(() => {
+    const el = stage.current;
+    if (!el || screen !== 'hidden') return;
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      io.disconnect();
+      control.current.start = performance.now();
+    }, { threshold: 0.6 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [screen]);
   return (
     <section className="download" ref={ref}>
       <MeshGradient {...PALETTES.bloom} speed={0.9} />
@@ -26,12 +43,13 @@ export function Download({ d, screen = 'installments' }: { d: Dict; screen?: str
             <span className="download-soon">{d.download.android}</span>
           </div>
         </div>
-        <div className="download-stage">
+        <div className="download-stage" ref={stage}>
           <Orbit className="download-orbit" />
           <PhoneCanvas
             className="download-canvas"
             screens={[`/screens/${d.lang}-${screen}.webp`]}
             screen={0}
+            live={live}
             progress={scrollYProgress}
             pose={(p) => ({ rx: 0.35 - p * 0.5, ry: 0.9 - p * 1.6, rz: -0.12 + p * 0.2, x: 0, y: 0.1 - p * 0.2, s: 1.05 })}
             tint="#F08BF2"

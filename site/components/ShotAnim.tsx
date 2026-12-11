@@ -11,7 +11,7 @@ import { Mark } from './Logo';
  * phone is half on screen. After the play, the cover layers are removed, so what is left is the
  * screenshot as it is (plus the reminder banner, which is part of the final picture).
  */
-export type ShotAnimName = 'pdf-check' | 'bars-grow' | 'reminder';
+export type ShotAnimName = 'pdf-check' | 'bars-grow' | 'reminder' | 'transfer-type' | 'color-pick';
 
 const W = 640;
 const H = 1391;
@@ -121,16 +121,98 @@ function Reminder({ lang }: { lang: 'pt' | 'en' }) {
   );
 }
 
+/* ---------- 4. Wallets: the two amounts are typed, then the app works out the rate used ---------- */
+// Right edge of each character of the amount (measured), so the text is shown one key at a time.
+type Field = { y: number; keys: number[] };
+type Transfer = { send: Field; recv: Field; fee: number[]; est: number[]; rate: number[] };
+const TRANSFER: Record<'pt' | 'en', Transfer> = {
+  pt: { send: { y: 337, keys: [100, 111, 116, 130, 143, 157, 161, 175, 189] }, recv: { y: 466, keys: [114, 126, 139, 152, 157, 171, 185] },
+    fee: [479, 616, 101, 30], est: [466, 666, 114, 30], rate: [405, 702, 175, 30] },
+  en: { send: { y: 337, keys: [86, 96, 101, 115, 128, 142, 146, 160, 174] }, recv: { y: 466, keys: [85, 97, 110, 123, 128, 141, 155] },
+    fee: [508, 616, 72, 30], est: [495, 666, 85, 30], rate: [447, 702, 133, 30] },
+};
+const KEY_MS = 110;
+const RECV_AT = 1350;
+const TRANSFER_LEN = 3000;
+
+function useClock(play: boolean) {
+  const [ms, setMs] = useState(0);
+  useEffect(() => {
+    if (!play) return;
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = (t: number) => { setMs(t - t0); raf = requestAnimationFrame(tick); };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [play]);
+  return ms;
+}
+
+function TypedField({ f, shown, caret }: { f: Field; shown: number; caret: boolean }) {
+  const left = f.keys[Math.min(shown, f.keys.length - 1)];
+  const done = shown >= f.keys.length - 1;
+  return (
+    <>
+      {!done && <span className="sa-type" style={box(left + (shown ? 2 : -3), f.y + 10, 236 - left, 48)} />}
+      {caret && <span className="sa-caret" style={box(left + (shown ? 3 : -2), f.y + 21, 2.5, 28)} />}
+    </>
+  );
+}
+
+function TransferType({ state, lang }: { state: State; lang: 'pt' | 'en' }) {
+  const ms = useClock(state === 'play');
+  if (state === 'final' || state === 'done') return null;
+  const t = TRANSFER[lang];
+  const sendN = Math.max(0, Math.floor(ms / KEY_MS) + (ms > 0 ? 1 : 0));
+  const recvN = ms < RECV_AT ? 0 : Math.floor((ms - RECV_AT) / KEY_MS) + 1;
+  const sendDone = sendN >= t.send.keys.length - 1;
+  const recvDone = recvN >= t.recv.keys.length - 1;
+  const cover = (b: number[], on: boolean, k: string) => <span key={k} className={`sa-sum ${on ? 'is-off' : ''}`} style={box(b[0], b[1], b[2], b[3])} />;
+  return (
+    <>
+      <TypedField f={t.send} shown={sendN} caret={ms < RECV_AT} />
+      <TypedField f={t.recv} shown={recvN} caret={ms >= RECV_AT && ms < RECV_AT + 900} />
+      {cover(t.fee, sendDone && ms > 950, 'fee')}
+      {cover(t.est, sendDone && ms > 1000, 'est')}
+      {cover(t.rate, recvDone && ms > RECV_AT + 760, 'rate')}
+      <span className={`sa-flash ${recvDone && ms > RECV_AT + 760 ? 'is-on' : ''}`} style={box(36, 698, 568, 38)} />
+    </>
+  );
+}
+
+/* ---------- 5. Categories: the colour moves from pink to orange, and the paw takes the new colour ---------- */
+// Dots measured on the 2.0 shot: unselected r 19; the picked one shrinks to r 17.5 inside a faint ring (r 22.5).
+const DOT_Y = 1084;
+const PINK_X = 81;
+const ORANGE_X = 200.5;
+const PICK_LEN = 1300;
+
+function ColorPick({ state }: { state: State }) {
+  if (state === 'final' || state === 'done') return null;
+  const d = 54;
+  return (
+    <>
+      <span className="sa-dot sa-dot-pink" style={box(PINK_X - d / 2, DOT_Y - d / 2, d, d)} />
+      <span className="sa-dot sa-dot-orange" style={box(ORANGE_X - d / 2, DOT_Y - d / 2, d, d)} />
+      <span className="sa-tap" style={box(ORANGE_X - 30, DOT_Y - 30, 60, 60)} />
+      <span className="sa-tint" style={box(272, 782, 96, 100)} />
+      <span className="sa-tint" style={box(56, 1175, 57, 57)} />
+    </>
+  );
+}
+
 export function ShotAnim({ name, lang }: { name: ShotAnimName; lang: 'pt' | 'en' }) {
   const ref = useRef<HTMLDivElement>(null);
-  const delay = name === 'pdf-check' ? 1300 : 250;
-  const length = name === 'pdf-check' ? PDF_LEN : name === 'bars-grow' ? BARS_LEN : 1200;
+  const delay = name === 'pdf-check' ? 1300 : name === 'color-pick' ? 700 : name === 'transfer-type' ? 500 : 250;
+  const length = { 'pdf-check': PDF_LEN, 'bars-grow': BARS_LEN, reminder: 1200, 'transfer-type': TRANSFER_LEN, 'color-pick': PICK_LEN }[name];
   const state = usePlayOnce(ref, delay, length);
   return (
     <div ref={ref} className={`sa sa-${name} is-${state}`} aria-hidden="true">
       {name === 'pdf-check' && <PdfCheck state={state} />}
       {name === 'bars-grow' && <BarsGrow state={state} lang={lang} />}
       {name === 'reminder' && <Reminder lang={lang} />}
+      {name === 'transfer-type' && <TransferType state={state} lang={lang} />}
+      {name === 'color-pick' && <ColorPick state={state} />}
     </div>
   );
 }

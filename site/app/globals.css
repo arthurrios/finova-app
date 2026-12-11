@@ -1200,4 +1200,22 @@ a.fm-item:hover { background: var(--gray100); }
 .sa-note-text b { font-weight: 700; }
 .sa-note-when { align-self: flex-start; margin-top: 3.6cqw; font-size: 2.8cqw; color: #8A8A8E; }
 .sa.is-armed .sa-note { transform: translateY(-140%); opacity: 0; }
+/* Wallet transfer: amounts typed key by key; the summary values appear once both are in. */
+.sa-type { position: absolute; background: #F0F0F0; }
+.sa-caret { position: absolute; background: #DA4BDD; border-radius: 1px; animation: sa-blink 1s steps(1) infinite; }
+@keyframes sa-blink { 50% { opacity: 0; } }
+.sa-sum { position: absolute; background: #F9FCF8; transition: opacity .35s ease; }
+.sa-sum.is-off { opacity: 0; }
+.sa-flash { position: absolute; border-radius: 1.6cqw; background: rgba(218, 75, 221, .12); opacity: 0; }
+.sa-flash.is-on { animation: sa-flash 1s ease-out; }
+@keyframes sa-flash { 0% { opacity: 0; } 25% { opacity: 1; } 100% { opacity: 0; } }
+/* New category: the pick moves from the pink dot to the orange one; the paw turns orange. */
+.sa-dot { position: absolute; border-radius: 50%; transition: opacity .3s ease .1s; }
+.sa-dot-pink { background: radial-gradient(circle closest-side, #DA4ADD 0 64.5%, #FDFFFD 66.5% 82%, rgba(218, 74, 221, .38) 83.5% 87.5%, #FDFFFD 89%); }
+.sa-dot-orange { background: radial-gradient(circle closest-side, #C2420B 0 69%, #FDFFFD 71%); }
+.sa-tap { position: absolute; border-radius: 50%; background: rgba(15, 15, 15, .12); opacity: 0; transform: scale(.4); }
+.sa-tint { position: absolute; background: #DA4BDD; mix-blend-mode: color; transition: opacity .35s ease .15s; }
+.sa-color-pick.is-play .sa-dot, .sa-color-pick.is-play .sa-tint { opacity: 0; }
+.sa-color-pick.is-play .sa-tap { animation: sa-tap .5s ease-out; }
+@keyframes sa-tap { 0% { opacity: 1; transform: scale(.4); } 100% { opacity: 0; transform: scale(1.25); } }
 @media (prefers-reduced-motion: reduce) { .sa > * { transition: none !important; animation: none !important; } }
