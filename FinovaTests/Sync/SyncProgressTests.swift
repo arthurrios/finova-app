@@ -28,6 +28,22 @@ final class SyncProgressTests: XCTestCase {
         XCTAssertNil(presenter.handle(.finished))
     }
 
+    /// On Google Drive the screen names Google Drive, never iCloud.
+    func testOnGoogleDriveTheTextsNameGoogleDrive() {
+        var presenter = SyncProgressPresenter(place: "Google Drive")
+        let shown = [
+            presenter.handle(.started(firstSync: true)),
+            presenter.handle(.downloading(received: 3)),
+            presenter.handle(.sending(sent: 1, total: 2)),
+        ].compactMap { $0 }
+        XCTAssertEqual(shown.count, 3)
+        for display in shown {
+            XCTAssertFalse(display.title.contains("iCloud"), display.title)
+            XCTAssertFalse(display.detail.contains("iCloud"), display.detail)
+        }
+        XCTAssertTrue(shown[0].title.contains("Google Drive"), shown[0].title)
+    }
+
     func testASmallDayToDaySyncNeverShowsTheScreen() {
         var presenter = SyncProgressPresenter()
         XCTAssertNil(presenter.handle(.started(firstSync: false)))

@@ -242,7 +242,7 @@ final class SyncController {
                 self?.afterApply(changed, db: db)
             }
             // The run and CloudKit's fetch callbacks report from different threads.
-            var presenter = SyncProgressPresenter()
+            var presenter = SyncProgressPresenter(place: cloud.placeName)
             var toast = SyncToastTracker()
             let presenterLock = NSLock()
             let showProgress: (SyncProgress) -> Void = { progress in
@@ -285,7 +285,7 @@ final class SyncController {
                 lastError = "Another device deleted \(report.deletesAwaitingConfirmation) items. A backup was taken. Send `confirm-deletes` to apply."
             case .accountMismatch:
                 status = .accountMismatch
-                lastError = "This iCloud sync space belongs to another Nituva account. Nothing was read or sent."
+                lastError = "This \(cloud.placeName) sync space belongs to another Nituva account. Nothing was read or sent."
             }
             if !store.skippedRows.isEmpty {
                 lastError = "Skipped \(store.skippedRows.count) rows: " +

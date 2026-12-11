@@ -24,6 +24,15 @@ struct SyncProgressDisplay: Equatable {
 struct SyncProgressPresenter {
     private(set) var firstSync = false
     private(set) var visible = false
+    /// The sync place the texts name: "iCloud" or "Google Drive". The texts say "iCloud"; it is
+    /// swapped for the place in every language ("ao iCloud" -> "ao Google Drive" reads right too).
+    var place = "iCloud"
+
+    init(place: String = "iCloud") { self.place = place }
+
+    private func text(_ key: String) -> String {
+        key.localized.replacingOccurrences(of: "iCloud", with: place)
+    }
 
     /// The screen for this step, or nil when no screen shows.
     mutating func handle(_ progress: SyncProgress) -> SyncProgressDisplay? {
@@ -33,12 +42,12 @@ struct SyncProgressPresenter {
             visible = first
             // "Connecting", not "Bringing": a device that only has data to save would see a
             // download title first (real run, 2026-12-11).
-            return visible ? display(title: "sync.progress.startTitle", detail: "sync.progress.checking".localized) : nil
+            return visible ? display(title: "sync.progress.startTitle", detail: text("sync.progress.checking")) : nil
         case .downloading(let received):
             showIfNeeded(incoming: received)
             guard visible else { return nil }
             if received == 0 {
-                return display(title: "sync.progress.startTitle", detail: "sync.progress.checking".localized)
+                return display(title: "sync.progress.startTitle", detail: text("sync.progress.checking"))
             }
             return counted(title: "sync.progress.title", format: "sync.progress.received".localized, count: received, total: nil)
         case .saving(let saved, let total):
@@ -59,7 +68,7 @@ struct SyncProgressPresenter {
     }
 
     private func display(title: String, detail: String) -> SyncProgressDisplay {
-        SyncProgressDisplay(title: title.localized, detail: detail, fraction: nil)
+        SyncProgressDisplay(title: text(title), detail: detail, fraction: nil)
     }
 
     private func display(title: String, count: Int, of total: Int) -> SyncProgressDisplay {
@@ -82,7 +91,7 @@ struct SyncProgressPresenter {
             suffix.replaceSubrange(range, with: Self.number(total))
         }
         return SyncProgressDisplay(
-            title: title.localized,
+            title: text(title),
             detail: prefix + Self.number(count) + suffix,
             fraction: nil,
             count: count, countPrefix: prefix, countSuffix: suffix)
