@@ -105,7 +105,7 @@ final class SyncController {
     private func makeCloud(_ place: SyncPlace, account: String) -> any SyncTransport {
         switch place {
         case .drive: return DriveSyncCloud(api: DriveRESTClient(), space: account, device: DBHelper.shared.syncDeviceId)
-        case .icloud: return CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared))
+        case .icloud: return CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared), account: account)
         }
     }
 
@@ -504,6 +504,19 @@ final class SyncController {
                 logWarning("[Sync] The \(cloud.placeName) space was deleted; sending every row to it again")
                 try store.markAllForResend()
                 cloud.clearFlags()
+            }
+            // Each login has its own iCloud zone (2026-12-11). A login that synced into another zone
+            // before (the shared "FinovaSync") sends every row to its own zone once and reads it
+            // from the start. Nothing is deleted anywhere.
+            if let icloud = cloud as? CloudKitSyncCloud {
+                let zoneKey = "debug.cloudSync.icloudZone.\(account)"
+                if defaults.string(forKey: zoneKey) != icloud.zoneName {
+                    if store.firstPullDone || store.pullToken != nil {
+                        logWarning("[Sync] iCloud space is now per login (\(icloud.zoneName)); sending every row to it")
+                        try store.markAllForResend()
+                    }
+                    defaults.set(icloud.zoneName, forKey: zoneKey)
+                }
             }
             let clock = HybridLogicalClockGenerator(device: db.syncDeviceId)
             if let local = store.currentLocalClock() { clock.observe(local) }
@@ -1119,7 +1132,7 @@ final class SyncController {
         let store = DatabaseSyncStore(db: .shared, account: account)
         let rows = dumpRows(store)
         var icloud = "unknown"
-        if let status = try? CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared)).accountStatus() {
+        if let status = try? CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared), account: account).accountStatus() {
             icloud = status == .available ? "available" : "not available (\(status.rawValue))"
         }
         let dump: [String: Any] = [
@@ -1162,7 +1175,7 @@ final class SyncController {
                 let token = DatabaseSyncStore(db: .shared, account: account, place: .drive).pullToken ?? "none"
                 return (true, "\(try drive.fileSummary())\nread up to: \(token)")
             }
-            let records = try CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared)).allRecords()
+            let records = try CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared), account: account).allRecords()
             let rows = records.sorted { ($0.table, $0.id) < ($1.table, $1.id) }.map {
                 Self.json(table: $0.table, id: $0.id, row: SyncRowState(values: $0.values, clocks: $0.clocks))
             }

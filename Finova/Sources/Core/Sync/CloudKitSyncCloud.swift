@@ -21,6 +21,7 @@
 //
 
 import CloudKit
+import CryptoKit
 import Foundation
 
 enum CloudKitSyncError: Error, CustomStringConvertible {
@@ -43,6 +44,13 @@ enum CloudKitSyncError: Error, CustomStringConvertible {
 enum SyncCloudRecordFormat {
     static let containerId = "iCloud.com.arthurrios.FinanceApp.sync"
     static let zoneName = "FinovaSync"
+
+    /// Each login has its own zone (Arthur, 2026-12-11: "own space per login"): a test login and a
+    /// real login on one iCloud account never share rows. The uid is hashed, not stored in the name.
+    static func zoneName(account: String) -> String {
+        let digest = SHA256.hash(data: Data(account.utf8)).map { String(format: "%02x", $0) }.joined()
+        return "\(zoneName)-\(digest.prefix(16))"
+    }
     static let rowType = "SyncRow"
     static let ownerType = "SyncOwner"
     static let ownerName = "owner"
@@ -92,7 +100,9 @@ enum SyncCloudRecordFormat {
 final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Sendable {
     private let container: CKContainer
     private let database: CKDatabase
-    private let zoneID = CKRecordZone.ID(zoneName: SyncCloudRecordFormat.zoneName)
+    private let zoneID: CKRecordZone.ID
+    /// This login's zone name: other zones in the same iCloud database are never read or written.
+    var zoneName: String { zoneID.zoneName }
     private let systemFields: SyncSystemFieldsCache
 
     private let lock = NSLock()
@@ -122,7 +132,8 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
     /// The iCloud account changed or signed out. Sync stops; local data stays (case C20).
     private(set) var accountChanged = false
 
-    init(systemFields: SyncSystemFieldsCache) {
+    init(systemFields: SyncSystemFieldsCache, account: String) {
+        zoneID = CKRecordZone.ID(zoneName: SyncCloudRecordFormat.zoneName(account: account))
         container = CKContainer(identifier: SyncCloudRecordFormat.containerId)
         database = container.privateCloudDatabase
         self.systemFields = systemFields
@@ -260,7 +271,7 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
     func deleteZone() throws {
         _ = try wait { try await self.database.modifyRecordZones(saving: [], deleting: [self.zoneID]) }
         lock.withLock { engine = nil; engineToken = nil }
-        systemFields.removeAll()
+        systemFields.removeAll(zone: zoneID)
     }
 
     // MARK: - Engine
@@ -293,7 +304,8 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
     func pull(after token: String?, limit: Int) throws -> SyncPullPage {
         let engine = engine(for: token)
         lock.withLock { fetched = []; fetchProblems = [] }
-        try wait { try await engine.fetchChanges() }
+        // Only this login's zone: another login's zone in the same iCloud is never fetched.
+        try wait { try await engine.fetchChanges(.init(scope: .zoneIDs([self.zoneID]))) }
         return lock.withLock {
             if !fetchProblems.isEmpty { logError("[Sync] CloudKit fetch: \(fetchProblems.joined(separator: "; "))") }
             let next = latestToken ?? token ?? ""
@@ -395,7 +407,7 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         case .fetchedDatabaseChanges(let changes):
             if changes.deletions.contains(where: { $0.zoneID == zoneID }) {
                 lock.withLock { zoneWasDeleted = true }
-                systemFields.removeAll()
+                systemFields.removeAll(zone: zoneID)
             }
 
         case .fetchedRecordZoneChanges(let changes):
@@ -403,7 +415,9 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
             var problems: [String] = []
             for modification in changes.modifications {
                 let record = modification.record
-                guard record.recordType == SyncCloudRecordFormat.rowType else { continue }
+                // Another login's zone (fetch scope already limits this; never trust it alone).
+                guard record.recordID.zoneID == zoneID,
+                      record.recordType == SyncCloudRecordFormat.rowType else { continue }
                 systemFields.save(record)
                 guard let (table, id) = SyncCloudRecordFormat.split(recordName: record.recordID.recordName),
                       let payload = record.encryptedValues["payload"] as? String,
@@ -501,37 +515,44 @@ final class SyncSystemFieldsCache: @unchecked Sendable {
 
     init(db: DBHelper) {
         self.db = db
+        // Keys are "zone|record" since each login has its own zone: a record name alone matched the
+        // copy in another zone. Rows from before carry no zone and are dropped (only a cache).
         db.runStatement("""
             CREATE TABLE IF NOT EXISTS SyncCloudRecords (
                 name TEXT PRIMARY KEY NOT NULL,
                 system_fields TEXT NOT NULL
             ) WITHOUT ROWID;
             """, [])
+        db.runStatement("DELETE FROM SyncCloudRecords WHERE instr(name, '|') = 0;", [])
     }
+
+    private static func key(_ id: CKRecord.ID) -> String { "\(id.zoneID.zoneName)|\(id.recordName)" }
 
     func save(_ record: CKRecord) {
         let coder = NSKeyedArchiver(requiringSecureCoding: true)
         record.encodeSystemFields(with: coder)
         coder.finishEncoding()
         db.runStatement("INSERT OR REPLACE INTO SyncCloudRecords (name, system_fields) VALUES (?, ?);",
-                        [record.recordID.recordName, coder.encodedData.base64EncodedString()])
+                        [Self.key(record.recordID), coder.encodedData.base64EncodedString()])
     }
 
     func record(for id: CKRecord.ID) -> CKRecord? {
-        guard let text = db.queryRows("SELECT system_fields FROM SyncCloudRecords WHERE name = ?;", [id.recordName])
+        guard let text = db.queryRows("SELECT system_fields FROM SyncCloudRecords WHERE name = ?;", [Self.key(id)])
                 .first?["system_fields"] as? String,
               let data = Data(base64Encoded: text),
               let coder = try? NSKeyedUnarchiver(forReadingFrom: data) else { return nil }
         coder.requiresSecureCoding = true
         defer { coder.finishDecoding() }
-        return CKRecord(coder: coder)
+        guard let record = CKRecord(coder: coder), record.recordID == id else { return nil }
+        return record
     }
 
     func remove(_ id: CKRecord.ID) {
-        db.runStatement("DELETE FROM SyncCloudRecords WHERE name = ?;", [id.recordName])
+        db.runStatement("DELETE FROM SyncCloudRecords WHERE name = ?;", [Self.key(id)])
     }
 
-    func removeAll() {
-        db.runStatement("DELETE FROM SyncCloudRecords;", [])
+    func removeAll(zone: CKRecordZone.ID) {
+        db.runStatement("DELETE FROM SyncCloudRecords WHERE substr(name, 1, ?) = ?;",
+                        [zone.zoneName.count + 1, zone.zoneName + "|"])
     }
 }

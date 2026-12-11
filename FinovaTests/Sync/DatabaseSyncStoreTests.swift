@@ -7,6 +7,7 @@
 //  No network. Every test uses its own throw-away files.
 //
 
+import CloudKit
 import XCTest
 @testable import Finova
 
@@ -405,6 +406,33 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertEqual(value(b, "title", uuid: food) as? String, "Food")
         _ = try a.sync(cloud)
         XCTAssertEqual(a.scalar(live, [rent, food]) as? Int, 2, "still all there after a second round")
+    }
+
+    /// Own iCloud space per login (2026-12-11): a test login and a real login get different zones.
+    func testEachLoginHasItsOwnICloudZone() {
+        let test = SyncCloudRecordFormat.zoneName(account: "sync-test-uid")
+        let real = SyncCloudRecordFormat.zoneName(account: "real-uid")
+        XCTAssertNotEqual(test, real)
+        XCTAssertEqual(test, SyncCloudRecordFormat.zoneName(account: "sync-test-uid"), "stable")
+        XCTAssertTrue(test.hasPrefix("FinovaSync-"))
+        XCTAssertFalse(test.contains("sync-test-uid"), "the uid is not in the name")
+    }
+
+    /// The saved change tag of a record in one login's zone is never used for the same record name in
+    /// another login's zone (the cached record carries its zone; saving it would write there).
+    func testTheChangeTagCacheKeepsZonesApart() {
+        let cache = SyncSystemFieldsCache(db: a.db)
+        let zoneA = CKRecordZone.ID(zoneName: SyncCloudRecordFormat.zoneName(account: "a"))
+        let zoneB = CKRecordZone.ID(zoneName: SyncCloudRecordFormat.zoneName(account: "b"))
+        let inA = CKRecord.ID(recordName: "transactions.X", zoneID: zoneA)
+        let inB = CKRecord.ID(recordName: "transactions.X", zoneID: zoneB)
+        cache.save(CKRecord(recordType: SyncCloudRecordFormat.rowType, recordID: inA))
+        XCTAssertEqual(cache.record(for: inA)?.recordID, inA)
+        XCTAssertNil(cache.record(for: inB), "zone B never gets zone A's copy")
+        cache.removeAll(zone: zoneB)
+        XCTAssertNotNil(cache.record(for: inA), "clearing zone B keeps zone A")
+        cache.removeAll(zone: zoneA)
+        XCTAssertNil(cache.record(for: inA))
     }
 
     func testRowsFromBeforeSyncAreSentAfterTheFirstPull() throws {

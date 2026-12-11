@@ -24,7 +24,9 @@ protocol CloudSyncService: AnyObject {
 }
 
 extension SyncController: CloudSyncService {
-    var connectedPlaces: [SyncPlace] { places }
+    /// With sync off, no cloud shows as connected: the list keeps iCloud as its default pick, and
+    /// the screen showed "waiting for the first sync" with no Connect button (real app, 2026-12-11).
+    var connectedPlaces: [SyncPlace] { isEnabled ? places : [] }
     var cloudHealth: [SyncPlace: SyncCloudHealth] { healthSnapshot }
     var driveAccountEmail: String? { DriveRESTClient.connectedEmail }
     var activityBoard: SyncActivityBoard { SyncActivityHub.shared.board }
