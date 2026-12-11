@@ -144,16 +144,38 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         return min(max(ck.retryAfterSeconds ?? 5, 1), 60)
     }
 
+    /// Waiting done in this run, shared by every call: the budget is per run, not per call.
+    private var throttleWaited: TimeInterval = 0
+    /// Asked between waits: false (sync turned off, signed out) ends the wait at once.
+    var shouldKeepWaiting: () -> Bool = { true }
+
+    /// Starts a run's wait budget. The controller calls it before each run.
+    func beginRun() { lock.withLock { throttleWaited = 0 } }
+
+    /// Sleeps `delay` within the run's budget, in 1 s steps so a stop is seen quickly.
+    /// False when the budget is spent or the run should stop: the caller gives up, and the next run
+    /// goes on where this one ended (every saved record stays saved).
+    private func throttleSleep(_ delay: TimeInterval) -> Bool {
+        let allowed = lock.withLock { throttleWaited + delay <= Self.throttleBudget }
+        guard allowed, shouldKeepWaiting() else { return false }
+        var left = delay
+        while left > 0 {
+            Thread.sleep(forTimeInterval: min(1, left))
+            left -= 1
+            if !shouldKeepWaiting() { return false }
+        }
+        lock.withLock { throttleWaited += delay }
+        return true
+    }
+
     private func wait<T>(_ work: @escaping @Sendable () async throws -> T) throws -> T {
-        var waited: TimeInterval = 0
         while true {
             do {
                 return try waitOnce(work)
             } catch {
-                guard let delay = Self.throttleDelay(error), waited + delay <= Self.throttleBudget else { throw error }
-                logWarning("[Sync] iCloud asked to wait \(Int(delay)) s; trying again")
-                Thread.sleep(forTimeInterval: delay)
-                waited += delay
+                guard let delay = Self.throttleDelay(error) else { throw error }
+                logWarning("[Sync] iCloud asked to wait \(Int(delay)) s")
+                guard throttleSleep(delay) else { throw error }
             }
         }
     }
@@ -288,7 +310,6 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         // A conflict puts the record back in the queue with the merged copy; try a few times.
         // A record iCloud refused with "slow down" goes back too: wait, then send again.
         var conflictRounds = 0
-        var waited: TimeInterval = 0
         while conflictRounds < 4 {
             lock.withLock { throttledFor = 0 }
             try wait { try await engine.sendChanges() }
@@ -297,10 +318,9 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
             })
             if pending.isDisjoint(with: ids) { break }
             let delay = lock.withLock { throttledFor }
-            if delay > 0, waited + delay <= Self.throttleBudget {
-                logWarning("[Sync] iCloud asked to wait \(Int(delay)) s on some records; sending them again")
-                Thread.sleep(forTimeInterval: delay)
-                waited += delay
+            if delay > 0 {
+                logWarning("[Sync] iCloud asked to wait \(Int(delay)) s on some records")
+                guard throttleSleep(delay) else { break }
             } else {
                 conflictRounds += 1
             }

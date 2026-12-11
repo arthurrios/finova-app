@@ -174,6 +174,13 @@ final class SyncController {
         let db = DBHelper.shared
         let cloud = self.cloud ?? CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: db))
         self.cloud = cloud
+        // One wait budget per run; a wait for iCloud ends early when sync is turned off, paused,
+        // or the app shows its login screen.
+        cloud.beginRun()
+        cloud.shouldKeepWaiting = { [weak self] in
+            guard let self else { return false }
+            return self.isEnabled && !self.isPaused && self.sessionOpen
+        }
         status = .working
         do {
             guard try cloud.accountStatus() == .available else {
@@ -484,13 +491,14 @@ final class SyncController {
         return (true, "\(added) rows")
     }
 
-    /// Debug only: removes this test account's synced rows and their sync state from THIS device,
-    /// after a backup, without writing a delete clock (so nothing is sent as a delete).
-    /// Keeps the test account's data and forgets everything about syncing it: clocks, cloud
-    /// records, pull token. With the cloud wiped too, the next run is a device's very first upload.
+    /// Debug only: keeps the test account's data and forgets everything about syncing it: clocks,
+    /// cloud records, pull token. With the cloud wiped too, the next run is a device's very first
+    /// upload. SyncExtraFields and SyncCloudRecords have no account column; only test logins sync,
+    /// so on a test device they hold only test-account rows (wipeLocal clears them the same way).
     private func forgetSync() -> (Bool, String) {
         guard let account = testAccount() else { return (false, "not a test login") }
         guard !isEnabled else { return (false, "turn sync off first") }
+        guard BackupService.shared.createBackup(tag: "pre-forget-sync") != nil else { return (false, "backup failed") }
         let db = DBHelper.shared
         do {
             try db.inTransaction {
@@ -507,9 +515,11 @@ final class SyncController {
             return (false, "\(error)")
         }
         cloud = nil
-        return (true, "sync state of the test account forgotten (data kept)")
+        return (true, "sync state of the test account forgotten (data kept, backup taken)")
     }
 
+    /// Debug only: removes this test account's synced rows and their sync state from THIS device,
+    /// after a backup, without writing a delete clock (so nothing is sent as a delete).
     private func wipeLocal() -> (Bool, String) {
         guard let account = testAccount() else { return (false, "not a test login") }
         guard BackupService.shared.createBackup(tag: "pre-wipe-local") != nil else { return (false, "backup failed") }
