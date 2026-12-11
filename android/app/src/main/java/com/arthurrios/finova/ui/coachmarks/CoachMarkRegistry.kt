@@ -87,7 +87,10 @@ class CoachMarkRegistry(
 
     override fun find(target: CoachMarkTarget): MarkRect? {
         val top = topScreen
-        val width = topLayer?.width?.toFloat() ?: return null
+        val layer = topLayer ?: return null
+        val width = layer.width.toFloat()
+        // Rectangles are in screen pixels. A split-screen or freeform window does not start at x 0.
+        val left = IntArray(2).also(layer::getLocationOnScreen)[0].toFloat()
         return entries.asSequence()
             .filter { it.target == target && it.screen === top }
             .mapNotNull { entry ->
@@ -96,9 +99,9 @@ class CoachMarkRegistry(
                 val size = coordinates.size
                 MarkRect(origin.x, origin.y, origin.x + size.width, origin.y + size.height)
             }
-            .filter { CoachMarkLayout.isAcross(it, width) }
+            .filter { CoachMarkLayout.isAcross(it, width, windowLeft = left) }
             // A pager holds one copy per month: take the one most of which is on screen.
-            .maxByOrNull { minOf(it.right, width) - maxOf(it.left, 0f) }
+            .maxByOrNull { minOf(it.right, left + width) - maxOf(it.left, left) }
     }
 
     override fun isFilled(target: CoachMarkTarget): Boolean = fills[target]?.invoke() == true

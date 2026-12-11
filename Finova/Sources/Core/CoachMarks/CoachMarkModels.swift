@@ -149,6 +149,9 @@ struct CoachMarkStep: Equatable {
     /// The text says this save happened. Shown only if it really fired in this run; else `neutralTextKey`.
     var claimsEvent: CoachMarkEvent?
     var neutralTextKey: String?
+    /// The whole form around the target. Its touches reach the app too, so a field left empty can
+    /// still be filled on a later step, such as when Save refuses it.
+    var touchArea: CoachMarkTarget?
 
     var isAction: Bool {
         if case .action = kind { return true }

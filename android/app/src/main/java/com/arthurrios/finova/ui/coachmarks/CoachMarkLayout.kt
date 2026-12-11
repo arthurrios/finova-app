@@ -51,9 +51,15 @@ object CoachMarkLayout {
         if (roomBelow >= cardHeight) return at(hole.bottom + gap)
         if (roomAbove >= cardHeight) return at(hole.top - gap - cardHeight)
         // A hole taller than the free space, such as a full form. Over its top is the least harmful
-        // place, but not while the user is typing into it.
+        // place, but not while the user is typing into it. On a step that waits for a tap the card
+        // then offers Got it, which clears it: see [coversHole].
         return if (keyboardTop == null) at(top) else null
     }
+
+    /** The card sits on the hole, so the part of the target under it cannot be touched. */
+    fun coversHole(card: MarkRect?, hole: MarkRect?): Boolean =
+        card != null && hole != null &&
+            card.left < hole.right && hole.left < card.right && card.top < hole.bottom && hole.top < card.bottom
 
     /**
      * A round control gets a round hole: width and height within this of each other.
@@ -71,9 +77,9 @@ object CoachMarkLayout {
      * holds one copy per month, side by side, and the one to the side is not the one the user sees.
      * Vertical distance never rules it out, because a scroll brings it into view.
      */
-    fun isAcross(target: MarkRect, windowWidth: Float): Boolean {
+    fun isAcross(target: MarkRect, windowWidth: Float, windowLeft: Float = 0f): Boolean {
         if (target.width <= 0f || target.height <= 0f) return false
-        val across = minOf(target.right, windowWidth) - maxOf(target.left, 0f)
+        val across = minOf(target.right, windowLeft + windowWidth) - maxOf(target.left, windowLeft)
         return across >= target.width * MIN_ACROSS_FRACTION
     }
 }
@@ -91,6 +97,12 @@ enum class CoachMarkTouchRoute {
 }
 
 object CoachMarkTouch {
+    /**
+     * [area] is the whole form on a form step: the ring stays on one field, but every field and the
+     * form's own scrolling stay reachable, so a Save that finds an empty field can be put right.
+     * Between steps nothing is ours: the old card is gone and the next target may already be up, and
+     * the user's tap on it must not be lost.
+     */
     fun route(
         x: Float,
         y: Float,
@@ -98,10 +110,13 @@ object CoachMarkTouch {
         card: MarkRect?,
         hole: MarkRect?,
         isHoleTouchable: Boolean,
+        area: MarkRect? = null,
+        isBetweenSteps: Boolean = false,
     ): CoachMarkTouchRoute = when {
-        !isActive -> CoachMarkTouchRoute.Through
+        !isActive || isBetweenSteps -> CoachMarkTouchRoute.Through
         card != null && card.contains(x, y) -> CoachMarkTouchRoute.Card
         isHoleTouchable && hole != null && hole.contains(x, y) -> CoachMarkTouchRoute.Through
+        isHoleTouchable && area != null && area.contains(x, y) -> CoachMarkTouchRoute.Through
         else -> CoachMarkTouchRoute.Dim
     }
 }

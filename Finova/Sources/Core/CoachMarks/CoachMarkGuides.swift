@@ -79,19 +79,23 @@ enum CoachMarkGuides {
     /// user's own act: only a real save ends the form. Leaving the form goes back to `add`.
     private static func formSteps(
         _ guide: CoachMarkGuideID, fields: [(id: String, target: CoachMarkTarget)],
-        waitsForNext: Set<CoachMarkTarget> = [], save: CoachMarkTarget, until event: CoachMarkEvent
+        waitsForNext: Set<CoachMarkTarget> = [], save: CoachMarkTarget, until event: CoachMarkEvent,
+        area: CoachMarkTarget
     ) -> [CoachMarkStep] {
         let steps = fields.map { field in
-            CoachMarkStep(
+            var step = CoachMarkStep(
                 id: field.id, target: field.target, textKey: key(guide, field.id), kind: .info,
                 returnTo: "add", ownsKeyboard: true,
                 triedBy: waitsForNext.contains(field.target) ? nil : .event(.fieldFilled(field.target)))
+            step.touchArea = area
+            return step
         }
-        return steps + [
-            CoachMarkStep(
-                id: "save", target: save, textKey: key(guide, "save"),
-                kind: .action(until: .event(event)), returnTo: "add", ownsKeyboard: true),
-        ]
+        // Save refuses an empty field, and Next lets the user pass one: every field stays reachable.
+        var saveStep = CoachMarkStep(
+            id: "save", target: save, textKey: key(guide, "save"),
+            kind: .action(until: .event(event)), returnTo: "add", ownsKeyboard: true)
+        saveStep.touchArea = area
+        return steps + [saveStep]
     }
 
     private static func transactionForm(_ guide: CoachMarkGuideID) -> [CoachMarkStep] {
@@ -102,7 +106,7 @@ enum CoachMarkGuides {
                 ("amount", .transactionAmount), ("date", .transactionDate),
                 ("dateRule", .transactionDateRule), ("type", .transactionType),
             ],
-            save: .transactionSave, until: .transactionSaved)
+            save: .transactionSave, until: .transactionSaved, area: .transactionSheet)
     }
 
     /// The `+` button adds a transaction only on the card's month face, so any guide that needs that
@@ -166,7 +170,7 @@ enum CoachMarkGuides {
                 ],
                 // Turning this on opens more options, which moving on would hide.
                 waitsForNext: [.allocationRecurring],
-                save: .allocationSave, until: .allocationSaved)
+                save: .allocationSave, until: .allocationSaved, area: .allocationSheet)
             steps.append(info(guide, "note", .dashboardAllocations, optional: true))
         }
         // The chain ends here, so this is where a new user learns the guides have not gone away.
@@ -232,7 +236,7 @@ enum CoachMarkGuides {
                     ("closingDay", .addCardClosingDay), ("dueDay", .addCardDueDay),
                     ("limit", .addCardLimit),
                 ],
-                save: .addCardSave, until: .creditCardSaved)
+                save: .addCardSave, until: .creditCardSaved, area: .addCardForm)
             var note = info(guide, "note", .creditCardsList, optional: true)
             note.claimsEvent = .creditCardSaved
             note.neutralTextKey = key(guide, "noteNeutral")

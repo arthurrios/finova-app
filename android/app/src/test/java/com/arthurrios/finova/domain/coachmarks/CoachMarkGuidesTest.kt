@@ -43,6 +43,21 @@ class CoachMarkGuidesTest {
 
     // Replay -----------------------------------------------------------------------------------
 
+    @Test fun everyFormStepKeepsItsWholeFormReachable() {
+        // Save refuses an empty field, so the user must be able to reach every field on the Save step.
+        val forms = mapOf(
+            CoachMarkGuideId.SalaryAndExpenses to Target.TransactionSheet,
+            CoachMarkGuideId.FirstTransaction to Target.TransactionSheet,
+            CoachMarkGuideId.Allocations to Target.AllocationSheet,
+            CoachMarkGuideId.CreditCard to Target.AddCardForm,
+        )
+        for ((guide, form) in forms) {
+            val formSteps = steps(guide, withBudget).filter { it.returnTo == "add" }
+            assertTrue(guide.name, formSteps.any { it.id == "save" })
+            formSteps.forEach { assertEquals("${guide.name}.${it.id}", form, it.touchArea) }
+        }
+    }
+
     @Test fun withExistingDataAGuideShowsNotesOnlyAndNeverOpensAForm() {
         CoachMarkGuideId.entries.forEach { guide ->
             val list = steps(guide, everything)

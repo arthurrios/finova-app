@@ -360,6 +360,13 @@ final class CoachMarkCenter {
             return present(hole: nil, in: window)
         }
         guard let view = CoachMarkTargetResolver.find(target, in: top.navigationController?.view ?? top.view, within: window) else {
+            // A picker opened from the form, such as the category list, covers it for a while. The
+            // form is still open: wait for it like for an alert, never go back to `+`.
+            if Self.waitsUnderPicker(step, formIsUnderneath: isForm(of: step, under: top, in: window)) {
+                stepStartedAt = Date()
+                missingSince = nil
+                return suspend()
+            }
             return handleMissingTarget(of: step, session: &session, in: window)
         }
 
@@ -481,6 +488,21 @@ final class CoachMarkCenter {
         return CoachMarkTargetResolver.topViewController(from: window.rootViewController) is UIAlertController
     }
 
+    static func waitsUnderPicker(_ step: CoachMarkStep, formIsUnderneath: Bool) -> Bool {
+        step.touchArea != nil && step.returnTo != nil && formIsUnderneath
+    }
+
+    /// True when a screen on top was presented over the step's form, and the form is still there.
+    private func isForm(of step: CoachMarkStep, under top: UIViewController, in window: UIWindow) -> Bool {
+        guard let area = step.touchArea else { return false }
+        var presenter = top.presentingViewController
+        while let screen = presenter {
+            if CoachMarkTargetResolver.find(area, in: screen.view, within: window) != nil { return true }
+            presenter = screen.presentingViewController
+        }
+        return false
+    }
+
     private func isTransitioning(_ top: UIViewController) -> Bool {
         top.transitionCoordinator != nil || top.navigationController?.transitionCoordinator != nil
     }
@@ -524,11 +546,16 @@ final class CoachMarkCenter {
 
         guard let overlayWindow = makeOverlayWindowIfNeeded(for: window) else { return }
         let overlay = overlayWindow.overlay
+        // The hole is in the app window's space. A rotation, an iPad window resize or the Duo
+        // opening changes that window; the overlay must still lie exactly on top of it.
+        if overlayWindow.frame != window.frame { overlayWindow.frame = window.frame }
+        let area = touchAreaRect(for: session.step, in: window)
 
         if isShowingStep {
             overlay.show(
                 hole: hole, touchable: true, keyboardTop: keyboardTop, animated: false,
-                plain: session.step.isPlain, pulsing: session.step.isAction)
+                plain: session.step.isPlain, pulsing: session.step.isAction, area: area,
+                waitsForTap: session.step.isAction)
             return
         }
 
@@ -541,7 +568,8 @@ final class CoachMarkCenter {
         overlayWindow.isHidden = false
         overlay.show(
             hole: hole, touchable: true, keyboardTop: keyboardTop, animated: wasVisible,
-            plain: session.step.isPlain, pulsing: session.step.isAction)
+            plain: session.step.isPlain, pulsing: session.step.isAction, area: area,
+            waitsForTap: session.step.isAction)
 
         if wasVisible {
             crossfadeBubble(overlay)
@@ -554,6 +582,15 @@ final class CoachMarkCenter {
             }
         }
         announce(session, overlay: overlay)
+    }
+
+    /// The form around a form step's field, in window coordinates.
+    private func touchAreaRect(for step: CoachMarkStep, in window: UIWindow) -> CGRect? {
+        guard let area = step.touchArea,
+              let top = CoachMarkTargetResolver.topViewController(from: window.rootViewController),
+              let view = CoachMarkTargetResolver.find(area, in: top.navigationController?.view ?? top.view, within: window)
+        else { return nil }
+        return view.convert(view.bounds, to: window).intersection(window.bounds)
     }
 
     private func crossfadeBubble(_ overlay: CoachMarkOverlayView) {

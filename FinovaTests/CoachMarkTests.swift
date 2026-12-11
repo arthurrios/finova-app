@@ -323,6 +323,21 @@ final class CoachMarkGuideTests: XCTestCase {
 
     // MARK: - Text
 
+    func testEveryFormStepKeepsItsWholeFormReachable() {
+        // Save refuses an empty field, so the user must be able to reach every field on the Save step.
+        let forms: [(CoachMarkGuideID, CoachMarkTarget)] = [
+            (.salaryAndExpenses, .transactionSheet), (.firstTransaction, .transactionSheet),
+            (.allocations, .allocationSheet), (.creditCard, .addCardForm),
+        ]
+        for (guide, form) in forms {
+            let steps = CoachMarkGuides.steps(
+                for: guide, facts: CoachMarkFacts(hasAnyBudget: true, hasBudgetThisMonth: true), mode: .replay)
+                .filter { $0.returnTo == "add" }
+            XCTAssertTrue(steps.contains { $0.id == "save" }, "\(guide)")
+            for step in steps { XCTAssertEqual(step.touchArea, form, "\(guide).\(step.id)") }
+        }
+    }
+
     func testEveryStepHasTextInBothLanguages() throws {
         var keys = CoachMarkGuideID.allCases.flatMap { [$0.titleKey, $0.subtitleKey] }
         keys += ["next", "done", "stop", "start", "notNow", "gotIt"].map { "coachMarks.button.\($0)" }
@@ -593,6 +608,103 @@ final class CoachMarkOverlayTests: XCTestCase {
         XCTAssertFalse(hit === overlay)
     }
 
+    func testBetweenStepsEveryTouchGoesThroughSoTheFirstTapOnTheNextControlIsNotLost() {
+        let hole = CGRect(x: 170, y: 700, width: 60, height: 60)
+        let overlay = makeOverlay(hole: hole, touchable: true)
+        overlay.prepareForNextStep()
+
+        XCTAssertNil(overlay.hitTest(CGPoint(x: hole.midX, y: hole.midY), with: nil))
+        XCTAssertNil(overlay.hitTest(CGPoint(x: 20, y: 300), with: nil))
+
+        // The next mark landing makes the rule normal again.
+        overlay.show(hole: hole, touchable: true, keyboardTop: nil, animated: false)
+        XCTAssertTrue(overlay.hitTest(CGPoint(x: 20, y: 300), with: nil) === overlay)
+    }
+
+    func testAFormStepLetsEveryFieldOfItsFormTakeTouches() {
+        // The Save step rings Save, but a field Save refuses must still be reachable.
+        let save = CGRect(x: 16, y: 780, width: 370, height: 48)
+        let form = CGRect(x: 0, y: 300, width: 402, height: 574)
+        let overlay = CoachMarkOverlayView(frame: bounds)
+        overlay.isActive = true
+        overlay.show(
+            hole: save, touchable: true, keyboardTop: nil, animated: false, area: form, waitsForTap: true)
+        overlay.layoutIfNeeded()
+
+        let emptyField = CGPoint(x: 200, y: 420)
+        XCTAssertNil(overlay.hitTest(emptyField, with: nil))
+        XCTAssertNil(overlay.hitTest(CGPoint(x: save.midX, y: save.midY), with: nil))
+        XCTAssertTrue(overlay.hitTest(CGPoint(x: 200, y: 100), with: nil) === overlay)
+    }
+
+    private func makeTallActionOverlay() -> CoachMarkOverlayView {
+        // The budget form: taller than the room around it, and the step waits for the user's tap.
+        let form = CGRect(x: 16, y: 120, width: 370, height: 700)
+        let overlay = CoachMarkOverlayView(frame: bounds)
+        overlay.bubble.configure(
+            .init(caption: "Guide · 2/3", message: "Fill in the budget.", nextTitle: nil, stopTitle: "Stop",
+                  yourTurn: "Your turn"))
+        overlay.isActive = true
+        overlay.show(hole: form, touchable: true, keyboardTop: nil, animated: false, waitsForTap: true)
+        overlay.layoutIfNeeded()
+        return overlay
+    }
+
+    func testACardOnTopOfAnActionTargetOffersGotIt() {
+        let overlay = makeTallActionOverlay()
+        XCTAssertFalse(overlay.bubble.isHidden)
+        XCTAssertTrue(CoachMarkLayout.covers(overlay.bubble.frame, hole: overlay.hole))
+        XCTAssertEqual(overlay.bubble.nextButtonTitle, "coachMarks.button.gotIt".localized)
+    }
+
+    func testGotItHandsTheWholeTargetBackToTheUser() {
+        let overlay = makeTallActionOverlay()
+        // A point on the target that the card sits on.
+        let shared = overlay.bubble.frame.intersection(overlay.hole ?? .null)
+        XCTAssertFalse(shared.isNull)
+        let underCard = CGPoint(x: shared.midX, y: shared.midY)
+        XCTAssertNotNil(overlay.hitTest(underCard, with: nil))
+
+        overlay.dismissCard()
+        XCTAssertTrue(overlay.bubble.isHidden)
+        XCTAssertNil(overlay.hitTest(underCard, with: nil))
+    }
+
+    func testLayingOutTheGotItCardAgainDoesNotLoop() {
+        // Got it used to come off and go back on in each layout pass, and each change asked for one
+        // more pass: the app froze.
+        let overlay = makeTallActionOverlay()
+        overlay.setNeedsLayout()
+        overlay.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(overlay.bubble.nextButtonTitle, "coachMarks.button.gotIt".localized)
+        XCTAssertFalse(overlay.bubble.isHidden)
+    }
+
+    func testAnActionCardBesideItsTargetHasNoGotIt() {
+        let overlay = makeOverlay(hole: CGRect(x: 170, y: 700, width: 60, height: 60), touchable: true)
+        overlay.show(
+            hole: CGRect(x: 170, y: 700, width: 60, height: 60), touchable: true, keyboardTop: nil,
+            animated: false, waitsForTap: true)
+        XCTAssertFalse(CoachMarkLayout.covers(overlay.bubble.frame, hole: overlay.hole))
+        XCTAssertNil(overlay.bubble.nextButtonTitle)
+    }
+
+    func testTheOverlayWindowFollowsTheAppWindowSize() throws {
+        // Rotation, an iPad window resize or the Duo opening: the hole is in the app window's space.
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = CoachMarkOverlayWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 874, height: 402)
+        window.overlay.frame = window.bounds
+        let hole = CGRect(x: 700, y: 300, width: 60, height: 60)
+        window.overlay.isActive = true
+        window.overlay.show(hole: hole, touchable: true, keyboardTop: nil, animated: false)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        XCTAssertNil(window.hitTest(CGPoint(x: hole.midX, y: hole.midY), with: nil))
+    }
+
     func testAnInactiveOverlayNeverEatsATouch() {
         let overlay = makeOverlay(hole: nil, touchable: false)
         overlay.isActive = false
@@ -850,6 +962,20 @@ final class CoachMarkCenterTests: XCTestCase {
         XCTAssertEqual(response(1), .stepAside)
         XCTAssertEqual(response(3), .show)
         XCTAssertEqual(response(30), .show)
+    }
+
+    func testAPickerOpenedFromTheFormDoesNotSendTheGuideBackToPlus() throws {
+        let steps = CoachMarkGuides.steps(for: .salaryAndExpenses, facts: CoachMarkFacts(), mode: .replay)
+        let category = try XCTUnwrap(steps.first { $0.target == .transactionCategory })
+        let save = try XCTUnwrap(steps.first { $0.target == .transactionSave })
+        let plus = try XCTUnwrap(steps.first { $0.target == .dashboardAdd })
+
+        XCTAssertTrue(CoachMarkCenter.waitsUnderPicker(category, formIsUnderneath: true))
+        XCTAssertTrue(CoachMarkCenter.waitsUnderPicker(save, formIsUnderneath: true))
+        // The form was closed: go back to `+` as before.
+        XCTAssertFalse(CoachMarkCenter.waitsUnderPicker(save, formIsUnderneath: false))
+        // A step outside a form has nothing to wait for.
+        XCTAssertFalse(CoachMarkCenter.waitsUnderPicker(plus, formIsUnderneath: true))
     }
 
     func testStepsThatNeedTheirTargetStillGiveUpOnIt() throws {
