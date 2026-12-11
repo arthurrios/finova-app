@@ -338,11 +338,10 @@ final class ForeignCurrencyService {
     let rowsById = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let fresh = changes.filter { change in
       guard change.isLiveMove, let currency = rowsById[change.id]?.foreign.currency else { return true }
-      let fetchedAt = db.cachedFxRate(base: currency, quote: app, requested: "latest")?.fetchedAt
       return Self.rateMayReplace(
         lastAmountWriteMs: db.syncClockMs(table: "transactions", localTable: "Transactions",
                                           localId: change.id, field: "amount"),
-        rateFetchedAt: fetchedAt)
+        rateQuotedAt: latestByCurrency[currency].flatMap(quoteTime))
     }
     guard !fresh.isEmpty else { return }
     await MainActor.run { self.apply(fresh, latest: latestByCurrency) }
@@ -350,18 +349,25 @@ final class ForeignCurrencyService {
 
   /// Synced devices each fetch their own rate (real run, 2026-12-11): a device holding an older rate
   /// re-priced rows another device had just moved to a newer one, and the two kept overwriting each
-  /// other. A live move is allowed only with a rate fetched after the row's amount last changed,
-  /// on any device (the amount's sync clock). A row with no clock yet is free to move.
-  static func rateMayReplace(lastAmountWriteMs: Int64?, rateFetchedAt: Int?) -> Bool {
+  /// other. A live move is allowed only with a rate QUOTED after the row's amount last changed, on
+  /// any device (the amount's sync clock). The amount written then used a rate quoted no later than
+  /// that write, so a rate quoted before it can not be newer: a late fetch of an old quote (an ECB
+  /// fallback dated yesterday, a stale market quote) is refused. A row with no clock is free to move.
+  static func rateMayReplace(lastAmountWriteMs: Int64?, rateQuotedAt: Int?) -> Bool {
     guard let last = lastAmountWriteMs else { return true }
-    guard let fetched = rateFetchedAt else { return false }
-    return Int64(fetched) * 1000 > last
+    guard let quoted = rateQuotedAt else { return false }
+    return Int64(quoted) * 1000 > last
+  }
+
+  /// When a quote was made: the market's exact time, or an ECB day's local midnight.
+  func quoteTime(_ quote: FxQuote) -> Int? {
+    quote.quotedAt ?? FxDay.epoch(of: quote.date, calendar: calendar)
   }
 
   /// Foreign rows the pass may still change: live ones, plus any whose currency now equals the app's.
   private func pendingRows() -> [FxRowPlanner.Row] {
     let app = appCurrency
-    let transactions = TransactionRepository().fetchAllTransactions()
+    let transactions = TransactionRepository(db: db).fetchAllTransactions()
     return transactions.compactMap { tx in
       guard let id = tx.id, let fx = tx.foreign, !fx.isLocked || fx.currency == app else {
         return nil

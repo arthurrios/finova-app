@@ -14,17 +14,68 @@ final class FxSyncGuardTests: XCTestCase {
     func testARateFetchedBeforeTheLastAmountChangeNeverReplacesIt() {
         // The phone moved the row at 09:52:01 with a fresh rate; the Mac's rate was fetched 09:50.
         let phoneWrite: Int64 = 1_796_993_521_000
-        XCTAssertFalse(ForeignCurrencyService.rateMayReplace(lastAmountWriteMs: phoneWrite, rateFetchedAt: 1_796_993_400))
-        XCTAssertFalse(ForeignCurrencyService.rateMayReplace(lastAmountWriteMs: phoneWrite, rateFetchedAt: nil))
+        XCTAssertFalse(ForeignCurrencyService.rateMayReplace(lastAmountWriteMs: phoneWrite, rateQuotedAt: 1_796_993_400))
+        XCTAssertFalse(ForeignCurrencyService.rateMayReplace(lastAmountWriteMs: phoneWrite, rateQuotedAt: nil))
     }
 
     func testARateFetchedAfterTheLastAmountChangeMovesTheRow() {
         let phoneWrite: Int64 = 1_796_993_521_000
-        XCTAssertTrue(ForeignCurrencyService.rateMayReplace(lastAmountWriteMs: phoneWrite, rateFetchedAt: 1_796_993_600))
-        XCTAssertTrue(ForeignCurrencyService.rateMayReplace(lastAmountWriteMs: nil, rateFetchedAt: nil), "no clock: free to move")
+        XCTAssertTrue(ForeignCurrencyService.rateMayReplace(lastAmountWriteMs: phoneWrite, rateQuotedAt: 1_796_993_600))
+        XCTAssertTrue(ForeignCurrencyService.rateMayReplace(lastAmountWriteMs: nil, rateQuotedAt: nil), "no clock: free to move")
     }
 
     /// The lookup reads the amount clock the database trigger stamped when the row was saved.
+    func testALateFetchOfAnOldQuoteIsRefused() {
+        // Fetched after the phone's write, but quoted before it (an ECB rate dated yesterday).
+        let phoneWrite: Int64 = 1_796_993_521_000
+        XCTAssertFalse(ForeignCurrencyService.rateMayReplace(lastAmountWriteMs: phoneWrite, rateQuotedAt: 1_796_900_000))
+    }
+
+    // MARK: - The whole pass, on its own database
+
+    private final class FixedProvider: FxRateProvider {
+        var quote: FxQuote
+        init(_ quote: FxQuote) { self.quote = quote }
+        func latest(base: String, quote: String) async throws -> FxQuote { self.quote }
+        func historical(base: String, quote: String, day: String) async throws -> FxQuote { self.quote }
+    }
+
+    /// A live foreign row (paid in the future) re-priced by the pass: a quote made before the row's
+    /// last amount change leaves it alone; a quote made after it moves it.
+    func testThePassMovesALiveRowOnlyWithANewerQuote() async throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("FxPass-\(UUID().uuidString).sqlite")
+        defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path.path + suffix) } }
+        let db = DBHelper(path: path, syncDeviceId: "0000000e")
+        UIDUserDefaultsManager.shared.currentUserUID = "sync_\(UUID().uuidString)"
+        UserDefaults.standard.set(false, forKey: LegacySyncState.firstDownloadRunningKey)
+        TransactionRepository.invalidateCache()
+        defer { TransactionRepository.invalidateCache() }
+
+        let service = ForeignCurrencyService(provider: FixedProvider(FxQuote(base: "X", quote: "Y", date: "2026-12-11", rateMicros: 1)), db: db)
+        let foreignCode = service.appCurrency == "USD" ? "EUR" : "USD"
+        let model = TransactionTestFixtures.makeTransactionModel(
+            title: "Salary", amount: 500_000, type: "income",
+            dateTimestamp: Int(Date().timeIntervalSince1970) + 40 * 86_400)   // payday ahead: live
+        let id = try TransactionRepository(db: db).insertTransactionAndGetId(model)
+        let live = ForeignAmount(currency: foreignCode, amount: 100_000, rateMicros: nil, rateDate: nil, lockedAt: nil,
+                                 entryRateMicros: 5_000_000, entryRateDate: nil)
+        XCTAssertTrue(db.updateForeign(transactionId: id, foreign: live, amount: 500_000))
+        let amount = { db.queryRows("SELECT amount FROM Transactions WHERE id = ?;", [id]).first?["amount"] as? Int }
+        let now = Int(Date().timeIntervalSince1970)
+
+        // Quoted an hour ago, before the row's amount was written: refused.
+        let stale = FixedProvider(FxQuote(base: foreignCode, quote: service.appCurrency, date: "2026-12-11",
+                                          rateMicros: 6_000_000, source: .market, quotedAt: now - 3_600))
+        await ForeignCurrencyService(provider: stale, db: db).refresh(force: true)
+        XCTAssertEqual(amount(), 500_000, "an older quote must not re-price the row")
+
+        // Quoted after the write: the row moves.
+        let fresh = FixedProvider(FxQuote(base: foreignCode, quote: service.appCurrency, date: "2026-12-11",
+                                          rateMicros: 6_000_000, source: .market, quotedAt: now + 120))
+        await ForeignCurrencyService(provider: fresh, db: db).refresh(force: true)
+        XCTAssertNotEqual(amount(), 500_000, "a newer quote re-prices the row")
+    }
+
     func testTheAmountClockOfALocalRowIsFound() throws {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("FxGuard-\(UUID().uuidString).sqlite")
         defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path.path + suffix) } }
