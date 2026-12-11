@@ -92,6 +92,8 @@ struct SyncRunReport {
     var pulledChanges = 0
     var pulledPages = 0
     var pushedChanges = 0
+    /// This device's own records the cloud sent back right after the upload (step 6).
+    var ownUploadsReceived = 0
     /// Rows waiting for the user's answer (status `needsConfirmation`).
     var deletesAwaitingConfirmation = 0
     /// Rows an inbound change wrote. The follow-up jobs (notifications, caches) ran for them.
@@ -278,7 +280,51 @@ final class SyncSession {
             }
         }
         endStage(\.send)
+
+        // 6. iCloud sends a device its own uploads back once. Take them now, inside the upload
+        //    step, so the next run does not show a second "Bringing your data" screen for records
+        //    this device already has (real run, 2026-12-11: 5,247 of them after the first upload).
+        if report.pushedChanges > 0 {
+            receivingOwnUploads = true
+            defer { receivingOwnUploads = false }
+            try takeOwnUploads(&report)
+            endStage(\.send)
+        }
         return report
+    }
+
+    /// True while step 6 runs: its download is part of the upload, not news for the user.
+    private(set) var receivingOwnUploads = false
+
+    /// Pulls what the cloud holds after this run's upload and keeps only pages that change nothing
+    /// here (this device's own records). A page with any real change from another device is left
+    /// unsaved, so the next run takes it with every check (delete brake, backups, follow-up jobs).
+    private func takeOwnUploads(_ report: inout SyncRunReport) throws {
+        var token = store.pullToken
+        while true {
+            let page = try cloud.pull(after: token, limit: pageSize)
+            var writes: [SyncRowWrite] = []
+            for change in page.changes {
+                let key = SyncRowKey(table: change.table, id: change.id)
+                let local = store.row(key)
+                let outcome = SyncFieldMerge.merge(local: local, inbound: change)
+                if outcome.changesLocalRow || !outcome.resend.isEmpty || !outcome.stampAndResend.isEmpty
+                    || !outcome.rejected.isEmpty {
+                    return
+                }
+                if !outcome.adoptClock.isEmpty {
+                    let merged = SyncFieldMerge.applying(outcome, to: local, newClock: clock.next)
+                    writes.append(SyncRowWrite(key: key, row: merged, dirty: [], clean: []))
+                }
+            }
+            for change in page.changes {
+                for inboundClock in change.clocks.values { clock.observe(inboundClock) }
+            }
+            try store.commit(writes, pullToken: page.nextToken, firstPullDone: true)
+            report.ownUploadsReceived += page.changes.count
+            token = page.nextToken
+            if !page.hasMore { return }
+        }
     }
 
     /// After the user restored a backup and chose "All devices": the restored rows win everywhere.

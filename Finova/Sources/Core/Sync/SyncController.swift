@@ -218,7 +218,10 @@ final class SyncController {
                 }
             }
             session.onProgress = showProgress
-            cloud.onFetched = { received in showProgress(.downloading(received: received)) }
+            cloud.onFetched = { received in
+                // The cloud sending back this run's own upload is part of the upload: no download screen.
+                if !session.receivingOwnUploads { showProgress(.downloading(received: received)) }
+            }
             defer { cloud.onFetched = nil }
             var options = SyncRunOptions()
             options.confirmDeletes = confirmDeletesOnce
@@ -375,7 +378,7 @@ final class SyncController {
             lastReport = nil
             runNow(reason: "command")
             let numbers = lastReport.map {
-                ", \($0.status.rawValue), pulled \($0.pulledChanges), sent \($0.pushedChanges) (\($0.seconds.summary))"
+                ", \($0.status.rawValue), pulled \($0.pulledChanges), sent \($0.pushedChanges), own back \($0.ownUploadsReceived) (\($0.seconds.summary))"
             } ?? ", no run"
             return (status == .idle, (lastError ?? status.rawValue) + numbers)
         case "confirm-deletes":
@@ -539,8 +542,14 @@ final class SyncController {
         // The value the app reads (UserDefaults). The synced row is in the `settings` line; the
         // two must agree, so a test sees it when the copy to UserDefaults failed.
         let offset = UIDUserDefaultsManager.shared.getCurrentUserBalanceOffset()
+        // The balance the dashboard shows for today, and the start it counts from, so two devices
+        // can be compared as text (real run, 2026-12-11: same data, different balance on screen).
+        let start = UserDefaults.standard.object(forKey: BalanceHistoryStart.key(uid: account)) as? Int
+        let balance = TransactionLedgerService().balanceAsOf()
         var lines = ["all \(byTable.values.map(\.count).reduce(0, +)) rows, values fp \(Self.fingerprint(all))",
-                     "balanceOffset \(offset)"]
+                     "balanceOffset \(offset)",
+                     "balanceHistoryStart \(start.map(String.init) ?? "none")",
+                     "balanceToday \(balance)"]
         for table in byTable.keys.sorted() {
             lines.append("\(table) \(byTable[table]!.count) fp \(Self.fingerprint(byTable[table]!))")
         }

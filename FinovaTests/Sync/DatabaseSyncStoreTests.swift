@@ -41,6 +41,22 @@ final class MergingFakeCloud: SyncCloud {
     }
 }
 
+/// Runs `afterFirstPush` once, right after the first push: another device writes in between.
+final class EchoInterleavingCloud: SyncCloud {
+    let inner: MergingFakeCloud
+    var afterFirstPush: (() -> Void)?
+    init(inner: MergingFakeCloud) { self.inner = inner }
+    func accountMarker() throws -> String? { try inner.accountMarker() }
+    func claim(account: String) throws { try inner.claim(account: account) }
+    func push(_ changes: [SyncChange], from device: String) throws {
+        try inner.push(changes, from: device)
+        let hook = afterFirstPush
+        afterFirstPush = nil
+        hook?()
+    }
+    func pull(after token: String?, limit: Int) throws -> SyncPullPage { try inner.pull(after: token, limit: limit) }
+}
+
 final class DatabaseSyncStoreTests: XCTestCase {
     private final class Device {
         let db: DBHelper
@@ -392,6 +408,37 @@ final class DatabaseSyncStoreTests: XCTestCase {
             XCTAssertEqual(value(device, "amount", uuid: repriced) as? Int, 1_100)
         }
         XCTAssertEqual(dirty(a), 0)
+    }
+
+    /// The cloud sends a device its own upload back. The run that uploaded takes it right away, so
+    /// the next run has nothing to bring (no second "Bringing your data" screen).
+    func testTheUploadingRunTakesItsOwnUploadBack() throws {
+        _ = try addTransaction(on: a, title: "Rent")
+        _ = try addTransaction(on: a, title: "Gym")
+        let first = try a.sync(cloud)
+        XCTAssertEqual(first.pushedChanges, 2)
+        XCTAssertEqual(first.ownUploadsReceived, 2, "the echo is taken inside the upload")
+        let next = try a.sync(cloud)
+        XCTAssertEqual(next.pulledChanges, 0, "nothing left to bring")
+        XCTAssertEqual(dirty(a), 0)
+    }
+
+    /// A change from another device that lands between the upload and its echo is not taken by the
+    /// quiet pass: the next run takes it with every check.
+    func testAnotherDevicesChangeIsLeftForTheNextRun() throws {
+        _ = try b.sync(cloud)
+        let echoing = EchoInterleavingCloud(inner: cloud)
+        echoing.afterFirstPush = { [unowned self] in
+            _ = try? self.addTransaction(on: self.b, title: "From B")
+            _ = try? self.b.sync(self.cloud)
+        }
+        _ = try addTransaction(on: a, title: "From A")
+        let first = try a.sync(echoing)
+        XCTAssertEqual(first.ownUploadsReceived, 0, "a page with news is left alone")
+        XCTAssertNil(a.scalar("SELECT 1 FROM Transactions WHERE title = 'From B';"))
+        let next = try a.sync(cloud)
+        XCTAssertGreaterThan(next.pulledChanges, 0)
+        XCTAssertNotNil(a.scalar("SELECT 1 FROM Transactions WHERE title = 'From B';"), "the next run takes it")
     }
 
     /// A synced statement that looks empty here (its rows are still on their way, or never came) is
