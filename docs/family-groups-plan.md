@@ -86,10 +86,10 @@ Status: design for Arthur to pick from. No group sync code yet.
 - **Reuse:** the old screens on `release/v1.6.0-sync-family` (`Scenes/BudgetGroups`,
   `GroupDetails`, `InviteMember`, `MemberPermissions`, `GroupInvitation`, about 2,700 lines of
   views) and the ~100 `budgetGroups.*` / `groupDetails.*` strings. Their view models are rewritten.
-- **Ownership rule (kept):** a device never deletes or "repairs" a group row unless
-  `created_by_uid == me` or I am the owner. Edits of shared fields are allowed for all (that is
-  "all together"); delete is only for the creator or the owner. Automatic passes (duplicate
-  cleanup, generation repair) never touch rows I do not own.
+- **Ownership rule (updated, see 9.4):** edit and delete go by the member's switches (own rows or
+  everyone's rows), never by "I made it" alone. Never before the space's first full pull. Always
+  by zone + uuid. Automatic passes (duplicate cleanup, generation repair) need the
+  delete-everyone's switch for that kind.
 - **Hydration rule (kept):** no delete, no generated row, no repair in a space until that space's
   first full pull is done. Per space, stored in the database.
 - **Invite (iCloud):** owner taps Invite → Apple's share sheet (`UICloudSharingController`),
@@ -98,6 +98,9 @@ Status: design for Arthur to pick from. No group sync code yet.
 - **Invite (Drive):** owner types the member's Google e-mail → the app adds a writer permission
   → sends a link `nituva.app/join#<folderId>.<groupKey>`. The member opens it, signs in to
   Google, picks the folder once in the Picker.
+- **Space switcher (Arthur's pick, 2026-12-11):** at the top of the Dashboard. The title shows the
+  space ("Personal" or the group name) with a chevron. A tap opens a sheet: Personal, every group
+  (member count, iCloud or Drive), and "Create group". The tab bar does not change.
 - **Join:** the app accepts the share, does a **full pull of the group space** (progress screen
   if > 200 rows), then shows the group. Personal data is not touched.
 - **Leave (member):** backup → the app leaves the share → the group's rows are removed **from
