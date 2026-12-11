@@ -278,7 +278,10 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
             // Same page size as reading one by one: stop at the first file boundary at or past
             // `limit`. Files fetched but not used stay in the cache for the next page.
             for (entry, data) in zip(batch, contents) {
-                if !changes.isEmpty, changes.count >= limit { waiting = true; break read }
+                // Never between two files with the same number: the read position would pass the
+                // second one, and the next page would skip it.
+                let sameNumberAsLast = applied[entry.device] == entry.seq
+                if !changes.isEmpty, changes.count >= limit, !sameNumberAsLast { waiting = true; break read }
                 changes += try Self.decodeLines(data, name: entry.file.name)
                 applied[entry.device] = entry.seq
                 start += 1
@@ -352,12 +355,11 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
 
     private func nextFileNumber() throws -> Int {
         let own = try api.list(properties: ["space": space, "kind": "changes", "device": device])
-        let numbers = own.compactMap { $0.appProperties?["seq"].flatMap(Int.init) }
-        // No file of this device at all: the space was emptied, so numbering starts over (as before;
-        // a kept high number would leave a new reader waiting for file 1 forever).
-        guard let highest = numbers.max() else { return 1 }
-        // The list can miss the newest files; the number this device kept never goes back.
-        return max(highest + 1, seqStore?.load() ?? 0)
+        let listed = (own.compactMap { $0.appProperties?["seq"].flatMap(Int.init) }.max() ?? 0) + 1
+        // The list can miss the newest files, even all of them: the number this device kept never
+        // goes back. `deleteSpace` clears it. (A space emptied outside the app is not detected on
+        // Drive yet: `spaceWasReset` is false. Known gap, 2026-12-11.)
+        return max(listed, seqStore?.load() ?? 0)
     }
 
     // MARK: - Test panel
@@ -366,6 +368,7 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
     func deleteSpace() throws {
         for file in try api.list(properties: ["space": space]) { try api.delete(id: file.id) }
         lock.withLock { nextSeq = nil }
+        seqStore?.save(0)
     }
 
     func fileCount() throws -> Int { try api.list(properties: ["space": space]).count }

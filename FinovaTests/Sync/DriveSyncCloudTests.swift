@@ -357,19 +357,52 @@ final class DriveSyncCloudTests: XCTestCase {
         }
     }
 
-    /// The space was emptied: the device starts again at file 1, so a new reader is not left waiting.
-    func testAnEmptiedSpaceStartsAtFileOne() throws {
+    /// Every file of the device is hidden from the list: the kept number still moves on.
+    func testANumberIsNotTakenTwiceWhenTheListHidesEveryFile() throws {
         let seqs = MemoryDriveSeqStore()
-        let aDb = device("aaaaaaaa")
-        let a = Device(db: aDb.db, store: aDb.store,
+        let base = device("aaaaaaaa")
+        let a = Device(db: base.db, store: base.store,
                        cloud: DriveSyncCloud(api: folder, space: account, device: "aaaaaaaa", seqStore: seqs),
-                       clock: aDb.clock)
+                       clock: base.clock)
         _ = try add("One", on: a); _ = try a.sync()
-        for file in folder.files { try folder.delete(id: file.id) }
+        folder.hidden = Set(folder.files.map(\.id))
         let restarted = Device(db: a.db, store: a.store,
                                cloud: DriveSyncCloud(api: folder, space: account, device: "aaaaaaaa", seqStore: seqs),
                                clock: a.clock)
         _ = try add("Two", on: restarted); _ = try restarted.sync()
+        folder.hidden = []
+        XCTAssertEqual(numbers(of: "aaaaaaaa"), [1, 2])
+    }
+
+    /// The test panel empties the space: the device starts again at file 1.
+    func testDeletingTheSpaceStartsAtFileOne() throws {
+        let seqs = MemoryDriveSeqStore()
+        let base = device("aaaaaaaa")
+        let cloud = DriveSyncCloud(api: folder, space: account, device: "aaaaaaaa", seqStore: seqs)
+        let a = Device(db: base.db, store: base.store, cloud: cloud, clock: base.clock)
+        _ = try add("One", on: a); _ = try a.sync()
+        _ = try add("Two", on: a); _ = try a.sync()
+        try cloud.deleteSpace()
+        _ = try add("Three", on: a); _ = try a.sync()
         XCTAssertEqual(numbers(of: "aaaaaaaa").first, 1)
+    }
+
+    /// A page that ends at its limit does not cut between two files with the same number.
+    func testAPageNeverEndsBetweenTwoFilesWithTheSameNumber() throws {
+        let a = device("aaaaaaaa"), b = device("bbbbbbbb")
+        let one = try add("One", on: a); _ = try a.sync()
+        let two = try add("Two", on: a); _ = try a.sync()
+        let newest = folder.files.first { $0.appProperties?["seq"] == "2" }!
+        folder.hidden = [newest.id]
+        let restarted = Device(db: a.db, store: a.store,
+                               cloud: DriveSyncCloud(api: folder, space: account, device: "aaaaaaaa"), clock: a.clock)
+        let three = try add("Three", on: restarted); _ = try restarted.sync()
+        folder.hidden = []
+        XCTAssertEqual(numbers(of: "aaaaaaaa"), [1, 2, 2])
+
+        _ = try b.sync(pageSize: 1)
+        for (uuid, title) in [(one, "One"), (two, "Two"), (three, "Three")] {
+            XCTAssertEqual(b.scalar("SELECT title FROM Transactions WHERE uuid = ?;", [uuid]) as? String, title)
+        }
     }
 }
