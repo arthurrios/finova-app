@@ -381,6 +381,8 @@ final class DatabaseSyncStoreTests: XCTestCase {
             VALUES ('Other', '9999', 'visa', 1, 8, 'red', ?, 1, 1, 'CARD-B');
             """, [account])
         _ = try a.sync(cloud)
+        // B has data of its own and joins a space with data: it adds its data (the join question).
+        try b.store.setJoinChoice(.addMine)
         _ = try b.sync(cloud)
 
         let cardOnB = b.scalar("SELECT id FROM CreditCards WHERE uuid = 'CARD-1';") as? Int
@@ -406,6 +408,77 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertEqual(value(b, "title", uuid: food) as? String, "Food")
         _ = try a.sync(cloud)
         XCTAssertEqual(a.scalar(live, [rent, food]) as? Int, 2, "still all there after a second round")
+    }
+
+    // MARK: - A device with old data joins a space that has data (2026-12-11)
+
+    private func cloudTitles() -> Set<String> {
+        Set(cloud.rows.compactMap { key, row -> String? in
+            guard key.table == "transactions", case .text(let title)? = row.row.values["title"] else { return nil }
+            return title
+        })
+    }
+
+    func testADeviceWithOwnDataAsksBeforeJoiningASpaceWithData() throws {
+        let rent = try addTransaction(on: a, title: "Rent")
+        _ = try a.sync(cloud)
+        _ = try addTransaction(on: b, title: "Old")
+
+        let report = try b.sync(cloud)
+        XCTAssertEqual(report.status, .needsJoinChoice)
+        XCTAssertFalse(cloudTitles().contains("Old"), "nothing was sent")
+        XCTAssertNil(value(b, "title", uuid: rent), "nothing was written")
+        XCTAssertFalse(b.store.firstPullDone)
+        XCTAssertEqual(try b.sync(cloud).status, .needsJoinChoice, "asks again until the user answers")
+    }
+
+    func testUseTheCloudsDataKeepsOldRowsOffEveryDevice() throws {
+        let rent = try addTransaction(on: a, title: "Rent")
+        _ = try a.sync(cloud)
+        let old = try addTransaction(on: b, title: "Old")
+        XCTAssertEqual(try b.sync(cloud).status, .needsJoinChoice)
+
+        try b.store.setJoinChoice(.useCloud)
+        XCTAssertEqual(try b.sync(cloud).status, .ok)
+        XCTAssertEqual(value(b, "title", uuid: rent) as? String, "Rent", "the cloud's data arrived")
+        XCTAssertNil(value(b, "title", uuid: old), "this device's old row is gone here")
+        XCTAssertFalse(cloudTitles().contains("Old"), "and never reached the cloud")
+        XCTAssertTrue(b.backupsBox().contains("pre-use-cloud"), "a backup was taken first")
+        XCTAssertEqual(b.store.joinChoice, .done)
+
+        _ = try a.sync(cloud)
+        XCTAssertNil(value(a, "title", uuid: old))
+        XCTAssertEqual(a.scalar("SELECT COUNT(*) FROM Transactions WHERE is_deleted = 0;") as? Int, 1, "the first device lost nothing")
+        _ = try b.sync(cloud)
+        XCTAssertEqual(value(b, "title", uuid: rent) as? String, "Rent", "later runs are normal")
+    }
+
+    func testAddThisDevicesDataMergesBoth() throws {
+        let rent = try addTransaction(on: a, title: "Rent")
+        _ = try a.sync(cloud)
+        let old = try addTransaction(on: b, title: "Old")
+        XCTAssertEqual(try b.sync(cloud).status, .needsJoinChoice)
+
+        try b.store.setJoinChoice(.addMine)
+        XCTAssertEqual(try b.sync(cloud).status, .ok)
+        _ = try a.sync(cloud)
+        XCTAssertEqual(value(a, "title", uuid: old) as? String, "Old")
+        XCTAssertEqual(value(b, "title", uuid: rent) as? String, "Rent")
+    }
+
+    /// No question when the cloud holds no user data: an empty device that connected first must not
+    /// lead a full device to "use the cloud's data" and lose everything.
+    func testNoQuestionWhenTheCloudHasNoUserData() throws {
+        _ = try b.sync(cloud)
+        _ = try addTransaction(on: a, title: "Rent")
+        XCTAssertEqual(try a.sync(cloud).status, .ok)
+        XCTAssertTrue(cloudTitles().contains("Rent"))
+    }
+
+    func testNoQuestionForAnEmptyDevice() throws {
+        _ = try addTransaction(on: a, title: "Rent")
+        _ = try a.sync(cloud)
+        XCTAssertEqual(try b.sync(cloud).status, .ok)
     }
 
     /// Own iCloud space per login (2026-12-11): a test login and a real login get different zones.

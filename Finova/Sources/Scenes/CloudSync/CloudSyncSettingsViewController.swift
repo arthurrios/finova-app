@@ -35,11 +35,38 @@ final class CloudSyncSettingsViewController: UIViewController {
         setupContentViewToBounds(contentView: contentView, respectingSafeArea: false)
         contentView.delegate = self
         viewModel.load()
+        NotificationCenter.default.addObserver(self, selector: #selector(joinChoiceNeeded(_:)),
+                                               name: .syncJoinChoiceNeeded, object: nil)
+    }
+
+    /// "This device already has data" (2026-12-11). The default keeps the cloud's data: a device
+    /// with old data must not bring old rows back to every device.
+    @objc private func joinChoiceNeeded(_ note: Notification) {
+        guard let raw = note.userInfo?["place"] as? String, let place = SyncPlace(rawValue: raw),
+              presentedViewController == nil else { return }
+        let alert = UIAlertController(
+            title: "cloudSync.join.title".localized,
+            message: String(format: "cloudSync.join.message".localized, place.displayName),
+            preferredStyle: .alert)
+        let useCloud = UIAlertAction(
+            title: String(format: "cloudSync.join.useCloud".localized, place.displayName), style: .default) { _ in
+            SyncController.shared.chooseJoin(.useCloud)
+        }
+        alert.addAction(useCloud)
+        alert.addAction(UIAlertAction(title: "cloudSync.join.addMine".localized, style: .default) { _ in
+            SyncController.shared.chooseJoin(.addMine)
+        })
+        alert.addAction(UIAlertAction(title: "common.cancel".localized, style: .cancel) { _ in
+            SyncController.shared.cancelJoin(place)
+        })
+        alert.preferredAction = useCloud
+        present(alert, animated: true)
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         viewModel.refresh()
+        if SyncController.shared.status == .needsJoinChoice { SyncController.shared.requestSync(reason: "join question") }
     }
 }
 

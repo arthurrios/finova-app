@@ -637,6 +637,55 @@ final class DatabaseSyncStore: SyncLocalStore {
         }
     }
 
+    // MARK: - Joining a space that already has data
+
+    var joinChoice: SyncJoinChoice? { state("join_choice").flatMap(SyncJoinChoice.init(rawValue:)) }
+
+    func setJoinChoice(_ choice: SyncJoinChoice?) throws { try setState("join_choice", choice?.rawValue) }
+
+    var hasOwnData: Bool {
+        // Categories, wallets and settings can be made by the app itself on a new install.
+        ["Transactions", "Budgets", "CreditCards", "BudgetAllocations", "WalletEntries"].contains { table in
+            (db.queryRows("SELECT 1 AS x FROM \(table) WHERE is_deleted = 0 AND user_id = ? LIMIT 1;",
+                          [account]).first?["x"] as? Int) == 1
+        }
+    }
+
+    func dropLocalDataForCloud() throws -> Set<SyncRowKey> {
+        var dropped = Set<SyncRowKey>()
+        try db.inTransaction {
+            // No delete clocks: the delete trigger records nothing while `applying` is set.
+            guard db.runStatement("UPDATE SyncClock SET applying = 1 WHERE id = 1;", []) else {
+                throw SyncStoreError.writeFailed("drop local data")
+            }
+            defer { db.runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", []) }
+            for table in SyncFieldClocks.tables {
+                if table.wire == "settings" {
+                    db.runStatement("DELETE FROM SyncFieldState WHERE tbl = ?;", [table.wire])
+                    continue
+                }
+                let keep = table.wire == "categories" ? " AND uuid NOT LIKE 'builtin.%'" : ""
+                for row in db.queryRows("SELECT uuid FROM \(table.local) WHERE uuid IS NOT NULL AND user_id = ?\(keep);", [account]) {
+                    if let uuid = row["uuid"] as? String { dropped.insert(SyncRowKey(table: table.wire, id: uuid)) }
+                }
+                guard db.runStatement("DELETE FROM \(table.local) WHERE uuid IS NOT NULL AND user_id = ?\(keep);", [account]),
+                      db.runStatement("""
+                        DELETE FROM SyncFieldState WHERE tbl = ?
+                           AND NOT EXISTS (SELECT 1 FROM \(table.local) r WHERE r.uuid = SyncFieldState.uuid);
+                        """, [table.wire]) else {
+                    throw SyncStoreError.writeFailed("drop \(table.local)")
+                }
+            }
+            for place in SyncPlace.allCases {
+                db.runStatement("DELETE FROM SyncSent WHERE place = ?;", [place.rawValue])
+                try clearPullToken(place)
+            }
+        }
+        TransactionRepository.invalidateCache()
+        logWarning("[Sync] Use the cloud's data: removed \(dropped.count) rows of this device (backup taken)")
+        return dropped
+    }
+
     func takeBackup(reason: String) throws {
         guard backup(reason) else { throw SyncStoreError.writeFailed("backup \(reason)") }
     }

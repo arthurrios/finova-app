@@ -34,7 +34,8 @@ final class SyncController {
     static let shared = SyncController()
 
     enum Status: String {
-        case off, idle, working, paused, error, needsConfirmation, accountMismatch, iCloudOff, notTestLogin, signedOut
+        case off, idle, working, paused, error, needsConfirmation, accountMismatch, iCloudOff, notTestLogin, signedOut,
+             needsJoinChoice
     }
 
     /// True only while the app shows a signed-in screen. A Firebase session survives on the device
@@ -583,6 +584,9 @@ final class SyncController {
                 result = (.needsConfirmation,
                           "Another device deleted \(report.deletesAwaitingConfirmation) items. A backup was taken. Send `confirm-deletes` to apply.")
                 updateHealth(place) { $0.lastSync = Date() }
+            case .needsJoinChoice:
+                result = (.needsJoinChoice, "This device has its own data. Waiting for the user's choice.")
+                askJoinChoice(place)
             case .accountMismatch:
                 failure = "This \(cloud.placeName) sync space belongs to another Nituva account. Nothing was read or sent."
                 runLog.append("\(stamp) \(reason) \(place.rawValue): FAILED (space belongs to another account)")
@@ -616,6 +620,31 @@ final class SyncController {
         var show = false
         updateHealth(place) { show = $0.failed(problem, at: Date(), userStarted: userStarted) }
         return show
+    }
+
+    // MARK: - Joining a space that already has data
+
+    /// Every waiting run asks; the Sync screen shows the question when it is on screen and no other
+    /// alert is up. Opening the screen again runs again, so the question comes back.
+    private func askJoinChoice(_ place: SyncPlace) {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .syncJoinChoiceNeeded, object: nil, userInfo: ["place": place.rawValue])
+        }
+    }
+
+    /// The user's answer. Sync goes on at once.
+    func chooseJoin(_ choice: SyncJoinChoice) {
+        queue.async { [weak self] in
+            guard let self, let account = self.syncAccount() else { return }
+            try? DatabaseSyncStore(db: .shared, account: account).setJoinChoice(choice)
+            for place in self.places { self.updateHealth(place) { $0.retryAt = nil; $0.problem = nil; $0.failuresInARow = 0 } }
+            self.runNow(reason: "join \(choice.rawValue)")
+        }
+    }
+
+    /// "Cancel" on the question: the cloud is disconnected; nothing was read or sent.
+    func cancelJoin(_ place: SyncPlace) {
+        disconnect(place)
     }
 
     // MARK: - Connect and disconnect (Settings → Sync)
@@ -810,6 +839,13 @@ final class SyncController {
                 ", \($0.status.rawValue), pulled \($0.pulledChanges), sent \($0.pushedChanges), own back \($0.ownUploadsReceived) (\($0.seconds.summary))"
             } ?? ", no run"
             return (status == .idle, (lastError ?? status.rawValue) + numbers)
+        case "join":
+            // join?choice=cloud|merge — the same as the answer on the Sync screen.
+            guard let raw = args["choice"], let choice = SyncJoinChoice(rawValue: raw), choice != .done else {
+                return (false, "join?choice=cloud|merge")
+            }
+            chooseJoin(choice)
+            return (true, "join \(raw)")
         case "confirm-deletes":
             confirmDeletesOnce = true
             runNow(reason: "confirm deletes")
@@ -1230,4 +1266,7 @@ import Foundation
 extension Notification.Name {
     /// A cloud's sync state changed (connected, synced, failed). Posted on the main thread.
     static let syncStatusChanged = Notification.Name("syncStatusChanged")
+    /// A device with its own data joins a space that has data: ask "use the cloud's data or add
+    /// this device's?". userInfo["place"] is the SyncPlace raw value. Posted on the main thread.
+    static let syncJoinChoiceNeeded = Notification.Name("syncJoinChoiceNeeded")
 }

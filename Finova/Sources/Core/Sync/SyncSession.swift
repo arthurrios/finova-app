@@ -76,10 +76,23 @@ protocol SyncLocalStore: AnyObject {
     /// After a local restore to all devices: every field gets a new clock and is sent, and the
     /// next pull starts from the beginning (so rows newer than the backup come back).
     func restampAll(newClock: () -> HybridLogicalClock) throws
+    /// The user's answer for joining a space that already has data; nil before they answer.
+    var joinChoice: SyncJoinChoice? { get }
+    func setJoinChoice(_ choice: SyncJoinChoice?) throws
+    /// This device holds data the user made (transactions, budgets, cards, wallet entries).
+    var hasOwnData: Bool { get }
+    /// Removes this login's synced rows and their clocks without recording a delete to send, and
+    /// forgets every pull position. Built-in categories and settings rows stay (settings lose their
+    /// clocks, so the cloud's settings win). Returns the removed rows.
+    func dropLocalDataForCloud() throws -> Set<SyncRowKey>
 }
 
 extension SyncLocalStore {
     var anyPlacePulled: Bool { firstPullDone }
+    var joinChoice: SyncJoinChoice? { nil }
+    func setJoinChoice(_ choice: SyncJoinChoice?) throws {}
+    var hasOwnData: Bool { false }
+    func dropLocalDataForCloud() throws -> Set<SyncRowKey> { [] }
 }
 
 enum SyncRunStatus: String {
@@ -90,6 +103,21 @@ enum SyncRunStatus: String {
     case needsConfirmation
     /// The cloud space belongs to another account: nothing was read or sent.
     case accountMismatch
+    /// This device has its own data and joins a space that already holds this login's data. The
+    /// user picks first: take the cloud's data, or add this device's data to it. Nothing was read
+    /// or sent (Arthur, 2026-12-11: a device with old data must not bring old rows back).
+    case needsJoinChoice
+}
+
+/// The answer to "This device has its own data. What should sync do?" (asked once per device).
+enum SyncJoinChoice: String {
+    /// This device takes the cloud's data. Its own rows are removed (after a backup) before the
+    /// first download, so none of them is sent.
+    case useCloud = "cloud"
+    /// This device's rows are added to the cloud's (the merge).
+    case addMine = "merge"
+    /// `useCloud` was applied. Later runs are normal runs.
+    case done
 }
 
 struct SyncRunOptions {
@@ -183,6 +211,12 @@ final class SyncSession {
         self.onApplied = onApplied
     }
 
+    /// A live row the user made: the tables `hasOwnData` counts.
+    static func isUserData(_ change: SyncChange) -> Bool {
+        ["transactions", "budgets", "credit_cards", "budget_allocations", "wallet_entries"].contains(change.table)
+            && !SyncRowState(values: change.values, clocks: change.clocks).isDeleted
+    }
+
     func run(_ options: SyncRunOptions = SyncRunOptions()) throws -> SyncRunReport {
         var report = SyncRunReport()
 
@@ -190,6 +224,14 @@ final class SyncSession {
         if let marker, marker != store.account {
             report.status = .accountMismatch
             return report
+        }
+        // The user chose "use the cloud's data" (asked below, only when the cloud holds user data).
+        // Only this device's rows go; the cloud is not touched. Nothing is sent before the first
+        // full download ends, so the cloud never learns of these removals.
+        if marker != nil, !store.anyPlacePulled, store.joinChoice == .useCloud {
+            try store.takeBackup(reason: "pre-use-cloud")
+            report.changed.formUnion(try store.dropLocalDataForCloud())
+            try store.setJoinChoice(.done)
         }
 
         onProgress(.started(firstSync: !store.anyPlacePulled))
@@ -219,6 +261,15 @@ final class SyncSession {
         report.pulledPages = pages.count
         report.pulledChanges = received
         endStage(\.download)
+
+        // A device that never synced, with its own data, joins a space whose download holds user
+        // data (not only built-in categories or settings): ask first. Nothing is written yet, and
+        // the pull position is not saved, so the next run downloads again (Arthur, 2026-12-11).
+        if !store.anyPlacePulled, store.joinChoice == nil, store.hasOwnData,
+           pages.contains(where: { $0.changes.contains(where: Self.isUserData) }) {
+            report.status = .needsJoinChoice
+            return report
+        }
 
         // 2. Merge in memory, page by page.
         var working: [SyncRowKey: SyncRowState] = [:]

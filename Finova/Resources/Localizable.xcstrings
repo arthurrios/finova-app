@@ -19054,6 +19054,74 @@
         }
       }
     },
+    "cloudSync.join.addMine": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add this device's data"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Juntar dados deste aparelho"
+          }
+        }
+      }
+    },
+    "cloudSync.join.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your %@ already has your Nituva data from another device. Use it, or add this device's data to it? A backup of this device is kept either way."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu %@ já tem seus dados do Nituva de outro aparelho. Usar esses dados, ou juntar os dados deste aparelho a eles? Um backup deste aparelho é guardado nos dois casos."
+          }
+        }
+      }
+    },
+    "cloudSync.join.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device already has data"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este aparelho já tem dados"
+          }
+        }
+      }
+    },
+    "cloudSync.join.useCloud": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use %@ data"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar dados do %@"
+          }
+        }
+      }
+    },
     "sync.toast.openHint": {
       "extractionState": "manual",
       "localizations": {
