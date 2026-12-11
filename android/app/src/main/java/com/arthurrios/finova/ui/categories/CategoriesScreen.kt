@@ -179,7 +179,7 @@ private fun ListRow(
                 IconButton(onClick = { menu = true }) {
                     Icon(Icons.Filled.MoreVert, contentDescription = null, tint = FinovaColors.Gray500)
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = FinovaColors.Gray100) {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = FinovaColors.SheetSurface) {
                     if (onMove != null && index > 0) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.categories_move_up)) }, onClick = { menu = false; onMove(-1) })
                     }

@@ -232,7 +232,7 @@ private fun <T> DropdownField(
         ExposedDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            containerColor = FinovaColors.Gray100,
+            containerColor = FinovaColors.SheetSurface,
             modifier = Modifier.heightIn(max = 320.dp),
         ) {
             options.forEach { option ->

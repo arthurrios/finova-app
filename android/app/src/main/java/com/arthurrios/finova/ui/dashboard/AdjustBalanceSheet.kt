@@ -54,7 +54,7 @@ fun AdjustBalanceSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = FinovaColors.Gray100,
+        containerColor = FinovaColors.SheetSurface,
     ) { CoachMarkSheet {
         Column(
             Modifier

@@ -1034,7 +1034,7 @@ private fun SavingsStartMenu(state: BudgetHistoryUiState, onStart: (YearMonth?) 
             Text(savingsStartTitle(state.savingsStart), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = FinovaColors.AccentText)
             Icon(Icons.Filled.UnfoldMore, null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(14.dp))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.Gray100) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.SheetSurface) {
             StartOption(null, state.savingsStart) { open = false; onStart(it) }
             androidx.compose.material3.HorizontalDivider(color = FinovaColors.Gray300)
             state.savingsStartOptions.asReversed().forEach { month ->
@@ -1301,7 +1301,7 @@ private fun InsightTile(icon: ImageVector, tint: Color, title: String, value: St
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FilterPickerSheet(state: BudgetHistoryUiState, onDismiss: () -> Unit, onPick: (BudgetHistoryFilter) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(), containerColor = FinovaColors.Gray100) { CoachMarkSheet {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(), containerColor = FinovaColors.SheetSurface) { CoachMarkSheet {
         Column(
             verticalArrangement = Arrangement.spacedBy(Spacing.S1),
             modifier = Modifier.padding(start = Spacing.S5, end = Spacing.S5, bottom = Spacing.S3),

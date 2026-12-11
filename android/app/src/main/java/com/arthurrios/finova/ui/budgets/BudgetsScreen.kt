@@ -424,7 +424,7 @@ private fun FollowIncomeSection(
                     TextButton(onClick = { open = true }) {
                         Text("$percent%  ⌄", style = FinovaType.TextSM, color = FinovaColors.AccentText)
                     }
-                    androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.Gray100) {
+                    androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.SheetSurface) {
                         BudgetFollowsIncome.PERCENT_PRESETS.forEach { preset ->
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("$preset%") },

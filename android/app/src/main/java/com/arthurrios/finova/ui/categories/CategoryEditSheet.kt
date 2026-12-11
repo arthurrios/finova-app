@@ -137,7 +137,7 @@ fun CategoryEditSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = FinovaColors.Gray100,
+        containerColor = FinovaColors.SheetSurface,
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(Spacing.S3),
@@ -286,7 +286,7 @@ fun DeleteCategoryFlow(category: TransactionCategory, onDone: () -> Unit) {
                 }) { Text(stringResource(R.string.categories_hide), color = FinovaColors.AccentText) }
             },
             dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.alert_cancel)) } },
-            containerColor = FinovaColors.Gray100,
+            containerColor = FinovaColors.SheetSurface,
         )
     }
 }

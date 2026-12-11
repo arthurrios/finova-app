@@ -133,7 +133,7 @@ fun AllocationSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = FinovaColors.Gray100,
+        containerColor = FinovaColors.SheetSurface,
     ) { CoachMarkSheet {
         Column(
             verticalArrangement = Arrangement.spacedBy(Spacing.S3),
@@ -286,7 +286,7 @@ fun DurationPicker(
                 TextButton(onClick = { expanded = true }, modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)) {
                     Text("$title  ⌄", color = FinovaColors.AccentText, style = FinovaType.TextSMBold)
                 }
-                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, containerColor = FinovaColors.Gray100,
+                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, containerColor = FinovaColors.SheetSurface,
                     modifier = Modifier.width(220.dp)) {
                     DropdownMenuItem(text = { Text(noEndLabel) }, onClick = { expanded = false; onChange(null) })
                     DurationPresets.forEach { preset ->

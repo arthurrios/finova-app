@@ -286,7 +286,7 @@ private fun range(batch: ImportBatch): String? {
 private fun BatchDetailsSheet(batch: ImportBatch, viewModel: ImportViewModel, onDismiss: () -> Unit, onUndo: (live: Int) -> Unit) {
     var live by remember(batch.uuid) { mutableStateOf<Int?>(null) }
     LaunchedEffect(batch.uuid) { live = viewModel.liveCount(batch) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = FinovaColors.Gray100) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = FinovaColors.SheetSurface) {
         Column(
             verticalArrangement = Arrangement.spacedBy(Spacing.S3),
             modifier = Modifier.navigationBarsPadding().padding(start = Spacing.S5, end = Spacing.S5, bottom = Spacing.S5),
@@ -565,7 +565,7 @@ private fun signLabel(convention: SignConvention) = when (convention) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OptionSheet(title: String, options: List<Pair<String, () -> Unit>>, selected: String? = null, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = FinovaColors.Gray100) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = FinovaColors.SheetSurface) {
         Text(title, style = FinovaType.TitleMD, color = FinovaColors.Gray700, modifier = Modifier.padding(start = Spacing.S5, end = Spacing.S5, bottom = Spacing.S2))
         LazyColumn(Modifier.heightIn(max = 520.dp).navigationBarsPadding()) {
             items(options) { (label, action) ->

@@ -34,8 +34,9 @@ private fun darkScheme() = with(FinovaColors.Roles) {
         background = Gray100.dark,
         surface = Gray100.dark,
         surfaceContainer = Surface.dark,
-        surfaceContainerHigh = Surface.dark,
-        surfaceContainerLow = Gray100.dark,
+        // Dialogs and menus (High) and bottom sheets (Low) are the top layer: the lightest grey.
+        surfaceContainerHigh = SheetSurface.dark,
+        surfaceContainerLow = SheetSurface.dark,
         surfaceContainerHighest = Gray200.dark,
         onBackground = Gray700.dark,
         onSurface = Gray700.dark,

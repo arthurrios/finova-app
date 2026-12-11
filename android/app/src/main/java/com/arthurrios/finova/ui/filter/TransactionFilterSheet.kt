@@ -70,7 +70,7 @@ fun TransactionFilterSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = FinovaColors.Gray100,
+        containerColor = FinovaColors.SheetSurface,
     ) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.7f).navigationBarsPadding()) {
             Row(

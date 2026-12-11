@@ -624,7 +624,7 @@ private fun MoveToStatementSheet(
     onDismiss: () -> Unit,
 ) {
     val format = DateTimeFormatter.ofPattern("MMMM yyyy", java.util.Locale.getDefault())
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = FinovaColors.Gray100) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = FinovaColors.SheetSurface) {
         Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = Spacing.S4)) {
             Text(stringResource(R.string.move_statement_title), style = FinovaType.TitleSM, color = FinovaColors.Gray700,
                 modifier = Modifier.padding(horizontal = Spacing.S6))

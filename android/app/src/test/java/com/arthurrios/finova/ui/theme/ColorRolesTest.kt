@@ -39,6 +39,7 @@ class ColorRolesTest {
     private val pairs: List<Pair> = buildList {
         val pages = listOf<kotlin.Pair<String, () -> Color>>(
             "gray100" to { FinovaColors.Gray100 }, "gray200" to { FinovaColors.Gray200 }, "surface" to { FinovaColors.Surface },
+            "sheetSurface" to { FinovaColors.SheetSurface },
         )
         val texts = listOf<kotlin.Pair<String, () -> Color>>(
             "gray700" to { FinovaColors.Gray700 }, "gray600" to { FinovaColors.Gray600 }, "gray500" to { FinovaColors.Gray500 },
@@ -83,6 +84,7 @@ class ColorRolesTest {
         FinovaColors.isDark = true
         assertTrue("page is dark grey, not #000", luminance(FinovaColors.Gray100) > 0.003)
         assertTrue("cards are lighter than the page", luminance(FinovaColors.Surface) > luminance(FinovaColors.Gray100))
+        assertTrue("sheets are the lightest layer", luminance(FinovaColors.SheetSurface) > luminance(FinovaColors.Surface))
         assertTrue("rows (gray100) are lighter than the gray200 page", luminance(FinovaColors.Gray100) > luminance(FinovaColors.Gray200))
         assertTrue("main text is not pure white", luminance(FinovaColors.Gray700) < 1.0)
     }

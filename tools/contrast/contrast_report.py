@@ -64,7 +64,7 @@ def main():
         rows.append((name, kind, need, ratio(fg[0], bg[0]), ratio(fg[1], bg[1])))
 
     both = lambda h: (h, h)
-    pages = [("gray100 page", roles["gray100"]), ("gray200 fill", roles["gray200"]), ("surface card", roles["surface"])]
+    pages = [("gray100 page", roles["gray100"]), ("gray200 fill", roles["gray200"]), ("surface card", roles["surface"]), ("sheet", roles["sheetSurface"])]
     texts = [("gray700 primary text", "text"), ("gray600 strong text", "text"), ("gray500 secondary text", "text"),
              ("accentText magenta text", "text"), ("mainGreen money in", "amount"), ("mainRed money out", "amount"),
              ("warningAmber warning", "text")]

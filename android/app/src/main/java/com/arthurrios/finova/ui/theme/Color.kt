@@ -42,6 +42,8 @@ object FinovaColors {
         /** The "untagged" chip: a dot on the page and a fill under [TextOnColor] when selected. */
         val UntaggedInk = ColorRole("untaggedInk (untagged chip)", Color(0xFF676767), Color(0xFF727472))
         val Surface = ColorRole("surface (cards, cells)", Color(0xFFFFFFFF), Color(0xFF1C1E1C))
+        /** Sheets, dialogs and menus: the highest layer, so the lightest grey in dark mode. Same as iOS. */
+        val SheetSurface = ColorRole("sheetSurface (sheets, dialogs)", Color(0xFFF9FBF9), Color(0xFF242724))
         /** A dark card on any page: the month and budget cards, tooltips. */
         val InverseSurface = ColorRole("inverseSurface (dark card)", Color(0xFF0F0F0F), Color(0xFF2C302C))
         val InverseSurfaceEnd = ColorRole("inverseSurfaceEnd (dark card gradient end)", Color(0xFF2D2D2D), Color(0xFF303330))
@@ -59,7 +61,7 @@ object FinovaColors {
         val WarningAmber = ColorRole("warningAmber (warning text)", Color(0xFF956006), Color(0xFFF2A93B))
 
         val all = listOf(
-            Gray100, Gray200, Gray300, Gray400, Gray500, Gray600, Gray700, ControlMuted, UntaggedInk, Surface,
+            Gray100, Gray200, Gray300, Gray400, Gray500, Gray600, Gray700, ControlMuted, UntaggedInk, Surface, SheetSurface,
             InverseSurface, InverseSurfaceEnd, MainMagenta, AccentText, AccentFill, MainGreen, MainRed, WarningAmber,
         )
     }
@@ -74,6 +76,7 @@ object FinovaColors {
     val ControlMuted get() = Roles.ControlMuted.current
     val UntaggedInk get() = Roles.UntaggedInk.current
     val Surface get() = Roles.Surface.current
+    val SheetSurface get() = Roles.SheetSurface.current
     val InverseSurface get() = Roles.InverseSurface.current
     /** The end stop of the dark card gradient (iOS `Colors.gradientBlack`: InverseSurface → this, at 102°). */
     val GradientBlackEnd get() = Roles.InverseSurfaceEnd.current

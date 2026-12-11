@@ -184,7 +184,7 @@ fun SettingsScreen(
         ModalBottomSheet(
             onDismissRequest = { pickingCurrency = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
-            containerColor = FinovaColors.Gray100,
+            containerColor = FinovaColors.SheetSurface,
         ) {
             Text(stringResource(R.string.settings_currency_picker_title), style = FinovaType.TitleSM, color = FinovaColors.Gray700,
                 modifier = Modifier.padding(horizontal = Spacing.S6))
@@ -218,7 +218,7 @@ fun SettingsScreen(
         ModalBottomSheet(
             onDismissRequest = { pickingAppearance = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = FinovaColors.Gray100,
+            containerColor = FinovaColors.SheetSurface,
         ) {
             Text(stringResource(R.string.settings_appearance), style = FinovaType.TitleSM, color = FinovaColors.Gray700,
                 modifier = Modifier.padding(start = Spacing.S6, end = Spacing.S6, bottom = Spacing.S3))

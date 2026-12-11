@@ -201,7 +201,7 @@ fun AddTransactionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = FinovaColors.Gray100,
+        containerColor = FinovaColors.SheetSurface,
     ) { CoachMarkSheet {
         Column(
             modifier = Modifier
@@ -659,7 +659,7 @@ private fun PaymentMethodSection(
                         ExposedDropdownMenu(
                             expanded = expanded,
                             onDismissRequest = { expanded = false },
-                            containerColor = FinovaColors.Gray100,
+                            containerColor = FinovaColors.SheetSurface,
                         ) {
                             cards.forEach { option ->
                                 DropdownMenuItem(
