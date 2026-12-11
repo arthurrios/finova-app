@@ -13,6 +13,7 @@
 
 import ActivityKit
 import Foundation
+import UIKit
 
 /// What the Live Activity should do next. Pure, so the show/hide rule is easy to test.
 /// One activity covers one pass over the connected clouds, with one row per cloud.
@@ -220,8 +221,16 @@ final class SyncLiveActivityObserver: SyncActivityObserver {
     #if DEBUG
     /// Test builds only: plays a fake 40-second pass over both clouds on this observer alone (no
     /// sync, no data), to look at the lock screen and the Dynamic Island. Launch with
-    /// `-syncLiveActivityDemo`.
+    /// `-syncLiveActivityDemo` (ends done) or `-syncLiveActivityDemo failed` (Google Drive fails).
     private func playDemo() {
+        let args = ProcessInfo.processInfo.arguments
+        let fails = args.firstIndex(of: "-syncLiveActivityDemo")
+            .map { args.indices.contains($0 + 1) && args[$0 + 1] == "failed" } ?? false
+        // Keep the app running in the background, as a real sync does.
+        DispatchQueue.main.async {
+            var task = UIBackgroundTaskIdentifier.invalid
+            task = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(task) }
+        }
         let start = DispatchTime.now() + 3
         queue.asyncAfter(deadline: start) { self.syncDidPlan(["iCloud", "Google Drive"]) }
         var icloud = SyncActivityState(place: "iCloud", kind: .first, userStarted: true)
@@ -241,7 +250,7 @@ final class SyncLiveActivityObserver: SyncActivityObserver {
                     drive.phase = .sending(sent: min(total, (second - 20) * 40), total: total)
                     self.syncDidProgress(drive)
                 } else {
-                    drive.phase = .done
+                    drive.phase = fails ? .failed(reason: "demo") : .done
                     self.syncDidEnd(drive)
                     self.syncDidFinishPlan()
                 }
