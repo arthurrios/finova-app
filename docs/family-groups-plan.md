@@ -310,3 +310,43 @@ the group sync will call it before every merge in a group space. Nothing calls i
 - Wire fields of the group tables: `groups` (`name`, `currency`, `owner_uid`, `created_at`);
   `group_members` (`uid`, `name`, `role`, `permissions`, `publishes`, `device_ids`, `cloud_id`,
   `is_removed`, `joined_at`).
+
+## 10. Group activity notifications (Arthur, 2026-12-11)
+
+Need: when any member adds, edits or deletes something in a group, the owner and every other
+member get a notification ("Ana added Groceries, R$ 50,00 in Casa"). The person who made the
+change does not get one.
+
+What the phone knows: every incoming change carries its maker (device id -> member, the same
+lookup as layer 2 in 9.3). So the receiving phone can write the text itself. No server.
+
+Rules (all options):
+- Only changes that pass `GroupChangeGuard` notify. Refused changes never notify.
+- No notification for my own devices' changes, for the first full pull after join, or for
+  automatic passes (generated recurring rows, repairs).
+- Many changes in one pull = one summary ("Ana made 6 changes in Casa").
+- A switch per group in group settings: "Notify me about changes" (default ON). Text never
+  shows amounts on the lock screen if the phone hides previews (system setting).
+- Group-activity notifications are their own category, apart from the bill reminders of
+  [notification lifecycle]; they never cancel or reschedule reminders.
+- The old code wrote activity records to the PUBLIC CloudKit database (titles readable outside
+  the group). Dropped. Nothing about a group goes to the public database.
+
+iCloud: CloudKit `CKQuerySubscription` does not work in the shared database (members reach the
+group there), only `CKDatabaseSubscription`. Its push can not say who did what by itself.
+
+Open choice:
+- A) Silent push wakes the app; the app syncs, then shows a local notification with the full
+  text. About 1.5 days. Limit: if the member swiped the app away, or iOS throttles silent
+  pushes, the notice comes only when the app next opens or refreshes.
+- B) A, plus a visible push from the subscription that a Notification Service Extension
+  (a small helper that runs before iOS shows a push, even if the app is closed) rewrites into
+  the full text. About 3 days. Always arrives; one more target to build and test.
+
+Drive groups: Google has no push to phones without a server. Android checks about every 15
+minutes (WorkManager); iPhone when the app opens or iOS runs a background refresh. So Drive
+group notices can be late. Same text and rules.
+
+Device tests: G16 B adds a row -> A and C get one notice, B gets none. G17 B adds 6 rows offline,
+then syncs -> one summary. G18 A turns the switch off -> no notice. G19 a refused change -> no
+notice. G20 B joins a group with 1,500 rows -> no notices.
