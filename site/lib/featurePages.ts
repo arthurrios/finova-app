@@ -199,7 +199,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       title: 'Seu dinheiro em dólar, sem misturar com o real',
       problem: 'Quem recebe em dólar ou guarda dinheiro fora sabe: converter tudo para reais esconde quanto você tem de verdade em cada moeda.',
       heroShot: 'wallets',
-      heroAlt: 'Carteiras no Nituva: Principal com R$ 41.120,75 e Wise com US$ 1.702,76, total aproximado de R$ 50.937,33',
+      heroAlt: 'Carteiras no Nituva: Principal com R$ 41.105,24 e Wise com US$ 1.702,76, total aproximado de R$ 50.921,82 hoje, com uma barra para cada mês até dezembro',
       story: {
         title: 'Um caso real',
         body: [
@@ -228,7 +228,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       title: 'Your money in euros, kept apart from your dollars',
       problem: 'If you earn or save in another currency, you know: converting everything into one currency hides how much you really have in each.',
       heroShot: 'wallets',
-      heroAlt: 'Wallets in Nituva: Main with $6,338.48 and Wise with €1,702.76, an approximate total of $8,179.16',
+      heroAlt: 'Wallets in Nituva: Main with $5,810.90 and Wise with €1,702.76, an approximate total of $7,651.58 today, with a bar for each month up to December',
       story: {
         title: 'A real case',
         body: [
