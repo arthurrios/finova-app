@@ -387,6 +387,26 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertEqual(value(b, "credit_card_id", uuid: uuid) as? Int, cardOnB)
     }
 
+    /// Arthur, 2026-12-11: an EMPTY device connects first, then the device with the data. An empty
+    /// cloud is not a delete: only a `_deleted` change removes a row. The full device keeps every
+    /// row and sends them; the empty device then gets them.
+    func testAnEmptyDeviceSyncingFirstNeverDeletesTheFullDevicesData() throws {
+        let rent = try addTransaction(on: a, title: "Rent", amount: 150_000)
+        let food = try addTransaction(on: a, title: "Food", amount: 3_000)
+        a.db.runStatement("DELETE FROM SyncFieldState;", [])   // data from before sync: no clocks
+        let live = "SELECT COUNT(*) FROM Transactions WHERE is_deleted = 0 AND uuid IN (?, ?);"
+
+        _ = try b.sync(cloud)   // the empty device: nothing to send, nothing to delete
+        _ = try a.sync(cloud)   // the full device joins second
+        XCTAssertEqual(a.scalar(live, [rent, food]) as? Int, 2, "the full device lost nothing")
+
+        _ = try b.sync(cloud)
+        XCTAssertEqual(value(b, "title", uuid: rent) as? String, "Rent")
+        XCTAssertEqual(value(b, "title", uuid: food) as? String, "Food")
+        _ = try a.sync(cloud)
+        XCTAssertEqual(a.scalar(live, [rent, food]) as? Int, 2, "still all there after a second round")
+    }
+
     func testRowsFromBeforeSyncAreSentAfterTheFirstPull() throws {
         let uuid = try addTransaction(on: a, title: "Legacy")
         a.db.runStatement("DELETE FROM SyncFieldState;", [])
