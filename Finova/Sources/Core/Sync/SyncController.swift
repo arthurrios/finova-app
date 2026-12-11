@@ -147,21 +147,33 @@ final class SyncController {
     /// background, about 30 s. If that time runs out mid-run, iOS pauses the app; nothing is lost:
     /// unsent changes stay marked and the next run sends them.
     private func syncBeforeSuspend() {
-        var task = UIBackgroundTaskIdentifier.invalid
-        let end = {   // main thread only
-            guard task != .invalid else { return }
-            UIApplication.shared.endBackgroundTask(task)
-            task = .invalid
-        }
-        task = UIApplication.shared.beginBackgroundTask(withName: "Nituva sync", expirationHandler: end)
-        queue.async { [weak self] in
-            defer { DispatchQueue.main.async(execute: end) }
+        runInBackgroundTask(name: "Nituva sync") { [weak self] in
             guard let self, self.isEnabled else { return }
             self.pendingRun?.cancel()
             self.pendingRun = nil
             self.runNow(reason: "background")
         }
     }
+
+    /// Runs `work` on the sync queue while iOS lets the app run in the background. Today this is the
+    /// ~30 s `beginBackgroundTask`. The background-task track replaces only this body (plan
+    /// 2026-12-11): user-started runs get iOS 26's continued task, the rest resume later.
+    func runInBackgroundTask(name: String, _ work: @escaping () -> Void) {
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end = {   // main thread only
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = UIApplication.shared.beginBackgroundTask(withName: name, expirationHandler: end)
+        queue.async {
+            defer { DispatchQueue.main.async(execute: end) }
+            work()
+        }
+    }
+
+    /// Runs the user asked for. Only these may keep running after the app closes on iOS 26.
+    static let userStartedReasons: Set<String> = ["enable", "resume", "command", "confirm deletes"]
 
     func requestSync(reason: String, delay: TimeInterval = 1) {
         queue.async { [weak self] in
@@ -256,15 +268,25 @@ final class SyncController {
                 }
             }
             var failed = true
+            let activity = SyncActivityRun(state: SyncActivityState(
+                place: cloud.placeName, kind: wasDownloading ? .first : .catchUp,
+                userStarted: Self.userStartedReasons.contains(reason)))
             defer {
                 if let end = presenterLock.withLock({ toast.finish(failed: failed) }) {
                     DispatchQueue.main.async { SyncToastWindow.shared.show(end) }
                 }
+                activity.finish(failure: failed ? (lastError ?? "failed") : nil)
             }
-            session.onProgress = showProgress
+            session.onProgress = { progress in
+                activity.handle(progress)
+                showProgress(progress)
+            }
             cloud.onFetched = { received in
                 // The cloud sending back this run's own upload is part of the upload: no download screen.
-                if !session.receivingOwnUploads { showProgress(.downloading(received: received)) }
+                if !session.receivingOwnUploads {
+                    activity.handle(.downloading(received: received))
+                    showProgress(.downloading(received: received))
+                }
             }
             defer { cloud.onFetched = nil }
             var options = SyncRunOptions()

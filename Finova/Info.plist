@@ -51,7 +51,17 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
+		<string>processing</string>
 	</array>
+	<!-- Sync: a user-started run keeps going after the app closes (iOS 26 continued task); an
+	     unfinished automatic run resumes later (processing task). -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).sync.continued</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).sync.resume</string>
+	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<!-- Ads. The ids come from build settings (Finova target, Release configuration): paste the real
 	     ones there. Debug and Demo builds keep Google's test ids. -->
 	<key>GADApplicationIdentifier</key>
