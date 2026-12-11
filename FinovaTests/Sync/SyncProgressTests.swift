@@ -3,7 +3,7 @@
 //  FinovaTests
 //
 //  The first-sync progress screen (Arthur, 2026-12-10): shown on a device's first sync, or when
-//  a run brings in more than 200 records; never on a small day-to-day sync.
+//  a run brings in more than 1,000 records; never on a small day-to-day sync.
 //
 
 import XCTest
@@ -47,17 +47,17 @@ final class SyncProgressTests: XCTestCase {
     func testASmallDayToDaySyncNeverShowsTheScreen() {
         var presenter = SyncProgressPresenter()
         XCTAssertNil(presenter.handle(.started(firstSync: false)))
-        XCTAssertNil(presenter.handle(.downloading(received: 200)))
-        XCTAssertNil(presenter.handle(.saving(saved: 200, total: 200)))
+        XCTAssertNil(presenter.handle(.downloading(received: 1_000)))
+        XCTAssertNil(presenter.handle(.saving(saved: 1_000, total: 1_000)))
         XCTAssertNil(presenter.handle(.sending(sent: 50, total: 50)))
         XCTAssertNil(presenter.handle(.finished))
     }
 
-    func testMoreThan200IncomingRecordsShowTheScreenUntilTheRunEnds() {
+    func testMoreThan1000IncomingRecordsShowTheScreenUntilTheRunEnds() {
         var presenter = SyncProgressPresenter()
         XCTAssertNil(presenter.handle(.started(firstSync: false)))
-        XCTAssertNotNil(presenter.handle(.downloading(received: 201)))
-        XCTAssertNotNil(presenter.handle(.saving(saved: 201, total: 201)))
+        XCTAssertNotNil(presenter.handle(.downloading(received: 1_001)))
+        XCTAssertNotNil(presenter.handle(.saving(saved: 1_001, total: 1_001)))
         XCTAssertNotNil(presenter.handle(.sending(sent: 1, total: 1)), "stays up while this device sends")
         XCTAssertNil(presenter.handle(.finished))
         XCTAssertNil(presenter.handle(.started(firstSync: false)), "the next small run starts hidden")

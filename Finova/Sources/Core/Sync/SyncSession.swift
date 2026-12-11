@@ -140,9 +140,10 @@ enum SyncProgress: Equatable {
 }
 
 /// When the full progress screen shows (Arthur, 2026-12-10): a device's first sync, or a run that
-/// brings in more than 200 records. Day-to-day syncs keep the skeletons.
+/// brings in more than 1,000 records (raised from 200 on 2026-12-11: a ~300-change catch-up showed
+/// the big screen; small amounts keep the toast). Day-to-day syncs keep the skeletons.
 enum SyncProgressScreen {
-    static let minIncoming = 200
+    static let minIncoming = 1_000
 
     static func shows(firstSync: Bool, incoming: Int?) -> Bool {
         firstSync || (incoming ?? 0) > minIncoming
