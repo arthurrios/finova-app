@@ -1,6 +1,7 @@
 package com.arthurrios.finova.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import com.arthurrios.finova.domain.tags.AllocationTagPalette
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -83,6 +84,16 @@ class ColorRolesTest {
         assertTrue("page is dark grey, not #000", luminance(FinovaColors.Gray100) > 0.003)
         assertTrue("cards are lighter than the page", luminance(FinovaColors.Surface) > luminance(FinovaColors.Gray100))
         assertTrue("main text is not pure white", luminance(FinovaColors.Gray700) < 1.0)
+    }
+
+    @Test
+    fun darkCardStandsOutFromThePage() {
+        FinovaColors.isDark = true
+        assertTrue(contrast(FinovaColors.InverseSurface, FinovaColors.Gray100) >= 1.35)
+        val edge = FinovaColors.CardEdge.compositeOver(FinovaColors.InverseSurface)
+        assertTrue(contrast(edge, FinovaColors.Gray100) >= 2.0)
+        FinovaColors.isDark = false
+        assertEquals(0f, FinovaColors.CardEdge.alpha, 0f)
     }
 
     @Test

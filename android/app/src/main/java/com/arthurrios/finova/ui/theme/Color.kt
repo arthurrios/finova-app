@@ -43,7 +43,7 @@ object FinovaColors {
         val UntaggedInk = ColorRole("untaggedInk (untagged chip)", Color(0xFF676767), Color(0xFF727472))
         val Surface = ColorRole("surface (cards, cells)", Color(0xFFFFFFFF), Color(0xFF1C1E1C))
         /** A dark card on any page: the month and budget cards, tooltips. */
-        val InverseSurface = ColorRole("inverseSurface (dark card)", Color(0xFF0F0F0F), Color(0xFF262926))
+        val InverseSurface = ColorRole("inverseSurface (dark card)", Color(0xFF0F0F0F), Color(0xFF2C302C))
         val InverseSurfaceEnd = ColorRole("inverseSurfaceEnd (dark card gradient end)", Color(0xFF2D2D2D), Color(0xFF303330))
 
         /** The brand magenta for fills, icons, bars and selection. Not for small text. */
@@ -115,6 +115,9 @@ object FinovaColors {
     val LightGreen get() = MainGreen.copy(alpha = if (isDark) 0.14f else 0.05f)
     val LightRed get() = MainRed.copy(alpha = if (isDark) 0.14f else 0.05f)
     /** A faint light layer on the dark cards. */
+    /** Thin edge around dark cards, dark mode only (a shadow does not show there). Same as iOS cardEdge. */
+    val CardEdge get() = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Transparent
+
     val OpaqueWhite = Color(red = 249, green = 251, blue = 249).copy(alpha = 0.05f)
 
     /**

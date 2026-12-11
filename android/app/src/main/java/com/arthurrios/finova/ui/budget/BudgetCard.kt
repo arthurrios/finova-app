@@ -4,6 +4,7 @@ import com.arthurrios.finova.domain.coachmarks.CoachMarkTarget
 import com.arthurrios.finova.ui.coachmarks.coachMarkTarget
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -101,7 +102,8 @@ fun BudgetCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(CornerRadius.ExtraLarge))
-            .background(CardGradient),
+            .background(CardGradient)
+            .border(1.dp, FinovaColors.CardEdge, RoundedCornerShape(CornerRadius.ExtraLarge)),
     ) {
         Column(Modifier.padding(start = Spacing.S6, end = Spacing.S6, top = Spacing.S6, bottom = Spacing.S7)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
