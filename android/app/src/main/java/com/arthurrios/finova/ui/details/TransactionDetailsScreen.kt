@@ -296,7 +296,7 @@ private fun EditScopeDialog(kind: SeriesKind, onPick: (SeriesEditOption) -> Unit
                 Text(stringResource(if (recurring) R.string.edit_alert_recurring_message else R.string.edit_alert_installments_message))
                 choices.forEach { (option, label) ->
                     TextButton(onClick = { onPick(option) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(label), color = FinovaColors.MainMagenta, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
+                        Text(stringResource(label), color = FinovaColors.AccentText, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
                     }
                 }
             }

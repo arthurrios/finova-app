@@ -291,7 +291,7 @@ fun AddTransactionSheet(
                             .coachMarkFill(CoachMarkTarget.TransactionAmount) { amount > 0 },
                     )
                     if (mode == AddMode.Installments) {
-                        Text(stringResource(R.string.add_transaction_total_value), style = FinovaType.TextSM, color = FinovaColors.Gray400)
+                        Text(stringResource(R.string.add_transaction_total_value), style = FinovaType.TextSM, color = FinovaColors.Gray500)
                     }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.S1)) {
@@ -529,14 +529,14 @@ private fun ModeSelector(mode: AddMode, onSelect: (AddMode) -> Unit, enabled: Bo
                 enabled = enabled || mode == option,
                 shape = SegmentedButtonDefaults.itemShape(index, AddMode.entries.size),
                 colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = FinovaColors.MainMagenta,
-                    activeContentColor = FinovaColors.Gray100,
+                    activeContainerColor = FinovaColors.AccentFill,
+                    activeContentColor = FinovaColors.TextOnColor,
                     activeBorderColor = FinovaColors.Gray300,
                     inactiveContainerColor = FinovaColors.Gray200,
                     inactiveContentColor = FinovaColors.Gray700,
                     inactiveBorderColor = FinovaColors.Gray300,
                     disabledActiveContainerColor = FinovaColors.MainMagenta,
-                    disabledActiveContentColor = FinovaColors.Gray100,
+                    disabledActiveContentColor = FinovaColors.TextOnColor,
                     disabledActiveBorderColor = FinovaColors.Gray300,
                     disabledInactiveContainerColor = FinovaColors.Gray200,
                     disabledInactiveContentColor = FinovaColors.Gray400,

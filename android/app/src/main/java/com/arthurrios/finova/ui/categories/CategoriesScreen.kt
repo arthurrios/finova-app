@@ -131,8 +131,8 @@ fun CategoriesScreen(onBack: () -> Unit) {
         }
         FloatingActionButton(
             onClick = { creating = true },
-            containerColor = FinovaColors.MainMagenta,
-            contentColor = FinovaColors.Gray100,
+            containerColor = FinovaColors.AccentFill,
+            contentColor = FinovaColors.TextOnColor,
             modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(Spacing.S5),
         ) { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.categories_new_title)) }
     }

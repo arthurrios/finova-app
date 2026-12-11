@@ -33,6 +33,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
 import com.arthurrios.finova.R
 import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaType
@@ -144,7 +145,7 @@ private fun Thumb(icon: Int, centerX: Dp, lifted: Boolean) {
         modifier = Modifier
             .offset(x = centerX - ThumbSize / 2)
             .size(ThumbSize)
-            .shadow(if (lifted) 6.dp else 4.dp, CircleShape, ambientColor = FinovaColors.Gray700, spotColor = FinovaColors.Gray700)
+            .shadow(if (lifted) 6.dp else 4.dp, CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
             .background(FinovaColors.Gray100, CircleShape),
     ) {
         Icon(painterResource(icon), contentDescription = null, tint = FinovaColors.Gray700, modifier = Modifier.size(12.dp))

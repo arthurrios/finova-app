@@ -25,11 +25,10 @@ class MainActivity : FragmentActivity() {
         // splash shows the same picture, and a fade would dim the logo for a moment.
         installSplashScreen().setOnExitAnimationListener { it.remove() }
         super.onCreate(savedInstanceState)
-        // The app is light only: keep dark bar icons even when the phone is in dark mode, or
-        // the status bar's white icons vanish on the light screens.
+        // Bar icons follow the phone: dark icons on the light screens, light icons in dark mode.
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(LIGHT_NAV_SCRIM, LIGHT_NAV_SCRIM),
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(LIGHT_NAV_SCRIM, DARK_NAV_SCRIM),
         )
         if (isDebuggable() && savedInstanceState == null) DebugEntry.applyLaunchExtras(intent, appContainer)
         // A debug route opens a screen without signing in: start the local account's catalog too.
@@ -91,5 +90,8 @@ class MainActivity : FragmentActivity() {
     private companion object {
         /** The scrim enableEdgeToEdge puts behind a light three-button navigation bar. */
         val LIGHT_NAV_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+
+        /** The same scrim in dark mode: the dark page colour (gray100 dark, #121312). */
+        val DARK_NAV_SCRIM = Color.argb(0xe6, 0x12, 0x13, 0x12)
     }
 }

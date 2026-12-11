@@ -100,7 +100,7 @@ fun BudgetHistoryChart(
     val yTop = maxValue * (if (anyPercent || forecast.isNotEmpty()) 1.2 else 1.06)
     val ticks = if (compact) emptyList() else niceTicks(yTop)
 
-    val axisStyle = TextStyle(fontSize = 10.sp, color = FinovaColors.Gray400)
+    val axisStyle = TextStyle(fontSize = 10.sp, color = FinovaColors.Gray500)
     val axisLabels = if (valuesHidden) emptyList() else ticks.map { Money.compact(it.toLong(), currencyCode) }
     val axisWidthPx = axisLabels.maxOfOrNull { measurer.measure(it, axisStyle).size.width } ?: 0
 
@@ -170,7 +170,7 @@ fun BudgetHistoryChart(
             val labelTop = plotBottom + 4.dp.toPx()
             drawText(label, topLeft = Offset(centre - label.size.width / 2f, labelTop))
             if (!compact && month.monthValue == 1) {
-                val year = measurer.measure("’" + "%02d".format(month.year % 100), TextStyle(fontSize = 9.sp, color = FinovaColors.Gray400))
+                val year = measurer.measure("’" + "%02d".format(month.year % 100), TextStyle(fontSize = 9.sp, color = FinovaColors.Gray500))
                 drawText(year, topLeft = Offset(centre - year.size.width / 2f, labelTop + label.size.height))
             }
         }
@@ -251,7 +251,7 @@ fun BudgetHistoryChart(
 
 /** The open month is lighter: it is still filling, and a full-strength bar reads as final. */
 private fun spentColor(month: BudgetHistoryMonth): Color = when {
-    !month.hasPlan -> FinovaColors.Gray400
+    !month.hasPlan -> FinovaColors.ControlMuted
     month.isCurrent -> FinovaColors.MainMagenta.copy(alpha = 0.6f)
     else -> FinovaColors.MainMagenta
 }

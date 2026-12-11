@@ -89,7 +89,7 @@ fun UpdatePrompt(enabled: Boolean) {
                         )
                     }
                     info = null
-                }) { Text(stringResource(R.string.update_now), color = FinovaColors.MainMagenta) }
+                }) { Text(stringResource(R.string.update_now), color = FinovaColors.AccentText) }
             }
         }
     }

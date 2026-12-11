@@ -193,8 +193,8 @@ private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
         colors = FilterChipDefaults.filterChipColors(
             containerColor = FinovaColors.Gray200,
             labelColor = FinovaColors.Gray600,
-            selectedContainerColor = FinovaColors.MainMagenta,
-            selectedLabelColor = FinovaColors.Gray100,
+            selectedContainerColor = FinovaColors.AccentFill,
+            selectedLabelColor = FinovaColors.TextOnColor,
         ),
         border = FilterChipDefaults.filterChipBorder(
             enabled = true,
@@ -217,8 +217,8 @@ private fun ScopeSelector(useGlobal: Boolean, onSelect: (Boolean) -> Unit) {
                 onClick = { onSelect(global) },
                 shape = SegmentedButtonDefaults.itemShape(index, options.size),
                 colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = FinovaColors.MainMagenta,
-                    activeContentColor = FinovaColors.Gray100,
+                    activeContainerColor = FinovaColors.AccentFill,
+                    activeContentColor = FinovaColors.TextOnColor,
                     activeBorderColor = FinovaColors.Gray300,
                     inactiveContainerColor = FinovaColors.Gray200,
                     inactiveContentColor = FinovaColors.Gray600,

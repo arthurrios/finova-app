@@ -94,8 +94,8 @@ fun DashboardHeader(
                 badge = {
                     if (unreadNotifications > 0) {
                         Badge(
-                            containerColor = FinovaColors.MainMagenta,
-                            contentColor = FinovaColors.Gray100,
+                            containerColor = FinovaColors.AccentFill,
+                            contentColor = FinovaColors.TextOnColor,
                             modifier = Modifier.border(2.dp, FinovaColors.Gray100, CircleShape),
                         ) {
                             Text(if (unreadNotifications > 99) "99+" else unreadNotifications.toString(), fontSize = 10.sp)

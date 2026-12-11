@@ -106,10 +106,10 @@ fun ProfileScreen(
                             .offset(x = 2.dp, y = 2.dp)
                             .size(24.dp)
                             .clip(CircleShape)
-                            .background(FinovaColors.MainMagenta),
+                            .background(FinovaColors.AccentFill),
                     ) {
                         Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.profile_change_photo),
-                            tint = FinovaColors.Gray100, modifier = Modifier.size(12.dp))
+                            tint = FinovaColors.TextOnColor, modifier = Modifier.size(12.dp))
                     }
                 }
                 Spacer(Modifier.height(Spacing.S2))
@@ -143,7 +143,7 @@ fun ProfileScreen(
             Text(
                 viewModel.appVersion,
                 style = FinovaType.TextXS,
-                color = FinovaColors.Gray400,
+                color = FinovaColors.Gray500,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = Spacing.S2),
             )

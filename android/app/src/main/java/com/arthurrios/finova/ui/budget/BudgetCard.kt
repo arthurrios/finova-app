@@ -105,14 +105,14 @@ fun BudgetCard(
     ) {
         Column(Modifier.padding(start = Spacing.S6, end = Spacing.S6, top = Spacing.S6, bottom = Spacing.S7)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(monthNames[page.month.monthValue - 1].uppercase(), style = FinovaType.TitleSM, color = FinovaColors.Gray100)
+                Text(monthNames[page.month.monthValue - 1].uppercase(), style = FinovaType.TitleSM, color = FinovaColors.OnDark.Text)
                 Spacer(Modifier.width(Spacing.S2))
-                Text("/ ${page.month.year}", style = FinovaType.TitleXS, color = FinovaColors.Gray400)
+                Text("/ ${page.month.year}", style = FinovaType.TitleXS, color = FinovaColors.OnDark.Secondary)
                 Spacer(Modifier.weight(1f))
                 // The pie shows filled while this face is up, like the iOS flip button.
                 CompactIconButton(onClick = onFlipBack, size = Spacing.S6, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardFlipBack)) {
                     Icon(Icons.Outlined.PieChart, contentDescription = stringResource(R.string.budget_flip_back),
-                        tint = FinovaColors.MainMagenta, modifier = Modifier.size(Spacing.S6))
+                        tint = FinovaColors.OnDark.Magenta, modifier = Modifier.size(Spacing.S6))
                 }
                 Spacer(Modifier.width(Spacing.S3))
                 // Opens the whole-month budget history with this month selected (iOS 1.6.0).
@@ -120,14 +120,14 @@ fun BudgetCard(
                     Icon(
                         imageVector = Icons.Outlined.BarChart,
                         contentDescription = stringResource(R.string.history_a11y_open),
-                        tint = FinovaColors.Gray100,
+                        tint = FinovaColors.OnDark.Text,
                         modifier = Modifier.size(Spacing.S6),
                     )
                 }
                 Spacer(Modifier.width(Spacing.S3))
                 CompactIconButton(onClick = onSettings, size = Spacing.S6, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardConfig)) {
                     Icon(painterResource(R.drawable.ic_settings_icon), contentDescription = stringResource(R.string.month_card_settings),
-                        tint = FinovaColors.Gray100, modifier = Modifier.size(Spacing.S6))
+                        tint = FinovaColors.OnDark.Text, modifier = Modifier.size(Spacing.S6))
                 }
             }
             Spacer(Modifier.height(Spacing.S4))
@@ -141,8 +141,8 @@ fun BudgetCard(
                     verticalArrangement = Arrangement.spacedBy(Spacing.S4),
                     modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.S4),
                 ) {
-                    Icon(Icons.Filled.PieChart, contentDescription = null, tint = FinovaColors.Gray500, modifier = Modifier.size(40.dp))
-                    Text(stringResource(R.string.budget_no_budget), style = FinovaType.TextSM, color = FinovaColors.Gray400, textAlign = TextAlign.Center)
+                    Icon(Icons.Filled.PieChart, contentDescription = null, tint = FinovaColors.OnDark.Secondary, modifier = Modifier.size(40.dp))
+                    Text(stringResource(R.string.budget_no_budget), style = FinovaType.TextSM, color = FinovaColors.OnDark.Secondary, textAlign = TextAlign.Center)
                     FinovaAccentOutlinedButton(
                         text = stringResource(R.string.month_card_define_budget),
                         onClick = onDefineBudget,
@@ -159,7 +159,7 @@ fun BudgetCard(
                     CornerBlock(
                         caption = stringResource(R.string.budget_by_day, monthDay(page.month.atEndOfMonth())),
                         value = Money.compactMasked(balance, currencyCode, valuesHidden),
-                        color = if (!valuesHidden && balance < 0) FinovaColors.BrightRed else FinovaColors.Gray100,
+                        color = if (!valuesHidden && balance < 0) FinovaColors.BrightRed else FinovaColors.OnDark.Text,
                         alignEnd = false,
                         modifier = Modifier.align(Alignment.TopStart),
                     )
@@ -177,7 +177,7 @@ fun BudgetCard(
                         caption = caption,
                         value = value,
                         color = when {
-                            valuesHidden -> FinovaColors.Gray100
+                            valuesHidden -> FinovaColors.OnDark.Text
                             bad -> FinovaColors.BrightRed
                             else -> FinovaColors.BrightGreen
                         },
@@ -191,7 +191,7 @@ fun BudgetCard(
             Spacer(Modifier.height(Spacing.S3))
             Row {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.S2), modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.budget_unallocated), style = FinovaType.TextXS, color = FinovaColors.Gray400)
+                    Text(stringResource(R.string.budget_unallocated), style = FinovaType.TextXS, color = FinovaColors.OnDark.Secondary)
                     val unallocated = summary.unallocated
                     Text(
                         when {
@@ -201,12 +201,12 @@ fun BudgetCard(
                         },
                         style = FinovaType.TextSM,
                         // Amber when more is allocated than the budget allows.
-                        color = if (!valuesHidden && unallocated < 0) FinovaColors.WarningAmber else FinovaColors.Gray100,
+                        color = if (!valuesHidden && unallocated < 0) FinovaColors.OnDark.Amber else FinovaColors.OnDark.Text,
                     )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.S2), horizontalAlignment = Alignment.End) {
-                    Text(stringResource(R.string.budget_used), style = FinovaType.TextXS, color = FinovaColors.Gray400)
-                    Text(Money.formatMasked(page.usedValue, currencyCode, valuesHidden), style = FinovaType.TextSM, color = FinovaColors.Gray100)
+                    Text(stringResource(R.string.budget_used), style = FinovaType.TextXS, color = FinovaColors.OnDark.Secondary)
+                    Text(Money.formatMasked(page.usedValue, currencyCode, valuesHidden), style = FinovaType.TextSM, color = FinovaColors.OnDark.Text)
                 }
             }
         }
@@ -231,7 +231,7 @@ private fun CornerBlock(
         verticalArrangement = Arrangement.spacedBy(Spacing.S1),
         modifier = modifier.width(72.dp),
     ) {
-        Text(caption, style = FinovaType.Title2XS, color = FinovaColors.Gray400, maxLines = 2, textAlign = if (alignEnd) TextAlign.End else TextAlign.Start)
+        Text(caption, style = FinovaType.Title2XS, color = FinovaColors.OnDark.Secondary, maxLines = 2, textAlign = if (alignEnd) TextAlign.End else TextAlign.Start)
         Text(value, style = FinovaType.TextSMBold, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         bar?.invoke()
     }
@@ -242,9 +242,9 @@ private fun CornerBlock(
 private fun ProjectionBar(projection: AllocationBalanceProjection) {
     val (projected, saved, overspent) = projection.barShares
     Canvas(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))) {
-        drawRect(FinovaColors.Gray600)
+        drawRect(FinovaColors.OnDark.Track)
         var x = 0f
-        listOf(projected to FinovaColors.MainMagenta, saved to FinovaColors.BrightGreen, overspent to FinovaColors.BrightRed).forEach { (share, color) ->
+        listOf(projected to FinovaColors.OnDark.Magenta, saved to FinovaColors.BrightGreen, overspent to FinovaColors.BrightRed).forEach { (share, color) ->
             val w = size.width * share
             if (w > 0) drawRect(color, topLeft = Offset(x, 0f), size = Size(w, size.height))
             x += w
@@ -335,7 +335,7 @@ private fun Donut(
             val arcSize = Size(size.width - stroke, size.height - stroke)
             val topLeft = Offset(stroke / 2, stroke / 2)
             if (segments.isEmpty()) {
-                drawArc(FinovaColors.Gray600.copy(alpha = 0.5f), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
+                drawArc(FinovaColors.OnDark.Track.copy(alpha = 0.5f), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
                 return@Canvas
             }
             var start = -90f
@@ -344,8 +344,8 @@ private fun Donut(
                 val gap = if (segments.size > 1) 2f else 0f
                 val (base, baseAlpha) = when (val kind = segment.kind) {
                     is AllocationTagBreakdown.Kind.Allocated -> allocationColor(segment.amount, maxAllocated) to 1f
-                    is AllocationTagBreakdown.Kind.OffPlan -> FinovaColors.Gray500 to 0.8f
-                    AllocationTagBreakdown.Kind.Headroom -> FinovaColors.Gray600 to 0.5f
+                    is AllocationTagBreakdown.Kind.OffPlan -> FinovaColors.OnDark.Secondary to 0.8f
+                    AllocationTagBreakdown.Kind.Headroom -> FinovaColors.OnDark.Track to 0.5f
                 }
                 val alpha = when {
                     selected != null -> if (segment.id == selected.id) (if (segment.kind == AllocationTagBreakdown.Kind.Headroom) 1f else baseAlpha) else 0.35f
@@ -413,17 +413,17 @@ private fun DonutCenter(
         val kind = selected?.kind
         when {
             kind is AllocationTagBreakdown.Kind.Allocated -> {
-                Icon(painterResource(kind.category.icon(TransactionType.Expense)), null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(24.dp))
+                Icon(painterResource(kind.category.icon(TransactionType.Expense)), null, tint = FinovaColors.OnDark.Magenta, modifier = Modifier.size(24.dp))
                 CenterLabel(kind.category.displayName())
                 CenterValue(Money.compactMasked(selected.amount, currencyCode, valuesHidden))
             }
             kind is AllocationTagBreakdown.Kind.OffPlan -> {
-                Icon(painterResource(kind.category.icon(TransactionType.Expense)), null, tint = FinovaColors.Gray400, modifier = Modifier.size(24.dp))
+                Icon(painterResource(kind.category.icon(TransactionType.Expense)), null, tint = FinovaColors.OnDark.Secondary, modifier = Modifier.size(24.dp))
                 CenterLabel(kind.category.displayName())
                 CenterValue(Money.compactMasked(selected.amount, currencyCode, valuesHidden))
             }
             kind == AllocationTagBreakdown.Kind.Headroom -> {
-                Icon(Icons.AutoMirrored.Outlined.HelpOutline, null, tint = FinovaColors.Gray400, modifier = Modifier.size(24.dp))
+                Icon(Icons.AutoMirrored.Outlined.HelpOutline, null, tint = FinovaColors.OnDark.Secondary, modifier = Modifier.size(24.dp))
                 CenterLabel(stringResource(R.string.budget_unallocated))
                 CenterValue(Money.compactMasked(selected.amount, currencyCode, valuesHidden))
             }
@@ -434,17 +434,17 @@ private fun DonutCenter(
                 // A share, not an amount, so it stays when values are hidden.
                 if (breakdown.totalBudget > 0) {
                     Text(stringResource(R.string.tags_share_of_budget, (arc.bucket.share * 100).roundToInt()),
-                        fontSize = 9.sp, color = FinovaColors.Gray400, maxLines = 1)
+                        fontSize = 9.sp, color = FinovaColors.OnDark.Secondary, maxLines = 1)
                 }
             }
             page.allocations.isEmpty() && page.offPlan.isEmpty() -> {
-                Text("0%", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = FinovaColors.Gray400)
-                Text(stringResource(R.string.budget_allocated_label), fontSize = 11.sp, color = FinovaColors.Gray500)
+                Text("0%", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = FinovaColors.OnDark.Secondary)
+                Text(stringResource(R.string.budget_allocated_label), fontSize = 11.sp, color = FinovaColors.OnDark.Secondary)
             }
             else -> {
                 Text(Money.compactMasked(page.unallocated.totalBudget, currencyCode, valuesHidden), fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold, color = FinovaColors.Gray100, maxLines = 1)
-                Text(stringResource(R.string.budget_total_label), fontSize = 11.sp, color = FinovaColors.Gray400, maxLines = 1)
+                    fontWeight = FontWeight.Bold, color = FinovaColors.OnDark.Text, maxLines = 1)
+                Text(stringResource(R.string.budget_total_label), fontSize = 11.sp, color = FinovaColors.OnDark.Secondary, maxLines = 1)
             }
         }
     }
@@ -452,10 +452,10 @@ private fun DonutCenter(
 
 @Composable
 private fun CenterLabel(text: String) =
-    Text(text, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = FinovaColors.Gray300, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = FinovaColors.OnDark.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
 @Composable
-private fun CenterValue(text: String) = Text(text, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = FinovaColors.Gray100, maxLines = 1)
+private fun CenterValue(text: String) = Text(text, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = FinovaColors.OnDark.Text, maxLines = 1)
 
 /**
  * The card's projection, from the month's closing balance. Null when the month has no balance to

@@ -45,15 +45,15 @@ fun FinovaButton(
         enabled = enabled,
         shape = ButtonShape,
         colors = ButtonDefaults.buttonColors(
-            containerColor = FinovaColors.MainMagenta,
-            contentColor = FinovaColors.Gray100,
+            containerColor = FinovaColors.AccentFill,
+            contentColor = FinovaColors.TextOnColor,
             // iOS dims a disabled button to 60%.
-            disabledContainerColor = FinovaColors.MainMagenta.copy(alpha = 0.6f),
-            disabledContentColor = FinovaColors.Gray100.copy(alpha = 0.6f),
+            disabledContainerColor = FinovaColors.AccentFill.copy(alpha = 0.6f),
+            disabledContentColor = FinovaColors.TextOnColor.copy(alpha = 0.6f),
         ),
         modifier = modifier.fillMaxWidth().height(Spacing.ButtonHeight),
     ) {
-        ButtonContent(text = text, loading = loading, style = FinovaType.ButtonMD, spinner = FinovaColors.Gray100)
+        ButtonContent(text = text, loading = loading, style = FinovaType.ButtonMD, spinner = FinovaColors.TextOnColor)
     }
 }
 
@@ -67,7 +67,7 @@ fun FinovaAccentOutlinedButton(text: String, onClick: () -> Unit, modifier: Modi
         border = BorderStroke(1.dp, FinovaColors.MainMagenta),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = FinovaColors.LowMagenta,
-            contentColor = FinovaColors.MainMagenta,
+            contentColor = FinovaColors.AccentText,
         ),
         modifier = modifier.fillMaxWidth().height(Spacing.ButtonHeight),
     ) {

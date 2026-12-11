@@ -284,7 +284,7 @@ fun DurationPicker(
             Text(stringResource(R.string.alloc_repeat_for), style = FinovaType.TextSM, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
             ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                 TextButton(onClick = { expanded = true }, modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)) {
-                    Text("$title  ⌄", color = FinovaColors.MainMagenta, style = FinovaType.TextSMBold)
+                    Text("$title  ⌄", color = FinovaColors.AccentText, style = FinovaType.TextSMBold)
                 }
                 ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, containerColor = FinovaColors.Gray100,
                     modifier = Modifier.width(220.dp)) {
@@ -326,7 +326,7 @@ fun ChoiceDialog(title: String, message: String?, choices: List<Pair<String, () 
                 if (message != null) Text(message, modifier = Modifier.padding(bottom = Spacing.S2))
                 choices.forEach { (label, action) ->
                     TextButton(onClick = { onDismiss(); action() }, modifier = Modifier.fillMaxWidth()) {
-                        Text(label, color = FinovaColors.MainMagenta, modifier = Modifier.fillMaxWidth())
+                        Text(label, color = FinovaColors.AccentText, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }

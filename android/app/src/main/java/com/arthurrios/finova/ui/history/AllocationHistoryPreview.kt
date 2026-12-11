@@ -76,7 +76,7 @@ fun AllocationHistoryPreview(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(summary, style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 2, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(Spacing.S2))
-                Text(cta, style = FinovaType.TextSMBold, color = FinovaColors.MainMagenta)
+                Text(cta, style = FinovaType.TextSMBold, color = FinovaColors.AccentText)
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(16.dp))
             }
         }

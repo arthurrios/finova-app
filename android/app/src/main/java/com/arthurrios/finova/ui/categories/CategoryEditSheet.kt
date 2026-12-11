@@ -54,6 +54,7 @@ import com.arthurrios.finova.ui.components.FinovaTextField
 import com.arthurrios.finova.ui.dashboard.CategoryIconLibrary
 import com.arthurrios.finova.ui.dashboard.categoryName
 import com.arthurrios.finova.ui.dashboard.label
+import com.arthurrios.finova.ui.tags.inkColor
 import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaType
 import com.arthurrios.finova.ui.theme.Spacing
@@ -191,7 +192,7 @@ fun CategoryEditSheet(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.S3), verticalArrangement = Arrangement.spacedBy(Spacing.S2)) {
                 Swatch(FinovaColors.MainMagenta, chosen = colorIndex == null) { colorIndex = null }
                 AllocationTagPalette.entries.forEachIndexed { index, entry ->
-                    Swatch(Color(entry.ink), chosen = colorIndex == index) { colorIndex = index }
+                    Swatch(entry.inkColor, chosen = colorIndex == index) { colorIndex = index }
                 }
             }
             if (colorIndex == null) {
@@ -218,7 +219,7 @@ fun CategoryEditSheet(
                                 runCatching { context.appContainer.categoryRepository().setHidden(twin, false) }
                                     .onSuccess { onSaved(twin) }
                             }
-                        }) { Text(stringResource(R.string.categories_error_showAgain), color = FinovaColors.MainMagenta) }
+                        }) { Text(stringResource(R.string.categories_error_showAgain), color = FinovaColors.AccentText) }
                     }
                 }
             }
@@ -233,7 +234,7 @@ fun CategoryEditSheet(
 }
 
 private fun tintFor(colorIndex: Int?): Color =
-    colorIndex?.takeIf { it in AllocationTagPalette.entries.indices }?.let { Color(AllocationTagPalette.entries[it].ink) }
+    colorIndex?.takeIf { it in AllocationTagPalette.entries.indices }?.let { AllocationTagPalette.entries[it].inkColor }
         ?: FinovaColors.MainMagenta
 
 @Composable
@@ -282,7 +283,7 @@ fun DeleteCategoryFlow(category: TransactionCategory, onDone: () -> Unit) {
                         runCatching { context.appContainer.categoryRepository().setHidden(category, true) }
                         onDone()
                     }
-                }) { Text(stringResource(R.string.categories_hide), color = FinovaColors.MainMagenta) }
+                }) { Text(stringResource(R.string.categories_hide), color = FinovaColors.AccentText) }
             },
             dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.alert_cancel)) } },
             containerColor = FinovaColors.Gray100,

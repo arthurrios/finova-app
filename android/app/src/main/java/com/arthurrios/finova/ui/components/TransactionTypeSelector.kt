@@ -49,7 +49,7 @@ private fun TypeButton(type: TransactionType, selected: TransactionType?, onSele
     val shape = RoundedCornerShape(CornerRadius.Large)
     val (background, content, bordered) = when (selected) {
         null -> Triple(tint, main, true)
-        type -> Triple(main, FinovaColors.Gray100, false)
+        type -> Triple(if (income) FinovaColors.PositiveFill else FinovaColors.NegativeFill, FinovaColors.TextOnColor, false)
         else -> Triple(FinovaColors.Gray200, main, false)
     }
     Row(

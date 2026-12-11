@@ -385,7 +385,7 @@ private fun CoachMarkCard(
                     Button(
                         onClick = onNext,
                         shape = RoundedCornerShape(FinovaCorners.Large),
-                        colors = ButtonDefaults.buttonColors(containerColor = FinovaColors.MainMagenta, contentColor = FinovaColors.Gray100),
+                        colors = ButtonDefaults.buttonColors(containerColor = FinovaColors.AccentFill, contentColor = FinovaColors.Gray100),
                         contentPadding = ButtonPadding,
                         modifier = Modifier.heightIn(min = MinButtonHeight),
                     ) { ButtonTitle(key) }

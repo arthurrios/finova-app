@@ -83,7 +83,7 @@ fun NotificationHistoryScreen(
             subtitle = null,
             onBack = onBack,
             trailing = if (items.isEmpty()) null else {
-                { TextButton(onClick = { confirmClear = true }) { Text(stringResource(R.string.notif_history_clear), color = FinovaColors.MainMagenta) } }
+                { TextButton(onClick = { confirmClear = true }) { Text(stringResource(R.string.notif_history_clear), color = FinovaColors.AccentText) } }
             },
         )
         if (items.isEmpty()) {

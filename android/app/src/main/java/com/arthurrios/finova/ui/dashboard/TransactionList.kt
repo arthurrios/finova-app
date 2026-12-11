@@ -83,8 +83,8 @@ fun TransactionSearchBar(
             // Magenta and filled while a filter is on, like updateFilterButtonAppearance on iOS.
             border = if (filterActive) null else BorderStroke(1.dp, FinovaColors.Gray300),
             colors = androidx.compose.material3.IconButtonDefaults.outlinedIconButtonColors(
-                containerColor = if (filterActive) FinovaColors.MainMagenta else FinovaColors.Gray100,
-                contentColor = if (filterActive) FinovaColors.Gray100 else FinovaColors.Gray600,
+                containerColor = if (filterActive) FinovaColors.AccentFill else FinovaColors.Gray100,
+                contentColor = if (filterActive) FinovaColors.TextOnColor else FinovaColors.Gray600,
             ),
             modifier = Modifier.size(Spacing.InputHeight),
         ) {
@@ -360,13 +360,13 @@ private fun RowContent(
 @Composable
 internal fun DeleteBackground() {
     Row(
-        modifier = Modifier.fillMaxSize().background(FinovaColors.MainMagenta).padding(end = Spacing.S5),
+        modifier = Modifier.fillMaxSize().background(FinovaColors.AccentFill).padding(end = Spacing.S5),
         horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.ic_trash), contentDescription = null, tint = FinovaColors.Gray100, modifier = Modifier.size(Spacing.S4))
+        Icon(painterResource(R.drawable.ic_trash), contentDescription = null, tint = FinovaColors.TextOnColor, modifier = Modifier.size(Spacing.S4))
         Spacer(Modifier.width(Spacing.S2))
-        Text(stringResource(R.string.delete_action_label), style = FinovaType.ButtonSM, color = FinovaColors.Gray100)
+        Text(stringResource(R.string.delete_action_label), style = FinovaType.ButtonSM, color = FinovaColors.TextOnColor)
     }
 }
 

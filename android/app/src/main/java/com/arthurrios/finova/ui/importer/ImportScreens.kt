@@ -257,7 +257,7 @@ private fun BatchRow(batch: ImportBatch, currencyCode: String, onClick: () -> Un
         Text(summary(batch, currencyCode), style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 2)
         Text(
             listOfNotNull(dateTime(batch.createdAt), range(batch)).joinToString(" · "),
-            style = FinovaType.TextXS, color = FinovaColors.Gray400,
+            style = FinovaType.TextXS, color = FinovaColors.Gray500,
         )
     }
 }
@@ -938,9 +938,9 @@ private fun CardChips(state: ImportUiState, onPick: (Long) -> Unit, onNew: () ->
                     containerColor = FinovaColors.Gray100,
                     labelColor = FinovaColors.Gray700,
                     iconColor = FinovaColors.Gray700,
-                    selectedContainerColor = FinovaColors.MainMagenta,
-                    selectedLabelColor = FinovaColors.Gray100,
-                    selectedLeadingIconColor = FinovaColors.Gray100,
+                    selectedContainerColor = FinovaColors.AccentFill,
+                    selectedLabelColor = FinovaColors.TextOnColor,
+                    selectedLeadingIconColor = FinovaColors.TextOnColor,
                 ),
                 border = FilterChipDefaults.filterChipBorder(
                     enabled = true, selected = picked, borderColor = FinovaColors.Gray300, selectedBorderWidth = 0.dp,
@@ -954,7 +954,7 @@ private fun CardChips(state: ImportUiState, onPick: (Long) -> Unit, onNew: () ->
             leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp)) },
             shape = RoundedCornerShape(50),
             colors = AssistChipDefaults.assistChipColors(
-                containerColor = FinovaColors.Gray100, labelColor = FinovaColors.MainMagenta, leadingIconContentColor = FinovaColors.MainMagenta,
+                containerColor = FinovaColors.Gray100, labelColor = FinovaColors.AccentText, leadingIconContentColor = FinovaColors.MainMagenta,
             ),
             border = BorderStroke(1.dp, FinovaColors.MainMagenta),
             modifier = Modifier.height(40.dp),
@@ -1044,7 +1044,7 @@ private fun CardRow(state: ImportUiState, onClick: () -> Unit) {
         androidx.compose.material3.Icon(
             androidx.compose.material.icons.Icons.Outlined.CreditCard, contentDescription = null, tint = FinovaColors.Gray500,
         )
-        Text(text, style = FinovaType.TitleSM, color = if (card == null) FinovaColors.MainMagenta else FinovaColors.Gray700, modifier = Modifier.weight(1f))
+        Text(text, style = FinovaType.TitleSM, color = if (card == null) FinovaColors.AccentText else FinovaColors.Gray700, modifier = Modifier.weight(1f))
         androidx.compose.material3.Icon(
             androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = FinovaColors.Gray400,
         )
@@ -1155,9 +1155,9 @@ private fun SignPrompt(onResolve: (asWritten: Boolean) -> Unit) {
     ) {
         Text(stringResource(R.string.import_review_sign_prompt), style = FinovaType.TextXS, color = FinovaColors.Gray700)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S5)) {
-            Text(stringResource(R.string.import_review_sign_prompt_as_written), style = FinovaType.TextSMBold, color = FinovaColors.MainMagenta,
+            Text(stringResource(R.string.import_review_sign_prompt_as_written), style = FinovaType.TextSMBold, color = FinovaColors.AccentText,
                 modifier = Modifier.clickable { onResolve(true) }.padding(vertical = Spacing.S1))
-            Text(stringResource(R.string.import_review_sign_prompt_inverted), style = FinovaType.TextSMBold, color = FinovaColors.MainMagenta,
+            Text(stringResource(R.string.import_review_sign_prompt_inverted), style = FinovaType.TextSMBold, color = FinovaColors.AccentText,
                 modifier = Modifier.clickable { onResolve(false) }.padding(vertical = Spacing.S1))
         }
     }
@@ -1216,13 +1216,13 @@ private fun ReviewRow(
                 mark != null -> Icon(
                     if (onCard) Icons.Filled.CreditCard else Icons.Outlined.CreditCard,
                     contentDescription = mark.name ?: stringResource(R.string.import_review_a11y_not_on_card),
-                    tint = if (onCard) FinovaColors.MainMagenta else FinovaColors.Gray400,
+                    tint = if (onCard) FinovaColors.MainMagenta else FinovaColors.ControlMuted,
                     modifier = Modifier.size(24.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggle),
                 )
                 else -> Icon(
                     if (included) Icons.Filled.CheckCircle else Icons.Outlined.Circle,
                     contentDescription = stringResource(if (included) R.string.import_review_a11y_included else R.string.import_review_a11y_excluded),
-                    tint = if (included) FinovaColors.MainMagenta else FinovaColors.Gray400,
+                    tint = if (included) FinovaColors.MainMagenta else FinovaColors.ControlMuted,
                     modifier = Modifier.size(24.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggle),
                 )
             }
@@ -1231,7 +1231,7 @@ private fun ReviewRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         painterResource(category.icon(type)), contentDescription = category.displayName(),
-                        tint = if (included || mark != null) FinovaColors.MainMagenta else FinovaColors.Gray400,
+                        tint = if (included || mark != null) FinovaColors.MainMagenta else FinovaColors.ControlMuted,
                         modifier = Modifier.size(20.dp).clickable(enabled = !failed && mark == null, onClick = onCategory),
                     )
                     Spacer(Modifier.width(Spacing.S2))
@@ -1244,7 +1244,7 @@ private fun ReviewRow(
                             (if (cents > 0) "+" else if (cents < 0) "-" else "") + Money.format(kotlin.math.abs(cents), currencyCode),
                             style = FinovaType.TextSMBold,
                             color = when {
-                                !included && mark == null -> FinovaColors.Gray400
+                                !included && mark == null -> FinovaColors.Gray500
                                 // Income green, so an expense is red. A skipped row stays grey.
                                 else -> FinovaColors.signedAmount(cents)
                             },

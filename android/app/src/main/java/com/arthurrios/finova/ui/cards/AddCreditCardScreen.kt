@@ -174,7 +174,7 @@ fun AddCreditCardScreen(viewModel: AddCreditCardViewModel, onBack: () -> Unit, o
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.S1)) {
                         Text(stringResource(R.string.add_card_default), style = FinovaType.TextSM, color = FinovaColors.Gray600)
-                        Text(stringResource(R.string.add_card_default_hint), style = FinovaType.TextXS, color = FinovaColors.Gray400)
+                        Text(stringResource(R.string.add_card_default_hint), style = FinovaType.TextXS, color = FinovaColors.Gray500)
                     }
                     Spacer(Modifier.width(Spacing.S3))
                     Switch(
@@ -203,7 +203,7 @@ private fun Field(label: String, hint: String? = null, content: @Composable () -
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.S1)) {
         Text(label, style = FinovaType.TextSM, color = FinovaColors.Gray600)
         content()
-        if (hint != null) Text(hint, style = FinovaType.TextXS, color = FinovaColors.Gray400)
+        if (hint != null) Text(hint, style = FinovaType.TextXS, color = FinovaColors.Gray500)
     }
 }
 
