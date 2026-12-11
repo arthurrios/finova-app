@@ -67,6 +67,7 @@ export type FeaturePage = {
   title: string;
   problem: string;
   heroAnim?: ShotAnimName; // a play-once motion on the hero screenshot
+  metaDescription?: string; // search and share text when title + problem is too long to fit
   heroShot?: string; // a screenshot in the hero; or heroVisual (drawn); or neither (text only)
   heroAlt?: string;
   heroVisual?: VisualName;
@@ -83,6 +84,7 @@ export const PAGES: Record<string, Record<L, FeaturePage>> = {
     pt: {
       kicker: 'Cartões, faturas e parcelas',
       title: 'Uma compra, doze meses no lugar certo',
+      metaDescription: 'Uma compra, doze meses no lugar certo. Lance a compra parcelada uma vez e veja cada parcela na fatura certa, mês a mês.',
       problem: 'Parcela é fácil de fazer e difícil de acompanhar. Em três meses, você já não lembra quanto ainda falta, nem quanto da fatura é compra antiga.',
       heroShot: 'statement',
       heroAlt: 'Fatura de dezembro do cartão Banco Horizonte Black no Nituva: total de R$ 1.799,49, vencimento em 13/12, com o celular novo na parcela 4 de 12',
@@ -113,6 +115,7 @@ export const PAGES: Record<string, Record<L, FeaturePage>> = {
     en: {
       kicker: 'Cards, statements and installments',
       title: 'One purchase, twelve months in the right place',
+      metaDescription: 'One purchase, twelve months in the right place. Add an installment purchase once and see each installment on the right statement.',
       problem: 'Installments are easy to start and hard to follow. Three months later, you no longer know how much is left, or how much of the statement is an old purchase.',
       heroShot: 'statement',
       heroAlt: 'The December statement of the Northwind Gold card in Nituva: $1,184.41 due on 12/13, with the new phone on installment 4 of 12',

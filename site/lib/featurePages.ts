@@ -73,6 +73,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
     pt: {
       kicker: 'Contas que se repetem e lembretes',
       title: 'Lance a conta uma vez. O Nituva lembra todo mês',
+      metaDescription: 'Lance a conta uma vez. O Nituva lembra todo mês. Internet, seguro, academia e salário voltam sozinhos, com aviso antes de vencer.',
       problem: 'Internet, seguro, academia, salário. Eles voltam todo mês, e lançar cada um de novo é o jeito mais fácil de esquecer um.',
       heroShot: 'dashboard',
       heroAlt: 'Lançamentos de dezembro no Nituva: seguro do carro e internet + celular se repetem todo mês, e o financiamento do carro está na parcela 21 de 48',
@@ -103,6 +104,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
     en: {
       kicker: 'Repeating bills and reminders',
       title: 'Add the bill once. Nituva reminds you every month',
+      metaDescription: 'Add the bill once. Nituva reminds you every month. Internet, insurance and the gym come back on their own, with a reminder before they are due.',
       problem: 'Internet, insurance, the gym, your salary. They come back every month, and adding each one again is the easiest way to forget one.',
       heroShot: 'dashboard',
       heroAlt: 'December transactions in Nituva: auto insurance and phone + internet repeat every month, and the auto loan is on installment 21 of 60',
@@ -197,6 +199,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
     pt: {
       kicker: 'Carteiras em outra moeda',
       title: 'Seu dinheiro em dólar, sem misturar com o real',
+      metaDescription: 'Seu dinheiro em dólar, sem misturar com o real. Cada carteira tem sua moeda e seu orçamento, e nada é convertido sem você ver.',
       problem: 'Quem recebe em dólar ou guarda dinheiro fora sabe: converter tudo para reais esconde quanto você tem de verdade em cada moeda.',
       heroShot: 'wallets',
       heroAlt: 'Carteiras no Nituva: Principal com R$ 41.105,24 e Wise com US$ 1.702,76, total aproximado de R$ 50.921,82 hoje, com uma barra para cada mês até dezembro',
@@ -226,6 +229,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
     en: {
       kicker: 'Wallets in other currencies',
       title: 'Your money in euros, kept apart from your dollars',
+      metaDescription: 'Your money in euros, kept apart from your dollars. Each wallet has its own currency and budget, and nothing is converted without you seeing it.',
       problem: 'If you earn or save in another currency, you know: converting everything into one currency hides how much you really have in each.',
       heroShot: 'wallets',
       heroAlt: 'Wallets in Nituva: Main with $5,810.90 and Wise with €1,702.76, an approximate total of $7,651.58 today, with a bar for each month up to December',

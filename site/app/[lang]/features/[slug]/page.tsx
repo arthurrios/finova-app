@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
   const { lang, slug } = await params;
   const P = PAGES[slug]?.[lang as L];
   if (!P) return {};
-  return pageMeta({ lang, path: `/features/${slug}`, title: `${P.kicker} · Nituva`, description: fitSentences(`${P.title}. ${P.problem}`).length >= 100 ? fitSentences(`${P.title}. ${P.problem}`) : fitSentences(P.problem), og: slug });
+  return pageMeta({ lang, path: `/features/${slug}`, title: `${P.kicker} · Nituva`, description: P.metaDescription ?? fitSentences(`${P.title}. ${P.problem}`), og: slug });
 }
 
 function Shot({ lang, name, alt, className = '', callouts = [], crop, anim }: { lang: string; name: string; alt: string; className?: string; callouts?: string[]; crop?: boolean; anim?: ShotAnimName }) {
