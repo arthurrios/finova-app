@@ -9,6 +9,7 @@ import { Footer } from '@/components/Closing';
 import { PrivacyHero } from '@/components/PrivacyHero';
 import { Download } from '@/components/Download';
 import { Thread } from '@/components/Thread';
+import { LogoLanding } from '@/components/LogoLanding';
 
 export default async function Page({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params;
@@ -16,6 +17,7 @@ export default async function Page({ params }: { params: Promise<{ lang: string 
   return (
     <HideProvider>
       <Header d={d} />
+      <LogoLanding />
       <main>
         <Hero d={d} />
         <HowItWorks d={d} />

@@ -1,6 +1,7 @@
 'use client';
 import { SYNC_LIVE } from '@/lib/flags';
-import { useId, useState } from 'react';
+import { forwardRef, useId, useRef, useState } from 'react';
+import { usePlayOnce } from './usePlayOnce';
 import { motion, useReducedMotion } from 'motion/react';
 import { Check, Cloud, File, X } from './icons';
 import { Mark } from './Logo';
@@ -18,9 +19,9 @@ const fmt = (l: L, v: number, cur?: string) => {
   return s.replace(/\u00a0/g, ' ');
 };
 
-function Panel({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  return <div className={`fv-panel ${className}`}>{children}</div>;
-}
+const Panel = forwardRef<HTMLDivElement, { children: React.ReactNode; className?: string }>(function Panel({ children, className = '' }, ref) {
+  return <div ref={ref} className={`fv-panel ${className}`}>{children}</div>;
+});
 
 /* Cards: pay the last three installments of the phone early. */
 function Early({ l }: { l: L }) {
@@ -136,8 +137,11 @@ function Alloc({ l }: { l: L }) {
   const free = D.total - fixed - v;
   const id = useId();
   const seg = (x: number) => `${(x / D.total) * 100}%`;
+  // Plays once on screen: the month fills from the left, then the legend lines come in.
+  const ref = useRef<HTMLDivElement>(null);
+  const play = usePlayOnce(ref);
   return (
-    <Panel className="fv-alloc">
+    <Panel ref={ref} className={`fv-alloc is-${play}`}>
       <div className="fv-row fv-between"><span className="fv-label">{D.label}</span><b>{fmt(l, D.total)}</b></div>
       <div className="fv-stack" aria-hidden="true">
         {D.rows.map(([n, x, c]) => <i key={n} style={{ width: seg(x), background: c }} />)}
@@ -145,9 +149,9 @@ function Alloc({ l }: { l: L }) {
         <i className="fv-free" style={{ width: seg(free) }} />
       </div>
       <ul className="fv-legend">
-        {D.rows.map(([n, x, c]) => <li key={n}><span style={{ background: c }} />{n}<b>{fmt(l, x)}</b></li>)}
-        <li className="on"><span className="fv-dot-move" />{D.move}<b>{fmt(l, v)}</b></li>
-        <li className={free < D.total * 0.05 ? 'warn' : ''}><span className="fv-dot-free" />{D.free}<b>{fmt(l, free)}</b></li>
+        {D.rows.map(([n, x, c], i) => <li key={n} style={{ '--i': i } as React.CSSProperties}><span style={{ background: c }} />{n}<b>{fmt(l, x)}</b></li>)}
+        <li className="on" style={{ '--i': 2 } as React.CSSProperties}><span className="fv-dot-move" />{D.move}<b>{fmt(l, v)}</b></li>
+        <li className={free < D.total * 0.05 ? 'warn' : ''} style={{ '--i': 3 } as React.CSSProperties}><span className="fv-dot-free" />{D.free}<b>{fmt(l, free)}</b></li>
       </ul>
       <label className="fv-range" htmlFor={id}>
         <span>{D.hint}</span>
@@ -162,16 +166,19 @@ function Income({ l }: { l: L }) {
   const rows = l === 'pt'
     ? [['Dezembro', 18000, 18000, false], ['Janeiro', 16500, 16500, false], ['Fevereiro', 17200, 15000, true]] as const
     : [['December', 8100, 8100, false], ['January', 7900, 7900, false], ['February', 8250, 8400, true]] as const;
+  // Plays once on screen: the switch turns on, then each month takes its income as its budget.
+  const ref = useRef<HTMLDivElement>(null);
+  const play = usePlayOnce(ref);
   return (
-    <Panel className="fv-income">
+    <Panel ref={ref} className={`fv-income is-${play}`}>
       <div className="fv-row fv-between">
         <span className="fv-label">{l === 'pt' ? 'Orçamento segue a renda' : 'Budget follows income'}</span>
         <span className="fv-switch on" aria-hidden="true"><i /></span>
       </div>
       <p className="fv-sub">{l === 'pt' ? '100% da renda de cada mês' : '100% of each month’s income'}</p>
       <ul className="fv-months">
-        {rows.map(([m, inc, bud, fixed]) => (
-          <li key={m}>
+        {rows.map(([m, inc, bud, fixed], i) => (
+          <li key={m} style={{ '--i': i } as React.CSSProperties}>
             <span className="fv-m">{m}</span>
             <span className="fv-inc">{l === 'pt' ? 'Renda' : 'Income'} {fmt(l, inc)}</span>
             <span className="fv-arrow" aria-hidden="true">→</span>

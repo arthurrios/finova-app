@@ -363,6 +363,10 @@ html, body { overflow-x: clip; }
 .logo-tile svg { transition: transform 300ms var(--ease); }
 .wordmark:hover .logo-tile svg { transform: translateY(-1px) rotate(-4deg); }
 
+/* The splash: the mark lands on the header tile once per visit (LogoLanding). */
+.logo-landing { position: fixed; z-index: 60; pointer-events: none; opacity: 0; transform-origin: 50% 50%; will-change: transform, opacity; }
+.logo-landing .logo-tile { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 18px 40px rgba(0, 0, 0, 0.35); }
+
 /* Links live in one pill; a marker slides to the link under the mouse or the section on screen. */
 .header .nav { position: relative; gap: 0; padding: 4px; border-radius: 999px; margin-left: auto; margin-right: auto;
   background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14);
@@ -1218,4 +1222,15 @@ a.fm-item:hover { background: var(--gray100); }
 .sa-color-pick.is-play .sa-dot, .sa-color-pick.is-play .sa-tint { opacity: 0; }
 .sa-color-pick.is-play .sa-tap { animation: sa-tap .5s ease-out; }
 @keyframes sa-tap { 0% { opacity: 1; transform: scale(.4); } 100% { opacity: 0; transform: scale(1.25); } }
+/* Budgets drawn panels: play once on screen (usePlayOnce). */
+.fv-alloc.is-play .fv-stack { transition: clip-path 1.1s cubic-bezier(.22, 1, .36, 1); clip-path: inset(0 0 0 0 round 999px); }
+.fv-alloc.is-armed .fv-stack { clip-path: inset(0 100% 0 0 round 999px); }
+.fv-alloc.is-play .fv-legend li { transition: opacity .4s ease, transform .4s ease; transition-delay: calc(500ms + var(--i, 0) * 140ms); }
+.fv-alloc.is-armed .fv-legend li { opacity: 0; transform: translateY(6px); }
+.fv-income.is-play .fv-switch, .fv-income.is-play .fv-switch i { transition: background-color .3s ease .2s, left .3s ease .2s; }
+.fv-income.is-armed .fv-switch { background: var(--gray300); }
+.fv-income.is-armed .fv-switch i { left: 3px; }
+.fv-income.is-play .fv-months b, .fv-income.is-play .fv-months .fv-tag { transition: opacity .35s ease, transform .35s ease; transition-delay: calc(650ms + var(--i, 0) * 220ms); }
+.fv-income.is-armed .fv-months b, .fv-income.is-armed .fv-months .fv-tag { opacity: 0; transform: translateX(-8px); }
+@media (prefers-reduced-motion: reduce) { .fv-alloc *, .fv-income * { transition: none !important; } }
 @media (prefers-reduced-motion: reduce) { .sa > * { transition: none !important; animation: none !important; } }
