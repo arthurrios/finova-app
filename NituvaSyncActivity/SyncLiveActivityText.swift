@@ -7,58 +7,89 @@
 
 import Foundation
 
-extension SyncLiveActivityAttributes.ContentState {
-    private static func text(_ key: String.LocalizationValue) -> String { String(localized: key) }
+private func text(_ key: String.LocalizationValue) -> String { String(localized: key) }
 
+/// "42%", or nil while the total is not known.
+private func percent(_ fraction: Double?) -> String? {
+    fraction.map { $0.formatted(.percent.precision(.fractionLength(0))) }
+}
+
+extension SyncLiveActivityAttributes.ContentState {
     /// "iCloud", "iCloud and Google Drive".
     var placesText: String {
         switch places.count {
         case 0: return ""
         case 1: return places[0]
         default:
-            let format = Self.text("liveSync.places.two")
-            return String(format: format, places[places.count - 2], places[places.count - 1])
+            return String(format: text("liveSync.places.two"), places[places.count - 2], places[places.count - 1])
         }
     }
 
     var title: String {
         switch step {
-        case .done: return Self.text("liveSync.title.done")
-        case .failed: return Self.text("liveSync.title.failed")
+        case .done: return text("liveSync.title.done")
+        case .failed: return text("liveSync.title.failed")
         default:
             switch kind {
-            case .first: return Self.text("liveSync.title.first")
-            case .move: return Self.text("liveSync.title.move")
-            case .catchUp: return Self.text("liveSync.title.catchUp")
+            case .first: return text("liveSync.title.first")
+            case .move: return text("liveSync.title.move")
+            case .catchUp: return text("liveSync.title.catchUp")
             }
         }
     }
 
-    var detail: String {
-        let count = self.count.formatted()
-        let total = self.total.formatted()
+    /// One line under the rows when the whole pass ended.
+    var detail: String? {
         switch step {
-        case .connecting: return Self.text("liveSync.step.connecting")
-        case .receiving: return String(format: Self.text("liveSync.step.receiving"), count)
-        case .saving: return String(format: Self.text("liveSync.step.saving"), count, total)
-        case .sending: return String(format: Self.text("liveSync.step.sending"), count, total)
-        case .done: return String(format: Self.text("liveSync.step.done"), placesText)
-        case .failed: return Self.text("liveSync.step.failed")
+        case .done: return String(format: text("liveSync.step.done"), placesText)
+        case .failed: return text("liveSync.step.failed")
+        default: return nil
         }
     }
 
-    /// "42%", or nil while the total is not known.
-    var percentText: String? {
-        guard let fraction else { return nil }
-        return fraction.formatted(.percent.precision(.fractionLength(0)))
-    }
+    /// The lower of the clouds' percentages (compact Dynamic Island).
+    var percentText: String? { percent(fraction) }
 
-    /// The SF Symbol for the current place.
+    /// The SF Symbol for the cloud that runs now.
     var symbol: String {
         switch step {
         case .done: return "checkmark.circle.fill"
         case .failed: return "exclamationmark.icloud.fill"
-        default: return places.last == "Google Drive" ? "externaldrive.fill.badge.icloud" : "arrow.triangle.2.circlepath.icloud.fill"
+        default: return current?.symbol ?? "arrow.triangle.2.circlepath.icloud.fill"
+        }
+    }
+}
+
+extension SyncLiveActivityAttributes.Cloud {
+    /// "Enviando 400 de 1.240", "Aguardando a vez", "Em dia".
+    var detail: String {
+        let count = self.count.formatted()
+        let total = self.total.formatted()
+        switch step {
+        case .waiting: return text("liveSync.step.waiting")
+        case .connecting: return text("liveSync.step.connecting")
+        case .checking: return text("liveSync.step.checking")
+        case .receiving: return String(format: text("liveSync.step.receiving"), count)
+        case .saving: return String(format: text("liveSync.step.saving"), count, total)
+        case .sending: return String(format: text("liveSync.step.sending"), count, total)
+        case .done: return text("liveSync.step.cloudDone")
+        case .failed: return text("liveSync.step.cloudFailed")
+        }
+    }
+
+    var percentText: String? {
+        switch step {
+        case .done: return percent(1)
+        case .waiting, .failed: return nil
+        default: return percent(fraction)
+        }
+    }
+
+    var symbol: String {
+        switch step {
+        case .done: return "checkmark.circle.fill"
+        case .failed: return "exclamationmark.icloud.fill"
+        default: return place == "Google Drive" ? "externaldrive.fill.badge.icloud" : "arrow.triangle.2.circlepath.icloud.fill"
         }
     }
 }

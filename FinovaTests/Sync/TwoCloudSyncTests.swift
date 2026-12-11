@@ -479,11 +479,66 @@ final class TwoCloudSyncTests: XCTestCase {
         XCTAssertTrue(off.allSatisfy { !$0.connected && $0.actionTitle == "cloudSync.connect".localized })
     }
 
+    func testSettingsRowsShowEachCloudsOwnProgressDuringAPass() {
+        let now = Date()
+        var icloudHealth = SyncCloudHealth()
+        icloudHealth.succeeded(at: now)
+        var driveHealth = SyncCloudHealth()
+        driveHealth.running = true
+        var board = SyncActivityBoard()
+        board.plan(["iCloud", "Google Drive"])
+        board.record(SyncActivityState(place: "iCloud", kind: .catchUp, userStarted: true, phase: .done))
+        board.record(SyncActivityState(place: "Google Drive", kind: .catchUp, userStarted: true,
+                                       phase: .sending(sent: 400, total: 1_240)))
+        let rows = CloudSyncSettingsViewModel.rows(
+            connected: [.icloud, .drive], health: [.icloud: icloudHealth, .drive: driveHealth],
+            board: board, driveEmail: nil, now: now)
+        XCTAssertEqual(rows[0].status, String(format: "cloudSync.status.synced".localized,
+                                              CloudSyncSettingsViewModel.relative(now, now: now)),
+                       "iCloud ended: its last sync time, no bar")
+        XCTAssertNil(rows[0].progress)
+        XCTAssertFalse(rows[0].isRunning)
+        XCTAssertEqual(rows[1].status, String(format: "cloudSync.progress.sending".localized,
+                                              400.formatted(), 1_240.formatted()))
+        XCTAssertEqual(rows[1].progress ?? 0, 400.0 / 1_240.0, accuracy: 0.0001)
+        XCTAssertTrue(rows[1].isRunning)
+
+        // Before Drive's turn: iCloud runs, Drive waits in the same pass.
+        var early = SyncActivityBoard()
+        early.plan(["iCloud", "Google Drive"])
+        early.record(SyncActivityState(place: "iCloud", kind: .catchUp, userStarted: true,
+                                       phase: .downloading(received: 75)))
+        let waiting = CloudSyncSettingsViewModel.rows(
+            connected: [.icloud, .drive], health: [:], board: early, driveEmail: nil, now: now)
+        XCTAssertEqual(waiting[0].status, String(format: "cloudSync.progress.receiving".localized, 75.formatted()))
+        XCTAssertNil(waiting[0].progress, "no total yet: the count only")
+        XCTAssertEqual(waiting[1].status, "cloudSync.status.queued".localized)
+        XCTAssertTrue(waiting[1].isRunning)
+
+        // A second cloud's first read on a device that has the data: "Checking…", with its bar.
+        var check = SyncActivityBoard()
+        check.plan(["iCloud", "Google Drive"])
+        check.record(SyncActivityState(place: "iCloud", kind: .first, userStarted: true, phase: .done))
+        check.record(SyncActivityState(place: "Google Drive", kind: .check, userStarted: true,
+                                       phase: .saving(saved: 685, total: 2_739)))
+        let checking = CloudSyncSettingsViewModel.rows(
+            connected: [.icloud, .drive], health: [:], board: check, driveEmail: nil, now: now)
+        XCTAssertEqual(checking[1].status, "cloudSync.progress.checking".localized, "no 'Baixando 2.739'")
+        XCTAssertEqual(checking[1].progress ?? 0, 685.0 / 2_739.0, accuracy: 0.0001)
+
+        // After the pass the rows go back to the clouds' own state.
+        early.finishPlan()
+        let after = CloudSyncSettingsViewModel.rows(
+            connected: [.icloud, .drive], health: [:], board: early, driveEmail: nil, now: now)
+        XCTAssertEqual(after[1].status, "cloudSync.status.waiting".localized)
+    }
+
     func testSyncNowAndConnectGoThroughTheService() {
         final class FakeService: CloudSyncService {
             var connectedPlaces: [SyncPlace] = []
             var cloudHealth: [SyncPlace: SyncCloudHealth] = [:]
             var driveAccountEmail: String?
+            var activityBoard = SyncActivityBoard()
             var calls: [String] = []
             func connect(_ place: SyncPlace, done: @escaping (Bool, String) -> Void) {
                 calls.append("connect \(place.rawValue)")

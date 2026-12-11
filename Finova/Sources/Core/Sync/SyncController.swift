@@ -375,14 +375,19 @@ final class SyncController {
         confirmDeletesOnce = false
         var results: [(place: SyncPlace, status: Status, error: String?)] = []
         var lastReports: [SyncRunReport] = []
-        for place in targets {
+        // A cloud that failed waits for its own retry time; "Sync now" does not wait.
+        let now = Date()
+        let runList = targets.filter { place in
+            guard !userStarted, let entry = health[place], entry.isWaiting(now: now) else { return true }
+            logInfo("[Sync] \(place.displayName) waits until \(entry.retryAt.map { "\($0)" } ?? "?") (\(entry.problem?.code ?? "?"))")
+            return false
+        }
+        // Settings → Sync and the Live Activity show every cloud of the pass, the waiting one too.
+        SyncActivityHub.shared.plan(runList.map(\.displayName))
+        defer { SyncActivityHub.shared.finishPlan() }
+        for place in runList {
             // iOS asked the background run to stop: the next cloud waits for the resume task.
             if runner.shouldStop { lastOutcome.stoppedEarly = true; skippedByStop = true; break }
-            // A cloud that failed waits for its own retry time; "Sync now" does not wait.
-            if !userStarted, let entry = health[place], entry.isWaiting(now: Date()) {
-                logInfo("[Sync] \(place.displayName) waits until \(entry.retryAt.map { "\($0)" } ?? "?") (\(entry.problem?.code ?? "?"))")
-                continue
-            }
             let result = runPlace(place, account: account, reason: reason, userStarted: userStarted,
                                   multi: targets.count > 1, confirmDeletes: confirmDeletes)
             results.append((place, result.status, result.error))
@@ -439,7 +444,9 @@ final class SyncController {
         var failure: String?
         var problemToast: String?
         let activity = SyncActivityRun(state: SyncActivityState(
-            place: cloud.placeName, kind: store.anyPlacePulled ? .catchUp : .first, userStarted: userStarted))
+            place: cloud.placeName,
+            kind: .forRun(placePulled: store.firstPullDone, anyPlacePulled: store.anyPlacePulled),
+            userStarted: userStarted))
         // The run and CloudKit's fetch callbacks report from different threads.
         var presenter = SyncProgressPresenter(place: cloud.placeName)
         var toast = SyncToastTracker()
@@ -487,16 +494,25 @@ final class SyncController {
                     if let toastState { SyncToastWindow.shared.show(toastState) }
                 }
             }
+            // The count shown is the run's total, never one page's count (it fell back every page).
+            var downloadCount = SyncDownloadCounter()
+            let downloadLock = NSLock()
             session.onProgress = { progress in
+                if case .downloading(let total) = progress {
+                    guard let shown = downloadLock.withLock({ downloadCount.pageDone(total: total) }) else { return }
+                    activity.handle(.downloading(received: shown))
+                    showProgress(.downloading(received: shown))
+                    return
+                }
                 activity.handle(progress)
                 showProgress(progress)
             }
-            cloud.onFetched = { received in
+            cloud.onFetched = { inPage in
                 // The cloud sending back this run's own upload is part of the upload: no download screen.
-                if !session.receivingOwnUploads {
-                    activity.handle(.downloading(received: received))
-                    showProgress(.downloading(received: received))
-                }
+                guard !session.receivingOwnUploads,
+                      let shown = downloadLock.withLock({ downloadCount.fetched(inPage: inPage) }) else { return }
+                activity.handle(.downloading(received: shown))
+                showProgress(.downloading(received: shown))
             }
             defer { cloud.onFetched = nil }
             var options = SyncRunOptions()

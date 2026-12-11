@@ -20,10 +20,13 @@ final class CloudSyncSettingsScreenshotTests: XCTestCase {
         var connectedPlaces: [SyncPlace]
         var cloudHealth: [SyncPlace: SyncCloudHealth]
         var driveAccountEmail: String?
-        init(connected: [SyncPlace], health: [SyncPlace: SyncCloudHealth], driveEmail: String? = nil) {
+        var activityBoard: SyncActivityBoard
+        init(connected: [SyncPlace], health: [SyncPlace: SyncCloudHealth], driveEmail: String? = nil,
+             board: SyncActivityBoard = SyncActivityBoard()) {
             connectedPlaces = connected
             cloudHealth = health
             driveAccountEmail = driveEmail
+            activityBoard = board
         }
         func connect(_ place: SyncPlace, done: @escaping (Bool, String) -> Void) {}
         func disconnect(_ place: SyncPlace, done: @escaping (Bool, String) -> Void) {}
@@ -52,6 +55,51 @@ final class CloudSyncSettingsScreenshotTests: XCTestCase {
         let service = FakeService(connected: [.icloud], health: [.icloud: icloud, .drive: SyncCloudHealth()])
         draw("problem-toast", service: service,
              toast: SyncCloudProblem.rateLimited(retryAfter: 300).message(place: .icloud))
+    }
+
+    /// Both clouds on, iCloud done, Drive sending: each row shows its own progress.
+    func testBothCloudsDuringAPass() {
+        var icloud = SyncCloudHealth()
+        icloud.succeeded(at: now)
+        var drive = SyncCloudHealth()
+        drive.running = true
+        var board = SyncActivityBoard()
+        board.plan(["iCloud", "Google Drive"])
+        board.record(SyncActivityState(place: "iCloud", kind: .catchUp, userStarted: true, phase: .done))
+        board.record(SyncActivityState(place: "Google Drive", kind: .catchUp, userStarted: true,
+                                       phase: .sending(sent: 400, total: 1_240)))
+        let service = FakeService(connected: [.icloud, .drive], health: [.icloud: icloud, .drive: drive],
+                                  driveEmail: "sync-test@example.com", board: board)
+        draw("progress-drive", service: service, toast: nil)
+    }
+
+    /// A new device: iCloud's first pull ended, Drive's first read only checks (Fix 1).
+    func testDriveChecksAfterICloudsFirstPull() {
+        var icloud = SyncCloudHealth()
+        icloud.succeeded(at: now)
+        var drive = SyncCloudHealth()
+        drive.running = true
+        var board = SyncActivityBoard()
+        board.plan(["iCloud", "Google Drive"])
+        board.record(SyncActivityState(place: "iCloud", kind: .first, userStarted: true, phase: .done))
+        board.record(SyncActivityState(place: "Google Drive", kind: .check, userStarted: true,
+                                       phase: .saving(saved: 1_520, total: 2_739)))
+        let service = FakeService(connected: [.icloud, .drive], health: [.icloud: icloud, .drive: drive],
+                                  driveEmail: "sync-test@example.com", board: board)
+        draw("progress-drive-check", service: service, toast: nil)
+    }
+
+    /// iCloud runs first; Drive waits for its turn.
+    func testICloudRunsDriveWaits() {
+        var board = SyncActivityBoard()
+        board.plan(["iCloud", "Google Drive"])
+        board.record(SyncActivityState(place: "iCloud", kind: .catchUp, userStarted: true,
+                                       phase: .saving(saved: 820, total: 1_240)))
+        var icloud = SyncCloudHealth()
+        icloud.running = true
+        let service = FakeService(connected: [.icloud, .drive], health: [.icloud: icloud, .drive: SyncCloudHealth()],
+                                  driveEmail: "sync-test@example.com", board: board)
+        draw("progress-icloud", service: service, toast: nil)
     }
 
     private func draw(_ name: String, service: FakeService, toast: String?) {

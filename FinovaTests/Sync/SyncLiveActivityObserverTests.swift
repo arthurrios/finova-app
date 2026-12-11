@@ -52,7 +52,7 @@ final class SyncLiveActivityObserverTests: XCTestCase {
             return XCTFail("a big catch-up shows")
         }
         XCTAssertEqual(content.step, .receiving)
-        XCTAssertEqual(content.count, big)
+        XCTAssertEqual(content.clouds.last?.count, big)
         XCTAssertNil(content.fraction)
 
         var saving = SyncLiveActivityPlan()
@@ -122,6 +122,149 @@ final class SyncLiveActivityObserverTests: XCTestCase {
         XCTAssertNotNil(plan.finish())
     }
 
+    // MARK: - Two clouds, one row each (Arthur, 2026-12-11)
+
+    func testBothCloudsShowFromTheStartEachWithItsOwnProgress() {
+        var plan = SyncLiveActivityPlan(minUpdateInterval: 0)
+        XCTAssertNil(plan.plan(["iCloud", "Google Drive"], now: t0), "nothing shows before a big run")
+        guard case .start(let first)? = plan.start(state(.first, .starting), now: t0) else {
+            return XCTFail("a first sync shows")
+        }
+        XCTAssertEqual(first.clouds.map(\.place), ["iCloud", "Google Drive"])
+        XCTAssertEqual(first.clouds.map(\.step), [.connecting, .waiting], "Drive waits for its turn")
+
+        guard case .update(let sending)? = plan.progress(state(.first, .sending(sent: 620, total: 1_240)), now: t0) else {
+            return XCTFail("progress shows")
+        }
+        XCTAssertEqual(sending.clouds[0].fraction, 0.5)
+        XCTAssertEqual(sending.clouds[0].count, 620)
+        XCTAssertEqual(sending.clouds[0].total, 1_240)
+        XCTAssertEqual(sending.fraction, 0, "the compact island shows the lower %: Drive has not started")
+
+        guard case .update(let icloudDone)? = plan.end(state(.first, .done), now: t0) else {
+            return XCTFail("iCloud's done shows")
+        }
+        XCTAssertEqual(icloudDone.clouds.map(\.step), [.done, .waiting])
+        XCTAssertFalse(icloudDone.isFinished, "the pass goes on")
+        XCTAssertFalse(plan.isEnding)
+        XCTAssertNil(plan.finish(), "the activity stays for the waiting cloud")
+
+        _ = plan.start(state(.catchUp, .starting, place: "Google Drive"), now: t0)
+        guard case .update(let drive)? = plan.progress(
+            state(.catchUp, .sending(sent: 100, total: 400), place: "Google Drive"), now: t0) else {
+            return XCTFail("a small second cloud still shows inside the live activity")
+        }
+        XCTAssertEqual(drive.clouds.map(\.step), [.done, .sending])
+        XCTAssertEqual(drive.fraction, 0.25, "the lower %: iCloud is at 100%")
+        XCTAssertEqual(drive.kind, .first, "the pass is a first sync")
+
+        guard case .update(let done)? = plan.end(state(.catchUp, .done, place: "Google Drive"), now: t0) else {
+            return XCTFail("done shows")
+        }
+        XCTAssertEqual(done.step, .done)
+        XCTAssertTrue(plan.isEnding)
+        XCTAssertEqual(plan.finish(), .end(done))
+    }
+
+    func testOneCloudFailsTheOtherGoesOn() {
+        var plan = SyncLiveActivityPlan(minUpdateInterval: 0)
+        _ = plan.plan(["iCloud", "Google Drive"], now: t0)
+        _ = plan.start(state(.move, .starting), now: t0)
+        _ = plan.end(state(.move, .failed(reason: "rate limited")), now: t0)
+        XCTAssertFalse(plan.isEnding)
+        _ = plan.start(state(.move, .starting, place: "Google Drive"), now: t0)
+        guard case .update(let content)? = plan.progress(
+            state(.move, .saving(saved: 30, total: 100), place: "Google Drive"), now: t0) else {
+            return XCTFail("Drive shows")
+        }
+        XCTAssertEqual(content.clouds.map(\.step), [.failed, .saving])
+        XCTAssertEqual(content.fraction, 0.3, "a failed cloud does not pull the % down")
+        guard case .update(let end)? = plan.end(state(.move, .done, place: "Google Drive"), now: t0) else {
+            return XCTFail("end shows")
+        }
+        XCTAssertEqual(end.step, .failed, "one cloud failed: the pass did not fully work")
+    }
+
+    func testACloudThatNeverStartedLeavesWhenThePassEnds() {
+        var plan = SyncLiveActivityPlan(minUpdateInterval: 0)
+        _ = plan.plan(["iCloud", "Google Drive"], now: t0)
+        _ = plan.start(state(.first, .starting), now: t0)
+        _ = plan.end(state(.first, .done), now: t0)
+        XCTAssertFalse(plan.isEnding)
+        // iOS stopped the background run before Drive's turn.
+        guard case .update(let content)? = plan.finishPlan(now: t0) else { return XCTFail("the rows change") }
+        XCTAssertEqual(content.places, ["iCloud"])
+        XCTAssertEqual(content.step, .done)
+        XCTAssertTrue(plan.isEnding)
+        XCTAssertNotNil(plan.finish())
+    }
+
+    // MARK: - A second cloud's first read is a check, not a second big download
+
+    func testTheKindOfARunComesFromWhatThisDeviceAlreadyRead() {
+        XCTAssertEqual(SyncActivityState.Kind.forRun(placePulled: false, anyPlacePulled: false), .first)
+        XCTAssertEqual(SyncActivityState.Kind.forRun(placePulled: false, anyPlacePulled: true), .check)
+        XCTAssertEqual(SyncActivityState.Kind.forRun(placePulled: true, anyPlacePulled: true), .catchUp)
+    }
+
+    func testAFirstPullThenTheOtherCloudsFullReReadIsOneActivityWithTheSecondChecking() {
+        var plan = SyncLiveActivityPlan(minUpdateInterval: 0)
+        _ = plan.plan(["iCloud", "Google Drive"], now: t0)
+        guard case .start? = plan.start(state(.first, .starting), now: t0) else { return XCTFail("the first pull shows") }
+        _ = plan.progress(state(.first, .downloading(received: 2_739)), now: t0)
+        _ = plan.end(state(.first, .done), now: t0)
+
+        let drive = "Google Drive"
+        guard case .update(let checking)? = plan.start(state(.check, .starting, place: drive), now: t0) else {
+            return XCTFail("the live activity shows the second cloud")
+        }
+        XCTAssertEqual(checking.clouds.map(\.step), [.done, .checking])
+        guard case .update(let reading)? = plan.progress(state(.check, .downloading(received: 2_739), place: drive), now: t0)
+                ?? plan.progress(state(.check, .saving(saved: 100, total: 2_739), place: drive), now: t0) else {
+            return XCTFail("progress inside the live activity")
+        }
+        XCTAssertEqual(reading.clouds[1].step, .checking, "no 'N received' for a check")
+        XCTAssertEqual(reading.clouds[1].count, 0)
+        XCTAssertEqual(reading.kind, .first, "the pass is still the first sync, not a second one")
+        guard case .update(let done)? = plan.end(state(.check, .done, place: drive), now: t0) else {
+            return XCTFail("done shows")
+        }
+        XCTAssertEqual(done.step, .done)
+        XCTAssertEqual(plan.finish(), .end(done), "one activity, ended normally")
+    }
+
+    func testASecondCloudsReReadAloneNeverShows() {
+        // The other cloud's first pull ended in an earlier run.
+        var plan = SyncLiveActivityPlan(minUpdateInterval: 0)
+        let drive = "Google Drive"
+        XCTAssertNil(plan.plan([drive], now: t0))
+        XCTAssertNil(plan.start(state(.check, .starting, place: drive), now: t0))
+        XCTAssertNil(plan.progress(state(.check, .downloading(received: 50_000), place: drive), now: t0))
+        XCTAssertNil(plan.progress(state(.check, .saving(saved: 1, total: 50_000), place: drive), now: t0))
+        XCTAssertNil(plan.end(state(.check, .done, place: drive), now: t0))
+        XCTAssertNil(plan.finishPlan(now: t0))
+        XCTAssertFalse(plan.isLive)
+    }
+
+    func testARealCatchUpOnAnAlreadyPulledCloudIsStillBig() {
+        var plan = SyncLiveActivityPlan(minUpdateInterval: 0)
+        XCTAssertNil(plan.start(state(.catchUp, .starting, place: "Google Drive"), now: t0))
+        guard case .start(let content)? = plan.progress(
+            state(.catchUp, .downloading(received: SyncProgressScreen.minIncoming + 1), place: "Google Drive"), now: t0) else {
+            return XCTFail("more than the threshold of real changes shows")
+        }
+        XCTAssertEqual(content.clouds.last?.step, .receiving)
+    }
+
+    func testTheContentStaysFarUnderTheActivityKitLimit() throws {
+        let content = Content(kind: .first, clouds: [
+            .init(place: "iCloud", step: .sending, count: 1_234_567, total: 9_999_999, fraction: 0.123456789),
+            .init(place: "Google Drive", step: .saving, count: 1_234_567, total: 9_999_999, fraction: 0.987654321),
+        ])
+        let bytes = try JSONEncoder().encode(content).count
+        XCTAssertLessThan(bytes, 400, "iOS allows 4 KB per update")
+    }
+
     // MARK: - Observer
 
     private final class FakePresenter: SyncLiveActivityPresenting {
@@ -152,5 +295,25 @@ final class SyncLiveActivityObserverTests: XCTestCase {
         wait(for: [presenter.ended], timeout: 2)
         XCTAssertEqual(presenter.calls, ["leftovers", "start", "update:sending", "update:done", "end"])
         XCTAssertEqual(presenter.last?.places, ["Google Drive"])
+    }
+
+    func testThePassFromTheHubKeepsOneActivityForBothClouds() {
+        let hub = SyncActivityHub()
+        let presenter = FakePresenter()
+        let observer = SyncLiveActivityObserver(presenter: presenter, endDelay: 0.05, minUpdateInterval: 0)
+        observer.register(hub: hub)
+
+        hub.plan(["iCloud", "Google Drive"])
+        let icloud = SyncActivityRun(state: SyncActivityState(place: "iCloud", kind: .first, userStarted: true), hub: hub)
+        icloud.finish(failure: nil)
+        let drive = SyncActivityRun(state: SyncActivityState(place: "Google Drive", kind: .first, userStarted: true), hub: hub)
+        drive.handle(.sending(sent: 5, total: 10))
+        drive.finish(failure: nil)
+        hub.finishPlan()
+        wait(for: [presenter.ended], timeout: 2)
+        XCTAssertEqual(presenter.calls.filter { $0 == "start" }.count, 1, "one activity for the pass")
+        XCTAssertEqual(presenter.calls.last, "end")
+        XCTAssertEqual(presenter.last?.places, ["iCloud", "Google Drive"])
+        XCTAssertEqual(presenter.last?.step, .done)
     }
 }

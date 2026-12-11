@@ -237,6 +237,17 @@ private final class CloudCard: UIView {
     private let iconView = UIImageView()
     private let titleLabel = UILabel()
     private let statusLabel = UILabel()
+    /// Thin bar under the state line while this cloud runs a step with a known total.
+    private let progressView: UIProgressView = {
+        let bar = UIProgressView(progressViewStyle: .bar)
+        bar.progressTintColor = Colors.mainMagenta
+        bar.trackTintColor = Colors.gray300
+        bar.layer.cornerRadius = 1.5
+        bar.clipsToBounds = true
+        bar.isHidden = true
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        return bar
+    }()
     private let actionButton = UIButton(type: .system)
 
     init(place: SyncPlace) {
@@ -269,7 +280,7 @@ private final class CloudCard: UIView {
         actionButton.addTarget(self, action: #selector(actionTapped), for: .touchUpInside)
         actionButton.accessibilityIdentifier = "cloudSyncAction.\(place.rawValue)"
 
-        let texts = UIStackView(arrangedSubviews: [titleLabel, statusLabel])
+        let texts = UIStackView(arrangedSubviews: [titleLabel, statusLabel, progressView])
         texts.axis = .vertical
         texts.spacing = Metrics.spacing1
         texts.translatesAutoresizingMaskIntoConstraints = false
@@ -279,6 +290,9 @@ private final class CloudCard: UIView {
         addSubview(actionButton)
         NSLayoutConstraint.activate([
             heightAnchor.constraint(greaterThanOrEqualToConstant: 64),
+            progressView.heightAnchor.constraint(equalToConstant: 3),
+            // The same length on every card, not the length of its text.
+            progressView.widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
             iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing4),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconView.widthAnchor.constraint(equalToConstant: 22),
@@ -300,6 +314,14 @@ private final class CloudCard: UIView {
 
     func apply(_ row: CloudSyncRow, actionsEnabled: Bool) {
         statusLabel.text = row.status
+        if let progress = row.progress {
+            let wasShown = !progressView.isHidden
+            progressView.isHidden = false
+            progressView.setProgress(Float(progress), animated: wasShown && window != nil)
+        } else {
+            progressView.isHidden = true
+            progressView.progress = 0
+        }
         statusLabel.textColor = row.isProblem ? Colors.mainRed : Colors.gray500
         iconView.tintColor = row.connected ? (row.isProblem ? Colors.mainRed : Colors.mainGreen) : Colors.gray600
         actionButton.setTitle(row.actionTitle, for: .normal)

@@ -16,6 +16,8 @@ protocol CloudSyncService: AnyObject {
     var cloudHealth: [SyncPlace: SyncCloudHealth] { get }
     /// The Google account Drive syncs with, when connected.
     var driveAccountEmail: String? { get }
+    /// Every cloud of the current pass with its own progress. Must not wait on the sync queue.
+    var activityBoard: SyncActivityBoard { get }
     func connect(_ place: SyncPlace, done: @escaping (Bool, String) -> Void)
     func disconnect(_ place: SyncPlace, done: @escaping (Bool, String) -> Void)
     func syncNow(done: @escaping (Bool, String) -> Void)
@@ -25,6 +27,7 @@ extension SyncController: CloudSyncService {
     var connectedPlaces: [SyncPlace] { places }
     var cloudHealth: [SyncPlace: SyncCloudHealth] { healthSnapshot }
     var driveAccountEmail: String? { DriveRESTClient.connectedEmail }
+    var activityBoard: SyncActivityBoard { SyncActivityHub.shared.board }
 }
 
 /// One cloud's row.
@@ -34,6 +37,8 @@ struct CloudSyncRow: Equatable {
     let status: String
     let isProblem: Bool
     let isRunning: Bool
+    /// 0...1 while this cloud runs a step with a known total (the thin bar); nil hides the bar.
+    var progress: Double? = nil
     var actionTitle: String { connected ? "cloudSync.disconnect".localized : "cloudSync.connect".localized }
 }
 
@@ -47,7 +52,7 @@ final class CloudSyncSettingsViewModel {
     private let service: CloudSyncService
     private let now: () -> Date
     private var syncing = false
-    private var observer: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
 
     init(service: CloudSyncService = SyncController.shared, now: @escaping () -> Date = Date.init) {
         self.service = service
@@ -55,13 +60,16 @@ final class CloudSyncSettingsViewModel {
     }
 
     deinit {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observers.forEach(NotificationCenter.default.removeObserver)
     }
 
     func load() {
-        if observer == nil {
-            observer = NotificationCenter.default.addObserver(forName: .syncStatusChanged, object: nil, queue: .main) {
-                [weak self] _ in self?.refresh()
+        if observers.isEmpty {
+            // Both arrive on the main thread; neither reads through the sync queue.
+            observers = [Notification.Name.syncStatusChanged, .syncActivityBoardChanged].map { name in
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) {
+                    [weak self] _ in self?.refresh()
+                }
             }
         }
         refresh()
@@ -69,7 +77,7 @@ final class CloudSyncSettingsViewModel {
 
     func refresh() {
         let rows = Self.rows(connected: service.connectedPlaces, health: service.cloudHealth,
-                             driveEmail: service.driveAccountEmail, now: now())
+                             board: service.activityBoard, driveEmail: service.driveAccountEmail, now: now())
         let running = syncing || rows.contains(where: \.isRunning)
         delegate?.didUpdate(rows: rows, canSyncNow: rows.contains(where: \.connected) && !running, isSyncing: running)
     }
@@ -106,15 +114,27 @@ final class CloudSyncSettingsViewModel {
 
     // MARK: - Rows (pure)
 
-    static func rows(connected: [SyncPlace], health: [SyncPlace: SyncCloudHealth], driveEmail: String?,
-                     now: Date) -> [CloudSyncRow] {
+    static func rows(connected: [SyncPlace], health: [SyncPlace: SyncCloudHealth],
+                     board: SyncActivityBoard = SyncActivityBoard(), driveEmail: String?, now: Date) -> [CloudSyncRow] {
         SyncPlace.allCases.map { place in
             let isOn = connected.contains(place)
             let entry = health[place] ?? SyncCloudHealth()
+            let live = board.isActive ? board.cloud(place.displayName) : nil
             var status: String
             var problem = false
+            var progress: Double?
+            var running = isOn && entry.running
             if !isOn {
                 status = "cloudSync.status.notConnected".localized
+            } else if let state = live?.state, !state.isFinished {
+                // This cloud runs now: its own step and count.
+                status = state.isCheck ? "cloudSync.progress.checking".localized : progressText(state.phase)
+                progress = state.fraction
+                running = true
+            } else if let live, live.isWaiting {
+                // The other cloud runs first; this one waits for its turn in the same pass.
+                status = "cloudSync.status.queued".localized
+                running = true
             } else if entry.running {
                 status = "cloudSync.status.syncing".localized
             } else if let issue = entry.problem {
@@ -128,7 +148,21 @@ final class CloudSyncSettingsViewModel {
             // Which Google account Drive syncs with: a wrong account would drift apart in silence.
             if isOn, place == .drive, let driveEmail { status = driveEmail + "\n" + status }
             return CloudSyncRow(place: place, connected: isOn, status: status, isProblem: problem,
-                                isRunning: isOn && entry.running)
+                                isRunning: running, progress: progress)
+        }
+    }
+
+    /// "Enviando 400 de 1.240": the phone's language and number format.
+    static func progressText(_ phase: SyncActivityState.Phase) -> String {
+        switch phase {
+        case .starting, .done, .failed:
+            return "cloudSync.progress.connecting".localized
+        case .downloading(let received):
+            return String(format: "cloudSync.progress.receiving".localized, received.formatted())
+        case .saving(let saved, let total):
+            return String(format: "cloudSync.progress.saving".localized, saved.formatted(), total.formatted())
+        case .sending(let sent, let total):
+            return String(format: "cloudSync.progress.sending".localized, sent.formatted(), total.formatted())
         }
     }
 

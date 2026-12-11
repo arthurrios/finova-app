@@ -23,13 +23,15 @@ private enum Style {
         .custom(bold ? "Lato-Bold" : "Lato-Regular", size: size)
     }
 
-    static func tint(_ state: SyncLiveActivityAttributes.ContentState) -> Color {
-        switch state.step {
+    static func tint(_ step: SyncLiveActivityAttributes.Step) -> Color {
+        switch step {
         case .done: return good
         case .failed: return bad
         default: return accent
         }
     }
+
+    static func tint(_ state: SyncLiveActivityAttributes.ContentState) -> Color { tint(state.step) }
 }
 
 struct SyncLiveActivityWidget: Widget {
@@ -47,15 +49,6 @@ struct SyncLiveActivityWidget: Widget {
                         .foregroundStyle(Style.tint(state))
                         .padding(.leading, 4)
                 }
-                DynamicIslandExpandedRegion(.trailing) {
-                    if let percent = state.percentText {
-                        Text(percent)
-                            .font(Style.lato(17, bold: true))
-                            .foregroundStyle(Style.text)
-                            .monospacedDigit()
-                            .padding(.trailing, 4)
-                    }
-                }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: 2) {
                         Text(state.title)
@@ -69,15 +62,8 @@ struct SyncLiveActivityWidget: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        SyncProgressBar(state: state)
-                        Text(state.detail)
-                            .font(Style.lato(13))
-                            .foregroundStyle(Style.secondary)
-                            .monospacedDigit()
-                            .lineLimit(2)
-                    }
-                    .padding(.horizontal, 4)
+                    SyncCloudRows(state: state)
+                        .padding(.horizontal, 4)
                 }
             } compactLeading: {
                 Image(systemName: state.symbol)
@@ -112,37 +98,66 @@ struct SyncLockScreenView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
-                if let percent = state.percentText {
-                    Text(percent)
-                        .font(Style.lato(20, bold: true))
-                        .foregroundStyle(Style.text)
-                        .monospacedDigit()
-                }
             }
-            SyncProgressBar(state: state)
-            Text(state.detail)
-                .font(Style.lato(13))
-                .foregroundStyle(Style.secondary)
-                .monospacedDigit()
-                .lineLimit(2)
+            SyncCloudRows(state: state)
         }
         .padding(16)
     }
 }
 
-/// The bar fills from `fraction`; it stays empty while the total is not known (the text counts).
-struct SyncProgressBar: View {
+/// One row per cloud: name and step on one line, its % on the right, its own bar under it.
+struct SyncCloudRows: View {
     let state: SyncLiveActivityAttributes.ContentState
 
     var body: some View {
-        ProgressView(value: state.fraction ?? 0)
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(state.clouds, id: \.place) { cloud in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(verbatim: cloud.place)
+                            .font(Style.lato(13, bold: true))
+                            .foregroundStyle(Style.text)
+                        Text(cloud.detail)
+                            .font(Style.lato(13))
+                            .foregroundStyle(Style.secondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        if let percent = cloud.percentText {
+                            Text(percent)
+                                .font(Style.lato(13, bold: true))
+                                .foregroundStyle(Style.text)
+                                .monospacedDigit()
+                        }
+                    }
+                    SyncProgressBar(fraction: cloud.step == .done ? 1 : cloud.fraction, step: cloud.step)
+                }
+            }
+            if let detail = state.detail, state.clouds.count > 1 || state.step == .failed {
+                Text(detail)
+                    .font(Style.lato(12))
+                    .foregroundStyle(Style.secondary)
+                    .lineLimit(2)
+            }
+        }
+    }
+}
+
+/// The bar fills from `fraction`; it stays empty while the total is not known (the text counts).
+struct SyncProgressBar: View {
+    let fraction: Double?
+    let step: SyncLiveActivityAttributes.Step
+
+    var body: some View {
+        ProgressView(value: fraction ?? 0)
         .progressViewStyle(.linear)
-        .tint(Style.tint(state))
+        .tint(Style.tint(step))
         .background(Style.track.clipShape(Capsule()))
     }
 }
 
-/// The Dynamic Island's small right side: a ring, or a check / warning when finished.
+/// The Dynamic Island's small right side: a ring with the lower of the clouds' fractions, or a
+/// check / warning when finished. Each cloud's own % is in the rows (lock screen, expanded island).
 struct SyncCompactProgress: View {
     let state: SyncLiveActivityAttributes.ContentState
 
