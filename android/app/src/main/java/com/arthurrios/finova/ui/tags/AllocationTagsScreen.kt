@@ -222,7 +222,7 @@ private fun TagRow(tag: AllocationTag, categoryCount: Int, reorderable: Boolean,
             Box(
                 Modifier.size(32.dp).clip(CircleShape).background(tag.color.inkColor.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
-            ) { TagIcon(tag, tint = tag.color.inkColor, size = 18.dp) }
+            ) { TagIcon(tag, tint = tag.color.iconColor, size = 18.dp) }
             Spacer(Modifier.width(Spacing.S3))
             Column(Modifier.weight(1f)) {
                 Text(tag.name, style = FinovaType.TitleSM, color = FinovaColors.Gray700, maxLines = 1)

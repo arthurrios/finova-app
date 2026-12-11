@@ -140,4 +140,17 @@ class ColorRolesTest {
             assertTrue("light text on ${entry.name} ink", contrast(FinovaColors.TextOnColor, ink) >= 4.5)
         }
     }
+
+    @Test
+    fun darkIconTonesAreBrightOnRowsAndSheets() {
+        FinovaColors.isDark = true
+        val backgrounds = listOf(FinovaColors.Gray100, FinovaColors.Gray200, FinovaColors.Surface, FinovaColors.SheetSurface)
+        val icons = AllocationTagPalette.entries.map { it.name to Color(it.iconDark) } + ("iconAccent" to FinovaColors.IconAccent)
+        for ((name, icon) in icons) for (bg in backgrounds) {
+            assertTrue("$name icon on $bg", contrast(icon, bg) >= 6.0)
+        }
+        for (entry in AllocationTagPalette.entries) {
+            assertTrue("${entry.name} icon is brighter than its ink", luminance(Color(entry.iconDark)) > luminance(Color(entry.inkDark)))
+        }
+    }
 }

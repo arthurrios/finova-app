@@ -269,7 +269,7 @@ private fun RowContent(
             contentAlignment = Alignment.Center,
         ) {
             // The category's own colour, as the picker shows it; a whole statement stays magenta.
-            val tint = if (isStatement) FinovaColors.MainMagenta else row.category.tint
+            val tint = if (isStatement) FinovaColors.IconAccent else row.category.tint
             Icon(painterResource(row.icon), contentDescription = null, tint = tint, modifier = Modifier.size(Spacing.S5))
         }
         Spacer(Modifier.width(Spacing.S4))
@@ -307,7 +307,7 @@ private fun RowContent(
                     Icon(
                         painterResource(R.drawable.ic_lucide_icon_credit_card),
                         contentDescription = null,
-                        tint = FinovaColors.MainMagenta,
+                        tint = FinovaColors.IconAccent,
                         modifier = Modifier.size(16.dp),
                     )
                 }
@@ -347,7 +347,7 @@ private fun RowContent(
                 Icon(
                     painterResource(R.drawable.ic_trash),
                     contentDescription = stringResource(R.string.delete_action_label),
-                    tint = FinovaColors.MainMagenta,
+                    tint = FinovaColors.IconAccent,
                     modifier = Modifier.size(Spacing.S4),
                 )
             }

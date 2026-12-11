@@ -52,6 +52,8 @@ object FinovaColors {
         val MainMagenta = ColorRole("mainMagenta (accent fill, icons)", Color(0xFFDA4BDD), Color(0xFFCF62D2))
         /** Magenta text and links. */
         val AccentText = ColorRole("accentText (magenta text)", Color(0xFFB723BA), Color(0xFFE38FE5))
+        /** Magenta icons in rows and lists. Light: same as mainMagenta. Dark: brighter, about 7:1 on rows. */
+        val IconAccent = ColorRole("iconAccent (magenta icons)", Color(0xFFDA4BDD), Color(0xFFE38FE5))
         /** A magenta fill that holds [TextOnColor] (buttons, chips, badges). */
         val AccentFill = ColorRole("accentFill (magenta under text)", Color(0xFFB52EB8), Color(0xFFA63AA9))
         /** Money in. Text, amounts and icons. */
@@ -62,7 +64,7 @@ object FinovaColors {
 
         val all = listOf(
             Gray100, Gray200, Gray300, Gray400, Gray500, Gray600, Gray700, ControlMuted, UntaggedInk, Surface, SheetSurface,
-            InverseSurface, InverseSurfaceEnd, MainMagenta, AccentText, AccentFill, MainGreen, MainRed, WarningAmber,
+            InverseSurface, InverseSurfaceEnd, MainMagenta, AccentText, IconAccent, AccentFill, MainGreen, MainRed, WarningAmber,
         )
     }
 
@@ -83,6 +85,7 @@ object FinovaColors {
 
     val MainMagenta get() = Roles.MainMagenta.current
     val AccentText get() = Roles.AccentText.current
+    val IconAccent get() = Roles.IconAccent.current
     val AccentFill get() = Roles.AccentFill.current
     val MainGreen get() = Roles.MainGreen.current
     val MainRed get() = Roles.MainRed.current
