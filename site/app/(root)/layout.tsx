@@ -2,14 +2,14 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import '../globals.css';
 import { lato } from '@/lib/fonts';
-import { SITE_PUBLIC, SITE_URL } from '@/lib/content';
+import { dicts, SITE_URL } from '@/lib/content';
+import { pageMeta } from '@/lib/seo';
 
+// "/" and the other language-picking pages share as the Portuguese home (Brazil is the main audience).
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: 'Nituva',
-  description: 'Seu dinheiro, mês a mês. Your money, month by month.',
+  ...pageMeta({ lang: 'pt', path: '', title: dicts.pt.meta.title, description: dicts.pt.meta.description, og: 'home' }),
   alternates: { canonical: '/', languages: { 'pt-BR': '/pt', en: '/en', 'x-default': '/pt' } },
-  robots: SITE_PUBLIC ? { index: true, follow: true } : { index: false, follow: false },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
