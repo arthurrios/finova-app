@@ -10,7 +10,7 @@ import { Mark } from './Logo';
  * Drawn visuals for the feature pages. All numbers are the Demo build's fake data (the same
  * account as the screenshots), never a real account and never anything from a bank PDF.
  */
-export type VisualName = 'early' | 'forecast' | 'pdf-rows' | 'catuse' | 'scope' | 'alloc' | 'income' | 'fx' | 'currencies' | 'businessday' | 'pdf-file' | 'pdf-review' | 'pdf-extrato' | 'icons' | 'cloud-choice' | 'sync';
+export type VisualName = 'early' | 'forecast' | 'pdf-rows' | 'catuse' | 'scope' | 'alloc' | 'income' | 'fx' | 'currencies' | 'businessday' | 'pdf-file' | 'pdf-review' | 'pdf-extrato' | 'icons' | 'cloud-choice' | 'sync' | 'sync-clouds' | 'sync-lock';
 type L = 'pt' | 'en';
 
 const fmt = (l: L, v: number, cur?: string) => {
@@ -396,6 +396,44 @@ function Sync({ l }: { l: L }) {
   );
 }
 
+/* Sync: the Settings → Sync screen, both clouds on. Texts match the app (cloudSync.* strings). */
+function SyncClouds({ l }: { l: L }) {
+  const pt = l === 'pt';
+  const rows = [['iCloud', pt ? 'Sincronizado há 2 min' : 'Synced 2 min ago'], ['Google Drive', pt ? 'Sincronizado há 2 min' : 'Synced 2 min ago']];
+  return (
+    <Panel className="fv-clouds">
+      <p className="fv-label">{pt ? 'Nuvens' : 'Clouds'}</p>
+      <ul>
+        {rows.map(([t, s]) => (
+          <li key={t}>
+            <span className="fv-cloud-ic" aria-hidden="true"><Cloud size={18} /></span>
+            <span className="fv-cloud-t"><b>{t}</b><small><i className="fv-dot" aria-hidden="true" />{s}</small></span>
+            <span className="fv-cloud-btn">{pt ? 'Desconectar' : 'Disconnect'}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="fv-note">{pt ? 'Se uma nuvem falhar, o Nituva continua sincronizando com a outra e tenta de novo mais tarde.' : 'If one cloud fails, Nituva keeps syncing with the other one and tries the failed one again later.'}</p>
+      <span className="fv-btn fv-btn-wide">{pt ? 'Sincronizar agora' : 'Sync now'}</span>
+    </Panel>
+  );
+}
+
+/* Sync: the Live Activity on the lock screen during a first sync. Texts match NituvaSyncActivity. */
+function SyncLock({ l }: { l: L }) {
+  const pt = l === 'pt';
+  const n = (v: number) => new Intl.NumberFormat(pt ? 'pt-BR' : 'en-US').format(v);
+  return (
+    <div className="fv-lock">
+      <div className="fv-lock-time" aria-hidden="true"><small>{pt ? 'sexta-feira, 11 de dezembro' : 'Friday, December 11'}</small><b>9:41</b></div>
+      <div className="fv-lock-card">
+        <div className="fv-lock-head"><span className="fv-lock-mark" aria-hidden="true"><Mark size={16} tone="dark" /></span><b>{pt ? 'Primeira sincronização' : 'First sync'}</b><small>{pt ? 'iCloud e Google Drive' : 'iCloud and Google Drive'}</small></div>
+        <p>{pt ? `Enviando ${n(1200)} de ${n(2347)}` : `Sending ${n(1200)} of ${n(2347)}`}</p>
+        <div className="fv-lock-bar" aria-hidden="true"><span style={{ width: '51%' }} /></div>
+      </div>
+    </div>
+  );
+}
+
 export function FeatureVisual({ name, lang }: { name: VisualName; lang: L }) {
   switch (name) {
     case 'early': return <Early l={lang} />;
@@ -414,5 +452,7 @@ export function FeatureVisual({ name, lang }: { name: VisualName; lang: L }) {
     case 'icons': return <Icons l={lang} />;
     case 'cloud-choice': return <CloudChoice l={lang} />;
     case 'sync': return <Sync l={lang} />;
+    case 'sync-clouds': return <SyncClouds l={lang} />;
+    case 'sync-lock': return <SyncLock l={lang} />;
   }
 }

@@ -1,5 +1,5 @@
 import { SYNC_LIVE } from '@/lib/flags';
-import type { FeaturePage, L } from './features';
+import type { FeaturePage, L, Step } from './features';
 
 /**
  * The other seven feature pages (2026-12-10), in the cards-installments template.
@@ -411,19 +411,29 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
         title: (SYNC_LIVE ? 'Um caso real' : 'Como vai ser'),
         body: [
           'Você usa o Nituva no iPhone, e alguém da casa usa no Android. Ou você troca de telefone.',
-          (SYNC_LIVE ? 'A cópia dos seus dados fica na sua própria conta, no iCloud ou no Google Drive. O Nituva não vê essa cópia.' : 'A cópia dos seus dados vai ficar na sua própria conta, no iCloud ou no Google Drive. O Nituva não vê essa cópia.'),
+          (SYNC_LIVE ? 'A cópia dos seus dados fica na sua própria conta: no iCloud, no Google Drive, ou nos dois. O Nituva não vê essa cópia.' : 'A cópia dos seus dados vai ficar na sua própria conta, no iCloud ou no Google Drive. O Nituva não vê essa cópia.'),
         ],
       },
       stepsTitle: (SYNC_LIVE ? 'Como o Nituva resolve' : 'O plano'),
       steps: [
         { visual: 'drawn', drawn: 'sync', title: 'iPhone e Android, sem servidor no meio', body: 'Com o Google Drive, um iPhone e um Android usam a mesma cópia. Ela fica numa pasta do app na sua conta.' },
-        { visual: 'drawn', drawn: 'cloud-choice', title: 'Você escolhe onde guardar', body: (SYNC_LIVE ? 'iCloud, Google Drive, ou nenhum dos dois. Sem sincronização, tudo fica só no telefone.' : 'iCloud, Google Drive, ou nenhum dos dois. Sem sincronização, tudo continua só no telefone, como hoje.') },
+        ...(SYNC_LIVE ? [
+          { visual: 'drawn', drawn: 'sync-clouds', title: 'Uma nuvem ou as duas', body: 'No iPhone, ligue o iCloud, o Google Drive, ou os dois. Se uma nuvem falhar, o Nituva continua com a outra e tenta de novo mais tarde. Sem sincronização, tudo fica só no telefone.' },
+          { visual: 'drawn', drawn: 'sync-lock', title: 'Continua com o app fechado', body: 'A primeira sincronização pode ter milhares de itens. A tela de bloqueio mostra o progresso. No iOS 26, ela continua mesmo depois que você fecha o app.' },
+        ] as Step[] : [
+          { visual: 'drawn', drawn: 'cloud-choice', title: 'Você escolhe onde guardar', body: 'iCloud, Google Drive, ou nenhum dos dois. Sem sincronização, tudo continua só no telefone, como hoje.' },
+        ] as Step[]),
       ],
       extras: {
         title: (SYNC_LIVE ? 'Também aqui' : 'O que já está decidido'),
-        items: [
-          (SYNC_LIVE ? 'Faz parte do Nituva Plus' : 'Vai fazer parte do Nituva Plus'),
-          'Uma nuvem por conta do Nituva',
+        items: SYNC_LIVE ? [
+          'Faz parte do Nituva Plus',
+          'Um aparelho que já tem dados pergunta antes de juntar com a nuvem, e guarda um backup',
+          'Avisos claros quando a nuvem pede uma pausa, o login expira ou o espaço acaba',
+          'Nenhum servidor do Nituva guarda os seus dados',
+          'A cópia fica numa pasta só do app, longe dos seus arquivos',
+        ] : [
+          'Vai fazer parte do Nituva Plus',
           'Nenhum servidor do Nituva guarda os seus dados',
           'A cópia fica numa pasta só do app, longe dos seus arquivos',
         ],
@@ -440,19 +450,29 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
         title: (SYNC_LIVE ? 'A real case' : 'How it will work'),
         body: [
           'You use Nituva on an iPhone, and someone at home uses it on Android. Or you get a new phone.',
-          (SYNC_LIVE ? 'The copy of your data stays in your own account, in iCloud or Google Drive. Nituva cannot see that copy.' : 'The copy of your data will stay in your own account, in iCloud or Google Drive. Nituva cannot see that copy.'),
+          (SYNC_LIVE ? 'The copy of your data stays in your own account: in iCloud, in Google Drive, or in both. Nituva cannot see that copy.' : 'The copy of your data will stay in your own account, in iCloud or Google Drive. Nituva cannot see that copy.'),
         ],
       },
       stepsTitle: (SYNC_LIVE ? 'How Nituva solves it' : 'The plan'),
       steps: [
         { visual: 'drawn', drawn: 'sync', title: 'iPhone and Android, no server in between', body: 'With Google Drive, an iPhone and an Android phone use the same copy. It stays in an app folder in your account.' },
-        { visual: 'drawn', drawn: 'cloud-choice', title: 'You choose where to keep it', body: (SYNC_LIVE ? 'iCloud, Google Drive, or neither. Without sync, everything stays only on the phone.' : 'iCloud, Google Drive, or neither. Without sync, everything stays only on the phone, as it does today.') },
+        ...(SYNC_LIVE ? [
+          { visual: 'drawn', drawn: 'sync-clouds', title: 'One cloud or both', body: 'On iPhone, turn on iCloud, Google Drive, or both. If one cloud fails, Nituva keeps going with the other and tries again later. Without sync, everything stays only on the phone.' },
+          { visual: 'drawn', drawn: 'sync-lock', title: 'It keeps going with the app closed', body: 'The first sync can have thousands of items. The lock screen shows the progress. On iOS 26, it keeps going even after you close the app.' },
+        ] as Step[] : [
+          { visual: 'drawn', drawn: 'cloud-choice', title: 'You choose where to keep it', body: 'iCloud, Google Drive, or neither. Without sync, everything stays only on the phone, as it does today.' },
+        ] as Step[]),
       ],
       extras: {
         title: (SYNC_LIVE ? 'Also here' : 'What is already decided'),
-        items: [
-          (SYNC_LIVE ? 'Part of Nituva Plus' : 'It will be part of Nituva Plus'),
-          'One cloud for each Nituva account',
+        items: SYNC_LIVE ? [
+          'Part of Nituva Plus',
+          'A device that already has data asks before it joins the cloud, and keeps a backup',
+          'Clear notices when a cloud asks for a pause, a sign-in expires or storage is full',
+          'No Nituva server keeps your data',
+          'The copy stays in a folder for the app only, away from your files',
+        ] : [
+          'It will be part of Nituva Plus',
           'No Nituva server keeps your data',
           'The copy stays in a folder for the app only, away from your files',
         ],
