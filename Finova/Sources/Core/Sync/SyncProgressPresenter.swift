@@ -28,7 +28,14 @@ struct SyncProgressPresenter {
     /// swapped for the place in every language ("ao iCloud" -> "ao Google Drive" reads right too).
     var place = "iCloud"
 
-    init(place: String = "iCloud") { self.place = place }
+    /// A check run (the second cloud's first read, data already here from the other cloud) never
+    /// shows the full screen, however many rows it reads: the toast covers it (Arthur, 2026-12-11).
+    let check: Bool
+
+    init(place: String = "iCloud", check: Bool = false) {
+        self.place = place
+        self.check = check
+    }
 
     private func text(_ key: String) -> String {
         key.localized.replacingOccurrences(of: "iCloud", with: place)
@@ -64,7 +71,7 @@ struct SyncProgressPresenter {
     }
 
     private mutating func showIfNeeded(incoming: Int) {
-        if !visible, SyncProgressScreen.shows(firstSync: firstSync, incoming: incoming) { visible = true }
+        if !visible, !check, SyncProgressScreen.shows(firstSync: firstSync, incoming: incoming) { visible = true }
     }
 
     private func display(title: String, detail: String) -> SyncProgressDisplay {

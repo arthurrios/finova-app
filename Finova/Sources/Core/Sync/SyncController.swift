@@ -443,12 +443,13 @@ final class SyncController {
         var failed = true
         var failure: String?
         var problemToast: String?
+        let runKind = SyncActivityState.Kind.forRun(placePulled: store.firstPullDone, anyPlacePulled: store.anyPlacePulled)
         let activity = SyncActivityRun(state: SyncActivityState(
             place: cloud.placeName,
-            kind: .forRun(placePulled: store.firstPullDone, anyPlacePulled: store.anyPlacePulled),
+            kind: runKind,
             userStarted: userStarted))
         // The run and CloudKit's fetch callbacks report from different threads.
-        var presenter = SyncProgressPresenter(place: cloud.placeName)
+        var presenter = SyncProgressPresenter(place: cloud.placeName, check: runKind == .check)
         var toast = SyncToastTracker()
         let presenterLock = NSLock()
         defer {

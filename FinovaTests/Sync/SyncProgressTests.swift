@@ -165,4 +165,19 @@ final class SyncProgressTests: XCTestCase {
         _ = toast.handle(.started(firstSync: false), screenVisible: false)
         XCTAssertNil(toast.finish(failed: false))
     }
+
+    func testACheckRunNeverShowsTheScreenEvenWithManyRows() {
+        var presenter = SyncProgressPresenter(place: "Google Drive", check: true)
+        XCTAssertNil(presenter.handle(.started(firstSync: false)))
+        XCTAssertNil(presenter.handle(.downloading(received: 3_500)))
+        XCTAssertNil(presenter.handle(.saving(saved: 3_500, total: 3_500)))
+        XCTAssertNil(presenter.handle(.sending(sent: 900, total: 900)))
+        XCTAssertNil(presenter.handle(.finished))
+    }
+
+    func testACatchUpWithManyRowsStillShowsTheScreen() {
+        var presenter = SyncProgressPresenter(place: "Google Drive", check: false)
+        XCTAssertNil(presenter.handle(.started(firstSync: false)))
+        XCTAssertNotNil(presenter.handle(.downloading(received: 3_500)))
+    }
 }
