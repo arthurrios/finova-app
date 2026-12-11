@@ -26908,26 +26908,8 @@
         }
       }
     },
-    "wallet.balances.asOfDate": {
-      "comment": "Balances screen: read the balances on a date ahead.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "On %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Em %@"
-          }
-        }
-      }
-    },
     "wallet.balances.until": {
-      "comment": "Balances screen: the month slider reads the balances at the end of this month (e.g. \"By Mar 2027\").",
+      "comment": "Balances screen: the month bars read the balances at the end of this month (e.g. \"By Mar 2027\").",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -26944,20 +26926,56 @@
         }
       }
     },
-    "wallet.balances.projectTo": {
-      "comment": "Balances screen: menu section of dates ahead.",
+    "wallet.balances.estimateShort": {
+      "comment": "Balances screen, approximate total: the one short line under the month bars; the (i) next to it opens the full notes.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project to"
+            "value": "Estimate at today's exchange rate"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Projetar para"
+            "value": "Estimativa com a cotação de hoje"
+          }
+        }
+      }
+    },
+    "wallet.balances.moreInfo": {
+      "comment": "Balances screen, approximate total: VoiceOver label of the (i) button that shows or hides the full notes.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More about this total"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais sobre este total"
+          }
+        }
+      }
+    },
+    "wallet.balances.monthPicker": {
+      "comment": "Balances screen, approximate total: VoiceOver label of the month bars (swipe up or down to change the month).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Month"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mês"
           }
         }
       }

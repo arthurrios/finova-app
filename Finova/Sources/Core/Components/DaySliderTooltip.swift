@@ -253,11 +253,6 @@ class DaySliderTooltip: UIView {
     dayLabel.text = "\(day)"
   }
 
-  /// Any short text, e.g. a month ("mar/27") on the Balances slider.
-  func updateText(_ text: String) {
-    dayLabel.text = text
-  }
-
   func show() {
     // Animate the tooltip appearance with liquid glass effect
     UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {

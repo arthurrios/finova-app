@@ -40,8 +40,6 @@ final class DailyBalanceChartView: UIView {
     return view
   }()
   private var lastReportedDay = 0
-  /// What VoiceOver reads for a point. Nil reads "balance on day N" (the month card).
-  var pointDescription: ((Int) -> String)?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -170,8 +168,7 @@ final class DailyBalanceChartView: UIView {
     cursorLine.path = cursor.cgPath
     CATransaction.commit()
     dot.center = center
-    accessibilityValue = pointDescription?(selectedDay)
-      ?? String(format: "monthCard.balanceOnDay".localized, selectedDay.localizedDayOfMonth)
+    accessibilityValue = String(format: "monthCard.balanceOnDay".localized, selectedDay.localizedDayOfMonth)
   }
 
   // MARK: - Picking a day

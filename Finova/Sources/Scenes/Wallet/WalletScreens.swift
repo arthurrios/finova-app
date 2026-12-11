@@ -232,6 +232,13 @@ final class BalancesViewController: WalletScreenViewController {
   static let maxAheadMonths = 12
   /// The total card. Kept across reloads, so its number rolls from the old total to the new one.
   private var totalCard: BalancesTotalCard?
+  private var visibility: ValueVisibilityObservation?
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    // The total masks itself when values are hidden.
+    visibility = ValueVisibilityStore.shared.observe { [weak self] _ in self?.reload() }
+  }
 
   private var projectionMonths: Int? { aheadMonths == 0 ? nil : aheadMonths }
 
@@ -271,22 +278,23 @@ final class BalancesViewController: WalletScreenViewController {
     return total
   }
 
-  /// "mar/27" for the bubble over the slider's thumb; "Hoje" at the left end.
-  static func bubbleTitle(months: Int, now: Date = Date()) -> String {
-    guard months > 0 else { return "wallet.balances.asOfToday".localized }
+  /// The letter under a bar: the month's first letter ("M" for March), and "Today"'s for today.
+  static func barTitle(months: Int, now: Date = Date(), calendar: Calendar = .current) -> String {
+    guard months > 0 else { return String("wallet.balances.asOfToday".localized.prefix(1)).uppercased() }
     let f = DateFormatter()
     f.locale = Locale.current
-    f.dateFormat = "MMM/yy"
-    return f.string(from: readDate(projectionMonths: months, now: now))
-      .replacingOccurrences(of: ".", with: "").lowercased()
+    f.calendar = calendar
+    f.dateFormat = "MMMMM"
+    return f.string(from: readDate(projectionMonths: months, now: now, calendar: calendar)).uppercased()
   }
 
   private func makeTotalCard() -> BalancesTotalCard {
     if let totalCard { return totalCard }
     let card = BalancesTotalCard(
       caption: "wallet.balances.totalTitle".localized, noRateText: "wallet.balances.noRate".localized,
+      shortNote: "wallet.balances.estimateShort".localized,
       maxMonths: Self.maxAheadMonths,
-      monthTitle: { Self.aheadTitle(months: $0) }, bubbleTitle: { Self.bubbleTitle(months: $0) })
+      monthTitle: { Self.aheadTitle(months: $0) }, barTitle: { Self.barTitle(months: $0) })
     // On release the rows above follow too.
     card.onSelect = { [weak self] months in
       guard let self, months != self.aheadMonths else { return }
@@ -365,7 +373,8 @@ final class BalancesViewController: WalletScreenViewController {
       let card = makeTotalCard()
       card.update(
         totals: totals, months: aheadMonths,
-        notes: [rateNote, "wallet.balances.estimateNote".localized].compactMap { $0 })
+        notes: [rateNote, "wallet.balances.estimateNote".localized].compactMap { $0 },
+        isValuesHidden: ValueMask.isActive)
       stack.addArrangedSubview(card)
       let buttons = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [
         WalletViews.ghostButton("wallet.screen.transfer".localized, target: self, action: #selector(transfer)),
