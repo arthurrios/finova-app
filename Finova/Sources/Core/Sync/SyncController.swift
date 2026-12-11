@@ -62,6 +62,10 @@ final class SyncController {
     private let enabledKey = "debug.cloudSync.enabled"
     private let pausedKey = "debug.cloudSync.paused"
     private let testLoginPrefix = "sync-test"
+    /// The one real login allowed to sync on this device (its uid), set only by the
+    /// `allow-real-account` debug command (Arthur's first real-account test, 2026-12-11). Wipe, seed
+    /// and edit commands stay test-login only.
+    private let realAccountOptInKey = "debug.cloudSync.realAccountUid"
     private let sessionWasOpenKey = "debug.cloudSync.sessionWasOpen"
     /// The app came to the front in this launch while no signed-in screen showed (splash waiting
     /// for Face ID, the login). A resume task must not run then. Guarded by `sessionLock`.
@@ -296,6 +300,16 @@ final class SyncController {
 
     // MARK: - Run
 
+    /// The account sync runs for: a test login, or the one real login opted in on this device.
+    private func syncAccount() -> String? {
+        if let test = testAccount() { return test }
+        guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser,
+              let allowed = defaults.string(forKey: realAccountOptInKey), allowed == user.uid,
+              let uid = UIDUserDefaultsManager.shared.currentUserUID, uid == user.uid
+        else { return nil }
+        return uid
+    }
+
     private func testAccount() -> String? {
         // Test runs and checkouts without GoogleService-Info.plist never configure Firebase
         // (AppDelegate). Auth.auth() would then crash the app, so no Firebase means no login.
@@ -329,7 +343,7 @@ final class SyncController {
         guard isEnabled else { status = .off; return }
         guard !isPaused else { status = .paused; return }
         guard sessionOpen || mayRunWithoutScreen else { status = .signedOut; return }
-        guard let account = testAccount() else {
+        guard let account = syncAccount() else {
             status = .notTestLogin
             lastError = "Sync runs only with a test login (\(testLoginPrefix)…)"
             return
@@ -616,7 +630,7 @@ final class SyncController {
             self.defaults.removeObject(forKey: self.lastSyncKey(place))
             if place == .drive { DriveDiskCache.removeAll() }
             var message = "\(place.displayName) disconnected"
-            if let account = self.testAccount() {
+            if let account = self.syncAccount() {
                 do { try DatabaseSyncStore(db: .shared, account: account, place: place).forgetPlace() } catch {
                     message += " (could not forget its state: \(error))"
                 }
@@ -646,7 +660,7 @@ final class SyncController {
     /// On when sync is on for a test login and this device's first full download has not ended.
     /// Off otherwise: a device that will not sync must not hold the passes forever.
     private func markFirstDownloadIfPending() {
-        guard isEnabled, !places.isEmpty, let account = testAccount() else { setFirstDownloadRunning(false); return }
+        guard isEnabled, !places.isEmpty, let account = syncAccount() else { setFirstDownloadRunning(false); return }
         setFirstDownloadRunning(!DatabaseSyncStore(db: .shared, account: account).anyPlacePulled)
     }
 
@@ -714,7 +728,7 @@ final class SyncController {
         queue.async { [weak self] in
             guard let self else { return }
             var text = "status \(self.status.rawValue), background \(self.backgroundRunner.lastPath), places \(self.place)"
-            if let account = self.testAccount() {
+            if let account = self.syncAccount() {
                 let store = DatabaseSyncStore(db: .shared, account: account)
                 let rows = self.dumpRows(store)
                 let unsent = self.places.map {
@@ -844,7 +858,7 @@ final class SyncController {
             setPlaces(places.filter { $0 != target })
             clouds[target] = nil
             health[target] = nil
-            if let account = testAccount() {
+            if let account = syncAccount() {
                 do { try DatabaseSyncStore(db: .shared, account: account, place: target).forgetPlace() } catch {
                     return (false, "\(error)")
                 }
@@ -886,6 +900,14 @@ final class SyncController {
             return seedDemo()
         case "report":
             return report()
+        case "allow-real-account":
+            // Lets the signed-in REAL login sync on this device. Back up this device's data first.
+            guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser else { return (false, "no login") }
+            defaults.set(user.uid, forKey: realAccountOptInKey)
+            return (true, "real login allowed to sync on this device (uid \(user.uid.prefix(6))…)")
+        case "deny-real-account":
+            defaults.removeObject(forKey: realAccountOptInKey)
+            return (true, "only test logins sync on this device")
         default:
             return (false, "unknown command \(name)")
         }
@@ -1046,7 +1068,7 @@ final class SyncController {
     /// before and after a sync proves the device lost or changed nothing; the same report on two
     /// devices proves they hold the same data.
     private func report() -> (Bool, String) {
-        guard let account = testAccount() else { return (false, "not a test login") }
+        guard let account = syncAccount() else { return (false, "not a test login") }
         let store = DatabaseSyncStore(db: .shared, account: account)
         var byTable: [String: [[String: Any]]] = [:]
         for row in dumpRows(store) where (row["deleted"] as? Bool) != true {
@@ -1134,7 +1156,7 @@ final class SyncController {
 
     private func writeCloudDump() -> (Bool, String) {
         do {
-            guard let account = testAccount() else { return (false, "not a test login") }
+            guard let account = syncAccount() else { return (false, "not a test login") }
             let target = argPlace(currentArgs) ?? .icloud
             if target == .drive, let drive = currentCloud(.drive, account: account) as? DriveSyncCloud {
                 let token = DatabaseSyncStore(db: .shared, account: account, place: .drive).pullToken ?? "none"
