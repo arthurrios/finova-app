@@ -378,11 +378,10 @@ final class TransactionDetailsViewModel {
         let allTransactions = transactionRepository.fetchAllTransactions()
         let parentTransaction = allTransactions.first(where: { $0.id == parentId })
 
-        if parentTransaction?.isRecurring == true {
-          return .recurringInstance
-        } else {
-          return .installmentInstance
+        if let parentTransaction {
+          return .instance(of: transactionToCheck, parent: parentTransaction)
         }
+        return .installmentInstance
       }
     }
 

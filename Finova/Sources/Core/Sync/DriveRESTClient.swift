@@ -1,0 +1,237 @@
+//
+//  DriveRESTClient.swift
+//  Finova
+//
+//  Google Drive v3 web calls in the app data folder, signed with the Google account the user
+//  connected for sync (scope `drive.appdata` only: it can not see the user's own Drive files).
+//
+
+import Foundation
+import GoogleSignIn
+import UIKit
+
+final class DriveRESTClient: DriveAPI, @unchecked Sendable {
+    static let scope = "https://www.googleapis.com/auth/drive.appdata"
+    /// The whole wait for "slow down" answers in one sync run.
+    static let defaultWaitBudget: TimeInterval = 300
+    /// Shorter with two clouds: a long wait is left for later and the other cloud goes on.
+    var waitBudget: TimeInterval {
+        get { lock.withLock { budget } }
+        set { lock.withLock { budget = newValue } }
+    }
+    private var budget = DriveRESTClient.defaultWaitBudget
+
+    private let session: URLSession
+    private let lock = NSLock()
+    private var waited: TimeInterval = 0
+    /// One shared pause for "slow down": calls made at the same time (parallel downloads) wait
+    /// together and count the wait once, not once per call.
+    private var pausedUntil = Date.distantPast
+    /// One token refresh at a time; the other calls then read the fresh token.
+    private let tokenLock = NSLock()
+    private var shouldKeepWaiting: () -> Bool = { true }
+
+    init(session: URLSession = .shared) {
+        self.session = session
+    }
+
+    func beginRun(shouldKeepWaiting: @escaping () -> Bool) {
+        lock.withLock { waited = 0; pausedUntil = .distantPast; self.shouldKeepWaiting = shouldKeepWaiting }
+    }
+
+    // MARK: - Google account
+
+    /// A Google account is signed in on this device and gave the Drive app folder permission.
+    var isConnected: Bool {
+        GIDSignIn.sharedInstance.currentUser?.grantedScopes?.contains(Self.scope) == true
+    }
+
+    /// The connected Google account's email, for the test panel and the sync settings.
+    static var connectedEmail: String? {
+        guard let user = GIDSignIn.sharedInstance.currentUser,
+              user.grantedScopes?.contains(scope) == true else { return nil }
+        return user.profile?.email
+    }
+
+    /// Restores the last Google sign-in after a launch. Call once, early.
+    static func restore(completion: @escaping () -> Void = {}) {
+        GIDSignIn.sharedInstance.restorePreviousSignIn { _, _ in completion() }
+    }
+
+    /// Asks the user for the Drive app folder permission (adds it to a Google account already signed
+    /// in, or signs one in). Main thread.
+    static func connect(presenting: UIViewController, completion: @escaping (Result<String, Error>) -> Void) {
+        let finish: (GIDSignInResult?, Error?) -> Void = { result, error in
+            if let error { completion(.failure(error)); return }
+            guard let user = result?.user, user.grantedScopes?.contains(scope) == true else {
+                completion(.failure(DriveSyncError.notConnected)); return
+            }
+            completion(.success(user.profile?.email ?? "?"))
+        }
+        if let user = GIDSignIn.sharedInstance.currentUser {
+            if user.grantedScopes?.contains(scope) == true {
+                completion(.success(user.profile?.email ?? "?")); return
+            }
+            user.addScopes([scope], presenting: presenting, completion: finish)
+        } else {
+            GIDSignIn.sharedInstance.signIn(withPresenting: presenting, hint: nil, additionalScopes: [scope], completion: finish)
+        }
+    }
+
+    private func accessToken() throws -> String {
+        guard let user = GIDSignIn.sharedInstance.currentUser, isConnected else { throw DriveSyncError.notConnected }
+        if Thread.isMainThread { throw CloudKitSyncError.onMainThread }
+        tokenLock.lock()
+        defer { tokenLock.unlock() }
+        let semaphore = DispatchSemaphore(value: 0)
+        var token: String?
+        var failure: Error?
+        user.refreshTokensIfNeeded { user, error in
+            token = user?.accessToken.tokenString
+            failure = error
+            semaphore.signal()
+        }
+        semaphore.wait()
+        if let failure { throw failure }
+        guard let token else { throw DriveSyncError.notConnected }
+        return token
+    }
+
+    // MARK: - Calls
+
+    private func send(_ make: (String) throws -> URLRequest) throws -> Data {
+        while true {
+            try waitForSharedPause()
+            let request = try make(accessToken())
+            let semaphore = DispatchSemaphore(value: 0)
+            var result: (Data?, URLResponse?, Error?)
+            let task = session.dataTask(with: request) { data, response, error in
+                result = (data, response, error)
+                semaphore.signal()
+            }
+            task.resume()
+            semaphore.wait()
+            if let error = result.2 { throw error }
+            let code = (result.1 as? HTTPURLResponse)?.statusCode ?? 0
+            let data = result.0 ?? Data()
+            if (200..<300).contains(code) { return data }
+            let body = String(data: data, encoding: .utf8) ?? ""
+            // "Slow down" (rate limit) and server trouble: wait and try again, within the run budget.
+            let slowDown = code == 429 || code >= 500
+                || (code == 403 && (body.contains("rateLimitExceeded") || body.contains("userRateLimitExceeded")))
+            guard slowDown else { throw DriveSyncError.http(code, body) }
+            let retryAfter = (result.1 as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
+            let delay = min(max(retryAfter ?? 5, 1), 60)
+            // Reserve the wait in one step. A call that asks to pause until a time another call
+            // already pauses to costs nothing more: six parallel "slow down"s count as one.
+            let allowed: Bool = lock.withLock {
+                var pause = DriveSharedPause(waited: waited, budget: budget, pausedUntil: pausedUntil)
+                let ok = pause.reserve(delay, now: Date())
+                (waited, pausedUntil) = (pause.waited, pause.pausedUntil)
+                return ok
+            }
+            guard allowed, lock.withLock({ shouldKeepWaiting }()) else { throw DriveSyncError.http(code, body) }
+            logWarning("[Sync] Google Drive asked to wait \(Int(delay)) s")
+        }
+    }
+
+    /// Sleeps while a "slow down" pause is on, so calls do not retry all at once.
+    private func waitForSharedPause() throws {
+        while true {
+            let (left, keep) = lock.withLock { (pausedUntil.timeIntervalSinceNow, shouldKeepWaiting) }
+            if left <= 0 { return }
+            guard keep() else { throw DriveSyncError.http(429, "stopped while waiting") }
+            Thread.sleep(forTimeInterval: min(1, left))
+        }
+    }
+
+    private static func quote(_ text: String) -> String {
+        text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
+    }
+
+    func list(properties: [String: String]) throws -> [DriveFile] {
+        let query = properties.sorted { $0.key < $1.key }
+            .map { "appProperties has { key='\(Self.quote($0.key))' and value='\(Self.quote($0.value))' }" }
+            .joined(separator: " and ") + " and trashed = false"
+        var files: [DriveFile] = []
+        var pageToken: String?
+        repeat {
+            var parts = URLComponents(string: "https://www.googleapis.com/drive/v3/files")!
+            parts.queryItems = [
+                URLQueryItem(name: "spaces", value: "appDataFolder"),
+                URLQueryItem(name: "q", value: query),
+                URLQueryItem(name: "pageSize", value: "1000"),
+                URLQueryItem(name: "fields", value: "nextPageToken,files(id,name,appProperties,createdTime)"),
+            ] + (pageToken.map { [URLQueryItem(name: "pageToken", value: $0)] } ?? [])
+            let url = parts.url!
+            let data = try send { token in
+                var request = URLRequest(url: url)
+                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                return request
+            }
+            struct Page: Decodable { let nextPageToken: String?; let files: [DriveFile] }
+            let page = try JSONDecoder().decode(Page.self, from: data)
+            files += page.files
+            pageToken = page.nextPageToken
+        } while pageToken != nil
+        return files
+    }
+
+    func download(id: String) throws -> Data {
+        let url = URL(string: "https://www.googleapis.com/drive/v3/files/\(id)?alt=media")!
+        return try send { token in
+            var request = URLRequest(url: url)
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            return request
+        }
+    }
+
+    func create(name: String, properties: [String: String], data: Data) throws -> DriveFile {
+        let url = URL(string: "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,appProperties")!
+        let boundary = "nituva-\(UUID().uuidString)"
+        let metadata: [String: Any] = ["name": name, "parents": ["appDataFolder"], "appProperties": properties]
+        var body = Data()
+        body.append(Data("--\(boundary)\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".utf8))
+        body.append(try JSONSerialization.data(withJSONObject: metadata))
+        body.append(Data("\r\n--\(boundary)\r\nContent-Type: application/json\r\n\r\n".utf8))
+        body.append(data)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        let response = try send { token in
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("multipart/related; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+            return request
+        }
+        return try JSONDecoder().decode(DriveFile.self, from: response)
+    }
+
+    func delete(id: String) throws {
+        let url = URL(string: "https://www.googleapis.com/drive/v3/files/\(id)")!
+        _ = try send { token in
+            var request = URLRequest(url: url)
+            request.httpMethod = "DELETE"
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            return request
+        }
+    }
+}
+
+/// The "slow down" wait of one run, shared by calls made at the same time.
+struct DriveSharedPause: Equatable {
+    var waited: TimeInterval
+    var budget: TimeInterval
+    var pausedUntil: Date
+
+    /// Reserves a pause of `delay` from `now`. Only the part past the pause already on counts
+    /// against the budget. False when the budget can not cover it.
+    mutating func reserve(_ delay: TimeInterval, now: Date) -> Bool {
+        let target = now.addingTimeInterval(delay)
+        let extra = max(0, target.timeIntervalSince(max(now, pausedUntil)))
+        guard waited + extra <= budget else { return false }
+        waited += extra
+        if target > pausedUntil { pausedUntil = target }
+        return true
+    }
+}

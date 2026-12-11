@@ -1,0 +1,1305 @@
+//
+//  SyncController.swift
+//  Finova
+//
+//  Runs iCloud sync in Debug builds only (cloud sync plan step 5). Not in Release: the whole file
+//  is inside `#if DEBUG`.
+//
+//  Both clouds at once (Arthur, 2026-12-11): a device syncs with every connected cloud (`places`),
+//  one after the other on the sync queue. Each cloud has its own pull position and "sent" marks
+//  (`DatabaseSyncStore(place:)`), its own health (`SyncCloudHealth`). One toast covers the whole pass (`SyncPassToast`). A cloud that
+//  fails waits for its retry time; the other cloud goes on. All of it runs off the main thread.
+//
+//  Safety (docs/cloud-sync-e2e-test-plan.md section 1):
+//  - Off until the hidden switch is turned on (`enable` command).
+//  - Runs only when the signed-in Nituva login is a test login (email starts with `sync-test`).
+//    A real account never syncs from a Debug build.
+//  - Debug builds use CloudKit Development (`Finova/FinovaDebug.entitlements`).
+//
+//  Test commands: a script writes one line into `Documents/sync-debug/command.txt`, for example
+//  `edit?table=transactions&uuid=…&field=amount&value=5000`. The app reads it within a second,
+//  runs it, and writes `result.json` (and `dump.json` / `cloud-dump.json`) next to it.
+//
+
+#if DEBUG
+import BackgroundTasks
+import CloudKit
+import CryptoKit
+import FirebaseAuth
+import FirebaseCore
+import Foundation
+import UIKit
+
+final class SyncController {
+    static let shared = SyncController()
+
+    enum Status: String {
+        case off, idle, working, paused, error, needsConfirmation, accountMismatch, iCloudOff, notTestLogin, signedOut,
+             needsJoinChoice
+    }
+
+    /// True only while the app shows a signed-in screen. A Firebase session survives on the device
+    /// while the app shows its login screen (a new install, Face ID not passed, a logout in
+    /// progress), and sync must not run there: no screen over the login, and nothing written while
+    /// someone else may be signing in (real run, 2026-12-11: the sync screen showed on the login).
+    private let sessionLock = NSLock()
+    private var _sessionOpen = false
+    var sessionOpen: Bool {
+        get { sessionLock.withLock { _sessionOpen } }
+        set {
+            sessionLock.withLock {
+                _sessionOpen = newValue
+                if newValue { _screenShownWithoutSession = false }
+            }
+            // Kept for a resume task that launches the app in the background: no screen there, so
+            // it may run only if the app last showed a signed-in screen (not the login).
+            defaults.set(newValue, forKey: sessionWasOpenKey)
+            if newValue { requestSync(reason: "signed in") }
+        }
+    }
+
+    private let queue = DispatchQueue(label: "com.finova.sync", qos: .utility)
+    private let defaults = UserDefaults.standard
+    private let enabledKey = "debug.cloudSync.enabled"
+    private let pausedKey = "debug.cloudSync.paused"
+    private let testLoginPrefix = "sync-test"
+    /// The one real login allowed to sync on this device (its uid), set only by the
+    /// `allow-real-account` debug command (Arthur's first real-account test, 2026-12-11). Wipe, seed
+    /// and edit commands stay test-login only.
+    private let realAccountOptInKey = "debug.cloudSync.realAccountUid"
+    private let sessionWasOpenKey = "debug.cloudSync.sessionWasOpen"
+    /// The app came to the front in this launch while no signed-in screen showed (splash waiting
+    /// for Face ID, the login). A resume task must not run then. Guarded by `sessionLock`.
+    private var _screenShownWithoutSession = false
+    /// True only inside a resume task run (`handleResumeTask`), on the sync queue.
+    private var inResumeTask = false
+    /// Keeps runs going after the app closes (SyncBackgroundRunner).
+    private let backgroundTasks: SystemSyncBackgroundTasks
+    private let backgroundRunner: SyncBackgroundRunner
+    /// What the last run left behind, for the background runner. Sync queue only.
+    private var lastOutcome = SyncBackgroundOutcome()
+
+    private(set) var status: Status = .off
+    private(set) var lastError: String?
+    private(set) var lastReport: SyncRunReport?
+    /// The last 40 cloud runs, newest last, for the `runs` debug command: why each ran and what it
+    /// moved. Sync queue only.
+    /// Each line also goes to the system log (NSLog), so a Mac run can be read with `log show`
+    /// (the app's own log is print only, and the Mac's app container is not readable from outside).
+    private var runLog: [String] = [] {
+        didSet { if let last = runLog.last, runLog.count >= oldValue.count, last != oldValue.last { NSLog("[SyncRun] %@", last) } }
+    }
+    /// Sync queue only.
+    private var clouds: [SyncPlace: any SyncTransport] = [:]
+    private let placesKey = "debug.cloudSync.places"
+
+    /// The clouds this device syncs with, in run order (iCloud first). Devices from before
+    /// both-at-once sync keep the one place they had.
+    var places: [SyncPlace] {
+        guard let raw = defaults.stringArray(forKey: placesKey) else { return [SyncPlace.legacy] }
+        return SyncPlace.allCases.filter { raw.contains($0.rawValue) }
+    }
+
+    private func setPlaces(_ list: [SyncPlace]) {
+        defaults.set(SyncPlace.allCases.filter(list.contains).map(\.rawValue), forKey: placesKey)
+    }
+
+    /// For the dump and the test panel: "icloud", "drive" or "icloud+drive".
+    var place: String { places.isEmpty ? "none" : places.map(\.rawValue).joined(separator: "+") }
+
+    private func makeCloud(_ place: SyncPlace, account: String) -> any SyncTransport {
+        switch place {
+        case .drive: return DriveSyncCloud(api: DriveRESTClient(), space: account, device: DBHelper.shared.syncDeviceId)
+        case .icloud: return CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared), account: account)
+        }
+    }
+
+    private func currentCloud(_ place: SyncPlace, account: String) -> any SyncTransport {
+        if let cloud = clouds[place] { return cloud }
+        let made = makeCloud(place, account: account)
+        clouds[place] = made
+        return made
+    }
+
+    // MARK: - Cloud health (Settings → Sync)
+
+    /// Sync queue only. Read from other threads through `healthSnapshot`.
+    private var health: [SyncPlace: SyncCloudHealth] = [:]
+    private let healthLock = NSLock()
+    private var healthCopy: [SyncPlace: SyncCloudHealth] = [:]
+    /// Test hook (`fail` command): the next runs of a cloud fail with this, without calling it.
+    private var simulatedFailure: [SyncPlace: SyncCloudProblem] = [:]
+    /// A cloud waits this long at most on "slow down" when another cloud is also connected.
+    static let twoCloudWaitBudget: TimeInterval = 20
+
+    /// The health of every cloud, safe from any thread.
+    var healthSnapshot: [SyncPlace: SyncCloudHealth] { healthLock.withLock { healthCopy } }
+
+    private func lastSyncKey(_ place: SyncPlace) -> String { "debug.cloudSync.lastSync.\(place.rawValue)" }
+
+    private func updateHealth(_ place: SyncPlace, _ change: (inout SyncCloudHealth) -> Void) {
+        var entry = health[place] ?? SyncCloudHealth(
+            lastSync: (defaults.object(forKey: lastSyncKey(place)) as? Double).map(Date.init(timeIntervalSince1970:)))
+        change(&entry)
+        health[place] = entry
+        if let last = entry.lastSync { defaults.set(last.timeIntervalSince1970, forKey: lastSyncKey(place)) }
+        publishHealth()
+    }
+
+    private func publishHealth() {
+        var copy = health
+        for place in SyncPlace.allCases where copy[place] == nil {
+            copy[place] = SyncCloudHealth(
+                lastSync: (defaults.object(forKey: lastSyncKey(place)) as? Double).map(Date.init(timeIntervalSince1970:)))
+        }
+        healthLock.withLock { healthCopy = copy }
+        DispatchQueue.main.async { NotificationCenter.default.post(name: .syncStatusChanged, object: nil) }
+    }
+    private var pendingRun: DispatchWorkItem?
+    private var commandTimer: DispatchSourceTimer?
+    private var pollTimer: DispatchSourceTimer?
+    private var confirmDeletesOnce = false
+    /// The arguments of the command running now (sync queue only).
+    private var currentArgs: [String: String] = [:]
+    private var applyingUntil = Date.distantPast
+
+    var isEnabled: Bool { defaults.bool(forKey: enabledKey) }
+    var isPaused: Bool { defaults.bool(forKey: pausedKey) }
+
+    private init() {
+        let tasks = SystemSyncBackgroundTasks()
+        backgroundTasks = tasks
+        backgroundRunner = SyncBackgroundRunner(system: tasks)
+        // A launch in the background (resume task) may still connect a scene and call `start()`,
+        // so "a screen is up" is known only when the app really comes to the front.
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.sessionLock.withLock { if !self._sessionOpen { self._screenShownWithoutSession = true } }
+        }
+        queue.async { [weak self] in self?.publishHealth() }
+    }
+
+    // MARK: - Start
+
+    /// Called once at launch. Starts the command channel; syncs only when the switch is on.
+    func start() {
+        guard commandTimer == nil else { return }
+        SyncLiveActivityObserver.shared.register()
+        // Google Drive sync needs the Google account back after a launch (the access token).
+        DriveRESTClient.restore()
+        // Test runs: launched with `-syncTestStartOff`, the app starts with sync off, so a device
+        // holding old test data sends nothing before the test resets it (wipe-local).
+        if ProcessInfo.processInfo.arguments.contains("-syncTestStartOff") {
+            defaults.set(false, forKey: enabledKey)
+        }
+        // Before any screen loads: a device whose first download has not ended holds the passes
+        // from the first screen on, not only once the run starts 2 s later.
+        markFirstDownloadIfPending()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 1, repeating: 1)
+        timer.setEventHandler { [weak self] in self?.readCommandFile() }
+        timer.resume()
+        commandTimer = timer
+
+        // No push yet (step 6): look for changes every 30 seconds while the app runs.
+        let poll = DispatchSource.makeTimerSource(queue: queue)
+        poll.schedule(deadline: .now() + 30, repeating: 30)
+        poll.setEventHandler { [weak self] in self?.requestSync(reason: "poll", delay: 0) }
+        poll.resume()
+        pollTimer = poll
+
+        for name: Notification.Name in [.transactionDataChanged, .budgetDataChanged, .creditCardDataChanged,
+                     .walletDataChanged, .allocationDataChanged] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                guard let self, Date() > self.applyingUntil else { return }
+                self.requestSync(reason: "local edit", delay: 3)
+            }
+        }
+        // Back in front: SceneDelegate.sceneDidBecomeActive asks for a run.
+        // Screen locked or app left: send what is waiting before iOS pauses the app.
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.syncBeforeSuspend()
+        }
+        // Silent pushes need a device token even when the user said no to alerts.
+        DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() }
+        requestSync(reason: "launch", delay: 2)
+    }
+
+    /// A silent iCloud push: another device changed the data. Pull at once. iOS also wakes a
+    /// suspended app for this and gives it about 30 s; `done` tells iOS the run ended.
+    func handlePush(done: @escaping () -> Void) {
+        notePushEvent("iCloud push received")
+        queue.async { [weak self] in
+            defer { DispatchQueue.main.async(execute: done) }
+            guard let self, self.isEnabled else { return }
+            self.pendingRun?.cancel()
+            self.pendingRun = nil
+            self.runNow(reason: "push")
+        }
+    }
+
+    /// Runs at once (no 3 s wait) inside the extra time iOS gives an app that just went to the
+    /// background, about 30 s. If that time runs out mid-run, iOS pauses the app; nothing is lost:
+    /// unsent changes stay marked and the next run sends them.
+    private func syncBeforeSuspend() {
+        runInBackgroundTask(name: "Nituva sync") { [weak self] in
+            guard let self, self.isEnabled else { return }
+            self.pendingRun?.cancel()
+            self.pendingRun = nil
+            self.runNow(reason: "background")
+        }
+    }
+
+    /// Runs `work` on the sync queue while iOS lets the app run in the background. The short time
+    /// starts now, so the app stays awake until `work` reaches the queue. Each run inside `work`
+    /// (`runNow`) is protected by SyncBackgroundRunner: user-started runs get iOS 26's continued
+    /// task, the rest resume later through a BGProcessingTask if they do not end.
+    func runInBackgroundTask(name: String, _ work: @escaping () -> Void) {
+        let release = backgroundRunner.hold(name: name)
+        queue.async {
+            defer { release() }
+            work()
+        }
+    }
+
+    /// Registers the resume task. Call from `application(_:didFinishLaunchingWithOptions:)`:
+    /// iOS requires it before the app finishes launching.
+    func registerBackgroundTasks() {
+        backgroundTasks.registerResume { [weak self] task in self?.handleResumeTask(task) }
+    }
+
+    /// iOS launched (or woke) the app to finish a run that did not end. The run itself goes to the sync queue.
+    private func handleResumeTask(_ task: BGTask) {
+        task.expirationHandler = { [weak self] in self?.backgroundRunner.requestStop() }
+        // Google Drive needs the Google account back first (the access token).
+        DispatchQueue.main.async {
+            DriveRESTClient.restore { [weak self] in
+                guard let self else { task.setTaskCompleted(success: false); return }
+                self.queue.async {
+                    self.inResumeTask = true
+                    defer { self.inResumeTask = false }
+                    self.pendingRun?.cancel()
+                    self.pendingRun = nil
+                    let outcome = self.runNow(reason: "resume task")
+                    task.setTaskCompleted(success: !outcome.failed && !outcome.stoppedEarly)
+                }
+            }
+        }
+    }
+
+    /// Runs the user asked for. Only these may keep running after the app closes on iOS 26.
+    static let userStartedReasons: Set<String> = ["enable", "resume", "command", "confirm deletes", "connect", "sync now"]
+
+    func requestSync(reason: String, delay: TimeInterval = 1) {
+        queue.async { [weak self] in
+            guard let self, self.isEnabled else { return }
+            self.pendingRun?.cancel()
+            let item = DispatchWorkItem { [weak self] in self?.runNow(reason: reason) }
+            self.pendingRun = item
+            self.queue.asyncAfter(deadline: .now() + delay, execute: item)
+        }
+    }
+
+    /// Push diagnostics for the `runs` log (2026-12-11: a change took a 30 s check to arrive, and
+    /// no run was started by a push). Lines start with "push:".
+    func notePushEvent(_ text: String) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let stamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+            self.runLog.append("\(stamp) push: \(text)")
+            if self.runLog.count > 40 { self.runLog.removeFirst(self.runLog.count - 40) }
+        }
+    }
+
+    // MARK: - Run
+
+    /// The account sync runs for: a test login, or the one real login opted in on this device.
+    private func syncAccount() -> String? {
+        if let test = testAccount() { return test }
+        guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser,
+              let allowed = defaults.string(forKey: realAccountOptInKey), allowed == user.uid,
+              let uid = UIDUserDefaultsManager.shared.currentUserUID, uid == user.uid
+        else { return nil }
+        return uid
+    }
+
+    private func testAccount() -> String? {
+        // Test runs and checkouts without GoogleService-Info.plist never configure Firebase
+        // (AppDelegate). Auth.auth() would then crash the app, so no Firebase means no login.
+        guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser,
+              user.email?.lowercased().hasPrefix(testLoginPrefix) == true,
+              let uid = UIDUserDefaultsManager.shared.currentUserUID, uid == user.uid
+        else { return nil }
+        return uid
+    }
+
+    /// One run, kept alive in the background by SyncBackgroundRunner. Sync queue only.
+    @discardableResult
+    private func runNow(reason: String) -> SyncBackgroundOutcome {
+        let title = "Nituva sync · " + places.map(\.displayName).joined(separator: " + ")
+        return backgroundRunner.protect(title: title, userStarted: Self.userStartedReasons.contains(reason)) {
+            lastOutcome = SyncBackgroundOutcome()
+            runOnce(reason: reason)
+            return lastOutcome
+        }
+    }
+
+    /// A resume task has no screen: it may run when the app last showed a signed-in screen.
+    private var mayRunWithoutScreen: Bool {
+        SyncBackgroundPolicy.resumeMayRun(
+            inResumeTask: inResumeTask,
+            lastScreenWasSignedIn: defaults.bool(forKey: sessionWasOpenKey),
+            screenShownWithoutSession: sessionLock.withLock { _screenShownWithoutSession })
+    }
+
+    private func runOnce(reason: String) {
+        guard isEnabled else { status = .off; return }
+        guard !isPaused else { status = .paused; return }
+        guard sessionOpen || mayRunWithoutScreen else { status = .signedOut; return }
+        guard let account = syncAccount() else {
+            status = .notTestLogin
+            lastError = "Sync runs only with a test login (\(testLoginPrefix)…)"
+            return
+        }
+        let targets = places
+        guard !targets.isEmpty else {
+            status = .off
+            lastError = "No cloud is connected (Settings → Sync)."
+            return
+        }
+        let db = DBHelper.shared
+        let userStarted = Self.userStartedReasons.contains(reason)
+        let runner = backgroundRunner
+        var skippedByStop = false
+        defer {
+            // Unsent changes, an unfinished first download, or a cloud this run did not reach
+            // because iOS asked it to stop: a later run (resume task) has work to do. A cloud that
+            // only waits for its retry time does not count: it has nothing to send, and a resume
+            // task would skip it again; the next app run or poll reaches it.
+            lastOutcome.workLeft = isEnabled && !isPaused && (skippedByStop || places.contains { place in
+                let store = DatabaseSyncStore(db: db, account: account, place: place)
+                return !store.firstPullDone || store.dirtyFieldCount() > 0
+            })
+        }
+        status = .working
+        // Settings this device had before sync get their row now, with no clock.
+        SyncedSettings.backfill(uid: account, db: db)
+        // Until the first full download from ANY cloud ends, the repeat generator and the repairs
+        // wait (LegacySyncState.isFirstDownloadRunning): they must not decide on half the ledger.
+        let device = DatabaseSyncStore(db: db, account: account)
+        let wasDownloading = !device.anyPlacePulled
+        setFirstDownloadRunning(wasDownloading)
+        defer {
+            let stillDownloading = !device.anyPlacePulled
+            setFirstDownloadRunning(stillDownloading)
+            if wasDownloading, !stillDownloading {
+                // The whole ledger is here now. The dashboard reload runs the repeat and wallet
+                // top-ups (DashboardViewModel.loadMonthlyCards); the FX pass runs only at launch and
+                // on return to the front, so start it here.
+                DispatchQueue.main.async { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }
+                Task { await ForeignCurrencyService.shared.refresh() }
+            }
+        }
+
+        let confirmDeletes = confirmDeletesOnce
+        confirmDeletesOnce = false
+        var results: [(place: SyncPlace, status: Status, error: String?)] = []
+        var lastReports: [SyncRunReport] = []
+        // A cloud that failed waits for its own retry time; "Sync now" does not wait.
+        let now = Date()
+        let runList = targets.filter { place in
+            guard !userStarted, let entry = health[place], entry.isWaiting(now: now) else { return true }
+            logInfo("[Sync] \(place.displayName) waits until \(entry.retryAt.map { "\($0)" } ?? "?") (\(entry.problem?.code ?? "?"))")
+            return false
+        }
+        // Settings → Sync and the Live Activity show every cloud of the pass, the waiting one too.
+        SyncActivityHub.shared.plan(runList.map(\.displayName))
+        defer { SyncActivityHub.shared.finishPlan() }
+        // "Syncing…" stays up until the last cloud ends, then "Synced" shows once.
+        let passToast = SyncPassToast()
+        defer {
+            switch passToast.finish(stoppedEarly: skippedByStop) {
+            case .none: break
+            case .show(let shown): DispatchQueue.main.async { SyncToastWindow.shared.show(shown) }
+            case .hide: DispatchQueue.main.async { SyncToastWindow.shared.dismiss() }
+            }
+        }
+        for place in runList {
+            // iOS asked the background run to stop: the next cloud waits for the resume task.
+            if runner.shouldStop { lastOutcome.stoppedEarly = true; skippedByStop = true; break }
+            let result = runPlace(place, account: account, reason: reason, userStarted: userStarted,
+                                  multi: targets.count > 1, confirmDeletes: confirmDeletes, toast: passToast)
+            results.append((place, result.status, result.error))
+            if let report = result.report { lastReports.append(report) }
+        }
+        lastReport = lastReports.last
+        if let combined = Self.combine(lastReports) { lastReport = combined }
+        let failed = results.filter { $0.status != .idle }
+        if failed.isEmpty {
+            status = .idle
+            lastError = nil
+        } else {
+            status = failed[0].status
+            lastError = failed.map { "\($0.place.displayName): \($0.error ?? $0.status.rawValue)" }.joined(separator: "\n")
+        }
+    }
+
+    /// One report for a run over several clouds, for the `sync-now` line.
+    private static func combine(_ reports: [SyncRunReport]) -> SyncRunReport? {
+        guard reports.count > 1, var total = reports.first else { return nil }
+        for report in reports.dropFirst() {
+            if report.status != .ok { total.status = report.status }
+            total.pulledChanges += report.pulledChanges
+            total.pulledPages += report.pulledPages
+            total.pushedChanges += report.pushedChanges
+            total.ownUploadsReceived += report.ownUploadsReceived
+            total.changed.formUnion(report.changed)
+            total.seconds.download += report.seconds.download
+            total.seconds.merge += report.seconds.merge
+            total.seconds.save += report.seconds.save
+            total.seconds.send += report.seconds.send
+        }
+        return total
+    }
+
+    /// One cloud's run. Never throws: a failure is recorded on that cloud only.
+    private func runPlace(_ place: SyncPlace, account: String, reason: String, userStarted: Bool, multi: Bool,
+                          confirmDeletes: Bool, toast: SyncPassToast) -> (status: Status, error: String?, report: SyncRunReport?) {
+        let db = DBHelper.shared
+        let cloud = currentCloud(place, account: account)
+        let runner = backgroundRunner
+        let allowedWithoutScreen = mayRunWithoutScreen
+        // One wait budget per run; a wait ends early when sync is turned off, paused, or the app
+        // shows its login screen. With two clouds the wait is short: the other cloud goes on.
+        cloud.beginRun()
+        cloud.waitBudget = multi ? Self.twoCloudWaitBudget : CloudKitSyncCloud.defaultThrottleBudget
+        cloud.shouldKeepWaiting = { [weak self] in
+            guard let self else { return false }
+            return self.isEnabled && !self.isPaused && (self.sessionOpen || allowedWithoutScreen) && !runner.shouldStop
+        }
+        updateHealth(place) { $0.running = true }
+        let store = DatabaseSyncStore(db: db, account: account, place: place)
+        var failed = true
+        var failure: String?
+        var problemToast: String?
+        let runKind = SyncActivityState.Kind.forRun(placePulled: store.firstPullDone, anyPlacePulled: store.anyPlacePulled)
+        let activity = SyncActivityRun(state: SyncActivityState(
+            place: cloud.placeName,
+            kind: runKind,
+            userStarted: userStarted))
+        // The run and CloudKit's fetch callbacks report from different threads.
+        var presenter = SyncProgressPresenter(place: cloud.placeName, check: runKind == .check)
+        let presenterLock = NSLock()
+        defer {
+            updateHealth(place) { $0.running = false }
+            if let shown = toast.cloudEnded(failed: failed, problem: problemToast) {
+                DispatchQueue.main.async { SyncToastWindow.shared.show(shown) }
+            }
+            activity.finish(failure: failed ? (failure ?? "failed") : nil)
+        }
+        do {
+            if let simulated = simulatedFailure[place] {
+                throw SimulatedCloudFailure(problem: simulated)
+            }
+            guard try cloud.isReachable() else {
+                failure = place == .icloud
+                    ? "iCloud is off on this device. Local data stays."
+                    : "Google Drive is not connected on this device (Settings → Sync). Local data stays."
+                if updateFailure(place, .signedOut, userStarted: userStarted) {
+                    problemToast = SyncCloudProblem.signedOut.message(place: place)
+                }
+                runLog.append("\(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)) \(reason) \(place.rawValue): FAILED (not reachable)")
+                return (.iCloudOff, failure, nil)
+            }
+            // Real-time: iCloud pushes this device when another device changes the data.
+            // A failure only means changes wait for the 30 s check.
+            do {
+                try cloud.ensureRealtime()
+            } catch {
+                logWarning("[Sync] Push subscription failed: \(error)")
+                notePushEvent("\(place.rawValue) push subscription FAILED: \(String(describing: error).prefix(200))")
+            }
+            if cloud.spaceWasReset {
+                logWarning("[Sync] The \(cloud.placeName) space was deleted; sending every row to it again")
+                try store.markAllForResend()
+                cloud.clearFlags()
+            }
+            // Each login has its own iCloud zone (2026-12-11). A login that synced into another zone
+            // before (the shared "FinovaSync") sends every row to its own zone once and reads it
+            // from the start. Nothing is deleted anywhere.
+            if let icloud = cloud as? CloudKitSyncCloud {
+                let zoneKey = "debug.cloudSync.icloudZone.\(account)"
+                if defaults.string(forKey: zoneKey) != icloud.zoneName {
+                    if store.firstPullDone || store.pullToken != nil {
+                        logWarning("[Sync] iCloud space is now per login (\(icloud.zoneName)); sending every row to it")
+                        try store.markAllForResend()
+                    }
+                    defaults.set(icloud.zoneName, forKey: zoneKey)
+                }
+            }
+            let clock = HybridLogicalClockGenerator(device: db.syncDeviceId)
+            if let local = store.currentLocalClock() { clock.observe(local) }
+            let session = SyncSession(store: store, cloud: cloud, clock: clock) { [weak self] changed in
+                self?.afterApply(changed, db: db)
+            }
+            let showProgress: (SyncProgress) -> Void = { progress in
+                let display = presenterLock.withLock { presenter.handle(progress) }
+                let toastState = toast.handle(progress, screenVisible: display != nil)
+                DispatchQueue.main.async {
+                    SyncProgressWindow.shared.update(display)
+                    if let toastState { SyncToastWindow.shared.show(toastState) }
+                }
+            }
+            // The count shown is the run's total, never one page's count (it fell back every page).
+            var downloadCount = SyncDownloadCounter()
+            let downloadLock = NSLock()
+            session.onProgress = { progress in
+                if case .downloading(let total) = progress {
+                    guard let shown = downloadLock.withLock({ downloadCount.pageDone(total: total) }) else { return }
+                    activity.handle(.downloading(received: shown))
+                    showProgress(.downloading(received: shown))
+                    return
+                }
+                activity.handle(progress)
+                showProgress(progress)
+            }
+            cloud.onFetched = { inPage in
+                // The cloud sending back this run's own upload is part of the upload: no download screen.
+                guard !session.receivingOwnUploads,
+                      let shown = downloadLock.withLock({ downloadCount.fetched(inPage: inPage) }) else { return }
+                activity.handle(.downloading(received: shown))
+                showProgress(.downloading(received: shown))
+            }
+            defer { cloud.onFetched = nil }
+            var options = SyncRunOptions()
+            options.confirmDeletes = confirmDeletes
+            options.shouldStop = { runner.shouldStop }
+            let report = try session.run(options)
+            let stamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+            runLog.append("\(stamp) \(reason) \(place.rawValue): pulled \(report.pulledChanges), sent \(report.pushedChanges), own back \(report.ownUploadsReceived), rows changed here \(Dictionary(grouping: report.changed, by: \.table).mapValues(\.count).sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))")
+            if runLog.count > 40 { runLog.removeFirst(runLog.count - 40) }
+            if report.status == .interrupted { lastOutcome.stoppedEarly = true }
+            failed = cloud.accountChanged || report.status == .accountMismatch
+            if store.longestWriteHold > 0.2 {
+                logWarning("[Sync] \(cloud.placeName): a write held the database \(Int(store.longestWriteHold * 1000)) ms")
+            }
+            logInfo("[Sync] \(cloud.placeName) run (\(reason)): \(report.status.rawValue), pulled \(report.pulledChanges), sent \(report.pushedChanges) (\(report.seconds.summary))")
+            if cloud.accountChanged {
+                failure = "The iCloud account changed. Sync stopped. Local data stays."
+                runLog.append("\(stamp) \(reason) \(place.rawValue): FAILED (account changed)")
+                if updateFailure(place, .signedOut, userStarted: userStarted) {
+                    problemToast = SyncCloudProblem.signedOut.message(place: place)
+                }
+                return (.iCloudOff, failure, report)
+            }
+            var result: (Status, String?)
+            switch report.status {
+            case .ok, .interrupted:
+                result = (.idle, nil)
+                updateHealth(place) { $0.succeeded(at: Date()) }
+            case .needsConfirmation:
+                result = (.needsConfirmation,
+                          "Another device deleted \(report.deletesAwaitingConfirmation) items. A backup was taken. Send `confirm-deletes` to apply.")
+                updateHealth(place) { $0.lastSync = Date() }
+            case .needsJoinChoice:
+                result = (.needsJoinChoice, "This device has its own data. Waiting for the user's choice.")
+                askJoinChoice(place)
+            case .accountMismatch:
+                failure = "This \(cloud.placeName) sync space belongs to another Nituva account. Nothing was read or sent."
+                runLog.append("\(stamp) \(reason) \(place.rawValue): FAILED (space belongs to another account)")
+                result = (.accountMismatch, failure)
+                _ = updateFailure(place, .other("account mismatch"), userStarted: userStarted)
+            }
+            if !store.skippedRows.isEmpty {
+                result.1 = "Skipped \(store.skippedRows.count) rows: " +
+                    store.skippedRows.prefix(3).map { "\($0.key.table) \($0.key.id): \($0.reason)" }.joined(separator: "; ")
+            }
+            return (result.0, result.1, report)
+        } catch {
+            let problem = (error as? SimulatedCloudFailure)?.problem ?? SyncCloudProblem.classify(error)
+            failure = "\(error)"
+            lastOutcome.failed = true
+            logError("[Sync] \(cloud.placeName) run (\(reason)) failed (\(problem.code)): \(error)")
+            // Failed runs go to the `runs` log too: a Live Activity that showed "failed" for a moment
+            // (real app, first iCloud upload, 2026-12-11) left no trace there.
+            let failStamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+            runLog.append("\(failStamp) \(reason) \(place.rawValue): FAILED (\(problem.code)) \(String(describing: error).prefix(300))")
+            if runLog.count > 40 { runLog.removeFirst(runLog.count - 40) }
+            if updateFailure(place, problem, userStarted: userStarted) {
+                problemToast = problem.message(place: place)
+            }
+            return (.error, failure, nil)
+        }
+    }
+
+    /// Records a failure on one cloud. True when its toast should show.
+    private func updateFailure(_ place: SyncPlace, _ problem: SyncCloudProblem, userStarted: Bool) -> Bool {
+        var show = false
+        updateHealth(place) { show = $0.failed(problem, at: Date(), userStarted: userStarted) }
+        return show
+    }
+
+    // MARK: - Real login opt-in (test builds)
+
+    /// The signed-in login may sync on this device (a test login, or a real one allowed here).
+    var loginMaySync: Bool { syncAccount() != nil }
+
+    /// Same as the `allow-real-account` command, from the Sync screen (the Mac blocks the command
+    /// file of an iPad app, 2026-12-11). The user taps "Allow" first.
+    func allowSignedInLogin() {
+        guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser else { return }
+        defaults.set(user.uid, forKey: realAccountOptInKey)
+    }
+
+    // MARK: - Joining a space that already has data
+
+    /// Every waiting run asks; the Sync screen shows the question when it is on screen and no other
+    /// alert is up. Opening the screen again runs again, so the question comes back.
+    private func askJoinChoice(_ place: SyncPlace) {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .syncJoinChoiceNeeded, object: nil, userInfo: ["place": place.rawValue])
+        }
+    }
+
+    /// The user's answer. Sync goes on at once.
+    func chooseJoin(_ choice: SyncJoinChoice) {
+        queue.async { [weak self] in
+            guard let self, let account = self.syncAccount() else { return }
+            try? DatabaseSyncStore(db: .shared, account: account).setJoinChoice(choice)
+            for place in self.places { self.updateHealth(place) { $0.retryAt = nil; $0.problem = nil; $0.failuresInARow = 0 } }
+            self.runNow(reason: "join \(choice.rawValue)")
+        }
+    }
+
+    /// "Cancel" on the question: the cloud is disconnected; nothing was read or sent.
+    func cancelJoin(_ place: SyncPlace) {
+        disconnect(place)
+    }
+
+    // MARK: - Connect and disconnect (Settings → Sync)
+
+    /// Adds a cloud and syncs with it now. Sync turns on with the first cloud. Google Drive needs
+    /// the Google permission first (`DriveRESTClient.connect`, on the screen).
+    func connect(_ place: SyncPlace, done: @escaping (Bool, String) -> Void = { _, _ in }) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            var list = self.places
+            if !list.contains(place) { list.append(place) }
+            self.setPlaces(list)
+            self.updateHealth(place) { $0.retryAt = nil; $0.problem = nil; $0.failuresInARow = 0 }
+            self.defaults.set(true, forKey: self.enabledKey)
+            self.markFirstDownloadIfPending()
+            self.pendingRun?.cancel()
+            self.pendingRun = nil
+            self.runNow(reason: "connect")
+            let message = self.lastError ?? self.status.rawValue
+            DispatchQueue.main.async { done(self.status == .idle, message) }
+        }
+    }
+
+    /// Stops syncing with a cloud. Local data stays, and so does the cloud's copy. This device
+    /// forgets what it sent there, so a later connect reads it again and sends what it lacks.
+    /// Sync turns off with the last cloud.
+    func disconnect(_ place: SyncPlace, done: @escaping (Bool, String) -> Void = { _, _ in }) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.setPlaces(self.places.filter { $0 != place })
+            self.clouds[place] = nil
+            self.health[place] = nil
+            self.defaults.removeObject(forKey: self.lastSyncKey(place))
+            if place == .drive { DriveDiskCache.removeAll() }
+            var message = "\(place.displayName) disconnected"
+            if let account = self.syncAccount() {
+                do { try DatabaseSyncStore(db: .shared, account: account, place: place).forgetPlace() } catch {
+                    message += " (could not forget its state: \(error))"
+                }
+            }
+            if self.places.isEmpty {
+                self.defaults.set(false, forKey: self.enabledKey)
+                self.setFirstDownloadRunning(false)
+                self.status = .off
+            }
+            self.publishHealth()
+            DispatchQueue.main.async { done(true, message) }
+        }
+    }
+
+    /// "Sync now" from Settings → Sync: every connected cloud, even one that waits.
+    func syncNow(done: @escaping (Bool, String) -> Void = { _, _ in }) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.pendingRun?.cancel()
+            self.pendingRun = nil
+            self.runNow(reason: "sync now")
+            let message = self.lastError ?? self.status.rawValue
+            DispatchQueue.main.async { done(self.status == .idle, message) }
+        }
+    }
+
+    /// On when sync is on for a test login and this device's first full download has not ended.
+    /// Off otherwise: a device that will not sync must not hold the passes forever.
+    private func markFirstDownloadIfPending() {
+        guard isEnabled, !places.isEmpty, let account = syncAccount() else { setFirstDownloadRunning(false); return }
+        setFirstDownloadRunning(!DatabaseSyncStore(db: .shared, account: account).anyPlacePulled)
+    }
+
+    private func setFirstDownloadRunning(_ running: Bool) {
+        defaults.set(running, forKey: LegacySyncState.firstDownloadRunningKey)
+    }
+
+    /// The same follow-up jobs as a local edit: caches, screens and reminders.
+    private func afterApply(_ changed: Set<SyncRowKey>, db: DBHelper) {
+        TransactionRepository.invalidateCache()
+        let txUuids = changed.filter { $0.table == "transactions" }.map(\.id)
+        let ids = txUuids.compactMap {
+            db.queryRows("SELECT id FROM Transactions WHERE uuid = ? AND is_deleted = 0;", [$0]).first?["id"] as? Int
+        }
+        let tables = Set(changed.map(\.table))
+        DispatchQueue.main.async { [weak self] in
+            self?.applyingUntil = Date().addingTimeInterval(2)
+            let repo = TransactionRepository(db: db)
+            for id in ids { repo.reconcileNotifications(forLocalId: id) }
+            if !txUuids.isEmpty { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }
+            if tables.contains("budgets") { NotificationCenter.default.post(name: .budgetDataChanged, object: nil) }
+            if tables.contains("credit_cards") || tables.contains("credit_card_statements") {
+                NotificationCenter.default.post(name: .creditCardDataChanged, object: nil)
+                StatementNotificationManager.shared.rescheduleAllNotifications()
+            }
+            if tables.contains("wallets") || tables.contains("wallet_entries") || tables.contains("currency_budgets") {
+                NotificationCenter.default.post(name: .walletDataChanged, object: nil)
+            }
+            if tables.contains("budget_allocations") || tables.contains("currency_budget_allocations") {
+                NotificationCenter.default.post(name: .allocationDataChanged, object: nil)
+            }
+        }
+    }
+
+    // MARK: - Commands
+
+    static var folder: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("sync-debug", isDirectory: true)
+    }
+
+    private func readCommandFile() {
+        let file = Self.folder.appendingPathComponent("command.txt")
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return }
+        try? FileManager.default.removeItem(at: file)
+        let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !line.isEmpty else { return }
+        let (ok, message) = run(command: line)
+        write(["command": line, "ok": ok, "message": message, "at": Date().timeIntervalSince1970],
+              to: "result.json")
+    }
+
+    /// The same commands as the file channel, for the on-screen panel of the Nituva Sync app
+    /// (`SyncTestPanel`). Runs on the sync queue; `done` is called on the main queue.
+    func perform(command line: String, done: @escaping (Bool, String) -> Void) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let (ok, message) = self.run(command: line)
+            DispatchQueue.main.async { done(ok, message) }
+        }
+    }
+
+    /// One line for the panel: status, dirty fields, rows and the row fingerprint.
+    func summary(done: @escaping (String) -> Void) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            var text = "status \(self.status.rawValue), background \(self.backgroundRunner.lastPath), places \(self.place)"
+            if let account = self.syncAccount() {
+                let store = DatabaseSyncStore(db: .shared, account: account)
+                let rows = self.dumpRows(store)
+                let unsent = self.places.map {
+                    "\($0.rawValue) \(DatabaseSyncStore(db: .shared, account: account, place: $0).dirtyFieldCount())"
+                }.joined(separator: ", ")
+                text += ", unsent [\(unsent)], rows \(rows.count), fp \(Self.fingerprint(rows))"
+            }
+            for place in self.places {
+                if let problem = self.health[place]?.problem { text += "\n\(place.rawValue): \(problem.code)" }
+            }
+            if let error = self.lastError { text += "\nerror: \(error)" }
+            DispatchQueue.main.async { done(text) }
+        }
+    }
+
+    /// Short hash of the rows (table, id, values, clocks, deleted). Two devices with the same
+    /// fingerprint hold the same rows: the same check as `compare.py`, readable on screen.
+    static func fingerprint(_ rows: [[String: Any]]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys]) else { return "?" }
+        return SHA256.hash(data: data).prefix(6).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func dumpRows(_ store: DatabaseSyncStore) -> [[String: Any]] {
+        store.allRows().sorted { ($0.key.table, $0.key.id) < ($1.key.table, $1.key.id) }.map { key, row in
+            Self.json(table: key.table, id: key.id, row: row)
+        }
+    }
+
+    private func run(command line: String) -> (Bool, String) {
+        let parts = URLComponents(string: "x:" + line)
+        let name = parts?.path ?? line
+        var args: [String: String] = [:]
+        for item in parts?.queryItems ?? [] { args[item.name] = item.value ?? "" }
+
+        switch name {
+        case "enable":
+            defaults.set(true, forKey: enabledKey)
+            markFirstDownloadIfPending()
+            runNow(reason: "enable")
+            return (true, status.rawValue)
+        case "disable":
+            defaults.set(false, forKey: enabledKey)
+            setFirstDownloadRunning(false)
+            status = .off
+            return (true, "off")
+        case "pause":
+            defaults.set(true, forKey: pausedKey)
+            status = .paused
+            return (true, "paused")
+        case "resume":
+            defaults.set(false, forKey: pausedKey)
+            runNow(reason: "resume")
+            return (true, status.rawValue)
+        case "sync-now":
+            lastReport = nil
+            runNow(reason: "command")
+            let numbers = lastReport.map {
+                ", \($0.status.rawValue), pulled \($0.pulledChanges), sent \($0.pushedChanges), own back \($0.ownUploadsReceived) (\($0.seconds.summary))"
+            } ?? ", no run"
+            return (status == .idle, (lastError ?? status.rawValue) + numbers)
+        case "join":
+            // join?choice=cloud|merge — the same as the answer on the Sync screen.
+            guard let raw = args["choice"], let choice = SyncJoinChoice(rawValue: raw), choice != .done else {
+                return (false, "join?choice=cloud|merge")
+            }
+            chooseJoin(choice)
+            return (true, "join \(raw)")
+        case "confirm-deletes":
+            confirmDeletesOnce = true
+            runNow(reason: "confirm deletes")
+            return (status == .idle, lastError ?? status.rawValue)
+        case "dump":
+            return writeDump()
+        case "cloud-dump":
+            currentArgs = args
+            return writeCloudDump()
+        case "wipe-cloud":
+            // Debug builds use CloudKit Development (FinovaDebug.entitlements), so this never
+            // reaches the users' data. It deletes only the new sync zone.
+            guard testAccount() != nil else { return (false, "not a test login") }
+            do {
+                guard let account = testAccount() else { return (false, "not a test login") }
+                guard let where_ = argPlace(args) else { return (false, "wipe-cloud?place=icloud|drive") }
+                let target = currentCloud(where_, account: account)
+                try target.deleteSpace()
+                return (true, "\(target.placeName) space deleted")
+            } catch { return (false, "\(error)") }
+        case "edit", "delete":
+            return edit(args, delete: name == "delete")
+        case "backup":
+            guard testAccount() != nil else { return (false, "not a test login") }
+            let info = BackupService.shared.createBackup(tag: "debug")
+            return (info != nil, info?.url.lastPathComponent ?? "backup failed")
+        case "seed":
+            return seed(rows: Int(args["rows"] ?? "") ?? 100)
+        case "wipe-local":
+            return wipeLocal()
+        case "forget-sync":
+            return forgetSync()
+        case "place":
+            // Moving to ONE other cloud: like a user moving. Sync must be off; the sync state is
+            // forgotten so every row goes to the new place.
+            guard let to = args["to"].flatMap(SyncPlace.init(rawValue:)) else { return (false, "place?to=drive or place?to=icloud") }
+            if places == [to] { return (true, "already \(to.rawValue)") }
+            let forgot = forgetSync()
+            guard forgot.0 else { return forgot }
+            setPlaces([to])
+            clouds = [:]
+            return (true, "place is \(to.rawValue) now; sync state forgotten (data kept)")
+        case "runs":
+            return (true, runLog.isEmpty ? "no runs yet" : runLog.joined(separator: "\n"))
+        case "places":
+            let lines = SyncPlace.allCases.map { place -> String in
+                let entry = health[place]
+                var line = "\(place.rawValue): \(places.contains(place) ? "on" : "off")"
+                if let last = entry?.lastSync { line += ", last \(Int(Date().timeIntervalSince(last))) s ago" }
+                if let problem = entry?.problem { line += ", \(problem.code)" }
+                if let retry = entry?.retryAt, retry > Date() { line += ", retry in \(Int(retry.timeIntervalSinceNow)) s" }
+                if simulatedFailure[place] != nil { line += ", SIMULATED FAILURE" }
+                return line
+            }
+            return (true, lines.joined(separator: "\n"))
+        case "connect":
+            // Adds a cloud next to the ones already on (both-at-once sync). No state is forgotten.
+            guard let target = argPlace(args) else { return (false, "connect?place=icloud|drive") }
+            var list = places
+            if !list.contains(target) { list.append(target) }
+            setPlaces(list)
+            health[target] = nil
+            publishHealth()
+            return (true, "places \(place)")
+        case "disconnect":
+            guard let target = argPlace(args) else { return (false, "disconnect?place=icloud|drive") }
+            setPlaces(places.filter { $0 != target })
+            clouds[target] = nil
+            health[target] = nil
+            if let account = syncAccount() {
+                do { try DatabaseSyncStore(db: .shared, account: account, place: target).forgetPlace() } catch {
+                    return (false, "\(error)")
+                }
+            }
+            publishHealth()
+            return (true, "places \(place)")
+        case "fail":
+            // Test hook: `fail?place=icloud&kind=rateLimited&seconds=120` makes every run of that
+            // cloud fail like that, without calling it; `fail?place=icloud&kind=none` ends it.
+            guard let target = argPlace(args) else { return (false, "fail?place=icloud|drive&kind=…") }
+            let seconds = TimeInterval(args["seconds"] ?? "") ?? 120
+            switch args["kind"] ?? "rateLimited" {
+            case "none":
+                simulatedFailure[target] = nil
+                updateHealth(target) { $0.retryAt = nil }
+                return (true, "\(target.rawValue) works again")
+            case "rateLimited": simulatedFailure[target] = .rateLimited(retryAfter: seconds)
+            case "signedOut": simulatedFailure[target] = .signedOut
+            case "storageFull": simulatedFailure[target] = .storageFull
+            case "offline": simulatedFailure[target] = .offline
+            default: return (false, "kind = rateLimited | signedOut | storageFull | offline | none")
+            }
+            return (true, "\(target.rawValue) fails with \(args["kind"] ?? "rateLimited") until fail?kind=none")
+        case "connect-drive":
+            DispatchQueue.main.async {
+                guard let top = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                    .flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController else { return }
+                var presenting = top
+                while let next = presenting.presentedViewController { presenting = next }
+                DriveRESTClient.connect(presenting: presenting) { result in
+                    switch result {
+                    case .success(let email): logInfo("[Sync] Google Drive connected: \(email)")
+                    case .failure(let error): logWarning("[Sync] Google Drive not connected: \(error)")
+                    }
+                }
+            }
+            return (true, "Google sign-in opened on screen (now: \(DriveRESTClient.connectedEmail ?? "not connected"))")
+        case "seed-demo":
+            return seedDemo()
+        case "report":
+            return report()
+        case "allow-real-account":
+            // Lets the signed-in REAL login sync on this device. Back up this device's data first.
+            guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser else { return (false, "no login") }
+            defaults.set(user.uid, forKey: realAccountOptInKey)
+            return (true, "real login allowed to sync on this device (uid \(user.uid.prefix(6))…)")
+        case "deny-real-account":
+            defaults.removeObject(forKey: realAccountOptInKey)
+            return (true, "only test logins sync on this device")
+        default:
+            return (false, "unknown command \(name)")
+        }
+    }
+
+    /// `place=icloud|drive`, or the first connected cloud when not given.
+    private func argPlace(_ args: [String: String]) -> SyncPlace? {
+        if let raw = args["place"] { return SyncPlace(rawValue: raw) }
+        return places.first
+    }
+
+    /// Changes one field like a user edit would: through SQL, so the triggers stamp a clock.
+    private func edit(_ args: [String: String], delete: Bool) -> (Bool, String) {
+        guard let account = testAccount() else { return (false, "not a test login") }
+        guard let wire = args["table"], let table = SyncFieldClocks.tables.first(where: { $0.wire == wire }),
+              let uuid = args["uuid"] else { return (false, "need table and uuid") }
+        let column = delete ? "is_deleted" : (args["field"] ?? "")
+        guard table.columns.contains(column) else { return (false, "\(column) does not travel") }
+        let raw = delete ? "1" : (args["value"] ?? "")
+        let value: Any? = raw == "null" ? nil : (Int(raw).map { $0 as Any } ?? raw)
+        let db = DBHelper.shared
+        guard db.runStatement("UPDATE \(table.local) SET \(column) = ? WHERE uuid = ? AND user_id = ?;",
+                              [value, uuid, account]), db.lastChangeCount == 1 else {
+            return (false, "no row \(wire) \(uuid)")
+        }
+        TransactionRepository.invalidateCache()
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
+        }
+        return (true, "changed")
+    }
+
+    /// Adds made-up transactions (test data only), spread over the last 12 months.
+    private func seed(rows: Int) -> (Bool, String) {
+        guard testAccount() != nil else { return (false, "not a test login") }
+        guard (1...5_000).contains(rows) else { return (false, "rows must be 1…5000") }
+        let repo = TransactionRepository(db: .shared)
+        let categories = ["market", "food", "transport", "utilities", "salary"]
+        let now = Date()
+        var added = 0
+        do {
+            try DBHelper.shared.inTransaction {
+                for index in 0..<rows {
+                    let date = Calendar.current.date(byAdding: .day, value: -(index % 365), to: now) ?? now
+                    let category = categories[index % categories.count]
+                    try repo.insertTransaction(TransactionModel(
+                        title: "Seed \(index + 1)", category: category,
+                        amount: 1_000 + (index * 37) % 50_000,
+                        type: category == "salary" ? "income" : "expense",
+                        dateTimestamp: Int(date.timeIntervalSince1970),
+                        budgetMonthDate: date.monthAnchor))
+                    added += 1
+                }
+            }
+        } catch {
+            return (false, "seed failed after \(added): \(error)")
+        }
+        TransactionRepository.invalidateCache()
+        DispatchQueue.main.async { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }
+        return (true, "\(added) rows")
+    }
+
+    /// Debug only: keeps the test account's data and forgets everything about syncing it: clocks,
+    /// cloud records, pull token. With the cloud wiped too, the next run is a device's very first
+    /// upload. SyncExtraFields and SyncCloudRecords have no account column; only test logins sync,
+    /// so on a test device they hold only test-account rows (wipeLocal clears them the same way).
+    private func forgetSync() -> (Bool, String) {
+        guard let account = testAccount() else { return (false, "not a test login") }
+        guard !isEnabled else { return (false, "turn sync off first") }
+        guard BackupService.shared.createBackup(tag: "pre-forget-sync") != nil else { return (false, "backup failed") }
+        let db = DBHelper.shared
+        do {
+            try db.inTransaction {
+                for table in SyncFieldClocks.tables {
+                    db.runStatement("""
+                        DELETE FROM SyncFieldState WHERE tbl = ? AND uuid IN (SELECT uuid FROM \(table.local) WHERE user_id = ?);
+                        """, [table.wire, account])
+                }
+                db.runStatement("DELETE FROM SyncExtraFields;", [])
+                db.runStatement("DELETE FROM SyncCloudRecords;", [])
+                db.runStatement("DELETE FROM SyncSent;", [])
+                db.runStatement("DELETE FROM SyncState WHERE key LIKE ?;", ["sync_%:\(account)"])
+            }
+        } catch {
+            return (false, "\(error)")
+        }
+        clouds = [:]
+        health = [:]
+        publishHealth()
+        return (true, "sync state of the test account forgotten (data kept, backup taken)")
+    }
+
+    /// Debug only: removes this test account's synced rows and their sync state from THIS device,
+    /// after a backup, without writing a delete clock (so nothing is sent as a delete).
+    private func wipeLocal() -> (Bool, String) {
+        guard let account = testAccount() else { return (false, "not a test login") }
+        guard BackupService.shared.createBackup(tag: "pre-wipe-local") != nil else { return (false, "backup failed") }
+        let db = DBHelper.shared
+        do {
+            try db.inTransaction {
+                db.runStatement("UPDATE SyncClock SET applying = 1 WHERE id = 1;", [])
+                defer { db.runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", []) }
+                for table in SyncFieldClocks.tables {
+                    db.runStatement("""
+                        DELETE FROM SyncFieldState WHERE tbl = ? AND uuid IN (SELECT uuid FROM \(table.local) WHERE user_id = ?);
+                        """, [table.wire, account])
+                    db.runStatement("DELETE FROM \(table.local) WHERE user_id = ?;", [account])
+                }
+                db.runStatement("DELETE FROM SyncExtraFields;", [])
+                db.runStatement("DELETE FROM SyncCloudRecords;", [])
+                db.runStatement("DELETE FROM SyncSent;", [])
+                db.runStatement("DELETE FROM SyncState WHERE key LIKE ?;", ["sync_%:\(account)"])
+            }
+        } catch {
+            return (false, "\(error)")
+        }
+        clouds = [:]
+        health = [:]
+        publishHealth()
+        TransactionRepository.invalidateCache()
+        DispatchQueue.main.async { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }
+        return (true, "local data of the test account removed (backup taken)")
+    }
+
+    /// Fills the test account with the full demo data set (every table: transactions, budgets,
+    /// allocations, cards, statements, wallets). Replaces the account's local data: only while sync
+    /// is off, so nothing is sent until the test turns sync on.
+    private func seedDemo() -> (Bool, String) {
+        guard let account = testAccount() else { return (false, "not a test login") }
+        guard !isEnabled else { return (false, "turn sync off first (disable)") }
+        // The demo seeder empties whole tables. Refuse when any row of another account is on
+        // this device, so only test data can ever be replaced.
+        let db = DBHelper.shared
+        // The same list DemoSeedGenerator.clearAll() empties. A table with no account column can not
+        // tell whose rows it holds, so any row there refuses too.
+        for table in DemoSeedGenerator.clearedTables {
+            let hasAccount = db.queryRows("SELECT 1 AS x FROM pragma_table_info(?) WHERE name = 'user_id';", [table])
+                .isEmpty == false
+            let sql = hasAccount
+                ? "SELECT COUNT(*) AS n FROM \(table) WHERE user_id IS NOT ?;"
+                : "SELECT COUNT(*) AS n FROM \(table);"
+            let others = db.queryRows(sql, hasAccount ? [account] : []).first?["n"] as? Int ?? 0
+            if others > 0 {
+                return (false, "\(table) has \(others) rows \(hasAccount ? "of another account" : "with no account"): refused")
+            }
+        }
+        // Backup first, and clear this account's sync state, so the device starts as a device
+        // that never synced (the same clean-up as wipe-local).
+        let (wiped, why) = wipeLocal()
+        guard wiped else { return (false, "wipe-local failed: \(why)") }
+        let done = DispatchSemaphore(value: 0)
+        DemoSeedGenerator.seed(for: account) { done.signal() }
+        guard done.wait(timeout: .now() + 300) == .success else { return (false, "seed timed out") }
+        return report()
+    }
+
+    /// Per table: live rows and a fingerprint of their values only (no clocks). The same report
+    /// before and after a sync proves the device lost or changed nothing; the same report on two
+    /// devices proves they hold the same data.
+    private func report() -> (Bool, String) {
+        guard let account = syncAccount() else { return (false, "not a test login") }
+        let store = DatabaseSyncStore(db: .shared, account: account)
+        var byTable: [String: [[String: Any]]] = [:]
+        for row in dumpRows(store) where (row["deleted"] as? Bool) != true {
+            byTable[row["t"] as? String ?? "?", default: []].append(["id": row["id"] ?? "", "v": row["v"] ?? [:]])
+        }
+        let all = byTable.keys.sorted().map { [$0: byTable[$0]!] as [String: Any] }
+        // The value the app reads (UserDefaults). The synced row is in the `settings` line; the
+        // two must agree, so a test sees it when the copy to UserDefaults failed.
+        let offset = UIDUserDefaultsManager.shared.getCurrentUserBalanceOffset()
+        // The balance the dashboard shows for today, and the start it counts from, so two devices
+        // can be compared as text (real run, 2026-12-11: same data, different balance on screen).
+        let start = UserDefaults.standard.object(forKey: BalanceHistoryStart.key(uid: account)) as? Int
+        let ledger = TransactionLedgerService()
+        let balance = ledger.balanceAsOf()
+        // The same rows balanceAsOf counts, net per month, card bills apart from the rest.
+        let counted = start.flatMap { $0 == BalanceHistoryStart.allHistory ? nil : $0 }
+        let cutoff = Calendar.current.startOfDay(for: Date())
+        var byMonth: [Int: (rows: Int, bills: Int, n: Int)] = [:]
+        for tx in ledger.cashTransactionsForBalance() {
+            let day = Date(timeIntervalSince1970: TimeInterval(tx.dateTimestamp))
+            guard Calendar.current.startOfDay(for: day) <= cutoff,
+                  BalanceHistoryStart.counts(transactionMonthAnchor: day.monthAnchor, from: counted) else { continue }
+            let net = tx.type == .income ? tx.amount : -tx.amount
+            var m = byMonth[day.monthAnchor] ?? (0, 0, 0)
+            if tx.isCreditCardStatement == true { m.bills += net } else { m.rows += net }
+            m.n += 1
+            byMonth[day.monthAnchor] = m
+        }
+        let months = byMonth.keys.sorted().map { key -> String in
+            let m = byMonth[key]!
+            return "\(FxDay.string(from: Date(timeIntervalSince1970: TimeInterval(key))).prefix(7)) \(m.rows)/\(m.bills)/\(m.n)"
+        }
+        var lines = ["all \(byTable.values.map(\.count).reduce(0, +)) rows, values fp \(Self.fingerprint(all))",
+                     "balanceOffset \(offset)",
+                     "balanceHistoryStart \(start.map(String.init) ?? "none")",
+                     "balanceToday \(balance)",
+                     "balanceMonths rows/bills/count: " + months.joined(separator: ", ")]
+        for table in byTable.keys.sorted() {
+            lines.append("\(table) \(byTable[table]!.count) fp \(Self.fingerprint(byTable[table]!))")
+        }
+        let text = lines.joined(separator: "\n")
+        write(["report": lines], to: "report.json")
+        return (true, text)
+    }
+
+    private func writeDump() -> (Bool, String) {
+        guard let account = testAccount() else { return (false, "not a test login") }
+        let store = DatabaseSyncStore(db: .shared, account: account)
+        let rows = dumpRows(store)
+        var icloud = "unknown"
+        if let status = try? CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared), account: account).accountStatus() {
+            icloud = status == .available ? "available" : "not available (\(status.rawValue))"
+        }
+        let dump: [String: Any] = [
+            "device": DBHelper.shared.syncDeviceId,
+            "status": status.rawValue,
+            "lastError": lastError ?? NSNull(),
+            "dirtyFields": Dictionary(uniqueKeysWithValues: places.map {
+                ($0.rawValue, DatabaseSyncStore(db: .shared, account: account, place: $0).dirtyFieldCount())
+            }),
+            "firstPullDone": Dictionary(uniqueKeysWithValues: SyncPlace.allCases.map {
+                ($0.rawValue, DatabaseSyncStore(db: .shared, account: account, place: $0).firstPullDone)
+            }),
+            "health": Dictionary(uniqueKeysWithValues: SyncPlace.allCases.map { place -> (String, Any) in
+                let entry = health[place]
+                return (place.rawValue, [
+                    "lastSync": entry?.lastSync?.timeIntervalSince1970 ?? NSNull(),
+                    "problem": entry?.problem?.code ?? NSNull(),
+                    "retryAt": entry?.retryAt?.timeIntervalSince1970 ?? NSNull(),
+                ] as [String: Any])
+            }),
+            "icloud": icloud,
+            "place": place,
+            "drive": DriveRESTClient.connectedEmail ?? "not connected",
+            "liveRows": store.liveRowCount(),
+            "skippedRows": store.skippedRows.map { "\($0.key.table) \($0.key.id): \($0.reason)" },
+            "backups": BackupService.shared.list().map {
+                ["tag": $0.tag, "date": $0.date.timeIntervalSince1970, "transactions": $0.transactionCount ?? -1]
+            },
+            "rows": rows,
+        ]
+        write(dump, to: "dump.json")
+        return (true, "\(rows.count) rows, fp \(Self.fingerprint(rows))")
+    }
+
+    private func writeCloudDump() -> (Bool, String) {
+        do {
+            guard let account = syncAccount() else { return (false, "not a test login") }
+            let target = argPlace(currentArgs) ?? .icloud
+            if target == .drive, let drive = currentCloud(.drive, account: account) as? DriveSyncCloud {
+                let token = DatabaseSyncStore(db: .shared, account: account, place: .drive).pullToken ?? "none"
+                return (true, "\(try drive.fileSummary())\nread up to: \(token)")
+            }
+            let records = try CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared), account: account).allRecords()
+            let rows = records.sorted { ($0.table, $0.id) < ($1.table, $1.id) }.map {
+                Self.json(table: $0.table, id: $0.id, row: SyncRowState(values: $0.values, clocks: $0.clocks))
+            }
+            write(["rows": rows], to: "cloud-dump.json")
+            return (true, "\(rows.count) records, fp \(Self.fingerprint(rows))")
+        } catch {
+            return (false, "\(error)")
+        }
+    }
+
+    private static func json(table: String, id: String, row: SyncRowState) -> [String: Any] {
+        func plain(_ value: SyncValue) -> Any {
+            switch value {
+            case .int(let i): return i
+            case .text(let s): return s
+            case .bool(let b): return b
+            case .null: return NSNull()
+            }
+        }
+        return [
+            "t": table, "id": id,
+            "v": row.values.mapValues(plain),
+            "c": row.clocks.mapValues(\.description),
+            "deleted": row.isDeleted,
+        ]
+    }
+
+    private func write(_ object: [String: Any], to name: String) {
+        try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
+        else { return }
+        try? data.write(to: Self.folder.appendingPathComponent(name), options: .atomic)
+    }
+}
+/// A failure the `fail` test command asked for.
+private struct SimulatedCloudFailure: Error, CustomStringConvertible {
+    let problem: SyncCloudProblem
+    var description: String { "simulated \(problem.code)" }
+}
+#endif
+
+import Foundation
+
+extension Notification.Name {
+    /// A cloud's sync state changed (connected, synced, failed). Posted on the main thread.
+    static let syncStatusChanged = Notification.Name("syncStatusChanged")
+    /// A device with its own data joins a space that has data: ask "use the cloud's data or add
+    /// this device's?". userInfo["place"] is the SyncPlace raw value. Posted on the main thread.
+    static let syncJoinChoiceNeeded = Notification.Name("syncJoinChoiceNeeded")
+}

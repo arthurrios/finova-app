@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
@@ -11,14 +12,28 @@ import java.time.YearMonth
 
 @Dao
 interface TransactionDao {
-    @Query("SELECT * FROM transactions ORDER BY date DESC, id DESC")
+    // Every read hides tombstones (`is_deleted = 1`, sync plan step 3d). Only the sync code and the
+    // series rules below read them.
+    @Query("SELECT * FROM transactions WHERE is_deleted = 0 ORDER BY date DESC, id DESC")
     fun observeAll(): Flow<List<TransactionEntity>>
 
-    @Query("SELECT * FROM transactions")
+    @Query("SELECT * FROM transactions WHERE is_deleted = 0")
     suspend fun getAll(): List<TransactionEntity>
 
-    @Query("SELECT * FROM transactions WHERE id = :id")
+    @Query("SELECT * FROM transactions WHERE id = :id AND is_deleted = 0")
     suspend fun getById(id: Long): TransactionEntity?
+
+    /** The (series, slot) of every deleted occurrence: the series must not generate it again. */
+    @Query("SELECT parent_transaction_id AS parentId, COALESCE(series_period, budget_month) AS slot FROM transactions WHERE is_deleted = 1 AND parent_transaction_id IS NOT NULL")
+    suspend fun deletedSlots(): List<DeletedSlot>
+
+    /** A row's uuid, tombstones too. */
+    @Query("SELECT uuid FROM transactions WHERE id = :id")
+    suspend fun uuidOf(id: Long): String?
+
+    /** Gives a row the derived uuid every device computes for it (see `SyncIdentity.claim`). */
+    @Query("UPDATE transactions SET uuid = :uuid WHERE id = :id AND NOT EXISTS (SELECT 1 FROM transactions WHERE uuid = :uuid AND id <> :id)")
+    suspend fun setUuid(id: Long, uuid: String)
 
     @Insert
     suspend fun insert(entity: TransactionEntity): Long
@@ -32,7 +47,8 @@ interface TransactionDao {
     @Update
     suspend fun updateAll(entities: List<TransactionEntity>)
 
-    @Query("DELETE FROM transactions WHERE id IN (:ids)")
+    /** Deletes by leaving tombstones: the row stays, hidden, so the delete can reach other devices. */
+    @Query("UPDATE transactions SET is_deleted = 1 WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)
 
     @Query("UPDATE transactions SET parent_transaction_id = :parentId WHERE id = :id")
@@ -55,19 +71,20 @@ interface TransactionDao {
         rateSource: String?, feeBps: Long?, spreadMicros: Long?,
     ): Int
 
-    @Query("SELECT COUNT(*) FROM transactions")
+    @Query("SELECT COUNT(*) FROM transactions WHERE is_deleted = 0")
     suspend fun count(): Int
 }
 
 @Dao
 interface BudgetDao {
-    @Query("SELECT * FROM budgets")
+    @Query("SELECT * FROM budgets WHERE is_deleted = 0")
     fun observeAll(): Flow<List<BudgetEntity>>
 
+    /** Also brings a deleted month back: the entity's `is_deleted` is false. */
     @Upsert
     suspend fun upsert(entity: BudgetEntity)
 
-    @Query("DELETE FROM budgets WHERE month = :month")
+    @Query("UPDATE budgets SET is_deleted = 1 WHERE month = :month")
     suspend fun delete(month: YearMonth)
 }
 
@@ -114,6 +131,9 @@ interface CreditCardDao {
     @Query("SELECT * FROM credit_cards WHERE id = :id")
     suspend fun getById(id: Long): CreditCardEntity?
 
+    @Query("SELECT uuid FROM credit_cards WHERE id = :id")
+    suspend fun uuidOf(id: Long): String?
+
     @Insert
     suspend fun insert(card: CreditCardEntity): Long
 
@@ -128,27 +148,50 @@ interface CreditCardDao {
 }
 
 @Dao
-interface StatementDao {
-    @Query("SELECT * FROM credit_card_statements")
-    fun observeAll(): Flow<List<StatementEntity>>
+abstract class StatementDao(private val database: androidx.room.RoomDatabase) {
+    @Query("SELECT * FROM credit_card_statements WHERE is_deleted = 0")
+    abstract fun observeAll(): Flow<List<StatementEntity>>
 
-    @Query("SELECT * FROM credit_card_statements")
-    suspend fun getAll(): List<StatementEntity>
+    @Query("SELECT * FROM credit_card_statements WHERE is_deleted = 0")
+    abstract suspend fun getAll(): List<StatementEntity>
 
-    @Query("SELECT * FROM credit_card_statements WHERE credit_card_id = :cardId ORDER BY closing_date")
-    suspend fun forCard(cardId: Long): List<StatementEntity>
+    @Query("SELECT * FROM credit_card_statements WHERE credit_card_id = :cardId AND is_deleted = 0 ORDER BY closing_date")
+    abstract suspend fun forCard(cardId: Long): List<StatementEntity>
 
-    @Query("SELECT * FROM credit_card_statements WHERE id = :id")
-    suspend fun getById(id: Long): StatementEntity?
+    @Query("SELECT * FROM credit_card_statements WHERE id = :id AND is_deleted = 0")
+    abstract suspend fun getById(id: Long): StatementEntity?
+
+    /** A guarded write: a uuid another live statement holds is never given twice. */
+    @Query("UPDATE credit_card_statements SET uuid = :uuid WHERE id = :id AND NOT EXISTS (SELECT 1 FROM credit_card_statements WHERE uuid = :uuid AND id <> :id)")
+    abstract suspend fun setUuid(id: Long, uuid: String)
+
+    @Query("SELECT uuid FROM credit_cards WHERE id = :cardId")
+    abstract suspend fun cardUuid(cardId: Long): String?
 
     @Insert
-    suspend fun insert(statement: StatementEntity): Long
+    abstract suspend fun insertRow(statement: StatementEntity): Long
+
+    /**
+     * Every statement insert goes through here, so every statement gets the uuid all devices derive
+     * for (card, closing month) (sync plan step 3d). A statement made again for a month whose old
+     * one became a tombstone takes that tombstone's uuid over.
+     */
+    @Transaction
+    open suspend fun insert(statement: StatementEntity): Long {
+        val id = insertRow(statement)
+        val card = cardUuid(statement.creditCardId) ?: return id
+        val derived = com.arthurrios.finova.domain.importer.DeterministicIdentity.statement(card, YearMonth.from(statement.closingDate))
+        SyncFieldClocks.dropTombstone(database.openHelper.writableDatabase, "credit_card_statements", derived, id)
+        setUuid(id, derived)
+        return id
+    }
 
     @Update
-    suspend fun update(statement: StatementEntity)
+    abstract suspend fun update(statement: StatementEntity)
 
-    @Query("DELETE FROM credit_card_statements WHERE id = :id")
-    suspend fun delete(id: Long)
+    /** Deletes by leaving a tombstone. */
+    @Query("UPDATE credit_card_statements SET is_deleted = 1, updated_at = :now WHERE id = :id")
+    abstract suspend fun delete(id: Long, now: Long = System.currentTimeMillis())
 }
 
 @Dao
@@ -163,7 +206,13 @@ interface AllocationDao {
     suspend fun insert(allocation: BudgetAllocationEntity): Long
 
     @Insert
-    suspend fun insertAll(allocations: List<BudgetAllocationEntity>)
+    suspend fun insertAll(allocations: List<BudgetAllocationEntity>): List<Long>
+
+    @Query("SELECT uuid FROM budget_allocations WHERE id = :id")
+    suspend fun uuidOf(id: Long): String?
+
+    @Query("UPDATE budget_allocations SET uuid = :uuid WHERE id = :id AND NOT EXISTS (SELECT 1 FROM budget_allocations WHERE uuid = :uuid AND id <> :id)")
+    suspend fun setUuid(id: Long, uuid: String)
 
     @Query("UPDATE budget_allocations SET amount = :amount WHERE id IN (:ids)")
     suspend fun setAmount(ids: List<Long>, amount: Long)
@@ -174,7 +223,8 @@ interface AllocationDao {
     @Query("UPDATE budget_allocations SET is_recurring = :recurring WHERE id = :id")
     suspend fun setRecurring(id: Long, recurring: Boolean)
 
-    @Query("DELETE FROM budget_allocations WHERE id IN (:ids)")
+    /** A one-off is a tombstone too (sync plan step 3d); every rule reads `Allocations.live`. */
+    @Query("UPDATE budget_allocations SET is_deleted = 1 WHERE id IN (:ids)")
     suspend fun delete(ids: List<Long>)
 }
 
@@ -188,7 +238,7 @@ interface CategoryDao {
 
     /** The seed: never overwrites a row that is already there (a rename, a hide, a new order). */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertIfMissing(rows: List<CategoryEntity>)
+    suspend fun insertIfMissing(rows: List<CategoryEntity>): List<Long>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(row: CategoryEntity)
@@ -201,8 +251,11 @@ interface CategoryDao {
 
     /** Live rows that point at a key, across every table that stores one. */
     @Query(
-        "SELECT (SELECT COUNT(*) FROM transactions WHERE category = :key) + " +
-            "(SELECT COUNT(*) FROM budget_allocations WHERE category = :key)"
+        "SELECT (SELECT COUNT(*) FROM transactions WHERE category = :key AND is_deleted = 0) + " +
+            "(SELECT COUNT(*) FROM budget_allocations WHERE category = :key AND is_deleted = 0)"
     )
     suspend fun usageCount(key: String): Int
 }
+
+/** A deleted occurrence of a series (see `TransactionDao.deletedSlots`). */
+data class DeletedSlot(val parentId: Long, val slot: YearMonth)

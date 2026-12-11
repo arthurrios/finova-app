@@ -50,6 +50,7 @@ fun TransactionEntity.toDomain() = Transaction(
             spreadMicros = fxSpreadMicros,
         )
     },
+    uuid = uuid,
 )
 
 fun Transaction.toEntity() = TransactionEntity(
@@ -90,7 +91,12 @@ fun Transaction.toEntity() = TransactionEntity(
     fxRateSource = foreign?.rateSource,
     fxFeeBps = foreign?.feeBps,
     fxSpreadMicros = foreign?.spreadMicros,
+    // A new row (no id yet) gets its own uuid from the insert trigger, or a derived one right after
+    // the insert. Never the uuid of the row it was copied from.
+    uuid = uuid.takeIf { id != 0L },
 )
 
 fun BudgetEntity.toDomain() = Budget(month, amount)
-fun Budget.toEntity() = BudgetEntity(month, amount)
+/** [accountId]: the signed-in account. The uuid is the one every device derives for (account, month). */
+fun Budget.toEntity(accountId: String) =
+    BudgetEntity(month, amount, uuid = com.arthurrios.finova.domain.importer.DeterministicIdentity.budget(accountId, "", month))

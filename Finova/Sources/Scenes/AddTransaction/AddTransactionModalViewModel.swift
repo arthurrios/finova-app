@@ -422,6 +422,8 @@ final class AddTransactionModalViewModel {
         )
 
         let installmentId = try transactionRepo.insertTransactionAndGetId(installmentModel)
+        transactionRepo.assignInstallmentIdentity(
+          installmentId: installmentId, parentId: parentId, installmentNumber: installmentNumber)
 
         // Assign installment to group
 
@@ -579,6 +581,8 @@ final class AddTransactionModalViewModel {
           )
 
           let insertedInstallmentId = try self.transactionRepo.insertTransactionAndGetId(installmentModel)
+          self.transactionRepo.assignInstallmentIdentity(
+            installmentId: insertedInstallmentId, parentId: parentId, installmentNumber: installmentNumber)
           allInstallments.append(installmentModel)
 
           // Assign installment to group

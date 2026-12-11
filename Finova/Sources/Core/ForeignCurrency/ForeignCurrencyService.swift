@@ -61,9 +61,21 @@ enum FxRowPlanner {
       let amount = FxConversion.convert(
         fxAmount: fx.amount, currency: fx.currency, rateMicros: latest.rateMicros,
         appCurrency: appCurrency, feeBps: fx.feeBps, spreadMicros: fx.spreadMicros)
-      guard amount != row.amount else { return nil }  // Write only rows that really change.
+      // Write only rows that really move: a live row follows the rate only past 0.5% (Arthur,
+      // 2026-12-11). Each write is a synced edit, so tiny moves made every app open sync ~200 rows.
+      guard movedEnough(old: row.amount, new: amount) else { return nil }
       return Change(id: row.id, foreign: fx, amount: amount, isLiveMove: true)
     }
+  }
+
+  /// The smallest move of a live row's amount that is written: 0.5% (50 basis points).
+  static let liveMoveMinBps = 50
+
+  /// True when `new` differs from `old` by at least `liveMoveMinBps`. A zero amount moves on any change.
+  static func movedEnough(old: Int, new: Int) -> Bool {
+    guard new != old else { return false }
+    guard old != 0 else { return true }
+    return abs(Int64(new) - Int64(old)) * 10_000 >= abs(Int64(old)) * Int64(liveMoveMinBps)
   }
 }
 
@@ -287,6 +299,10 @@ final class ForeignCurrencyService {
   /// Locks every due row and moves every live row to the newest rate. Runs at launch, on return to
   /// the foreground, and after a foreign income is saved.
   func refresh(force: Bool = false) async {
+    // During sync's first download the rows arrive in batches: repricing them (and remaking their
+    // split transfers) would stamp newer edits over what is still on its way. The next launch or
+    // return to the front runs the pass on the whole ledger.
+    guard !LegacySyncState.isFirstDownloadRunning else { return }
     let rows: [FxRowPlanner.Row] = await MainActor.run {
       guard !isRunning else { return [] }
       isRunning = true
@@ -331,14 +347,39 @@ final class ForeignCurrencyService {
         historical: historicalByKey["\(row.foreign.currency)|\(payday)"],
         now: stamp, calendar: calendar)
     }
-    guard !changes.isEmpty else { return }
-    await MainActor.run { self.apply(changes, latest: latestByCurrency) }
+    let rowsById = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let fresh = changes.filter { change in
+      guard change.isLiveMove, let currency = rowsById[change.id]?.foreign.currency else { return true }
+      return Self.rateMayReplace(
+        lastAmountWriteMs: db.syncClockMs(table: "transactions", localTable: "Transactions",
+                                          localId: change.id, field: "amount"),
+        rateQuotedAt: latestByCurrency[currency].flatMap(quoteTime))
+    }
+    guard !fresh.isEmpty else { return }
+    await MainActor.run { self.apply(fresh, latest: latestByCurrency) }
+  }
+
+  /// Synced devices each fetch their own rate (real run, 2026-12-11): a device holding an older rate
+  /// re-priced rows another device had just moved to a newer one, and the two kept overwriting each
+  /// other. A live move is allowed only with a rate QUOTED after the row's amount last changed, on
+  /// any device (the amount's sync clock). The amount written then used a rate quoted no later than
+  /// that write, so a rate quoted before it can not be newer: a late fetch of an old quote (an ECB
+  /// fallback dated yesterday, a stale market quote) is refused. A row with no clock is free to move.
+  static func rateMayReplace(lastAmountWriteMs: Int64?, rateQuotedAt: Int?) -> Bool {
+    guard let last = lastAmountWriteMs else { return true }
+    guard let quoted = rateQuotedAt else { return false }
+    return Int64(quoted) * 1000 > last
+  }
+
+  /// When a quote was made: the market's exact time, or an ECB day's local midnight.
+  func quoteTime(_ quote: FxQuote) -> Int? {
+    quote.quotedAt ?? FxDay.epoch(of: quote.date, calendar: calendar)
   }
 
   /// Foreign rows the pass may still change: live ones, plus any whose currency now equals the app's.
   private func pendingRows() -> [FxRowPlanner.Row] {
     let app = appCurrency
-    let transactions = TransactionRepository().fetchAllTransactions()
+    let transactions = TransactionRepository(db: db).fetchAllTransactions()
     return transactions.compactMap { tx in
       guard let id = tx.id, let fx = tx.foreign, !fx.isLocked || fx.currency == app else {
         return nil

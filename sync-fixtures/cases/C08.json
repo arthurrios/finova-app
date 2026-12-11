@@ -1,0 +1,47 @@
+{
+  "case": "C8",
+  "title": "Paging: a new device gets every row",
+  "devices": {
+    "A": {
+      "account": "acct-x",
+      "synced": true
+    },
+    "B": {
+      "account": "acct-x",
+      "synced": false
+    }
+  },
+  "cloudAccount": "acct-x",
+  "steps": [
+    {
+      "op": "seed",
+      "on": "A",
+      "t": "transactions",
+      "prefix": "S",
+      "count": 1500
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    }
+  ],
+  "expect": [
+    {
+      "on": "B",
+      "pulledRows": 1500
+    },
+    {
+      "on": "B",
+      "pulledPages": 3
+    },
+    {
+      "on": "B",
+      "t": "transactions",
+      "live": 1500
+    }
+  ]
+}

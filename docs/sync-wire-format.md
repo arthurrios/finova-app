@@ -1,0 +1,375 @@
+# Sync wire format, version 1
+
+Status: draft for review. Written 2026-12-09 on `feature/cloud-sync` (based on `release/v2.0.0`).
+Plan: `docs/cloud-sync-plan.md` step 1. Columns were read from a 2.0 Debug database
+(simulator data, `pragma table_info`).
+
+This file says **what** travels between devices, and how. iCloud and Google Drive carry the
+same thing. iOS and Android write the same thing.
+
+---
+
+## 1. The unit: one change
+
+```json
+{
+  "t": "transactions",
+  "id": "8F0C…-UUID",
+  "v": { "amount": 5000, "title": "Coffee" },
+  "c": { "amount": "0001765300000000-0003-A1B2C3D4", "title": "0001765300000000-0001-A1B2C3D4" },
+  "s": 1
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `t` | Table wire name (section 4). |
+| `id` | Row uuid. The row key everywhere. |
+| `v` | Field values. Only fields this change carries. |
+| `c` | One clock per field in `v`. Same keys as `v`. |
+| `s` | Wire format version of the writer. |
+
+The delete mark is the field `_deleted` (`true` / `false`). It has its own clock, like any field.
+
+A device keeps every field it receives, also fields it does not know (an older app).
+It never removes a field it does not know.
+
+---
+
+## 2. The clock (HLC)
+
+Text: `<ms>-<counter>-<device>`
+- `ms`: 16 digits, zero-padded, milliseconds since 1970.
+- `counter`: 4 hex digits, zero-padded.
+- `device`: 8 hex digits, the device id (section 2.1).
+
+Because every part has a fixed width, **comparing two clocks as text gives the right order**.
+Ties can only happen on the same device, and a device never gives the same clock twice.
+
+New clock on this device:
+1. `now` = phone time in ms.
+2. If `now` > last `ms`: use `now`, counter 0.
+3. Else: keep last `ms`, counter + 1.
+
+When a change arrives: the local clock moves to at least the arriving `ms` (and counter), so the
+next local edit is later than everything this device has seen. A clock more than 24 hours in the
+future is not adopted as "now" (it is still stored and compared). This stops a broken clock on
+one device from pushing every other device far into the future.
+
+### 2.1 Device id
+
+- 8 random hex digits, made once per app install.
+- Stored outside the database (iOS: Keychain, "this device only"; Android: no-backup files),
+  so a database copied to another phone or restored from a backup does not bring the id along.
+
+---
+
+## 3. Values
+
+| Kind | On the wire |
+|---|---|
+| Money | Integer, minor units (cents), as stored today. |
+| Date / time | Integer, as stored today (epoch seconds, or the app's month anchor). |
+| Text | String. |
+| Yes / no | `true` / `false`. |
+| Link to another row | The other row's uuid (string). Never a local integer id. |
+| Empty | `null`. |
+
+---
+
+## 4. Tables
+
+"Local only" columns never travel. In every table these are local only:
+`id`, every integer link (`*_id` that points at a local row), `ck_record_id`, `ck_modified_at`,
+`ck_system_fields`, `ck_parent_record_name`, `sync_status`, `rev`, `rev_device`, `updated_at`,
+`user_id`, `shared_group_id`, `created_by_uid`. `is_deleted` travels as `_deleted`.
+
+### transactions (iOS `Transactions`)
+
+Travels: `title`, `category`, `type`, `amount`, `date`, `budget_month_date`, `is_recurring`,
+`has_installments`, `installment_number`, `total_installments`, `original_amount`,
+`is_credit_card_statement`, `is_statement_overridden`, `credit_card_uuid`, `statement_uuid`,
+`parent_transaction_uuid`, `settled_by_transaction_uuid`, `is_early_payment`,
+`cancelled_by_transaction_uuid`, `is_cancellation_refund`, `statement_payment_uuid`,
+`is_statement_payment`, `business_day_rule`, `unadjusted_date`, `series_period`,
+`import_batch_uuid`, `fx_currency`, `fx_amount`, `fx_rate_micros`, `fx_rate_date`, `fx_locked_at`,
+`fx_entry_rate_micros`, `fx_entry_rate_date`, `fx_is_received`, `fx_rate_source`, `fx_fee_bps`,
+`fx_spread_micros`, `wallet_transfer_uuid`.
+
+Local only, rebuilt from uuids: `credit_card_id`, `statement_id`, `parent_transaction_id`,
+`settled_by_transaction_id`, `cancelled_by_transaction_id`, `statement_payment_id`.
+
+Derived uuid: recurring month `txinstance|<parentUuid>|<yyyymm>`,
+installment `installment|<parentUuid>|<installment_number>`.
+
+**Month keys in every derived name are `yyyymm`** (for example `202612`), on both apps. Not the
+iOS month anchor: the anchor is a time stamp that depends on the time zone, and Android stores
+`yyyymm`. iOS reads the month of an anchor in UTC after adding 14 hours, so the result does not
+depend on the zone the phone is in now (an anchor is midnight on the 1st somewhere in UTC−12 to
+UTC+14). A derived uuid that a row of another slot already holds is not taken: the new row keeps a
+random uuid. The value of a month field on the wire is a separate question (step 4).
+
+### budgets (iOS `Budgets`)
+
+Travels: `month_date`, `amount`. Derived uuid: `budget|<accountId>|<sharedGroupId or "">|<yyyymm>`.
+The account is in the name because a budget month is unique per account. Currency budgets:
+`currencybudget|<accountId>|<currency>|<yyyymm>`.
+
+### credit_cards (iOS `CreditCards`)
+
+Travels: `name`, `last_four_digits`, `card_brand`, `closing_day`, `due_day`, `credit_limit`,
+`card_color`, `is_default`, `created_at`.
+
+### credit_card_statements (iOS `CreditCardStatements`)
+
+Travels: `credit_card_uuid`, `closing_date`, `due_date`, `is_paid`, `paid_date`, `paid_amount`,
+`is_dates_overridden`, `created_at`.
+Local only: `total_amount` (a cache; each device adds up its own rows).
+Derived uuid: `statement|<cardUuid>|<closing yyyymm>`.
+
+### budget_allocations (iOS `BudgetAllocations`)
+
+Travels: `month_date`, `category_key`, `allocated_amount`, `is_recurring`, `parent_allocation_uuid`.
+Derived uuid: allocation month `allocinstance|<parentUuid>|<yyyymm>`.
+
+### wallets (iOS `Wallets`)
+
+Travels: `name`, `currency`, `opening_balance_minor`, `opening_date`, `sort_order`, `is_archived`,
+`cost_spread_micros`, `cost_fee_bps`, `cost_iof_bps`, `cost_fixed_fee_minor`,
+`cost_fixed_fee_currency`, `created_at`.
+
+### wallet_entries (iOS `WalletEntries`)
+
+Travels: `wallet_uuid`, `kind`, `amount_minor`, `date`, `title`, `category`, `transfer_uuid`,
+`rate_micros`, `counter_currency`, `counter_amount_minor`, `market_rate_micros`,
+`cost_spread_micros`, `cost_fee_bps`, `cost_iof_bps`, `cost_fixed_fee_minor`, `fee_main_minor`,
+`iof_main_minor`, `cost_fixed_fee_currency`, `split_source_minor`, `series_uuid`, `series_kind`,
+`series_period`, `installment_number`, `total_installments`, `original_amount_minor`,
+`business_day_rule`, `unadjusted_date`, `credit_card_uuid`, `statement_uuid`, `series_end_period`,
+`created_at`.
+Derived uuid for series rows: `walletinstance|<series_uuid>|<yyyymm>`.
+
+### currency_budgets (iOS `CurrencyBudgets`)
+
+Travels: `currency`, `month_date`, `amount`, `created_at`.
+Derived uuid: `currencybudget|<accountId>|<currency>|<yyyymm>`.
+
+### currency_budget_allocations (iOS `CurrencyBudgetAllocations`)
+
+Travels: `currency`, `month_date`, `category_key`, `allocated_amount`, `is_recurring`, `created_at`.
+
+### categories (iOS `Categories`)
+
+Travels: `key`, `is_builtin`, `name`, `name_language`, `icon_asset`, `color_index`, `sort_order`,
+`is_hidden`, `created_at`.
+Built-in categories use the literal uuid `builtin.<key>` on both apps (not a UUIDv5). Every
+device has the built-ins from the start, so they get the same uuid everywhere. Custom categories
+use a random uuid.
+
+### settings (iOS `SyncSettings`)
+
+One row per setting, `t = "settings"`, `id` = derived uuid `setting|<name>` (UUIDv5, the same
+namespace as the other derived uuids). Field `value` holds the value (an integer).
+Local table: `SyncSettings (uuid, user_id, name, value, is_deleted)`. `name` is local only;
+`value` has no type, so integers stay integers.
+- `balanceOffset` — integer, minor units. A user edit (Adjust balance) is clocked like any edit.
+- `balanceHistoryStart` — integer month anchor the balances start from, or `Int.min` for
+  "all history" (see the balance-history note). Decided by the app, so written with NO clock.
+- `allocationTagBook` — the allocation tags (today in `AllocationTagStore`). Not built yet.
+
+Rules (both apps):
+- A value the user did not edit on this device (decided by the app, or held from before sync)
+  gets a row with no clock. The first full pull replaces it with another device's value; it is
+  sent only when the cloud has none, after the first full pull (plan rule R2).
+- Defaults never get a row and never travel: offset `0`, start "all history". An empty device
+  decides "all history" before it has seen the other device's offset.
+- A reset that is not a user edit (the demo seeder) writes no row.
+- After a pull, the rows are copied to where the app reads them (iOS: UserDefaults).
+Other UserDefaults values stay local (screen state, coach marks, cache values).
+
+### Not synced
+
+`ImportBatches` (import history of this device), `FxRates` (a rate cache), `BudgetGroups`,
+`GroupMembers`, `GroupInvitations`, `SyncMetadata`, `ProjectionSyncState` (old sync and groups),
+`Budgets_new` (migration leftover).
+
+---
+
+## 5. Gaps to fix before sync (plan step 3)
+
+1. `WalletEntries.split_of_tx_id` is a local integer link to a transaction. Add
+   `split_of_tx_uuid`, fill it, and send that.
+2. Generated rows must use the derived uuids above: recurring months, installments, statements,
+   allocation months, wallet series rows, built-in categories, budgets. Today some use random uuids.
+3. Default wallet: **checked 2026-12-09, there is none.** Wallets are made only by the user
+   (`WalletForms`) or the Demo seed. A random uuid is right.
+4. Statement transactions (`is_credit_card_statement = 1`): **checked 2026-12-09.** The
+   statement row in the list is built in memory (`CreditCardService`, negative ids) and is
+   never stored, so it does not sync. Each device builds it from its synced card rows.
+5. Android has fewer columns than iOS (no uuid, no fx, no wallets yet). Android maps what it has
+   to the same wire names and keeps all other fields as they arrive (section 1).
+
+---
+
+## 6. Where it goes
+
+### iCloud (CloudKit)
+
+- Container: `iCloud.com.arthurrios.FinanceApp.sync` (new; see the test plan, rule 4). Never the old
+  `iCloud.com.arthurrios.Finova`. Private database. One zone: `FinovaSync`.
+- **One record type for every table: `SyncRow`.** Record name: `<t>.<id>`
+  (for example `transactions.8F0C…`). Fields:
+  - `t` (String), `s` (Int64),
+  - `payload` (encrypted String): the JSON of all current field values of the row,
+  - `clocks` (encrypted String): the JSON of all field clocks.
+- Why one generic type: new app fields go inside `payload`. **We never add a CloudKit field
+  again**, so the "field not in production schema" failure (old cause 6) can not happen.
+  We deploy `SyncRow` to Production once, before the first TestFlight build.
+- `payload` and `clocks` use CloudKit's encrypted fields: Apple stores them encrypted with the
+  user's keys. If the user loses those keys, CloudKit loses the copy, but the local database
+  still has everything and uploads it again (no data loss).
+- The record always holds the **whole row** (all fields and clocks). The receiver still merges
+  field by field (plan section 3.2), so a whole record never overwrites a newer local field.
+- Owner marker: record `owner` (type `SyncOwner`) with `account` (the Finova account id),
+  `movedTo`, `movedAt`.
+
+### Google Drive (app data folder)
+
+- Files as in the plan, section 5.2. Each line of a `changes-<n>.json` file is one change (section 1).
+- `snapshot-<n>.json` is a list of whole rows: `{ "t", "id", "v" (all fields), "c" (all clocks), "s" }`.
+- `owner.json`: `{ "account", "movedTo", "movedAt" }`.
+
+---
+
+## 7. Local sync state (both apps)
+
+Design, decided in plan step 3 (2026-12-09). What was built is in 7.1.
+
+- **Table `SyncFieldState`**: `(table, uuid, field, clock, dirty)`. One row per synced field.
+  This keeps all sync data out of the app tables, so the existing app code does not change shape.
+- **Clocks are stamped by database triggers** (`AFTER INSERT` and `AFTER UPDATE OF <column>` on
+  each synced table). So every write path gets a clock, also the ones we forget. (The old branch
+  used a trigger for uuids for the same reason.) The clock is made in plain SQL (see below).
+  While the app applies inbound changes, the `applying` flag stops the triggers, and the inbound
+  path writes the arriving clocks with `dirty = 0` itself.
+- **Table `SyncState`** (key, value): first full pull done, the CloudKit engine state, the Drive
+  read positions per device, the chosen place. Saved in the same transaction as the rows.
+- **No app function is needed (checked 2026-12-09).** Android's built-in SQLite can not take
+  app functions, so the clock is made in plain SQL inside the trigger, the same on both apps:
+  a one-row table `SyncClock (last_ms, counter, device, applying)`. The trigger first moves the
+  clock (`last_ms = MAX(last_ms, now_ms)`, `counter` back to 0 when `now_ms` is newer, else
+  `+ 1`), then writes `printf('%016d-%04x-%s', last_ms, counter, device)` into `SyncFieldState`.
+  `now_ms` is `CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)`.
+  Every trigger has `WHEN (SELECT applying FROM SyncClock) = 0`; the inbound path sets
+  `applying = 1` and writes the arriving clocks itself.
+- The trigger writes `SyncFieldState` with **no conflict clause**: first a plain
+  `UPDATE SyncFieldState SET clock = …, dirty = 1 WHERE tbl = … AND uuid = NEW.uuid AND field = …`,
+  then `INSERT INTO SyncFieldState SELECT … WHERE NOT EXISTS (same row)`.
+  - Not upsert (`ON CONFLICT … DO UPDATE`): it needs SQLite 3.24 (Android 11). minSdk is 26,
+    Android 8.0, which ships SQLite 3.18.
+  - Not `INSERT OR REPLACE`: SQLite uses the conflict clause of the statement that fires the
+    trigger instead of the one inside it. Room sends `UPDATE OR ABORT` and `INSERT OR ABORT`, so
+    a REPLACE inside the trigger turns into ABORT, and the second edit of a field fails with
+    "UNIQUE constraint failed: SyncFieldState". Proven in a scratch run (2026-12-09).
+- Proven in a scratch SQLite 3.54 run with the UPDATE-then-INSERT form: five edits of one field
+  through `UPDATE OR ABORT`, `UPDATE OR ROLLBACK` and plain `UPDATE` keep one row with rising
+  clocks; a far-future clock keeps winning (so the 24-hour guard of section 2 runs in the inbound
+  path, not the trigger); `applying = 1` stops stamping. To prove again on an Android 8 emulator
+  in step 3.
+
+### 7.1 As built on iOS (step 3a, 2026-12-09)
+
+Code: `Finova/Sources/Core/Database/SyncFieldClocks.swift`, installed by `DBHelper` at the very end
+of start-up (an earlier step rebuilds `Budgets`, and a rebuild drops its triggers). Android copies
+the same SQL in step 3c.
+
+- **An insert writes one row with field `*`** ("every field, at this clock"), not one row per
+  field. One row per field made about 40,000 rows for the Demo data, 3 times the database size.
+  An edit writes one row per changed field. **The clock of a field = the larger of its own row and
+  the `*` row.** A field is dirty when either row is dirty.
+- **A hard delete writes field `_deleted`** for the old uuid, so the delete is on record although
+  the row is gone. Step 3b/3d turn hard deletes into tombstones; this is the safety net.
+- **Four triggers per table**, named `trg_sync_<wire table>_ins | _uuid | _upd | _del`:
+  - `_ins`: after insert, when `uuid` is set.
+  - `_uuid`: after `uuid` changes to a new value. This also catches rows whose uuid the old
+    backstop trigger fills just after the insert. The old uuid's rows stay as they are (step 3b
+    decides what a uuid change means for derived uuids).
+  - `_upd`: after an update that changes at least one travelling column. Local-only columns
+    (`sync_status`, `updated_at`, `rev`, `ck_*`) and same-value writes give no clock.
+    One row change gives one clock for all its fields.
+  - `_del`: after a hard delete.
+- **Counter overflow:** at counter 65535 the clock moves 1 ms ahead and the counter goes back to 0.
+  One long statement has one fixed `now`, so without this a 5th hex digit could break the order.
+- **Device id:** Keychain, "this device only" (`SyncDeviceId`). Written into `SyncClock` on every
+  open, so a restored or copied database stamps this install's id. `applying` goes back to 0 on
+  every open, in case the app stopped in the middle of an apply.
+- **Rows from before step 3a have no clock rows.** No clock = never sent. The first sync uploads
+  them (step 4). No backfill, so the migration writes nothing into user rows.
+- The triggers are rebuilt when their SQL changes or one is missing (hash in `SyncState`,
+  key `clock_triggers_hash`).
+- **A future migration that drops or renames a column of a synced table must drop the
+  `trg_sync_*` triggers of that table first.** SQLite refuses to drop a column that a trigger
+  uses. The next start-up rebuilds the triggers. (Found when two `WalletTests` that drop columns
+  to fake an old database failed.)
+
+### 7.2 As built on iOS (step 3b, 2026-12-09)
+
+- **Deletes are tombstones.** A delete sets `is_deleted = 1`; the row stays, so the delete can
+  travel. Transactions, budgets, statements and allocations changed from hard deletes. Every read
+  filters `is_deleted = 0`.
+- **A row made again for the same slot takes over its tombstone's uuid.** Before the derived uuid
+  is set, a local-only tombstone that holds it is removed (with `applying = 1`, so no clock). A
+  budget month set again revives its tombstone row instead.
+- **One exception:** the cleanup of recurring months past a series' end still hard-deletes
+  (`leaveTombstone: false`), so a longer series can make the month again.
+- `WalletEntries.split_of_tx_uuid` added and filled; triggers keep it in step with `split_of_tx_id`.
+- **One-time re-key** (`SyncState` key `natural_key_uuids_v1`): budgets and live currency budgets
+  get their derived uuid. A snapshot `pre-sync-identity` is taken first, only when a row changes.
+- Rows generated before 3b keep their old derived uuids (they were made from the month anchor).
+  Nothing was ever sent, so this is safe; step 4 may re-key them before the first upload.
+
+### 7.3 As built on Android (steps 3c/3d, 2026-12-09)
+
+Room version 9, `Migration8To9`. Code: `data/db/SyncFieldClocks.kt`, `Migration8To9.kt`,
+`data/repo/SyncIdentity.kt`.
+
+- **Columns:** `uuid` on transactions, budgets, credit_cards, credit_card_statements,
+  budget_allocations (categories had one). `is_deleted` on transactions, budgets, statements.
+- **Old rows:** random uuid, except names every device must make the same way: budgets, statements,
+  recurring months, installments, allocation months. Android never sent a row, so this is safe.
+  A derived uuid another row already holds stays random on the later row.
+- **Takeover:** a row made again for a slot removes its local tombstone and takes the uuid, with
+  `applying = 1`, so the removal writes no `_deleted` clock (the same as iOS).
+- **Deleted recurring months:** each `recurring_exclusions` row with no transaction becomes a
+  tombstone row (a copy of the series head, `is_deleted = 1`, the derived uuid), so the delete can
+  travel. The exclusions stay: they still hide the head's own month.
+- **Clocks:** the same SQL as iOS, installed on every open by a Room `onOpen` callback (also for a
+  new database). Two more triggers per table: `trg_<table>_uuid_fill` gives a random uuid to a row
+  inserted without one; `trg_<table>_uuid_keep` stops an update from setting the uuid to NULL
+  (a mapper that drops it). Device id: file `noBackupFilesDir/sync-device-id`.
+- **Links stay local ids.** Android stores `statement_id`, `credit_card_id` and the other links as
+  ids only. The trigger stamps the wire field name (`statement_uuid`), and the step 4 sender looks
+  up the uuid when it sends. This differs from "links get uuid columns" in the plan.
+- **Backup first:** `BackupService.savePreMigrationCopyIfNeeded()` saves a `pre-migration` copy
+  before Room opens a file with an older schema. A failed copy does not stop the app.
+- **Checked on a read-only `Finova_Play_API_36` emulator:** a 2.0 debug build seeded with Demo
+  data (version 8: 107 transactions, 8 budgets, 129 allocations), then this build installed over
+  it. Result: version 9, all rows kept with the same total, every row has a uuid, no duplicates,
+  49 child rows derived, 0 clock rows, 36 triggers, one `pre-migration` backup.
+  Device test `SyncMigrationDeviceTest` (5 tests) builds a version 8 file from `8.json`.
+- **Not proven:** SQLite 3.18 (Android 8, minSdk 26). There is no API 26 emulator here.
+
+### 7.4 As built on iOS (step 5, 2026-12-10)
+
+- **Yes/no columns:** columns named `is_*`, `has_*` and `fx_is_received` travel as `true` / `false`.
+  All other integer columns travel as integers. Android must map the same columns the same way.
+- **Month values on the wire** are, for now, what iOS stores (the month anchor, epoch seconds).
+  iOS ↔ iOS is fine. Before Android joins (step 8), the wire value becomes `yyyymm` on both apps.
+- **`SyncExtraFields (tbl, uuid, field, value)`**: fields and tables this app does not know, kept as
+  JSON and sent again with the row (section 1: a device never drops a field it does not know).
+- **`SyncCloudRecords (name, system_fields)`**: the CloudKit change tag of each record (a cache).
+- **`SyncState` keys** for sync runs carry the account: `sync_pull_token:<account>`,
+  `sync_first_pull_done:<account>`. Another login on the same device starts from zero.
+- **`SyncSettings`** (section 4 "settings"): `balanceOffset` and `balanceHistoryStart` are built
+  (`SyncedSettings.swift`). Before each run, values from before sync are backfilled with no clock.
+  Android needs the same table and rules before it joins.

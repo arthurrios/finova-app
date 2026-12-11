@@ -328,6 +328,17 @@ class StatementRepository {
         )
     }
 
+    /// The statement is known to the new sync: it was sent or it came from another device (a clock
+    /// that is no longer dirty). Such a statement can look empty here only because its rows are
+    /// still on their way, so it must not be deleted for being empty.
+    func isKnownToSync(_ id: Int) -> Bool {
+        !db.queryRows("""
+            SELECT 1 AS k FROM CreditCardStatements c
+              JOIN SyncFieldState s ON s.tbl = 'credit_card_statements' AND s.uuid = c.uuid
+             WHERE c.id = ? AND s.dirty = 0 LIMIT 1;
+            """, [id]).isEmpty
+    }
+
     func fetchCKRecordName(for id: Int) -> String? {
         return db.fetchSingleString(
             "SELECT ck_record_id FROM CreditCardStatements WHERE id = ?;",

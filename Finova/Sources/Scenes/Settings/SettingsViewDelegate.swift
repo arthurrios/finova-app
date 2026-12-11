@@ -18,4 +18,6 @@ protocol SettingsViewDelegate: AnyObject {
     func didTapGuides()
     func didTapWallets()
     func didTapCategories()
+    func didTapBackups()
+    func didTapCloudSync()
 }

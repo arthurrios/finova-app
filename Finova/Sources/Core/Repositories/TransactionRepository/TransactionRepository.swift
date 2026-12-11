@@ -152,6 +152,14 @@ final class TransactionRepository: TransactionRepositoryProtocol {
     try deleteBatch(ids: [id])
   }
 
+  /// `leaveTombstone: false` is only for a generated month that is no longer part of its series
+  /// (the series got shorter). That is not a user delete: a tombstone would stop the month from
+  /// coming back if the series gets longer again. The row is removed, and the delete trigger still
+  /// records `_deleted` for its uuid. Rows CloudKit knows keep the old pendingDelete path.
+  func delete(id: Int, leaveTombstone: Bool) throws {
+    try deleteBatch(ids: [id], leaveTombstone: leaveTombstone)
+  }
+
   /// Deletes several transactions as one unit.
   ///
   /// Series deletions ("this and remaining", "all occurrences") remove tens of rows at once. Doing
@@ -169,7 +177,7 @@ final class TransactionRepository: TransactionRepositoryProtocol {
   /// `SyncChangeTracker` and wakes the sync engine on another thread mid-transaction, so an outer
   /// BEGIN/COMMIT around them is not currently safe. Losing a delete is far worse than not having
   /// atomicity here, so this stays a plain loop until that interaction is untangled.
-  func deleteBatch(ids requested: [Int]) throws {
+  func deleteBatch(ids requested: [Int], leaveTombstone: Bool = true) throws {
     guard !requested.isEmpty else { return }
     Self.invalidateCache()
 
@@ -202,7 +210,7 @@ final class TransactionRepository: TransactionRepositoryProtocol {
       ids).compactMap { $0["t"] as? String }
 
     for id in ids {
-      try deleteRow(id: id)
+      try deleteRow(id: id, leaveTombstone: leaveTombstone)
     }
 
     if !transferUuids.isEmpty {
@@ -234,7 +242,7 @@ final class TransactionRepository: TransactionRepositoryProtocol {
 
   /// Removes one row and the bookkeeping that belongs to it alone. Callers are responsible for the
   /// shared aftermath — see `deleteBatch`.
-  private func deleteRow(id: Int) throws {
+  private func deleteRow(id: Int, leaveTombstone: Bool = true) throws {
     logDebug("TransactionRepository: Deleting transaction with id \(id)")
 
     // If this row is an early-payment debit, put the installments it covered back on their own
@@ -276,8 +284,12 @@ final class TransactionRepository: TransactionRepositoryProtocol {
         intBindings: [id]
       )
     } else {
-      // Not synced — safe to hard-delete
-      try db.deleteTransaction(id: id)
+      // Not synced yet: still a tombstone, never a removed row (sync plan step 3b).
+      if leaveTombstone {
+        try db.deleteTransaction(id: id)
+      } else {
+        db.runStatement("DELETE FROM Transactions WHERE id = ?;", [id])
+      }
     }
   }
 
@@ -1317,6 +1329,19 @@ final class TransactionRepository: TransactionRepositoryProtocol {
       """
     return (try? db.executeTransactionQueryPublic(query, bindValues: [id]))?.first
   }
+
+  /// Gives a new installment the uuid every device derives for (parent, installment number)
+  /// (sync plan step 3b). Skipped when the parent has no uuid; a clash (an older row already holds
+  /// that uuid) keeps the random one the insert gave, which `assignDeterministicUuid` reports.
+  func assignInstallmentIdentity(installmentId: Int, parentId: Int, installmentNumber: Int) {
+    guard let parentUuid = db.uuidIdentity(table: "Transactions", localId: parentId)?.uuid else { return }
+    db.assignDeterministicUuid(
+      table: "Transactions", localId: installmentId,
+      uuid: DeterministicIdentity.installment(parentUuid: parentUuid, installmentNumber: installmentNumber))
+  }
+
+  /// Local id to uuid of every transaction (see `DBHelper.transactionUuidsById`).
+  func uuidsById() -> [Int: String] { db.transactionUuidsById() }
 
   func fetchCKRecordName(for id: Int) -> String? {
     return db.fetchSingleString(

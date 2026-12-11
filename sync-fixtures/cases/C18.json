@@ -1,0 +1,86 @@
+{
+  "case": "C18",
+  "title": "A big inbound change takes a backup first",
+  "devices": {
+    "A": {
+      "account": "acct-x",
+      "synced": true
+    },
+    "B": {
+      "account": "acct-x",
+      "synced": true
+    }
+  },
+  "cloudAccount": "acct-x",
+  "steps": [
+    {
+      "op": "seed",
+      "on": "A",
+      "t": "transactions",
+      "prefix": "S",
+      "count": 100
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    },
+    {
+      "op": "check",
+      "expect": [
+        {
+          "on": "B",
+          "backups": 0
+        }
+      ]
+    },
+    {
+      "op": "editMany",
+      "on": "A",
+      "t": "transactions",
+      "prefix": "S",
+      "count": 40,
+      "set": {
+        "amount": 1
+      }
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    }
+  ],
+  "expect": [
+    {
+      "on": "B",
+      "backups": 1
+    },
+    {
+      "on": "B",
+      "t": "transactions",
+      "id": "S0040",
+      "v": {
+        "amount": 1
+      }
+    },
+    {
+      "on": "B",
+      "t": "transactions",
+      "id": "S0041",
+      "v": {
+        "amount": 41
+      }
+    },
+    {
+      "on": "B",
+      "t": "transactions",
+      "live": 100
+    }
+  ]
+}

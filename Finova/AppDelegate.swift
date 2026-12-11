@@ -22,6 +22,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
   ) -> Bool {
     // Only perform essential synchronous operations on main thread
     configureFirebase()
+    #if DEBUG
+      // Cloud sync: the resume task must be registered before launch ends (BGTaskScheduler rule).
+      SyncController.shared.registerBackgroundTasks()
+    #endif
     registerForNotifications()
     // "Budget follows income": recompute budgets whenever income changes.
     BudgetFollowsIncomeService.shared.start()
@@ -195,6 +199,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
   ) {
     // Pass device token to Firebase
     Messaging.messaging().apnsToken = deviceToken
+#if DEBUG
+    SyncController.shared.notePushEvent("device token registered (\(deviceToken.count) bytes)")
+#endif
     let tokenString = deviceToken.map { String(format: "%02.2hhx", $0) }.joined()
     print("📱 APNs device token: \(tokenString)")
 
@@ -203,11 +210,30 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     subscribeToAppUpdatesTopic()
   }
 
+  /// Silent pushes. Cloud sync (Debug, step 6): iCloud says another device changed the data.
+  func application(
+    _ application: UIApplication,
+    didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+    fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+  ) {
+#if DEBUG
+    SyncController.shared.notePushEvent("remote notification arrived, sync push: \(CloudKitSyncCloud.isSyncPush(userInfo)), state \(application.applicationState.rawValue)")
+    if CloudKitSyncCloud.isSyncPush(userInfo) {
+      SyncController.shared.handlePush { completionHandler(.newData) }
+      return
+    }
+#endif
+    completionHandler(.noData)
+  }
+
   func application(
     _ application: UIApplication,
     didFailToRegisterForRemoteNotificationsWithError error: Error
   ) {
     print("❌ Failed to register for remote notifications: \(error.localizedDescription)")
+#if DEBUG
+    SyncController.shared.notePushEvent("device token FAILED: \(error.localizedDescription)")
+#endif
   }
 
   // MARK: - MessagingDelegate

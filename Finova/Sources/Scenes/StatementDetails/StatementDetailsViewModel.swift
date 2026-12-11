@@ -137,11 +137,8 @@ final class StatementDetailsViewModel {
             } else {
                 let allTransactions = transactionRepo.fetchAllTransactions()
                 let parentTransaction = allTransactions.first(where: { $0.id == parentId })
-                if parentTransaction?.isRecurring == true {
-                    return .recurringInstance
-                }
-                if parentTransaction?.hasInstallments == true {
-                    return .installmentInstance
+                if let parentTransaction {
+                    return .instance(of: transaction, parent: parentTransaction)
                 }
                 return .simple
             }

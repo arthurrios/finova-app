@@ -1,0 +1,117 @@
+{
+  "case": "C13",
+  "title": "Recurring months generated on two devices: one row per month",
+  "devices": {
+    "A": {
+      "account": "acct-x",
+      "synced": true
+    },
+    "B": {
+      "account": "acct-x",
+      "synced": true
+    }
+  },
+  "cloudAccount": "acct-x",
+  "shared": [
+    {
+      "t": "transactions",
+      "id": "RENT",
+      "v": {
+        "title": "Rent",
+        "amount": 2400,
+        "is_recurring": true
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "generate",
+      "on": "A",
+      "t": "transactions",
+      "id": "RENT|202612",
+      "v": {
+        "title": "Rent",
+        "amount": 2400
+      }
+    },
+    {
+      "op": "generate",
+      "on": "A",
+      "t": "transactions",
+      "id": "RENT|202701",
+      "v": {
+        "title": "Rent",
+        "amount": 2400
+      }
+    },
+    {
+      "op": "generate",
+      "on": "A",
+      "t": "transactions",
+      "id": "RENT|202702",
+      "v": {
+        "title": "Rent",
+        "amount": 2400
+      }
+    },
+    {
+      "op": "generate",
+      "on": "B",
+      "t": "transactions",
+      "id": "RENT|202701",
+      "v": {
+        "title": "Rent",
+        "amount": 2400
+      }
+    },
+    {
+      "op": "generate",
+      "on": "B",
+      "t": "transactions",
+      "id": "RENT|202702",
+      "v": {
+        "title": "Rent",
+        "amount": 2400
+      }
+    },
+    {
+      "op": "generate",
+      "on": "B",
+      "t": "transactions",
+      "id": "RENT|202703",
+      "v": {
+        "title": "Rent",
+        "amount": 2400
+      }
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    }
+  ],
+  "expect": [
+    {
+      "on": "A",
+      "t": "transactions",
+      "live": 5
+    },
+    {
+      "on": "B",
+      "t": "transactions",
+      "live": 5
+    },
+    {
+      "on": "cloud",
+      "t": "transactions",
+      "all": 5
+    }
+  ]
+}

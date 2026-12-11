@@ -43,21 +43,30 @@ enum LegacySyncState {
         return !defaults.dictionaryRepresentation().keys.contains { $0.hasPrefix("ck_changeToken_") }
     }()
 
+    /// The new sync (`SyncController`) is on and this device has not finished its first full
+    /// download. Its rows arrive in batches, so every pass below would decide on half the ledger and
+    /// the sync would send the result to every device (real-device run 4, 2026-12-10: a Mac made 252
+    /// repeat rows twice and deleted 67 while it downloaded). Set and cleared by `SyncController`.
+    static let firstDownloadRunningKey = "nituvaSync.firstDownloadRunning"
+    static var isFirstDownloadRunning: Bool {
+        UserDefaults.standard.bool(forKey: firstDownloadRunningKey)
+    }
+
     /// Passes the sync build ran only once hydrated: series materialization (transactions and
     /// allocations), the duplicate sweep, the spending-month repair, and the balance start decision.
     static var canRunHydratedOnlyPasses: Bool {
-        neverSynced || isHydrated
+        !isFirstDownloadRunning && (neverSynced || isHydrated)
     }
 
     /// Repairs the sync build ran when hydrated OR with sync switched off. A device that never
     /// synced has sync off, so it is covered.
     static var canRunLocalRepairs: Bool {
-        isHydrated || !wasSyncEnabled
+        !isFirstDownloadRunning && (isHydrated || !wasSyncEnabled)
     }
 
     /// Whether a card purchase may create the statement it belongs to, rather than only link to one
     /// that already exists.
     static var mayCreateStatements: Bool {
-        neverSynced || completedInitialPush
+        !isFirstDownloadRunning && (neverSynced || completedInitialPush)
     }
 }

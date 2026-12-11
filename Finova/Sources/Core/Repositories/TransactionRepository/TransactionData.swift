@@ -85,4 +85,17 @@ enum TransactionComplexityType {
     case recurringInstance
     case installmentParent
     case installmentInstance
+
+    /// The kind of a row that points to another row that exists (`parent`).
+    ///
+    /// A recurring parent makes it a repeat month. Otherwise the ROW's own fields decide, not the
+    /// parent's repeat flag alone: a month with no installment number under a parent with no
+    /// installments is the month of a stopped repeat series (`repairDanglingSeriesLinks` stops a
+    /// series whose first row lost its own parent; it keeps its months but makes no new ones).
+    /// Reading it as an installment gave the wrong edit and delete choices.
+    static func instance(of child: Transaction, parent: Transaction) -> TransactionComplexityType {
+        if parent.isRecurring == true { return .recurringInstance }
+        if child.installmentNumber != nil || parent.hasInstallments == true { return .installmentInstance }
+        return .recurringInstance
+    }
 }

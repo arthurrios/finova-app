@@ -21,6 +21,8 @@ data class AllocationRow(
     val isRecurring: Boolean = false,
     val parentId: Long? = null,
     val isDeleted: Boolean = false,
+    /** Identity on every device; carried so an edit never clears it. */
+    val uuid: String? = null,
 ) {
     val seriesId: Long get() = parentId ?: id
 }

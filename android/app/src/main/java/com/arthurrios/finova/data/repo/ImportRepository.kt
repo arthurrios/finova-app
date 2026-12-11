@@ -160,6 +160,7 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
                             for (row in write.inserts) {
                                 val t = resolve(row.transaction)
                                 val id = db.transactions().insert(t.toEntity())
+                                SyncIdentity(db).assignTransaction(id, t)
                                 rowIds[row.tempId] = id
                                 // Counted as the user sees them: a series' hidden parent is not one.
                                 if (!(t.hasInstallments && t.parentTransactionId == null)) written++

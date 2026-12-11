@@ -1,0 +1,56 @@
+{
+  "case": "C9",
+  "title": "The app stops in the middle of a send; no row is lost or sent twice",
+  "settings": {
+    "pushBatchSize": 50
+  },
+  "devices": {
+    "A": {
+      "account": "acct-x",
+      "synced": true
+    }
+  },
+  "cloudAccount": "acct-x",
+  "steps": [
+    {
+      "op": "seed",
+      "on": "A",
+      "t": "transactions",
+      "prefix": "S",
+      "count": 300
+    },
+    {
+      "op": "sync",
+      "on": "A",
+      "stopAfterPushBatches": 3,
+      "result": "interrupted"
+    },
+    {
+      "op": "check",
+      "expect": [
+        {
+          "on": "cloud",
+          "t": "transactions",
+          "all": 150
+        }
+      ]
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    }
+  ],
+  "expect": [
+    {
+      "on": "cloud",
+      "t": "transactions",
+      "all": 300
+    },
+    {
+      "on": "cloud",
+      "writesBy": {
+        "A": 300
+      }
+    }
+  ]
+}

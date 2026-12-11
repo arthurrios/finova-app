@@ -216,6 +216,14 @@ extension SettingsViewController: SettingsViewDelegate {
         WalletNavigator.showWallets(from: self)
     }
 
+    func didTapBackups() {
+        BackupsViewController.present(from: self)
+    }
+
+    func didTapCloudSync() {
+        flowDelegate?.navigateToCloudSyncSettings()
+    }
+
     func didTapImportData() {
         flowDelegate?.navigateToImportData()
     }

@@ -574,6 +574,9 @@ final class DashboardViewController: UIViewController {
         // Check if we should show notification success alert
         checkAndShowNotificationSuccessAlert()
 
+        // A backup restore ran at this launch: say so once.
+        BackupsViewController.showLastRestoreOutcomeIfNeeded(from: self)
+
         CoachMarkCenter.shared.dashboardDidAppear()
 
         // Ads (1.7.0): off unless Remote Config turns them on. The first visit starts the consent

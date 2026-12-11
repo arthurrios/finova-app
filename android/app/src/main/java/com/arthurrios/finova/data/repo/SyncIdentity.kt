@@ -1,0 +1,50 @@
+package com.arthurrios.finova.data.repo
+
+import androidx.room.withTransaction
+import com.arthurrios.finova.data.db.FinovaDatabase
+import com.arthurrios.finova.data.db.SyncFieldClocks
+import com.arthurrios.finova.domain.allocation.AllocationRow
+import com.arthurrios.finova.domain.importer.DeterministicIdentity
+import com.arthurrios.finova.domain.model.Transaction
+
+/**
+ * Gives a generated row the uuid every device derives for it (sync plan step 3d), so two devices
+ * that each make March of a series hold the same row. Statements get theirs in `StatementDao.insert`,
+ * budgets in `Budget.toEntity`.
+ *
+ * A row made again for a slot whose old row became a tombstone takes the tombstone's uuid over: the
+ * tombstone is removed and the new row's clocks are newer, so on every device the row comes back.
+ * A uuid a live row already holds is never given twice (the DAO write is guarded).
+ */
+internal class SyncIdentity(private val db: FinovaDatabase) {
+
+    /** An installment gets (parent, number); a recurring month gets (series, month). */
+    suspend fun assignTransaction(id: Long, row: Transaction) {
+        val parentId = row.parentTransactionId ?: return
+        if (parentId == id) return
+        val parentUuid = db.transactions().uuidOf(parentId) ?: return
+        val uuid = row.installmentNumber?.let { DeterministicIdentity.installment(parentUuid, it) }
+            ?: DeterministicIdentity.recurringInstance(parentUuid, row.slot)
+        db.withTransaction {
+            SyncFieldClocks.dropTombstone(db.openHelper.writableDatabase, "transactions", uuid, id)
+            db.transactions().setUuid(id, uuid)
+        }
+    }
+
+    suspend fun assignTransactions(ids: List<Long>, rows: List<Transaction>) =
+        ids.zip(rows).forEach { (id, row) -> assignTransaction(id, row) }
+
+    /** A month of an allocation series gets (series, month). */
+    suspend fun assignAllocations(ids: List<Long>, rows: List<AllocationRow>) {
+        val dao = db.allocations()
+        ids.zip(rows).forEach { (id, row) ->
+            val parentId = row.parentId ?: return@forEach
+            val parentUuid = dao.uuidOf(parentId) ?: return@forEach
+            val uuid = DeterministicIdentity.allocationInstance(parentUuid, row.month)
+            db.withTransaction {
+                SyncFieldClocks.dropTombstone(db.openHelper.writableDatabase, "budget_allocations", uuid, id)
+                dao.setUuid(id, uuid)
+            }
+        }
+    }
+}

@@ -1152,4 +1152,35 @@
     <string name="icons_group_money">Dinheiro</string>
     <string name="icons_group_fun">Lazer</string>
     <string name="icons_group_other">Outros</string>
+    <!-- Backups (cloud sync plan step 2) -->
+    <string name="settings_backups_title">Backups</string>
+    <string name="backups_title">Backups</string>
+    <string name="backups_backup_now">Fazer backup agora</string>
+    <string name="backups_section_list">Backups salvos</string>
+    <string name="backups_empty">Nenhum backup ainda.</string>
+    <string name="backups_footer">Os backups ficam neste aparelho. Use Compartilhar para guardar uma cópia no Drive, no Arquivos ou no computador.</string>
+    <string name="backups_reason_manual">Seu backup</string>
+    <string name="backups_reason_pre_restore">Antes de restaurar</string>
+    <string name="backups_reason_imported">Arquivo importado</string>
+    <string name="backups_reason_other">Backup automático</string>
+    <string name="backups_action_restore">Restaurar</string>
+    <string name="backups_action_share">Compartilhar</string>
+    <string name="backups_action_import">Importar arquivo de backup</string>
+    <string name="backups_restore_title">Restaurar este backup?</string>
+    <string name="backups_restore_message">Seus dados atuais são salvos como backup antes, então você pode voltar. O app reinicia para terminar a restauração.</string>
+    <string name="backups_pending">Uma restauração está esperando. Feche o app e abra de novo para terminar.</string>
+    <string name="backups_pending_cancel">Cancelar restauração</string>
+    <string name="backups_done_title">Backup salvo</string>
+    <string name="backups_failed">Não foi possível fazer o backup.</string>
+    <string name="backups_import_failed">Este arquivo não é um backup deste app, ou está danificado.</string>
+    <string name="backups_import_newer">Este backup foi feito por uma versão mais nova do app. Atualize o app antes.</string>
+    <string name="backups_restored_title">Backup restaurado</string>
+    <string name="backups_restored_message">Seus dados de antes da restauração foram salvos como backup em Ajustes → Backups.</string>
+    <string name="backups_restore_failed_title">A restauração não foi feita</string>
+    <string name="backups_restore_failed_message">Nada mudou. Seus dados estão como antes.</string>
+    <plurals name="backups_count">
+        <item quantity="one">%d transação</item>
+        <item quantity="many">%d transações</item>
+        <item quantity="other">%d transações</item>
+    </plurals>
 </resources>

@@ -50,6 +50,7 @@ internal fun CreditCardEntity.toModel() = CreditCard(
     color = CardColor.fromKey(cardColor),
     isDefault = isDefault,
     isDeleted = isDeleted,
+    uuid = uuid,
 )
 
 internal fun CreditCard.toEntity(createdAt: Long = System.currentTimeMillis()) = CreditCardEntity(
@@ -65,6 +66,7 @@ internal fun CreditCard.toEntity(createdAt: Long = System.currentTimeMillis()) =
     isDefault = isDefault,
     createdAt = createdAt,
     updatedAt = System.currentTimeMillis(),
+    uuid = uuid.takeIf { id != 0L },
 )
 
 internal fun CreditCardStatement.toEntity() = StatementEntity(
@@ -77,6 +79,7 @@ internal fun CreditCardStatement.toEntity() = StatementEntity(
     paidDate = paidDate,
     paidAmount = paidAmount,
     isDatesOverridden = isDatesOverridden,
+    uuid = uuid.takeIf { id != 0L },
 )
 
 internal fun StatementEntity.toModel() = CreditCardStatement(
@@ -89,4 +92,5 @@ internal fun StatementEntity.toModel() = CreditCardStatement(
     paidDate = paidDate,
     paidAmount = paidAmount,
     isDatesOverridden = isDatesOverridden,
+    uuid = uuid,
 )

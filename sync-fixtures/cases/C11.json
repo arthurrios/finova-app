@@ -1,0 +1,134 @@
+{
+  "case": "C11",
+  "title": "Restore to all devices: restored rows win, newer rows stay",
+  "devices": {
+    "A": {
+      "account": "acct-x",
+      "synced": true
+    },
+    "B": {
+      "account": "acct-x",
+      "synced": true
+    }
+  },
+  "cloudAccount": "acct-x",
+  "shared": [
+    {
+      "t": "transactions",
+      "id": "R1",
+      "v": {
+        "amount": 100
+      }
+    },
+    {
+      "t": "transactions",
+      "id": "R2",
+      "v": {
+        "amount": 200
+      }
+    }
+  ],
+  "steps": [
+    {
+      "op": "backup",
+      "on": "A",
+      "name": "b1"
+    },
+    {
+      "op": "edit",
+      "on": "B",
+      "t": "transactions",
+      "id": "R1",
+      "set": {
+        "amount": 999
+      }
+    },
+    {
+      "op": "insert",
+      "on": "B",
+      "t": "transactions",
+      "id": "R4",
+      "v": {
+        "amount": 4
+      }
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "check",
+      "expect": [
+        {
+          "on": "A",
+          "t": "transactions",
+          "id": "R1",
+          "v": {
+            "amount": 999
+          }
+        }
+      ]
+    },
+    {
+      "op": "restoreAll",
+      "on": "A",
+      "name": "b1"
+    },
+    {
+      "op": "sync",
+      "on": "A"
+    },
+    {
+      "op": "sync",
+      "on": "B"
+    }
+  ],
+  "expect": [
+    {
+      "on": "A",
+      "t": "transactions",
+      "id": "R1",
+      "v": {
+        "amount": 100
+      }
+    },
+    {
+      "on": "B",
+      "t": "transactions",
+      "id": "R1",
+      "v": {
+        "amount": 100
+      }
+    },
+    {
+      "on": "cloud",
+      "t": "transactions",
+      "id": "R1",
+      "v": {
+        "amount": 100
+      }
+    },
+    {
+      "on": "A",
+      "t": "transactions",
+      "id": "R4",
+      "v": {
+        "amount": 4
+      },
+      "deleted": false
+    },
+    {
+      "on": "B",
+      "t": "transactions",
+      "id": "R4",
+      "v": {
+        "amount": 4
+      },
+      "deleted": false
+    }
+  ]
+}

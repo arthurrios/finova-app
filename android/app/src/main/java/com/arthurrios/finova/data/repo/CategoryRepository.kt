@@ -2,6 +2,7 @@ package com.arthurrios.finova.data.repo
 
 import com.arthurrios.finova.data.db.CategoryEntity
 import com.arthurrios.finova.data.db.FinovaDatabase
+import com.arthurrios.finova.data.db.SyncFieldClocks
 import com.arthurrios.finova.domain.model.BuiltInCategory
 import com.arthurrios.finova.domain.model.CategoryCatalog
 import com.arthurrios.finova.domain.model.CategoryEntry
@@ -42,16 +43,18 @@ class CategoryRepository(
     }
 
     /** `INSERT OR IGNORE`: safe on every launch, never undoes a rename, a hide or a new order. */
+    /** A fresh seed gets the oldest sync clock ([SyncFieldClocks.markSeeded]), as on iOS. */
     suspend fun ensureBuiltIns() {
         val stamp = now()
-        dao.insertIfMissing(
-            BuiltInCategory.entries.mapIndexed { index, builtIn ->
-                CategoryEntity(
-                    key = builtIn.key, uuid = "builtin." + builtIn.key, sortOrder = index,
-                    createdAt = stamp, updatedAt = stamp,
-                )
-            },
-        )
+        val rows = BuiltInCategory.entries.mapIndexed { index, builtIn ->
+            CategoryEntity(
+                key = builtIn.key, uuid = "builtin." + builtIn.key, sortOrder = index,
+                createdAt = stamp, updatedAt = stamp,
+            )
+        }
+        val ids = dao.insertIfMissing(rows)
+        val seeded = rows.zip(ids).filter { (_, id) -> id != -1L }.map { (row, _) -> row.uuid }
+        if (seeded.isNotEmpty()) SyncFieldClocks.markSeeded(db.openHelper.writableDatabase, "categories", seeded)
     }
 
     /**

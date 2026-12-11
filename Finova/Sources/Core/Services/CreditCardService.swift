@@ -523,6 +523,14 @@ class CreditCardService {
         do {
             let count = try DBHelper.shared.getTransactionCountForStatement(statementId: statementId)
             if count == 0 {
+                // The guard above only knows the old CloudKit sync. A statement the new sync knows,
+                // or any statement while the first download runs, may be empty only because its
+                // rows have not arrived: deleting it would send the delete to every device (real
+                // two-device run, 2026-12-11: a Mac missing 12 installments deleted their 12
+                // statements and the phone lost them too).
+                if LegacySyncState.isFirstDownloadRunning || stmtRepo.isKnownToSync(statementId) {
+                    return
+                }
                 StatementNotificationManager.shared.cancelNotifications(for: statementId)
                 _ = stmtRepo.deleteStatement(statementId: statementId)
             } else {

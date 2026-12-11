@@ -165,6 +165,14 @@ extension WalletService {
     var doomed: [String] = []
     for item in plan where item.rewrite {
       let part = item.part
+      // Same part, same day: only the income's rate moved (the USD reprice at launch). Its legs are
+      // updated where they are. A new transfer here gave every reprice new rows, and two devices
+      // that both repriced before syncing each sent their own copy: the part counted twice.
+      if let uuid = part.transferUuid, !moved, savedParts.contains(where: { $0.transferUuid == uuid && $0 == part }),
+         try repriceInPlace(transferUuid: uuid, mainMinor: item.mainMinor, receivedMinor: item.receivedMinor,
+                            walletUuid: part.walletUuid, breakdown: item.breakdown) {
+        continue
+      }
       _ = try transfer(
         from: .main, to: .wallet(part.walletUuid), sentMinor: item.mainMinor, receivedMinor: item.receivedMinor,
         date: date, marketRateMicros: item.breakdown?.marketRateMicros,
@@ -180,6 +188,37 @@ extension WalletService {
       if let uuid = old.transferUuid { doomed.append(uuid) }
     }
     return doomed
+  }
+
+  /// Writes new amounts onto a part's existing legs (both in one DB transaction). False when the
+  /// legs are not there, so the caller writes a new transfer as before.
+  private func repriceInPlace(transferUuid: String, mainMinor: Int, receivedMinor: Int, walletUuid: String,
+                              breakdown: WalletCostBreakdown?) throws -> Bool {
+    guard mainLeg(transferUuid: transferUuid) != nil,
+          !db.queryRows("SELECT 1 AS k FROM WalletEntries WHERE transfer_uuid = ? AND is_deleted = 0 LIMIT 1;",
+                        [transferUuid]).isEmpty,
+          let wallet = wallet(uuid: walletUuid) else { return false }
+    let rate = FxMath.impliedRateMicros(
+      typedAmount: mainMinor, fxAmount: receivedMinor,
+      fxDigits: CurrencyUtils.fractionDigits(for: wallet.currency),
+      baseDigits: CurrencyUtils.fractionDigits(for: mainCurrency))
+    try db.inTransaction {
+      guard db.runStatement("""
+        UPDATE Transactions SET amount = ?
+         WHERE wallet_transfer_uuid = ? AND (is_deleted IS NULL OR is_deleted = 0) AND amount IS NOT ?;
+        """, [mainMinor, transferUuid, mainMinor]),
+            db.runStatement("""
+        UPDATE WalletEntries SET amount_minor = ?, counter_amount_minor = ?, rate_micros = ?,
+               market_rate_micros = COALESCE(?, market_rate_micros), fee_main_minor = ?, iof_main_minor = ?,
+               updated_at = ?, sync_status = 'pending'
+         WHERE transfer_uuid = ? AND is_deleted = 0;
+        """, [receivedMinor, mainMinor, rate, breakdown?.marketRateMicros, breakdown?.feeMainMinor,
+              breakdown?.iofMainMinor, nowEpochValue, transferUuid])
+      else { throw WalletError.writeFailed }
+    }
+    TransactionRepository.invalidateCache()
+    notifyChanged(mainLedger: true)
+    return true
   }
 
   /// Removes several transfers (both legs) with one ledger delete: one notification cancel, one

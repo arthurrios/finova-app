@@ -241,5 +241,30 @@ object DeterministicIdentity {
         return "${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}"
     }
 
+    // ---- Generated rows and rows with a natural key (sync plan step 3d) -------------------------
+    // The same names as iOS DeterministicIdentity, so both apps derive the same uuid for the same
+    // logical row. A month in a name is `yyyymm`, never a time-zone-dependent anchor.
+
+    fun monthKey(month: java.time.YearMonth): Int = month.year * 100 + month.monthValue
+
+    /** One recurring month per (series, month). */
+    fun recurringInstance(parentUuid: String, slot: java.time.YearMonth): String =
+        v5("txinstance|$parentUuid|${monthKey(slot)}")
+
+    /** One installment per (purchase, number). */
+    fun installment(parentUuid: String, number: Int): String = v5("installment|$parentUuid|$number")
+
+    /** One allocation month per (series, month). */
+    fun allocationInstance(parentUuid: String, month: java.time.YearMonth): String =
+        v5("allocinstance|$parentUuid|${monthKey(month)}")
+
+    /** One statement per (card, closing month). */
+    fun statement(cardUuid: String, closingMonth: java.time.YearMonth): String =
+        v5("statement|$cardUuid|${monthKey(closingMonth)}")
+
+    /** One budget per (account, shared group, month). Android has no groups: the group is "". */
+    fun budget(accountId: String, sharedGroupId: String, month: java.time.YearMonth): String =
+        v5("budget|$accountId|$sharedGroupId|${monthKey(month)}")
+
     fun sha256(data: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
 }

@@ -42,6 +42,7 @@ android {
         // Kept in step with the iOS feature line this build ports (release/v1.6.0).
         versionCode = 14
         versionName = "2.0.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Ads: Google's test ids by default (they show "Test Ad" and never pay). See the top of file.
         manifestPlaceholders["admobAppId"] = admobTestAppId
@@ -89,6 +90,11 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // The exported Room schemas, so a device test can build an old database (SyncMigrationDeviceTest).
+    sourceSets {
+        getByName("androidTest") { assets.srcDirs(files("$projectDir/schemas")) }
+    }
 }
 
 kotlin {
@@ -135,6 +141,9 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    // Device tests for code that needs real SQLite (backups).
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }
 
 // PDF import tests: pdfbox-android reads its fonts and glyph lists from the AAR's assets, which a

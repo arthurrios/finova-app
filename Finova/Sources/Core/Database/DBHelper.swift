@@ -27,11 +27,19 @@ class DBHelper {
     /// Only tests pass a value, so they can stand up genuinely independent "devices".
     private let overridePath: URL?
 
+    /// The id this database stamps into its sync clocks (`SyncDeviceId`). Tests give each
+    /// simulated device its own; the app uses the Keychain id of this install.
+    private(set) var syncDeviceId: String
+
     /// Serial queue to ensure thread-safe database access
     private let dbQueue = DispatchQueue(label: "com.finova.dbhelper", qos: .userInitiated)
 
     private init() {
         self.overridePath = nil
+        self.syncDeviceId = SyncDeviceId.current()
+        // A restore the user chose is applied here, before the file is opened, so no connection
+        // ever sees the swap. It saves the current database as a "pre-restore" backup first.
+        BackupService.shared.applyPendingRestoreIfNeeded()
         initializeDatabase()
     }
 
@@ -41,8 +49,9 @@ class DBHelper {
     /// `DBHelper` was a singleton on one fixed file, so both "devices" in the cross-device tests
     /// read and wrote the SAME database as the SAME user — which is why `testCreateOnA_SyncToB`
     /// passed: the row had never left. Those tests would pass with sync entirely disabled.
-    init(path: URL) {
+    init(path: URL, syncDeviceId: String? = nil) {
         self.overridePath = path
+        self.syncDeviceId = syncDeviceId.flatMap { SyncDeviceId.isValid($0) ? $0 : nil } ?? SyncDeviceId.random()
         initializeDatabase()
     }
 
@@ -114,6 +123,10 @@ class DBHelper {
             // After the CREATE above: on a fresh install the table does not exist any earlier.
             try? migrateImportRowsAddedColumn()
             createImportMatchedRowsTable()
+            migrateSplitOfTransactionUuid()
+            // Last: the steps above may rebuild a table, and a rebuild drops its triggers.
+            installSyncFieldClocks()
+            rekeyNaturalKeyRowsIfNeeded()
             //            print("✅ Database initialized successfully")
         } catch {
             //            print("⚠️ Database initialization failed: \(error)")
@@ -153,7 +166,9 @@ class DBHelper {
         // generation, allocation CRUD), and two threads interleaving BEGIN/COMMIT on this single
         // shared connection would nest incorrectly and commit each other's work. Recursive so a
         // nested inTransaction on the SAME thread just runs inline.
+        Self.noteWaiter(+1)
         Self.transactionLock.lock()
+        Self.noteWaiter(-1)
         defer { Self.transactionLock.unlock() }
 
         // sqlite3_get_autocommit == 0 means a transaction is already active.
@@ -172,6 +187,29 @@ class DBHelper {
     }
 
     private static let transactionLock = NSRecursiveLock()
+
+    /// Threads waiting for `transactionLock` now. The lock is not fair: a thread that writes in
+    /// many short transactions (a sync download) takes it back before a waiting UI write wakes up.
+    private static var waitingWriters = 0
+    private static let waitingWritersLock = NSLock()
+
+    private static func noteWaiter(_ change: Int) {
+        waitingWritersLock.lock(); waitingWriters += change; waitingWritersLock.unlock()
+    }
+
+    /// Between two transactions of a long job: lets every thread that waits for the database have
+    /// its turn first (at most `limit` seconds). Does nothing inside an open transaction.
+    func yieldToWaitingWriters(limit: TimeInterval = 0.05) {
+        guard let db, sqlite3_get_autocommit(db) != 0 else { return }
+        let deadline = Date().addingTimeInterval(limit)
+        while Date() < deadline {
+            Self.waitingWritersLock.lock()
+            let waiting = Self.waitingWriters
+            Self.waitingWritersLock.unlock()
+            if waiting == 0 { return }
+            usleep(500)
+        }
+    }
     
     private func createBudgetsTable() throws {
         let createTableQuery = """
@@ -206,7 +244,18 @@ class DBHelper {
         }
 
         let uid = UIDUserDefaultsManager.shared.currentUserUID
-        let insertQuery = "INSERT INTO Budgets (month_date, amount, user_id, ck_modified_at, updated_at, created_by_uid, shared_group_id) VALUES (?, ?, ?, ?, ?, ?, ?);"
+
+        // A deleted budget for this month is a tombstone that still holds the month's unique key,
+        // so setting the month again brings that row back instead of inserting a second one.
+        let nowSeconds = Int(Date().timeIntervalSince1970)
+        let revived = runStatement("""
+            UPDATE Budgets SET amount = ?, is_deleted = 0, sync_status = 'pending', updated_at = ?, ck_modified_at = ?
+             WHERE month_date = ? AND COALESCE(user_id, '') = ? AND COALESCE(shared_group_id, '') = ?
+               AND is_deleted = 1;
+            """, [amount, nowSeconds, nowSeconds, monthDate, uid ?? "", sharedGroupId ?? ""])
+        if revived && lastChangeCount > 0 { return }
+
+        let insertQuery = "INSERT INTO Budgets (month_date, amount, user_id, ck_modified_at, updated_at, created_by_uid, shared_group_id, uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?);"
         var statement: OpaquePointer?
 
         guard sqlite3_prepare_v2(db, insertQuery, -1, &statement, nil) == SQLITE_OK else {
@@ -236,6 +285,12 @@ class DBHelper {
         } else {
             sqlite3_bind_null(statement, 7)
         }
+        let derivedUuid = DeterministicIdentity.budget(
+            userId: uid ?? "", sharedGroupId: sharedGroupId ?? "", monthDate: monthDate)
+        // The derived uuid is held only if another month got it (a row keyed before the month key
+        // was zone-stable). The save must still work: this month then keeps a random uuid.
+        let uuid = uuidIsHeld(derivedUuid, in: "Budgets") ? UUID().uuidString : derivedUuid
+        sqlite3_bind_text(statement, 8, uuid, -1, SQLITE_TRANSIENT)
 
         guard sqlite3_step(statement) == SQLITE_DONE else {
             let msg = String(cString: sqlite3_errmsg(db))
@@ -321,7 +376,7 @@ class DBHelper {
             return false
         }
         
-        let existsQuery = "SELECT COUNT(*) FROM Budgets WHERE month_date = ?;"
+        let existsQuery = "SELECT COUNT(*) FROM Budgets WHERE month_date = ? AND (is_deleted IS NULL OR is_deleted = 0);"
         var statement: OpaquePointer?
         
         guard sqlite3_prepare_v2(db, existsQuery, -1, &statement, nil) == SQLITE_OK else {
@@ -349,7 +404,7 @@ class DBHelper {
         }
 
         if let uid = UIDUserDefaultsManager.shared.currentUserUID {
-            let deleteQuery = "DELETE FROM Budgets WHERE month_date = ? AND user_id = ?;"
+            let deleteQuery = "UPDATE Budgets SET is_deleted = 1, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE month_date = ? AND user_id = ?;"
             var statement: OpaquePointer?
             guard sqlite3_prepare_v2(db, deleteQuery, -1, &statement, nil) == SQLITE_OK else {
                 let msg = String(cString: sqlite3_errmsg(db))
@@ -363,7 +418,7 @@ class DBHelper {
                 throw DBError.stepFailed(message: msg)
             }
         } else {
-            let deleteQuery = "DELETE FROM Budgets WHERE month_date = ?;"
+            let deleteQuery = "UPDATE Budgets SET is_deleted = 1, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE month_date = ?;"
             var statement: OpaquePointer?
             guard sqlite3_prepare_v2(db, deleteQuery, -1, &statement, nil) == SQLITE_OK else {
                 let msg = String(cString: sqlite3_errmsg(db))
@@ -831,23 +886,28 @@ class DBHelper {
         )
     }
 
+    /// Deletes a transaction by leaving a tombstone (`is_deleted = 1`), never by removing the row.
+    ///
+    /// Sync plan step 3b: a removed row can not carry its delete to other devices, nor an edit that
+    /// arrives for it later, and the user could not bring it back. Every read hides tombstones.
     func deleteTransaction(id: Int) throws {
         guard isInitialized else {
             logWarning("Database not initialized, skipping transaction delete")
             return
         }
-        
-        let deleteTransactionQuery = "DELETE FROM Transactions WHERE id = ?;"
+
+        let deleteTransactionQuery = "UPDATE Transactions SET is_deleted = 1, updated_at = ?2 WHERE id = ?1;"
         var statement: OpaquePointer?
-        
+
         guard sqlite3_prepare_v2(db, deleteTransactionQuery, -1, &statement, nil) == SQLITE_OK else {
             let msg = String(cString: sqlite3_errmsg(db))
             throw DBError.prepareFailed(message: msg)
         }
-        
+
         defer { sqlite3_finalize(statement) }
-        
+
         sqlite3_bind_int64(statement, 1, Int64(id))
+        sqlite3_bind_int64(statement, 2, Int64(Date().timeIntervalSince1970))
         
         guard sqlite3_step(statement) == SQLITE_DONE else {
             let msg = String(cString: sqlite3_errmsg(db))
@@ -1901,7 +1961,7 @@ class DBHelper {
     
     func deleteStatement(statementId: Int) throws {
         guard isInitialized else { return }
-        let query = "DELETE FROM CreditCardStatements WHERE id = ?;"
+        let query = "UPDATE CreditCardStatements SET is_deleted = 1, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?;"
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, query, -1, &statement, nil) == SQLITE_OK else {
             let msg = String(cString: sqlite3_errmsg(db))
@@ -2564,6 +2624,7 @@ class DBHelper {
         let query = """
             SELECT COUNT(*) FROM Transactions
             WHERE statement_id = ? AND is_credit_card_statement = 0
+            AND (is_deleted IS NULL OR is_deleted = 0)
             AND NOT (COALESCE(has_installments, 0) = 1 AND parent_transaction_id IS NULL)
             AND NOT (COALESCE(is_recurring, 0) = 1 AND parent_transaction_id IS NULL);
             """
@@ -3106,6 +3167,243 @@ class DBHelper {
     /// Deliberately only fills NULLs. It must never overwrite an existing uuid pointer: the local
     /// integer is routinely rewritten by repair passes, and letting a scrambled integer clobber a
     /// good uuid would destroy the very identity this design depends on. Call on the PUSH path only.
+    /// Repeat rows whose parent pointer names a row that does not exist here (a series whose first
+    /// row an old build deleted or re-created). Only the local integer says they belong to a series,
+    /// and it means nothing on another device: there the row arrives with no parent, looks like the
+    /// start of a series, and that device makes every month again (real-device run 5, 2026-12-10:
+    /// a Mac made ~1,100 copies of the phone's months). Run before sending, so every device reads
+    /// the same thing:
+    ///
+    /// The rule: nothing this device shows or makes may change. Each step keeps what the generator
+    /// here already does (`materializeMissingOccurrences`) and writes it in a form that travels.
+    ///
+    /// 1. A row other rows still point to (a series head whose own pointer is dead): the generator
+    ///    here does not take it for a series, so it makes no months. It loses the dead pointer and
+    ///    stops being recurring; its months keep pointing to it. Without this the other device
+    ///    took it for a live series and filled every month again.
+    /// 2. A row that matches a live series (same account, ledger, title, category, type and day,
+    ///    started on or before it) joins that series. Here it already blocked that month for the
+    ///    series (same fingerprint), so the series makes the same months as before.
+    /// 3. Any other row becomes a one-off row. No live series here matches it, so nothing changes;
+    ///    it just stops another device from taking it for a series.
+    ///
+    /// Installments whose parent id points at a row this device does not hold, with no parent uuid.
+    ///
+    /// Here such a row still has a parent id, so it counts as an installment on its statement. The
+    /// link can not travel (no uuid), so on another device it arrives with no parent, looks like a
+    /// series header, and is left out of the statements and the balance (real two-device run,
+    /// 2026-12-11: R$ 1,409.71 apart, from 23 such rows on 3 purchases).
+    ///
+    /// Each purchase (same dead id) joins its header again: a live header with the same title (plain
+    /// or with " - Installment Parent"), installment count and type, holding none of these numbers.
+    /// Only when exactly one qualifies. With none, a header is made as the add screen makes it: zero
+    /// amount, so totals do not move. Its uuid comes from the purchase's first installment, so two
+    /// devices repairing the same purchase make the same header. Personal rows only.
+    @discardableResult
+    func relinkOrphanInstallments(userId: String) -> (linked: Int, headersMade: Int) {
+        guard isInitialized else { return (0, 0) }
+        let groups = queryRows("""
+            SELECT c.parent_transaction_id AS dead, c.title AS title, c.total_installments AS m,
+                   c.type AS type, c.category AS category, MAX(c.amount) AS amount,
+                   group_concat(c.installment_number) AS numbers,
+                   (SELECT f.uuid FROM Transactions f WHERE f.parent_transaction_id = c.parent_transaction_id
+                      AND (f.is_deleted IS NULL OR f.is_deleted = 0) AND f.user_id IS c.user_id
+                    ORDER BY f.installment_number, f.uuid LIMIT 1) AS first_uuid,
+                   (SELECT f.date FROM Transactions f WHERE f.parent_transaction_id = c.parent_transaction_id
+                      AND (f.is_deleted IS NULL OR f.is_deleted = 0) AND f.user_id IS c.user_id
+                    ORDER BY f.installment_number, f.uuid LIMIT 1) AS first_date,
+                   MIN(c.installment_number) AS first_number
+              FROM Transactions c
+             WHERE (c.is_deleted IS NULL OR c.is_deleted = 0) AND c.user_id IS ? AND c.shared_group_id IS NULL
+               AND c.has_installments = 1 AND c.installment_number IS NOT NULL AND c.total_installments IS NOT NULL
+               AND c.parent_transaction_id IS NOT NULL AND c.parent_transaction_id <> c.id
+               AND c.parent_transaction_uuid IS NULL
+               AND NOT EXISTS (SELECT 1 FROM Transactions x WHERE x.id = c.parent_transaction_id)
+             GROUP BY c.parent_transaction_id, c.title, c.total_installments, c.type;
+            """, [userId])
+        var linked = 0
+        var made = 0
+        for g in groups {
+            guard let dead = g["dead"] as? Int, let title = g["title"] as? String, let m = g["m"] as? Int,
+                  let type = g["type"] as? String, let firstUuid = g["first_uuid"] as? String else { continue }
+            let numbers = ((g["numbers"] as? String) ?? "").split(separator: ",").compactMap { Int($0) }
+            guard !numbers.isEmpty, Set(numbers).count == numbers.count else {
+                logWarning("[Series] Installments '\(title)': a number appears twice, left alone")
+                continue
+            }
+            let inList = numbers.map(String.init).joined(separator: ",")
+            let heads = queryRows("""
+                SELECT h.id AS id FROM Transactions h
+                 WHERE (h.is_deleted IS NULL OR h.is_deleted = 0) AND h.user_id IS ? AND h.shared_group_id IS NULL
+                   AND h.has_installments = 1 AND h.installment_number IS NULL
+                   AND (h.parent_transaction_id IS NULL OR h.parent_transaction_id = h.id)
+                   AND (h.title = ? OR h.title = ?) AND h.total_installments = ? AND h.type = ?
+                   AND NOT EXISTS (SELECT 1 FROM Transactions k WHERE k.parent_transaction_id = h.id AND k.id <> h.id
+                                     AND (k.is_deleted IS NULL OR k.is_deleted = 0)
+                                     AND k.installment_number IN (\(inList)));
+                """, [userId, title, "\(title) - Installment Parent", m, type]).compactMap { $0["id"] as? Int }
+            var headId: Int?
+            if heads.count == 1 {
+                headId = heads[0]
+            } else if heads.isEmpty {
+                let uuid = Self.derivedUuid(from: firstUuid, salt: "installment-header")
+                if let existing = queryRows("SELECT id FROM Transactions WHERE uuid = ?;", [uuid]).first?["id"] as? Int {
+                    headId = existing
+                } else {
+                    let firstDate = Date(timeIntervalSince1970: TimeInterval(g["first_date"] as? Int ?? 0))
+                    let back = -((g["first_number"] as? Int ?? 1) - 1)
+                    let start = Calendar.current.date(byAdding: .month, value: back, to: firstDate) ?? firstDate
+                    let now = Int(Date().timeIntervalSince1970)
+                    runStatement("""
+                        INSERT INTO Transactions (title, category, type, amount, date, budget_month_date,
+                            is_recurring, has_installments, total_installments, original_amount,
+                            is_credit_card_statement, user_id, is_deleted, uuid, ck_record_id,
+                            sync_status, updated_at, ck_modified_at)
+                        VALUES (?, ?, ?, 0, ?, ?, 0, 1, ?, ?, 0, ?, 0, ?, ?, 'pending', ?, ?);
+                        """, ["\(title) - Installment Parent", g["category"] as? String ?? "", type,
+                              Int(start.timeIntervalSince1970), start.monthAnchor, m,
+                              (g["amount"] as? Int ?? 0) * m, userId, uuid, "transaction-\(uuid)", now, now])
+                    headId = queryRows("SELECT id FROM Transactions WHERE uuid = ?;", [uuid]).first?["id"] as? Int
+                    if headId != nil { made += 1 }
+                }
+            } else {
+                logWarning("[Series] Installments '\(title)': \(heads.count) headers fit, left alone")
+            }
+            guard let head = headId else { continue }
+            linked += executeSyncUpdateCount("""
+                UPDATE Transactions SET parent_transaction_id = \(head),
+                       parent_transaction_uuid = (SELECT x.uuid FROM Transactions x WHERE x.id = \(head))
+                 WHERE parent_transaction_id = \(dead) AND parent_transaction_uuid IS NULL
+                   AND user_id IS ? AND shared_group_id IS NULL
+                   AND has_installments = 1 AND installment_number IS NOT NULL AND title = ?
+                   AND total_installments = \(m) AND (is_deleted IS NULL OR is_deleted = 0);
+                """, textBindings: [userId, title])
+        }
+        if linked > 0 {
+            logWarning("[Series] Installments with a dead parent: \(linked) row(s) joined a header, \(made) header(s) made")
+            TransactionRepository.invalidateCache()
+        }
+        return (linked, made)
+    }
+
+    /// A uuid that every device computes the same from `source` (FNV-1a over source + salt).
+    static func derivedUuid(from source: String, salt: String) -> String {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        for half in 0..<2 {
+            var hash: UInt64 = 0xcbf29ce484222325
+            for byte in Array("\(half)|\(salt)|\(source)".utf8) {
+                hash ^= UInt64(byte)
+                hash = hash &* 0x100000001b3
+            }
+            for i in 0..<8 { bytes[half * 8 + i] = UInt8((hash >> (UInt64(i) * 8)) & 0xff) }
+        }
+        bytes[6] = (bytes[6] & 0x0f) | 0x50
+        bytes[8] = (bytes[8] & 0x3f) | 0x80
+        let u = bytes
+        return UUID(uuid: (u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7],
+                           u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15])).uuidString
+    }
+
+    /// Installment rows are left alone here: `relinkOrphanInstallments` handles them.
+    @discardableResult
+    func repairDanglingSeriesLinks(userId: String) -> (heads: Int, adopted: Int, detached: Int) {
+        guard isInitialized else { return (0, 0, 0) }
+        let live = "(c.is_deleted IS NULL OR c.is_deleted = 0)"
+        let dangling = """
+            c.parent_transaction_id IS NOT NULL AND c.parent_transaction_id <> c.id
+            AND c.parent_transaction_uuid IS NULL
+            AND NOT EXISTS (SELECT 1 FROM Transactions x WHERE x.id = c.parent_transaction_id)
+            """
+        let day = { (t: String) in "strftime('%d', COALESCE(\(t).unadjusted_date, \(t).date), 'unixepoch', 'localtime')" }
+        let start = { (t: String) in "COALESCE(\(t).series_period, \(t).budget_month_date)" }
+
+        // 1. Series heads with a dead pointer of their own.
+        let heads = queryRows("""
+            SELECT c.id AS id FROM Transactions c
+             WHERE \(live) AND c.user_id IS ? AND \(dangling)
+               AND EXISTS (SELECT 1 FROM Transactions k WHERE k.parent_transaction_id = c.id AND k.id <> c.id
+                             AND (k.is_deleted IS NULL OR k.is_deleted = 0));
+            """, [userId]).compactMap { $0["id"] as? Int }
+        for id in heads {
+            runStatement("UPDATE Transactions SET parent_transaction_id = NULL, is_recurring = 0 WHERE id = ?;", [id])
+        }
+
+        // 2. Rows that match a live series join it (the latest series that started by then).
+        let pairs = queryRows("""
+            SELECT c.id AS cid, (
+                SELECT p.id FROM Transactions p
+                 WHERE (p.is_deleted IS NULL OR p.is_deleted = 0) AND p.id <> c.id AND p.is_recurring = 1
+                   AND (p.parent_transaction_id IS NULL OR p.parent_transaction_id = p.id)
+                   AND p.user_id IS c.user_id AND IFNULL(p.shared_group_id, '') = IFNULL(c.shared_group_id, '')
+                   AND p.title = c.title AND p.category = c.category AND p.type = c.type
+                   AND \(day("p")) = \(day("c")) AND \(start("p")) <= \(start("c"))
+                 ORDER BY \(start("p")) DESC LIMIT 1) AS pid
+              FROM Transactions c
+             WHERE \(live) AND c.user_id IS ? AND \(dangling) AND c.installment_number IS NULL;
+            """, [userId])
+        // Only into a month the series does not fill yet. RecurringDuplicateCleanup keeps ONE live row
+        // per (series, month) and removes the others, so adopting into a filled month deletes a real
+        // row (seen on a real copy: an old R$13,000 orphan took March 2028 and the real R$20,000 row
+        // was removed). A row without a month is never adopted: the cleanup reads a missing month as 0,
+        // so two of them would collide too. Checked per row, so two orphans cannot take the same month.
+        var adopted = 0
+        for pair in pairs {
+            guard let cid = pair["cid"] as? Int, let pid = pair["pid"] as? Int else { continue }
+            let changed = executeSyncUpdateCount("""
+                UPDATE Transactions SET parent_transaction_id = \(pid)
+                 WHERE id = \(cid)
+                   AND COALESCE(series_period, budget_month_date) IS NOT NULL
+                   AND NOT EXISTS (
+                       -- The head's own month: TransactionLedgerService.handleRecurringTransactionDuplicates
+                       -- deletes any child dated in the same calendar month as its head.
+                       SELECT 1 FROM Transactions h
+                        WHERE h.id = \(pid)
+                          AND (strftime('%Y-%m', h.date, 'unixepoch', 'localtime')
+                                 = strftime('%Y-%m', Transactions.date, 'unixepoch', 'localtime')
+                               OR COALESCE(h.series_period, h.budget_month_date)
+                                 = COALESCE(Transactions.series_period, Transactions.budget_month_date)))
+                   AND NOT EXISTS (
+                       SELECT 1 FROM Transactions s
+                        WHERE s.parent_transaction_id = \(pid) AND s.id <> \(cid)
+                          AND (s.is_deleted IS NULL OR s.is_deleted = 0)
+                          AND COALESCE(s.series_period, s.budget_month_date)
+                              = COALESCE(Transactions.series_period, Transactions.budget_month_date));
+                """)
+            adopted += changed
+        }
+
+        // 3. The rest become one-off rows.
+        let rest = queryRows("""
+            SELECT c.id AS id FROM Transactions c
+             WHERE \(live) AND c.user_id IS ? AND \(dangling) AND c.installment_number IS NULL;
+            """, [userId]).compactMap { $0["id"] as? Int }
+        for id in rest {
+            runStatement("UPDATE Transactions SET parent_transaction_id = NULL, is_recurring = 0 WHERE id = ?;", [id])
+        }
+
+        if !heads.isEmpty || adopted > 0 || !rest.isEmpty {
+            logWarning("[Series] Dead parent pointers: \(heads.count) series head(s) fixed, \(adopted) row(s) rejoined their series, \(rest.count) made one-off")
+            TransactionRepository.invalidateCache()
+        }
+
+        // 4. Budget allocations, same rule. The top-up here only extends a row with no parent, so a
+        //    row whose parent is gone makes no months here. It arrived elsewhere with no parent and
+        //    still recurring, and that device extended it for years (real two-device run,
+        //    2026-12-11: 141 allocations, R$ 83,030 of budget that no device had). It loses the dead
+        //    pointer and stops recurring; a row that others point to stays their bounded head.
+        let allocations = executeSyncUpdateCount("""
+            UPDATE BudgetAllocations SET parent_allocation_id = NULL, is_recurring = 0
+             WHERE (is_deleted IS NULL OR is_deleted = 0) AND user_id IS '\(userId.replacingOccurrences(of: "'", with: "''"))'
+               AND parent_allocation_id IS NOT NULL AND parent_allocation_id <> id
+               AND parent_allocation_uuid IS NULL
+               AND NOT EXISTS (SELECT 1 FROM BudgetAllocations x WHERE x.id = BudgetAllocations.parent_allocation_id);
+            """)
+        if allocations > 0 {
+            logWarning("[Series] Dead parent pointers: \(allocations) budget allocation(s) made one-off")
+        }
+        return (heads.count, adopted, rest.count)
+    }
+
     @discardableResult
     func deriveUuidForeignKeys() -> Int {
         guard isInitialized else { return 0 }
@@ -3223,6 +3521,7 @@ class DBHelper {
                 .dropFirst(Self.snapshotsToKeepPerTag)
             for url in doomed {
                 try? FileManager.default.removeItem(at: url)
+                try? FileManager.default.removeItem(at: BackupService.sidecarURL(for: url))
                 logWarning("[Migration] Pruned old '\(tag)' snapshot: \(url.lastPathComponent)")
             }
         }
@@ -3571,12 +3870,62 @@ class DBHelper {
         let sql = "UPDATE " + table + " SET uuid = ? WHERE " + idColumn
             + " = ? AND ck_record_id IS NULL;"
         do {
+            // Sync plan step 3b: deletes leave tombstones, so a deleted (parent, slot) still holds its
+            // derived uuid. When the app makes that same row again (an empty statement made again,
+            // installments rebuilt by an edit), the new row takes the identity over: a local-only
+            // tombstone is removed first. The new row's clocks are newer, so on every device the
+            // same uuid comes back to life. `applying = 1`: removing it is not a user delete.
+            //
+            // Only a tombstone of the SAME slot is taken over. A uuid derived before the month key was
+            // zone-stable can sit on another month's tombstone; removing it would bring a deleted
+            // month back, so the new row keeps its random uuid instead (review of step 3b).
+            let holders = queryRows(
+                "SELECT " + idColumn + " AS hid FROM " + table + " WHERE uuid = ? AND is_deleted = 1 AND ck_record_id IS NULL AND "
+                    + idColumn + " <> ?;", [uuid, localId]).compactMap { $0["hid"] as? Int }
+            if !holders.isEmpty {
+                let slot = derivedSlot(table: table, localId: localId)
+                guard slot != nil, holders.allSatisfy({ derivedSlot(table: table, localId: $0) == slot }) else {
+                    logWarning("[Identity] Derived uuid held by another slot's tombstone in " + table + "; keeping the random uuid")
+                    return false
+                }
+                try inTransaction {
+                    runStatement("UPDATE SyncClock SET applying = 1 WHERE id = 1;", [])
+                    defer { runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", []) }
+                    runStatement(
+                        "DELETE FROM " + table + " WHERE uuid = ? AND is_deleted = 1 AND ck_record_id IS NULL AND "
+                            + idColumn + " <> ?;", [uuid, localId])
+                }
+            }
             try executeGroupWriteChecked(sql, orderedBindings: [uuid, localId])
         } catch {
             logError("[Identity] Could not assign derived uuid to " + table + ": \(error)")
             return false
         }
         return sqlite3_changes(db) > 0
+    }
+
+    /// The slot a generated row fills: (parent, installment number or month) for transactions and
+    /// allocations, (card, closing month) for statements. Months read with the zone-stable key.
+    /// Nil for a table without generated rows, or a row that is gone.
+    func derivedSlot(table: String, localId: Int) -> String? {
+        let sql: String
+        switch table {
+        case "Transactions":
+            sql = "SELECT parent_transaction_id AS p, installment_number AS n, COALESCE(series_period, budget_month_date) AS m FROM Transactions WHERE id = ?;"
+        case "BudgetAllocations":
+            sql = "SELECT parent_allocation_id AS p, NULL AS n, month_date AS m FROM BudgetAllocations WHERE id = ?;"
+        case "CreditCardStatements":
+            sql = "SELECT credit_card_id AS p, NULL AS n, closing_date AS m FROM CreditCardStatements WHERE id = ?;"
+        default:
+            return nil
+        }
+        guard let row = queryRows(sql, [localId]).first else { return nil }
+        let parent = row["p"] as? Int ?? -1
+        if let number = row["n"] as? Int { return "\(parent)|n\(number)" }
+        guard let month = row["m"] as? Int else { return "\(parent)|-" }
+        // A statement stores its closing DATE; its derived name uses that date's month anchor.
+        let anchor = table == "CreditCardStatements" ? Date(timeIntervalSince1970: TimeInterval(month)).monthAnchor : month
+        return "\(parent)|m\(DeterministicIdentity.monthKey(anchor))"
     }
 
     /// Links a local row to the inbound CloudKit record that represents the SAME logical row,
@@ -6505,6 +6854,14 @@ class DBHelper {
         return Set(rows.compactMap { $0["id"] as? Int })
     }
 
+    /// Rows the last write statement on this connection changed.
+    var lastChangeCount: Int { Int(sqlite3_changes(db)) }
+
+    /// True when a row of `table` (live or a tombstone) already holds `uuid`.
+    func uuidIsHeld(_ uuid: String, in table: String) -> Bool {
+        !queryRows("SELECT 1 AS held FROM " + table + " WHERE uuid = ? LIMIT 1;", [uuid]).isEmpty
+    }
+
     /// Runs one write statement with ordered bindings (Int, Int64, Double, Bool, String, Data, nil).
     @discardableResult
     func runStatement(_ sql: String, _ bindings: [Any?]) -> Bool {
@@ -6561,6 +6918,53 @@ class DBHelper {
             default: sqlite3_bind_null(statement, col)
             }
         }
+    }
+
+    // MARK: - Sync field clocks (plan step 3a)
+
+    /// Creates the clock tables and the clock triggers (see `SyncFieldClocks`). Runs on each launch.
+    ///
+    /// The triggers are rebuilt only when their SQL changed or one of them is missing. The device id
+    /// is written on every launch, so a database restored from a backup or copied from another
+    /// phone stamps this install's id, and `applying` goes back to 0 after a crash mid-apply.
+    private func installSyncFieldClocks() {
+        guard sqlite3_exec(db, SyncFieldClocks.createTablesSQL, nil, nil, nil) == SQLITE_OK else {
+            logError("[Sync] Could not create the clock tables: \(String(cString: sqlite3_errmsg(db)))")
+            return
+        }
+        runStatement("UPDATE SyncClock SET device = ?, applying = 0 WHERE id = 1;", [syncDeviceId])
+
+        let triggerSQL = SyncFieldClocks.tables.map { table in
+            SyncFieldClocks.triggersSQL(for: table, existingColumns: columnNames(of: table.local))
+        }.joined(separator: "\n")
+        let wantedHash = SyncFieldClocks.stableHash(triggerSQL)
+        let storedHash = queryRows("SELECT value FROM SyncState WHERE key = 'clock_triggers_hash';", [])
+            .first?["value"] as? String
+        let wantedNames = SyncFieldClocks.tables.flatMap(SyncFieldClocks.triggerNames(for:))
+        let existingNames = Set(queryRows("SELECT name FROM sqlite_master WHERE type = 'trigger';", [])
+            .compactMap { $0["name"] as? String })
+        if storedHash == wantedHash && wantedNames.allSatisfy(existingNames.contains) { return }
+
+        let sql = """
+            BEGIN IMMEDIATE;
+            \(triggerSQL)
+            INSERT OR REPLACE INTO SyncState (key, value) VALUES ('clock_triggers_hash', '\(wantedHash)');
+            COMMIT;
+            """
+        if sqlite3_exec(db, sql, nil, nil, nil) != SQLITE_OK {
+            logError("[Sync] Could not create the clock triggers: \(String(cString: sqlite3_errmsg(db)))")
+            sqlite3_exec(db, "ROLLBACK;", nil, nil, nil)
+        }
+        for table in SyncFieldClocks.tables {
+            let missing = Set(table.columns).subtracting(columnNames(of: table.local))
+            if !missing.isEmpty {
+                logError("[Sync] \(table.local) has no column \(missing.sorted()); those fields get no clock")
+            }
+        }
+    }
+
+    private func columnNames(of table: String) -> Set<String> {
+        Set(queryRows("SELECT name FROM pragma_table_info(?);", [table]).compactMap { $0["name"] as? String })
     }
 
     private func addColumnIfNotExists(table: String, column: String, definition: String) throws {
