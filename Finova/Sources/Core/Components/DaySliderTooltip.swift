@@ -29,7 +29,7 @@ class DaySliderTooltip: UIView {
   private let dayLabel: UILabel = {
     let label = UILabel()
     label.font = Fonts.textXS.font
-    label.textColor = Colors.gray100
+    label.textColor = Colors.textOnColor
     label.textAlignment = .center
     label.translatesAutoresizingMaskIntoConstraints = false
     return label
@@ -169,20 +169,20 @@ class DaySliderTooltip: UIView {
 
   private func setupFallbackEffect() {
     // Fallback for older iOS versions
-    backgroundView.backgroundColor = Colors.gray600.withAlphaComponent(0.9)
+    backgroundView.backgroundColor = Colors.OnDark.track.withAlphaComponent(0.9)
     backgroundView.layer.cornerRadius = 8
     backgroundView.layer.masksToBounds = true
 
     // Add subtle shadow
-    backgroundView.layer.shadowColor = Colors.gray700.cgColor
+    backgroundView.layer.shadowColor = UIColor.black.cgColor
     backgroundView.layer.shadowOffset = CGSize(width: 0, height: 2)
     backgroundView.layer.shadowRadius = 4
     backgroundView.layer.shadowOpacity = 0.3
 
     // Update arrow color for fallback
     if let arrowLayer = arrowView.layer.sublayers?.first as? CAShapeLayer {
-      arrowLayer.fillColor = Colors.gray600.cgColor
-      arrowLayer.strokeColor = Colors.gray600.cgColor
+      arrowLayer.fillColor = Colors.OnDark.track.cgColor
+      arrowLayer.strokeColor = Colors.OnDark.track.cgColor
     }
   }
   
@@ -193,12 +193,12 @@ class DaySliderTooltip: UIView {
     dayLabel.removeFromSuperview()
     
     // Use darker, less transparent background
-    backgroundView.backgroundColor = Colors.gray700.withAlphaComponent(0.95)
+    backgroundView.backgroundColor = Colors.inverseSurface.withAlphaComponent(0.95)
     backgroundView.layer.cornerRadius = 8
     backgroundView.layer.masksToBounds = true
     
     // Add shadow for depth
-    backgroundView.layer.shadowColor = Colors.gray700.cgColor
+    backgroundView.layer.shadowColor = UIColor.black.cgColor
     backgroundView.layer.shadowOffset = CGSize(width: 0, height: 2)
     backgroundView.layer.shadowRadius = 4
     backgroundView.layer.shadowOpacity = 0.5
@@ -220,8 +220,8 @@ class DaySliderTooltip: UIView {
     
     // Update arrow color
     if let arrowLayer = arrowView.layer.sublayers?.first as? CAShapeLayer {
-      arrowLayer.fillColor = Colors.gray700.cgColor
-      arrowLayer.strokeColor = Colors.gray700.cgColor
+      arrowLayer.fillColor = Colors.inverseSurface.cgColor(for: traitCollection)
+      arrowLayer.strokeColor = Colors.inverseSurface.cgColor(for: traitCollection)
     }
   }
 
@@ -241,8 +241,8 @@ class DaySliderTooltip: UIView {
     arrowPath.close()
 
     arrowLayer.path = arrowPath.cgPath
-    arrowLayer.fillColor = Colors.gray600.cgColor
-    arrowLayer.strokeColor = Colors.gray600.cgColor
+    arrowLayer.fillColor = Colors.OnDark.track.cgColor
+    arrowLayer.strokeColor = Colors.OnDark.track.cgColor
     arrowLayer.lineWidth = 0.5
     arrowView.layer.addSublayer(arrowLayer)
   }

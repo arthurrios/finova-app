@@ -181,7 +181,7 @@ extension NotificationHistoryViewController: UITableViewDelegate {
       completionHandler(true)
     }
     deleteAction.image = UIImage(systemName: "trash")
-    deleteAction.backgroundColor = Colors.mainRed
+    deleteAction.backgroundColor = Colors.negativeFill
 
     let configuration = UISwipeActionsConfiguration(actions: [deleteAction])
     configuration.performsFirstActionWithFullSwipe = true

@@ -33,7 +33,7 @@ final class NativeAdRowView: NativeAdView {
 
         badgeLabel.text = "ads.badge".localized
         badgeLabel.font = Fonts.title2XS.font
-        badgeLabel.textColor = Colors.mainMagenta
+        badgeLabel.textColor = Colors.accentText
         badgeLabel.backgroundColor = Colors.mainMagenta.withAlphaComponent(0.1)
         badgeLabel.layer.cornerRadius = CornerRadius.small
         badgeLabel.clipsToBounds = true
@@ -49,8 +49,8 @@ final class NativeAdRowView: NativeAdView {
         bodyLabel.lineBreakMode = .byTruncatingTail
 
         actionButton.titleLabel?.font = Fonts.textSMBold.font.withSize(12)
-        actionButton.setTitleColor(Colors.mainMagenta, for: .normal)
-        actionButton.layer.borderColor = Colors.mainMagenta.cgColor
+        actionButton.setTitleColor(Colors.accentText, for: .normal)
+        actionButton.dynamicBorderColor = Colors.mainMagenta
         actionButton.layer.borderWidth = 1
         actionButton.layer.cornerRadius = 15
         actionButton.contentEdgeInsets = UIEdgeInsets(top: 6, left: 12, bottom: 6, right: 12)

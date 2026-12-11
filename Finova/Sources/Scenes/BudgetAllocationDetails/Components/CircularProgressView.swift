@@ -164,7 +164,7 @@ final class CircularProgressView: UIView {
         statusLabel.textColor = Colors.gray500
 
         // Use gray color for unallocated state
-        progressColor = Colors.gray400
+        progressColor = Colors.controlMuted
 
         // Show full ring to indicate "all spending is untracked"
         setProgress(1.0)

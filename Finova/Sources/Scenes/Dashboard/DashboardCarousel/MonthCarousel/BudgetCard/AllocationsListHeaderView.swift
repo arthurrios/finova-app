@@ -51,7 +51,7 @@ final class AllocationsListHeaderView: UIStackView {
         let button = UIButton(type: .system)
         button.setTitle("budgets.tags.manage".localized, for: .normal)
         button.titleLabel?.font = Fonts.titleXS.font
-        button.setTitleColor(Colors.mainMagenta, for: .normal)
+        button.setTitleColor(Colors.accentText, for: .normal)
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
     }()

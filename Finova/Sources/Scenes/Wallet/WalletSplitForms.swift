@@ -142,7 +142,7 @@ final class SplitPartViewController: WalletFormViewController {
     feeToggle = UIButton(type: .system)
     feeToggle.setTitle("wallet.split.addFee".localized, for: .normal)
     feeToggle.titleLabel?.font = Fonts.textSMBold.font
-    feeToggle.setTitleColor(Colors.mainMagenta, for: .normal)
+    feeToggle.setTitleColor(Colors.accentText, for: .normal)
     feeToggle.contentHorizontalAlignment = .leading
     feeToggle.addTarget(self, action: #selector(showFee), for: .touchUpInside)
     feeField.isHidden = part.feeMinor == 0

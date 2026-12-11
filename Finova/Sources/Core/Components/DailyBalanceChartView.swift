@@ -35,7 +35,7 @@ final class DailyBalanceChartView: UIView {
   private let cursorLine = CAShapeLayer()
   private let dot: UIView = {
     let view = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
-    view.backgroundColor = Colors.gray100
+    view.backgroundColor = Colors.OnDark.text
     view.layer.cornerRadius = 5
     return view
   }()
@@ -47,19 +47,19 @@ final class DailyBalanceChartView: UIView {
     isAccessibilityElement = true
     accessibilityTraits = .adjustable
 
-    zeroLine.strokeColor = Colors.gray600.cgColor
+    zeroLine.strokeColor = Colors.OnDark.track.cgColor
     zeroLine.lineWidth = 1
     zeroLine.lineDashPattern = [3, 4]
     for line in [pastLine, futureLine] {
       line.fillColor = UIColor.clear.cgColor
-      line.strokeColor = Colors.mainMagenta.cgColor
+      line.strokeColor = Colors.OnDark.magenta.cgColor
       line.lineWidth = 2.5
       line.lineCap = .round
       line.lineJoin = .round
     }
     futureLine.lineDashPattern = [4, 5]
     futureLine.opacity = 0.6
-    cursorLine.strokeColor = Colors.gray100.withAlphaComponent(0.35).cgColor
+    cursorLine.strokeColor = Colors.OnDark.text.withAlphaComponent(0.35).cgColor
     cursorLine.lineWidth = 1
     [zeroLine, pastLine, futureLine, cursorLine].forEach(layer.addSublayer)
     addSubview(dot)

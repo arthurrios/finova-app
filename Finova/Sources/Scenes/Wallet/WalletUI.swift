@@ -187,7 +187,7 @@ enum WalletViews {
     s.backgroundColor = Colors.gray100
     s.layer.cornerRadius = CornerRadius.extraLarge
     s.layer.borderWidth = 1
-    s.layer.borderColor = Colors.gray300.cgColor
+    s.dynamicBorderColor = Colors.gray300
     s.clipsToBounds = true
     if padded {
       s.isLayoutMarginsRelativeArrangement = true
@@ -253,11 +253,11 @@ enum WalletViews {
     box.backgroundColor = Colors.gray200
     box.layer.cornerRadius = CornerRadius.large
     box.layer.borderWidth = 1
-    box.layer.borderColor = Colors.gray300.cgColor
+    box.dynamicBorderColor = Colors.gray300
     box.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([box.widthAnchor.constraint(equalToConstant: Metrics.spacing10), box.heightAnchor.constraint(equalToConstant: Metrics.spacing10)])
     if let text {
-      let l = label(text, Fonts.titleXS, Colors.mainMagenta)
+      let l = label(text, Fonts.titleXS, Colors.accentText)
       l.textAlignment = .center
       l.translatesAutoresizingMaskIntoConstraints = false
       box.addSubview(l)
@@ -412,7 +412,7 @@ final class AccountSwitcher: UIView {
     config.imageColorTransformer = UIConfigurationColorTransformer { _ in Colors.gray500 }
     chip.configuration = config
     chip.layer.borderWidth = 1
-    chip.layer.borderColor = Colors.gray300.cgColor
+    chip.dynamicBorderColor = Colors.gray300
     chip.layer.cornerRadius = Metrics.spacing9 / 2
     chip.showsMenuAsPrimaryAction = true
     chip.accessibilityLabel = "wallet.switcher.accessibility".localized

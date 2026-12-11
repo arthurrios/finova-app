@@ -27,21 +27,22 @@ enum AllocationTagPalette {
         let name: String
         /// For the tag ring on the dark card.
         let arc: UIColor
-        /// For chips, dots and list rows on light surfaces.
+        /// For chips, dots and list rows on the page. In dark mode it is a mid tone: 3:1 on the dark
+        /// page and still 4.5:1 under `textOnColor` on a selected chip.
         let ink: UIColor
     }
 
     /// Index order is storage order and must never be reordered - `AllocationTag.colorIndex` points
     /// into it. To change which colour a new tag gets first, edit `assignmentOrder`, not this.
     static let entries: [Entry] = [
-        Entry(name: "sky", arc: UIColor(hex: "#38BDF8"), ink: UIColor(hex: "#075985")),
-        Entry(name: "orange", arc: UIColor(hex: "#FB923C"), ink: UIColor(hex: "#C2410C")),
-        Entry(name: "teal", arc: UIColor(hex: "#2DD4BF"), ink: UIColor(hex: "#115E59")),
-        Entry(name: "rose", arc: UIColor(hex: "#FB7185"), ink: UIColor(hex: "#BE123C")),
-        Entry(name: "lime", arc: UIColor(hex: "#A3E635"), ink: UIColor(hex: "#4D7C0F")),
-        Entry(name: "indigo", arc: UIColor(hex: "#818CF8"), ink: UIColor(hex: "#4F46E5")),
-        Entry(name: "green", arc: UIColor(hex: "#4ADE80"), ink: UIColor(hex: "#15803D")),
-        Entry(name: "violet", arc: UIColor(hex: "#C084FC"), ink: UIColor(hex: "#7E22CE")),
+        Entry(name: "sky", arc: UIColor(hex: "#38BDF8"), ink: Colors.Role(name: "tag sky ink", light: "#075985", dark: "#0679AC").color),
+        Entry(name: "orange", arc: UIColor(hex: "#FB923C"), ink: Colors.Role(name: "tag orange ink", light: "#C2410C", dark: "#B95504").color),
+        Entry(name: "teal", arc: UIColor(hex: "#2DD4BF"), ink: Colors.Role(name: "tag teal ink", light: "#115E59", dark: "#1A8073").color),
+        Entry(name: "rose", arc: UIColor(hex: "#FB7185"), ink: Colors.Role(name: "tag rose ink", light: "#BE123C", dark: "#E50627").color),
+        Entry(name: "lime", arc: UIColor(hex: "#A3E635"), ink: Colors.Role(name: "tag lime ink", light: "#4D7C0F", dark: "#547E10").color),
+        Entry(name: "indigo", arc: UIColor(hex: "#818CF8"), ink: Colors.Role(name: "tag indigo ink", light: "#4F46E5", dark: "#5261F5").color),
+        Entry(name: "green", arc: UIColor(hex: "#4ADE80"), ink: Colors.Role(name: "tag green ink", light: "#15803D", dark: "#18833F").color),
+        Entry(name: "violet", arc: UIColor(hex: "#C084FC"), ink: Colors.Role(name: "tag violet ink", light: "#7E22CE", dark: "#9A3AFA").color),
     ]
 
     static var count: Int { entries.count }

@@ -101,6 +101,17 @@ final class SettingsView: UIView {
     let currencyValueLabel = createDetailLabel(text: "")
     private let currencyChevron = createChevronView()
 
+    /// Theme: System (follows the phone, the default), Light or Dark.
+    private let appearanceContainer: UIView = {
+        let container = createSettingContainer()
+        container.isUserInteractionEnabled = true
+        return container
+    }()
+    private let appearanceIconView = createIconView(imageName: "circle.lefthalf.filled")
+    private let appearanceLabel = createSettingLabel(text: "settings.appearance.title".localized)
+    let appearanceValueLabel = createDetailLabel(text: AppearanceMode.current.localizedTitle)
+    private let appearanceChevron = createChevronView()
+
     let translateTagsContainer = createSettingContainer(growsWithText: true)
     private let translateTagsIconView = createIconView(imageName: "character.book.closed")
     private let translateTagsLabel = createSettingLabel(text: "settings.translateTags.title".localized)
@@ -331,6 +342,8 @@ final class SettingsView: UIView {
         contentStackView.addArrangedSubview(preferencesHeaderView)
         setupCurrencyContainer()
         contentStackView.addArrangedSubview(currencyContainer)
+        setupAppearanceContainer()
+        contentStackView.addArrangedSubview(appearanceContainer)
         setupCategoriesContainer()
         contentStackView.addArrangedSubview(categoriesContainer)
         setupTranslateTagsContainer()
@@ -452,6 +465,27 @@ final class SettingsView: UIView {
 
             currencyValueLabel.trailingAnchor.constraint(equalTo: currencyChevron.leadingAnchor, constant: -Metrics.spacing2),
             currencyValueLabel.centerYAnchor.constraint(equalTo: currencyContainer.centerYAnchor)
+        ])
+    }
+
+    private func setupAppearanceContainer() {
+        appearanceContainer.addSubview(appearanceIconView)
+        appearanceContainer.addSubview(appearanceLabel)
+        appearanceContainer.addSubview(appearanceValueLabel)
+        appearanceContainer.addSubview(appearanceChevron)
+
+        NSLayoutConstraint.activate([
+            appearanceIconView.leadingAnchor.constraint(equalTo: appearanceContainer.leadingAnchor, constant: Metrics.spacing4),
+            appearanceIconView.centerYAnchor.constraint(equalTo: appearanceContainer.centerYAnchor),
+
+            appearanceLabel.leadingAnchor.constraint(equalTo: appearanceIconView.trailingAnchor, constant: Metrics.spacing3),
+            appearanceLabel.centerYAnchor.constraint(equalTo: appearanceContainer.centerYAnchor),
+
+            appearanceChevron.trailingAnchor.constraint(equalTo: appearanceContainer.trailingAnchor, constant: -Metrics.spacing4),
+            appearanceChevron.centerYAnchor.constraint(equalTo: appearanceContainer.centerYAnchor),
+
+            appearanceValueLabel.trailingAnchor.constraint(equalTo: appearanceChevron.leadingAnchor, constant: -Metrics.spacing2),
+            appearanceValueLabel.centerYAnchor.constraint(equalTo: appearanceContainer.centerYAnchor)
         ])
     }
 
@@ -805,6 +839,9 @@ final class SettingsView: UIView {
         let currencyTap = UITapGestureRecognizer(target: self, action: #selector(currencyTapped))
         currencyContainer.addGestureRecognizer(currencyTap)
 
+        let appearanceTap = UITapGestureRecognizer(target: self, action: #selector(appearanceTapped))
+        appearanceContainer.addGestureRecognizer(appearanceTap)
+
         let deleteAccountTap = UITapGestureRecognizer(target: self, action: #selector(deleteAccountTapped))
         deleteAccountContainer.addGestureRecognizer(deleteAccountTap)
 
@@ -923,6 +960,11 @@ final class SettingsView: UIView {
     @objc
     private func currencyTapped() {
         delegate?.didTapCurrency()
+    }
+
+    @objc
+    private func appearanceTapped() {
+        delegate?.didTapAppearance()
     }
 
     @objc

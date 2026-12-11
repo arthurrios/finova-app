@@ -196,7 +196,7 @@ extension ImportHistoryViewController: UITableViewDataSource, UITableViewDelegat
             self?.confirmUndo(of: batch)
             done(true)
         }
-        undo.backgroundColor = Colors.mainRed
+        undo.backgroundColor = Colors.negativeFill
         return UISwipeActionsConfiguration(actions: [undo])
     }
 

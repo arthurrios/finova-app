@@ -118,11 +118,11 @@ final class CategoryPickerViewController: UITableViewController, UISearchResults
         content.textProperties.font = Fonts.textSM.font
         content.textProperties.adjustsFontForContentSizeCategory = true
         cell.accessoryType = .none
-        cell.backgroundColor = .white
+        cell.backgroundColor = Colors.surface
         switch sections[indexPath.section] {
         case .create:
             content.text = "categories.new".localized
-            content.textProperties.color = Colors.mainMagenta
+            content.textProperties.color = Colors.accentText
             content.image = UIImage(systemName: "plus.circle")
             content.imageProperties.tintColor = Colors.mainMagenta
         case .custom, .defaults:

@@ -246,7 +246,7 @@ final class WalletCostsEditor: UIStackView {
     b.backgroundColor = Colors.gray200
     b.layer.cornerRadius = CornerRadius.large
     b.layer.borderWidth = 1
-    b.layer.borderColor = Colors.gray300.cgColor
+    b.dynamicBorderColor = Colors.gray300
     b.contentEdgeInsets = UIEdgeInsets(top: 0, left: Metrics.spacing4, bottom: 0, right: Metrics.spacing4)
     b.heightAnchor.constraint(equalToConstant: Metrics.inputHeight).isActive = true
     b.showsMenuAsPrimaryAction = true
@@ -475,7 +475,7 @@ final class TransferFormViewController: WalletFormViewController {
       box.backgroundColor = Colors.gray200
       box.layer.cornerRadius = CornerRadius.large
       box.layer.borderWidth = 1
-      box.layer.borderColor = Colors.gray300.cgColor
+      box.dynamicBorderColor = Colors.gray300
       box.contentEdgeInsets = UIEdgeInsets(top: Metrics.spacing2, left: Metrics.spacing4, bottom: Metrics.spacing2, right: Metrics.spacing2)
       box.heightAnchor.constraint(equalToConstant: Metrics.spacing15).isActive = true
       box.showsMenuAsPrimaryAction = true
@@ -486,7 +486,7 @@ final class TransferFormViewController: WalletFormViewController {
     swap.backgroundColor = Colors.gray100
     swap.layer.cornerRadius = CornerRadius.extraLarge
     swap.layer.borderWidth = 1
-    swap.layer.borderColor = Colors.gray300.cgColor
+    swap.dynamicBorderColor = Colors.gray300
     swap.accessibilityLabel = "wallet.transfer.swap".localized
     swap.widthAnchor.constraint(equalToConstant: Metrics.spacing9).isActive = true
     swap.heightAnchor.constraint(equalToConstant: Metrics.spacing9).isActive = true
@@ -505,7 +505,7 @@ final class TransferFormViewController: WalletFormViewController {
     stack.addArrangedSubview(field("wallet.transfer.youGet".localized, receivedInput))
     stack.addArrangedSubview(WalletViews.card([breakdown], spacing: Metrics.spacing2))
 
-    costsToggle.setTitleColor(Colors.mainMagenta, for: .normal)
+    costsToggle.setTitleColor(Colors.accentText, for: .normal)
     costsToggle.titleLabel?.font = Fonts.textSMBold.font
     costsToggle.contentHorizontalAlignment = .leading
     costsToggle.addTarget(self, action: #selector(didTapCosts), for: .touchUpInside)

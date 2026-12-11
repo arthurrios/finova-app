@@ -36,7 +36,7 @@ final class ImportHistoryCell: UITableViewCell {
     private let dateLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textXS.font
-        label.textColor = Colors.gray400
+        label.textColor = Colors.gray500
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }()

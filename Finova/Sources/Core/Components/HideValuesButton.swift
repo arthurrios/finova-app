@@ -83,7 +83,7 @@ final class HideValuesButton: UIButton {
 
         switch style {
         case .onCard:
-            iconView.tintColor = Colors.gray100
+            iconView.tintColor = Colors.textOnColor
         case .onHeader:
             applyClearGlass(cornerRadius: Metrics.hideValuesButtonSize / 2)
             if #available(iOS 26.0, *) {

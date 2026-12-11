@@ -49,9 +49,9 @@ class InputSegmentedControl: UIView {
 
   private func styleSegmentedControl() {
     segmentedControl.backgroundColor = Colors.gray200
-    segmentedControl.selectedSegmentTintColor = Colors.mainMagenta
+    segmentedControl.selectedSegmentTintColor = Colors.accentFill
     segmentedControl.layer.borderWidth = 1
-    segmentedControl.layer.borderColor = Colors.gray300.cgColor
+    segmentedControl.dynamicBorderColor = Colors.gray300
     segmentedControl.layer.cornerRadius = CornerRadius.large
 
     segmentedControl.setTitleTextAttributes(
@@ -62,7 +62,7 @@ class InputSegmentedControl: UIView {
 
     segmentedControl.setTitleTextAttributes(
       [
-        .foregroundColor: Colors.gray100,
+        .foregroundColor: Colors.textOnColor,
         .font: Fonts.input.font
       ], for: .selected)
   }

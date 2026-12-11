@@ -92,6 +92,10 @@ extension SettingsViewController: SettingsViewDelegate {
         showCurrencyPicker()
     }
 
+    func didTapAppearance() {
+        showAppearancePicker()
+    }
+
     /// Redraws the download row when the watch reports the language has landed, so the user sees it
     /// finish without having to navigate away and back.
     @objc private func handleTranslationDownloadStateChanged() {
@@ -386,6 +390,37 @@ extension SettingsViewController {
         if let popoverController = alert.popoverPresentationController {
             popoverController.sourceView = contentView.currencyValueLabel
             popoverController.sourceRect = contentView.currencyValueLabel.bounds
+        }
+
+        present(alert, animated: true)
+    }
+}
+
+// MARK: - Appearance Picker
+extension SettingsViewController {
+
+    private func showAppearancePicker() {
+        let alert = UIAlertController(
+            title: "settings.appearance.title".localized,
+            message: nil,
+            preferredStyle: .actionSheet
+        )
+        let current = AppearanceMode.current
+        for mode in AppearanceMode.allCases {
+            let action = UIAlertAction(title: mode.localizedTitle, style: .default) { [weak self] _ in
+                AppearanceMode.current = mode
+                self?.contentView.appearanceValueLabel.text = mode.localizedTitle
+            }
+            if mode == current {
+                action.setValue(true, forKey: "checked")
+            }
+            alert.addAction(action)
+        }
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+
+        if let popoverController = alert.popoverPresentationController {
+            popoverController.sourceView = contentView.appearanceValueLabel
+            popoverController.sourceRect = contentView.appearanceValueLabel.bounds
         }
 
         present(alert, animated: true)

@@ -109,7 +109,7 @@ public class TransactionTypeSelector: UIView {
         case (.income, .normal):
             containerView.backgroundColor = Colors.lightGreen
             containerView.layer.borderWidth = 1
-            containerView.layer.borderColor = Colors.mainGreen.cgColor
+            containerView.dynamicBorderColor = Colors.mainGreen
             
             label.text = "addTransactionModal.income".localized
             label.textColor = Colors.mainGreen
@@ -118,15 +118,15 @@ public class TransactionTypeSelector: UIView {
             
             arrowUpImageView.tintColor = Colors.mainGreen
         case (.income, .selected):
-            containerView.backgroundColor = Colors.mainGreen
+            containerView.backgroundColor = Colors.positiveFill
             containerView.layer.borderWidth = 0
             
             label.text = "addTransactionModal.income".localized
-            label.textColor = Colors.gray100
+            label.textColor = Colors.textOnColor
             
             arrowDownImageView.isHidden = true
             
-            arrowUpImageView.tintColor = Colors.gray100
+            arrowUpImageView.tintColor = Colors.textOnColor
         case (.income, .unselected):
             containerView.backgroundColor = Colors.gray200
             containerView.layer.borderWidth = 0
@@ -140,7 +140,7 @@ public class TransactionTypeSelector: UIView {
         case (.expense, .normal):
             containerView.backgroundColor = Colors.lightRed
             containerView.layer.borderWidth = 1
-            containerView.layer.borderColor = Colors.mainRed.cgColor
+            containerView.dynamicBorderColor = Colors.mainRed
             
             label.text = "addTransactionModal.expense".localized
             label.textColor = Colors.mainRed
@@ -149,15 +149,15 @@ public class TransactionTypeSelector: UIView {
             
             arrowDownImageView.tintColor = Colors.mainRed
         case (.expense, .selected):
-            containerView.backgroundColor = Colors.mainRed
+            containerView.backgroundColor = Colors.negativeFill
             containerView.layer.borderWidth = 0
             
             label.text = "addTransactionModal.expense".localized
-            label.textColor = Colors.gray100
+            label.textColor = Colors.textOnColor
             
             arrowUpImageView.isHidden = true
             
-            arrowDownImageView.tintColor = Colors.gray100
+            arrowDownImageView.tintColor = Colors.textOnColor
         case (.expense, .unselected):
             containerView.backgroundColor = Colors.gray200
             containerView.layer.borderWidth = 0

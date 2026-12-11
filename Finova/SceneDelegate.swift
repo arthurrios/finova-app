@@ -24,6 +24,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     let rootViewController = flowController?.startFlow()
 
     window.rootViewController = rootViewController
+    window.overrideUserInterfaceStyle = AppearanceMode.current.interfaceStyle
     self.window = window
     self.window?.makeKeyAndVisible()
 

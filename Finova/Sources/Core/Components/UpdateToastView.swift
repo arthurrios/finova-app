@@ -145,7 +145,7 @@ final class UpdateToastView: UIView {
     button.setTitle("updateToast.updateButton".localized, for: .normal)
     button.titleLabel?.font = UIFont.systemFont(ofSize: 15, weight: .semibold)
     button.setTitleColor(.white, for: .normal)
-    button.backgroundColor = Colors.mainMagenta
+    button.backgroundColor = Colors.accentFill
     button.layer.cornerRadius = 8
     button.translatesAutoresizingMaskIntoConstraints = false
     return button
@@ -156,7 +156,7 @@ final class UpdateToastView: UIView {
     let button = UIButton(type: .system)
     button.setTitle("updateToast.laterButton".localized, for: .normal)
     button.titleLabel?.font = UIFont.systemFont(ofSize: 15, weight: .medium)
-    button.setTitleColor(Colors.mainMagenta, for: .normal)
+    button.setTitleColor(Colors.accentText, for: .normal)
     button.backgroundColor = UIColor.systemGray6
     button.layer.cornerRadius = 8
     button.translatesAutoresizingMaskIntoConstraints = false

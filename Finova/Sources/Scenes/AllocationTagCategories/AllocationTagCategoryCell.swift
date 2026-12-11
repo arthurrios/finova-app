@@ -15,7 +15,7 @@ final class AllocationTagCategoryCell: UITableViewCell {
         let view = UIView()
         view.layer.cornerRadius = CornerRadius.medium
         view.backgroundColor = Colors.gray200
-        view.layer.borderColor = Colors.gray300.cgColor
+        view.dynamicBorderColor = Colors.gray300
         view.layer.borderWidth = 1
         view.translatesAutoresizingMaskIntoConstraints = false
         return view

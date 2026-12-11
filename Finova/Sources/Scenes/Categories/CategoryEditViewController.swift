@@ -110,7 +110,7 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate {
         preview.contentMode = .scaleAspectFit
         preview.translatesAutoresizingMaskIntoConstraints = false
         let previewBox = UIView()
-        previewBox.backgroundColor = .white
+        previewBox.backgroundColor = Colors.surface
         previewBox.layer.cornerRadius = 20
         previewBox.translatesAutoresizingMaskIntoConstraints = false
         previewBox.addSubview(preview)
@@ -243,7 +243,7 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate {
 
     private func card(_ content: UIView, height: CGFloat?) -> UIView {
         let box = UIView()
-        box.backgroundColor = .white
+        box.backgroundColor = Colors.surface
         box.layer.cornerRadius = CornerRadius.extraLarge
         content.translatesAutoresizingMaskIntoConstraints = false
         box.addSubview(content)

@@ -106,7 +106,7 @@ final class StatementPaymentView: UIView {
         stack.isLayoutMarginsRelativeArrangement = true
         stack.backgroundColor = Colors.gray100
         stack.layer.borderWidth = 1
-        stack.layer.borderColor = Colors.gray300.cgColor
+        stack.dynamicBorderColor = Colors.gray300
         stack.layer.cornerRadius = CornerRadius.extraLarge
         stack.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         stack.clipsToBounds = true

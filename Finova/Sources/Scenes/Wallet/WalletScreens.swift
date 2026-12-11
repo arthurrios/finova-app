@@ -424,19 +424,20 @@ final class WalletViewController: WalletScreenViewController {
     // Today, like the main balance: an entry dated ahead is not money held yet.
     let balance = service.balance(walletUuid: walletUuid, asOf: BalancesViewController.readDate(projectionMonths: nil))
     let dark = UIStackView(axis: .vertical, spacing: Metrics.spacing2, arrangedSubviews: [])
-    dark.backgroundColor = Colors.gray700
+    dark.backgroundColor = Colors.inverseSurface
     dark.layer.cornerRadius = CornerRadius.extraLarge
+    dark.applyDarkCardEdge()
     dark.isLayoutMarginsRelativeArrangement = true
     dark.layoutMargins = UIEdgeInsets(top: Metrics.spacing5, left: Metrics.spacing5, bottom: Metrics.spacing5, right: Metrics.spacing5)
-    dark.addArrangedSubview(WalletViews.caption("wallet.screen.balance".localized, color: Colors.gray400))
-    dark.addArrangedSubview(WalletViews.big(WalletText.shown(WalletText.money(balance, wallet.currency)), color: Colors.gray100))
+    dark.addArrangedSubview(WalletViews.caption("wallet.screen.balance".localized, color: Colors.OnDark.secondary))
+    dark.addArrangedSubview(WalletViews.big(WalletText.shown(WalletText.money(balance, wallet.currency)), color: Colors.OnDark.text))
     var note = "wallet.screen.notInMain".localized
     if let quote = ForeignCurrencyService.shared.cachedLatest(for: wallet.currency) {
       let approx = FxConversion.convert(
         fxAmount: balance, currency: wallet.currency, rateMicros: quote.rateMicros, appCurrency: service.mainCurrency)
       note = "wallet.screen.approxToday".localized(WalletText.shown(WalletText.main(approx))) + " · " + note
     }
-    dark.addArrangedSubview(WalletViews.label(note, Fonts.textSM, Colors.gray400, lines: 0))
+    dark.addArrangedSubview(WalletViews.label(note, Fonts.textSM, Colors.OnDark.secondary, lines: 0))
     let transfer = actionButton("wallet.screen.transfer".localized, primary: true, action: #selector(didTapTransfer))
     let expense = actionButton("wallet.screen.addExpense".localized, primary: false, action: #selector(didTapExpense))
     let income = actionButton("wallet.screen.addIncome".localized, primary: false, action: #selector(didTapIncome))
@@ -534,8 +535,8 @@ final class WalletViewController: WalletScreenViewController {
     b.setTitle(title, for: .normal)
     b.titleLabel?.font = Fonts.buttonSM.font
     b.titleLabel?.adjustsFontSizeToFitWidth = true
-    b.setTitleColor(Colors.gray100, for: .normal)
-    b.backgroundColor = primary ? Colors.mainMagenta : Colors.gray600
+    b.setTitleColor(primary ? Colors.textOnColor : Colors.gray100, for: .normal)
+    b.backgroundColor = primary ? Colors.accentFill : Colors.gray600
     b.layer.cornerRadius = CornerRadius.large
     b.heightAnchor.constraint(equalToConstant: Metrics.spacing10).isActive = true
     b.addTarget(self, action: action, for: .touchUpInside)
@@ -782,7 +783,7 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
       (isTransfer ? "wallet.details.deleteTransfer" : "wallet.details.delete").localized,
       target: self, action: #selector(didTapDelete))
     delete.setTitleColor(Colors.mainRed, for: .normal)
-    delete.layer.borderColor = Colors.mainRed.cgColor
+    delete.dynamicBorderColor = Colors.mainRed
     delete.backgroundColor = .clear
     stack.addArrangedSubview(delete)
   }
@@ -1002,7 +1003,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     card.setFlipControlHidden(false)
     card.setShowingBudgetView(false)
 
-    searchInput.layer.backgroundColor = Colors.gray100.cgColor
+    searchInput.dynamicLayerBackgroundColor = Colors.gray100
     searchInput.translatesAutoresizingMaskIntoConstraints = false
     searchInput.textField.addTarget(self, action: #selector(searchChanged), for: .editingChanged)
     searchInput.textField.returnKeyType = .search
@@ -1041,7 +1042,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     tableHeader.layer.cornerRadius = CornerRadius.extraLarge
     tableHeader.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
     tableHeader.layer.borderWidth = 1
-    tableHeader.layer.borderColor = Colors.gray300.cgColor
+    tableHeader.dynamicBorderColor = Colors.gray300
     tableHeader.layoutMargins = UIEdgeInsets(top: 0, left: Metrics.spacing5, bottom: 0, right: Metrics.spacing4)
     tableHeader.isLayoutMarginsRelativeArrangement = true
     tableHeader.translatesAutoresizingMaskIntoConstraints = false
@@ -1082,7 +1083,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     table.rowHeight = Self.rowHeight
     table.backgroundColor = Colors.gray100
     table.layer.borderWidth = 1
-    table.layer.borderColor = Colors.gray300.cgColor
+    table.dynamicBorderColor = Colors.gray300
     table.layer.cornerRadius = CornerRadius.extraLarge
     table.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     table.separatorInset = .zero
@@ -1098,7 +1099,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     // The dashboard's empty list, same look and text.
     emptyState.backgroundColor = Colors.gray100
     emptyState.layer.borderWidth = 1
-    emptyState.layer.borderColor = Colors.gray300.cgColor
+    emptyState.dynamicBorderColor = Colors.gray300
     emptyState.layer.cornerRadius = CornerRadius.extraLarge
     emptyState.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     emptyState.translatesAutoresizingMaskIntoConstraints = false
@@ -1182,7 +1183,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
 
     allocHeader.isHidden = true
     allocHeader.layer.borderWidth = 1
-    allocHeader.layer.borderColor = Colors.gray300.cgColor
+    allocHeader.dynamicBorderColor = Colors.gray300
     // A wallet card has no projected balance, so there is nothing for the (?) to explain.
     allocHeader.explainButton.isHidden = true
     allocHeader.tagsButton.addTarget(self, action: #selector(manageTagsTapped), for: .touchUpInside)
@@ -1210,7 +1211,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     allocTable.delegate = allocList
     allocTable.backgroundColor = Colors.gray100
     allocTable.layer.borderWidth = 1
-    allocTable.layer.borderColor = Colors.gray300.cgColor
+    allocTable.dynamicBorderColor = Colors.gray300
     allocTable.layer.cornerRadius = CornerRadius.extraLarge
     allocTable.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     allocTable.separatorInset = .zero
@@ -1226,7 +1227,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     allocList.onSpending = { [weak self] in self?.didTapUnallocatedSpending($0) }
     allocEmpty.backgroundColor = Colors.gray100
     allocEmpty.layer.borderWidth = 1
-    allocEmpty.layer.borderColor = Colors.gray300.cgColor
+    allocEmpty.dynamicBorderColor = Colors.gray300
     allocEmpty.layer.cornerRadius = CornerRadius.extraLarge
     allocEmpty.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     allocEmpty.isHidden = true

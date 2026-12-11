@@ -60,7 +60,7 @@ struct AllCurrenciesBudgetChartView: View {
                     if !isValuesHidden, let amount = value.as(Double.self) {
                         Text(BudgetChartStyle.axisLabel(Int(amount), currencyCode: mainCurrency))
                             .font(.system(size: 10))
-                            .foregroundStyle(Color(Colors.gray400))
+                            .foregroundStyle(Color(Colors.gray500))
                     }
                 }
             }

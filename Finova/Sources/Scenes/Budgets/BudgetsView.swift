@@ -128,7 +128,7 @@ final class BudgetsView: UIView {
         stackView.distribution = .fill
         stackView.backgroundColor = Colors.gray100
         stackView.layer.borderWidth = 1
-        stackView.layer.borderColor = Colors.gray300.cgColor
+        stackView.dynamicBorderColor = Colors.gray300
         stackView.layer.cornerRadius = CornerRadius.extraLarge
         stackView.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         stackView.clipsToBounds = true
@@ -159,7 +159,7 @@ final class BudgetsView: UIView {
         button.titleLabel?.adjustsFontForContentSizeCategory = true
         button.titleLabel?.numberOfLines = 0
         button.contentHorizontalAlignment = .leading
-        button.setTitleColor(Colors.mainMagenta, for: .normal)
+        button.setTitleColor(Colors.accentText, for: .normal)
         button.isHidden = true
         button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         return button
@@ -217,7 +217,7 @@ final class BudgetsView: UIView {
     private lazy var followIncomePercentButton: UIButton = {
         let button = UIButton(type: .system)
         button.titleLabel?.font = Fonts.textSM.font
-        button.setTitleColor(Colors.mainMagenta, for: .normal)
+        button.setTitleColor(Colors.accentText, for: .normal)
         button.showsMenuAsPrimaryAction = true
         button.heightAnchor.constraint(greaterThanOrEqualToConstant: 32).isActive = true
         button.accessibilityIdentifier = "budgets.followIncome.percent"
@@ -296,7 +296,7 @@ final class BudgetsView: UIView {
     private lazy var repeatButton: UIButton = {
         let button = UIButton(type: .system)
         button.titleLabel?.font = Fonts.textSM.font
-        button.setTitleColor(Colors.mainMagenta, for: .normal)
+        button.setTitleColor(Colors.accentText, for: .normal)
         button.showsMenuAsPrimaryAction = true
         button.setContentHuggingPriority(.required, for: .horizontal)
         button.setContentCompressionResistancePriority(.required, for: .vertical)
@@ -407,7 +407,7 @@ final class BudgetsView: UIView {
         let button = UIButton(type: .system)
         button.setTitle("budgets.tags.manage".localized, for: .normal)
         button.titleLabel?.font = Fonts.titleXS.font
-        button.setTitleColor(Colors.mainMagenta, for: .normal)
+        button.setTitleColor(Colors.accentText, for: .normal)
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
     }()
@@ -416,7 +416,7 @@ final class BudgetsView: UIView {
         let tableView = UITableView()
         tableView.backgroundColor = Colors.gray100
         tableView.layer.borderWidth = 1
-        tableView.layer.borderColor = Colors.gray300.cgColor
+        tableView.dynamicBorderColor = Colors.gray300
         tableView.layer.cornerRadius = CornerRadius.extraLarge
         tableView.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         tableView.separatorStyle = .singleLine
@@ -433,7 +433,7 @@ final class BudgetsView: UIView {
         let view = UIView()
         view.backgroundColor = Colors.gray100
         view.layer.borderWidth = 1
-        view.layer.borderColor = Colors.gray300.cgColor
+        view.dynamicBorderColor = Colors.gray300
         view.layer.cornerRadius = CornerRadius.extraLarge
         view.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         view.isHidden = true

@@ -158,13 +158,13 @@ final class ImportRowCell: UITableViewCell {
         categoryIconView.tintColor = isIncluded
             ? (CategoryCatalog.shared.hasCustomColor(category) ? category.color
                : (category.builtIn?.legacyColor ?? category.color))
-            : Colors.gray400
+            : Colors.controlMuted
 
         let symbol = UIImage.SymbolConfiguration(pointSize: 24, weight: .regular)
         includeButton.setPreferredSymbolConfiguration(symbol, forImageIn: .normal)
         includeButton.setImage(
             UIImage(systemName: isIncluded ? "checkmark.circle.fill" : "circle"), for: .normal)
-        includeButton.tintColor = isIncluded ? Colors.mainMagenta : Colors.gray400
+        includeButton.tintColor = isIncluded ? Colors.mainMagenta : Colors.controlMuted
         includeButton.isHidden = row.disposition.isFailure
         includeButton.accessibilityLabel = isIncluded
             ? "import.review.a11y.included".localized
@@ -179,7 +179,7 @@ final class ImportRowCell: UITableViewCell {
             // Income green, so an expense is red (Colors.signedAmount). A skipped row stays grey.
             amountLabel.textColor = isIncluded
                 ? Colors.signedAmount(cents)
-                : Colors.gray400
+                : Colors.gray500
         } else {
             subtitleLabel.text = row.rawCells.joined(separator: " · ")
             amountLabel.text = nil
@@ -201,7 +201,7 @@ final class ImportRowCell: UITableViewCell {
         let symbol = UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)
         includeButton.setPreferredSymbolConfiguration(symbol, forImageIn: .normal)
         includeButton.setImage(UIImage(systemName: name == nil ? "creditcard" : "creditcard.fill"), for: .normal)
-        includeButton.tintColor = name == nil ? Colors.gray400 : Colors.mainMagenta
+        includeButton.tintColor = name == nil ? Colors.controlMuted : Colors.mainMagenta
         includeButton.accessibilityLabel = name ?? "import.review.a11y.notOnCard".localized
         contentView.alpha = 1.0
         contentView.backgroundColor = name == nil ? .clear : Colors.mainMagenta.withAlphaComponent(0.08)
@@ -212,7 +212,7 @@ final class ImportRowCell: UITableViewCell {
                 ? String(format: "import.review.billPaid.onCard".localized, name)
                 : [onCard, badgeLabel.text].compactMap { $0 }.joined(separator: " · ")
             badgeLabel.isHidden = false
-            badgeLabel.textColor = Colors.mainMagenta
+            badgeLabel.textColor = Colors.accentText
         }
     }
 

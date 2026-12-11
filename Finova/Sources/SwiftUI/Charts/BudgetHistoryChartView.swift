@@ -160,7 +160,7 @@ struct BudgetHistoryChartView: View {
     }
 
     private func spentColor(for month: BudgetHistoryMonth) -> Color {
-        guard month.hasPlan else { return Color(Colors.gray400) }
+        guard month.hasPlan else { return Color(Colors.controlMuted) }
         // The open month is lighter: it is still filling, and a full-strength bar reads as final.
         return Color(Colors.mainMagenta).opacity(month.isCurrent ? 0.6 : 1)
     }
@@ -274,7 +274,7 @@ struct BudgetHistoryChartView: View {
                         if !isValuesHidden, let amount = value.as(Double.self) {
                             Text(BudgetChartStyle.axisLabel(Int(amount), currencyCode: currencyCode))
                                 .font(.system(size: 10))
-                                .foregroundStyle(Color(Colors.gray400))
+                                .foregroundStyle(Color(Colors.gray500))
                         }
                     }
                 }

@@ -52,7 +52,7 @@ final class DashboardView: UIView {
   let accountContextLabel: UILabel = {
     let label = UILabel()
     label.font = Fonts.textSM.font
-    label.textColor = Colors.mainMagenta
+    label.textColor = Colors.accentText
     label.text = "dashboard.context.label".localized
     label.textAlignment = .left
     label.translatesAutoresizingMaskIntoConstraints = false
@@ -100,8 +100,8 @@ final class DashboardView: UIView {
 
   private let notificationBadge: UIView = {
     let badge = UIView()
-    badge.backgroundColor = Colors.mainMagenta
-    badge.layer.borderColor = Colors.gray100.cgColor
+    badge.backgroundColor = Colors.accentFill
+    badge.dynamicBorderColor = Colors.gray100
     badge.layer.borderWidth = 2
     badge.translatesAutoresizingMaskIntoConstraints = false
     badge.isHidden = true
@@ -161,8 +161,8 @@ final class DashboardView: UIView {
       btn.tintColor = Colors.mainMagenta
       btn.backgroundColor = .clear
     } else {
-      btn.tintColor = Colors.gray100
-      btn.backgroundColor = Colors.gray700
+      btn.tintColor = Colors.textOnColor
+      btn.backgroundColor = Colors.inverseSurface
       btn.layer.shadowColor = UIColor.black.cgColor
       btn.layer.shadowOffset = CGSize(width: 0, height: 4)
       btn.layer.shadowOpacity = 0.25
@@ -223,7 +223,7 @@ final class DashboardView: UIView {
 
     let view = ShimmerView()
     view.style = style
-    view.layer.borderColor = Colors.gray300.cgColor
+    view.dynamicBorderColor = Colors.gray300
     view.layer.borderWidth = 1
     view.layer.cornerRadius = CornerRadius.extraLarge
     view.clipsToBounds = true

@@ -15,7 +15,12 @@ final class SplashViewController: UIViewController {
   let contentView: SplashView
   public weak var flowDelegate: SplashFlowDelegate?
 
-  private let gradientLayer = Colors.gradientBlack
+  // The splash matches the launch screen: the same dark picture in both modes.
+  private let gradientLayer: CAGradientLayer = {
+    let gradient = Colors.gradientBlack
+    Colors.applyGradientBlack(to: gradient, traits: UITraitCollection(userInterfaceStyle: .light))
+    return gradient
+  }()
 
   #if DEBUG || DEMO
   /// Set to `true` to skip login and go straight to Dashboard with test credentials.

@@ -132,7 +132,7 @@ struct AllCurrenciesBudgetContentView: View {
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(isSelected ? Color.white : Color(Colors.gray500))
                         .frame(width: 40, height: 28)
-                        .background(Capsule().fill(isSelected ? Color(Colors.mainMagenta) : Color.clear))
+                        .background(Capsule().fill(isSelected ? Color(Colors.accentFill) : Color.clear))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -318,7 +318,7 @@ struct AllCurrenciesBudgetContentView: View {
                     }
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color(Colors.gray400))
+                        .foregroundStyle(Color(Colors.gray500))
                 }
                 (Text(viewModel.plainMoney(segment.usedOriginal, segment.currency)).font(Font(Fonts.textSMBold.font))
                     + Text(" ")
@@ -375,7 +375,7 @@ struct AllCurrenciesBudgetContentView: View {
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Color(Colors.gray400))
+                .foregroundStyle(Color(Colors.gray500))
         }
         .padding(.horizontal, Metrics.spacing5)
         .padding(.vertical, Metrics.spacing3)
@@ -413,7 +413,7 @@ struct AllCurrenciesBudgetContentView: View {
         VStack(spacing: Metrics.spacing3) {
             Image(systemName: "square.stack")
                 .font(.system(size: 36, weight: .regular))
-                .foregroundStyle(Color(Colors.gray400))
+                .foregroundStyle(Color(Colors.gray500))
             Text("budgetsTab.all.empty.title".localized)
                 .font(Font(Fonts.titleMD.font))
                 .foregroundStyle(Color(Colors.gray700))

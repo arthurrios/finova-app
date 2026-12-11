@@ -52,7 +52,7 @@ class Button: UIButton {
 
         // Create and show activity indicator
         let indicator = UIActivityIndicatorView(style: .medium)
-        indicator.color = variant == .base ? Colors.gray100 : Colors.mainMagenta
+        indicator.color = variant == .base ? Colors.textOnColor : Colors.mainMagenta
         indicator.translatesAutoresizingMaskIntoConstraints = false
         addSubview(indicator)
 
@@ -88,20 +88,20 @@ class Button: UIButton {
         
         switch variant {
         case .base:
-            setTitleColor(Colors.gray100, for: .normal)
-            backgroundColor = Colors.mainMagenta
+            setTitleColor(Colors.textOnColor, for: .normal)
+            backgroundColor = Colors.accentFill
             
         case .outlined:
-            setTitleColor(Colors.mainMagenta, for: .normal)
+            setTitleColor(Colors.accentText, for: .normal)
             layer.borderWidth = 1
-            layer.borderColor = Colors.mainMagenta.cgColor
+            dynamicBorderColor = Colors.mainMagenta
             backgroundColor = Colors.lowMagenta
             
         case .outlinedDisabled:
             isEnabled = false
             setTitleColor(Colors.gray400, for: .disabled)
             layer.borderWidth = 1
-            layer.borderColor = Colors.gray400.cgColor
+            dynamicBorderColor = Colors.gray400
             backgroundColor = Colors.gray600
             layer.opacity = 0.5
         }

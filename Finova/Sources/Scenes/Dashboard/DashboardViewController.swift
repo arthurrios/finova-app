@@ -3017,8 +3017,8 @@ extension DashboardViewController {
         let label = FxBadgeLabel()
         label.font = Fonts.textXS.font
         label.text = message
-        label.textColor = Colors.gray100
-        label.backgroundColor = Colors.gray700.withAlphaComponent(0.92)
+        label.textColor = Colors.textOnColor
+        label.backgroundColor = Colors.inverseSurface.withAlphaComponent(0.92)
         label.layer.cornerRadius = CornerRadius.large
         label.insets = UIEdgeInsets(
             top: Metrics.spacing2, left: Metrics.spacing3, bottom: Metrics.spacing2, right: Metrics.spacing3)

@@ -23,7 +23,7 @@ final class AllocationHistoryPreviewView: UIView {
         let view = UIView()
         view.backgroundColor = Colors.gray100
         view.layer.borderWidth = 1
-        view.layer.borderColor = Colors.gray300.cgColor
+        view.dynamicBorderColor = Colors.gray300
         view.layer.cornerRadius = CornerRadius.extraLarge
         view.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         view.clipsToBounds = true
@@ -141,7 +141,7 @@ struct AllocationHistoryPreview: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .bold))
                     }
-                    .foregroundStyle(Color(Colors.mainMagenta))
+                    .foregroundStyle(Color(Colors.accentText))
                     .fixedSize()
                 }
             }

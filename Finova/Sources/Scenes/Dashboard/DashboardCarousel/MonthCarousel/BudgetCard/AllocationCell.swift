@@ -21,7 +21,7 @@ final class AllocationCell: UITableViewCell {
         let view = UIView()
         view.layer.cornerRadius = CornerRadius.medium
         view.backgroundColor = Colors.gray200
-        view.layer.borderColor = Colors.gray300.cgColor
+        view.dynamicBorderColor = Colors.gray300
         view.layer.borderWidth = 1
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
@@ -204,7 +204,7 @@ final class AllocationCell: UITableViewCell {
     private func resetToAllocatedStyle() {
         // Reset icon container to normal style
         iconContainer.backgroundColor = Colors.gray200
-        iconContainer.layer.borderColor = Colors.gray300.cgColor
+        iconContainer.dynamicBorderColor = Colors.gray300
         iconView.tintColor = Colors.mainMagenta
 
         // Reset labels
@@ -215,11 +215,11 @@ final class AllocationCell: UITableViewCell {
     private func applyUnallocatedStyle() {
         // Gray out the icon container
         iconContainer.backgroundColor = Colors.gray200
-        iconContainer.layer.borderColor = Colors.gray300.cgColor
+        iconContainer.dynamicBorderColor = Colors.gray300
 
         // Labels remain the same color but icon is grayed
         categoryLabel.textColor = Colors.gray700
-        usageLabel.textColor = Colors.gray400  // Slightly more muted for "Unallocated"
+        usageLabel.textColor = Colors.gray500  // Slightly more muted for "Unallocated"
     }
 
     // MARK: - Helpers

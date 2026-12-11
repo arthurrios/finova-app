@@ -62,7 +62,7 @@ final class LoginView: UIView {
     let forgotPasswordButton: UIButton = {
         let button = UIButton(type: .system)
         button.setTitle("login.forgotPassword".localized, for: .normal)
-        button.setTitleColor(Colors.mainMagenta, for: .normal)
+        button.setTitleColor(Colors.accentText, for: .normal)
         button.titleLabel?.font = Fonts.textSM.font
         button.contentHorizontalAlignment = .trailing
         button.translatesAutoresizingMaskIntoConstraints = false
@@ -87,7 +87,7 @@ final class LoginView: UIView {
         button.backgroundColor = Colors.gray100
         button.layer.cornerRadius = CornerRadius.large
         button.layer.borderWidth = 1
-        button.layer.borderColor = Colors.gray300.cgColor
+        button.dynamicBorderColor = Colors.gray300
         
         if let appleIcon = UIImage(systemName: "applelogo") {
             let smallIcon = appleIcon.withConfiguration(
@@ -112,7 +112,7 @@ final class LoginView: UIView {
         button.backgroundColor = Colors.gray100
         button.layer.cornerRadius = CornerRadius.large
         button.layer.borderWidth = 1
-        button.layer.borderColor = Colors.gray300.cgColor
+        button.dynamicBorderColor = Colors.gray300
         
         if let icon = UIImage(named: "googleLogo") {
             let smallIcon = icon.resizedPreservingColor(to: CGSize(width: 20, height: 20))
@@ -145,7 +145,7 @@ final class LoginView: UIView {
     let registerLinkButton: UIButton = {
         let button = UIButton(type: .system)
         button.setTitle("login.registerLink".localized, for: .normal)
-        button.setTitleColor(Colors.mainMagenta, for: .normal)
+        button.setTitleColor(Colors.accentText, for: .normal)
         button.titleLabel?.font = Fonts.textSM.font
         button.translatesAutoresizingMaskIntoConstraints = false
         return button

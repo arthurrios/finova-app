@@ -30,7 +30,7 @@ class DaySlider: UIView {
   // MARK: - UI Components
   private let trackView: UIView = {
     let view = UIView()
-    view.backgroundColor = Colors.gray600
+    view.backgroundColor = Colors.OnDark.track
     view.layer.cornerRadius = 2
     view.translatesAutoresizingMaskIntoConstraints = false
     return view
@@ -46,9 +46,9 @@ class DaySlider: UIView {
 
   private let thumbView: UIView = {
     let view = UIView()
-    view.backgroundColor = Colors.gray100
+    view.backgroundColor = Colors.OnDark.text
     view.layer.cornerRadius = 12
-    view.layer.shadowColor = Colors.gray700.cgColor
+    view.layer.shadowColor = UIColor.black.cgColor
     view.layer.shadowOffset = CGSize(width: 0, height: 2)
     view.layer.shadowRadius = 4
     view.layer.shadowOpacity = 0.3
@@ -342,11 +342,11 @@ class DaySlider: UIView {
       indicator.transform = CGAffineTransform(scaleX: 1.5, y: 1.5)
     } else if day == currentMonthDay && currentMonthDay > 0 {
       // Only show current day indicator for current month (currentMonthDay > 0)
-      indicator.backgroundColor = Colors.gray100
+      indicator.backgroundColor = Colors.OnDark.text
       indicator.alpha = 1.0
       indicator.transform = .identity
     } else {
-      indicator.backgroundColor = Colors.gray400
+      indicator.backgroundColor = Colors.OnDark.secondary
       indicator.alpha = 0.6
       indicator.transform = .identity
     }
@@ -370,11 +370,11 @@ class DaySlider: UIView {
         indicator.transform = CGAffineTransform(scaleX: 1.5, y: 1.5)
       } else if day == currentMonthDay && currentMonthDay > 0 {
         // Only show current day indicator for current month (currentMonthDay > 0)
-        indicator.backgroundColor = Colors.gray100
+        indicator.backgroundColor = Colors.OnDark.text
         indicator.alpha = 1.0
         indicator.transform = .identity
       } else {
-        indicator.backgroundColor = Colors.gray400
+        indicator.backgroundColor = Colors.OnDark.secondary
         indicator.alpha = 0.6
         indicator.transform = .identity
       }

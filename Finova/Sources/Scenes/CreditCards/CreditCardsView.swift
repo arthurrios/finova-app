@@ -108,7 +108,7 @@ final class CreditCardsView: UIView, KeepsScrollAreaFullWidth {
         let label = UILabel()
         label.text = "creditCards.empty.subtitle".localized
         label.font = Fonts.textSM.font
-        label.textColor = Colors.gray400
+        label.textColor = Colors.gray500
         label.textAlignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
         return label

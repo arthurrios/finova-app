@@ -89,7 +89,7 @@ final class StatementDetailsView: UIView {
         view.backgroundColor = Colors.gray100
         view.layer.cornerRadius = CornerRadius.extraLarge
         view.layer.borderWidth = 1
-        view.layer.borderColor = Colors.gray300.cgColor
+        view.dynamicBorderColor = Colors.gray300
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
     }()
@@ -129,7 +129,7 @@ final class StatementDetailsView: UIView {
         tableView.layer.cornerRadius = CornerRadius.extraLarge
         tableView.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         tableView.layer.borderWidth = 1
-        tableView.layer.borderColor = Colors.gray300.cgColor
+        tableView.dynamicBorderColor = Colors.gray300
         tableView.separatorStyle = .singleLine
         tableView.separatorInset = UIEdgeInsets.zero
         tableView.clipsToBounds = true

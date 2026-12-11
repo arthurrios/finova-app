@@ -48,25 +48,27 @@ final class BalancesTotalCard: UIView {
     super.init(frame: .zero)
     translatesAutoresizingMaskIntoConstraints = false
     layer.insertSublayer(gradient, at: 0)
+    onAppearanceChange { [gradient] traits in Colors.applyGradientBlack(to: gradient, traits: traits) }
+    applyDarkCardEdge()
     layer.cornerRadius = CornerRadius.extraLarge
     clipsToBounds = true
 
     captionLabel.fontStyle = Fonts.titleXS
-    captionLabel.textColor = Colors.gray400
+    captionLabel.textColor = Colors.OnDark.secondary
     captionLabel.text = caption
     captionLabel.applyStyle()
 
     // The month being read sits right over the number it names.
     monthLabel.font = Fonts.textSMBold.font
-    monthLabel.textColor = Colors.mainMagenta
+    monthLabel.textColor = Colors.OnDark.magenta
     monthLabel.accessibilityIdentifier = "balancesMonthLabel"
 
     // A pill back to today. Only there when the card is not on today.
     var pill = UIButton.Configuration.plain()
     pill.attributedTitle = AttributedString(
       "wallet.balances.asOfToday".localized, attributes: AttributeContainer([.font: Fonts.textSMBold.font]))
-    pill.baseForegroundColor = Colors.mainMagenta
-    pill.background.strokeColor = Colors.mainMagenta
+    pill.baseForegroundColor = Colors.OnDark.magenta
+    pill.background.strokeColor = Colors.OnDark.magenta
     pill.background.strokeWidth = 1
     pill.cornerStyle = .capsule
     pill.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 14)
@@ -80,7 +82,7 @@ final class BalancesTotalCard: UIView {
     monthRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
 
     noRateLabel.font = Fonts.textSM.font
-    noRateLabel.textColor = Colors.gray400
+    noRateLabel.textColor = Colors.OnDark.secondary
     noRateLabel.numberOfLines = 0
     noRateLabel.text = noRateText
 
@@ -88,7 +90,7 @@ final class BalancesTotalCard: UIView {
     numberHost.view.translatesAutoresizingMaskIntoConstraints = false
     numberHost.view.heightAnchor.constraint(equalToConstant: 44).isActive = true
     maskedLabel.font = Fonts.titleLG.font
-    maskedLabel.textColor = Colors.gray100
+    maskedLabel.textColor = Colors.textOnColor
     maskedLabel.text = ValueMask.placeholder
     maskedLabel.accessibilityLabel = ValueMask.accessibilityLabel
     maskedLabel.heightAnchor.constraint(equalToConstant: 44).isActive = true
@@ -105,11 +107,11 @@ final class BalancesTotalCard: UIView {
     }
 
     noteLabel.font = Fonts.textXS.font
-    noteLabel.textColor = Colors.gray400
+    noteLabel.textColor = Colors.OnDark.secondary
     noteLabel.numberOfLines = 0
     noteLabel.text = shortNote
     infoButton.setImage(UIImage(systemName: "info.circle"), for: .normal)
-    infoButton.tintColor = Colors.gray400
+    infoButton.tintColor = Colors.OnDark.secondary
     infoButton.accessibilityLabel = "wallet.balances.moreInfo".localized
     infoButton.accessibilityIdentifier = "balancesInfoButton"
     infoButton.addTarget(self, action: #selector(infoTapped), for: .touchUpInside)
@@ -157,7 +159,7 @@ final class BalancesTotalCard: UIView {
   }
 
   private static func number(_ value: Int) -> AnimatedNumberLabel {
-    AnimatedNumberLabel(value: value, font: Fonts.titleLG.font, color: Colors.gray100, prefix: "≈ ")
+    AnimatedNumberLabel(value: value, font: Fonts.titleLG.font, color: Colors.OnDark.text, prefix: "≈ ")
   }
 
   /// Fills the card. Kept between reloads, so the number rolls from the old total to the new one.
@@ -175,7 +177,7 @@ final class BalancesTotalCard: UIView {
     for note in notes {
       let l = UILabel()
       l.font = Fonts.textXS.font
-      l.textColor = Colors.gray400
+      l.textColor = Colors.OnDark.secondary
       l.numberOfLines = 0
       l.text = note
       notesStack.addArrangedSubview(l)
@@ -321,16 +323,16 @@ final class MonthBarsView: UIView {
       let isSelected = i == selected
       if i == 0 {
         // Today is known: a solid bar.
-        bar.fillColor = (isSelected ? Colors.mainMagenta : Colors.gray600).cgColor
+        bar.fillColor = (isSelected ? Colors.OnDark.magenta : Colors.OnDark.track).cgColor
         bar.strokeColor = UIColor.clear.cgColor
         bar.lineDashPattern = nil
       } else {
         // Ahead is a forecast: dashed, like the Budgets tab's forecast bars.
-        bar.fillColor = isSelected ? Colors.mainMagenta.withAlphaComponent(0.35).cgColor : UIColor.clear.cgColor
-        bar.strokeColor = (isSelected ? Colors.mainMagenta : Colors.gray500).cgColor
+        bar.fillColor = isSelected ? Colors.OnDark.magenta.withAlphaComponent(0.35).cgColor : UIColor.clear.cgColor
+        bar.strokeColor = (isSelected ? Colors.OnDark.magenta : Colors.OnDark.tertiary).cgColor
         bar.lineDashPattern = [3, 2]
       }
-      labels[i].textColor = isSelected ? Colors.mainMagenta : Colors.gray400
+      labels[i].textColor = isSelected ? Colors.OnDark.magenta : Colors.OnDark.secondary
       labels[i].font = isSelected ? Self.selectedFont.font : Fonts.textXS.font
     }
     CATransaction.commit()

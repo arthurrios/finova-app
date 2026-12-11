@@ -363,7 +363,7 @@ class MonthCarouselCell: UICollectionViewCell {
             icon: UIImage(named: "search")?.withRenderingMode(.alwaysTemplate),
             iconPosition: .left
         )
-        input.layer.backgroundColor = Colors.gray100.cgColor
+        input.dynamicLayerBackgroundColor = Colors.gray100
         input.textField.addTarget(self, action: #selector(searchTextChanged), for: .editingChanged)
         input.textField.returnKeyType = .search
         input.textField.delegate = self
@@ -421,7 +421,7 @@ class MonthCarouselCell: UICollectionViewCell {
         let view = UIView()
         view.backgroundColor = Colors.gray100
         view.layer.borderWidth = 1
-        view.layer.borderColor = Colors.gray300.cgColor
+        view.dynamicBorderColor = Colors.gray300
         view.layer.cornerRadius = CornerRadius.extraLarge
         view.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         view.isHidden = true
@@ -452,7 +452,7 @@ class MonthCarouselCell: UICollectionViewCell {
         let tableView = UITableView()
         tableView.backgroundColor = Colors.gray100
         tableView.layer.borderWidth = 1
-        tableView.layer.borderColor = Colors.gray300.cgColor
+        tableView.dynamicBorderColor = Colors.gray300
         tableView.layer.cornerRadius = CornerRadius.extraLarge
         tableView.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         tableView.separatorStyle = .singleLine
@@ -511,7 +511,7 @@ class MonthCarouselCell: UICollectionViewCell {
         let tableView = UITableView()
         tableView.backgroundColor = Colors.gray100
         tableView.layer.borderWidth = 1
-        tableView.layer.borderColor = Colors.gray300.cgColor
+        tableView.dynamicBorderColor = Colors.gray300
         tableView.layer.cornerRadius = CornerRadius.extraLarge
         tableView.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         tableView.separatorStyle = .singleLine
@@ -530,7 +530,7 @@ class MonthCarouselCell: UICollectionViewCell {
         let view = UIView()
         view.backgroundColor = Colors.gray100
         view.layer.borderWidth = 1
-        view.layer.borderColor = Colors.gray300.cgColor
+        view.dynamicBorderColor = Colors.gray300
         view.layer.cornerRadius = CornerRadius.extraLarge
         view.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         view.isHidden = true
@@ -1412,7 +1412,7 @@ class MonthCarouselCell: UICollectionViewCell {
         } else {
             // Active state - magenta filled with white icon
             filterButton.backgroundColor = Colors.mainMagenta
-            filterButton.tintColor = Colors.gray100
+            filterButton.tintColor = Colors.textOnColor
         }
     }
     
@@ -2531,7 +2531,7 @@ final class CollapsedCardBar: UIControl {
     private let captionLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textSM.font
-        label.textColor = Colors.gray400
+        label.textColor = Colors.gray500
         label.lineBreakMode = .byTruncatingTail
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
@@ -2540,7 +2540,7 @@ final class CollapsedCardBar: UIControl {
     private let valueLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.titleSM.font
-        label.textColor = Colors.gray100
+        label.textColor = Colors.textOnColor
         label.textAlignment = .right
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -2568,7 +2568,7 @@ final class CollapsedCardBar: UIControl {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = Colors.gray700
+        backgroundColor = Colors.inverseSurface
         layer.cornerRadius = CornerRadius.extraLarge
         layer.cornerCurve = .continuous
         alpha = 0

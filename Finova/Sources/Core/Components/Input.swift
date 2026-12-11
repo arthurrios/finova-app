@@ -236,9 +236,9 @@ class Input: UIView {
   private func setupView() {
     configureTextField()
 
-    layer.backgroundColor = Defaults.backgroundColor.cgColor
+    dynamicLayerBackgroundColor = Defaults.backgroundColor
     layer.borderWidth = Defaults.borderWidth
-    layer.borderColor = Defaults.borderColor.cgColor
+    dynamicBorderColor = Defaults.borderColor
     layer.cornerRadius = Defaults.cornerRadius
     layer.masksToBounds = true
     translatesAutoresizingMaskIntoConstraints = false
@@ -783,7 +783,7 @@ class Input: UIView {
       cursorColor = Colors.gray700
     }
 
-    layer.borderColor = borderColor.cgColor
+    dynamicBorderColor = borderColor
     iconImageView.tintColor = iconColor
     textField.tintColor = cursorColor
   }

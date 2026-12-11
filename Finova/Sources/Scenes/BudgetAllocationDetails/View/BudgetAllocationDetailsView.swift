@@ -114,7 +114,7 @@ final class BudgetAllocationDetailsView: UIView {
         let view = UIView()
         view.backgroundColor = Colors.gray100
         view.layer.borderWidth = 1
-        view.layer.borderColor = Colors.gray300.cgColor
+        view.dynamicBorderColor = Colors.gray300
         view.layer.cornerRadius = CornerRadius.extraLarge
         view.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         view.clipsToBounds = true
@@ -154,7 +154,7 @@ final class BudgetAllocationDetailsView: UIView {
         view.backgroundColor = Colors.lowMagenta
         view.layer.cornerRadius = CornerRadius.small
         view.layer.borderWidth = 1
-        view.layer.borderColor = Colors.mainMagenta.cgColor
+        view.dynamicBorderColor = Colors.mainMagenta
         view.isHidden = true
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
@@ -186,7 +186,7 @@ final class BudgetAllocationDetailsView: UIView {
         let label = UILabel()
         label.text = "allocation.details.summary.recurring".localized
         label.font = Fonts.textXS.font
-        label.textColor = Colors.mainMagenta
+        label.textColor = Colors.accentText
         return label
     }()
 
@@ -255,7 +255,7 @@ final class BudgetAllocationDetailsView: UIView {
         tableView.layer.cornerRadius = CornerRadius.extraLarge
         tableView.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         tableView.layer.borderWidth = 1
-        tableView.layer.borderColor = Colors.gray300.cgColor
+        tableView.dynamicBorderColor = Colors.gray300
         tableView.separatorStyle = .singleLine
         tableView.separatorInset = UIEdgeInsets.zero
         tableView.clipsToBounds = true
@@ -285,7 +285,7 @@ final class BudgetAllocationDetailsView: UIView {
         view.layer.cornerRadius = CornerRadius.extraLarge
         view.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         view.layer.borderWidth = 1
-        view.layer.borderColor = Colors.gray300.cgColor
+        view.dynamicBorderColor = Colors.gray300
         view.isHidden = true
         view.translatesAutoresizingMaskIntoConstraints = false
         return view

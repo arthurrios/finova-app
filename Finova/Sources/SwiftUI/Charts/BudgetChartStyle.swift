@@ -94,11 +94,11 @@ struct BudgetChartMonthLabel: View {
                 ? String(BudgetHistoryViewModel.shortMonth(anchor).prefix(columns > 12 ? 1 : 3))
                 : BudgetHistoryViewModel.shortMonth(anchor))
                 .font(.system(size: isCompact ? 9 : 11, weight: isSelected ? .bold : .regular))
-                .foregroundStyle(isSelected ? Color(Colors.mainMagenta) : Color(Colors.gray500))
+                .foregroundStyle(isSelected ? Color(Colors.accentText) : Color(Colors.gray500))
             if !isCompact, let year = BudgetHistoryViewModel.yearMark(anchor) {
                 Text(year)
                     .font(.system(size: 9))
-                    .foregroundStyle(Color(Colors.gray400))
+                    .foregroundStyle(Color(Colors.gray500))
             }
         }
     }

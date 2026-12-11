@@ -53,7 +53,7 @@ class MonthCell: UICollectionViewCell {
             titleLabel.textColor = Colors.gray700
         } else {
             titleLabel.fontStyle = Fonts.title2XS
-            titleLabel.textColor = Colors.gray400
+            titleLabel.textColor = Colors.gray500
         }
         
         titleLabel.applyStyle()

@@ -199,7 +199,7 @@ final class IconPickerViewController: UIViewController, UICollectionViewDelegate
         }
         let isOn = item.storedValue == selected
         imageView.tintColor = tint
-        cell.contentView.backgroundColor = isOn ? tint.withAlphaComponent(0.14) : .white
+        cell.contentView.backgroundColor = isOn ? tint.withAlphaComponent(0.14) : Colors.surface
         cell.contentView.layer.cornerRadius = CornerRadius.large
         cell.contentView.layer.borderWidth = isOn ? 2 : 0
         cell.contentView.layer.borderColor = tint.cgColor
@@ -264,7 +264,7 @@ final class IconChoiceButton: UIControl {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = .white
+        backgroundColor = Colors.surface
         layer.cornerRadius = CornerRadius.extraLarge
         iconBox.layer.cornerRadius = CornerRadius.large
         iconBox.isUserInteractionEnabled = false

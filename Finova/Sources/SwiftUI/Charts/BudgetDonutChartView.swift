@@ -118,7 +118,7 @@ struct BudgetDonutChartView: View {
         var baseBrightness: CGFloat = 0
         var alpha: CGFloat = 0
 
-        Colors.mainMagenta.getHue(&hue, saturation: &saturation, brightness: &baseBrightness, alpha: &alpha)
+        UIColor(hex: Colors.Roles.mainMagenta.light).getHue(&hue, saturation: &saturation, brightness: &baseBrightness, alpha: &alpha)
 
         // Create new color with adjusted brightness, full opacity
         let adjustedColor = UIColor(hue: hue, saturation: saturation, brightness: baseBrightness * brightness, alpha: 1.0)
@@ -128,12 +128,12 @@ struct BudgetDonutChartView: View {
     private func color(for segment: AllocationTagBreakdown.Segment) -> Color {
         switch segment.kind {
         case .allocated(let key):
-            guard let allocation = allocationsByCategoryKey[key] else { return Color(Colors.gray600) }
+            guard let allocation = allocationsByCategoryKey[key] else { return Color(Colors.OnDark.track) }
             return colorForAllocation(allocation)
         case .offPlan:
-            return Color(Colors.gray500)
+            return Color(Colors.OnDark.tertiary)
         case .headroom:
-            return Color(Colors.gray600)
+            return Color(Colors.OnDark.track)
         }
     }
 
@@ -209,7 +209,7 @@ struct BudgetDonutChartView: View {
                     angle: .value("Empty", 1),
                     innerRadius: .ratio(0.65)
                 )
-                .foregroundStyle(Color(Colors.gray600))
+                .foregroundStyle(Color(Colors.OnDark.track))
                 .opacity(0.5)
             }
         }
@@ -356,7 +356,7 @@ struct BudgetDonutChartView: View {
                                 // ring - bigger reads brighter - but in the centre it only makes a small
                                 // category's icon nearly invisible against the dark card. Here the icon
                                 // just names the category; its brightness carries no information.
-                                .foregroundColor(Color(Colors.mainMagenta))
+                                .foregroundColor(Color(Colors.OnDark.magenta))
                                 .frame(width: 24, height: 24)
                         }
                         centerLabel(allocation.category.displayName)
@@ -368,7 +368,7 @@ struct BudgetDonutChartView: View {
                             Image(uiImage: icon)
                                 .resizable()
                                 .renderingMode(.template)
-                                .foregroundColor(Color(Colors.gray400))
+                                .foregroundColor(Color(Colors.OnDark.secondary))
                                 .frame(width: 24, height: 24)
                         }
                         centerLabel(spending.category.displayName)
@@ -377,7 +377,7 @@ struct BudgetDonutChartView: View {
                 case .headroom:
                     Image(systemName: "questionmark.circle")
                         .font(.system(size: 24))
-                        .foregroundColor(Color(Colors.gray400))
+                        .foregroundColor(Color(Colors.OnDark.secondary))
                     centerLabel("budget.unallocated".localized)
                     centerValue(effectiveUnallocatedAmount)
                 }
@@ -401,7 +401,7 @@ struct BudgetDonutChartView: View {
                             Int((arc.bucket.share * 100).rounded()))
                     )
                     .font(.system(size: 9))
-                    .foregroundColor(Color(Colors.gray400))
+                    .foregroundColor(Color(Colors.OnDark.secondary))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 }
@@ -409,18 +409,18 @@ struct BudgetDonutChartView: View {
                 // No allocations or spending - show 0% allocated
                 Text("0%")
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(Color(Colors.gray400))
+                    .foregroundColor(Color(Colors.OnDark.secondary))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                centerCaption("budget.allocated.label".localized, color: Colors.gray500)
+                centerCaption("budget.allocated.label".localized, color: Colors.OnDark.secondary)
             } else {
                 // Show total budget
                 Text(isValuesHidden ? ValueMask.placeholder : totalBudget.compactCurrencyString(in: currencyCode))
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(Color(Colors.gray100))
+                    .foregroundColor(Color(Colors.OnDark.text))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                centerCaption("budget.total.label".localized, color: Colors.gray400)
+                centerCaption("budget.total.label".localized, color: Colors.OnDark.secondary)
             }
         }
     }
@@ -445,7 +445,7 @@ struct BudgetDonutChartView: View {
     private func centerLabel(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 10, weight: .medium))
-            .foregroundColor(Color(Colors.gray300))
+            .foregroundColor(Color(Colors.OnDark.text))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
     }
@@ -453,7 +453,7 @@ struct BudgetDonutChartView: View {
     private func centerValue(_ amount: Int) -> some View {
         Text(isValuesHidden ? ValueMask.placeholder : amount.compactCurrencyString(in: currencyCode))
             .font(.system(size: 14, weight: .bold))
-            .foregroundColor(Color(Colors.gray100))
+            .foregroundColor(Color(Colors.OnDark.text))
             .lineLimit(1)
             .minimumScaleFactor(0.6)
     }

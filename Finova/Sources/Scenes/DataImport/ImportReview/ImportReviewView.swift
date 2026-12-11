@@ -191,7 +191,7 @@ final class ImportReviewView: UIView {
         let button = UIButton(type: .system)
         button.setTitle(key.localized, for: .normal)
         button.titleLabel?.font = Fonts.textSMBold.font
-        button.setTitleColor(Colors.mainMagenta, for: .normal)
+        button.setTitleColor(Colors.accentText, for: .normal)
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
     }

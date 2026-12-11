@@ -195,7 +195,7 @@ private final class CoachMarkGuideRow: UIControl {
     var isDone = false {
         didSet {
             statusIcon.image = UIImage(systemName: isDone ? "checkmark.circle.fill" : "chevron.right")
-            statusIcon.tintColor = isDone ? Colors.mainGreen : Colors.gray400
+            statusIcon.tintColor = isDone ? Colors.mainGreen : Colors.controlMuted
             accessibilityValue = isDone ? "settings.guides.done".localized : nil
         }
     }
