@@ -172,7 +172,12 @@ final class SyncToastPill: UIView {
             color = Colors.mainRed
         }
         icon.tintColor = color
-        label.textColor = color
+        // A problem is a sentence to read: red text on the dark glass of dark mode was hard to
+        // read, so it uses the system text color (adapts to light and dark); the red icon marks it.
+        switch state {
+        case .problem, .failed: label.textColor = .label
+        default: label.textColor = color
+        }
         accessibilityLabel = label.text
         UIAccessibility.post(notification: .announcement, argument: label.text)
     }
