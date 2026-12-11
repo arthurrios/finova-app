@@ -260,9 +260,9 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
 
   'pdf-import': {
     pt: {
-      kicker: 'Fatura em PDF',
-      title: 'A fatura do banco entra no Nituva em um minuto',
-      problem: 'Lançar uma fatura de cartão à mão leva meia hora, e um número trocado estraga o mês inteiro.',
+      kicker: 'Fatura e extrato em PDF',
+      title: 'A fatura ou o extrato do banco entra no Nituva em um minuto',
+      problem: 'Lançar uma fatura de cartão ou um extrato à mão leva meia hora, e um número trocado estraga o mês inteiro.',
       heroShot: 'pdf-review',
       heroAnim: 'pdf-check',
       heroAlt: 'Tela Revisar importação: as 12 compras da fatura marcadas para entrar, e o aviso de que as linhas batem com o total de R$ 1.799,49.',
@@ -275,16 +275,17 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'Como o Nituva resolve',
       steps: [
-        { visual: 'drawn', drawn: 'pdf-file', title: 'Escolha o PDF que o banco te deu', body: 'Baixe a fatura em PDF no app do banco e abra no Nituva. Se o PDF tem senha, digite a senha. O arquivo é lido no telefone e não vai para lugar nenhum.' },
+        { visual: 'drawn', drawn: 'pdf-file', title: 'Escolha o PDF que o banco te deu', body: 'Baixe a fatura ou o extrato em PDF no app do banco e abra no Nituva. Se o PDF tem senha, digite a senha. O arquivo é lido no telefone e não vai para lugar nenhum.' },
         { visual: 'drawn', drawn: 'pdf-rows', title: 'Ajuste antes de importar', body: 'Toque numa linha para deixar de fora, segure para renomear. Uma compra em 4/12 cria as 12 parcelas, também as que já passaram, cada uma na fatura do mês dela.' },
+        { visual: 'drawn', drawn: 'pdf-extrato', title: 'O extrato traz a conta inteira', body: 'O extrato não tem só o cartão. Salário, Pix, transferências e contas pagas entram juntos, cada um no tipo certo. O Nituva confere tudo com o saldo final.' },
       ],
       extras: {
         title: 'Também aqui',
         items: [
-          'Faturas de cartão e extratos de conta, com histórico das importações',
-          'O Nituva soma as linhas e confere com o total da fatura',
+          'Histórico das importações, com cada fatura e extrato que entrou',
+          'O Nituva soma as linhas e confere com o total da fatura ou o saldo do extrato',
           'O telefone aprende com as suas correções',
-          'Nada é enviado: nem o PDF, nem as compras',
+          'Nada é enviado: nem o PDF, nem os lançamentos',
         ],
       },
       closing: 'dashboard',
@@ -292,7 +293,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
     en: {
       kicker: 'PDF statements',
       title: 'Your bank statement in Nituva in a minute',
-      problem: 'Typing a card statement by hand takes half an hour, and one wrong number spoils the whole month.',
+      problem: 'Typing a card or bank statement by hand takes half an hour, and one wrong number spoils the whole month.',
       heroShot: 'pdf-review',
       heroAnim: 'pdf-check',
       heroAlt: 'Review import screen: all 12 purchases from the statement checked to be added, and a note that the rows match the $1,184.41 total.',
@@ -305,16 +306,17 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'How Nituva solves it',
       steps: [
-        { visual: 'drawn', drawn: 'pdf-file', title: 'Pick the PDF your bank gave you', body: 'Download the statement as a PDF from your bank’s app and open it in Nituva. If the PDF has a password, type it. The file is read on the phone and goes nowhere.' },
+        { visual: 'drawn', drawn: 'pdf-file', title: 'Pick the PDF your bank gave you', body: 'Download the card or bank statement as a PDF from your bank’s app and open it in Nituva. If the PDF has a password, type it. The file is read on the phone and goes nowhere.' },
         { visual: 'drawn', drawn: 'pdf-rows', title: 'Adjust it before you import', body: 'Tap a row to leave it out, hold it to rename it. A purchase marked 4/12 creates all 12 installments, the past ones too, each on its own month’s statement.' },
+        { visual: 'drawn', drawn: 'pdf-extrato', title: 'A bank statement brings the whole account', body: 'A bank account statement is more than the card. Salary, transfers and paid bills come in together, each as the right type. Nituva checks it all against the closing balance.' },
       ],
       extras: {
         title: 'Also here',
         items: [
-          'Card statements and bank account statements, with an import history',
-          'Nituva adds up the rows and checks them against the statement total',
+          'An import history, with every statement that came in',
+          'Nituva adds up the rows and checks them against the card total or the closing balance',
           'The phone learns from your fixes',
-          'Nothing is sent: not the PDF, not the purchases',
+          'Nothing is sent: not the PDF, not the entries',
         ],
       },
       closing: 'dashboard',

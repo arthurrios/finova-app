@@ -42,7 +42,7 @@ export const SAFETY: Record<'pt' | 'en', SafetyCopy> = {
     body: (SYNC_LIVE ? 'Seus dados financeiros ficam no seu telefone, e na sua própria nuvem só se você ligar a sincronização. O Nituva não tem servidor nem banco de dados com os seus lançamentos.' : 'Seus dados financeiros ficam no seu telefone. O Nituva não tem servidor nem banco de dados com os seus lançamentos.'),
     pillars: [
       { title: 'Nenhum servidor com seus lançamentos', body: 'Lançamentos, cartões, faturas e orçamentos ficam só no aparelho. Não existe uma cópia deles com a gente.' },
-      { title: 'O PDF é lido no telefone', tag: 'Na versão 2.0', body: 'Ao importar uma fatura, o Nituva lê o arquivo no próprio aparelho. O PDF não é enviado para lugar nenhum.' },
+      { title: 'O PDF é lido no telefone', tag: 'Na versão 2.0', body: 'Ao importar uma fatura ou um extrato, o Nituva lê o arquivo no próprio aparelho. O PDF não é enviado para lugar nenhum.' },
       { title: 'Sem acesso à sua conta do banco', body: 'O Nituva não pede senha nem acesso ao seu banco. Você lança ou importa e decide o que entra.' },
     ],
     soon: {
@@ -52,7 +52,7 @@ export const SAFETY: Record<'pt' | 'en', SafetyCopy> = {
     },
     leaves: (SYNC_LIVE ? 'O que sai do telefone: o seu login, os anúncios do plano grátis e as cotações de moedas. Nada disso leva os seus lançamentos. Eles só saem com a sincronização, para a sua nuvem.' : 'O que sai do telefone: o seu login, os anúncios do plano grátis e as cotações de moedas. Nada disso leva os seus lançamentos.'),
     more: 'Veja tudo o que sai do telefone',
-    diagram: { bank: 'Fatura em PDF (2.0)', pdf: 'lida aqui', phone: 'Seu telefone', server: 'Servidor do Nituva', none: 'não existe', cloud: 'Seu iCloud ou Google Drive', soon: (SYNC_LIVE ? 'no Plus, na 2.0' : 'em breve, no Plus') },
+    diagram: { bank: 'PDF do banco (2.0)', pdf: 'lida aqui', phone: 'Seu telefone', server: 'Servidor do Nituva', none: 'não existe', cloud: 'Seu iCloud ou Google Drive', soon: (SYNC_LIVE ? 'no Plus, na 2.0' : 'em breve, no Plus') },
   },
   en: {
     kicker: 'Privacy',
@@ -60,7 +60,7 @@ export const SAFETY: Record<'pt' | 'en', SafetyCopy> = {
     body: (SYNC_LIVE ? 'Your financial data stays on your phone, and in your own cloud only if you turn on sync. Nituva has no server and no database with your entries.' : 'Your financial data stays on your phone. Nituva has no server and no database with your entries.'),
     pillars: [
       { title: 'No server with your entries', body: 'Entries, cards, statements and budgets are stored only on the device. We have no copy of them.' },
-      { title: 'PDFs are read on the phone', tag: 'In version 2.0', body: 'When you import a statement, Nituva reads the file on the device itself. The PDF is not sent anywhere.' },
+      { title: 'PDFs are read on the phone', tag: 'In version 2.0', body: 'When you import a card or bank statement, Nituva reads the file on the device itself. The PDF is not sent anywhere.' },
       { title: 'No access to your bank account', body: 'Nituva never asks for your bank password or access to your account. You add or import, and you decide what goes in.' },
     ],
     soon: {
@@ -121,7 +121,7 @@ export const SAFETY_PAGE: Record<'pt' | 'en', SafetyPage> = {
       intro: 'O que as pessoas mais perguntam sobre onde ficam os dados do Nituva.',
       contact: 'Ficou alguma dúvida? Escreva para',
       items: [
-        ['O PDF da fatura passa por algum servidor?', 'Não. A importação de PDF chega na versão 2.0. O arquivo é aberto e lido no próprio aparelho. Ele não é enviado para nós nem para outra empresa.'],
+        ['O PDF da fatura ou do extrato passa por algum servidor?', 'Não. A importação de PDF chega na versão 2.0. O arquivo é aberto e lido no próprio aparelho. Ele não é enviado para nós nem para outra empresa.'],
         // NEEDS LAWYER REVIEW (2026-12-11): narrowed to financial data on Arthur's call; AdMob still gets device data (section 3).
         ['O Nituva vende meus dados?', 'Nunca vendemos seus dados financeiros. Eles ficam no seu aparelho e nunca chegam aos anúncios.'],
         ['E se eu perder o telefone?', (SYNC_LIVE ? 'No iPhone, se o Backup do iCloud estiver ligado, o iOS guarda os dados do app nesse backup. No Android, hoje os dados do Nituva não entram no backup do Google. A sincronização na sua nuvem, do Nituva Plus, resolve isso nos dois.' : 'No iPhone, se o Backup do iCloud estiver ligado, o iOS guarda os dados do app nesse backup. No Android, hoje os dados do Nituva não entram no backup do Google. A sincronização na sua nuvem, que chega em breve no Nituva Plus, resolve isso nos dois.')],

@@ -1073,6 +1073,8 @@ a.fm-item:hover { background: var(--gray100); }
 .fv-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fv-n small { color: var(--gray500); font-size: 13px; }
 .fv-rows b { font-variant-numeric: tabular-nums; }
 .fv-check { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--magenta); color: #fff; }
+.fv-rows b.in { color: #166534; }
+.fv-extrato .fv-n { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .fv-rows .fv-more { display: block; color: var(--gray500); font-size: 14px; }
 .fv-ok { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 14px; background: #E8F6EE; color: #166534; font-size: 15px; font-weight: 700; }
 .fv-ok span { display: inline-flex; align-items: center; gap: 8px; } .fv-ok b { font-variant-numeric: tabular-nums; }

@@ -10,7 +10,7 @@ import { Mark } from './Logo';
  * Drawn visuals for the feature pages. All numbers are the Demo build's fake data (the same
  * account as the screenshots), never a real account and never anything from a bank PDF.
  */
-export type VisualName = 'early' | 'forecast' | 'pdf-rows' | 'catuse' | 'scope' | 'alloc' | 'income' | 'fx' | 'currencies' | 'businessday' | 'pdf-file' | 'pdf-review' | 'icons' | 'cloud-choice' | 'sync';
+export type VisualName = 'early' | 'forecast' | 'pdf-rows' | 'catuse' | 'scope' | 'alloc' | 'income' | 'fx' | 'currencies' | 'businessday' | 'pdf-file' | 'pdf-review' | 'pdf-extrato' | 'icons' | 'cloud-choice' | 'sync';
 type L = 'pt' | 'en';
 
 const fmt = (l: L, v: number, cur?: string) => {
@@ -262,14 +262,19 @@ function BusinessDay({ l }: { l: L }) {
   );
 }
 
-/* PDF import, step 1: pick the statement PDF; a protected file asks for its password. */
+/* PDF import, step 1: pick a card bill or an account statement; a protected file asks for its password. */
 function PdfFile({ l }: { l: L }) {
+  const files = l === 'pt'
+    ? [['fatura-cartao-dezembro.pdf', 'Fatura do cartão · 214 KB'], ['extrato-conta-dezembro.pdf', 'Extrato da conta · 186 KB']]
+    : [['card-statement-december.pdf', 'Card statement · 214 KB'], ['account-statement-december.pdf', 'Bank account statement · 186 KB']];
   return (
     <div className="fv-pdffile">
-      <Panel className="fv-file">
-        <span className="fv-file-icon"><File size={28} /></span>
-        <div><b>{l === 'pt' ? 'fatura-dezembro.pdf' : 'statement-december.pdf'}</b><span className="fv-muted">{l === 'pt' ? 'PDF · 214 KB' : 'PDF · 214 KB'}</span></div>
-      </Panel>
+      {files.map(([name, meta]) => (
+        <Panel key={name} className="fv-file">
+          <span className="fv-file-icon"><File size={28} /></span>
+          <div><b>{name}</b><span className="fv-muted">{meta}</span></div>
+        </Panel>
+      ))}
       <Panel className="fv-pass">
         <p className="fv-label">{l === 'pt' ? 'Senha necessária' : 'Password needed'}</p>
         <div className="fv-input" aria-hidden="true">••••••</div>
@@ -277,6 +282,31 @@ function PdfFile({ l }: { l: L }) {
       </Panel>
       <p className="fv-note fv-center"><Check size={14} /> {l === 'pt' ? 'Aberto e lido no telefone' : 'Opened and read on the phone'}</p>
     </div>
+  );
+}
+
+/* PDF import: an account statement brings everything that moved in the account, not only card
+   purchases. Fake demo figures; the closing balance also counts the rows hidden behind "+ 9". */
+function PdfExtrato({ l }: { l: L }) {
+  const reduce = useReducedMotion();
+  const D = l === 'pt'
+    ? { head: 'Revisar extrato', bank: 'Banco Horizonte · conta', rows: [['Salário', 'Renda', '+ R$ 6.800,00', true], ['Pix recebido – Ana', 'Transferência', '+ R$ 120,00', true], ['Para a poupança', 'Transferência', '− R$ 1.000,00', false], ['Conta de luz', 'Moradia', '− R$ 189,40', false], ['Pagamento da fatura', 'Cartão de crédito', '− R$ 1.799,49', false]] as [string, string, string, boolean][], more: '+ 9 linhas', ok: 'Bate com o saldo final', total: 'R$ 2.781,11' }
+    : { head: 'Review statement', bank: 'Northwind · checking', rows: [['Salary', 'Income', '+ $4,200.00', true], ['Transfer from Sam', 'Transfer', '+ $60.00', true], ['To savings', 'Transfer', '− $500.00', false], ['Electric bill', 'Housing', '− $92.30', false], ['Card payment', 'Credit card', '− $1,184.41', false]] as [string, string, string, boolean][], more: '+ 9 rows', ok: 'Matches the closing balance', total: '$1,873.29' };
+  return (
+    <Panel className="fv-review fv-extrato">
+      <div className="fv-row fv-between"><span className="fv-label">{D.head}</span><span className="fv-chip">{D.bank}</span></div>
+      <ul className="fv-rows">
+        {D.rows.map(([n, tag, a, isIn], i) => (
+          <motion.li key={n} initial={reduce ? false : { opacity: 0, x: -8 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ delay: 0.1 + i * 0.12, duration: 0.4 }}>
+            <span className="fv-check"><Check size={12} /></span><span className="fv-n">{n} <span className="fv-tag">{tag}</span></span><b className={isIn ? 'in' : ''}>{a}</b>
+          </motion.li>
+        ))}
+        <li className="fv-more">{D.more}</li>
+      </ul>
+      <motion.div className="fv-ok" initial={reduce ? false : { opacity: 0, y: 6 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: 0.8, duration: 0.4 }}>
+        <span><Check size={16} /> {D.ok}</span><b>{D.total}</b>
+      </motion.div>
+    </Panel>
   );
 }
 
@@ -380,6 +410,7 @@ export function FeatureVisual({ name, lang }: { name: VisualName; lang: L }) {
     case 'businessday': return <BusinessDay l={lang} />;
     case 'pdf-file': return <PdfFile l={lang} />;
     case 'pdf-review': return <PdfReview l={lang} />;
+    case 'pdf-extrato': return <PdfExtrato l={lang} />;
     case 'icons': return <Icons l={lang} />;
     case 'cloud-choice': return <CloudChoice l={lang} />;
     case 'sync': return <Sync l={lang} />;
