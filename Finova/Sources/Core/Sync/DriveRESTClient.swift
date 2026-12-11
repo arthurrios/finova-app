@@ -24,6 +24,11 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
     private let session: URLSession
     private let lock = NSLock()
     private var waited: TimeInterval = 0
+    /// One shared pause for "slow down": calls made at the same time (parallel downloads) wait
+    /// together and count the wait once, not once per call.
+    private var pausedUntil = Date.distantPast
+    /// One token refresh at a time; the other calls then read the fresh token.
+    private let tokenLock = NSLock()
     private var shouldKeepWaiting: () -> Bool = { true }
 
     init(session: URLSession = .shared) {
@@ -31,7 +36,7 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
     }
 
     func beginRun(shouldKeepWaiting: @escaping () -> Bool) {
-        lock.withLock { waited = 0; self.shouldKeepWaiting = shouldKeepWaiting }
+        lock.withLock { waited = 0; pausedUntil = .distantPast; self.shouldKeepWaiting = shouldKeepWaiting }
     }
 
     // MARK: - Google account
@@ -76,6 +81,8 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
     private func accessToken() throws -> String {
         guard let user = GIDSignIn.sharedInstance.currentUser, isConnected else { throw DriveSyncError.notConnected }
         if Thread.isMainThread { throw CloudKitSyncError.onMainThread }
+        tokenLock.lock()
+        defer { tokenLock.unlock() }
         let semaphore = DispatchSemaphore(value: 0)
         var token: String?
         var failure: Error?
@@ -94,6 +101,7 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
 
     private func send(_ make: (String) throws -> URLRequest) throws -> Data {
         while true {
+            try waitForSharedPause()
             let request = try make(accessToken())
             let semaphore = DispatchSemaphore(value: 0)
             var result: (Data?, URLResponse?, Error?)
@@ -114,16 +122,26 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
             guard slowDown else { throw DriveSyncError.http(code, body) }
             let retryAfter = (result.1 as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
             let delay = min(max(retryAfter ?? 5, 1), 60)
-            let allowed = lock.withLock { waited + delay <= budget }
+            // Reserve the wait in one step. A call that asks to pause until a time another call
+            // already pauses to costs nothing more: six parallel "slow down"s count as one.
+            let allowed: Bool = lock.withLock {
+                var pause = DriveSharedPause(waited: waited, budget: budget, pausedUntil: pausedUntil)
+                let ok = pause.reserve(delay, now: Date())
+                (waited, pausedUntil) = (pause.waited, pause.pausedUntil)
+                return ok
+            }
             guard allowed, lock.withLock({ shouldKeepWaiting }()) else { throw DriveSyncError.http(code, body) }
             logWarning("[Sync] Google Drive asked to wait \(Int(delay)) s")
-            var left = delay
-            while left > 0 {
-                Thread.sleep(forTimeInterval: min(1, left))
-                left -= 1
-                if !lock.withLock({ shouldKeepWaiting }()) { throw DriveSyncError.http(code, body) }
-            }
-            lock.withLock { waited += delay }
+        }
+    }
+
+    /// Sleeps while a "slow down" pause is on, so calls do not retry all at once.
+    private func waitForSharedPause() throws {
+        while true {
+            let (left, keep) = lock.withLock { (pausedUntil.timeIntervalSinceNow, shouldKeepWaiting) }
+            if left <= 0 { return }
+            guard keep() else { throw DriveSyncError.http(429, "stopped while waiting") }
+            Thread.sleep(forTimeInterval: min(1, left))
         }
     }
 
@@ -197,5 +215,23 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             return request
         }
+    }
+}
+
+/// The "slow down" wait of one run, shared by calls made at the same time.
+struct DriveSharedPause: Equatable {
+    var waited: TimeInterval
+    var budget: TimeInterval
+    var pausedUntil: Date
+
+    /// Reserves a pause of `delay` from `now`. Only the part past the pause already on counts
+    /// against the budget. False when the budget can not cover it.
+    mutating func reserve(_ delay: TimeInterval, now: Date) -> Bool {
+        let target = now.addingTimeInterval(delay)
+        let extra = max(0, target.timeIntervalSince(max(now, pausedUntil)))
+        guard waited + extra <= budget else { return false }
+        waited += extra
+        if target > pausedUntil { pausedUntil = target }
+        return true
     }
 }

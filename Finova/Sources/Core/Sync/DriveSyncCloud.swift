@@ -16,6 +16,7 @@
 //    kind   = owner | changes
 //    device = the writer's device id (changes)
 //    seq    = the file number, 10 digits (changes)
+//  Receiving downloads several files at once and keeps them on the device until applied.
 //  Not built yet: snapshots and the cleanup of old change files (plan 5.2).
 //
 
@@ -73,6 +74,69 @@ struct DriveWireChange: Codable {
     }
 }
 
+/// Downloaded change files kept on the device. A Drive change file is never edited after it is
+/// written, so a copy stays right: a first download that stops (iOS takes the time away, Google
+/// asks to slow down) goes on from the files it already has instead of downloading them again.
+protocol DriveFileCache: AnyObject {
+    func data(device: String, seq: Int, id: String) -> Data?
+    func store(_ data: Data, device: String, seq: Int, id: String)
+    /// Drops the copies the device has already applied (`seq <= applied[device]`).
+    func dropApplied(_ applied: [String: Int])
+}
+
+/// The app's cache: one file per Drive file in Library/Caches. iOS may empty it; then the files
+/// are only downloaded again.
+final class DriveDiskCache: DriveFileCache, @unchecked Sendable {
+    private let folder: URL
+    private let lock = NSLock()
+
+    init(space: String, root: URL? = nil) {
+        let base = root ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let safe = String(space.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" })
+        let parent = base.appendingPathComponent("sync-drive", isDirectory: true)
+        folder = parent.appendingPathComponent(safe, isDirectory: true)
+        // Copies of another login's files are of no use here: drop them.
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? [] where name != safe {
+            try? FileManager.default.removeItem(at: parent.appendingPathComponent(name))
+        }
+    }
+
+    /// Deletes every kept copy (Google Drive disconnected).
+    static func removeAll(root: URL? = nil) {
+        let base = root ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.removeItem(at: base.appendingPathComponent("sync-drive", isDirectory: true))
+    }
+
+    private func url(_ device: String, _ seq: Int, _ id: String) -> URL {
+        folder.appendingPathComponent("\(device)~\(seq)~\(id)")
+    }
+
+    func data(device: String, seq: Int, id: String) -> Data? {
+        try? Data(contentsOf: url(device, seq, id))
+    }
+
+    func store(_ data: Data, device: String, seq: Int, id: String) {
+        lock.withLock {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            // The same protection as the app's data: readable once the device was unlocked.
+            try? data.write(to: url(device, seq, id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
+    func dropApplied(_ applied: [String: Int]) {
+        lock.withLock {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+            for name in names {
+                let parts = name.split(separator: "~", maxSplits: 2).map(String.init)
+                guard parts.count == 3, let seq = Int(parts[1]) else { continue }
+                if seq <= (applied[parts[0]] ?? 0) {
+                    try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+                }
+            }
+        }
+    }
+}
+
 final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
     static let maxChangesPerFile = 500
 
@@ -89,10 +153,17 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
     var accountChanged: Bool { false }
     var spaceWasReset: Bool { false }
 
-    init(api: DriveAPI, space: String, device: String) {
+    /// Files downloaded at the same time during a receive. Drive answers each file in its own
+    /// request, so a new device with a long history waits mostly on round trips.
+    static let parallelDownloads = 6
+    private let cache: DriveFileCache?
+
+    init(api: DriveAPI, space: String, device: String, cache: DriveFileCache? = nil) {
         self.api = api
         self.space = space
         self.device = device
+        // The app keeps downloaded files on the device; tests pass their own cache or none.
+        self.cache = cache ?? (api is DriveRESTClient ? DriveDiskCache(space: space) : nil)
     }
 
     func beginRun() {
@@ -142,6 +213,7 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
 
     func pull(after token: String?, limit: Int) throws -> SyncPullPage {
         var applied = Self.decodeToken(token)
+        cache?.dropApplied(applied)
         let unread = try api.list(properties: ["space": space, "kind": "changes"])
             .compactMap { file -> (device: String, seq: Int, file: DriveFile)? in
                 guard let device = file.appProperties?["device"],
@@ -150,25 +222,64 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
             }
             .sorted { ($0.device, $0.seq) < ($1.device, $1.seq) }
 
-        var changes: [SyncChange] = []
-        var waiting = false
+        // The files this pull may read, in order. A device's files are applied in number order
+        // with no gap: the read position says "everything up to here", so a file the list does not
+        // show yet must not be jumped.
+        var readable: [(device: String, seq: Int, file: DriveFile)] = []
+        var next = applied
         var blocked: Set<String> = []
         for entry in unread {
             if blocked.contains(entry.device) { continue }
-            // A device's files are applied in number order with no gap: the read position says
-            // "everything up to here", so a file the list does not show yet must not be jumped.
-            guard entry.seq == (applied[entry.device] ?? 0) + 1 else {
+            guard entry.seq == (next[entry.device] ?? 0) + 1 else {
                 logWarning("[Sync] Drive file \(entry.seq) of device \(entry.device) waits for an earlier one")
                 blocked.insert(entry.device)
                 continue
             }
-            if !changes.isEmpty, changes.count >= limit { waiting = true; break }
-            let data = try api.download(id: entry.file.id)
-            changes += try Self.decodeLines(data, name: entry.file.name)
-            applied[entry.device] = entry.seq
+            readable.append(entry)
+            next[entry.device] = entry.seq
+        }
+
+        // Download a few files at once, then apply them in order. The page ends at a file
+        // boundary once it holds `limit` changes; the rest waits for the next page.
+        var changes: [SyncChange] = []
+        var waiting = false
+        var start = 0
+        read: while start < readable.count {
+            let batch = Array(readable[start..<min(start + Self.parallelDownloads, readable.count)])
+            let contents = try fetch(batch)
+            // Same page size as reading one by one: stop at the first file boundary at or past
+            // `limit`. Files fetched but not used stay in the cache for the next page.
+            for (entry, data) in zip(batch, contents) {
+                if !changes.isEmpty, changes.count >= limit { waiting = true; break read }
+                changes += try Self.decodeLines(data, name: entry.file.name)
+                applied[entry.device] = entry.seq
+                start += 1
+            }
             onFetched?(changes.count)
         }
+        if !waiting, start < readable.count { waiting = true }
         return SyncPullPage(changes: changes, nextToken: Self.encodeToken(applied), hasMore: waiting)
+    }
+
+    /// The bytes of each file, from the device cache or downloaded in parallel. Throws the first
+    /// failure; files that did arrive stay in the cache for the next try.
+    private func fetch(_ batch: [(device: String, seq: Int, file: DriveFile)]) throws -> [Data] {
+        var results = [Result<Data, Error>?](repeating: nil, count: batch.count)
+        let resultsLock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: batch.count) { index in
+            let entry = batch[index]
+            let result: Result<Data, Error>
+            if let kept = cache?.data(device: entry.device, seq: entry.seq, id: entry.file.id) {
+                result = .success(kept)
+            } else {
+                result = Result { try api.download(id: entry.file.id) }
+                if case .success(let data) = result {
+                    cache?.store(data, device: entry.device, seq: entry.seq, id: entry.file.id)
+                }
+            }
+            resultsLock.withLock { results[index] = result }
+        }
+        return try results.map { try $0!.get() }
     }
 
     static func decodeLines(_ data: Data, name: String) throws -> [SyncChange] {

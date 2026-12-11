@@ -14,7 +14,11 @@ final class FakeDriveFolder: DriveAPI {
     private(set) var files: [DriveFile] = []
     private var contents: [String: Data] = [:]
     var hidden: Set<String> = []
-    private(set) var downloads = 0
+    /// The download with this number (1 = the first) fails once, like a dropped connection.
+    var failDownloadNumber: Int?
+    private let lock = NSLock()
+    private var _downloads = 0
+    var downloads: Int { lock.withLock { _downloads } }
 
     func list(properties: [String: String]) throws -> [DriveFile] {
         files.filter { file in
@@ -22,10 +26,14 @@ final class FakeDriveFolder: DriveAPI {
         }
     }
 
+    /// Called from several threads at once: the receive downloads files in parallel.
     func download(id: String) throws -> Data {
-        downloads += 1
-        guard let data = contents[id] else { throw DriveSyncError.http(404, "not found") }
-        return data
+        try lock.withLock {
+            _downloads += 1
+            if _downloads == failDownloadNumber { throw DriveSyncError.http(503, "dropped") }
+            guard let data = contents[id] else { throw DriveSyncError.http(404, "not found") }
+            return data
+        }
     }
 
     func create(name: String, properties: [String: String], data: Data) throws -> DriveFile {
@@ -38,6 +46,21 @@ final class FakeDriveFolder: DriveAPI {
     func delete(id: String) throws {
         files.removeAll { $0.id == id }
         contents[id] = nil
+    }
+}
+
+/// An in-memory `DriveFileCache`.
+final class MemoryDriveCache: DriveFileCache {
+    private let lock = NSLock()
+    private var kept: [String: (device: String, seq: Int, data: Data)] = [:]
+    var count: Int { lock.withLock { kept.count } }
+
+    func data(device: String, seq: Int, id: String) -> Data? { lock.withLock { kept[id]?.data } }
+    func store(_ data: Data, device: String, seq: Int, id: String) {
+        lock.withLock { kept[id] = (device, seq, data) }
+    }
+    func dropApplied(_ applied: [String: Int]) {
+        lock.withLock { kept = kept.filter { $0.value.seq > (applied[$0.value.device] ?? 0) } }
     }
 }
 
@@ -68,9 +91,10 @@ final class DriveSyncCloudTests: XCTestCase {
         let cloud: DriveSyncCloud
         let clock: HybridLogicalClockGenerator
 
-        func sync() throws -> SyncRunReport {
+        func sync(pageSize: Int = 500, pushBatchSize: Int = 100) throws -> SyncRunReport {
             if let local = store.currentLocalClock() { clock.observe(local) }
-            return try SyncSession(store: store, cloud: cloud, clock: clock).run(SyncRunOptions())
+            return try SyncSession(store: store, cloud: cloud, clock: clock,
+                                   pageSize: pageSize, pushBatchSize: pushBatchSize).run(SyncRunOptions())
         }
 
         func scalar(_ sql: String, _ bindings: [Any?] = []) -> Any? {
@@ -78,13 +102,13 @@ final class DriveSyncCloudTests: XCTestCase {
         }
     }
 
-    private func device(_ id: String) -> Device {
+    private func device(_ id: String, cache: DriveFileCache? = nil) -> Device {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("FinovaDrive-\(id)-\(UUID().uuidString).sqlite")
         paths.append(path)
         let db = DBHelper(path: path, syncDeviceId: id)
         return Device(db: db,
                       store: DatabaseSyncStore(db: db, account: account, backup: { _ in true }),
-                      cloud: DriveSyncCloud(api: folder, space: account, device: id),
+                      cloud: DriveSyncCloud(api: folder, space: account, device: id, cache: cache),
                       clock: HybridLogicalClockGenerator(device: id))
     }
 
@@ -190,5 +214,91 @@ final class DriveSyncCloudTests: XCTestCase {
         let line = String(data: DriveSyncCloud.encodeLines([change]), encoding: .utf8)!
         XCTAssertEqual(line, #"{"c":{"amount":"0001765300000000-0003-a1b2c3d4"},"id":"U1","s":1,"t":"transactions","v":{"amount":5000}}"#)
         XCTAssertEqual(try DriveSyncCloud.decodeLines(Data(line.utf8), name: "x"), [change])
+    }
+
+    // MARK: - First download speed
+
+    /// Many small files (a long history) arrive whole through parallel downloads, across pages,
+    /// and the read position ends after the last file.
+    func testManyFilesArriveAcrossPages() throws {
+        let a = device("aaaaaaaa")
+        for i in 0..<40 { _ = try add("Row \(i)", on: a) }
+        _ = try a.sync(pushBatchSize: 1)
+        XCTAssertEqual(folder.files.filter { $0.appProperties?["kind"] == "changes" }.count, 40)
+
+        let b = device("bbbbbbbb")
+        let report = try b.sync(pageSize: 7)
+        XCTAssertGreaterThan(report.pulledPages, 1)
+        XCTAssertEqual(b.scalar("SELECT COUNT(*) FROM Transactions WHERE title LIKE 'Row %';") as? Int, 40)
+        let before = folder.downloads
+        _ = try b.sync()
+        XCTAssertEqual(folder.downloads, before, "every file was applied: nothing is read again")
+    }
+
+    /// A first download that stops halfway keeps the files it got. The next try downloads only
+    /// the missing ones, and the copies are dropped once applied.
+    func testAStoppedFirstDownloadGoesOnFromTheFilesItHas() throws {
+        let a = device("aaaaaaaa")
+        for i in 0..<30 { _ = try add("Row \(i)", on: a) }
+        _ = try a.sync(pushBatchSize: 1)
+
+        let cache = MemoryDriveCache()
+        let b = device("bbbbbbbb", cache: cache)
+        let start = folder.downloads
+        folder.failDownloadNumber = start + 20
+        XCTAssertThrowsError(try b.sync())
+        XCTAssertEqual(b.scalar("SELECT COUNT(*) FROM Transactions WHERE title LIKE 'Row %';") as? Int, 0,
+                       "nothing is saved before the whole download is in")
+        let gotFirstTime = folder.downloads - start - 1
+        XCTAssertEqual(cache.count, gotFirstTime)
+
+        folder.failDownloadNumber = nil
+        let retry = folder.downloads
+        _ = try b.sync()
+        XCTAssertEqual(folder.downloads - retry, 30 - gotFirstTime, "kept files are not downloaded again")
+        XCTAssertEqual(b.scalar("SELECT COUNT(*) FROM Transactions WHERE title LIKE 'Row %';") as? Int, 30)
+
+        _ = try b.sync()
+        XCTAssertEqual(cache.count, 0, "applied files leave the device cache at the next run")
+    }
+
+    /// The app's disk cache: a stored file reads back, and applied files are deleted.
+    func testTheDiskCacheKeepsAndDropsFiles() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("drive-cache-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = DriveDiskCache(space: "space/1", root: root)
+        cache.store(Data("one".utf8), device: "aaaaaaaa", seq: 1, id: "f1")
+        cache.store(Data("two".utf8), device: "aaaaaaaa", seq: 2, id: "f2")
+        XCTAssertEqual(cache.data(device: "aaaaaaaa", seq: 1, id: "f1"), Data("one".utf8))
+        cache.dropApplied(["aaaaaaaa": 1])
+        XCTAssertNil(cache.data(device: "aaaaaaaa", seq: 1, id: "f1"))
+        XCTAssertEqual(cache.data(device: "aaaaaaaa", seq: 2, id: "f2"), Data("two".utf8))
+    }
+
+    /// Parallel downloads keep the page size of reading one by one: a page ends at the first
+    /// file boundary at or past the limit.
+    func testPagesStopAtTheLimitWithParallelDownloads() throws {
+        let a = device("aaaaaaaa")
+        for i in 0..<20 { _ = try add("Row \(i)", on: a) }
+        _ = try a.sync(pushBatchSize: 1)
+        let b = device("bbbbbbbb")
+        let first = try b.cloud.pull(after: nil, limit: 4)
+        XCTAssertEqual(first.changes.count, 4, "1-change files: the page stops at 4, not at the batch of 6")
+        XCTAssertTrue(first.hasMore)
+        let second = try b.cloud.pull(after: first.nextToken, limit: 4)
+        XCTAssertEqual(Set(second.changes.map(\.id)).intersection(first.changes.map(\.id)), [],
+                       "the next page starts after the last file used")
+    }
+
+    /// Six calls told to slow down at the same moment pause together and count the wait once.
+    func testParallelSlowDownsCountOnce() {
+        let now = Date()
+        var pause = DriveSharedPause(waited: 0, budget: 20, pausedUntil: .distantPast)
+        for _ in 0..<6 { XCTAssertTrue(pause.reserve(5, now: now)) }
+        XCTAssertEqual(pause.waited, 5, accuracy: 0.001)
+        XCTAssertEqual(pause.pausedUntil, now.addingTimeInterval(5))
+        XCTAssertTrue(pause.reserve(10, now: now), "a longer ask adds only the extra 5 s")
+        XCTAssertEqual(pause.waited, 10, accuracy: 0.001)
+        XCTAssertFalse(pause.reserve(30, now: now), "past the budget: give up")
     }
 }

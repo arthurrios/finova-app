@@ -585,6 +585,7 @@ final class SyncController {
             self.clouds[place] = nil
             self.health[place] = nil
             self.defaults.removeObject(forKey: self.lastSyncKey(place))
+            if place == .drive { DriveDiskCache.removeAll() }
             var message = "\(place.displayName) disconnected"
             if let account = self.testAccount() {
                 do { try DatabaseSyncStore(db: .shared, account: account, place: place).forgetPlace() } catch {
