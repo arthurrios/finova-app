@@ -265,8 +265,8 @@ final class CategoryCatalog {
 
     func color(for category: TransactionCategory) -> UIColor {
         guard let index = entry(for: category)?.colorIndex,
-              AllocationTagPalette.entries.indices.contains(index) else { return Colors.mainMagenta }
-        return AllocationTagPalette.entries[index].ink
+              AllocationTagPalette.entries.indices.contains(index) else { return Colors.iconAccent }
+        return AllocationTagPalette.entries[index].icon
     }
 
     /// True when the user picked a colour for this category.

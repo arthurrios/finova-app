@@ -58,6 +58,8 @@ enum Colors {
         static let mainMagenta = Role(name: "mainMagenta (accent fill, icons)", light: "#DA4BDD", dark: "#CF62D2")
         /// Magenta text and links.
         static let accentText = Role(name: "accentText (magenta text)", light: "#B723BA", dark: "#E38FE5")
+        /// Magenta icons in rows and lists. Light: same as mainMagenta. Dark: brighter, about 7:1 on rows.
+        static let iconAccent = Role(name: "iconAccent (magenta icons)", light: "#DA4BDD", dark: "#E38FE5")
         /// A magenta fill that holds `textOnColor` (buttons, chips, badges).
         static let accentFill = Role(name: "accentFill (magenta under text)", light: "#B52EB8", dark: "#A63AA9")
         /// Money in. Text, amounts and icons.
@@ -68,7 +70,7 @@ enum Colors {
 
         static let all: [Role] = [
             gray100, gray200, gray300, gray400, gray500, gray600, gray700, controlMuted, untaggedInk, surface, sheetSurface,
-            inverseSurface, inverseSurfaceEnd, mainMagenta, accentText, accentFill, mainGreen, mainRed, warningAmber,
+            inverseSurface, inverseSurfaceEnd, mainMagenta, accentText, iconAccent, accentFill, mainGreen, mainRed, warningAmber,
         ]
     }
 
@@ -89,6 +91,7 @@ enum Colors {
 
     static let mainMagenta = Roles.mainMagenta.color
     static let accentText = Roles.accentText.color
+    static let iconAccent = Roles.iconAccent.color
     static let accentFill = Roles.accentFill.color
     static let mainRed = Roles.mainRed.color
     static let mainGreen = Roles.mainGreen.color

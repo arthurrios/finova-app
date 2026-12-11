@@ -453,7 +453,7 @@ final class AllocationTagEditView: UIView {
         delegate?.didChangeIconAssetName(stored)
     }
 
-    var iconTint: UIColor { AllocationTagPalette.entry(at: selectedColorIndex).ink }
+    var iconTint: UIColor { AllocationTagPalette.entry(at: selectedColorIndex).icon }
 
     /// Same 3pt magenta ring the credit-card colour row uses, so selection reads identically.
     private func refreshColorSelection() {

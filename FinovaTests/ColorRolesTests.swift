@@ -44,6 +44,7 @@ final class ColorRolesTests: XCTestCase {
     private var pairs: [Pair] {
         let pages: [(String, UIColor)] = [
             ("gray100", Colors.gray100), ("gray200", Colors.gray200), ("surface", Colors.surface),
+            ("sheetSurface", Colors.sheetSurface),
         ]
         var pairs: [Pair] = []
         for (pageName, page) in pages {
@@ -94,6 +95,9 @@ final class ColorRolesTests: XCTestCase {
         // Elevation: cards are lighter than the page in dark mode.
         XCTAssertGreaterThan(
             luminance(Colors.surface.resolvedColor(with: dark)), luminance(Colors.gray100.resolvedColor(with: dark)))
+        // Sheets sit above everything, so they are the lightest grey in dark mode.
+        XCTAssertGreaterThan(
+            luminance(Colors.sheetSurface.resolvedColor(with: dark)), luminance(Colors.surface.resolvedColor(with: dark)))
         // Rows and cards (gray100) sit above the gray200 page, so they are lighter in dark mode.
         XCTAssertGreaterThan(
             luminance(Colors.gray100.resolvedColor(with: dark)), luminance(Colors.gray200.resolvedColor(with: dark)))

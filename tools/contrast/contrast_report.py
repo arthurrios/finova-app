@@ -14,6 +14,8 @@ import pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SWIFT = ROOT / "Finova/Sources/Core/Constants/Colors.swift"
 KOTLIN = ROOT / "android/app/src/main/java/com/arthurrios/finova/ui/theme/Color.kt"
+SWIFT_PALETTE = ROOT / "Finova/Sources/Core/Models/AllocationTagPalette.swift"
+KOTLIN_PALETTE = ROOT / "android/app/src/main/java/com/arthurrios/finova/domain/tags/AllocationTagPalette.kt"
 
 
 def lum(h):
@@ -47,10 +49,20 @@ def kotlin_roles():
     return roles
 
 
+def palette_icons():
+    """Tag/category icon tones: iOS Role(name: "tag X icon", ...) and Android Entry(..., iconDark)."""
+    ios = {n: (l.upper(), d.upper()) for n, l, d in re.findall(r'Role\(name: "tag (\w+) icon", light: "(#\w{6})", dark: "(#\w{6})"\)', SWIFT_PALETTE.read_text())}
+    android = {n: ("#" + ink.upper(), "#" + dark.upper()) for n, ink, dark in re.findall(r'Entry\("(\w+)", 0xFF\w{6}, 0xFF(\w{6}), 0xFF\w{6}, 0xFF(\w{6})\)', KOTLIN_PALETTE.read_text())}
+    return ios, android
+
+
 def main():
     roles, fixed = swift_roles()
     k = kotlin_roles()
     problems = []
+    icons, android_icons = palette_icons()
+    if not icons or icons != android_icons:
+        problems.append(f"tag icon tones differ or are missing: iOS {icons} vs Android {android_icons}")
     for key, values in roles.items():
         if k.get(key) != values:
             problems.append(f"iOS and Android differ for {key}: {values} vs {k.get(key)}")
@@ -72,6 +84,9 @@ def main():
         for text_name, kind in texts:
             add(f"{text_name} on {page_name}", kind, 4.5, roles[text_name.split()[0]], page)
         add(f"mainMagenta icon/bar on {page_name}", "icon", 3.0, roles["mainMagenta"], page)
+        add(f"iconAccent magenta row icon on {page_name}", "icon", 3.0, roles["iconAccent"], page)
+        for tag, tones in icons.items():
+            add(f"tag {tag} icon on {page_name}", "icon", 3.0, tones, page)
         add(f"controlMuted unchecked box/radio, muted icon on {page_name}", "control", 3.0, roles["controlMuted"], page)
         add(f"untaggedInk dot on {page_name}", "icon", 3.0, roles["untaggedInk"], page)
         # gray400 is kept only for placeholders, disabled states and decoration (WCAG 1.4.3 / 1.4.11 exempt).

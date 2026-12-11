@@ -46,7 +46,7 @@ public final class TransactionCell: UITableViewCell {
 
   private let iconView: UIImageView = {
     let imageView = UIImageView()
-    imageView.tintColor = Colors.mainMagenta
+    imageView.tintColor = Colors.iconAccent
     imageView.contentMode = .scaleAspectFit
     imageView.translatesAutoresizingMaskIntoConstraints = false
     return imageView
@@ -126,7 +126,7 @@ public final class TransactionCell: UITableViewCell {
     let imageView = UIImageView()
     imageView.image = UIImage(named: "lucide_iconCreditCard")
     imageView.contentMode = .scaleAspectFit
-    imageView.tintColor = Colors.mainMagenta
+    imageView.tintColor = Colors.iconAccent
     imageView.isHidden = true
     imageView.translatesAutoresizingMaskIntoConstraints = false
     imageView.heightAnchor.constraint(equalToConstant: 16).isActive = true
@@ -205,7 +205,7 @@ public final class TransactionCell: UITableViewCell {
     let imageView = UIImageView()
     imageView.image = UIImage(named: "trash")
     imageView.heightAnchor.constraint(equalToConstant: Metrics.spacing4).isActive = true
-    imageView.tintColor = Colors.mainMagenta
+    imageView.tintColor = Colors.iconAccent
     imageView.contentMode = .scaleAspectFit
     imageView.isUserInteractionEnabled = true
     imageView.translatesAutoresizingMaskIntoConstraints = false
