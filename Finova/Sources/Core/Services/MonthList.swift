@@ -57,6 +57,13 @@ enum MonthList {
         row.hasInstallments == true && row.installmentNumber == nil && row.parentTransactionId != nil
     }
 
+    /// Whether the list dims the row as paid early. The whole-purchase row never is: one paid-early
+    /// installment is not the purchase.
+    static func showsSettledEarly(_ row: Transaction, isSettled: (Int) -> Bool) -> Bool {
+        guard !isWholePurchase(row), let id = row.id else { return false }
+        return isSettled(id)
+    }
+
     private static func collapse(parent: Transaction?, children: [Transaction]) -> Transaction {
         let first = children.min {
             ($0.installmentNumber ?? 0, $0.id ?? 0) < ($1.installmentNumber ?? 0, $1.id ?? 0)

@@ -57,6 +57,23 @@ final class MonthListTests: XCTestCase {
     XCTAssertEqual(only.id, 101, "installment 1's id, so a tap opens and deletes the same series")
   }
 
+  func testNoInstallmentOfThePurchaseIsListedInALaterMonth() {
+    let (parent, kids) = keylab()
+    let listed = MonthList.listed(kids, installmentParents: [parent], paymentCreditIds: [])
+    let november = Date(timeIntervalSince1970: TimeInterval(ts(2026, 11, 1))).monthAnchor
+
+    XCTAssertTrue(listed.allSatisfy { $0.date.monthAnchor < november })
+  }
+
+  func testAPaidEarlyFirstInstallmentDoesNotDimTheWholePurchase() {
+    let (parent, kids) = keylab()
+    let whole = MonthList.listed(kids, installmentParents: [parent], paymentCreditIds: [])[0]
+    let settledIds: Set<Int> = [101]
+
+    XCTAssertFalse(MonthList.showsSettledEarly(whole) { settledIds.contains($0) })
+    XCTAssertTrue(MonthList.showsSettledEarly(kids[0]) { settledIds.contains($0) }, "a single installment still dims")
+  }
+
   func testAnImportedSeriesWithNoParentStillShowsOnce() {
     let kids = Array(keylab().kids.dropFirst(6))  // installments 7…10, parent gone
     let listed = MonthList.listed(kids, installmentParents: [], paymentCreditIds: [])

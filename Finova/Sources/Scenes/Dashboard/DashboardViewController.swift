@@ -2170,8 +2170,9 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
             // column is indexed, so this is cheaper than threading a settled-id set through the
             // carousel's data plumbing — and it cannot go stale between a reload and a scroll.
             // The whole-purchase row (`MonthList`) is never dimmed: one paid-early installment is not the purchase.
-            isSettledEarly: MonthList.isWholePurchase(tx) ? false
-                : tx.id.map { DBHelper.shared.settledByTransactionId(transactionId: $0) != nil } ?? false,
+            isSettledEarly: MonthList.showsSettledEarly(tx) {
+                DBHelper.shared.settledByTransactionId(transactionId: $0) != nil
+            },
             foreign: tx.foreign,
             showsFullDate: false,
             isSplit: tx.id.map { splitOriginals[$0] != nil } ?? false
