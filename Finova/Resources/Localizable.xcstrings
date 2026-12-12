@@ -32355,6 +32355,114 @@
         }
       }
     },
+    "cloudSync.startFresh": {
+      "comment": "Start the cloud fresh (2026-12-12)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start the cloud fresh from this device"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recomeçar a nuvem a partir deste aparelho"
+          }
+        }
+      }
+    },
+    "cloudSync.startFresh.confirm": {
+      "comment": "Start the cloud fresh (2026-12-12)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start fresh"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recomeçar"
+          }
+        }
+      }
+    },
+    "cloudSync.startFresh.message": {
+      "comment": "Start the cloud fresh (2026-12-12)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva deletes its sync copy in iCloud and Google Drive, then sends this device's data as the new copy. Your other devices replace their data with it. A backup of this device is made first."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Nituva apaga a cópia de sincronização no iCloud e no Google Drive e envia os dados deste aparelho como a nova cópia. Seus outros aparelhos trocam os dados deles por ela. Antes, um backup deste aparelho é feito."
+          }
+        }
+      }
+    },
+    "cloudSync.startFresh.sureMessage": {
+      "comment": "Start the cloud fresh (2026-12-12)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes made only on your other devices will be lost. They keep a backup."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudanças feitas só nos outros aparelhos serão perdidas. Eles guardam um backup."
+          }
+        }
+      }
+    },
+    "cloudSync.startFresh.sureTitle": {
+      "comment": "Start the cloud fresh (2026-12-12)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Is this device's data correct?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os dados deste aparelho estão certos?"
+          }
+        }
+      }
+    },
+    "cloudSync.startFresh.title": {
+      "comment": "Start the cloud fresh (2026-12-12)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start the cloud fresh?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recomeçar a nuvem?"
+          }
+        }
+      }
+    },
     "cloudSync.syncNow": {
       "comment": "Both-at-once sync (2026-12-11)",
       "extractionState": "manual",

@@ -252,6 +252,33 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         }
     }
 
+    // MARK: - Space generation ("Start the cloud fresh")
+
+    /// A second record of the owner type, its text in the same `account` field: the Production
+    /// schema needs no new type or field.
+    private var generationID: CKRecord.ID { CKRecord.ID(recordName: "generation", zoneID: zoneID) }
+
+    func readGeneration() throws -> SyncSpaceGeneration? {
+        do {
+            let record = try wait { try await self.database.record(for: self.generationID) }
+            return (record["account"] as? String).flatMap(SyncSpaceGeneration.init(text:))
+        } catch let error as CKError where error.code == .unknownItem || error.code == .zoneNotFound {
+            return nil
+        }
+    }
+
+    func writeGeneration(_ generation: SyncSpaceGeneration) throws {
+        let zone = CKRecordZone(zoneID: zoneID)
+        _ = try wait { try await self.database.modifyRecordZones(saving: [zone], deleting: []) }
+        let record = CKRecord(recordType: SyncCloudRecordFormat.ownerType, recordID: generationID)
+        record["account"] = generation.text
+        let id = generationID
+        let results = try wait {
+            try await self.database.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
+        }
+        if case .failure(let error) = results.saveResults[id] { throw error }
+    }
+
     func claim(account: String) throws {
         let zone = CKRecordZone(zoneID: zoneID)
         _ = try wait { try await self.database.modifyRecordZones(saving: [zone], deleting: []) }
@@ -268,7 +295,8 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         }
     }
 
-    /// Debug only: deletes the sync zone. Callers check Debug + Development first.
+    /// Deletes this login's sync zone (and only it). The test panel (Debug + Development) and
+    /// "Start the cloud fresh" (the user confirms, a backup is taken first) call it.
     func deleteZone() throws {
         _ = try wait { try await self.database.modifyRecordZones(saving: [], deleting: [self.zoneID]) }
         lock.withLock { engine = nil; engineToken = nil }

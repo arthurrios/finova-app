@@ -129,6 +129,22 @@ class SyncController(private val context: Context, private val container: AppCon
                 val device = SyncDeviceId.current(context)
                 val api = DriveRestClient(token = auth::accessToken, shouldKeepWaiting = { !shouldStop() })
                 val cloud = DriveSyncCloud(api, account, device, DriveDiskCache(context.cacheDir, account), PrefsSeqStore(seqPrefs, account, device))
+                // An iPhone started the Drive space fresh (2026-12-12). This phone must not send its
+                // old rows into the new copy. Taking the new copy is not built on Android yet, so a
+                // phone that synced before stops; a new phone joins like any space.
+                cloud.readGeneration()?.takeIf { it.id != store.knownGeneration }?.let { remote ->
+                    val mine = remote.device == device
+                    val stop = when {
+                        !remote.ready && !mine -> "Another device is starting Google Drive fresh. Sync waits until it ends."
+                        mine || store.isNewToPlace -> { store.knownGeneration = remote.id; null }
+                        else -> "Google Drive was started fresh on another device. This phone stopped syncing, so its old data is not sent. Taking the new copy on Android is not built yet."
+                    }
+                    if (stop != null) {
+                        Log.w(TAG, "Sync: $stop")
+                        _status.update { it.copy(running = false, progress = null, lastError = stop) }
+                        return true
+                    }
+                }
                 val clock = HybridLogicalClockGenerator(device)
                 store.currentLocalClock()?.let(clock::observe)
                 val session = SyncSession(store, cloud, clock)
