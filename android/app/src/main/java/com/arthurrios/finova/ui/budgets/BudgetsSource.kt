@@ -39,6 +39,25 @@ interface BudgetsSource {
     fun optOut(months: Collection<YearMonth>)
 }
 
+/**
+ * Writes an "Add" made while the budget follows income. `replaceExisting` false keeps the
+ * conflicting months as they are. A written month inside the switch's range follows income again,
+ * so it keeps up with later income. Returns the months written.
+ */
+suspend fun BudgetsSource.saveFollowingIncome(
+    plan: BudgetFollowsIncome.AddPlan,
+    replaceExisting: Boolean,
+    currentMonth: YearMonth,
+): List<YearMonth> {
+    val skipped = if (replaceExisting) emptySet() else plan.conflicts.toSet()
+    val months = plan.amounts.keys.filter { it !in skipped }.sorted()
+    for (month in months) setBudget(month, plan.amounts.getValue(month))
+    val s = currentFollow()
+    val start = s.startMonth ?: currentMonth
+    for (month in months) if (month >= start && month in s.optedOutMonths) optIn(month)
+    return months
+}
+
 /** The main account's budgets (unchanged behaviour). */
 class MainBudgetsSource(
     private val repository: FinanceRepository,

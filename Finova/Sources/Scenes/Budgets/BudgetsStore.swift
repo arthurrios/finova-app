@@ -34,6 +34,8 @@ protocol FollowIncomeControlling: AnyObject {
     func optIn(month: Int)
     func follows(month: Int, today: Date) -> Bool
     @discardableResult func recomputeIfEnabled(today: Date) -> [Int]
+    /// The money each month has to budget, the same figure the switch multiplies by its percent.
+    func availableIncomeByMonth() -> [Int: Int]
 }
 
 extension FollowIncomeControlling {
@@ -54,7 +56,13 @@ extension BudgetRepository: BudgetsStoring {
     func suggestedIncome(month: Int) -> Int? { nil }
 }
 
-extension BudgetFollowsIncomeService: FollowIncomeControlling {}
+extension BudgetFollowsIncomeService: FollowIncomeControlling {
+    func availableIncomeByMonth() -> [Int: Int] {
+        TransactionRepository.invalidateCache()
+        return WalletService.netAvailable(
+            inflow: Self.incomeByMonth(countedIncome()), outflow: walletTransfersOutByMonth())
+    }
+}
 
 // MARK: - A wallet currency
 
@@ -154,6 +162,8 @@ final class WalletBudgetsStore: BudgetsStoring, FollowIncomeControlling {
             month: month, incomeByMonth: service.availableByMonth(currency: currency),
             currentMonth: today.monthAnchor)
     }
+
+    func availableIncomeByMonth() -> [Int: Int] { service.availableByMonth(currency: currency) }
 
     /// Writes each following month's budget (percent × money in), like the main switch does, so the
     /// months show in the list. Returns the months changed.

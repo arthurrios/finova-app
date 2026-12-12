@@ -38,6 +38,7 @@ final class BudgetsViewController: UIViewController {
         contentView.delegate = self
         if let code = viewModel.currencyCode { contentView.setCurrency(code) }
         contentView.suggestedAmount = { [weak self] in self?.viewModel.suggestedBudget(monthYearDate: $0) ?? 0 }
+        contentView.followIncomeAmount = { [weak self] in self?.viewModel.followIncomeAmount(monthYearDate: $0) ?? 0 }
         setup()
     }
     
@@ -248,6 +249,70 @@ extension BudgetsViewController: BudgetsViewDelegate {
     }
 
     // MARK: Budget follows income
+
+    func didTapAddFollowingIncome(monthYearDate: String, endMonth: Int?) {
+        guard let plan = viewModel.followIncomeSave(monthYearDate: monthYearDate, endMonth: endMonth) else {
+            showErrorAlert(error: BudgetsViewModel.BudgetError.invalidDateFormat)
+            return
+        }
+        // The view blocks this first; kept so a month with no income is never saved as 0.
+        guard plan.firstMonthHasIncome else {
+            contentView.showFollowIncomeNoIncome()
+            return
+        }
+        guard !plan.conflicts.isEmpty else {
+            saveFollowingIncome(plan, replaceExisting: true)
+            return
+        }
+
+        // The same questions as a typed amount: one month asks to update, a range asks
+        // replace or keep.
+        let alert: UIAlertController
+        if endMonth == nil {
+            alert = UIAlertController(
+                title: "budgets.alert.budgetAlreadyExists.title".localized,
+                message: "budgets.alert.budgetAlreadyExists.description".localized, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "alert.update.confirm".localized, style: .default) { [weak self] _ in
+                self?.saveFollowingIncome(plan, replaceExisting: true)
+            })
+        } else {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "MMMM yyyy"
+            let names = plan.conflicts.map { formatter.string(from: Date(timeIntervalSince1970: TimeInterval($0))) }
+            let additionalCount = names.count > 3 ? " (+\(names.count - 3))" : ""
+            alert = UIAlertController(
+                title: "budgets.multi.conflict.title".localized,
+                message: String(
+                    format: "budgets.multi.conflict.message".localized,
+                    names.prefix(3).joined(separator: ", ") + additionalCount),
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(
+                title: "budgets.multi.conflict.replace".localized, style: .destructive
+            ) { [weak self] _ in
+                self?.saveFollowingIncome(plan, replaceExisting: true)
+            })
+            alert.addAction(UIAlertAction(
+                title: "budgets.multi.conflict.keep".localized, style: .default
+            ) { [weak self] _ in
+                self?.saveFollowingIncome(plan, replaceExisting: false)
+            })
+        }
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func saveFollowingIncome(_ plan: BudgetsViewModel.FollowIncomeSave, replaceExisting: Bool) {
+        switch viewModel.saveFollowingIncome(plan, replaceExisting: replaceExisting) {
+        case .success:
+            loadData()
+            contentView.budgetsTableView.reloadData()
+            contentView.clearTextFields()
+            BalanceMonitorManager.shared.forceTriggerBalanceMonitoring()
+            CoachMarkCenter.shared.post(.budgetSaved)
+        case .failure(let error):
+            showErrorAlert(error: error)
+        }
+    }
 
     func didToggleFollowIncome(isOn: Bool) {
         guard isOn else {
