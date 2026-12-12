@@ -4,8 +4,8 @@ export const LANGS: Lang[] = ['pt', 'en'];
 export const SITE_URL = 'https://nituva.com';
 export const APP_STORE_URL = 'https://apps.apple.com/app/id6748543666';
 
-/** Keep false until the 2.0 release. While false every page says noindex and robots.txt blocks all. */
-export const SITE_PUBLIC = false;
+/** On since 2026-12-12 (Arthur chose "open now"). False makes every page noindex and robots.txt block all. Pages still held back: SEARCH_HOLD in lib/seo.ts. */
+export const SITE_PUBLIC = true;
 
 export type Month = {
   short: string;
