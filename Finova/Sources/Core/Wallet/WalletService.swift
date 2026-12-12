@@ -357,7 +357,8 @@ final class WalletService {
     let transferUuid = UUID().uuidString
     let epoch = Int(date.timeIntervalSince1970)
 
-    try db.inTransaction {
+    // Wallets are personal only: the main-ledger leg is personal even if a group is on screen.
+    try ActiveSpace.shared.performInPersonalSpace { try db.inTransaction {
       let leg = TransactionModel(
         title: (mainToWallet ? "wallet.transfer.toTitle" : "wallet.transfer.fromTitle").localized(wallet.name),
         category: TransactionCategory.transfer.key, amount: mainMinor,
@@ -383,7 +384,7 @@ final class WalletService {
           [split.incomeId, split.sourceMinor, split.title, transferUuid])
         else { throw WalletError.writeFailed }
       }
-    }
+    } }
     changed(mainLedger: true)
     return transferUuid
   }
