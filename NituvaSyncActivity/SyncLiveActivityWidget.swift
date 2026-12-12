@@ -11,13 +11,22 @@ import SwiftUI
 import WidgetKit
 
 private enum Style {
-    static let accent = Color(uiColor: Colors.mainMagenta)
+    // The card is always dark (like the Dynamic Island), in light and dark mode. The grays adapt to
+    // the mode since 2.0, so they are pinned here: gray700 as the light-mode ink is the dark card,
+    // gray100 the light text. Unpinned, dark mode turned the card light with light-gray text.
+    private static let lightMode = UITraitCollection(userInterfaceStyle: .light)
+    private static let darkMode = UITraitCollection(userInterfaceStyle: .dark)
+    private static func pinned(_ color: UIColor, _ traits: UITraitCollection) -> Color {
+        Color(uiColor: color.resolvedColor(with: traits))
+    }
+
+    static let accent = pinned(Colors.mainMagenta, darkMode)  // the accent made for dark surfaces
     static let good = Color(uiColor: Colors.brightGreen)
     static let bad = Color(uiColor: Colors.brightRed)
-    static let background = Color(uiColor: Colors.gray700)
-    static let text = Color(uiColor: Colors.gray100)
-    static let secondary = Color(uiColor: Colors.gray400)
-    static let track = Color(uiColor: Colors.gray600)
+    static let background = pinned(Colors.gray700, lightMode)  // #0F0F0F
+    static let text = pinned(Colors.gray100, lightMode)        // #F9FBF9
+    static let secondary = pinned(Colors.gray400, lightMode)   // #A1A2A1, 7.5:1 on the card
+    static let track = pinned(Colors.gray600, lightMode)       // #494A49
 
     static func lato(_ size: CGFloat, bold: Bool = false) -> Font {
         .custom(bold ? "Lato-Bold" : "Lato-Regular", size: size)
