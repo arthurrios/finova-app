@@ -6971,10 +6971,26 @@ class DBHelper {
         }
         // Added after the first group builds: the owner's adjusted balance of the group.
         let columns = sqlite3_exec(db, "SELECT balance_offset FROM FamilyGroups LIMIT 0;", nil, nil, nil)
-        if columns != SQLITE_OK,
-           sqlite3_exec(db, "ALTER TABLE FamilyGroups ADD COLUMN balance_offset INTEGER;", nil, nil, nil) != SQLITE_OK {
-            throw DBError.prepareFailed(message: String(cString: sqlite3_errmsg(db)))
+        if columns != SQLITE_OK {
+            if sqlite3_exec(db, "ALTER TABLE FamilyGroups ADD COLUMN balance_offset INTEGER;", nil, nil, nil) != SQLITE_OK {
+                throw DBError.prepareFailed(message: String(cString: sqlite3_errmsg(db)))
+            }
+            adoptKeptGroupBalances()
         }
+    }
+
+    /// A build without the column kept a synced `balance_offset` aside in `SyncExtraFields`. Move it
+    /// into the column, or the balance stays wrong until the owner changes it again. The value is
+    /// stored as a one-item JSON list (`[500]`); its clock is already in `SyncFieldState`. Runs
+    /// before the triggers know the column, so nothing is stamped. No such table: nothing to move.
+    private func adoptKeptGroupBalances() {
+        let kept = "FROM SyncExtraFields e WHERE e.tbl = 'groups' AND e.field = 'balance_offset'"
+        sqlite3_exec(db, """
+            UPDATE FamilyGroups
+               SET balance_offset = (SELECT CAST(trim(e.value, '[]') AS INTEGER) \(kept) AND e.uuid = FamilyGroups.uuid)
+             WHERE EXISTS (SELECT 1 \(kept) AND e.uuid = FamilyGroups.uuid);
+            DELETE FROM SyncExtraFields WHERE tbl = 'groups' AND field = 'balance_offset';
+            """, nil, nil, nil)
     }
 
     /// Ids of the main-currency legs of wallet transfers. They move money between the user's own

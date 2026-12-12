@@ -117,16 +117,67 @@ final class GroupPersonalCopyTests: XCTestCase {
                 created_at INTEGER, is_deleted INTEGER NOT NULL DEFAULT 0, shared_group_id TEXT, user_id TEXT,
                 ck_zone_owner TEXT);
             INSERT INTO FamilyGroups (uuid, name, owner_uid, shared_group_id) VALUES ('old', 'Casa', 'uid-me', 'old');
+            INSERT INTO FamilyGroups (uuid, name, owner_uid, shared_group_id) VALUES ('kept', 'Viagem', 'uid-me', 'kept');
+            CREATE TABLE SyncExtraFields (tbl TEXT NOT NULL, uuid TEXT NOT NULL, field TEXT NOT NULL,
+                value TEXT NOT NULL, PRIMARY KEY (tbl, uuid, field)) WITHOUT ROWID;
+            INSERT INTO SyncExtraFields VALUES ('groups', 'kept', 'balance_offset', '[-4500]');
             """, nil, nil, nil), SQLITE_OK)
         sqlite3_close(handle)
 
         let upgraded = DBHelper(path: old, syncDeviceId: "device-me")
+        // A value the older build received and kept aside becomes the group's balance.
+        XCTAssertEqual(GroupSpaceStore.balanceOffset(groupId: "kept", db: upgraded), -4500)
+        XCTAssertTrue(upgraded.queryRows("SELECT 1 AS ok FROM SyncExtraFields WHERE tbl = 'groups';", []).isEmpty)
         XCTAssertTrue(GroupSpaceStore.setBalanceOffset(700, groupId: "old", db: upgraded))
 
         XCTAssertEqual(GroupSpaceStore.balanceOffset(groupId: "old", db: upgraded), 700)
         XCTAssertFalse(upgraded.queryRows(
             "SELECT 1 AS ok FROM SyncFieldState WHERE tbl = 'groups' AND uuid = 'old' AND field = 'balance_offset';",
             []).isEmpty)
+    }
+
+    /// An occurrence the owner deleted stays deleted: the copy brings the deleted row, still deleted,
+    /// so the series maker does not make that month again in the group.
+    func testADeletedOccurrenceStaysDeletedInTheGroup() throws {
+        let calendar = Calendar.current
+        let start = calendar.date(byAdding: .month, value: -3, to: Date())!
+        XCTAssertTrue(db.runStatement("""
+            INSERT INTO Transactions (uuid, title, category, type, amount, date, budget_month_date,
+                                      is_recurring, user_id)
+            VALUES ('rent', 'rent', 'market', 'expense', 1000, ?, ?, 1, ?);
+            """, [Int(start.timeIntervalSince1970), start.monthAnchor, me]))
+        func series(_ scope: LedgerScope) {
+            TransactionRepository.invalidateCache()
+            let done = expectation(description: "series")
+            // Kept alive: the manager holds itself weakly on its queue.
+            let maker = RecurringTransactionManager(transactionRepo: TransactionRepository(db: db, scope: scope),
+                                                    db: db)
+            maker.materializeAllSeries { _ in done.fulfill() }
+            wait(for: [done], timeout: 30)
+            withExtendedLifetime(maker) {}
+        }
+        series(LedgerScope(groupId: nil, localUid: me))
+        // The made rows carry whatever login the suite left behind: give them this test's owner.
+        XCTAssertTrue(db.runStatement("UPDATE Transactions SET user_id = ?;", [me]))
+        XCTAssertTrue(db.runStatement("""
+            UPDATE Transactions SET is_deleted = 1
+             WHERE id = (SELECT id FROM Transactions WHERE parent_transaction_id IS NOT NULL ORDER BY date LIMIT 1);
+            """, []))
+        func live(_ group: String?) -> Int {
+            let filter = group == nil ? "shared_group_id IS NULL" : "shared_group_id = '\(group!)'"
+            return db.queryRows("""
+                SELECT COUNT(*) AS n FROM Transactions WHERE \(filter) AND COALESCE(is_deleted, 0) = 0;
+                """, []).first?["n"] as? Int ?? -1
+        }
+        let personal = live(nil)
+        XCTAssertGreaterThan(personal, 3)
+
+        let summary = try GroupPersonalCopy.copyRows(groupId: group, account: me, db: db)
+        series(LedgerScope(groupId: group, localUid: me))
+
+        XCTAssertEqual(summary.transactions, personal)
+        XCTAssertEqual(live(group), personal)
+        XCTAssertEqual(count("Transactions", group: group), count("Transactions", group: nil))
     }
 
     func testASecondCopyIsRefused() throws {

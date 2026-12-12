@@ -40,29 +40,28 @@ enum GroupPersonalCopy {
             """, [groupId]).isEmpty
     }
 
-    /// The whole flow: switch to the group, copy, then make the balance match the personal one.
-    /// The rows and the group's balance adjustment are written together or not at all.
+    /// The whole flow: copy, switch to the group, then make the balance match the personal one.
+    ///
+    /// The group is not on screen while the rows are written: background passes work on the active
+    /// space and share this database connection, so they could read a half-written copy.
     @MainActor
     @discardableResult
     static func run(groupId: String, account: String) throws -> Summary {
-        let personalBalance = ActiveSpace.shared.performInPersonalSpace {
-            TransactionLedgerService().balanceAsOf()
-        }
-        guard ActiveSpace.shared.switchTo(.group(groupId)) else { throw Failure.groupNotActive }
-        // Ask before writing anything: a group not yet downloaded refuses new rows.
-        try GroupWriteGate.checkCreate(.transactions)
+        guard ActiveSpace.shared.isHydrated(groupId, account) else { throw Failure.groupNotActive }
+        guard ActiveSpace.shared.switchTo(.personal) else { throw Failure.groupNotActive }
+        let personalBalance = TransactionLedgerService().balanceAsOf()
 
         var summary = Summary()
         defer { TransactionRepository.invalidateCache() }
-        try DBHelper.shared.inTransaction {
-            summary = try insertRows(groupId: groupId, account: account, db: .shared)
-            TransactionRepository.invalidateCache()
-            let difference = personalBalance - TransactionLedgerService().balanceAsOf()
-            if difference != 0 {
-                let old = GroupSpaceStore.balanceOffset(groupId: groupId, db: .shared)
-                guard GroupSpaceStore.setBalanceOffset(old + difference, groupId: groupId, db: .shared)
-                else { throw Failure.writeFailed("balance") }
-            }
+        summary = try copyRows(groupId: groupId, account: account, db: .shared)
+        TransactionRepository.invalidateCache()
+
+        guard ActiveSpace.shared.switchTo(.group(groupId)) else { throw Failure.groupNotActive }
+        let difference = personalBalance - TransactionLedgerService().balanceAsOf()
+        if difference != 0 {
+            let old = GroupSpaceStore.balanceOffset(groupId: groupId, db: .shared)
+            guard GroupSpaceStore.setBalanceOffset(old + difference, groupId: groupId, db: .shared)
+            else { throw Failure.writeFailed("balance") }
         }
         let center = NotificationCenter.default
         center.post(name: .transactionDataChanged, object: nil)
@@ -87,11 +86,13 @@ enum GroupPersonalCopy {
         let cards = try copy("CreditCards", groupId: groupId, account: account, db: db, includingDeleted: true)
         let statements = try copy("CreditCardStatements", groupId: groupId, account: account, db: db,
                                   includingDeleted: true, requiring: ("credit_card_id", cards))
-        let transactions = try copy("Transactions", groupId: groupId, account: account, db: db)
-        let budgets = try copy("Budgets", groupId: groupId, account: account, db: db,
+        // Deleted rows come too (still deleted): they tell the series maker not to make them again.
+        let transactions = try copy("Transactions", groupId: groupId, account: account, db: db,
+                                    includingDeleted: true)
+        let budgets = try copy("Budgets", groupId: groupId, account: account, db: db, includingDeleted: true,
                                skipping: "g.month_date = s.month_date")
         let allocations = try copy("BudgetAllocations", groupId: groupId, account: account, db: db,
-                                   skipping: "g.month_date = s.month_date AND g.category_key = s.category_key")
+                                   includingDeleted: true, skipping: "g.month_date = s.month_date AND g.category_key = s.category_key")
 
         let maps: [String: [Int: Int]] = [
             "CreditCards": cards, "CreditCardStatements": statements,
@@ -119,8 +120,16 @@ enum GroupPersonalCopy {
                 else { throw Failure.writeFailed(rule.table) }
             }
         }
-        return Summary(transactions: transactions.count, budgets: budgets.count,
-                       allocations: allocations.count, cards: cards.count)
+        // What the person sees: the deleted rows that came along are not counted.
+        func live(_ table: String, _ copies: [Int: Int]) -> Int {
+            copies.values.filter {
+                !db.queryRows("""
+                    SELECT 1 AS ok FROM \(table) WHERE rowid = ? AND (is_deleted IS NULL OR is_deleted = 0);
+                    """, [$0]).isEmpty
+            }.count
+        }
+        return Summary(transactions: live("Transactions", transactions), budgets: live("Budgets", budgets),
+                       allocations: live("BudgetAllocations", allocations), cards: live("CreditCards", cards))
     }
 
     /// Copies this login's personal rows of one table. Returns old rowid → new rowid (`Budgets` has

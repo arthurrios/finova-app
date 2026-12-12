@@ -134,6 +134,10 @@ final class GroupChangeGuardTests: XCTestCase {
         XCTAssertEqual(check(rename, local: info, bia: .fullAccess).refused["name"], .notAllowed(.onlyOwner))
         XCTAssertTrue(check(change(GroupWire.groupsTable, ["name": .text("Nossa casa")], by: ownerPhone, id: "G1"),
                             local: info).isClean)
+        let adjust = change(GroupWire.groupsTable, ["balance_offset": .int(900)], by: biaPhone, id: "G1")
+        XCTAssertEqual(check(adjust, local: info, bia: .fullAccess).refused["balance_offset"], .notAllowed(.onlyOwner))
+        XCTAssertTrue(check(change(GroupWire.groupsTable, ["balance_offset": .int(900)], by: ownerPhone, id: "G1"),
+                            local: info).isClean)
         let takeOver = change(GroupWire.groupsTable, [GroupWire.ownerUid: .text(bia)], by: ownerPhone, id: "G1")
         XCTAssertEqual(check(takeOver, local: info).refused[GroupWire.ownerUid], .fixedField)
     }
