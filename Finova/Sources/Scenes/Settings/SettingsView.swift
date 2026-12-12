@@ -201,6 +201,18 @@ final class SettingsView: UIView {
     private let walletsLabel = createSettingLabel(text: "settings.wallets.title".localized)
     private let walletsChevron = createChevronView()
 
+    // Family groups Section (shared spaces)
+    private let groupsHeaderView = createSectionHeader(title: "groups.settings.title".localized)
+
+    private let groupsContainer: UIView = {
+        let container = createSettingContainer()
+        container.isUserInteractionEnabled = true
+        return container
+    }()
+    private let groupsIconView = createIconView(imageName: "person.3")
+    private let groupsLabel = createSettingLabel(text: "groups.settings.row".localized)
+    private let groupsChevron = createChevronView()
+
     // Guides Section
     private let guidesHeaderView = createSectionHeader(title: "settings.section.guides".localized)
 
@@ -388,6 +400,11 @@ final class SettingsView: UIView {
         contentStackView.addArrangedSubview(walletsHeaderView)
         setupWalletsContainer()
         contentStackView.addArrangedSubview(walletsContainer)
+
+        // Family groups section
+        contentStackView.addArrangedSubview(groupsHeaderView)
+        setupGroupsContainer()
+        contentStackView.addArrangedSubview(groupsContainer)
 
         #if DEMO
         setupDemoAccountSection()
@@ -798,6 +815,23 @@ final class SettingsView: UIView {
         ])
     }
 
+    private func setupGroupsContainer() {
+        groupsContainer.addSubview(groupsIconView)
+        groupsContainer.addSubview(groupsLabel)
+        groupsContainer.addSubview(groupsChevron)
+        groupsContainer.isAccessibilityElement = true
+        groupsContainer.accessibilityTraits = .button
+        groupsContainer.accessibilityLabel = groupsLabel.text
+        NSLayoutConstraint.activate([
+            groupsIconView.leadingAnchor.constraint(equalTo: groupsContainer.leadingAnchor, constant: Metrics.spacing4),
+            groupsIconView.centerYAnchor.constraint(equalTo: groupsContainer.centerYAnchor),
+            groupsLabel.leadingAnchor.constraint(equalTo: groupsIconView.trailingAnchor, constant: Metrics.spacing3),
+            groupsLabel.centerYAnchor.constraint(equalTo: groupsContainer.centerYAnchor),
+            groupsChevron.trailingAnchor.constraint(equalTo: groupsContainer.trailingAnchor, constant: -Metrics.spacing4),
+            groupsChevron.centerYAnchor.constraint(equalTo: groupsContainer.centerYAnchor)
+        ])
+    }
+
     private func setupGuidesContainer() {
         guidesContainer.addSubview(guidesIconView)
         guidesContainer.addSubview(guidesLabel)
@@ -971,6 +1005,9 @@ final class SettingsView: UIView {
         let walletsTap = UITapGestureRecognizer(target: self, action: #selector(walletsTapped))
         walletsContainer.addGestureRecognizer(walletsTap)
 
+        let groupsTap = UITapGestureRecognizer(target: self, action: #selector(groupsTapped))
+        groupsContainer.addGestureRecognizer(groupsTap)
+
         let guidesTap = UITapGestureRecognizer(target: self, action: #selector(guidesTapped))
         guidesContainer.addGestureRecognizer(guidesTap)
 
@@ -1114,6 +1151,11 @@ final class SettingsView: UIView {
     @objc
     private func walletsTapped() {
         delegate?.didTapWallets()
+    }
+
+    @objc
+    private func groupsTapped() {
+        delegate?.didTapFamilyGroups()
     }
 
     @objc

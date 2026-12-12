@@ -13,4 +13,10 @@ public protocol SettingsFlowDelegate: AnyObject {
     func navigateToGuides()
     /// Settings → Sync (iCloud and Google Drive). Debug builds only for now, like the sync.
     func navigateToCloudSyncSettings()
+    /// Settings → Family groups.
+    func navigateToFamilyGroups()
+}
+
+public extension SettingsFlowDelegate {
+    func navigateToFamilyGroups() {}
 }

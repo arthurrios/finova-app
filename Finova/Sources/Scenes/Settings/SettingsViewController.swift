@@ -221,6 +221,10 @@ extension SettingsViewController: SettingsViewDelegate {
         WalletNavigator.showWallets(from: self)
     }
 
+    func didTapFamilyGroups() {
+        flowDelegate?.navigateToFamilyGroups()
+    }
+
     func didTapBackups() {
         BackupsViewController.present(from: self)
     }
@@ -443,7 +447,23 @@ extension SettingsViewController {
 // MARK: - Alert Methods
 extension SettingsViewController {
 
+    /// Plan section 8: owned groups with other members are deleted with the account. Those are
+    /// listed first ("Casa has 2 other members. It will be deleted for them too."), then the usual
+    /// confirmation.
     private func showDeleteAccountConfirmation() {
+        guard let warning = AccountDeletionGroupWarning.current(account: UIDUserDefaultsManager.shared.currentUserUID) else {
+            showDeleteAccountFinalConfirmation()
+            return
+        }
+        let alert = UIAlertController(title: "groups.deleteAccount.title".localized, message: warning, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: "groups.deleteAccount.continue".localized, style: .destructive) { [weak self] _ in
+            self?.showDeleteAccountFinalConfirmation()
+        })
+        present(alert, animated: true)
+    }
+
+    private func showDeleteAccountFinalConfirmation() {
         let alert = UIAlertController(
             title: "settings.delete.account.title".localized,
             message: "settings.delete.account.warning".localized,

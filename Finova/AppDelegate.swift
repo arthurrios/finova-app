@@ -320,6 +320,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     let notificationId = notification.request.identifier
     NotificationHistoryManager.shared.markAsRead(id: notificationId)
 
+    // A family group activity notice: open that group (switch the active space to it).
+    if let groupId = userInfo[GroupActivityNotifier.groupIdKey] as? String {
+      DispatchQueue.main.async {
+        ActiveSpace.shared.switchTo(.group(groupId))
+      }
+      completionHandler()
+      return
+    }
+
     // Check if this is a transaction notification (has transactionId in userInfo)
     if let transactionId = userInfo["transactionId"] as? Int {
       print("🔔 📱 Transaction notification tapped - navigating to transaction \(transactionId)")

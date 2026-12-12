@@ -1,0 +1,402 @@
+//
+//  GroupDetailsViewController.swift
+//  Finova
+//
+//  The group screen (family groups step 6b), from the space switcher and from Settings: name,
+//  members (owner, members, "Former member" greyed), Invite, per-member permissions (owner only),
+//  "Notify me about changes", Transparent Mode (the member's own switch), Leave or Delete group.
+//  Actions the user may not do keep their row with a lock; a tap says who did not give access.
+//
+
+import CloudKit
+import UIKit
+
+final class GroupDetailsViewController: UITableViewController {
+
+    private enum Section: Int, CaseIterable { case members, settings, demo, danger }
+    private enum SettingsRow: Int, CaseIterable { case notify, transparent }
+
+    private let viewModel: GroupDetailsViewModel
+    private let makePermissions: (String) -> UIViewController
+    private let headerAvatar = GroupAvatarView(size: 56)
+    private let headerName = UILabel()
+    private let headerSubtitle = UILabel()
+    private let renameButton = UIButton(type: .system)
+    private var busy = false
+
+    init(viewModel: GroupDetailsViewModel, makePermissions: @escaping (String) -> UIViewController) {
+        self.viewModel = viewModel
+        self.makePermissions = makePermissions
+        super.init(style: .insetGrouped)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private var showsDemo: Bool {
+        #if DEBUG || DEMO
+        return GroupsDemo.isOn
+        #else
+        return false
+        #endif
+    }
+
+    // MARK: - View
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "groupDetails.header.title".localized
+        GroupsUI.styleTable(tableView)
+        tableView.register(GroupMemberCell.self, forCellReuseIdentifier: GroupMemberCell.reuseId)
+        tableView.register(GroupSwitchCell.self, forCellReuseIdentifier: "switch")
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+        if navigationController?.viewControllers.first === self {
+            navigationItem.leftBarButtonItem = UIBarButtonItem(
+                systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        }
+        setupHeader()
+        NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .familyGroupsChanged, object: nil)
+        reload()
+    }
+
+    @objc private func reload() {
+        viewModel.reload()
+        guard viewModel.exists else {
+            // Left, removed or deleted (here or on another phone): nothing to show.
+            if presentedViewController == nil { close() }
+            return
+        }
+        headerName.text = viewModel.name
+        headerSubtitle.text = viewModel.subtitle
+        headerAvatar.configure(initials: GroupText.initials(viewModel.name), muted: false)
+        renameButton.isHidden = !viewModel.isOwner
+        tableView.reloadData()
+    }
+
+    private func close() {
+        if let nav = navigationController, nav.viewControllers.first !== self {
+            nav.popViewController(animated: true)
+        } else {
+            dismiss(animated: true)
+        }
+    }
+
+    private func setupHeader() {
+        headerName.font = Fonts.titleLG.font
+        headerName.textColor = Colors.gray700
+        headerName.adjustsFontSizeToFitWidth = true
+        headerName.minimumScaleFactor = 0.6
+        headerSubtitle.font = Fonts.textXS.font
+        headerSubtitle.textColor = Colors.gray500
+        headerSubtitle.numberOfLines = 2
+        renameButton.setImage(UIImage(systemName: "pencil", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)), for: .normal)
+        renameButton.tintColor = Colors.iconAccent
+        renameButton.accessibilityLabel = "groupDetails.rename.title".localized
+        renameButton.addAction(UIAction { [weak self] _ in self?.rename() }, for: .touchUpInside)
+
+        let nameRow = UIStackView(arrangedSubviews: [headerName, renameButton])
+        nameRow.spacing = Metrics.spacing2
+        nameRow.alignment = .center
+        let text = UIStackView(arrangedSubviews: [nameRow, headerSubtitle])
+        text.axis = .vertical
+        text.spacing = Metrics.spacing1
+        text.alignment = .leading
+        let row = UIStackView(arrangedSubviews: [headerAvatar, text])
+        row.spacing = Metrics.spacing4
+        row.alignment = .center
+        row.translatesAutoresizingMaskIntoConstraints = false
+
+        let header = UIView(frame: CGRect(x: 0, y: 0, width: view.bounds.width, height: 104))
+        header.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: Metrics.spacing5),
+            row.trailingAnchor.constraint(lessThanOrEqualTo: header.trailingAnchor, constant: -Metrics.spacing5),
+            row.centerYAnchor.constraint(equalTo: header.centerYAnchor, constant: Metrics.spacing1),
+        ])
+        tableView.tableHeaderView = header
+    }
+
+    // MARK: - Table
+
+    override func numberOfSections(in tableView: UITableView) -> Int { Section.allCases.count }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        switch Section(rawValue: section)! {
+        case .members: return viewModel.memberRows.count + 1
+        case .settings: return SettingsRow.allCases.count
+        case .demo: return showsDemo ? demoRows.count : 0
+        case .danger: return 1
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        switch Section(rawValue: section)! {
+        case .members: return "groupDetails.members.title".localized
+        case .settings: return "groups.details.section.you".localized
+        case .demo: return showsDemo ? "groups.demo.section".localized : nil
+        case .danger: return "groupDetails.dangerZone.title".localized
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        switch Section(rawValue: section)! {
+        case .settings: return "groups.transparent.footer".localized
+        case .danger:
+            return viewModel.isOwner ? "groups.delete.footer".localized : "groups.leave.footer".localized
+        case .demo: return showsDemo ? "groups.demo.footer".localized : nil
+        default: return nil
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
+        (view as? UITableViewHeaderFooterView)?.textLabel?.font = Fonts.textXS.font
+        (view as? UITableViewHeaderFooterView)?.textLabel?.textColor = Colors.gray500
+    }
+
+    override func tableView(_ tableView: UITableView, willDisplayFooterView view: UIView, forSection section: Int) {
+        (view as? UITableViewHeaderFooterView)?.textLabel?.font = Fonts.textXS.font
+        (view as? UITableViewHeaderFooterView)?.textLabel?.textColor = Colors.gray500
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        switch Section(rawValue: indexPath.section)! {
+        case .members:
+            let rows = viewModel.memberRows
+            if indexPath.row < rows.count {
+                let row = rows[indexPath.row]
+                let cell = tableView.dequeueReusableCell(withIdentifier: GroupMemberCell.reuseId, for: indexPath) as! GroupMemberCell
+                let locked = !row.isMe && !row.isFormer && !row.isOwner && !viewModel.memberTapDecision(row.uid).isAllowed
+                cell.configure(row, locked: locked)
+                return cell
+            }
+            return actionCell(indexPath, title: "groups.details.invite".localized, image: "person.badge.plus",
+                              locked: !viewModel.inviteDecision.isAllowed)
+        case .settings:
+            let cell = tableView.dequeueReusableCell(withIdentifier: "switch", for: indexPath) as! GroupSwitchCell
+            switch SettingsRow(rawValue: indexPath.row)! {
+            case .notify:
+                cell.configure(title: "groups.notify.title".localized, detail: "groups.notify.detail".localized,
+                               isOn: viewModel.notifyEnabled, image: "bell.badge")
+                cell.onChange = { [weak self] on in self?.viewModel.notifyEnabled = on }
+            case .transparent:
+                let available = GroupDetailsViewModel.transparentModeAvailable
+                cell.configure(title: "groups.transparent.title".localized,
+                               detail: available ? "groups.transparent.detail".localized : "groups.transparent.soon".localized,
+                               isOn: viewModel.transparentModeOn, enabled: available, image: "eye")
+                cell.onChange = nil
+            }
+            return cell
+        case .demo:
+            let item = demoRows[indexPath.row]
+            return actionCell(indexPath, title: item.title, image: item.image, locked: false)
+        case .danger:
+            let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
+            cell.backgroundColor = Colors.sheetRow
+            var content = cell.defaultContentConfiguration()
+            content.text = viewModel.isOwner ? "groupDetails.delete.button".localized : "groupDetails.leave.button".localized
+            content.textProperties.font = Fonts.textSMBold.font
+            content.textProperties.color = Colors.mainRed
+            content.image = UIImage(systemName: viewModel.isOwner ? "trash" : "rectangle.portrait.and.arrow.right")
+            content.imageProperties.tintColor = Colors.mainRed
+            cell.contentConfiguration = content
+            cell.accessoryView = nil
+            return cell
+        }
+    }
+
+    private func actionCell(_ indexPath: IndexPath, title: String, image: String, locked: Bool) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
+        cell.backgroundColor = Colors.sheetRow
+        var content = cell.defaultContentConfiguration()
+        content.text = title
+        content.textProperties.font = Fonts.textSMBold.font
+        content.textProperties.color = locked ? Colors.gray500 : Colors.accentText
+        content.image = UIImage(systemName: image)
+        content.imageProperties.tintColor = locked ? Colors.gray400 : Colors.iconAccent
+        cell.contentConfiguration = content
+        cell.accessoryView = locked ? GroupsUI.lockImage() : nil
+        cell.accessibilityHint = locked ? "groups.denied.title".localized : nil
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard !busy else { return }
+        switch Section(rawValue: indexPath.section)! {
+        case .members:
+            let rows = viewModel.memberRows
+            if indexPath.row < rows.count {
+                let row = rows[indexPath.row]
+                guard !row.isMe, !row.isFormer, !row.isOwner else { return }
+                if case .denied(let denial) = viewModel.memberTapDecision(row.uid) {
+                    GroupsUI.showDenied(denial, action: .editPermissions(memberUid: row.uid), group: viewModel.group, from: self)
+                    return
+                }
+                navigationController?.pushViewController(makePermissions(row.uid), animated: true)
+            } else {
+                invite()
+            }
+        case .settings:
+            if SettingsRow(rawValue: indexPath.row) == .transparent, !GroupDetailsViewModel.transparentModeAvailable {
+                let alert = UIAlertController(title: "groups.transparent.title".localized,
+                                              message: "groups.transparent.soonMessage".localized, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                present(alert, animated: true)
+            }
+        case .demo:
+            demoRows[indexPath.row].run()
+        case .danger:
+            viewModel.isOwner ? confirmDelete() : confirmLeave()
+        }
+    }
+
+    // MARK: - Invite
+
+    private func invite() {
+        if case .denied(let denial) = viewModel.inviteDecision {
+            GroupsUI.showDenied(denial, action: .invite, group: viewModel.group, from: self)
+            return
+        }
+        #if DEBUG || DEMO
+        if GroupsDemo.isOn {
+            let sheet = GroupsDemoInviteViewController(groupId: viewModel.groupId, groupName: viewModel.name,
+                                                      account: viewModel.account)
+            present(GroupsUI.sheet(sheet, medium: true), animated: true)
+            return
+        }
+        #endif
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                let share = try await GroupCloudKitService.shared.share(groupId: viewModel.groupId, account: viewModel.account)
+                let controller = UICloudSharingController(share: share, container: GroupCloudKitService.shared.container)
+                controller.availablePermissions = [.allowPrivate, .allowReadWrite]
+                controller.modalPresentationStyle = .formSheet
+                controller.view.tintColor = Colors.mainMagenta
+                present(controller, animated: true)
+            } catch {
+                GroupsUI.showError(error, from: self)
+            }
+        }
+    }
+
+    // MARK: - Rename, leave, delete
+
+    private func rename() {
+        if case .denied(let denial) = viewModel.decision(.rename) {
+            GroupsUI.showDenied(denial, action: .rename, group: viewModel.group, from: self)
+            return
+        }
+        let alert = UIAlertController(title: "groupDetails.rename.title".localized, message: nil, preferredStyle: .alert)
+        alert.addTextField { [name = viewModel.name] field in
+            field.text = name
+            field.autocapitalizationType = .words
+            field.clearButtonMode = .whileEditing
+        }
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: "groups.save".localized, style: .default) { [weak self, weak alert] _ in
+            guard let self, let text = alert?.textFields?.first?.text else { return }
+            do { try self.viewModel.rename(to: text) } catch { GroupsUI.showError(error, from: self) }
+        })
+        present(alert, animated: true)
+    }
+
+    private func confirmLeave() {
+        if case .denied(let denial) = viewModel.decision(.leave) {
+            GroupsUI.showDenied(denial, action: .leave, group: viewModel.group, from: self)
+            return
+        }
+        let alert = UIAlertController(title: "groupDetails.leave.button".localized,
+                                      message: "groups.leave.message".localized(viewModel.name), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: "groups.leave.confirm".localized, style: .destructive) { [weak self] _ in
+            self?.run { try await $0.leave() }
+        })
+        present(alert, animated: true)
+    }
+
+    private func confirmDelete() {
+        if case .denied(let denial) = viewModel.decision(.deleteGroup) {
+            GroupsUI.showDenied(denial, action: .deleteGroup, group: viewModel.group, from: self)
+            return
+        }
+        let others = (viewModel.group?.activeMembers.count ?? 1) - 1
+        let message = "groups.delete.message".localized(viewModel.name, others, viewModel.name)
+        let alert = UIAlertController(title: "groupDetails.delete.button".localized, message: message, preferredStyle: .alert)
+        let delete = UIAlertAction(title: "groups.delete.confirm".localized, style: .destructive) { [weak self] _ in
+            self?.run { try await $0.deleteGroup() }
+        }
+        delete.isEnabled = false
+        alert.addTextField { [weak self] field in
+            field.placeholder = self?.viewModel.name
+            field.autocapitalizationType = .words
+            field.addAction(UIAction { [weak self, weak field] _ in
+                delete.isEnabled = self?.viewModel.deleteConfirmationMatches(field?.text ?? "") ?? false
+            }, for: .editingChanged)
+        }
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        alert.addAction(delete)
+        present(alert, animated: true)
+    }
+
+    private func run(_ work: @escaping (GroupDetailsViewModel) async throws -> Void) {
+        busy = true
+        let spinner = UIActivityIndicatorView(style: .medium)
+        spinner.startAnimating()
+        navigationItem.rightBarButtonItem = UIBarButtonItem(customView: spinner)
+        Task { @MainActor in
+            defer {
+                busy = false
+                navigationItem.rightBarButtonItem = nil
+            }
+            do {
+                try await work(viewModel)
+                close()
+            } catch {
+                GroupsUI.showError(error, from: self)
+            }
+        }
+    }
+
+    // MARK: - Demo (DEBUG / DEMO builds with -GroupsDemo only)
+
+    private struct DemoRow {
+        let title: String
+        let image: String
+        let run: () -> Void
+    }
+
+    private var demoRows: [DemoRow] {
+        #if DEBUG || DEMO
+        guard GroupsDemo.isOn else { return [] }
+        var rows: [DemoRow] = []
+        if viewModel.groupId == GroupsDemo.casaId {
+            rows.append(DemoRow(title: "groups.demo.anaChange".localized, image: "bolt.horizontal.circle") { [weak self] in
+                self?.simulateAnaChange()
+            })
+        }
+        rows.append(DemoRow(title: "groups.demo.invite".localized, image: "envelope.open") { [weak self] in
+            guard let self else { return }
+            GroupsDemoActions.simulateInvite(from: self)
+        })
+        return rows
+        #else
+        return []
+        #endif
+    }
+
+    #if DEBUG || DEMO
+    private func simulateAnaChange() {
+        let account = viewModel.account
+        busy = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try GroupsDemo.simulateAnaChange(account: account) }
+            DispatchQueue.main.async {
+                self.busy = false
+                if case .failure(let error) = result { GroupsUI.showError(error, from: self) }
+                self.reload()
+            }
+        }
+    }
+    #endif
+}

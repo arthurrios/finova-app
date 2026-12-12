@@ -314,4 +314,45 @@ final class ViewControllersFactory: ViewControllersFactoryProtocol {
                 monthAnchor: monthAnchor,
                 ledgerScope: ledgerScope))
     }
+
+    // MARK: - Family groups (step 6b)
+
+    func makeCreateGroupViewController(onCreated: ((FamilyGroup) -> Void)?) -> CreateGroupViewController {
+        let viewController = CreateGroupViewController(viewModel: CreateGroupViewModel())
+        viewController.onCreated = onCreated
+        return viewController
+    }
+
+    /// Nil when no login is signed in.
+    func makeGroupDetailsViewController(groupId: String) -> GroupDetailsViewController? {
+        guard let account = ActiveSpace.shared.currentAccount else { return nil }
+        let viewModel = GroupDetailsViewModel(groupId: groupId, account: account)
+        return GroupDetailsViewController(viewModel: viewModel) { [unowned self] memberUid in
+            self.makeMemberPermissionsViewController(groupId: groupId, memberUid: memberUid) ?? UIViewController()
+        }
+    }
+
+    func makeMemberPermissionsViewController(groupId: String, memberUid: String) -> MemberPermissionsViewController? {
+        guard let account = ActiveSpace.shared.currentAccount else { return nil }
+        let viewModel = MemberPermissionsEditorViewModel(groupId: groupId, memberUid: memberUid, account: account)
+        return MemberPermissionsViewController(viewModel: viewModel)
+    }
+
+    func makeGroupsListViewController() -> GroupsListViewController {
+        GroupsListViewController(
+            makeDetails: { [unowned self] groupId in
+                self.makeGroupDetailsViewController(groupId: groupId) ?? UIViewController()
+            },
+            makeCreate: { [unowned self] in
+                self.makeCreateGroupViewController { _ in
+                    // Created and switched to: back to the Dashboard in the new group.
+                    UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
+                        .first?.rootViewController?.dismiss(animated: true)
+                }
+            })
+    }
+
+    func makeGroupJoinViewController(invite: GroupInvite, join: @escaping () throws -> Void) -> GroupJoinViewController {
+        GroupJoinViewController(viewModel: GroupJoinViewModel(invite: invite, join: join))
+    }
 }

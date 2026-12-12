@@ -54,4 +54,10 @@ protocol ViewControllersFactoryProtocol: AnyObject {
   func makeImportMappingViewController(
     flowDelegate: ImportFlowDelegate, file: LoadedFile, plan: ImportPlan
   ) -> ImportMappingViewController
+  // Family groups (step 6b)
+  func makeCreateGroupViewController(onCreated: ((FamilyGroup) -> Void)?) -> CreateGroupViewController
+  func makeGroupDetailsViewController(groupId: String) -> GroupDetailsViewController?
+  func makeMemberPermissionsViewController(groupId: String, memberUid: String) -> MemberPermissionsViewController?
+  func makeGroupsListViewController() -> GroupsListViewController
+  func makeGroupJoinViewController(invite: GroupInvite, join: @escaping () throws -> Void) -> GroupJoinViewController
 }

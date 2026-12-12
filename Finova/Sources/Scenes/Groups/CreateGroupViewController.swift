@@ -1,0 +1,198 @@
+//
+//  CreateGroupViewController.swift
+//  Finova
+//
+//  "Create group" (family groups step 6b): a name and a currency. Owning a group is gated by
+//  `GroupOwnershipGate`; the group is made through `GroupCloudKitService.createGroup` (its iCloud
+//  zone and share), then becomes the active space.
+//
+
+import UIKit
+
+final class CreateGroupViewController: UIViewController {
+
+    private let viewModel: CreateGroupViewModel
+    /// Called after the group was made and switched to.
+    var onCreated: ((FamilyGroup) -> Void)?
+
+    private let iconView = UIImageView()
+    private let titleLabel = UILabel()
+    private let messageLabel = UILabel()
+    private let nameField = UITextField()
+    private let currencyButton = UIButton(type: .system)
+    private let gateLabel = UILabel()
+    private let createButton = Button(label: "budgetGroups.create.button".localized)
+
+    init(viewModel: CreateGroupViewModel) {
+        self.viewModel = viewModel
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "budgetGroups.create.title".localized
+        view.backgroundColor = Colors.sheetSurface
+        if navigationController?.viewControllers.first === self {
+            navigationItem.leftBarButtonItem = UIBarButtonItem(
+                systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        }
+        setupView()
+        update()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if viewModel.canOwnGroups { nameField.becomeFirstResponder() }
+    }
+
+    private func setupView() {
+        iconView.image = UIImage(systemName: "person.3.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 26, weight: .semibold))
+        iconView.tintColor = Colors.iconAccent
+        iconView.contentMode = .center
+        iconView.backgroundColor = Colors.lowMagenta
+        iconView.layer.cornerRadius = 32
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.text = "groups.create.heading".localized
+        titleLabel.font = Fonts.titleMD.font
+        titleLabel.textColor = Colors.gray700
+        titleLabel.numberOfLines = 0
+
+        messageLabel.text = "groups.create.message".localized
+        messageLabel.font = Fonts.textSM.font
+        messageLabel.textColor = Colors.gray500
+        messageLabel.numberOfLines = 0
+
+        nameField.placeholder = "budgetGroups.create.namePlaceholder".localized
+        nameField.font = Fonts.input.font
+        nameField.textColor = Colors.gray700
+        nameField.backgroundColor = Colors.sheetRow
+        nameField.layer.cornerRadius = CornerRadius.large
+        nameField.layer.borderWidth = 1
+        nameField.dynamicBorderColor = Colors.gray300
+        nameField.autocapitalizationType = .words
+        nameField.returnKeyType = .done
+        nameField.clearButtonMode = .whileEditing
+        nameField.leftView = UIView(frame: CGRect(x: 0, y: 0, width: Metrics.spacing4, height: 1))
+        nameField.leftViewMode = .always
+        nameField.accessibilityLabel = "groupDetails.name.label".localized
+        nameField.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.viewModel.name = String((self.nameField.text ?? "").prefix(CreateGroupViewModel.maxNameLength))
+            self.update()
+        }, for: .editingChanged)
+        nameField.addAction(UIAction { [weak self] _ in self?.create() }, for: .editingDidEndOnExit)
+
+        var config = UIButton.Configuration.plain()
+        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: Metrics.spacing4, bottom: 0, trailing: Metrics.spacing4)
+        currencyButton.configuration = config
+        currencyButton.contentHorizontalAlignment = .fill
+        currencyButton.backgroundColor = Colors.sheetRow
+        currencyButton.layer.cornerRadius = CornerRadius.large
+        currencyButton.layer.borderWidth = 1
+        currencyButton.dynamicBorderColor = Colors.gray300
+        currencyButton.showsMenuAsPrimaryAction = true
+        currencyButton.menu = currencyMenu()
+
+        gateLabel.text = "groups.create.gate".localized
+        gateLabel.font = Fonts.textSM.font
+        gateLabel.textColor = Colors.warningAmber
+        gateLabel.numberOfLines = 0
+
+        createButton.addAction(UIAction { [weak self] _ in self?.create() }, for: .touchUpInside)
+
+        let nameCaption = GroupsUI.headerLabel("groupDetails.name.label".localized)
+        let currencyCaption = GroupsUI.headerLabel("groupDetails.currency.title".localized)
+        let footnote = UILabel()
+        footnote.text = "groups.create.footnote".localized
+        footnote.font = Fonts.textXS.font
+        footnote.textColor = Colors.gray500
+        footnote.numberOfLines = 0
+
+        let iconRow = UIView()
+        iconRow.addSubview(iconView)
+        let stack = UIStackView(arrangedSubviews: [iconRow, titleLabel, messageLabel, nameCaption, nameField,
+                                                   currencyCaption, currencyButton, footnote, gateLabel, createButton])
+        stack.axis = .vertical
+        stack.alignment = .fill
+        stack.spacing = Metrics.spacing2
+        stack.setCustomSpacing(Metrics.spacing4, after: iconRow)
+        stack.setCustomSpacing(Metrics.spacing5, after: messageLabel)
+        stack.setCustomSpacing(Metrics.spacing4, after: nameField)
+        stack.setCustomSpacing(Metrics.spacing3, after: currencyButton)
+        stack.setCustomSpacing(Metrics.spacing5, after: footnote)
+        stack.setCustomSpacing(Metrics.spacing4, after: gateLabel)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        let scroll = UIScrollView()
+        scroll.keyboardDismissMode = .interactive
+        scroll.alwaysBounceVertical = true
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scroll)
+        scroll.addSubview(stack)
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: Metrics.spacing5),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -Metrics.spacing5),
+            stack.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: Metrics.spacing5),
+            stack.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -Metrics.spacing5),
+            iconView.heightAnchor.constraint(equalToConstant: 64),
+            iconView.widthAnchor.constraint(equalToConstant: 64),
+            iconView.topAnchor.constraint(equalTo: iconRow.topAnchor),
+            iconView.bottomAnchor.constraint(equalTo: iconRow.bottomAnchor),
+            iconView.leadingAnchor.constraint(equalTo: iconRow.leadingAnchor),
+            nameField.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
+            currencyButton.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
+        ])
+    }
+
+    private func currencyMenu() -> UIMenu {
+        let options = SettingsViewModel.availableCurrencies
+        return UIMenu(children: options.map { option in
+            UIAction(title: "\(option.code) - \(option.name)", state: option.code == viewModel.currency ? .on : .off) { [weak self] _ in
+                self?.viewModel.currency = option.code
+                self?.currencyButton.menu = self?.currencyMenu()
+                self?.update()
+            }
+        })
+    }
+
+    private func update() {
+        var config = currencyButton.configuration ?? .plain()
+        let name = SettingsViewModel.availableCurrencies.first { $0.code == viewModel.currency }?.name ?? ""
+        var title = AttributedString("\(viewModel.currency)  \(name)")
+        title.font = Fonts.input.font
+        title.foregroundColor = Colors.gray700
+        config.attributedTitle = title
+        config.image = UIImage(systemName: "chevron.up.chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
+        config.imagePlacement = .trailing
+        config.baseForegroundColor = Colors.gray500
+        currencyButton.configuration = config
+
+        gateLabel.isHidden = viewModel.canOwnGroups
+        nameField.isEnabled = viewModel.canOwnGroups
+        createButton.variant = viewModel.isValid ? .base : .outlinedDisabled
+    }
+
+    private func create() {
+        guard viewModel.isValid else { return }
+        createButton.startLoading()
+        nameField.resignFirstResponder()
+        Task { @MainActor in
+            do {
+                let group = try await viewModel.submit()
+                createButton.stopLoading()
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                if let onCreated { onCreated(group) } else { dismiss(animated: true) }
+            } catch {
+                createButton.stopLoading()
+                GroupsUI.showError(error, from: self)
+            }
+        }
+    }
+}

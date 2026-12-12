@@ -1468,9 +1468,11 @@ extension DashboardViewController: DashboardViewDelegate {
     }
 
     func didTapSpaceSwitcher() {
-        SpaceSwitcherViewController.present(from: self) { [weak self] in
+        SpaceSwitcherViewController.present(from: self, onCreateGroup: { [weak self] in
             self?.flowDelegate?.navigateToCreateGroup()
-        }
+        }, onOpenGroup: { [weak self] groupId in
+            self?.flowDelegate?.navigateToGroupDetails(groupId: groupId)
+        })
     }
 
     /// The active space changed (switcher, or the group went away): new title, main balance, and

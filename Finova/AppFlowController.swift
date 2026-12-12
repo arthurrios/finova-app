@@ -269,13 +269,34 @@ extension AppFlowController: DashboardFlowDelegate, SettingsFlowDelegate, Profil
         navigationController?.popViewController(animated: true)
     }
 
-    /// "Create group" from the space switcher. Step 6b replaces the placeholder with the create
-    /// screen (name, currency, `GroupCloudKitService.createGroup`, then switch to the new group).
+    /// "Create group" from the space switcher: name and currency, `GroupCloudKitService.createGroup`,
+    /// then the new group is the active space.
     func navigateToCreateGroup() {
-        let viewController = GroupCreatePlaceholderViewController()
-        let nav = UINavigationController(rootViewController: viewController)
-        nav.view.tintColor = Colors.mainMagenta
-        navigationController?.present(nav, animated: true)
+        let viewController = viewControllersFactory.makeCreateGroupViewController { [weak self] _ in
+            self?.navigationController?.dismiss(animated: true)
+        }
+        navigationController?.present(GroupsUI.sheet(viewController), animated: true)
+    }
+
+    /// The group screen (members, invite, permissions, notify, leave or delete), from the switcher.
+    func navigateToGroupDetails(groupId: String) {
+        guard let viewController = viewControllersFactory.makeGroupDetailsViewController(groupId: groupId) else { return }
+        navigationController?.present(GroupsUI.sheet(viewController), animated: true)
+    }
+
+    /// Settings → Family groups.
+    func navigateToFamilyGroups() {
+        let viewController = viewControllersFactory.makeGroupsListViewController()
+        navigationController?.present(GroupsUI.sheet(viewController), animated: true)
+    }
+
+    /// An invite was opened (iCloud share link): "Join Casa? Ana invited you" before anything is
+    /// accepted. Over whatever is on screen.
+    func presentGroupJoin(invite: GroupInvite, join: @escaping () throws -> Void) {
+        let viewController = viewControllersFactory.makeGroupJoinViewController(invite: invite, join: join)
+        var top: UIViewController? = navigationController
+        while let presented = top?.presentedViewController { top = presented }
+        top?.present(viewController, animated: true)
     }
 
     func navigateToSettings() {

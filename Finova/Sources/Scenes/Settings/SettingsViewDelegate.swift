@@ -19,6 +19,7 @@ protocol SettingsViewDelegate: AnyObject {
     /// Internal builds only.
     func didTapMicroInteractionsTour()
     func didTapWallets()
+    func didTapFamilyGroups()
     func didTapCategories()
     func didTapBackups()
     func didTapCloudSync()

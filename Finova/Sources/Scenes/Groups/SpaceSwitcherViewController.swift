@@ -19,22 +19,26 @@ final class SpaceSwitcherViewController: UITableViewController {
 
     private let account: String?
     private let onCreateGroup: () -> Void
+    private let onOpenGroup: (String) -> Void
     private var rows: [Row] = []
     private var current: SyncSpace = .personal
 
     private enum Section: Int, CaseIterable { case spaces, create }
 
-    init(account: String? = ActiveSpace.shared.currentAccount, onCreateGroup: @escaping () -> Void) {
+    init(account: String? = ActiveSpace.shared.currentAccount, onCreateGroup: @escaping () -> Void,
+         onOpenGroup: @escaping (String) -> Void = { _ in }) {
         self.account = account
         self.onCreateGroup = onCreateGroup
+        self.onOpenGroup = onOpenGroup
         super.init(style: .insetGrouped)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     /// Presents the switcher as a sheet (medium and large), like the app's other pickers.
-    static func present(from presenter: UIViewController, onCreateGroup: @escaping () -> Void) {
-        let switcher = SpaceSwitcherViewController(onCreateGroup: onCreateGroup)
+    static func present(from presenter: UIViewController, onCreateGroup: @escaping () -> Void,
+                        onOpenGroup: @escaping (String) -> Void = { _ in }) {
+        let switcher = SpaceSwitcherViewController(onCreateGroup: onCreateGroup, onOpenGroup: onOpenGroup)
         let nav = UINavigationController(rootViewController: switcher)
         nav.view.tintColor = Colors.mainMagenta
         if let sheet = nav.sheetPresentationController {
@@ -117,6 +121,9 @@ final class SpaceSwitcherViewController: UITableViewController {
             content.imageProperties.tintColor = Colors.mainMagenta
             cell.accessoryType = row.space == current ? .checkmark : .none
             cell.tintColor = Colors.mainMagenta
+            if let groupId = row.space.groupId {
+                cell.accessoryView = accessory(groupId: groupId, selected: row.space == current)
+            }
         default:
             content.text = "groups.switcher.create".localized
             content.textProperties.font = Fonts.textSMBold.font
@@ -128,6 +135,27 @@ final class SpaceSwitcherViewController: UITableViewController {
             top: Metrics.spacing2, leading: Metrics.spacing3, bottom: Metrics.spacing2, trailing: Metrics.spacing3)
         cell.contentConfiguration = content
         return cell
+    }
+
+    /// The checkmark of the active space, and an info button that opens the group screen.
+    private func accessory(groupId: String, selected: Bool) -> UIView {
+        let info = UIButton(type: .system)
+        info.setImage(UIImage(systemName: "info.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)), for: .normal)
+        info.tintColor = Colors.iconAccent
+        info.accessibilityLabel = "groupDetails.header.title".localized
+        info.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            let open = self.onOpenGroup
+            self.dismiss(animated: true) { open(groupId) }
+        }, for: .touchUpInside)
+        let check = UIImageView(image: UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)))
+        check.tintColor = Colors.mainMagenta
+        check.isHidden = !selected
+        let stack = UIStackView(arrangedSubviews: [check, info])
+        stack.spacing = Metrics.spacing3
+        stack.alignment = .center
+        stack.frame = CGRect(x: 0, y: 0, width: 60, height: 32)
+        return stack
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {

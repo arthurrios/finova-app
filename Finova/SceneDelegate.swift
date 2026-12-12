@@ -48,10 +48,22 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     acceptGroupInvite(cloudKitShareMetadata)
   }
 
+  /// Signed in: "Join Casa? Ana invited you" first, and only Join accepts the share (then the
+  /// group's first full pull, then the switch). Signed out: kept until a login is signed in.
   private func acceptGroupInvite(_ metadata: CKShare.Metadata) {
-    GroupCloudKitService.shared.handleIncomingShare(
-      metadata, account: UIDUserDefaultsManager.shared.currentUserUID,
-      memberName: UserDefaultsManager.getUser()?.name ?? "")
+    let memberName = UserDefaultsManager.getUser()?.name ?? ""
+    guard let account = UIDUserDefaultsManager.shared.currentUserUID,
+          let invite = GroupInvite(metadata: metadata), let flowController else {
+      GroupCloudKitService.shared.handleIncomingShare(
+        metadata, account: UIDUserDefaultsManager.shared.currentUserUID, memberName: memberName)
+      return
+    }
+    // A cold start lands here before the first screen is up: wait for it.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+      flowController.presentGroupJoin(invite: invite) {
+        try GroupCloudKitService.shared.acceptShare(metadata, account: account, memberName: memberName)
+      }
+    }
   }
 
   func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {

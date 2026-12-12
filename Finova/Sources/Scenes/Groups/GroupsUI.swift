@@ -1,0 +1,198 @@
+//
+//  GroupsUI.swift
+//  Finova
+//
+//  Small pieces the family group screens share (step 6b): the member row with an initials
+//  avatar (the old 1.6.0 GroupMemberCell look: magenta circle, bold name, grey role), a switch
+//  row, sheet presentation and the "no access" alert for a group that may not be the active one.
+//
+
+import UIKit
+
+enum GroupsUI {
+    /// A nav controller in the app's sheet style (magenta tint, large and medium detents).
+    static func sheet(_ root: UIViewController, medium: Bool = false) -> UINavigationController {
+        let nav = UINavigationController(rootViewController: root)
+        nav.view.tintColor = Colors.mainMagenta
+        nav.navigationBar.titleTextAttributes = [.font: Fonts.titleMD.font, .foregroundColor: Colors.gray700]
+        if let sheet = nav.sheetPresentationController {
+            sheet.detents = medium ? [.medium(), .large()] : [.large()]
+            sheet.prefersGrabberVisible = true
+            sheet.preferredCornerRadius = CornerRadius.bottomSheet
+        }
+        return nav
+    }
+
+    static func styleTable(_ tableView: UITableView) {
+        tableView.backgroundColor = Colors.sheetSurface
+        tableView.separatorColor = Colors.gray300
+        tableView.sectionHeaderTopPadding = Metrics.spacing2
+    }
+
+    /// "Ana did not give you access to invite people." for `group` (not necessarily the active one).
+    static func showDenied(_ denial: GroupDenial, action: GroupAction, group: FamilyGroup?, from presenter: UIViewController) {
+        let text = GroupLockedAction.message(for: denial, action: action, group: group)
+        let alert = UIAlertController(title: "groups.denied.title".localized, message: text, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        presenter.present(alert, animated: true)
+    }
+
+    /// A readable sentence for a failed group action.
+    static func message(for error: Error) -> String {
+        if let denied = error as? GroupWriteDenied { return denied.localizedDescription }
+        guard let error = error as? GroupServiceError else { return "groups.error.generic".localized }
+        switch error {
+        case .notAllowed(let denial): return GroupLockedAction.message(for: denial, action: .rename, group: nil)
+        case .cannotOwnGroups: return "groups.create.gate".localized
+        case .backupFailed: return "groups.error.backup".localized
+        case .notSignedIn: return "groups.join.error.signIn".localized
+        case .unknownGroup, .noShare, .notAGroupShare: return "groups.error.generic".localized
+        }
+    }
+
+    static func showError(_ error: Error, from presenter: UIViewController) {
+        logError("[Groups] Screen action failed: \(error)")
+        let alert = UIAlertController(title: "groups.error.title".localized, message: message(for: error),
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        presenter.present(alert, animated: true)
+    }
+
+    static func lockImage() -> UIImageView {
+        let view = UIImageView(image: UIImage(systemName: GroupLockedAction.lockSymbol,
+                                              withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
+        view.tintColor = Colors.gray500
+        return view
+    }
+
+    static func headerLabel(_ text: String) -> UILabel {
+        let label = UILabel()
+        label.text = text.uppercased()
+        label.font = Fonts.textXS.font
+        label.textColor = Colors.gray500
+        return label
+    }
+}
+
+/// Initials in a magenta circle (greyed for a former member).
+final class GroupAvatarView: UIView {
+    private let label = UILabel()
+    private let size: CGFloat
+
+    init(size: CGFloat = 36) {
+        self.size = size
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        layer.cornerRadius = size / 2
+        clipsToBounds = true
+        label.font = Fonts(size: size * 0.4, weight: .bold).font
+        label.textAlignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: size),
+            heightAnchor.constraint(equalToConstant: size),
+            label.centerXAnchor.constraint(equalTo: centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(initials: String, muted: Bool) {
+        label.text = initials
+        label.textColor = muted ? Colors.gray400 : Colors.accentText
+        backgroundColor = muted ? Colors.gray200 : Colors.lowMagenta
+        layer.borderWidth = muted ? 0 : 1
+        dynamicBorderColor = muted ? nil : Colors.mainMagenta.withAlphaComponent(0.35)
+    }
+}
+
+final class GroupMemberCell: UITableViewCell {
+    static let reuseId = "GroupMemberCell"
+    private let avatar = GroupAvatarView()
+    private let nameLabel = UILabel()
+    private let roleLabel = UILabel()
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = Colors.sheetRow
+        nameLabel.font = Fonts.textSMBold.font
+        nameLabel.adjustsFontForContentSizeCategory = true
+        roleLabel.font = Fonts.textXS.font
+        roleLabel.textColor = Colors.gray500
+        let text = UIStackView(arrangedSubviews: [nameLabel, roleLabel])
+        text.axis = .vertical
+        text.spacing = 2
+        let row = UIStackView(arrangedSubviews: [avatar, text])
+        row.alignment = .center
+        row.spacing = Metrics.spacing3
+        row.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
+            row.topAnchor.constraint(equalTo: contentView.topAnchor, constant: Metrics.spacing2),
+            row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -Metrics.spacing2),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(_ row: GroupDetailsViewModel.MemberRow, locked: Bool) {
+        avatar.configure(initials: row.initials, muted: row.isFormer)
+        nameLabel.text = row.title
+        nameLabel.textColor = row.isFormer ? Colors.gray400 : Colors.gray700
+        roleLabel.text = row.subtitle
+        roleLabel.textColor = row.isOwner ? Colors.accentText : (row.isFormer ? Colors.gray400 : Colors.gray500)
+        accessoryView = nil
+        accessoryType = .none
+        selectionStyle = .default
+        if row.opensPermissions {
+            accessoryType = .disclosureIndicator
+        } else if locked {
+            accessoryView = GroupsUI.lockImage()
+        } else {
+            selectionStyle = .none
+        }
+        accessibilityLabel = "\(row.title), \(row.subtitle)"
+    }
+}
+
+/// A row with a title, an optional detail line and a switch.
+final class GroupSwitchCell: UITableViewCell {
+    let toggle = UISwitch()
+    var onChange: ((Bool) -> Void)?
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = Colors.sheetRow
+        selectionStyle = .none
+        toggle.onTintColor = Colors.mainMagenta
+        toggle.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.onChange?(self.toggle.isOn)
+        }, for: .valueChanged)
+        accessoryView = toggle
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(title: String, detail: String?, isOn: Bool, enabled: Bool = true, image: String? = nil) {
+        var content = defaultContentConfiguration()
+        content.text = title
+        content.textProperties.font = Fonts.textSMBold.font
+        content.textProperties.color = enabled ? Colors.gray700 : Colors.gray400
+        content.secondaryText = detail
+        content.secondaryTextProperties.font = Fonts.textXS.font
+        content.secondaryTextProperties.color = Colors.gray500
+        if let image {
+            content.image = UIImage(systemName: image)
+            content.imageProperties.tintColor = enabled ? Colors.iconAccent : Colors.gray400
+        }
+        content.textToSecondaryTextVerticalPadding = 2
+        contentConfiguration = content
+        toggle.isOn = isOn
+        toggle.isEnabled = enabled
+    }
+}
