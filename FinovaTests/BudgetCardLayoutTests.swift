@@ -268,9 +268,12 @@ final class BudgetCardLayoutTests: XCTestCase {
 
     func testProjectionBlocksDoNotSwallowDonutTaps() {
         // The donut's own tap handling lives in the embedded chart; the blocks sit above it in
-        // z-order, so they must stay transparent to touches.
+        // z-order. The balance block stays transparent to touches. The "If fully used" block takes
+        // taps (it opens the explainer), which is safe only because it clears the donut's circle:
+        // `testProjectionBlocksClearTheInscribedDonut`.
         let card = makeLaidOutCard(width: narrowestCardWidth, finalBalance: 428_000)
-        for projectionBlock in visibleProjectionBlocks(in: card) {
+        for projectionBlock in visibleProjectionBlocks(in: card)
+        where projectionBlock.accessibilityIdentifier != BudgetCard.projectionBlockIdentifier {
             XCTAssertFalse(
                 projectionBlock.isUserInteractionEnabled,
                 "\(projectionBlock.accessibilityIdentifier ?? "?") would intercept donut taps")

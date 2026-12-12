@@ -204,10 +204,9 @@ final class BudgetCard: UIView {
         stack.axis = .vertical
         stack.spacing = Metrics.spacing1
         stack.alignment = .leading
+        stack.isUserInteractionEnabled = false
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.isHidden = true
-        stack.addGestureRecognizer(
-            UITapGestureRecognizer(target: self, action: #selector(projectionBlockTapped)))
         // Backstop: nothing may bleed over the donut even if a future label is added.
         stack.clipsToBounds = true
         stack.accessibilityIdentifier = BudgetCard.balanceBlockIdentifier
@@ -236,9 +235,10 @@ final class BudgetCard: UIView {
         stack.axis = .vertical
         stack.spacing = Metrics.spacing1
         stack.alignment = .trailing
-        stack.isUserInteractionEnabled = false
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.isHidden = true
+        stack.addGestureRecognizer(
+            UITapGestureRecognizer(target: self, action: #selector(projectionBlockTapped)))
         // Backstop: nothing may bleed over the donut even if a future label is added.
         stack.clipsToBounds = true
         stack.accessibilityIdentifier = BudgetCard.projectionBlockIdentifier
