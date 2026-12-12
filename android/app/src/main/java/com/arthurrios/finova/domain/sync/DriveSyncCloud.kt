@@ -83,6 +83,18 @@ class DriveSyncCloud(
         api.create("$space.owner.json", mapOf("space" to space, "kind" to "owner", "account" to account), body)
     }
 
+    // Space generation (iOS "Start the cloud fresh", docs/sync-wire-format.md "Space generation")
+
+    /** The newest generation file of this space, if a device started it fresh. */
+    fun readGeneration(): SyncSpaceGeneration? {
+        val newest = api.list(mapOf("space" to space, "kind" to "generation"))
+            .maxByOrNull { it.appProperties?.get("at")?.toLongOrNull() ?: 0L } ?: return null
+        val p = newest.appProperties ?: return null
+        val id = p["generation"] ?: return null
+        val device = p["device"] ?: return null
+        return SyncSpaceGeneration(id, device, p["ready"] == "1")
+    }
+
     // Receive
 
     private data class Entry(val device: String, val seq: Int, val file: DriveFile)
@@ -281,3 +293,9 @@ class DriveSyncCloud(
         }
     }
 }
+
+/**
+ * A device emptied the space and sends its own data as the new copy (iOS "Start the cloud fresh",
+ * 2026-12-12). While [ready] is false it is still uploading.
+ */
+data class SyncSpaceGeneration(val id: String, val device: String, val ready: Boolean)

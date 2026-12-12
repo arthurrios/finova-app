@@ -536,6 +536,14 @@ class RoomSyncStore(
         }
     }
 
+    /** The Drive space generation this phone last synced with (iOS `knownGeneration`). */
+    var knownGeneration: String?
+        get() = state("space_generation")
+        set(value) = setState("space_generation", value)
+
+    /** No Drive state here: never connected, or forgotten. It joins the space like a new device. */
+    val isNewToPlace: Boolean get() = !firstPullDone && pullToken == null
+
     /** Test screen: forget the Drive read position and the "read in full" mark. Data stays. */
     fun forgetPlace() {
         database.runInTransaction {

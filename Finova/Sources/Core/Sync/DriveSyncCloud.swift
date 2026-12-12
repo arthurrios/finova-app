@@ -218,6 +218,28 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
                            properties: ["space": space, "kind": "owner", "account": account], data: body)
     }
 
+    // MARK: - Space generation ("Start the cloud fresh")
+
+    func readGeneration() throws -> SyncSpaceGeneration? {
+        let files = try api.list(properties: ["space": space, "kind": "generation"])
+        guard let newest = files.max(by: { Self.writtenAt($0) < Self.writtenAt($1) }),
+              let properties = newest.appProperties,
+              let id = properties["generation"], let device = properties["device"] else { return nil }
+        return SyncSpaceGeneration(id: id, device: device, ready: properties["ready"] == "1")
+    }
+
+    func writeGeneration(_ generation: SyncSpaceGeneration) throws {
+        let old = try api.list(properties: ["space": space, "kind": "generation"])
+        // Written first, old ones removed after: a reader always finds one (the newest wins).
+        _ = try api.create(name: "\(space).generation.json", properties: [
+            "space": space, "kind": "generation", "generation": generation.id, "device": generation.device,
+            "ready": generation.ready ? "1" : "0", "at": String(Int64(Date().timeIntervalSince1970 * 1000)),
+        ], data: Data("{}".utf8))
+        for file in old { try? api.delete(id: file.id) }
+    }
+
+    private static func writtenAt(_ file: DriveFile) -> Int64 { Int64(file.appProperties?["at"] ?? "") ?? 0 }
+
     // MARK: - Receive
 
     /// The pull token: the last file number applied per device, as JSON.
@@ -358,13 +380,13 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
         let listed = (own.compactMap { $0.appProperties?["seq"].flatMap(Int.init) }.max() ?? 0) + 1
         // The list can miss the newest files, even all of them: the number this device kept never
         // goes back. `deleteSpace` clears it. (A space emptied outside the app is not detected on
-        // Drive yet: `spaceWasReset` is false. Known gap, 2026-12-11.)
+        // Drive: `spaceWasReset` is false. "Start the cloud fresh" writes a generation instead.)
         return max(listed, seqStore?.load() ?? 0)
     }
 
     // MARK: - Test panel
 
-    /// Deletes every file of this space (test runs only).
+    /// Deletes every file of this space (test runs, and "Start the cloud fresh").
     func deleteSpace() throws {
         for file in try api.list(properties: ["space": space]) { try api.delete(id: file.id) }
         lock.withLock { nextSeq = nil }

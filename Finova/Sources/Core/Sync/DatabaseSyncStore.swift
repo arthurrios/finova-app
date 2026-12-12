@@ -751,6 +751,35 @@ final class DatabaseSyncStore: SyncLocalStore {
         }
     }
 
+    // MARK: - Space generation ("Start the cloud fresh")
+
+    /// The generation of this store's cloud space that this device last synced with.
+    var knownGeneration: String? { state(placeKey("space_generation", place)) }
+    func setKnownGeneration(_ id: String?) throws { try setState(placeKey("space_generation", place), id) }
+
+    /// A fresh start left this cloud out: it is read again only once it holds this generation.
+    var requiredGeneration: String? { state(placeKey("required_generation", place)) }
+    func setRequiredGeneration(_ id: String?) throws { try setState(placeKey("required_generation", place), id) }
+
+    /// This device started the space fresh and has not sent all its rows yet.
+    var freshUploadPending: Bool { state(placeKey("fresh_pending", place)) == "1" }
+    func setFreshUploadPending(_ on: Bool) throws { try setState(placeKey("fresh_pending", place), on ? "1" : nil) }
+
+    /// True when this device holds no sync state for this store's cloud (never connected, or
+    /// disconnected): it joins the space like a new device.
+    var isNewToPlace: Bool { !firstPullDone && pullToken == nil }
+
+    /// Another device started the space fresh: this device takes the new copy. A backup first,
+    /// then every synced row of this device goes (none is sent), and every cloud reads from the
+    /// start like a new device, so the repairs wait for the full download.
+    func adoptFreshSpace() throws -> Set<SyncRowKey> {
+        try takeBackup(reason: "pre-fresh-cloud")
+        let dropped = try dropLocalDataForCloud()
+        for other in SyncPlace.allCases { try setState(placeKey("first_pull_done", other), nil) }
+        try setJoinChoice(.done)
+        return dropped
+    }
+
     // MARK: - Debug
 
     /// Fields this store's cloud does not hold yet, for the sync status line and the debug dump.

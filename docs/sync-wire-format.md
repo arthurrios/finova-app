@@ -384,3 +384,36 @@ Room version 9, `Migration8To9`. Code: `data/db/SyncFieldClocks.kt`, `Migration8
   `balance_history_start`, database version 11). Before that, Android kept the rows aside and
   counted the whole history: a real Drive restore showed -$211,017.37 where the iPhone showed
   R$13,063.00. Android never decides a start itself (it always counted all history).
+
+## Space generation ("Start the cloud fresh", 2026-12-12)
+
+A device can empty the space and send its own data as the new copy (iOS Settings → Sync →
+"Start the cloud fresh from this device"). It writes a generation marker:
+
+- iCloud: a record of type `SyncOwner` named `generation` in the login's zone. Its `account`
+  field holds `gen:<id>|<device>|<0 or 1>` (no new record type or field in the Production schema).
+- Drive: a file `<space>.generation.json` with app properties `space`, `kind=generation`,
+  `generation`, `device`, `ready` (`0`/`1`) and `at` (ms). The newest `at` wins; older ones are
+  removed after the new one is written.
+
+Order on the resetting device: backup, delete the space, claim the owner, write the generation
+with `ready=0`, forget this place's sync state, send every row, then write `ready=1`.
+
+Every other device reads the generation before each run and compares it with the one it synced
+with last:
+- `ready=0` and written by another device: the run waits (nothing read or sent).
+- A device with no sync state for the place (never connected, or disconnected): records it and
+  joins like a new device (iOS asks "use the cloud's data" or "add mine").
+- A device that synced before: iOS takes a backup, drops its own synced rows, and reads every
+  cloud from the start. Android (not built yet) stops syncing Drive and says so.
+
+Safety rules (review, 2026-12-12):
+- One reset uses ONE generation id for every cloud it resets. It refuses to start if a cloud
+  this device syncs with is not reachable or belongs to another account.
+- A cloud left out of a reset (on the resetting device, or on a device that took the copy) gets a
+  "required generation": it is disconnected, never read, until it holds that id.
+- A device that sees its iCloud zone deleted with no marker waits 10 s and reads again before it
+  sends every row back (the reset writes its marker right after the delete).
+- A reset that never ends (`ready=0` forever) is undone only by another "Start the cloud fresh"
+  (a newer generation). There is no timeout.
+

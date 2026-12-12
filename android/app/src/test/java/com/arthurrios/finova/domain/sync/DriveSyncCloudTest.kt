@@ -94,6 +94,19 @@ class DriveSyncCloudTest {
     private fun numbers(device: String) =
         folder.files.filter { it.appProperties?.get("device") == device }.mapNotNull { it.appProperties?.get("seq")?.toInt() }.sorted()
 
+    /** The iPhone's "Start the cloud fresh" file, as iOS writes it: the newest one wins. */
+    @Test fun aSpaceGenerationWrittenByTheIphoneIsRead() {
+        val cloud = DriveSyncCloud(folder, account, "aaaaaaaa")
+        assertEquals(null, cloud.readGeneration())
+        fun write(id: String, ready: String, at: String) = folder.create("$account.generation.json", mapOf(
+            "space" to account, "kind" to "generation", "generation" to id, "device" to "0b56b135",
+            "ready" to ready, "at" to at,
+        ), "{}".toByteArray())
+        write("g1", "0", "1000")
+        write("g2", "1", "2000")
+        assertEquals(SyncSpaceGeneration("g2", "0b56b135", true), cloud.readGeneration())
+    }
+
     @Test fun rowsTravelBetweenTwoDevices() {
         val a = device("aaaaaaaa"); val b = device("bbbbbbbb")
         val rent = a.add("Rent", 150_000)
