@@ -100,6 +100,8 @@ enum SyncCloudRecordFormat {
 final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Sendable {
     private let container: CKContainer
     private let database: CKDatabase
+    /// Private (personal zone, groups this login owns) or shared (groups this login joined).
+    private let scope: CKDatabase.Scope
     private let zoneID: CKRecordZone.ID
     /// This login's zone name: other zones in the same iCloud database are never read or written.
     var zoneName: String { zoneID.zoneName }
@@ -136,6 +138,20 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         zoneID = CKRecordZone.ID(zoneName: SyncCloudRecordFormat.zoneName(account: account))
         container = CKContainer(identifier: SyncCloudRecordFormat.containerId)
         database = container.privateCloudDatabase
+        scope = .private
+        self.systemFields = systemFields
+    }
+
+    /// A family group's zone (`Group-<groupId>`, docs/family-groups-build.md). The owner reaches it
+    /// in the private database; a member in the shared database, with the zone ID from the share
+    /// (owner name = the group owner). The same engine code runs; only a member never saves the
+    /// zone (a shared zone can not be made by a participant). The per-account owner marker does not
+    /// apply in a group (several accounts write the zone): `GroupGuardedCloud` hides it.
+    init(systemFields: SyncSystemFieldsCache, scope: CKDatabase.Scope, zoneID: CKRecordZone.ID) {
+        self.zoneID = zoneID
+        container = CKContainer(identifier: SyncCloudRecordFormat.containerId)
+        database = scope == .shared ? container.sharedCloudDatabase : container.privateCloudDatabase
+        self.scope = scope
         self.systemFields = systemFields
     }
 
@@ -325,7 +341,9 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
             sendFailures = [:]
             storageFull = false
         }
-        engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: zoneID))])
+        if scope != .shared {
+            engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: zoneID))])
+        }
         engine.state.add(pendingRecordZoneChanges: ids.map { .saveRecord($0) })
 
         // A conflict puts the record back in the queue with the merged copy; try a few times.
@@ -427,7 +445,8 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
                     continue
                 }
                 let schema = Int(record["s"] as? Int64 ?? 1)
-                decoded.append(SyncChange(table: table, id: id, values: row.values, clocks: row.clocks, schema: schema))
+                decoded.append(SyncChange(table: table, id: id, values: row.values, clocks: row.clocks, schema: schema,
+                                          savedBy: record.lastModifiedUserRecordID?.recordName))
             }
             // A record deleted in the cloud deletes nothing here (plan R2).
             let (received, report) = lock.withLock { () -> (Int, ((Int) -> Void)?) in
@@ -451,6 +470,13 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
                         lock.withLock { serverCopies[id] = server }
                     }
                     syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
+                case .zoneNotFound where scope == .shared:
+                    // A joined group's zone is gone (the owner deleted it or removed this login).
+                    systemFields.remove(id)
+                    lock.withLock {
+                        zoneWasDeleted = true
+                        sendFailures[id] = "zone not found"
+                    }
                 case .zoneNotFound:
                     systemFields.remove(id)
                     syncEngine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: zoneID))])

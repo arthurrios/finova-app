@@ -51,6 +51,10 @@ struct SyncChange: Hashable {
     let values: [String: SyncValue]
     let clocks: [String: HybridLogicalClock]
     let schema: Int
+    /// Who saved the record last, as the cloud stamped it (CloudKit user record name), when the
+    /// transport knows. Family groups use it as the join proof (`GroupChangeGuard`). Optional and
+    /// never sent: personal sync ignores it.
+    var savedBy: String? = nil
 }
 
 /// What this device knows about one row: field values and, where known, their clocks.
