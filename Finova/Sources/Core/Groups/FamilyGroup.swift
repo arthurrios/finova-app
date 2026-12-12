@@ -110,6 +110,33 @@ enum SyncSpace: Hashable {
         }
     }
 
+    /// Synced tables of a group space (docs/family-groups-build.md "Tables in a group space").
+    /// Wallets, currency budgets, categories and settings stay personal in 2.0.
+    static let groupTables: Set<String> = [
+        "transactions", "budgets", "budget_allocations", "credit_cards", "credit_card_statements",
+        GroupWire.groupsTable, GroupWire.membersTable,
+    ]
+
+    /// Tables only a group space has. Never in the personal space.
+    static let groupOnlyTables: Set<String> = [GroupWire.groupsTable, GroupWire.membersTable]
+
+    /// The synced tables this space reads, writes and sends.
+    func includes(table wire: String) -> Bool {
+        switch self {
+        case .personal: return !Self.groupOnlyTables.contains(wire)
+        case .group: return Self.groupTables.contains(wire)
+        }
+    }
+
+    /// Tag of this space's sent marks (`SyncSent.place`). Personal keeps the bare place name, so
+    /// no mark of an existing install moves.
+    func sentTag(_ place: SyncPlace) -> String {
+        switch self {
+        case .personal: return place.rawValue
+        case .group(let id): return "\(place.rawValue):group:\(id)"
+        }
+    }
+
     /// The space a CloudKit zone belongs to, or nil for a zone that is not ours.
     init?(cloudKitZoneName: String) {
         if cloudKitZoneName == SyncCloudRecordFormat.zoneName {

@@ -109,6 +109,7 @@ class DBHelper {
             try migrateForeignCurrencyColumns()
             try migrateWalletTables()
             try migrateCategoriesTable()
+            try createFamilyGroupTables()
             createMissingIndexes()
             isInitialized = true
             performUuidBackfillV1()
@@ -2789,6 +2790,8 @@ class DBHelper {
         // Add sync columns to CreditCardStatements
         try addColumnIfNotExists(table: "CreditCardStatements", column: "ck_record_id", definition: "TEXT")
         try addColumnIfNotExists(table: "CreditCardStatements", column: "sync_status", definition: "TEXT DEFAULT 'pending'")
+        // Family groups (2.0): a statement of a group card lives in the group space.
+        try addColumnIfNotExists(table: "CreditCardStatements", column: "shared_group_id", definition: "TEXT")
     }
 
     // MARK: - User ID Migration
@@ -6836,6 +6839,46 @@ class DBHelper {
             CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_user_key
                 ON Categories(IFNULL(user_id, ''), key);
             CREATE INDEX IF NOT EXISTS idx_alloc_category ON BudgetAllocations(category_key);
+            """
+        if sqlite3_exec(db, sql, nil, nil, nil) != SQLITE_OK {
+            throw DBError.prepareFailed(message: String(cString: sqlite3_errmsg(db)))
+        }
+    }
+
+    /// Family groups (2.0, docs/family-groups-build.md). One row per group and one per member, synced
+    /// only in the group's own space (wire `groups` / `group_members`). `shared_group_id` is the
+    /// group id on both, so the group space's row filter works as on every other group table.
+    /// `FamilyGroupMembers`, not `GroupMembers`: that name belongs to the old 1.6.0 groups table,
+    /// which has another shape and is left as it is. Additive and idempotent.
+    private func createFamilyGroupTables() throws {
+        let sql = """
+            CREATE TABLE IF NOT EXISTS FamilyGroups (
+                uuid TEXT PRIMARY KEY NOT NULL,
+                name TEXT,
+                currency TEXT,
+                owner_uid TEXT,
+                created_at INTEGER,
+                is_deleted INTEGER NOT NULL DEFAULT 0,
+                shared_group_id TEXT,
+                user_id TEXT,
+                ck_zone_owner TEXT
+            );
+            CREATE TABLE IF NOT EXISTS FamilyGroupMembers (
+                uuid TEXT PRIMARY KEY NOT NULL,
+                uid TEXT,
+                name TEXT,
+                role TEXT,
+                permissions TEXT,
+                publishes INTEGER NOT NULL DEFAULT 0,
+                device_ids TEXT,
+                cloud_id TEXT,
+                is_removed INTEGER NOT NULL DEFAULT 0,
+                joined_at INTEGER,
+                is_deleted INTEGER NOT NULL DEFAULT 0,
+                shared_group_id TEXT,
+                user_id TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_family_group_members_group ON FamilyGroupMembers(shared_group_id);
             """
         if sqlite3_exec(db, sql, nil, nil, nil) != SQLITE_OK {
             throw DBError.prepareFailed(message: String(cString: sqlite3_errmsg(db)))

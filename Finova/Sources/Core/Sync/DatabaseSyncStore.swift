@@ -20,6 +20,10 @@
 //    `SyncFieldState.dirty` keeps its old meaning: 1 = no cloud has this clock yet.
 //  - Inbound pages are written in short transactions (`writeBatchSize` rows), so a UI write never
 //    waits long behind a big download. The pull position moves only with a page's last batch.
+//  - One store per SPACE too (family groups, docs/family-groups-build.md). Personal (the default)
+//    = `user_id = account AND shared_group_id IS NULL`; a group = `shared_group_id = <group>`, rows
+//    of every member. Every row query goes through `scope`. A group space has its own state keys
+//    (`SyncSpace.stateSuffix`) and sent marks (`SyncSpace.sentTag`); `created_by_uid` travels there.
 //
 
 import Foundation
@@ -38,6 +42,8 @@ final class DatabaseSyncStore: SyncLocalStore {
     let account: String
     /// The cloud this store reads and sends for.
     let place: SyncPlace
+    /// The personal space of `account`, or one family group.
+    let space: SyncSpace
     /// Rows per write transaction while applying inbound changes.
     var writeBatchSize = 50
     /// The longest a write transaction of this store held the database, in seconds (tests, logs).
@@ -58,13 +64,14 @@ final class DatabaseSyncStore: SyncLocalStore {
         "budget_allocations", "currency_budget_allocations", "transactions", "wallet_entries",
     ]
 
-    init(db: DBHelper, account: String, place: SyncPlace = .icloud,
+    init(db: DBHelper, account: String, place: SyncPlace = .icloud, space: SyncSpace = .personal,
          backup: ((String) -> Bool)? = nil,
          now: @escaping () -> Date = Date.init,
          settingsApplied: ((String) -> Void)? = nil) {
         self.db = db
         self.account = account
         self.place = place
+        self.space = space
         self.now = now
         self.settingsApplied = settingsApplied ?? { account in
             guard SyncedSettings.applyToDefaults(uid: account, db: db) else { return }
@@ -136,23 +143,48 @@ final class DatabaseSyncStore: SyncLocalStore {
     /// Fields this store's cloud does not hold yet. A field no cloud took (`dirty = 1`) is unsent
     /// everywhere; a field some cloud took is unsent to every other cloud until it takes it too.
     /// A clean field no cloud is on record for (a local template, a seeded default) is not sent.
-    private var unsentSQL: String {
-        """
+    /// Only this space's fields: the personal store never picks a group row or a group-only table;
+    /// a group store picks only rows with its own `shared_group_id` (a group row deleted for good
+    /// has no row left to tell its space, so groups delete with tombstones only).
+    private var unsentSQL: (sql: String, args: [Any?]) {
+        var args: [Any?] = []
+        let spaceFilter: String
+        switch space {
+        case .personal:
+            let groupOnly = SyncSpace.groupOnlyTables.sorted().map { "'\($0)'" }.joined(separator: ", ")
+            let groupRows = spaceTables.filter { hasGroupColumn($0.local) }.map {
+                "(s.tbl = '\($0.wire)' AND EXISTS (SELECT 1 FROM \($0.local) g WHERE g.uuid = s.uuid AND g.shared_group_id IS NOT NULL))"
+            }
+            spaceFilter = "AND s.tbl NOT IN (\(groupOnly))"
+                + (groupRows.isEmpty ? "" : " AND NOT (\(groupRows.joined(separator: " OR ")))")
+        case .group(let id):
+            let own = spaceTables.filter { hasGroupColumn($0.local) }.map {
+                "(s.tbl = '\($0.wire)' AND EXISTS (SELECT 1 FROM \($0.local) g WHERE g.uuid = s.uuid AND g.shared_group_id = ?))"
+            }
+            args = Array(repeating: id, count: own.count)
+            spaceFilter = own.isEmpty ? "AND 0" : "AND (\(own.joined(separator: " OR ")))"
+        }
+        let sql = """
         FROM SyncFieldState s
         WHERE (s.dirty = 1 OR EXISTS (SELECT 1 FROM SyncSent a
                                        WHERE a.tbl = s.tbl AND a.uuid = s.uuid AND a.field = s.field))
+          \(spaceFilter)
           AND NOT EXISTS (SELECT 1 FROM SyncSent x
                            WHERE x.tbl = s.tbl AND x.uuid = s.uuid AND x.field = s.field
-                             AND x.place = '\(place.rawValue)' AND x.clock >= s.clock)
+                             AND x.place = ? AND x.clock >= s.clock)
         """
+        return (sql, args + [sentTag])
     }
+
+    /// `SyncSent.place` of this store: the place for personal, "<place>:group:<id>" for a group.
+    private var sentTag: String { space.sentTag(place) }
 
     /// Records that this store's cloud holds `clock` (or newer) for the field.
     private func noteSent(table: String, id: String, field: String, clock: HybridLogicalClock) throws {
         guard db.runStatement("""
             INSERT INTO SyncSent (tbl, uuid, field, place, clock) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT (tbl, uuid, field, place) DO UPDATE SET clock = MAX(SyncSent.clock, excluded.clock);
-            """, [table, id, field, place.rawValue, clock.description]) else {
+            """, [table, id, field, sentTag, clock.description]) else {
             throw SyncStoreError.writeFailed("sent mark \(table).\(field)")
         }
     }
@@ -170,7 +202,8 @@ final class DatabaseSyncStore: SyncLocalStore {
 
     // MARK: - State
 
-    private func stateKey(_ name: String) -> String { "sync_\(name):\(account)" }
+    /// "sync_<name>:<account>" for personal (as before), "sync_<name>:group:<id>:<account>" for a group.
+    private func stateKey(_ name: String) -> String { "sync_\(name)\(space.stateSuffix):\(account)" }
     /// The key of a per-cloud value: "sync_pull_token@drive:<account>".
     private func placeKey(_ name: String, _ place: SyncPlace) -> String { "\(name)@\(place.rawValue)" }
 
@@ -218,14 +251,61 @@ final class DatabaseSyncStore: SyncLocalStore {
         field == syncDeletedField ? "is_deleted" : field
     }
 
+    /// A synced table of THIS space. Nil for a table the space does not sync.
     private func table(_ wire: String) -> SyncedTable? {
-        SyncFieldClocks.tables.first { $0.wire == wire }
+        guard space.includes(table: wire) else { return nil }
+        return SyncFieldClocks.tables.first { $0.wire == wire }
+    }
+
+    /// The synced tables of a space.
+    static func dataTables(in space: SyncSpace) -> [SyncedTable] {
+        SyncFieldClocks.tables.filter { space.includes(table: $0.wire) }
+    }
+
+    private var spaceTables: [SyncedTable] { Self.dataTables(in: space) }
+
+    /// The columns that travel in this space: in a group `created_by_uid` travels too (it drives
+    /// the ownership rule, `GroupChangeGuard`). It is set once, at insert, so the `*` clock covers it.
+    /// Personal sync does not send it (unchanged wire for every personal row).
+    private func spaceColumns(_ table: SyncedTable) -> [String] {
+        guard space.groupId != nil, columns(of: table.local)[GroupWire.createdBy] != nil else { return table.columns }
+        return table.columns + [GroupWire.createdBy]
     }
 
     /// The travelling columns this database really has.
     private func travelling(_ table: SyncedTable) -> [String] {
         let existing = columns(of: table.local)
-        return table.columns.filter { existing[$0] != nil }
+        return spaceColumns(table).filter { existing[$0] != nil }
+    }
+
+    private func hasGroupColumn(_ localTable: String) -> Bool {
+        columns(of: localTable)["shared_group_id"] != nil
+    }
+
+    /// THE row filter of this space for a local table: personal = this account's rows that are in
+    /// no group; a group = that group's rows, whoever made them.
+    private func scope(_ localTable: String, alias: String? = nil) -> (sql: String, args: [Any?]) {
+        let p = alias.map { "\($0)." } ?? ""
+        switch space {
+        case .personal:
+            return hasGroupColumn(localTable)
+                ? ("\(p)user_id = ? AND \(p)shared_group_id IS NULL", [account])
+                : ("\(p)user_id = ?", [account])
+        case .group(let id):
+            return ("\(p)shared_group_id = ?", [id])
+        }
+    }
+
+    /// A local row with this owner and group column is a row of this space.
+    private func inSpace(owner: String?, group: String?) -> Bool {
+        switch space {
+        case .personal: return owner == account && group == nil
+        case .group(let id): return group == id
+        }
+    }
+
+    private func groupColumnSQL(_ localTable: String) -> String {
+        hasGroupColumn(localTable) ? "shared_group_id" : "NULL"
     }
 
     // MARK: - Read
@@ -236,17 +316,19 @@ final class DatabaseSyncStore: SyncLocalStore {
     static let ownRowFirst = "ORDER BY CASE WHEN user_id = ? THEN 0 ELSE 1 END LIMIT 1"
 
     func row(_ key: SyncRowKey) -> SyncRowState? {
+        // A table this space does not sync has no row here (a group never reads a personal wallet).
+        guard space.includes(table: key.table) else { return nil }
         var state = SyncRowState()
         var found = false
 
         if let table = table(key.table) {
             let cols = travelling(table)
             let rows = db.queryRows(
-                "SELECT user_id AS __owner, \(cols.joined(separator: ", ")) FROM \(table.local) WHERE uuid = ? \(Self.ownRowFirst);",
+                "SELECT user_id AS __owner, \(groupColumnSQL(table.local)) AS __group, \(cols.joined(separator: ", ")) FROM \(table.local) WHERE uuid = ? \(Self.ownRowFirst);",
                 [key.id, account])
             if let row = rows.first {
-                // A row of another account on this device is not this account's row.
-                guard row["__owner"] as? String == account else { return nil }
+                // A row of another account, or of another space, on this device is not this store's row.
+                guard inSpace(owner: row["__owner"] as? String, group: row["__group"] as? String) else { return nil }
                 found = true
                 for column in cols {
                     state.values[SyncFieldClocks.wireField(forColumn: column)] = Self.value(row[column], column: column)
@@ -312,10 +394,11 @@ final class DatabaseSyncStore: SyncLocalStore {
     }
 
     func liveRowCount() -> Int {
-        SyncFieldClocks.tables.reduce(0) { total, table in
-            total + (db.queryRows(
-                "SELECT COUNT(*) AS n FROM \(table.local) WHERE is_deleted = 0 AND uuid IS NOT NULL AND user_id = ?;",
-                [account]).first?["n"] as? Int ?? 0)
+        spaceTables.reduce(0) { total, table in
+            let scope = scope(table.local)
+            return total + (db.queryRows(
+                "SELECT COUNT(*) AS n FROM \(table.local) WHERE is_deleted = 0 AND uuid IS NOT NULL AND \(scope.sql);",
+                scope.args).first?["n"] as? Int ?? 0)
         }
     }
 
@@ -382,34 +465,48 @@ final class DatabaseSyncStore: SyncLocalStore {
             try noteCloudHas(key, write.inbound, rowFields: Set(write.row.values.keys))
             return
         }
+        // A table this space does not sync: nothing is kept, not even a clock. A row sent into a
+        // group under a personal-only table must never touch personal clocks (and the reverse).
+        guard space.includes(table: key.table) else {
+            skip(key, "the table is not synced in this space")
+            return
+        }
         var extras: [String: SyncValue] = [:]
 
         if let table = table(key.table) {
             let existing = columns(of: table.local)
+            let travels = Set(spaceColumns(table))
             var values: [(column: String, value: SyncValue)] = []
             for (field, value) in write.row.values {
                 let column = Self.column(forWireField: field)
-                if table.columns.contains(column), existing[column] != nil {
+                if travels.contains(column), existing[column] != nil {
                     values.append((column, value))
                 } else {
                     extras[field] = value
                 }
             }
-            let owner = db.queryRows("SELECT user_id FROM \(table.local) WHERE uuid = ? \(Self.ownRowFirst);",
-                                     [key.id, account]).first
+            let owner = db.queryRows(
+                "SELECT user_id, \(groupColumnSQL(table.local)) AS __group FROM \(table.local) WHERE uuid = ? \(Self.ownRowFirst);",
+                [key.id, account]).first
             // A row with no user is a local template (a built-in category seeded before login):
             // this account gets its own row, made below like any new row.
             let ownerId = owner?["user_id"] as? String
-            let isTemplate = owner != nil && ownerId == nil && table.wire == "categories"
+            let ownerGroup = owner?["__group"] as? String
+            let isTemplate = owner != nil && ownerId == nil && table.wire == "categories" && space == .personal
             if owner != nil && !isTemplate {
-                guard ownerId == account else {
-                    skip(key, "the uuid belongs to another account on this device")
+                // Never overwritten: a uuid held by another account or another space stays as it is.
+                guard inSpace(owner: ownerId, group: ownerGroup) else {
+                    skip(key, ownerGroup != nil || space != .personal
+                         ? "the uuid belongs to another space on this device"
+                         : "the uuid belongs to another account on this device")
                     return
                 }
                 if !values.isEmpty {
                     let sets = values.map { "\($0.column) = ?" }.joined(separator: ", ")
-                    guard db.runStatement("UPDATE \(table.local) SET \(sets) WHERE uuid = ? AND user_id = ?;",
-                                          values.map { Self.binding($0.value) } + [key.id, account]) else {
+                    let rowFilter: (sql: String, arg: String) = space.groupId.map { ("shared_group_id = ?", $0) }
+                        ?? ("user_id = ?", account)
+                    guard db.runStatement("UPDATE \(table.local) SET \(sets) WHERE uuid = ? AND \(rowFilter.sql);",
+                                          values.map { Self.binding($0.value) } + [key.id, rowFilter.arg]) else {
                         skip(key, "update failed")
                         return
                     }
@@ -453,10 +550,16 @@ final class DatabaseSyncStore: SyncLocalStore {
         var bindings: [Any?] = [key.id] + values.map { Self.binding($0.value) }
         let given = Set(columns)
         let seconds = Int(now().timeIntervalSince1970)
+        // A group row belongs to the member who made it (`created_by_uid`), else to this account.
+        let maker: String? = values.first { $0.column == GroupWire.createdBy }.flatMap {
+            if case .text(let s) = $0.value { return s } else { return nil }
+        }
         for (column, info) in existing where !given.contains(column) {
             switch column {
             case "user_id":
-                columns.append(column); bindings.append(account)
+                columns.append(column); bindings.append(space.groupId != nil ? (maker ?? account) : account)
+            case "shared_group_id" where space.groupId != nil:
+                columns.append(column); bindings.append(space.groupId)
             case "created_at", "updated_at":
                 columns.append(column); bindings.append(seconds)
             case "credit_card_id" where info.notNull:
@@ -525,8 +628,9 @@ final class DatabaseSyncStore: SyncLocalStore {
         // 2026-12-10: 613 transactions never arrived).
         stampRowsWithoutClocks()
         // Both need the whole-row clocks above, which exist only after the first full pull; before
-        // it nothing old is sent anyway.
-        if firstPullDone {
+        // it nothing old is sent anyway. Personal only: these repairs take one user's rows and can
+        // not be held to one group, and a group space repairs nothing in this step.
+        if firstPullDone, space == .personal {
             // A pointer to a row that does not exist can not get a uuid twin; fix those first, or
             // the other device reads those rows as new series and makes their months again.
             db.relinkOrphanInstallments(userId: account)
@@ -537,7 +641,8 @@ final class DatabaseSyncStore: SyncLocalStore {
             db.deriveUuidForeignKeys()
         }
         pruneOrphanClocks()
-        let keys = db.queryRows("SELECT DISTINCT s.tbl AS tbl, s.uuid AS uuid \(unsentSQL);", [])
+        let unsent = unsentSQL
+        let keys = db.queryRows("SELECT DISTINCT s.tbl AS tbl, s.uuid AS uuid \(unsent.sql);", unsent.args)
         return keys.compactMap { entry -> SyncChange? in
             guard let tbl = entry["tbl"] as? String, let uuid = entry["uuid"] as? String,
                   let row = row(SyncRowKey(table: tbl, id: uuid)) else { return nil }
@@ -552,7 +657,7 @@ final class DatabaseSyncStore: SyncLocalStore {
     /// that took their fixed uuid before the uuid trigger cleaned the old one up.
     func pruneOrphanClocks() {
         var removed = 0
-        for table in SyncFieldClocks.tables {
+        for table in spaceTables {
             let orphan = """
                 SELECT s.uuid FROM SyncFieldState s
                  WHERE s.tbl = ? AND s.dirty = 1
@@ -573,7 +678,8 @@ final class DatabaseSyncStore: SyncLocalStore {
     /// are sent (plan step 3a: "the first sync uploads them").
     private func stampRowsWithoutClocks() {
         guard firstPullDone, let fresh = newSQLClock() else { return }
-        for table in SyncFieldClocks.tables {
+        for table in spaceTables {
+            let scope = scope(table.local, alias: "r")
             // A setting with no clock was decided by the app, never edited by the user here: it
             // gets the oldest clock there is, so any real edit on any device beats it (SyncedSettings).
             let clock = table.wire == "settings"
@@ -582,9 +688,9 @@ final class DatabaseSyncStore: SyncLocalStore {
             db.runStatement("""
                 INSERT INTO SyncFieldState (tbl, uuid, field, clock, dirty)
                 SELECT ?, r.uuid, ?, ?, 1 FROM \(table.local) r
-                 WHERE r.uuid IS NOT NULL AND r.user_id = ?
+                 WHERE r.uuid IS NOT NULL AND \(scope.sql)
                    AND NOT EXISTS (SELECT 1 FROM SyncFieldState s WHERE s.tbl = ? AND s.uuid = r.uuid);
-                """, [table.wire, SyncFieldClocks.allFieldsMarker, clock, account, table.wire])
+                """, [table.wire, SyncFieldClocks.allFieldsMarker, clock] + scope.args + [table.wire])
 
             // A row from before sync that an app pass edited before the first sync (the USD reprice
             // at launch) has clocks for the edited fields only, and no `*`. Only those fields were
@@ -597,15 +703,15 @@ final class DatabaseSyncStore: SyncLocalStore {
             // SyncFieldMerge (any clocked value beats it).
             guard table.wire != "settings" else { continue }
             let oldest = HybridLogicalClock(millis: 0, counter: 0, device: db.syncDeviceId).description
-            for column in table.columns {
+            for column in spaceColumns(table) {
                 let field = SyncFieldClocks.wireField(forColumn: column)
                 db.runStatement("""
                     INSERT OR IGNORE INTO SyncFieldState (tbl, uuid, field, clock, dirty)
                     SELECT ?, r.uuid, ?, ?, 1 FROM \(table.local) r
-                     WHERE r.uuid IS NOT NULL AND r.user_id = ?
+                     WHERE r.uuid IS NOT NULL AND \(scope.sql)
                        AND NOT EXISTS (SELECT 1 FROM SyncFieldState s
                                         WHERE s.tbl = ? AND s.uuid = r.uuid AND s.field IN (?, ?));
-                    """, [table.wire, field, oldest, account, table.wire, SyncFieldClocks.allFieldsMarker, field])
+                    """, [table.wire, field, oldest] + scope.args + [table.wire, SyncFieldClocks.allFieldsMarker, field])
             }
         }
     }
@@ -639,15 +745,24 @@ final class DatabaseSyncStore: SyncLocalStore {
 
     // MARK: - Joining a space that already has data
 
-    var joinChoice: SyncJoinChoice? { state("join_choice").flatMap(SyncJoinChoice.init(rawValue:)) }
+    /// A group has no join choice: joining a group is its own flow (a full pull of the group).
+    var joinChoice: SyncJoinChoice? {
+        guard space == .personal else { return nil }
+        return state("join_choice").flatMap(SyncJoinChoice.init(rawValue:))
+    }
 
-    func setJoinChoice(_ choice: SyncJoinChoice?) throws { try setState("join_choice", choice?.rawValue) }
+    func setJoinChoice(_ choice: SyncJoinChoice?) throws {
+        guard space == .personal else { return }
+        try setState("join_choice", choice?.rawValue)
+    }
 
     var hasOwnData: Bool {
+        guard space == .personal else { return false }
         // Categories, wallets and settings can be made by the app itself on a new install.
-        ["Transactions", "Budgets", "CreditCards", "BudgetAllocations", "WalletEntries"].contains { table in
-            (db.queryRows("SELECT 1 AS x FROM \(table) WHERE is_deleted = 0 AND user_id = ? LIMIT 1;",
-                          [account]).first?["x"] as? Int) == 1
+        return ["Transactions", "Budgets", "CreditCards", "BudgetAllocations", "WalletEntries"].contains { table in
+            let scope = scope(table)
+            return (db.queryRows("SELECT 1 AS x FROM \(table) WHERE is_deleted = 0 AND \(scope.sql) LIMIT 1;",
+                                 scope.args).first?["x"] as? Int) == 1
         }
     }
 
@@ -659,16 +774,17 @@ final class DatabaseSyncStore: SyncLocalStore {
                 throw SyncStoreError.writeFailed("drop local data")
             }
             defer { db.runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", []) }
-            for table in SyncFieldClocks.tables {
+            for table in spaceTables {
                 if table.wire == "settings" {
                     db.runStatement("DELETE FROM SyncFieldState WHERE tbl = ?;", [table.wire])
                     continue
                 }
                 let keep = table.wire == "categories" ? " AND uuid NOT LIKE 'builtin.%'" : ""
-                for row in db.queryRows("SELECT uuid FROM \(table.local) WHERE uuid IS NOT NULL AND user_id = ?\(keep);", [account]) {
+                let scope = scope(table.local)
+                for row in db.queryRows("SELECT uuid FROM \(table.local) WHERE uuid IS NOT NULL AND \(scope.sql)\(keep);", scope.args) {
                     if let uuid = row["uuid"] as? String { dropped.insert(SyncRowKey(table: table.wire, id: uuid)) }
                 }
-                guard db.runStatement("DELETE FROM \(table.local) WHERE uuid IS NOT NULL AND user_id = ?\(keep);", [account]),
+                guard db.runStatement("DELETE FROM \(table.local) WHERE uuid IS NOT NULL AND \(scope.sql)\(keep);", scope.args),
                       db.runStatement("""
                         DELETE FROM SyncFieldState WHERE tbl = ?
                            AND NOT EXISTS (SELECT 1 FROM \(table.local) r WHERE r.uuid = SyncFieldState.uuid);
@@ -677,7 +793,7 @@ final class DatabaseSyncStore: SyncLocalStore {
                 }
             }
             for place in SyncPlace.allCases {
-                db.runStatement("DELETE FROM SyncSent WHERE place = ?;", [place.rawValue])
+                db.runStatement("DELETE FROM SyncSent WHERE place = ?;", [space.sentTag(place)])
                 try clearPullToken(place)
             }
         }
@@ -692,8 +808,9 @@ final class DatabaseSyncStore: SyncLocalStore {
 
     func restampAll(newClock: () -> HybridLogicalClock) throws {
         try db.inTransaction {
-            for table in SyncFieldClocks.tables {
-                for row in db.queryRows("SELECT uuid FROM \(table.local) WHERE uuid IS NOT NULL AND user_id = ?;", [account]) {
+            for table in spaceTables {
+                let scope = scope(table.local)
+                for row in db.queryRows("SELECT uuid FROM \(table.local) WHERE uuid IS NOT NULL AND \(scope.sql);", scope.args) {
                     guard let uuid = row["uuid"] as? String else { continue }
                     db.runStatement("DELETE FROM SyncFieldState WHERE tbl = ? AND uuid = ?;", [table.wire, uuid])
                     guard db.runStatement(
@@ -712,7 +829,7 @@ final class DatabaseSyncStore: SyncLocalStore {
     /// other cloud keeps its marks: it still holds its copy.
     func markAllForResend() throws {
         try db.inTransaction {
-            guard db.runStatement("DELETE FROM SyncSent WHERE place = ?;", [place.rawValue]) else {
+            guard db.runStatement("DELETE FROM SyncSent WHERE place = ?;", [sentTag]) else {
                 throw SyncStoreError.writeFailed("resend")
             }
             // A field no other cloud holds is now held by none: back to "no cloud has it".
@@ -732,7 +849,7 @@ final class DatabaseSyncStore: SyncLocalStore {
     /// what it holds, so a later connect reads it again and sends what it lacks. Local data stays.
     func forgetPlace() throws {
         try db.inTransaction {
-            guard db.runStatement("DELETE FROM SyncSent WHERE place = ?;", [place.rawValue]) else {
+            guard db.runStatement("DELETE FROM SyncSent WHERE place = ?;", [sentTag]) else {
                 throw SyncStoreError.writeFailed("forget place")
             }
             guard db.runStatement("""
@@ -752,7 +869,8 @@ final class DatabaseSyncStore: SyncLocalStore {
 
     /// Fields this store's cloud does not hold yet, for the sync status line and the debug dump.
     func dirtyFieldCount() -> Int {
-        db.queryRows("SELECT COUNT(*) AS n \(unsentSQL);", []).first?["n"] as? Int ?? 0
+        let unsent = unsentSQL
+        return db.queryRows("SELECT COUNT(*) AS n \(unsent.sql);", unsent.args).first?["n"] as? Int ?? 0
     }
 
     /// Fields no cloud holds yet.
@@ -763,8 +881,9 @@ final class DatabaseSyncStore: SyncLocalStore {
     /// Every synced row of this account, for the debug dump (docs/cloud-sync-e2e-test-plan.md section 3).
     func allRows() -> [SyncRowKey: SyncRowState] {
         var result: [SyncRowKey: SyncRowState] = [:]
-        for table in SyncFieldClocks.tables {
-            for row in db.queryRows("SELECT uuid FROM \(table.local) WHERE uuid IS NOT NULL AND user_id = ?;", [account]) {
+        for table in spaceTables {
+            let scope = scope(table.local)
+            for row in db.queryRows("SELECT uuid FROM \(table.local) WHERE uuid IS NOT NULL AND \(scope.sql);", scope.args) {
                 guard let uuid = row["uuid"] as? String else { continue }
                 let key = SyncRowKey(table: table.wire, id: uuid)
                 result[key] = self.row(key)
