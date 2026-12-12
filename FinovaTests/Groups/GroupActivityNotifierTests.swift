@@ -1,0 +1,328 @@
+//
+//  GroupActivityNotifierTests.swift
+//  FinovaTests
+//
+//  Family groups step 5: group activity notices (docs/family-groups-plan.md section 10). Real
+//  databases and group runs through `GroupSyncController`; the zone is a fake that stamps every save
+//  with the saver's iCloud user; notices go to a fake poster.
+//
+
+import CloudKit
+import XCTest
+@testable import Finova
+
+private final class FakeActivityPoster: GroupActivityPosting {
+    private(set) var posted: [GroupActivityNotice] = []
+    func post(_ notices: [GroupActivityNotice]) { posted.append(contentsOf: notices) }
+    func clear() { posted = [] }
+}
+
+/// One group zone in "iCloud": rows plus who saved each record last.
+private final class ActivityZone {
+    let inner = MergingFakeCloud()
+    private(set) var savers: [SyncRowKey: String] = [:]
+
+    func push(_ changes: [SyncChange], saver: String, device: String) throws {
+        try inner.push(changes, from: device)
+        for change in changes { savers[SyncRowKey(table: change.table, id: change.id)] = saver }
+    }
+
+    func pull(after token: String?, limit: Int) throws -> SyncPullPage {
+        let page = try inner.pull(after: token, limit: limit)
+        return SyncPullPage(changes: page.changes.map {
+            SyncChange(table: $0.table, id: $0.id, values: $0.values, clocks: $0.clocks, schema: $0.schema,
+                       savedBy: savers[SyncRowKey(table: $0.table, id: $0.id)])
+        }, nextToken: page.nextToken, hasMore: page.hasMore)
+    }
+}
+
+private final class ActivityZoneView: GroupZoneCloud {
+    let zone: ActivityZone
+    let saver: String
+    init(_ zone: ActivityZone, saver: String) { self.zone = zone; self.saver = saver }
+    func accountMarker() throws -> String? { try zone.inner.accountMarker() }
+    func claim(account: String) throws { try zone.inner.claim(account: account) }
+    func push(_ changes: [SyncChange], from device: String) throws { try zone.push(changes, saver: saver, device: device) }
+    func pull(after token: String?, limit: Int) throws -> SyncPullPage { try zone.pull(after: token, limit: limit) }
+    var zoneWasDeleted: Bool { false }
+    func clearFlags() {}
+    func beginRun() {}
+}
+
+final class GroupActivityNotifierTests: XCTestCase {
+    private final class Device {
+        let db: DBHelper
+        let path: URL
+        let account: String
+        let deviceId: String
+        let cloudId: String
+        let poster = FakeActivityPoster()
+        let defaults: UserDefaults
+        let suiteName: String
+        var zone: ActivityZone?
+        lazy var notifier = GroupActivityNotifier(db: db, poster: poster, defaults: defaults)
+        lazy var controller: GroupSyncController = {
+            let controller = GroupSyncController(
+                db: db, backend: nil, backup: { _ in true }, cloudIdentity: { [cloudId] in cloudId },
+                makeCloud: { [unowned self] _ in ActivityZoneView(self.zone!, saver: self.cloudId) })
+            controller.onChanges = { [unowned self] in self.notifier.handle($0) }
+            return controller
+        }()
+
+        init(id: String, account: String, cloudId: String) {
+            self.account = account
+            deviceId = id
+            self.cloudId = cloudId
+            path = FileManager.default.temporaryDirectory.appendingPathComponent("FinovaGroupActivity-\(id)-\(UUID().uuidString).sqlite")
+            db = DBHelper(path: path, syncDeviceId: id)
+            suiteName = "FinovaGroupActivity-\(UUID().uuidString)"
+            defaults = UserDefaults(suiteName: suiteName)!
+        }
+
+        /// Reaches the group's zone; `owner` = the zone owner's iCloud user (nil = this login).
+        func reach(_ groupId: String, _ zone: ActivityZone, owner: String?) {
+            self.zone = zone
+            GroupLocalStore.registerZone(GroupZoneTarget(groupId: groupId, zoneOwner: owner ?? CKCurrentUserDefaultName),
+                                         account: account, db: db)
+        }
+
+        @discardableResult
+        func sync(_ groupId: String) throws -> SyncRunReport {
+            try controller.run(try XCTUnwrap(GroupLocalStore.zone(groupId: groupId, account: account, db: db)),
+                               account: account)
+        }
+
+        func addTransaction(_ title: String, amount: Int = 5000, group: String) throws -> String {
+            UIDUserDefaultsManager.shared.currentUserUID = account
+            let id = try TransactionRepository(db: db).insertTransactionAndGetId(
+                TransactionTestFixtures.makeTransactionModel(title: title, amount: amount))
+            let uuid = db.queryRows("SELECT uuid FROM Transactions WHERE id = ?;", [id]).first?["uuid"] as! String
+            XCTAssertTrue(db.runStatement(
+                "UPDATE Transactions SET shared_group_id = ?, user_id = ?, created_by_uid = ? WHERE uuid = ?;",
+                [group, account, account, uuid]))
+            return uuid
+        }
+
+        func remove() {
+            for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path.path + suffix) }
+            UserDefaults().removePersistentDomain(forName: suiteName)
+        }
+    }
+
+    private var a: Device!
+    private var b: Device!
+    private var c: Device!
+    private let g1 = "group-activity"
+    private var zone: ActivityZone!
+
+    override func setUp() {
+        super.setUp()
+        TransactionRepository.invalidateCache()
+        a = Device(id: "0000000a", account: "acct-a-\(UUID().uuidString)", cloudId: "_ana")
+        b = Device(id: "0000000b", account: "acct-b-\(UUID().uuidString)", cloudId: "_bruno")
+        c = Device(id: "0000000c", account: "acct-c-\(UUID().uuidString)", cloudId: "_carla")
+        zone = ActivityZone()
+    }
+
+    override func tearDown() {
+        TransactionRepository.invalidateCache()
+        [a, b, c].forEach { $0?.remove() }
+        a = nil
+        b = nil
+        c = nil
+        zone = nil
+        super.tearDown()
+    }
+
+    /// A owns the group "Casa"; B (Bruno) and, when asked, C (Carla) are Member default members.
+    /// `ownerPhones` adds more phones of A to A's member row. Every device does its first pull.
+    private func startGroup(withC: Bool = false, ownerPhones: [Device] = []) throws {
+        var group = FamilyGroup(id: g1, name: "Casa", ownerUid: a.account, ownerName: "Ana",
+                                createdAt: Date(timeIntervalSince1970: 1_790_000_000))
+        group.members[0].deviceIds = Set([a.deviceId] + ownerPhones.map(\.deviceId))
+        group.members[0].cloudId = a.cloudId
+        group.members.append(GroupMember(uid: b.account, name: "Bruno", joinedAt: Date(timeIntervalSince1970: 1_790_000_100),
+                                         deviceIds: [b.deviceId], cloudId: b.cloudId))
+        if withC {
+            group.members.append(GroupMember(uid: c.account, name: "Carla", joinedAt: Date(timeIntervalSince1970: 1_790_000_200),
+                                             deviceIds: [c.deviceId], cloudId: c.cloudId))
+        }
+        XCTAssertTrue(GroupSpaceStore.save(group, db: a.db, account: a.account, zoneOwner: CKCurrentUserDefaultName))
+        a.reach(g1, zone, owner: nil)
+        try a.sync(g1)
+        for phone in ownerPhones {
+            phone.reach(g1, zone, owner: nil)
+            try phone.sync(g1)
+        }
+        b.reach(g1, zone, owner: "_ana")
+        try b.sync(g1)
+        if withC {
+            c.reach(g1, zone, owner: "_ana")
+            try c.sync(g1)
+        }
+        try a.sync(g1)
+        for device in [a!, b!, c!] + ownerPhones { device.poster.clear() }
+    }
+
+    private var amount50: String { 5000.currencyString(in: "BRL") }
+
+    // MARK: - Tests
+
+    func testOtherMembersAddGivesOneNoticeWithTheFullText() throws {
+        try startGroup()
+        _ = try b.addTransaction("Groceries", group: g1)
+        try b.sync(g1)
+        XCTAssertTrue(b.poster.posted.isEmpty, "the maker gets no notice")
+        try a.sync(g1)
+
+        XCTAssertEqual(a.poster.posted.count, 1)
+        let notice = try XCTUnwrap(a.poster.posted.first)
+        XCTAssertEqual(notice.groupId, g1)
+        XCTAssertEqual(notice.memberUid, b.account)
+        XCTAssertEqual(notice.body, "groups.activity.transaction.added".localized("Bruno", "Groceries", amount50, "Casa"))
+        XCTAssertFalse(notice.body.contains("groups.activity"), "the key resolves to text")
+        for part in ["Bruno", "Groceries", amount50, "Casa"] { XCTAssertTrue(notice.body.contains(part), part) }
+    }
+
+    func testEditAndDeleteAreWordedAsSuch() throws {
+        try startGroup()
+        let uuid = try b.addTransaction("Groceries", group: g1)
+        try b.sync(g1)
+        try a.sync(g1)
+        a.poster.clear()
+
+        XCTAssertTrue(b.db.runStatement("UPDATE Transactions SET title = 'Market' WHERE uuid = ?;", [uuid]))
+        try b.sync(g1)
+        try a.sync(g1)
+        XCTAssertEqual(a.poster.posted.map(\.body),
+                       ["groups.activity.transaction.edited".localized("Bruno", "Market", amount50, "Casa")])
+        a.poster.clear()
+
+        XCTAssertTrue(b.db.runStatement("UPDATE Transactions SET is_deleted = 1 WHERE uuid = ?;", [uuid]))
+        try b.sync(g1)
+        try a.sync(g1)
+        XCTAssertEqual(a.poster.posted.map(\.body),
+                       ["groups.activity.transaction.deleted".localized("Bruno", "Market", amount50, "Casa")])
+    }
+
+    func testOwnChangeFromMyOtherPhoneGivesNoNotice() throws {
+        let a2 = Device(id: "000000a2", account: a.account, cloudId: "_ana")
+        defer { a2.remove() }
+        try startGroup(ownerPhones: [a2])
+        _ = try a2.addTransaction("Rent", group: g1)
+        try a2.sync(g1)
+        let report = try a.sync(g1)
+        XCTAssertFalse(report.changed.isEmpty, "the row did reach this phone")
+        XCTAssertTrue(a.poster.posted.isEmpty)
+        // Other members still hear about it.
+        try b.sync(g1)
+        XCTAssertEqual(b.poster.posted.map(\.memberUid), [a.account])
+    }
+
+    func testSixChangesByOnePersonGiveOneSummary() throws {
+        try startGroup()
+        for index in 1...6 { _ = try b.addTransaction("Item \(index)", group: g1) }
+        try b.sync(g1)
+        try a.sync(g1)
+        XCTAssertEqual(a.poster.posted.count, 1)
+        XCTAssertEqual(a.poster.posted.first?.body, "groups.activity.summary".localized("Bruno", "6", "Casa"))
+    }
+
+    func testTwoMembersGiveOneNoticeEach() throws {
+        try startGroup(withC: true)
+        _ = try b.addTransaction("Groceries", group: g1)
+        try b.sync(g1)
+        _ = try c.addTransaction("Gas", group: g1)
+        _ = try c.addTransaction("Pharmacy", group: g1)
+        try c.sync(g1)
+        try a.sync(g1)
+
+        XCTAssertEqual(a.poster.posted.count, 2)
+        XCTAssertEqual(Set(a.poster.posted.map(\.memberUid)), [b.account, c.account])
+        let bodies = Set(a.poster.posted.map(\.body))
+        XCTAssertTrue(bodies.contains("groups.activity.transaction.added".localized("Bruno", "Groceries", amount50, "Casa")))
+        XCTAssertTrue(bodies.contains("groups.activity.summary".localized("Carla", "2", "Casa")))
+    }
+
+    func testSwitchOffGivesNoNotice() throws {
+        try startGroup()
+        XCTAssertTrue(GroupActivityNotifier.isEnabled(groupId: g1, account: a.account, defaults: a.defaults), "default ON")
+        GroupActivityNotifier.setEnabled(false, groupId: g1, account: a.account, defaults: a.defaults)
+        XCTAssertFalse(GroupActivityNotifier.isEnabled(groupId: g1, account: a.account, defaults: a.defaults))
+        XCTAssertTrue(GroupActivityNotifier.isEnabled(groupId: g1, account: b.account, defaults: a.defaults),
+                      "the switch is per login")
+
+        _ = try b.addTransaction("Groceries", group: g1)
+        try b.sync(g1)
+        let report = try a.sync(g1)
+        XCTAssertFalse(report.changed.isEmpty)
+        XCTAssertTrue(a.poster.posted.isEmpty)
+    }
+
+    func testFirstPullGivesNoNotice() throws {
+        var group = FamilyGroup(id: g1, name: "Casa", ownerUid: a.account, ownerName: "Ana",
+                                createdAt: Date(timeIntervalSince1970: 1_790_000_000))
+        group.members[0].deviceIds = [a.deviceId]
+        group.members[0].cloudId = a.cloudId
+        group.members.append(GroupMember(uid: b.account, name: "Bruno", deviceIds: [b.deviceId], cloudId: b.cloudId))
+        XCTAssertTrue(GroupSpaceStore.save(group, db: a.db, account: a.account, zoneOwner: CKCurrentUserDefaultName))
+        for index in 1...5 { _ = try a.addTransaction("Row \(index)", group: g1) }
+        a.reach(g1, zone, owner: nil)
+        try a.sync(g1)
+
+        b.reach(g1, zone, owner: "_ana")
+        let report = try b.sync(g1)
+        XCTAssertGreaterThanOrEqual(report.changed.count, 5, "B downloaded the group")
+        XCTAssertTrue(b.poster.posted.isEmpty)
+    }
+
+    func testRefusedChangeGivesNoNotice() throws {
+        try startGroup()
+        let groceries = try a.addTransaction("Groceries", group: g1)
+        try a.sync(g1)
+        try b.sync(g1)
+        b.poster.clear()
+
+        // B (Member default: edit own only) edits A's row: refused on A's phone.
+        XCTAssertTrue(b.db.runStatement("UPDATE Transactions SET title = 'Hacked' WHERE uuid = ?;", [groceries]))
+        try b.sync(g1)
+        try a.sync(g1)
+        XCTAssertEqual(a.db.queryRows("SELECT title FROM Transactions WHERE uuid = ?;", [groceries]).first?["title"] as? String,
+                       "Groceries")
+        XCTAssertTrue(a.poster.posted.isEmpty)
+    }
+
+    func testJoinAndLeaveAreOneLineEach() {
+        let group = FamilyGroup(id: g1, name: "Casa", ownerUid: a.account, ownerName: "Ana")
+        let key = SyncRowKey(table: GroupWire.membersTable, id: GroupWire.memberRowUuid(groupId: g1, uid: b.account))
+        let joined = SyncRowState(values: [GroupWire.uid: .text(b.account), "name": .text("Bruno"),
+                                           GroupWire.isRemoved: .bool(false)])
+        var left = joined
+        left.values[GroupWire.isRemoved] = .bool(true)
+
+        let join = GroupRunChanges(groupId: g1, account: a.account, changed: [key], makers: [key: b.account],
+                                   wasFirstPull: false, before: [key: nil], after: [key: joined])
+        XCTAssertEqual(GroupActivityNotifier.notices(for: join, group: group).map(\.body),
+                       ["groups.activity.member.joined".localized("Bruno", "Casa")])
+
+        let leave = GroupRunChanges(groupId: g1, account: a.account, changed: [key], makers: [key: b.account],
+                                    wasFirstPull: false, before: [key: joined], after: [key: left])
+        XCTAssertEqual(GroupActivityNotifier.notices(for: leave, group: group).map(\.body),
+                       ["groups.activity.member.left".localized("Bruno", "Casa")])
+
+        // About me: nothing.
+        let me = GroupRunChanges(groupId: g1, account: b.account, changed: [key], makers: [key: a.account],
+                                 wasFirstPull: false, before: [key: nil], after: [key: joined])
+        XCTAssertTrue(GroupActivityNotifier.notices(for: me, group: group).isEmpty)
+    }
+
+    func testGeneratedRecurringMonthsAreNotNews() {
+        let group = FamilyGroup(id: g1, name: "Casa", ownerUid: a.account, ownerName: "Ana")
+        let month = SyncRowKey(table: "transactions", id: "month-1")
+        let row = SyncRowState(values: ["title": .text("Rent"), "amount": .int(100_000),
+                                        "parent_transaction_uuid": .text("series-1")])
+        let run = GroupRunChanges(groupId: g1, account: a.account, changed: [month], makers: [month: b.account],
+                                  wasFirstPull: false, before: [month: nil], after: [month: row])
+        XCTAssertTrue(GroupActivityNotifier.notices(for: run, group: group).isEmpty)
+    }
+}

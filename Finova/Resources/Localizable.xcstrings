@@ -32659,6 +32659,312 @@
           }
         }
       }
+    },
+    "groups.activity.transaction.added": {
+      "comment": "Group activity notice: a member added a transaction. 1 member name, 2 title, 3 amount, 4 group name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ added %2$@, %3$@ in %4$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ adicionou %2$@, %3$@ em %4$@"
+          }
+        }
+      }
+    },
+    "groups.activity.transaction.edited": {
+      "comment": "Group activity notice: a member edited a transaction. 1 member name, 2 title, 3 amount, 4 group name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ edited %2$@, %3$@ in %4$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ editou %2$@, %3$@ em %4$@"
+          }
+        }
+      }
+    },
+    "groups.activity.transaction.deleted": {
+      "comment": "Group activity notice: a member deleted a transaction. 1 member name, 2 title, 3 amount, 4 group name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ deleted %2$@, %3$@ in %4$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ apagou %2$@, %3$@ em %4$@"
+          }
+        }
+      }
+    },
+    "groups.activity.card.added": {
+      "comment": "Group activity notice: a member added a credit card. 1 member, 2 card name, 3 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ added the card %2$@ in %3$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ adicionou o cartão %2$@ em %3$@"
+          }
+        }
+      }
+    },
+    "groups.activity.card.edited": {
+      "comment": "Group activity notice: a member edited a credit card. 1 member, 2 card name, 3 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ edited the card %2$@ in %3$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ editou o cartão %2$@ em %3$@"
+          }
+        }
+      }
+    },
+    "groups.activity.card.deleted": {
+      "comment": "Group activity notice: a member deleted a credit card. 1 member, 2 card name, 3 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ deleted the card %2$@ in %3$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ apagou o cartão %2$@ em %3$@"
+          }
+        }
+      }
+    },
+    "groups.activity.budget.set": {
+      "comment": "Group activity notice: a member set a month's budget. 1 member, 2 month and year, 3 amount, 4 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ set the %2$@ budget to %3$@ in %4$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ definiu o orçamento de %2$@ para %3$@ em %4$@"
+          }
+        }
+      }
+    },
+    "groups.activity.budget.deleted": {
+      "comment": "Group activity notice: a member removed a month's budget. 1 member, 2 month and year, 3 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ removed the %2$@ budget in %3$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ removeu o orçamento de %2$@ em %3$@"
+          }
+        }
+      }
+    },
+    "groups.activity.allocation.changed": {
+      "comment": "Group activity notice: a member changed a category budget. 1 member, 2 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ changed a category budget in %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ alterou um orçamento de categoria em %2$@"
+          }
+        }
+      }
+    },
+    "groups.activity.statement.changed": {
+      "comment": "Group activity notice: a member changed a card statement (paid, dates). 1 member, 2 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ updated a card statement in %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ atualizou uma fatura em %2$@"
+          }
+        }
+      }
+    },
+    "groups.activity.summary": {
+      "comment": "Group activity notice: one member made several changes in one sync. 1 member, 2 number of changes (always 2 or more), 3 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ made %2$@ changes in %3$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ fez %2$@ alterações em %3$@"
+          }
+        }
+      }
+    },
+    "groups.activity.member.joined": {
+      "comment": "Group activity notice: someone joined the group. 1 member, 2 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ joined %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ entrou em %2$@"
+          }
+        }
+      }
+    },
+    "groups.activity.member.left": {
+      "comment": "Group activity notice: a member left the group. 1 member, 2 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ left %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ saiu de %2$@"
+          }
+        }
+      }
+    },
+    "groups.activity.member.removed": {
+      "comment": "Group activity notice: the owner removed a member. 1 member, 2 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ was removed from %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ foi removido(a) de %2$@"
+          }
+        }
+      }
+    },
+    "groups.activity.someone": {
+      "comment": "Group activity notice: name used when the member is unknown",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Someone"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguém"
+          }
+        }
+      }
+    },
+    "groups.activity.aTransaction": {
+      "comment": "Group activity notice: used when a transaction has no title",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "a transaction"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "uma transação"
+          }
+        }
+      }
+    },
+    "groups.activity.aCard": {
+      "comment": "Group activity notice: used when a card has no name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "a card"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "um cartão"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

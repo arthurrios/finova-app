@@ -48,6 +48,9 @@ final class GroupGuardedCloud: SyncCloud {
     private(set) var endorsements: Set<SyncRowKey> = []
     /// The member who made each accepted change (newest field), for group activity notices.
     private(set) var makers: [SyncRowKey: String] = [:]
+    /// This phone's copy of each accepted row before this controller run first touched it (nil =
+    /// no row yet), so activity notices can tell an add from an edit or a delete.
+    private(set) var before: [SyncRowKey: SyncRowState?] = [:]
     /// Something was refused because its phone was not known yet, and new phones became known in
     /// the same pull. The caller re-reads the zone from the start so those changes are judged again.
     private(set) var needsRepull = false
@@ -158,6 +161,7 @@ final class GroupGuardedCloud: SyncCloud {
             }
             guard let ok = verdict.accepted else { continue }
             accepted.append(ok)
+            if !before.keys.contains(key) { before[key] = .some(local) }
 
             // Keep the working copy and the group model up to date for the changes after this one.
             var row = local ?? SyncRowState()

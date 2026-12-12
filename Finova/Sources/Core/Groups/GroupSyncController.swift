@@ -42,16 +42,25 @@ struct GroupSyncStatus: Equatable {
 /// One group run's result for the activity callback.
 struct GroupRunChanges {
     let groupId: String
+    /// The login this run synced for (this phone's user).
+    var account: String = ""
     let changed: Set<SyncRowKey>
     /// Member uid of the maker of each accepted change, where known.
     let makers: [SyncRowKey: String]
     /// True for the run that did the group's first full pull on this device (no notices then).
     let wasFirstPull: Bool
+    /// Each changed row before the run (nil inside = no row yet) and after it. Empty on a first pull.
+    var before: [SyncRowKey: SyncRowState?] = [:]
+    var after: [SyncRowKey: SyncRowState] = [:]
 }
 
 final class GroupSyncController {
     static let defaultBackend: GroupCloudBackend = CloudKitGroupBackend()
-    static let shared = GroupSyncController()
+    static let shared: GroupSyncController = {
+        let controller = GroupSyncController()
+        controller.onChanges = { GroupActivityNotifier.shared.handle($0) }
+        return controller
+    }()
 
     private let db: DBHelper
     private let backend: GroupCloudBackend?
@@ -256,10 +265,15 @@ final class GroupSyncController {
         status.refusedFields = guarded.refusals.values.reduce(0) { $0 + $1.count }
         statusByGroup[groupId] = status
 
-        if !report.changed.isEmpty {
-            onChanges?(GroupRunChanges(groupId: groupId, changed: report.changed,
-                                       makers: guarded.makers.filter { report.changed.contains($0.key) },
-                                       wasFirstPull: !wasHydrated))
+        if !report.changed.isEmpty, let onChanges {
+            var changes = GroupRunChanges(groupId: groupId, account: account, changed: report.changed,
+                                          makers: guarded.makers.filter { report.changed.contains($0.key) },
+                                          wasFirstPull: !wasHydrated)
+            if wasHydrated {
+                changes.before = guarded.before.filter { report.changed.contains($0.key) }
+                for key in report.changed { changes.after[key] = store.row(key) }
+            }
+            onChanges(changes)
         }
         logInfo("[Groups] \(groupId.prefix(8)) run: \(report.status.rawValue), pulled \(report.pulledChanges), sent \(report.pushedChanges), refused \(status.refusedFields)")
         return report

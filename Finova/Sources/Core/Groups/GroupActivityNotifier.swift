@@ -1,0 +1,296 @@
+//
+//  GroupActivityNotifier.swift
+//  Finova
+//
+//  Family groups step 5: group activity notices (docs/family-groups-plan.md section 10, plan A).
+//  No server and no Notification Service Extension: after a group sync run applies other members'
+//  changes, this phone writes a LOCAL notification itself ("Ana added Groceries, R$ 50,00 in Casa").
+//
+//  - Input: `GroupSyncController.onChanges` (the rows the run wrote, the maker of each, and each
+//    row before and after). Refused changes never reach the store, so they never show up here.
+//  - No notice for: my own devices (maker = this login), the group's first full pull on this
+//    phone, rows whose values did not change (clock-only, or the owner restamping the same value),
+//    generated rows (recurring months and installments added from their series, allocation months,
+//    statements made per month), a child whose series row changed in the same run (the series
+//    notice covers it), the group row and member rows other than joins and leaves.
+//  - One change by a person: the full sentence. Several by one person in one run: one summary.
+//    Several people: one notice each. Joins and leaves: one line each.
+//  - Own category `GROUP_ACTIVITY`, thread = group id. Never cancels or reschedules the bill
+//    reminders, never asks for notification permission (shows only when already allowed).
+//  - Per group, per login switch "Notify me about changes" (default ON), local only.
+//
+
+import Foundation
+import UserNotifications
+
+/// One local notification to show.
+struct GroupActivityNotice: Equatable {
+    let groupId: String
+    /// The member the notice is about (the maker, or who joined or left).
+    let memberUid: String
+    let body: String
+}
+
+/// Shows notices. A fake in tests.
+protocol GroupActivityPosting: AnyObject {
+    func post(_ notices: [GroupActivityNotice])
+}
+
+/// Posts through `UNUserNotificationCenter`, only when the user already allowed notifications.
+final class UserNotificationGroupActivityPoster: GroupActivityPosting {
+    func post(_ notices: [GroupActivityNotice]) {
+        guard !notices.isEmpty else { return }
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+            for notice in notices {
+                let content = UNMutableNotificationContent()
+                content.body = notice.body
+                content.sound = .default
+                content.categoryIdentifier = GroupActivityNotifier.categoryIdentifier
+                content.threadIdentifier = notice.groupId
+                content.userInfo = [GroupActivityNotifier.groupIdKey: notice.groupId,
+                                    "type": GroupActivityNotifier.categoryIdentifier]
+                let request = UNNotificationRequest(
+                    identifier: "\(GroupActivityNotifier.identifierPrefix)\(notice.groupId).\(UUID().uuidString)",
+                    content: content, trigger: nil)
+                center.add(request) { error in
+                    if let error { logWarning("[Groups] Activity notice not shown: \(error)") }
+                }
+            }
+        }
+    }
+}
+
+final class GroupActivityNotifier {
+    static let categoryIdentifier = "GROUP_ACTIVITY"
+    /// userInfo key of the group id (a tap opens that group).
+    static let groupIdKey = "groupId"
+    static let identifierPrefix = "group-activity."
+
+    static let shared = GroupActivityNotifier()
+
+    private let db: DBHelper
+    private let poster: GroupActivityPosting
+    private let defaults: UserDefaults
+
+    init(db: DBHelper = .shared, poster: GroupActivityPosting = UserNotificationGroupActivityPoster(),
+         defaults: UserDefaults = .standard) {
+        self.db = db
+        self.poster = poster
+        self.defaults = defaults
+    }
+
+    // MARK: - Switch (per group, per login, local only)
+
+    private static func enabledKey(groupId: String, account: String) -> String {
+        "groups.activity.enabled:\(account):\(groupId)"
+    }
+
+    private static var currentAccount: String { UIDUserDefaultsManager.shared.currentUserUID ?? "" }
+
+    /// "Notify me about changes" for this group. Default ON.
+    static func isEnabled(groupId: String, account: String? = nil, defaults: UserDefaults = .standard) -> Bool {
+        let key = enabledKey(groupId: groupId, account: account ?? currentAccount)
+        return defaults.object(forKey: key) as? Bool ?? true
+    }
+
+    static func setEnabled(_ enabled: Bool, groupId: String, account: String? = nil, defaults: UserDefaults = .standard) {
+        defaults.set(enabled, forKey: enabledKey(groupId: groupId, account: account ?? currentAccount))
+    }
+
+    // MARK: - Run
+
+    /// Called after each group sync run that changed rows (any thread).
+    func handle(_ run: GroupRunChanges) {
+        guard !run.wasFirstPull, !run.changed.isEmpty,
+              Self.isEnabled(groupId: run.groupId, account: run.account, defaults: defaults),
+              let group = GroupSpaceStore.load(groupId: run.groupId, db: db) else { return }
+        let notices = Self.notices(for: run, group: group)
+        guard !notices.isEmpty else { return }
+        logInfo("[Groups] \(run.groupId.prefix(8)): \(notices.count) activity notice(s)")
+        poster.post(notices)
+    }
+
+    // MARK: - Text
+
+    enum Kind { case added, edited, deleted }
+
+    /// One data change worth telling, already worded.
+    private struct Item {
+        let maker: String
+        let sentence: String
+    }
+
+    /// The notices for one run. Pure: the group model gives the names.
+    static func notices(for run: GroupRunChanges, group: FamilyGroup) -> [GroupActivityNotice] {
+        guard !run.wasFirstPull else { return [] }
+        let changedIds = Dictionary(grouping: run.changed, by: \.table).mapValues { Set($0.map(\.id)) }
+        var items: [Item] = []
+        var lines: [GroupActivityNotice] = []
+
+        for key in run.changed.sorted(by: { ($0.table, $0.id) < ($1.table, $1.id) }) {
+            guard let maker = run.makers[key], maker != run.account else { continue }
+            let before = run.before[key] ?? nil
+            let after = run.after[key]
+            if before?.values == after?.values { continue }  // nothing a person would see changed
+
+            if key.table == GroupWire.membersTable {
+                if let line = membershipLine(maker: maker, before: before, after: after, run: run, group: group) {
+                    lines.append(line)
+                }
+                continue
+            }
+            guard let kind = kind(before: before, after: after) else { continue }
+            let row = after ?? before ?? SyncRowState()
+            if isGenerated(table: key.table, row: row, kind: kind, changedIds: changedIds) { continue }
+            guard let sentence = sentence(table: key.table, kind: kind, row: row, maker: maker, group: group) else { continue }
+            items.append(Item(maker: maker, sentence: sentence))
+        }
+
+        var notices: [GroupActivityNotice] = []
+        var order: [String] = []
+        var byMaker: [String: [Item]] = [:]
+        for item in items {
+            if byMaker[item.maker] == nil { order.append(item.maker) }
+            byMaker[item.maker, default: []].append(item)
+        }
+        for maker in order {
+            let made = byMaker[maker] ?? []
+            let body = made.count == 1
+                ? made[0].sentence
+                : "groups.activity.summary".localized(name(maker, group), String(made.count), group.name)
+            notices.append(GroupActivityNotice(groupId: run.groupId, memberUid: maker, body: body))
+        }
+        return notices + lines
+    }
+
+    static func kind(before: SyncRowState?, after: SyncRowState?) -> Kind? {
+        let wasAlive = before.map { !$0.values.isEmpty && !$0.isDeleted } ?? false
+        let isAlive = after.map { !$0.values.isEmpty && !$0.isDeleted } ?? false
+        switch (wasAlive, isAlive) {
+        case (false, true): return .added
+        case (true, true): return .edited
+        case (true, false): return .deleted
+        case (false, false): return nil
+        }
+    }
+
+    /// Rows the app makes by itself from another row. Their maker did not do anything new.
+    private static func isGenerated(table: String, row: SyncRowState, kind: Kind,
+                                    changedIds: [String: Set<String>]) -> Bool {
+        switch table {
+        case "transactions":
+            // Recurring months and installments hang off their series row.
+            guard let parent = text(row.values["parent_transaction_uuid"]) else { return false }
+            return kind == .added || changedIds["transactions"]?.contains(parent) == true
+        case "budget_allocations":
+            guard let parent = text(row.values["parent_allocation_uuid"]) else { return false }
+            return kind == .added || changedIds["budget_allocations"]?.contains(parent) == true
+        case "credit_card_statements":
+            // Made and removed per month with the card; only a change to one (paid, dates) is news.
+            return kind != .edited
+        default:
+            return false
+        }
+    }
+
+    private static func sentence(table: String, kind: Kind, row: SyncRowState, maker: String,
+                                 group: FamilyGroup) -> String? {
+        let who = name(maker, group)
+        switch table {
+        case "transactions":
+            let title = text(row.values["title"]).flatMap { $0.isEmpty ? nil : $0 }
+                ?? "groups.activity.aTransaction".localized
+            let amount = abs(int(row.values["amount"]) ?? 0).currencyString(in: group.currency)
+            let key: String
+            switch kind {
+            case .added: key = "groups.activity.transaction.added"
+            case .edited: key = "groups.activity.transaction.edited"
+            case .deleted: key = "groups.activity.transaction.deleted"
+            }
+            return key.localized(who, title, amount, group.name)
+        case "credit_cards":
+            let card = text(row.values["name"]).flatMap { $0.isEmpty ? nil : $0 } ?? "groups.activity.aCard".localized
+            let key: String
+            switch kind {
+            case .added: key = "groups.activity.card.added"
+            case .edited: key = "groups.activity.card.edited"
+            case .deleted: key = "groups.activity.card.deleted"
+            }
+            return key.localized(who, card, group.name)
+        case "budgets":
+            let month = monthName(int(row.values["month_date"]))
+            if kind == .deleted { return "groups.activity.budget.deleted".localized(who, month, group.name) }
+            let amount = (int(row.values["amount"]) ?? 0).currencyString(in: group.currency)
+            return "groups.activity.budget.set".localized(who, month, amount, group.name)
+        case "budget_allocations":
+            return "groups.activity.allocation.changed".localized(who, group.name)
+        case "credit_card_statements":
+            return "groups.activity.statement.changed".localized(who, group.name)
+        default:
+            return nil
+        }
+    }
+
+    /// "Bruno joined Casa", "Bruno left Casa", "Bruno was removed from Casa". Never about me.
+    private static func membershipLine(maker: String, before: SyncRowState?, after: SyncRowState?,
+                                       run: GroupRunChanges, group: FamilyGroup) -> GroupActivityNotice? {
+        guard let uid = text(after?.values[GroupWire.uid]) ?? text(before?.values[GroupWire.uid]),
+              uid != run.account else { return nil }
+        func active(_ row: SyncRowState?) -> Bool {
+            guard let row, !row.values.isEmpty, !row.isDeleted else { return false }
+            return !yes(row.values[GroupWire.isRemoved])
+        }
+        let member = text(after?.values["name"]).flatMap { $0.isEmpty ? nil : $0 } ?? name(uid, group)
+        let key: String
+        switch (active(before), active(after)) {
+        case (false, true): key = "groups.activity.member.joined"
+        case (true, false): key = maker == uid ? "groups.activity.member.left" : "groups.activity.member.removed"
+        default: return nil
+        }
+        return GroupActivityNotice(groupId: run.groupId, memberUid: uid, body: key.localized(member, group.name))
+    }
+
+    // MARK: - Helpers
+
+    private static func name(_ uid: String, _ group: FamilyGroup) -> String {
+        if let member = group.members.first(where: { $0.uid == uid }), !member.name.isEmpty { return member.name }
+        return "groups.activity.someone".localized
+    }
+
+    private static let monthFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.setLocalizedDateFormatFromTemplate("MMMMyyyy")
+        return formatter
+    }()
+
+    /// The month of a month anchor, read the way the derived uuids read it (zone-independent).
+    private static func monthName(_ anchor: Int?) -> String {
+        guard let anchor else { return "" }
+        let key = DeterministicIdentity.monthKey(anchor)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        guard let date = calendar.date(from: DateComponents(year: key / 100, month: key % 100, day: 15)) else { return "" }
+        return monthFormatter.string(from: date)
+    }
+
+    private static func text(_ value: SyncValue?) -> String? {
+        if case .text(let s)? = value { return s }
+        return nil
+    }
+
+    private static func int(_ value: SyncValue?) -> Int? {
+        if case .int(let i)? = value { return Int(i) }
+        return nil
+    }
+
+    private static func yes(_ value: SyncValue?) -> Bool {
+        switch value {
+        case .bool(let b)?: return b
+        case .int(let i)?: return i != 0
+        default: return false
+        }
+    }
+}
