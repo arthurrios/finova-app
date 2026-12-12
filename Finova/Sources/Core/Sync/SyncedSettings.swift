@@ -25,6 +25,57 @@ enum SyncedSettings {
 
     static func uuid(_ name: String) -> String { DeterministicIdentity.v5("setting|\(name)") }
 
+    // MARK: - Account currency
+
+    /// The currency the account's amounts are kept in. One value for every device of the account:
+    /// a device that keeps its own (from the phone's region) and converts with it wrote dollar
+    /// amounts as reais into the shared data (2026-12-12). Not in `all`: it lives in the global
+    /// currency setting, not in a per-account UserDefaults key.
+    static let accountCurrency = "accountCurrency"
+
+    /// "BRL" → one integer (three letters, 8 bits each), as the `value` column holds integers.
+    static func packCurrency(_ code: String) -> Int? {
+        let bytes = Array(code.uppercased().utf8)
+        guard bytes.count == 3, bytes.allSatisfy({ (65...90).contains($0) }) else { return nil }
+        return Int(bytes[0]) << 16 | Int(bytes[1]) << 8 | Int(bytes[2])
+    }
+
+    static func unpackCurrency(_ value: Int) -> String? {
+        let bytes = [UInt8((value >> 16) & 0xFF), UInt8((value >> 8) & 0xFF), UInt8(value & 0xFF)]
+        guard value >> 24 == 0, bytes.allSatisfy({ (65...90).contains($0) }) else { return nil }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    /// The account's currency, when a device of the account has set it.
+    static func storedAccountCurrency(uid: String, db: DBHelper = .shared) -> String? {
+        guard let row = db.queryRows(
+            "SELECT value FROM SyncSettings WHERE uuid = ? AND user_id = ? AND is_deleted = 0;",
+            [uuid(accountCurrency), uid]).first, let value = row["value"] as? Int else { return nil }
+        return unpackCurrency(value)
+    }
+
+    /// True when the account currency comes from a pick in Settings on some device (a real clock),
+    /// not from a device offering its own with no clock (the oldest clock, time 0).
+    static func isCurrencyEdited(uid: String, db: DBHelper = .shared) -> Bool {
+        guard let clock = db.queryRows(
+            "SELECT MAX(clock) AS c FROM SyncFieldState WHERE tbl = 'settings' AND uuid = ?;",
+            [uuid(accountCurrency)]).first?["c"] as? String else { return false }
+        return !clock.hasPrefix("0000000000000000")
+    }
+
+    /// The user picked a currency in Settings: it becomes the account's, on every device.
+    static func recordCurrencyEdit(_ code: String, uid: String, db: DBHelper = .shared) {
+        guard let packed = packCurrency(code) else { return }
+        recordEdit(accountCurrency, value: packed, uid: uid, db: db)
+    }
+
+    /// The rate pass writes amounts in `appCurrency`. It may only when that is the account's
+    /// currency (or the account has none yet, as before sync).
+    static func allowsAutomaticConversion(appCurrency: String, uid: String?, db: DBHelper = .shared) -> Bool {
+        guard let uid, let account = storedAccountCurrency(uid: uid, db: db) else { return true }
+        return account == appCurrency.uppercased()
+    }
+
     static func defaultsKey(_ name: String, uid: String) -> String {
         name == balanceOffset ? "balanceOffset_\(uid)" : BalanceHistoryStart.key(uid: uid)
     }
@@ -82,7 +133,17 @@ enum SyncedSettings {
 
     /// Before a sync: settings this device had before sync get their row (no clock). Defaults
     /// (offset 0, start "all history") get no row: an empty device must not send them.
-    static func backfill(uid: String, defaults: UserDefaults = .standard, db: DBHelper = .shared) {
+    static func backfill(uid: String, defaults: UserDefaults = .standard, db: DBHelper = .shared,
+                         includeCurrency: Bool = false) {
+        // This device's currency, with no clock: sent only when the account has none yet. Only
+        // after a full download, so a new device never offers its region's currency before it has
+        // seen the account's.
+        // Only a currency the user picked on this device (not "auto"): a region's guess must not
+        // decide the account's currency, even on a tie of two unclocked values.
+        if includeCurrency, !UserDefaultsManager.isUsingAutoCurrency(),
+           let packed = packCurrency(AppConfig.currencyCode) {
+            recordUnclocked(accountCurrency, value: packed, uid: uid, db: db)
+        }
         for name in all {
             guard let stored = defaults.object(forKey: defaultsKey(name, uid: uid)) as? Int else { continue }
             if isDefault(name, stored) { continue }
@@ -104,6 +165,16 @@ enum SyncedSettings {
                 defaults.set(value, forKey: key)
                 changed = true
             }
+        }
+        // The account's currency becomes this device's (also when it was "auto").
+        // A pick made in Settings (clocked) wins on every device. A value a device only offered (no
+        // clock) is taken by a device on "auto", never over this device's own pick: two existing
+        // devices each offer theirs on their first sync, and the tie must not undo either user's pick.
+        if let account = storedAccountCurrency(uid: uid, db: db), UserDefaultsManager.getCurrencyCode() != account,
+           isCurrencyEdited(uid: uid, db: db) || UserDefaultsManager.isUsingAutoCurrency() {
+            UserDefaultsManager.setCurrencyCode(account)
+            changed = true
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .currencyDidChange, object: nil) }
         }
         if changed { logInfo("[Sync] Settings from the cloud applied") }
         return changed

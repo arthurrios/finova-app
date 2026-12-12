@@ -38,7 +38,17 @@ class RoomSyncStore(
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val backup: (String) -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
+    /** The app's currency setting: its effective code, and how to adopt the account's. */
+    private val currency: CurrencySetting? = null,
 ) : SyncLocalStore {
+    interface CurrencySetting {
+        /** The code the app uses now (a pick, or the phone's). */
+        val effective: String
+        /** The code the user picked, or "auto". */
+        val stored: String
+        fun adopt(code: String)
+    }
+
     private val db: SupportSQLiteDatabase get() = database.openHelper.writableDatabase
 
     /** Rows per write transaction while applying inbound changes. */
@@ -62,7 +72,21 @@ class RoomSyncStore(
             // from the cloud before Android read them reach `user_settings` now.
             SyncedSettings.backfill(db)
             SyncedSettings.applyToUserSettings(db, zone)
+            // Only after a full download: a new device never offers its phone's currency first.
+            // Only a currency the user picked here (not "auto", the phone's language).
+            if (firstPullDone) currency?.takeIf { it.stored != com.arthurrios.finova.data.UserSettingsStore.CURRENCY_AUTO }?.let { SyncedSettings.backfillCurrency(db, it.effective) }
         }
+        adoptAccountCurrency()
+    }
+
+    /** The account's currency becomes this device's (also when it was "auto": the phone's language). */
+    private fun adoptAccountCurrency() {
+        val setting = currency ?: return
+        val account = SyncedSettings.storedAccountCurrency(db) ?: return
+        if (setting.stored == account) return
+        // A pick made in Settings wins everywhere. A value a device only offered is taken by a device on
+        // "auto", never over this device's own pick (two existing devices each offer theirs at first).
+        if (SyncedSettings.isCurrencyEdited(db) || setting.stored == com.arthurrios.finova.data.UserSettingsStore.CURRENCY_AUTO) setting.adopt(account)
     }
 
     /**
@@ -221,6 +245,7 @@ class RoomSyncStore(
                     // Where the app reads them (iOS `settingsApplied`): the balance offset and start.
                     if (isLast && writes.any { it.key.table == SyncFieldClocks.SETTINGS }) {
                         SyncedSettings.applyToUserSettings(db, zone)
+                        adoptAccountCurrency()
                     }
                     advanceLocalClock(batch.flatMap { it.row.clocks.values })
                     if (isLast) {

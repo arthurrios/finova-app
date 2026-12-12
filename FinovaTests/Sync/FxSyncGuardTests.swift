@@ -116,4 +116,21 @@ final class FxSyncGuardTests: XCTestCase {
         XCTAssertNil(plan(rate: 5_010_000), "0.2% move: no write, no sync")
         XCTAssertEqual(plan(rate: 5_100_000)?.isLiveMove, true, "2% move: written")
     }
+
+    /// 2026-12-12: a device whose app currency was USD turned 101 synced dollar incomes
+    /// into reais rows. A row in this device's own app currency is never rewritten by the pass.
+    func testARowInThisDevicesAppCurrencyIsNeverRewritten() {
+        let today = FxDay.string(from: Date(), calendar: .current)
+        let now = Int(Date().timeIntervalSince1970)
+        let locked = ForeignAmount(currency: "USD", amount: 500_000, rateMicros: 5_000_000, rateDate: nil, lockedAt: 1,
+                                   entryRateMicros: nil, entryRateDate: nil)
+        let live = ForeignAmount(currency: "USD", amount: 500_000, rateMicros: 5_000_000, rateDate: nil, lockedAt: nil,
+                                 entryRateMicros: nil, entryRateDate: nil)
+        for fx in [locked, live] {
+            let row = FxRowPlanner.Row(id: 1, dateTimestamp: now, amount: 2_500_000, foreign: fx)
+            XCTAssertNil(FxRowPlanner.plan(row: row, appCurrency: "USD", today: today,
+                                           latest: FxQuote(base: "USD", quote: "USD", date: today, rateMicros: 1_000_000),
+                                           historical: nil, now: now))
+        }
+    }
 }

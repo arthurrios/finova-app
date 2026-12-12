@@ -348,6 +348,13 @@ class WalletServiceTest {
         assertEquals(300_000L, wallets.mainLeg(after.transferUuid!!)?.amount)
         assertEquals(50_000L, wallets.balance(w.uuid))
         assertEquals(600_000L - 300_000, store.mainBalance())
+        // Updated where it is (iOS 3e5c0c9c): two devices that both reprice edit the same rows, so
+        // sync keeps one value and the part never counts twice.
+        assertEquals(part.transferUuid, after.transferUuid)
+        assertEquals(part.uuid, after.uuid)
+        assertTrue("no deleted copy left behind", store.entryRows.none { it.isDeleted })
+        assertEquals(1, store.main.count { it.walletTransferUuid == part.transferUuid })
+        assertEquals("the wallet side knows the new main amount", 300_000L, after.counterAmountMinor)
     }
 
     @Test fun aSplitPartThatCannotBePricedStopsTheSave() = runBlocking {

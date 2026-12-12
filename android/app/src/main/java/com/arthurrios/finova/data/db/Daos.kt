@@ -71,6 +71,10 @@ interface TransactionDao {
         rateSource: String?, feeBps: Long?, spreadMicros: Long?,
     ): Int
 
+    /** A transfer leg's main amount, nothing else (a repriced split part keeps its row). */
+    @Query("UPDATE transactions SET amount = :amount WHERE id = :id AND amount <> :amount")
+    suspend fun setAmount(id: Long, amount: Long)
+
     @Query("SELECT COUNT(*) FROM transactions WHERE is_deleted = 0")
     suspend fun count(): Int
 }

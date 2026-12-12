@@ -175,6 +175,11 @@ Local table: `SyncSettings (uuid, user_id, name, value, is_deleted)`. `name` is 
 - `balanceOffset` — integer, minor units. A user edit (Adjust balance) is clocked like any edit.
 - `balanceHistoryStart` — integer month anchor the balances start from, or `Int.min` for
   "all history" (see the balance-history note). Decided by the app, so written with NO clock.
+- `accountCurrency` — the currency the account's amounts are kept in, as one integer: the three
+  ASCII capitals, 8 bits each (`BRL` = `0x42524C`). A pick in Settings is a clocked user edit. A
+  device offers its own currency with NO clock, and only after its first full download. Every
+  device adopts the value as its app currency (also over "auto"), and the automatic rate pass
+  writes nothing while the device's currency differs from it (2026-12-12 incident).
 - `allocationTagBook` — the allocation tags (today in `AllocationTagStore`). Not built yet.
 
 Rules (both apps):

@@ -79,7 +79,7 @@ class AppContainer(private val context: Context) {
     fun importRepository(): com.arthurrios.finova.data.repo.ImportRepository =
         com.arthurrios.finova.data.repo.ImportRepository(currentDatabase(), financeRepository())
 
-    private fun currentDatabase() = databases.forUser(currentUid())
+    fun currentDatabase() = databases.forUser(currentUid())
 
     /** Backups of whoever is signed in (Settings → Backups). */
     fun backupService(): com.arthurrios.finova.data.backup.BackupService =
