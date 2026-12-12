@@ -114,11 +114,13 @@ enum Colors {
     enum OnDark {
         static let text = textOnColor
         static let secondary = UIColor(hex: "#A1A2A1")
-        static let tertiary = UIColor(hex: "#8C8E8C")
+        // tertiary, magenta and red: light mode keeps the tones the card had before dark mode
+        // (Arthur, 2026-12-12); dark mode uses brighter ones.
+        static let tertiary = UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: "#8C8E8C") : UIColor(hex: "#676767") }
         /// Progress tracks and idle bars on the dark cards.
         static let track = UIColor(hex: "#494A49")
-        static let magenta = UIColor(hex: "#E37BE5")
-        static let red = brightRed
+        static let magenta = UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: "#E37BE5") : UIColor(hex: "#DA4BDD") }
+        static let red = UIColor { $0.userInterfaceStyle == .dark ? brightRed : UIColor(hex: "#D93A4A") }
         static let green = brightGreen
         static let amber = brightAmber
     }

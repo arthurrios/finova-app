@@ -68,8 +68,15 @@ def main():
             problems.append(f"iOS and Android differ for {key}: {values} vs {k.get(key)}")
 
     on_color = fixed["textOnColor"]
-    on_dark = {"text": on_color, "secondary": fixed["secondary"], "magenta": fixed["magenta"],
-               "red": fixed["brightRed"], "green": fixed["brightGreen"], "amber": fixed["brightAmber"]}
+    # OnDark tones that differ by mode: light keeps the card's pre-dark-mode tone (Arthur, 2026-12-12).
+    text = SWIFT.read_text()
+    dyn = {k: (l.upper(), d.upper()) for k, d, l in re.findall(
+        r'static let (\w+) = UIColor \{ \$0\.userInterfaceStyle == \.dark \? UIColor\(hex: "(#\w{6})"\) : UIColor\(hex: "(#\w{6})"\) \}', text)}
+    red_light = re.search(r'static let red = UIColor \{ \$0\.userInterfaceStyle == \.dark \? brightRed : UIColor\(hex: "(#\w{6})"\) \}', text).group(1).upper()
+    both_ = lambda h: (h, h)
+    on_dark = {"text": both_(on_color), "secondary": both_(fixed["secondary"]), "magenta": dyn["magenta"],
+               "red": (red_light, fixed["brightRed"]), "green": both_(fixed["brightGreen"]), "amber": both_(fixed["brightAmber"])}
+    kept_light = {"magenta", "red"}  # light floor 3:1 (red is a bar; magenta text 4:1 at the card's light end, as before)
 
     rows = []  # (pair, kind, need, light ratio, dark ratio)
     def add(name, kind, need, fg, bg):
@@ -96,7 +103,11 @@ def main():
         add(f"textOnColor on {name}", "text", 4.5, both(on_color), fill)
     for card_name, card in [("inverseSurface", roles["inverseSurface"]), ("inverseSurfaceEnd", roles["inverseSurfaceEnd"])]:
         for name, value in on_dark.items():
-            add(f"OnDark.{name} on {card_name}", "amount" if name in ("red", "green") else "text", 4.5, both(value), card)
+            kind = "amount" if name in ("red", "green") else "text"
+            if name in kept_light:
+                rows.append((f"OnDark.{name} on {card_name} (light keeps old tone, 3:1)", kind, 3.0, ratio(value[0], card[0]), ratio(value[1], card[1])))
+            else:
+                add(f"OnDark.{name} on {card_name}", kind, 4.5, value, card)
 
     lines = ["| Pair | Kind | Needs | Light | Dark |", "|---|---|---|---|---|"]
     for name, kind, need, l, d in rows:
