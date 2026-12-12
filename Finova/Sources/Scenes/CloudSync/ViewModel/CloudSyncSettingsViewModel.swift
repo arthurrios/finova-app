@@ -140,6 +140,9 @@ final class CloudSyncSettingsViewModel {
                 status = "cloudSync.status.syncing".localized
             } else if let issue = entry.problem {
                 status = issue.message(place: place)
+                // Apple's or Google's own words under the plain line (plan rule R6): a screenshot of
+                // this screen is then enough to find the cause.
+                if case .other(let detail) = issue, !detail.isEmpty { status += "\n" + String(detail.prefix(220)) }
                 problem = true
             } else if let last = entry.lastSync {
                 status = String(format: "cloudSync.status.synced".localized, relative(last, now: now))

@@ -479,6 +479,20 @@ final class TwoCloudSyncTests: XCTestCase {
         XCTAssertTrue(off.allSatisfy { !$0.connected && $0.actionTitle == "cloudSync.connect".localized })
     }
 
+    func testAFailedCloudShowsApplesOwnWordsUnderThePlainLine() {
+        let now = Date()
+        var health = SyncCloudHealth()
+        let detail = CloudKitSyncError.sendFailed(["unknownItem 11: Record not found [transactions|T-1]"]).description
+        _ = health.failed(SyncCloudProblem.classify(CloudKitSyncError.sendFailed(["unknownItem 11: Record not found [transactions|T-1]"])),
+                          at: now, userStarted: true)
+        let rows = CloudSyncSettingsViewModel.rows(connected: [.icloud], health: [.icloud: health], driveEmail: nil, now: now)
+        XCTAssertTrue(rows[0].isProblem)
+        XCTAssertTrue(rows[0].status.hasPrefix(String(format: "sync.toast.failed".localized, "iCloud")))
+        XCTAssertTrue(rows[0].status.contains("unknownItem 11"), rows[0].status)
+        XCTAssertTrue(detail.contains("1 rows"), detail)
+        XCTAssertEqual(CloudKitSyncCloud.describe(CKError(.unknownItem)).prefix(15), "unknownItem 11:")
+    }
+
     func testSettingsRowsShowEachCloudsOwnProgressDuringAPass() {
         let now = Date()
         var icloudHealth = SyncCloudHealth()
