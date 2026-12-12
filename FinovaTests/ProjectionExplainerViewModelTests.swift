@@ -30,18 +30,100 @@ final class ProjectionExplainerViewModelTests: XCTestCase {
         allocations: [BudgetAllocation] = [],
         deferredCardSpending: Int = 0,
         tense: AllocationBalanceProjection.Tense = .projected,
-        balanceDay: Int = 31
+        balanceDay: Int = 31,
+        unallocatedHeadroom: Int = 0,
+        reservedPlan: Int? = nil,
+        breakdown: BalanceCommitments.Month? = nil
     ) -> ProjectionExplainerViewModel {
         ProjectionExplainerViewModel(
             projection: AllocationBalanceProjection(
                 base: base,
                 allocations: allocations,
+                unallocatedHeadroom: unallocatedHeadroom,
                 deferredCardSpending: deferredCardSpending,
+                reservedPlan: reservedPlan,
                 tense: tense),
             balanceDay: balanceDay,
             allocations: allocations,
             monthAnchor: anchor,
-            ledgerScope: .personal)
+            ledgerScope: .personal,
+            // Explicit, so no test reads the app's shared table.
+            breakdown: .some(breakdown))
+    }
+
+    // MARK: - The breakdown under each line
+
+    private let feb = 1_769_904_000  // 2026-02-01
+    private let mar = 1_772_323_200  // 2026-03-01
+
+    private func breakdown(
+        plan: [(Int, Int)], card: [(Int?, Int)], creditCardPlan: Int = 0
+    ) -> BalanceCommitments.Month {
+        BalanceCommitments.Month(
+            outstandingCard: card.reduce(0) { $0 + $1.1 },
+            reservedPlan: plan.reduce(0) { $0 + $1.1 },
+            planByMonth: plan.map { (month: $0.0, amount: $0.1) },
+            cardBySettlement: card.map { (settles: $0.0, amount: $0.1) },
+            creditCardPlan: creditCardPlan)
+    }
+
+    /// Each part sits right under the line it splits, and the parts never change the sum.
+    func testPartsSitUnderTheirLineAndLeaveTheSumAlone() {
+        let model = viewModel(
+            base: 500_000,
+            deferredCardSpending: 30_000,
+            reservedPlan: 90_000,
+            breakdown: breakdown(
+                plan: [(anchor, 60_000), (feb, 30_000)],
+                card: [(feb, 20_000), (nil, 10_000)]))
+
+        let kinds = model.formulaLines.map(\.kind)
+        XCTAssertEqual(
+            kinds, [.base, .subtraction, .detail, .detail, .subtraction, .detail, .detail, .result])
+        let lines = model.formulaLines
+        XCTAssertEqual(lines[2].amount + lines[3].amount, lines[1].amount)
+        XCTAssertEqual(lines[5].amount + lines[6].amount, lines[4].amount)
+        XCTAssertEqual(lines.last?.amount, 500_000 - 30_000 - 90_000)
+    }
+
+    /// A breakdown that disagrees with its own total is worse than none, so it is dropped.
+    func testPartsThatDoNotAddUpAreLeftOut() {
+        let model = viewModel(
+            deferredCardSpending: 30_000,
+            reservedPlan: 90_000,
+            breakdown: breakdown(plan: [(anchor, 80_000)], card: [(mar, 29_000)]))
+
+        XCTAssertFalse(model.formulaLines.contains { $0.kind == .detail })
+    }
+
+    /// Unallocated money is not taken off. The sheet says so, after the result, outside the sum.
+    func testUnallocatedIsNamedAfterTheResultAndNotSubtracted() {
+        let model = viewModel(
+            base: 400_000,
+            allocations: [allocation(.market, allocated: 100_000, used: 40_000)],
+            unallocatedHeadroom: 70_000)
+
+        let lines = model.formulaLines
+        XCTAssertEqual(lines.last?.kind, .info)
+        XCTAssertEqual(lines.last?.amount, 70_000)
+        XCTAssertEqual(lines.first { $0.kind == .result }?.amount, 400_000 - 60_000)
+    }
+
+    /// A closed month has no plan left to keep money from, so the note is not shown.
+    func testAClosedMonthDoesNotNameUnallocated() {
+        let model = viewModel(tense: .actual, unallocatedHeadroom: 70_000)
+        XCTAssertFalse(model.formulaLines.contains { $0.kind == .info })
+    }
+
+    /// The Credit Card share of the plan is named, because card purchases are also planned in
+    /// their own categories.
+    func testTheCreditCardShareOfThePlanIsNamed() {
+        let model = viewModel(
+            reservedPlan: 90_000,
+            breakdown: breakdown(plan: [(anchor, 90_000)], card: [], creditCardPlan: 50_000))
+
+        let info = model.formulaLines.filter { $0.kind == .info }
+        XCTAssertEqual(info.map(\.amount), [50_000])
     }
 
     // MARK: - The formula agrees with the projection

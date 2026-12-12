@@ -28,6 +28,10 @@ final class BudgetCard: UIView {
     var collapsedTotal: Int? { unallocatedSummary?.totalBudget }
     private var unallocatedSpending: [UnallocatedCategorySpending] = []
     weak var delegate: MonthCardFlipDelegate?
+
+    /// Tapping the "If fully used" block opens the sheet that itemises it. The caption carries an
+    /// info glyph so the tap is discoverable; before, the only way in was a header button below.
+    var onProjectionTapped: (() -> Void)?
     /// A foreign wallet's currency. Nil = the main currency.
     var currencyCode: String?
     /// A wallet has no ledger balance to project from, so its card hides the two corner blocks.
@@ -200,9 +204,10 @@ final class BudgetCard: UIView {
         stack.axis = .vertical
         stack.spacing = Metrics.spacing1
         stack.alignment = .leading
-        stack.isUserInteractionEnabled = false
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.isHidden = true
+        stack.addGestureRecognizer(
+            UITapGestureRecognizer(target: self, action: #selector(projectionBlockTapped)))
         // Backstop: nothing may bleed over the donut even if a future label is added.
         stack.clipsToBounds = true
         stack.accessibilityIdentifier = BudgetCard.balanceBlockIdentifier
@@ -843,7 +848,27 @@ final class BudgetCard: UIView {
             valueText = abs(net).maskedCompactCurrencyString(hidden: isHidden, in: currencyCode)
         }
 
-        projectionTextLabel.text = caption
+        // An open month's figure has a breakdown behind it; the glyph says so. A closed month's
+        // verdict has none, so it gets no glyph and no tap.
+        if projection.tense == .projected {
+            let text = NSMutableAttributedString(string: caption + " ")
+            if let glyph = UIImage(systemName: "info.circle")?
+                .withConfiguration(UIImage.SymbolConfiguration(font: projectionTextLabel.font))
+                .withTintColor(Colors.OnDark.secondary, renderingMode: .alwaysOriginal) {
+                text.append(NSAttributedString(attachment: NSTextAttachment(image: glyph)))
+            }
+            projectionTextLabel.attributedText = text
+        } else {
+            projectionTextLabel.text = caption
+        }
+        projectionBlock.isUserInteractionEnabled = projection.tense == .projected
+        if projection.tense == .projected {
+            projectionBlock.accessibilityTraits = .button
+            projectionBlock.accessibilityHint = "projection.explainer.tapHint".localized
+        } else {
+            projectionBlock.accessibilityTraits = .none
+            projectionBlock.accessibilityHint = nil
+        }
 
         // Three quantities, compared: what the balance ends up with, what is being saved, what broke out
         // of the plan. Proportions, not amounts, so the bar survives value-hiding; with nothing to
@@ -1004,4 +1029,8 @@ final class BudgetCard: UIView {
 
         chartHostingController = hostingController
     }
+}
+
+extension BudgetCard {
+    @objc fileprivate func projectionBlockTapped() { onProjectionTapped?() }
 }

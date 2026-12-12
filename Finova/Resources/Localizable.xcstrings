@@ -32659,6 +32659,114 @@
           }
         }
       }
+    },
+    "projection.explainer.formula.card.bill.format": {
+      "comment": "Projection explainer (2.0): itemised parts of the If fully used sum",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bill due %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fatura que vence em %@"
+          }
+        }
+      }
+    },
+    "projection.explainer.formula.card.noBill": {
+      "comment": "Projection explainer (2.0): itemised parts of the If fully used sum",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On no bill"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem fatura"
+          }
+        }
+      }
+    },
+    "projection.explainer.formula.unspent.month.format": {
+      "comment": "Projection explainer (2.0): itemised parts of the If fully used sum",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Planned for %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Planejado para %@"
+          }
+        }
+      }
+    },
+    "projection.explainer.formula.unallocated": {
+      "comment": "Projection explainer (2.0): itemised parts of the If fully used sum",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unallocated: not taken off, it stays in your balance"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não alocado: não é descontado, fica no seu saldo"
+          }
+        }
+      }
+    },
+    "projection.explainer.formula.unspent.creditCard": {
+      "comment": "Projection explainer (2.0): share of the unspent plan held by Credit Card allocations",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Of this, the Credit Card plan. Card purchases are also in their own categories"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disto, o plano de Cartão de crédito. Compras no cartão também estão nas suas categorias"
+          }
+        }
+      }
+    },
+    "projection.explainer.tapHint": {
+      "comment": "VoiceOver hint on the budget card If fully used block",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows how this figure is made"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra como este valor é calculado"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

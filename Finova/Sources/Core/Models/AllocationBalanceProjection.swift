@@ -241,6 +241,23 @@ struct BalanceCommitments: Equatable {
         let outstandingCard: Int
         /// The plan left unspent from the current month through this one.
         let reservedPlan: Int
+        /// `reservedPlan` by the month each part was planned in, oldest first. Zero months left out.
+        /// Sums to `reservedPlan`. For the projection explainer, which itemises it.
+        var planByMonth: [(month: Int, amount: Int)] = []
+        /// `outstandingCard` by the month its statement falls due, oldest first; `nil` last, for rows
+        /// on no live statement. Zero groups left out. Sums to `outstandingCard`.
+        var cardBySettlement: [(settles: Int?, amount: Int)] = []
+        /// The part of `reservedPlan` that Credit Card allocations hold. A card purchase is also in its
+        /// own category's plan, so a Credit Card plan for the same bill plans that money twice; the
+        /// explainer names it so the user can see it.
+        var creditCardPlan: Int = 0
+
+        static func == (lhs: Month, rhs: Month) -> Bool {
+            lhs.outstandingCard == rhs.outstandingCard && lhs.reservedPlan == rhs.reservedPlan
+                && lhs.planByMonth.elementsEqual(rhs.planByMonth) { $0 == $1 }
+                && lhs.cardBySettlement.elementsEqual(rhs.cardBySettlement) { $0 == $1 }
+                && lhs.creditCardPlan == rhs.creditCardPlan
+        }
     }
 
     /// One stored card row, never a statement synthetic.
@@ -276,14 +293,31 @@ struct BalanceCommitments: Equatable {
     ) {
         var months: [Int: Month] = [:]
         var reserved = 0
+        var planByMonth: [(month: Int, amount: Int)] = []
+        var creditCardPlan = 0
         for anchor in anchors {
-            reserved += AllocationBalanceProjection.reservedPlan(
-                allocations: allocations[anchor] ?? [], statementsDue: statementsDue[anchor] ?? 0)
-            let outstanding = cardRows.reduce(0) { total, row in
-                let isOutstanding = row.countsFrom <= anchor && (row.settles.map { $0 > anchor } ?? true)
-                return isOutstanding ? total + row.owed : total
+            let monthAllocations = allocations[anchor] ?? []
+            let own = AllocationBalanceProjection.reservedPlan(
+                allocations: monthAllocations, statementsDue: statementsDue[anchor] ?? 0)
+            creditCardPlan += AllocationBalanceProjection.reservedPlan(
+                allocations: monthAllocations.filter { $0.category == .creditCard },
+                statementsDue: statementsDue[anchor] ?? 0)
+            reserved += own
+            if own != 0 { planByMonth.append((anchor, own)) }
+            var bySettlement: [Int?: Int] = [:]
+            for row in cardRows
+            where row.countsFrom <= anchor && (row.settles.map { $0 > anchor } ?? true) {
+                bySettlement[row.settles, default: 0] += row.owed
             }
-            months[anchor] = Month(outstandingCard: outstanding, reservedPlan: reserved)
+            let outstanding = bySettlement.values.reduce(0, +)
+            let cardBySettlement = bySettlement
+                .filter { $0.value != 0 }
+                .sorted { ($0.key ?? Int.max) < ($1.key ?? Int.max) }
+                .map { (settles: $0.key, amount: $0.value) }
+            months[anchor] = Month(
+                outstandingCard: outstanding, reservedPlan: reserved,
+                planByMonth: planByMonth, cardBySettlement: cardBySettlement,
+                creditCardPlan: creditCardPlan)
         }
         self.months = months
     }
