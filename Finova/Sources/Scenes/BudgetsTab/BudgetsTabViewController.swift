@@ -48,9 +48,14 @@ final class BudgetsTabViewController: UIViewController {
     private var observers: [NSObjectProtocol] = []
     private var hasAppeared = false
 
-    init(wallets: WalletService = .shared, defaults: UserDefaults = .standard) {
+    /// Subscriptions (2.0): "All currencies" is Plus. Tests pass their own answer.
+    private let allCurrenciesAllowed: () -> Bool
+
+    init(wallets: WalletService = .shared, defaults: UserDefaults = .standard,
+         allCurrenciesAllowed: @escaping () -> Bool = { Entitlements.shared.canUseAllCurrencyBudgets }) {
         self.wallets = wallets
         self.defaults = defaults
+        self.allCurrenciesAllowed = allCurrenciesAllowed
         self.loader = AllCurrenciesBudgetLoader(wallets: wallets)
         super.init(nibName: nil, bundle: nil)
     }
@@ -173,7 +178,7 @@ final class BudgetsTabViewController: UIViewController {
         let saved = defaults.string(forKey: selectionKey).map(Item.init(storageValue:)) ?? .all
         var target = items.contains(saved) ? saved : (items.first ?? .currency(mainCurrency))
         // Subscriptions (2.0): "All currencies" is Plus. Free opens on the main currency.
-        if target == .all, !Entitlements.shared.canUseAllCurrencyBudgets { target = .currency(mainCurrency) }
+        if target == .all, !allCurrenciesAllowed() { target = .currency(mainCurrency) }
         // Read every currency once: "All" shows it, and the switcher's rows say each month's figures.
         allViewModel.load()
         display(target, month: nil, animated: false)
@@ -184,7 +189,7 @@ final class BudgetsTabViewController: UIViewController {
     func show(_ item: Item, month: Int?) {
         guard items.contains(item) else { return }
         if item == .all, !Entitlements.shared.requirePlus(
-            .allCurrencyBudgets, allowed: Entitlements.shared.canUseAllCurrencyBudgets, from: self) { return }
+            .allCurrencyBudgets, allowed: allCurrenciesAllowed(), from: self) { return }
         defaults.set(item.storageValue, forKey: selectionKey)
         display(item, month: month, animated: true)
         refreshSwitcher()
