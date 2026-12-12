@@ -9,7 +9,8 @@ import { pageMeta } from '@/lib/seo';
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   ...pageMeta({ lang: 'pt', path: '', title: dicts.pt.meta.title, description: dicts.pt.meta.description, og: 'home' }),
-  alternates: { canonical: '/', languages: { 'pt-BR': '/pt', en: '/en', 'x-default': '/pt' } },
+  // "/" has no text without JavaScript (it only picks a language), so Google is pointed to the Portuguese home.
+  alternates: { canonical: '/pt', languages: { 'pt-BR': '/pt', en: '/en', 'x-default': '/pt' } },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
