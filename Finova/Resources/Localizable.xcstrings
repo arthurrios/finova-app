@@ -32398,13 +32398,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nituva deletes its sync copy in iCloud and Google Drive, then sends this device's data as the new copy. Your other devices replace their data with it. A backup of this device is made first."
+            "value": "Nituva deletes its sync copy in every cloud this device can reach (iCloud, Google Drive), then sends this device's data as the new copy. Your other devices replace their data with it. A backup of this device is made first."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Nituva apaga a cópia de sincronização no iCloud e no Google Drive e envia os dados deste aparelho como a nova cópia. Seus outros aparelhos trocam os dados deles por ela. Antes, um backup deste aparelho é feito."
+            "value": "O Nituva apaga a cópia de sincronização em cada nuvem que este aparelho alcança (iCloud, Google Drive) e envia os dados deste aparelho como a nova cópia. Seus outros aparelhos trocam os dados deles por ela. Antes, um backup deste aparelho é feito."
           }
         }
       }

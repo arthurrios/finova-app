@@ -555,12 +555,32 @@ final class SyncController {
             }
             // "Start the cloud fresh" on some device (2026-12-12). Read before the "space deleted"
             // check: a device that takes the new copy must not send its own rows into it.
-            if let remote = try cloud.readGeneration(), remote.id != store.knownGeneration {
+            var remote = try cloud.readGeneration()
+            // The zone was just deleted and no marker yet: a reset may be between its delete and
+            // its marker. Look once more before sending every row back into it.
+            if remote == nil, cloud.spaceWasReset {
+                Thread.sleep(forTimeInterval: Self.freshMarkerGrace)
+                remote = try cloud.readGeneration()
+            }
+            func stamp() -> String { DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium) }
+            // A reset on some device left this cloud out (it was not reachable there): until this
+            // cloud has the same generation, its old copy must not come back.
+            if let wanted = store.requiredGeneration {
+                guard remote?.id == wanted else {
+                    runLog.append("\(stamp()) \(reason) \(place.rawValue): disconnected (not part of the fresh start)")
+                    failed = false
+                    let message = "\(cloud.placeName) still holds the old copy: it was not started fresh with your other cloud. It was disconnected so the old data does not come back. To use it again, tap \"Start the cloud fresh\" with it connected."
+                    disconnect(place)
+                    return (.idle, message, nil)
+                }
+                try store.setRequiredGeneration(nil)
+            }
+            if let remote, remote.id != store.knownGeneration {
                 let mine = remote.device == db.syncDeviceId
                 if !remote.ready && !mine {
-                    runLog.append("\(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)) \(reason) \(place.rawValue): waits (another device is starting the cloud fresh)")
+                    runLog.append("\(stamp()) \(reason) \(place.rawValue): waits (another device is starting the cloud fresh)")
                     failed = false
-                    return (.idle, "Another device is starting \(cloud.placeName) fresh. Sync waits until it ends.", nil)
+                    return (.idle, "Another device is starting \(cloud.placeName) fresh. Sync waits until it ends. If it never ends, tap \"Start the cloud fresh\" on the device whose data is right.", nil)
                 }
                 if mine || store.isNewToPlace {
                     // A new device joins it like any space (the join question asks first).
@@ -569,6 +589,11 @@ final class SyncController {
                     logWarning("[Sync] \(cloud.placeName) was started fresh by device \(remote.device): taking its copy")
                     let dropped = try store.adoptFreshSpace()
                     try store.setKnownGeneration(remote.id)
+                    // Every other cloud must hold the same generation before it is read again:
+                    // adopting reads every cloud from the start.
+                    for other in SyncPlace.allCases where other != place {
+                        try DatabaseSyncStore(db: db, account: account, place: other).setRequiredGeneration(remote.id)
+                    }
                     if place == .drive { DriveDiskCache.removeAll() }
                     cloud.clearFlags()
                     afterApply(dropped, db: db)
@@ -745,6 +770,10 @@ final class SyncController {
 
     // MARK: - Start the cloud fresh (Settings → Sync)
 
+    /// How long a device waits, after seeing its zone deleted with no marker, before it treats the
+    /// delete as one made outside the app (the reset writes its marker right after the delete).
+    static let freshMarkerGrace: TimeInterval = 10
+
     /// Empties this login's space in every cloud this device can reach, and sends this device's
     /// data as the new copy (2026-12-12: a device on another currency had written wrong amounts
     /// into both clouds). A backup is taken first; the user confirmed on the screen. Other devices
@@ -764,21 +793,28 @@ final class SyncController {
             } catch {
                 return finish(false, ["The backup failed, so nothing was deleted."])
             }
-            var lines: [String] = []
-            var reset: [SyncPlace] = []
+            // Every cloud this device syncs with must be reset, or none: a cloud left out would bring
+            // its old copy back on the next run.
+            var targets: [SyncPlace] = []
             for place in SyncPlace.allCases {
                 let cloud = self.currentCloud(place, account: account)
                 cloud.beginRun()
+                let reachable = (try? cloud.isReachable()) ?? false
+                let owner = reachable ? (try? cloud.accountMarker()) ?? nil : nil
+                let ownedByOther = owner != nil && owner != account
+                if self.places.contains(place), !reachable || ownedByOther {
+                    return finish(false, ["\(cloud.placeName) is connected but cannot be started fresh now (\(reachable ? "it belongs to another account" : "not reachable")). Nothing was deleted. Connect it again or disconnect it, then try again."])
+                }
+                if reachable, !ownedByOther { targets.append(place) }
+            }
+            guard !targets.isEmpty else { return finish(false, ["No cloud is reachable on this device. Nothing was deleted."]) }
+            let generationID = UUID().uuidString
+            var lines: [String] = []
+            var reset: [SyncPlace] = []
+            for place in targets {
+                let cloud = self.currentCloud(place, account: account)
                 do {
-                    guard try cloud.isReachable() else {
-                        lines.append("\(cloud.placeName): not connected on this device, not changed.")
-                        continue
-                    }
-                    if let owner = try cloud.accountMarker(), owner != account {
-                        lines.append("\(cloud.placeName): belongs to another Nituva account, not changed.")
-                        continue
-                    }
-                    let generation = SyncSpaceGeneration(id: UUID().uuidString, device: db.syncDeviceId, ready: false)
+                    let generation = SyncSpaceGeneration(id: generationID, device: db.syncDeviceId, ready: false)
                     let store = DatabaseSyncStore(db: db, account: account, place: place)
                     try cloud.deleteSpace()
                     if place == .drive { DriveDiskCache.removeAll() }
@@ -798,6 +834,15 @@ final class SyncController {
                 }
             }
             guard !reset.isEmpty else { return finish(false, lines) }
+            // A cloud not reset here keeps its old copy: this device reads it again only once it holds
+            // this generation (a later "Start the cloud fresh" with it connected).
+            for place in SyncPlace.allCases where !reset.contains(place) {
+                try? DatabaseSyncStore(db: db, account: account, place: place).setRequiredGeneration(generationID)
+                if self.places.contains(place) {
+                    lines.append("\(place.displayName) failed, so it was disconnected. Its old copy does not come back.")
+                    self.disconnect(place)
+                }
+            }
             var list = self.places
             for place in reset where !list.contains(place) { list.append(place) }
             self.setPlaces(list)

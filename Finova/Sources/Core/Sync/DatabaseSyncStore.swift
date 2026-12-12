@@ -754,6 +754,10 @@ final class DatabaseSyncStore: SyncLocalStore {
     var knownGeneration: String? { state(placeKey("space_generation", place)) }
     func setKnownGeneration(_ id: String?) throws { try setState(placeKey("space_generation", place), id) }
 
+    /// A fresh start left this cloud out: it is read again only once it holds this generation.
+    var requiredGeneration: String? { state(placeKey("required_generation", place)) }
+    func setRequiredGeneration(_ id: String?) throws { try setState(placeKey("required_generation", place), id) }
+
     /// This device started the space fresh and has not sent all its rows yet.
     var freshUploadPending: Bool { state(placeKey("fresh_pending", place)) == "1" }
     func setFreshUploadPending(_ on: Bool) throws { try setState(placeKey("fresh_pending", place), on ? "1" : nil) }

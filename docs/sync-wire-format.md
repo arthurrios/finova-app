@@ -407,3 +407,13 @@ with last:
 - A device that synced before: iOS takes a backup, drops its own synced rows, and reads every
   cloud from the start. Android (not built yet) stops syncing Drive and says so.
 
+Safety rules (review, 2026-12-12):
+- One reset uses ONE generation id for every cloud it resets. It refuses to start if a cloud
+  this device syncs with is not reachable or belongs to another account.
+- A cloud left out of a reset (on the resetting device, or on a device that took the copy) gets a
+  "required generation": it is disconnected, never read, until it holds that id.
+- A device that sees its iCloud zone deleted with no marker waits 10 s and reads again before it
+  sends every row back (the reset writes its marker right after the delete).
+- A reset that never ends (`ready=0` forever) is undone only by another "Start the cloud fresh"
+  (a newer generation). There is no timeout.
+
