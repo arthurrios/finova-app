@@ -1057,11 +1057,21 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertTrue(SyncedSettings.allowsAutomaticConversion(appCurrency: "USD", uid: account, db: b.db),
                       "no account currency yet: as before sync")
 
+        // A device only offering its currency (no clock) does not count as a pick: a device with its
+        // own pick keeps it (two existing devices each offer theirs on their first sync).
+        SyncedSettings.recordUnclocked(SyncedSettings.accountCurrency, value: SyncedSettings.packCurrency("USD")!,
+                                       uid: account, db: a.db)
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+        XCTAssertEqual(SyncedSettings.storedAccountCurrency(uid: account, db: b.db), "USD")
+        XCTAssertFalse(SyncedSettings.isCurrencyEdited(uid: account, db: b.db), "an offer, not a pick")
+
         SyncedSettings.recordCurrencyEdit("BRL", uid: account, db: a.db)
         _ = try a.sync(cloud)
         _ = try b.sync(cloud)
 
         XCTAssertEqual(SyncedSettings.storedAccountCurrency(uid: account, db: b.db), "BRL")
+        XCTAssertTrue(SyncedSettings.isCurrencyEdited(uid: account, db: b.db), "a pick beats the offer everywhere")
         XCTAssertTrue(SyncedSettings.allowsAutomaticConversion(appCurrency: "BRL", uid: account, db: b.db))
         XCTAssertFalse(SyncedSettings.allowsAutomaticConversion(appCurrency: "USD", uid: account, db: b.db),
                        "a device on dollars writes no converted amount")

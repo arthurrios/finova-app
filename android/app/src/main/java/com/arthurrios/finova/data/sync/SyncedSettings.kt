@@ -61,6 +61,13 @@ object SyncedSettings {
             if (it.moveToFirst() && !it.isNull(0)) unpackCurrency(it.getLong(0)) else null
         }
 
+    /** True when the account currency comes from a pick in Settings (a real clock), not an offer (time 0). */
+    fun isCurrencyEdited(db: SupportSQLiteDatabase): Boolean =
+        db.query("SELECT MAX(clock) FROM SyncFieldState WHERE tbl = ? AND uuid = ?",
+            arrayOf(SyncFieldClocks.SETTINGS, uuid(ACCOUNT_CURRENCY))).use {
+            it.moveToFirst() && !it.isNull(0) && !it.getString(0).startsWith("0000000000000000")
+        }
+
     /** The user picked a currency in Settings: it becomes the account's, on every device (with a clock). */
     fun recordCurrencyEdit(db: SupportSQLiteDatabase, code: String) {
         packCurrency(code)?.let { recordEdit(db, ACCOUNT_CURRENCY, it) }

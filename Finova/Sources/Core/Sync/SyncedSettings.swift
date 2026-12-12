@@ -54,6 +54,15 @@ enum SyncedSettings {
         return unpackCurrency(value)
     }
 
+    /// True when the account currency comes from a pick in Settings on some device (a real clock),
+    /// not from a device offering its own with no clock (the oldest clock, time 0).
+    static func isCurrencyEdited(uid: String, db: DBHelper = .shared) -> Bool {
+        guard let clock = db.queryRows(
+            "SELECT MAX(clock) AS c FROM SyncFieldState WHERE tbl = 'settings' AND uuid = ?;",
+            [uuid(accountCurrency)]).first?["c"] as? String else { return false }
+        return !clock.hasPrefix("0000000000000000")
+    }
+
     /// The user picked a currency in Settings: it becomes the account's, on every device.
     static func recordCurrencyEdit(_ code: String, uid: String, db: DBHelper = .shared) {
         guard let packed = packCurrency(code) else { return }
@@ -129,7 +138,10 @@ enum SyncedSettings {
         // This device's currency, with no clock: sent only when the account has none yet. Only
         // after a full download, so a new device never offers its region's currency before it has
         // seen the account's.
-        if includeCurrency, let packed = packCurrency(AppConfig.currencyCode) {
+        // Only a currency the user picked on this device (not "auto"): a region's guess must not
+        // decide the account's currency, even on a tie of two unclocked values.
+        if includeCurrency, !UserDefaultsManager.isUsingAutoCurrency(),
+           let packed = packCurrency(AppConfig.currencyCode) {
             recordUnclocked(accountCurrency, value: packed, uid: uid, db: db)
         }
         for name in all {
@@ -155,7 +167,11 @@ enum SyncedSettings {
             }
         }
         // The account's currency becomes this device's (also when it was "auto").
-        if let account = storedAccountCurrency(uid: uid, db: db), UserDefaultsManager.getCurrencyCode() != account {
+        // A pick made in Settings (clocked) wins on every device. A value a device only offered (no
+        // clock) is taken by a device on "auto", never over this device's own pick: two existing
+        // devices each offer theirs on their first sync, and the tie must not undo either user's pick.
+        if let account = storedAccountCurrency(uid: uid, db: db), UserDefaultsManager.getCurrencyCode() != account,
+           isCurrencyEdited(uid: uid, db: db) || UserDefaultsManager.isUsingAutoCurrency() {
             UserDefaultsManager.setCurrencyCode(account)
             changed = true
             DispatchQueue.main.async { NotificationCenter.default.post(name: .currencyDidChange, object: nil) }

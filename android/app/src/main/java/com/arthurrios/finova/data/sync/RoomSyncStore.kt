@@ -75,7 +75,8 @@ class RoomSyncStore(
             SyncedSettings.backfill(db)
             SyncedSettings.applyToUserSettings(db, zone)
             // Only after a full download: a new device never offers its phone's currency first.
-            if (firstPullDone) currency?.let { SyncedSettings.backfillCurrency(db, it.effective) }
+            // Only a currency the user picked here (not "auto", the phone's language).
+            if (firstPullDone) currency?.takeIf { it.stored != com.arthurrios.finova.data.UserSettingsStore.CURRENCY_AUTO }?.let { SyncedSettings.backfillCurrency(db, it.effective) }
         }
         adoptAccountCurrency()
     }
@@ -84,7 +85,10 @@ class RoomSyncStore(
     private fun adoptAccountCurrency() {
         val setting = currency ?: return
         val account = SyncedSettings.storedAccountCurrency(db) ?: return
-        if (setting.stored != account) setting.adopt(account)
+        if (setting.stored == account) return
+        // A pick made in Settings wins everywhere. A value a device only offered is taken by a device on
+        // "auto", never over this device's own pick (two existing devices each offer theirs at first).
+        if (SyncedSettings.isCurrencyEdited(db) || setting.stored == com.arthurrios.finova.data.UserSettingsStore.CURRENCY_AUTO) setting.adopt(account)
     }
 
     /**
