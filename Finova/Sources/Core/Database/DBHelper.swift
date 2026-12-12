@@ -3535,7 +3535,15 @@ class DBHelper {
                 .url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
                 .appendingPathComponent("Backups", isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let url = dir.appendingPathComponent("AppFinance-\(tag)-\(Int(Date().timeIntervalSince1970)).sqlite")
+            // Two snapshots with one tag in the same second would share a name, and VACUUM INTO refuses
+            // an existing file: the second caller got nil and skipped its work. Take the next free
+            // second instead; the name keeps its `<tag>-<timestamp>` shape for pruning.
+            var stamp = Int(Date().timeIntervalSince1970)
+            var url = dir.appendingPathComponent("AppFinance-\(tag)-\(stamp).sqlite")
+            while FileManager.default.fileExists(atPath: url.path) {
+                stamp += 1
+                url = dir.appendingPathComponent("AppFinance-\(tag)-\(stamp).sqlite")
+            }
 
             var err: UnsafeMutablePointer<Int8>?
             let escaped = url.path.replacingOccurrences(of: "'", with: "''")

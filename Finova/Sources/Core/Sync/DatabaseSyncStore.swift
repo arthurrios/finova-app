@@ -531,6 +531,9 @@ final class DatabaseSyncStore: SyncLocalStore {
             // the other device reads those rows as new series and makes their months again.
             db.relinkOrphanInstallments(userId: account)
             db.repairDanglingSeriesLinks(userId: account)
+            // A card purchase on a statement that no longer exists has no statement uuid to send,
+            // so it reaches the other device on no statement. Put it on its live one first.
+            db.relinkDeadStatementLinks(userId: account)
             // Links that exist only as a local integer (rows from before step 3, the demo seeder,
             // older write paths) get their uuid twin: only the uuid travels. Without it the other
             // device gets series months with no series, rebuilds every month and sends the copies back.
