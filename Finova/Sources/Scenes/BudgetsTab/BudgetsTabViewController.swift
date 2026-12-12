@@ -171,7 +171,9 @@ final class BudgetsTabViewController: UIViewController {
         let currencies = loader.currencies()
         items = AccountSwitcher.budgetItems(mainCurrency: mainCurrency, walletCurrencies: Array(currencies.dropFirst()))
         let saved = defaults.string(forKey: selectionKey).map(Item.init(storageValue:)) ?? .all
-        let target = items.contains(saved) ? saved : (items.first ?? .currency(mainCurrency))
+        var target = items.contains(saved) ? saved : (items.first ?? .currency(mainCurrency))
+        // Subscriptions (2.0): "All currencies" is Plus. Free opens on the main currency.
+        if target == .all, !Entitlements.shared.canUseAllCurrencyBudgets { target = .currency(mainCurrency) }
         // Read every currency once: "All" shows it, and the switcher's rows say each month's figures.
         allViewModel.load()
         display(target, month: nil, animated: false)
@@ -181,6 +183,8 @@ final class BudgetsTabViewController: UIViewController {
     /// Opens an item, optionally on a month. Saved as the last item used.
     func show(_ item: Item, month: Int?) {
         guard items.contains(item) else { return }
+        if item == .all, !Entitlements.shared.requirePlus(
+            .allCurrencyBudgets, allowed: Entitlements.shared.canUseAllCurrencyBudgets, from: self) { return }
         defaults.set(item.storageValue, forKey: selectionKey)
         display(item, month: month, animated: true)
         refreshSwitcher()

@@ -58,11 +58,21 @@ final class AdsManager: NSObject {
         #endif
     }
 
-    /// The signed-in user is on the Remote Config ad-free list (`ads_disabled_uids`). Read each
-    /// time, so signing in to another account counts at once.
+    /// The signed-in user is on the Remote Config ad-free list (`ads_disabled_uids`), or has Nituva
+    /// Plus / Family / Founder, or the tier is not known yet (never an ad for someone who paid).
+    /// Read each time, so signing in to another account or buying Plus counts at once.
     var isAdFree: Bool {
+        if Entitlements.shared.hidesAds { return true }
         let uid = FirebaseApp.app() != nil ? Auth.auth().currentUser?.uid : nil
         return AdsPolicy.isAdFree(uid: uid, disabledUids: remote.disabledUids)
+    }
+
+    private override init() {
+        super.init()
+        // Buying Plus mid-session takes the ads off the screen at once (screens redraw on didChange).
+        NotificationCenter.default.addObserver(
+            forName: Entitlements.didChange, object: nil, queue: .main
+        ) { [weak self] _ in self?.notifyChange() }
     }
 
     func ad(for placement: AdPlacement) -> NativeAd? {

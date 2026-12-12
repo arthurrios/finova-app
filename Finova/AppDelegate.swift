@@ -27,6 +27,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
       SyncController.shared.registerBackgroundTasks()
     #endif
     registerForNotifications()
+    // Subscriptions (2.0): listen to the App Store from launch, so no renewal or refund is missed.
+    Entitlements.shared.start()
     // "Budget follows income": recompute budgets whenever income changes.
     BudgetFollowsIncomeService.shared.start()
 
