@@ -562,42 +562,26 @@ final class SyncController {
                 Thread.sleep(forTimeInterval: Self.freshMarkerGrace)
                 remote = try cloud.readGeneration()
             }
-            func stamp() -> String { DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium) }
-            // A reset on some device left this cloud out (it was not reachable there): until this
-            // cloud has the same generation, its old copy must not come back.
-            if let wanted = store.requiredGeneration {
-                guard remote?.id == wanted else {
-                    runLog.append("\(stamp()) \(reason) \(place.rawValue): disconnected (not part of the fresh start)")
-                    failed = false
-                    let message = "\(cloud.placeName) still holds the old copy: it was not started fresh with your other cloud. It was disconnected so the old data does not come back. To use it again, tap \"Start the cloud fresh\" with it connected."
-                    disconnect(place)
-                    return (.idle, message, nil)
-                }
-                try store.setRequiredGeneration(nil)
-            }
-            if let remote, remote.id != store.knownGeneration {
-                let mine = remote.device == db.syncDeviceId
-                if !remote.ready && !mine {
-                    runLog.append("\(stamp()) \(reason) \(place.rawValue): waits (another device is starting the cloud fresh)")
-                    failed = false
-                    return (.idle, "Another device is starting \(cloud.placeName) fresh. Sync waits until it ends. If it never ends, tap \"Start the cloud fresh\" on the device whose data is right.", nil)
-                }
-                if mine || store.isNewToPlace {
-                    // A new device joins it like any space (the join question asks first).
-                    try store.setKnownGeneration(remote.id)
-                } else {
-                    logWarning("[Sync] \(cloud.placeName) was started fresh by device \(remote.device): taking its copy")
-                    let dropped = try store.adoptFreshSpace()
-                    try store.setKnownGeneration(remote.id)
-                    // Every other cloud must hold the same generation before it is read again:
-                    // adopting reads every cloud from the start.
-                    for other in SyncPlace.allCases where other != place {
-                        try DatabaseSyncStore(db: db, account: account, place: other).setRequiredGeneration(remote.id)
-                    }
-                    if place == .drive { DriveDiskCache.removeAll() }
-                    cloud.clearFlags()
-                    afterApply(dropped, db: db)
-                }
+            func nowText() -> String { DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium) }
+            switch try FreshStart.gate(remote: remote, store: store, deviceId: db.syncDeviceId,
+                                       storeFor: { DatabaseSyncStore(db: db, account: account, place: $0) }) {
+            case .proceed:
+                break
+            case .wait:
+                runLog.append("\(nowText()) \(reason) \(place.rawValue): waits (another device is starting the cloud fresh)")
+                failed = false
+                return (.idle, "Another device is starting \(cloud.placeName) fresh. Sync waits until it ends. If it never ends, tap \"Start the cloud fresh\" on the device whose data is right.", nil)
+            case .leftOut:
+                // A reset on some device left this cloud out: its old copy must not come back.
+                runLog.append("\(nowText()) \(reason) \(place.rawValue): disconnected (not part of the fresh start)")
+                failed = false
+                disconnect(place)
+                return (.idle, "\(cloud.placeName) still holds the old copy: it was not started fresh with your other cloud. It was disconnected so the old data does not come back. To use it again, tap \"Start the cloud fresh\" with it connected.", nil)
+            case .adopted(let dropped):
+                logWarning("[Sync] \(cloud.placeName) was started fresh by device \(remote?.device ?? "?"): took its copy")
+                if place == .drive { DriveDiskCache.removeAll() }
+                cloud.clearFlags()
+                afterApply(dropped, db: db)
             }
             if cloud.spaceWasReset {
                 logWarning("[Sync] The \(cloud.placeName) space was deleted; sending every row to it again")
@@ -679,12 +663,11 @@ final class SyncController {
                 updateHealth(place) { $0.succeeded(at: Date()) }
                 // This device started the space fresh and every row is there now: the other
                 // devices may take the copy.
-                if report.status == .ok, store.freshUploadPending, store.dirtyFieldCount() == 0,
-                   let id = store.knownGeneration {
+                if report.status == .ok, !freshHooks.neverReady {
                     do {
-                        try cloud.writeGeneration(SyncSpaceGeneration(id: id, device: db.syncDeviceId, ready: true))
-                        try store.setFreshUploadPending(false)
-                        logInfo("[Sync] \(cloud.placeName) fresh copy complete; other devices may take it")
+                        if try FreshStart.markReadyIfComplete(cloud: cloud, store: store, deviceId: db.syncDeviceId) {
+                            logInfo("[Sync] \(cloud.placeName) fresh copy complete; other devices may take it")
+                        }
                     } catch {
                         logWarning("[Sync] \(cloud.placeName) fresh copy: could not mark it ready: \(error)")
                     }
@@ -782,10 +765,24 @@ final class SyncController {
     func startFresh(done: @escaping (Bool, String) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
-            func finish(_ ok: Bool, _ lines: [String]) {
-                let text = lines.joined(separator: "\n")
-                DispatchQueue.main.async { done(ok, text) }
-            }
+            let (ok, lines) = self.startFreshNow()
+            let text = lines.joined(separator: "\n")
+            DispatchQueue.main.async { done(ok, text) }
+        }
+    }
+
+    /// Test hooks for the simulator runs (`start-fresh` command): wait between the delete and the
+    /// marker (the race case), or never mark the copy ready (the stuck case).
+    struct FreshTestHooks {
+        var pauseAfterDelete: TimeInterval = 0
+        var neverReady = false
+    }
+    private var freshHooks = FreshTestHooks()
+
+    /// On the sync queue.
+    private func startFreshNow(hooks: FreshTestHooks = FreshTestHooks()) -> (Bool, [String]) {
+            freshHooks = hooks
+            func finish(_ ok: Bool, _ lines: [String]) -> (Bool, [String]) { (ok, lines) }
             guard let account = self.syncAccount() else { return finish(false, ["Sign in first."]) }
             let db = DBHelper.shared
             do {
@@ -816,14 +813,9 @@ final class SyncController {
                 do {
                     let generation = SyncSpaceGeneration(id: generationID, device: db.syncDeviceId, ready: false)
                     let store = DatabaseSyncStore(db: db, account: account, place: place)
-                    try cloud.deleteSpace()
+                    try FreshStart.reset(cloud: cloud, store: store, account: account, generation: generation,
+                                         pauseAfterDelete: hooks.pauseAfterDelete)
                     if place == .drive { DriveDiskCache.removeAll() }
-                    try cloud.claim(account: account)
-                    try cloud.writeGeneration(generation)
-                    try store.forgetPlace()
-                    try store.setKnownGeneration(generation.id)
-                    try store.setFreshUploadPending(true)
-                    cloud.clearFlags()
                     reset.append(place)
                     lines.append("\(cloud.placeName): emptied. This device's data is being sent.")
                     logWarning("[Sync] \(cloud.placeName) started fresh from this device (generation \(generation.id))")
@@ -851,8 +843,7 @@ final class SyncController {
             self.pendingRun?.cancel()
             self.pendingRun = nil
             self.runNow(reason: "start fresh")
-            finish(true, lines)
-        }
+            return finish(true, lines)
     }
 
     // MARK: - Connect and disconnect (Settings → Sync)
@@ -1074,6 +1065,19 @@ final class SyncController {
                 try target.deleteSpace()
                 return (true, "\(target.placeName) space deleted")
             } catch { return (false, "\(error)") }
+        case "start-fresh":
+            // start-fresh[?pauseAfterDelete=20][&neverReady=1] — the Sync screen button, test login only.
+            guard testAccount() != nil else { return (false, "not a test login") }
+            var hooks = FreshTestHooks()
+            hooks.pauseAfterDelete = TimeInterval(args["pauseAfterDelete"] ?? "") ?? 0
+            hooks.neverReady = args["neverReady"] == "1"
+            let (ok, lines) = startFreshNow(hooks: hooks)
+            return (ok, lines.joined(separator: " | ") + " | " + (lastError ?? status.rawValue))
+        case "generation":
+            guard let account = syncAccount(), let target = argPlace(args) ?? places.first else { return (false, "generation?place=icloud|drive") }
+            let store = DatabaseSyncStore(db: .shared, account: account, place: target)
+            let remote = try? currentCloud(target, account: account).readGeneration()
+            return (true, "remote \(remote?.text ?? "none"), known \(store.knownGeneration ?? "none"), required \(store.requiredGeneration ?? "none"), pending \(store.freshUploadPending)")
         case "edit", "delete":
             return edit(args, delete: name == "delete")
         case "backup":
