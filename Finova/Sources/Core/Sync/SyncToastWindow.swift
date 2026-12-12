@@ -115,12 +115,13 @@ final class SyncToastPill: UIView {
     init() {
         if #available(iOS 26.0, *) {
             // Not interactive: the toast takes no touches (an interactive glass would).
-            // Regular glass with a light tint: clear glass let busy rows show through the text.
+            // Regular glass with a tint: clear glass let busy rows show through the text.
             let glass = UIGlassEffect(style: .regular)
-            glass.tintColor = UIColor.systemBackground.withAlphaComponent(0.6)
+            glass.tintColor = SyncToastPill.glassTint
             background = UIVisualEffectView(effect: glass)
         } else {
             background = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+            background.contentView.backgroundColor = SyncToastPill.fallbackTint
         }
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -130,6 +131,8 @@ final class SyncToastPill: UIView {
 
         background.translatesAutoresizingMaskIntoConstraints = false
         background.clipsToBounds = true
+        // Dark mode: the 1pt light edge of the sheets, so the toast does not melt into a dark page.
+        background.applyDarkCardEdge()
         addSubview(background)
         background.pinToSuperview()
 
@@ -163,6 +166,20 @@ final class SyncToastPill: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// Light: white at 60%, as before. Dark: the sheet colour at 90%. Behind the toast in dark mode
+    /// are light text and magenta amounts, and a 60% dark tint let them show through the toast text.
+    static let glassTint = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? Colors.sheetSurface.resolvedColor(with: traits).withAlphaComponent(0.9)
+            : UIColor.systemBackground.resolvedColor(with: traits).withAlphaComponent(0.6)
+    }
+    /// The same fix before iOS 26 (blur only): no extra tint in light, the sheet colour in dark.
+    static let fallbackTint = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? Colors.sheetSurface.resolvedColor(with: traits).withAlphaComponent(0.7)
+            : .clear
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
