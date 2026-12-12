@@ -360,3 +360,25 @@ group notices can be late. Android: 15 minutes at best, often hours when the pho
 Device tests: G16 B adds a row -> A and C get one notice, B gets none. G17 B adds 6 rows offline,
 then syncs -> one summary. G18 A turns the switch off -> no notice. G19 a refused change -> no
 notice. G20 B joins a group with 1,500 rows -> no notices.
+
+## 11. Built, iOS iCloud groups (2026-12-12)
+
+Branch `claude/family-groups-505293` on `feature/sync-in-release` ac4072f0. Not pushed. How it is
+built: `docs/family-groups-build.md`.
+- Sync per space: `DatabaseSyncStore(space:)`; group rows `shared_group_id = <group>`; separate
+  state keys and sent marks; tables `FamilyGroups`, `FamilyGroupMembers`; `created_by_uid` travels
+  in group spaces only. (02748584)
+- iCloud: group zone + zone-wide CKShare; members through the shared database; `GroupGuardedCloud`
+  runs `GroupChangeGuard` on every inbound change; `GroupSyncController` runs one session per group
+  after the personal pass; invite accept in SceneDelegate; leave/remove/delete; account deletion
+  per section 8. (bd133f7e, fc273b2d, 1a549405, 898f24c1)
+- Notifications plan A: `GroupActivityNotifier`, per-group switch, summaries. (39e97d2b)
+- Active space everywhere: `ActiveSpace` + `LedgerScope`; group writes gated by `GroupWriteGate`
+  (GroupRules layer 1); group deletes are tombstones; automatic passes wait for hydration;
+  switcher at the top of the Dashboard. (db2c5947, 8ef86b12, 943bcfbb, 4b84ab27)
+- Screens: create, group screen, permissions editor, invite, join + progress, leave/delete,
+  account-deletion warning; DEBUG `-GroupsDemo` mode with a fake CloudKit for screenshots.
+  (8dcff730, ac8891d5, 9142ba4f, 951e2751)
+Not yet proven: real iCloud sharing and accept (two-device tests G1-G20); notification tap on a
+real banner; one CKSyncEngine per group at scale. Transparent Mode copy is not built (shown
+"coming soon"). Group categories: custom categories stay personal in 2.0.
