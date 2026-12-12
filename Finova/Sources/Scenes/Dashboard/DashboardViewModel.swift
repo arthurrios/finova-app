@@ -104,6 +104,15 @@ final class DashboardViewModel {
       let removed = RecurringDuplicateCleanup.sweepIfDirty(repository: self.transactionRepo)
       if removed > 0 { self.transactionLedger.invalidateCache() }
 
+      // Card purchases on a statement that no longer exists go onto the live statement that holds
+      // them. One query when there are none. See `DBHelper+DeadStatementLinks`.
+      if let uid = UIDUserDefaultsManager.shared.currentUserUID,
+         DBHelper.shared.relinkDeadStatementLinks(userId: uid) > 0 {
+        self.transactionLedger.invalidateCache()
+        BalanceCommitmentsCache.shared.invalidate()
+        DispatchQueue.main.async { self.onDataNeedsRefresh?() }
+      }
+
       // Both passes walk every recurring PARENT and fill that parent's own start month through the
       // horizon. Deliberately not a window of months: a series older than the window would keep
       // permanent holes, which is how "some months are skipped" survived the previous fix.
