@@ -127,6 +127,9 @@ final class GroupDetailsViewModel {
 
     var exists: Bool { group?.activeMember(account) != nil }
     var isOwner: Bool { group?.isOwner(account) ?? false }
+
+    /// The owner can start an empty group from their personal data (`GroupPersonalCopy`).
+    var canCopyPersonal: Bool { isOwner && GroupPersonalCopy.isAvailable(groupId: groupId) }
     var name: String { group?.name ?? "" }
 
     /// "Owner: Ana · BRL · iCloud"

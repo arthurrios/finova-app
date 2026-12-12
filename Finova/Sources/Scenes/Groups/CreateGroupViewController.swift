@@ -19,6 +19,7 @@ final class CreateGroupViewController: UIViewController {
     private let titleLabel = UILabel()
     private let messageLabel = UILabel()
     private let nameField = UITextField()
+    private let copySwitch = UISwitch()
     private let currencyButton = UIButton(type: .system)
     private let gateLabel = UILabel()
     private let createButton = Button(label: "budgetGroups.create.button".localized)
@@ -111,17 +112,35 @@ final class CreateGroupViewController: UIViewController {
         footnote.textColor = Colors.gray500
         footnote.numberOfLines = 0
 
+        copySwitch.onTintColor = Colors.mainMagenta
+        let copyLabel = UILabel()
+        copyLabel.text = "groups.copy.switch".localized
+        copyLabel.font = Fonts.textSM.font
+        copyLabel.textColor = Colors.gray700
+        copyLabel.numberOfLines = 0
+        copySwitch.accessibilityLabel = copyLabel.text
+        let copyRow = UIStackView(arrangedSubviews: [copyLabel, copySwitch])
+        copyRow.alignment = .center
+        copyRow.spacing = Metrics.spacing4
+        let copyNote = UILabel()
+        copyNote.text = "groups.copy.confirmMessage".localized
+        copyNote.font = Fonts.textXS.font
+        copyNote.textColor = Colors.gray500
+        copyNote.numberOfLines = 0
+
         let iconRow = UIView()
         iconRow.addSubview(iconView)
         let stack = UIStackView(arrangedSubviews: [iconRow, titleLabel, messageLabel, nameCaption, nameField,
-                                                   currencyCaption, currencyButton, footnote, gateLabel, createButton])
+                                                   currencyCaption, currencyButton, copyRow, copyNote,
+                                                   footnote, gateLabel, createButton])
         stack.axis = .vertical
         stack.alignment = .fill
         stack.spacing = Metrics.spacing2
         stack.setCustomSpacing(Metrics.spacing4, after: iconRow)
         stack.setCustomSpacing(Metrics.spacing5, after: messageLabel)
         stack.setCustomSpacing(Metrics.spacing4, after: nameField)
-        stack.setCustomSpacing(Metrics.spacing3, after: currencyButton)
+        stack.setCustomSpacing(Metrics.spacing5, after: currencyButton)
+        stack.setCustomSpacing(Metrics.spacing4, after: copyNote)
         stack.setCustomSpacing(Metrics.spacing5, after: footnote)
         stack.setCustomSpacing(Metrics.spacing4, after: gateLabel)
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -186,6 +205,12 @@ final class CreateGroupViewController: UIViewController {
         Task { @MainActor in
             do {
                 let group = try await viewModel.submit()
+                if copySwitch.isOn, let account = ActiveSpace.shared.currentAccount {
+                    // The group exists either way: a failed copy can be run again from its screen.
+                    do { try GroupPersonalCopy.run(groupId: group.id, account: account) } catch {
+                        logError("[Groups] Starting copy failed: \(error)")
+                    }
+                }
                 createButton.stopLoading()
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 if let onCreated { onCreated(group) } else { dismiss(animated: true) }

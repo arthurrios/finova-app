@@ -93,7 +93,7 @@ final class TransactionLedgerService {
 
     let start = balanceHistoryStart()
 
-    return cash.reduce(UIDUserDefaultsManager.shared.getCurrentUserBalanceOffset()) { acc, tx in
+    return cash.reduce(balanceOffset()) { acc, tx in
       let txDate = Date(timeIntervalSince1970: TimeInterval(tx.dateTimestamp))
       guard calendar.startOfDay(for: txDate) <= cutoff,
         BalanceHistoryStart.counts(transactionMonthAnchor: txDate.monthAnchor, from: start)
@@ -106,10 +106,18 @@ final class TransactionLedgerService {
   /// The decision is stored for good, so it waits on a device that synced before and never finished
   /// a full pull (see LegacySyncState). Every other device decides at once.
   private func balanceHistoryStart() -> Int? {
-    BalanceHistoryStart.anchor(
+    // A group counts all of its own history. The fixed start belongs to the personal account.
+    guard transactionRepo.scope.isPersonal else { return nil }
+    return BalanceHistoryStart.anchor(
       uid: UIDUserDefaultsManager.shared.currentUserUID,
       offset: UIDUserDefaultsManager.shared.getCurrentUserBalanceOffset(),
       canDecide: LegacySyncState.canRunHydratedOnlyPasses)
+  }
+
+  /// The adjusted balance is the personal account's. A group starts from zero; without this guard
+  /// the personal offset showed up as the balance of a brand new group.
+  private func balanceOffset() -> Int {
+    transactionRepo.scope.isPersonal ? UIDUserDefaultsManager.shared.getCurrentUserBalanceOffset() : 0
   }
 
   // MARK: - Monthly Calculations
@@ -167,7 +175,7 @@ final class TransactionLedgerService {
     // `-1...-1` started from the offset only). See BalanceHistoryStart.
     let historyStart = balanceHistoryStart()
     var runningBalance = [Int: Int]()
-    var previousAvailable = UIDUserDefaultsManager.shared.getCurrentUserBalanceOffset()
+    var previousAvailable = balanceOffset()
     if let firstAnchor = anchors.first {
       previousAvailable += BalanceHistoryStart.netBefore(
         anchor: firstAnchor, start: historyStart, transactions: allTransactions)
@@ -373,7 +381,7 @@ final class TransactionLedgerService {
     }
 
     // Calculate running balance
-    var balance = UIDUserDefaultsManager.shared.getCurrentUserBalanceOffset()
+    var balance = balanceOffset()
     for transaction in relevantTransactions.sorted(by: { $0.date < $1.date }) {
       if transaction.type == .income {
         balance += transaction.amount

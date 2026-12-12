@@ -14,7 +14,7 @@ import UIKit
 final class GroupDetailsViewController: UITableViewController {
 
     private enum Section: Int, CaseIterable { case members, settings, demo, danger }
-    private enum SettingsRow: Int, CaseIterable { case notify, transparent }
+    private enum SettingsRow: Int, CaseIterable { case notify, transparent, copyPersonal }
 
     private let viewModel: GroupDetailsViewModel
     private let makePermissions: (String) -> UIViewController
@@ -122,7 +122,7 @@ final class GroupDetailsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch Section(rawValue: section)! {
         case .members: return viewModel.memberRows.count + 1
-        case .settings: return SettingsRow.allCases.count
+        case .settings: return viewModel.canCopyPersonal ? SettingsRow.allCases.count : SettingsRow.allCases.count - 1
         case .demo: return showsDemo ? demoRows.count : 0
         case .danger: return 1
         }
@@ -171,6 +171,9 @@ final class GroupDetailsViewController: UITableViewController {
             return actionCell(indexPath, title: "groups.details.invite".localized, image: "person.badge.plus",
                               locked: !viewModel.inviteDecision.isAllowed)
         case .settings:
+            if SettingsRow(rawValue: indexPath.row) == .copyPersonal {
+                return actionCell(indexPath, title: "groups.copy.row".localized, image: "doc.on.doc", locked: false)
+            }
             let cell = tableView.dequeueReusableCell(withIdentifier: "switch", for: indexPath) as! GroupSwitchCell
             switch SettingsRow(rawValue: indexPath.row)! {
             case .notify:
@@ -183,6 +186,8 @@ final class GroupDetailsViewController: UITableViewController {
                                detail: available ? "groups.transparent.detail".localized : "groups.transparent.soon".localized,
                                isOn: viewModel.transparentModeOn, enabled: available, image: "eye")
                 cell.onChange = nil
+            case .copyPersonal:
+                break
             }
             return cell
         case .demo:
@@ -236,7 +241,9 @@ final class GroupDetailsViewController: UITableViewController {
                 invite()
             }
         case .settings:
-            if SettingsRow(rawValue: indexPath.row) == .transparent, !GroupDetailsViewModel.transparentModeAvailable {
+            if SettingsRow(rawValue: indexPath.row) == .copyPersonal {
+                confirmCopyPersonal()
+            } else if SettingsRow(rawValue: indexPath.row) == .transparent, !GroupDetailsViewModel.transparentModeAvailable {
                 let alert = UIAlertController(title: "groups.transparent.title".localized,
                                               message: "groups.transparent.soonMessage".localized, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "OK", style: .default))
@@ -246,6 +253,35 @@ final class GroupDetailsViewController: UITableViewController {
             demoRows[indexPath.row].run()
         case .danger:
             viewModel.isOwner ? confirmDelete() : confirmLeave()
+        }
+    }
+
+    // MARK: - Starting copy
+
+    private func confirmCopyPersonal() {
+        let alert = UIAlertController(title: "groups.copy.confirmTitle".localized,
+                                      message: "groups.copy.confirmMessage".localized, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: "groups.copy.confirm".localized, style: .default) { [weak self] _ in
+            self?.copyPersonal()
+        })
+        present(alert, animated: true)
+    }
+
+    private func copyPersonal() {
+        Task { @MainActor in
+            do {
+                let summary = try GroupPersonalCopy.run(groupId: viewModel.groupId, account: viewModel.account)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                tableView.reloadData()
+                let done = UIAlertController(
+                    title: nil, message: String(format: "groups.copy.done".localized, summary.transactions),
+                    preferredStyle: .alert)
+                done.addAction(UIAlertAction(title: "OK", style: .default))
+                present(done, animated: true)
+            } catch {
+                GroupsUI.showError(error, from: self)
+            }
         }
     }
 
