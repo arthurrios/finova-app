@@ -183,6 +183,8 @@ Rules (both apps):
   sent only when the cloud has none, after the first full pull (plan rule R2).
 - Defaults never get a row and never travel: offset `0`, start "all history". An empty device
   decides "all history" before it has seen the other device's offset.
+- Seeded built-in categories never travel either: every device seeds the same rows with the same
+  fixed uuids, so a seed is marked as sent (2026-12-12). A rename or a hide gets a real clock.
 - A reset that is not a user edit (the demo seeder) writes no row.
 - After a pull, the rows are copied to where the app reads them (iOS: UserDefaults).
 Other UserDefaults values stay local (screen state, coach marks, cache values).
@@ -372,4 +374,8 @@ Room version 9, `Migration8To9`. Code: `data/db/SyncFieldClocks.kt`, `Migration8
   `sync_first_pull_done:<account>`. Another login on the same device starts from zero.
 - **`SyncSettings`** (section 4 "settings"): `balanceOffset` and `balanceHistoryStart` are built
   (`SyncedSettings.swift`). Before each run, values from before sync are backfilled with no clock.
-  Android needs the same table and rules before it joins.
+  Android has the same table and rules since 2026-12-12 (`SyncedSettings.kt`, local table
+  `SyncSettings` without `user_id`; values copied to `user_settings.balance_offset` and
+  `balance_history_start`, database version 11). Before that, Android kept the rows aside and
+  counted the whole history: a real Drive restore showed -$211,017.37 where the iPhone showed
+  R$13,063.00. Android never decides a start itself (it always counted all history).

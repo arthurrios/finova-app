@@ -83,10 +83,13 @@ final class CategoryRepository {
                 VALUES (?, ?, 1, ?, ?, ?, ?);
                 """, [builtIn.rawValue, uuid, index, user, nowEpoch, nowEpoch])
             guard db.lastChangeCount > 0 else { continue }
+            // The oldest clock, and marked as sent: every device seeds the same rows with the same
+            // fixed uuids, so a seed carries nothing new. Sent, it put 27 more records in the cloud
+            // from every new install. A rename or a hide stamps a real clock and goes out.
             db.runStatement("""
-                UPDATE SyncFieldState SET clock = ?, dirty = ?
+                UPDATE SyncFieldState SET clock = ?, dirty = 0
                  WHERE tbl = 'categories' AND uuid = ? AND field = ?;
-                """, [seedClock, user == nil ? 0 : 1, uuid, SyncFieldClocks.allFieldsMarker])
+                """, [seedClock, uuid, SyncFieldClocks.allFieldsMarker])
         }
     }
 

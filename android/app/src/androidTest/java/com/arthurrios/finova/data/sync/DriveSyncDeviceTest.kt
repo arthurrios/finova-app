@@ -15,6 +15,7 @@ import com.arthurrios.finova.domain.sync.DriveSyncException
 import com.arthurrios.finova.domain.sync.HybridLogicalClockGenerator
 import com.arthurrios.finova.domain.sync.SyncRunStatus
 import com.arthurrios.finova.domain.sync.SyncSession
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -187,5 +188,102 @@ class DriveSyncDeviceTest {
         assertEquals("a promotion is not a local edit", 0L,
             b.long("SELECT COUNT(*) FROM SyncFieldState WHERE uuid = 'W-OLD' AND dirty = 1"))
         assertEquals(clock, b.text("SELECT clock FROM SyncFieldState WHERE uuid = 'W-OLD' AND field = 'name'"))
+    }
+
+    // --- Synced settings (docs/sync-wire-format.md "settings") -----------------------------------
+
+    private val clock = "0001765400000000-0000-1c05aaaa"
+
+    private fun settingLine(name: String, value: Long) =
+        """{"c":{"value":"$clock"},"id":"${SyncedSettings.uuid(name)}","s":1,"t":"settings","v":{"value":$value}}"""
+
+    private fun txLine(id: String, amount: Long, type: String, at: ZonedDateTime) =
+        """{"c":{"amount":"$clock","category":"$clock","date":"$clock","is_recurring":"$clock","title":"$clock","type":"$clock"},"id":"$id","s":1,"t":"transactions","v":{"amount":$amount,"category":"market","date":${at.toEpochSecond()},"is_recurring":false,"title":"$id","type":"$type"}}"""
+
+    private fun iphoneWrites(vararg lines: String) {
+        folder.create("$account.owner.json", mapOf("space" to account, "kind" to "owner", "account" to account), """{"account":"$account"}""".toByteArray())
+        folder.create("$account.1c05aaaa.changes.0000000001.jsonl",
+            mapOf("space" to account, "kind" to "changes", "device" to "1c05aaaa", "seq" to "1"), lines.joinToString("\n").toByteArray())
+    }
+
+    /**
+     * The iPhone's balance offset and fixed start reach Android, and every balance uses them. Before
+     * this Android kept the settings aside and counted the whole history: -$211,017.37 on Android,
+     * R$13,063.00 on the iPhone (Arthur's real Drive, 2026-12-12).
+     */
+    @Test fun theIphonesBalanceSettingsReachAndroid() = runBlocking {
+        val b = Device("bbbbbbbb")
+        val start = ZonedDateTime.of(2025, 9, 1, 0, 0, 0, 0, zone)
+        iphoneWrites(
+            settingLine(SyncedSettings.BALANCE_OFFSET, 23_020_35),
+            settingLine(SyncedSettings.BALANCE_HISTORY_START, start.toEpochSecond()),
+            txLine("OLD", 900_00, "expense", ZonedDateTime.of(2025, 8, 20, 12, 0, 0, 0, zone)),
+            txLine("NEW", 1_000_00, "income", ZonedDateTime.of(2025, 10, 5, 12, 0, 0, 0, zone)),
+        )
+
+        val report = b.sync()
+        assertEquals(SyncRunStatus.Ok, report.status)
+        assertEquals(23_020_35L, b.long("SELECT balance_offset FROM user_settings WHERE id = 0"))
+        assertEquals(202509L, b.long("SELECT balance_history_start FROM user_settings WHERE id = 0"))
+        assertEquals("nothing was edited here: nothing goes back", 0, report.pushedChanges)
+
+        // The row before the start month does not count: the balance is the iPhone's.
+        val finance = com.arthurrios.finova.data.repo.FinanceRepository(b.db)
+        val effective = finance.balanceOffset.first()
+        assertEquals(23_020_35L + 900_00, effective)
+        val rows = finance.ledgerRows.first()
+        assertEquals(23_020_35L + 1_000_00,
+            com.arthurrios.finova.domain.ledger.LedgerCalculator.balanceOn(rows, effective, LocalDate.of(2026, 12, 12)))
+
+        // Adjust balance on Android: the offset and the start go out as a pair, with clocks.
+        finance.setBalanceOffset(effective + 50_00)
+        assertEquals(23_020_35L + 50_00, b.long("SELECT balance_offset FROM user_settings WHERE id = 0"))
+        assertEquals(2, b.sync().pushedChanges)
+        val lastFile = folder.files.filter { it.appProperties?.get("device") == "bbbbbbbb" }.maxBy { it.appProperties!!.getValue("seq").toInt() }
+        val sent = folder.text(lastFile.name)
+        assertTrue(sent, sent.contains("\"value\":${23_020_35L + 50_00}"))
+        assertTrue(sent, sent.contains("\"value\":${start.toEpochSecond()}"))
+    }
+
+    /** An offset Android had before sync is sent with no clock: the iPhone's real value wins the first pull. */
+    @Test fun anOffsetFromBeforeSyncNeverBeatsTheIphones() = runBlocking {
+        val b = Device("bbbbbbbb")
+        com.arthurrios.finova.data.repo.FinanceRepository(b.db).setBalanceOffset(777, userEdit = false)
+        RoomSyncStore(b.db, account, zone) // the next open writes its row, with no clock
+        assertEquals(777L, b.long("SELECT value FROM SyncSettings WHERE uuid = ?", SyncedSettings.uuid(SyncedSettings.BALANCE_OFFSET)))
+        assertEquals(0L, b.long("SELECT COUNT(*) FROM SyncFieldState WHERE tbl = 'settings'"))
+
+        iphoneWrites(settingLine(SyncedSettings.BALANCE_OFFSET, 23_020_35))
+        b.sync()
+        assertEquals(23_020_35L, b.long("SELECT balance_offset FROM user_settings WHERE id = 0"))
+        assertEquals(0L, b.long("SELECT COUNT(*) FROM SyncFieldState WHERE dirty = 1"))
+    }
+
+    /** Settings that reached Android before it read them were kept aside: the next open applies them. */
+    @Test fun aSettingKeptBeforeSettingsSyncReachesTheBalance() {
+        val b = Device("bbbbbbbb")
+        val w = b.db.openHelper.writableDatabase
+        val uuid = SyncedSettings.uuid(SyncedSettings.BALANCE_OFFSET)
+        w.execSQL("INSERT INTO SyncExtraFields (tbl, uuid, field, value) VALUES ('settings', ?, 'value', '[2302035]')", arrayOf(uuid))
+        w.execSQL("INSERT INTO SyncFieldState (tbl, uuid, field, clock, dirty) VALUES ('settings', ?, 'value', ?, 0)", arrayOf(uuid, clock))
+
+        RoomSyncStore(b.db, account, zone)
+
+        assertEquals(23_020_35L, b.long("SELECT balance_offset FROM user_settings WHERE id = 0"))
+        assertEquals(0L, b.long("SELECT COUNT(*) FROM SyncFieldState WHERE dirty = 1"))
+    }
+
+    /** Each install seeds the same 27 defaults; none of them is sent (they made "received 54"). */
+    @Test fun untouchedDefaultsAreNeverSent() = runBlocking {
+        val b = Device("bbbbbbbb")
+        com.arthurrios.finova.data.repo.CategoryRepository(b.db).ensureBuiltIns()
+        assertEquals(SyncRunStatus.Ok, b.sync().status)
+        val c = Device("cccccccc")
+        com.arthurrios.finova.data.repo.CategoryRepository(c.db).ensureBuiltIns()
+        val report = c.sync()
+        assertEquals(0, report.pulledChanges)
+        assertEquals(0, report.pushedChanges)
+        assertEquals(0L, c.long("SELECT COUNT(*) FROM SyncFieldState WHERE dirty = 1"))
+        assertEquals(27L, c.long("SELECT COUNT(*) FROM categories WHERE uuid LIKE 'builtin.%'"))
     }
 }

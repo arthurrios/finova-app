@@ -39,4 +39,14 @@ class SyncFieldParityTest {
         val android = androidFields("transactions")
         assertEquals(true, "wallet_transfer_uuid" in ios && "wallet_transfer_uuid" in android)
     }
+
+    @Test fun settingsTravelAsTheIphoneWritesThem() {
+        assertEquals(iosTables().getValue("settings"), androidFields("settings"))
+        val ios = listOf("../../Finova", "../Finova", "Finova").map { File(it, "Sources/Core/Sync/SyncedSettings.swift") }
+            .first { it.exists() }.readText()
+        // Same names, same uuid recipe: both apps write the same row.
+        for (name in com.arthurrios.finova.data.sync.SyncedSettings.all) assertEquals(name, true, ios.contains("\"$name\""))
+        assertEquals(true, ios.contains("DeterministicIdentity.v5(\"setting|\\(name)\")"))
+        assertEquals(Long.MIN_VALUE, com.arthurrios.finova.data.sync.SyncedSettings.ALL_HISTORY) // iOS Int.min
+    }
 }

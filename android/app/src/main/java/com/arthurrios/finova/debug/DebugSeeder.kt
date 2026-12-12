@@ -70,7 +70,7 @@ object DebugSeeder {
             repo.create(TransactionCategory.Meals, 200_00, start, repeating = true, endMonth = null, today = today)
             repo.create(TransactionCategory.Utilities, 250_00, start, repeating = true, endMonth = null, today = today)
         }
-        repository.setBalanceOffset(1_250_00)
+        repository.setBalanceOffset(1_250_00, userEdit = false)
         fx?.let { seedForeignSalary(repository, it, today) }
     }
 

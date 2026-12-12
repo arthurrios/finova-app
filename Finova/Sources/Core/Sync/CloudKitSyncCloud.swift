@@ -34,7 +34,8 @@ enum CloudKitSyncError: Error, CustomStringConvertible {
         switch self {
         case .onMainThread: return "CloudKit sync must not run on the main thread"
         case .notOwned(let account): return "The iCloud sync space belongs to another account (\(account.prefix(6))…)"
-        case .sendFailed(let reasons): return "CloudKit send failed: \(reasons.prefix(3).joined(separator: "; "))"
+        case .sendFailed(let reasons):
+            return "iCloud could not save \(reasons.count) rows: \(reasons.prefix(2).joined(separator: "; "))"
         case .badRecord(let name): return "Unreadable sync record \(name)"
         }
     }
@@ -274,6 +275,22 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         systemFields.removeAll(zone: zoneID)
     }
 
+    /// Apple's answer for one record, short enough for the Sync screen: the code's name and number.
+    static func describe(_ error: CKError) -> String {
+        let names: [CKError.Code: String] = [
+            .unknownItem: "unknownItem", .zoneNotFound: "zoneNotFound", .serverRecordChanged: "serverRecordChanged",
+            .batchRequestFailed: "batchRequestFailed", .invalidArguments: "invalidArguments",
+            .permissionFailure: "permissionFailure", .constraintViolation: "constraintViolation",
+            .serverRejectedRequest: "serverRejectedRequest", .limitExceeded: "limitExceeded",
+            .quotaExceeded: "quotaExceeded", .notAuthenticated: "notAuthenticated", .badContainer: "badContainer",
+            .missingEntitlement: "missingEntitlement", .assetFileNotFound: "assetFileNotFound",
+            .referenceViolation: "referenceViolation", .requestRateLimited: "requestRateLimited",
+            .userDeletedZone: "userDeletedZone", .internalError: "internalError",
+        ]
+        let name = names[error.code] ?? "code"
+        return "\(name) \(error.code.rawValue): \(error.localizedDescription)"
+    }
+
     // MARK: - Engine
 
     private func engine(for token: String?) -> CKSyncEngine {
@@ -350,7 +367,7 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         let failures = lock.withLock { () -> [String] in
             let left = ids.filter { outgoing[$0] != nil }
             for id in ids { outgoing[id] = nil; serverCopies[id] = nil }
-            return left.map { "\($0.recordName): \(sendFailures[$0] ?? "not sent")" }
+            return left.map { "\(sendFailures[$0] ?? "not sent") [\($0.recordName)]" }
         }
         if !failures.isEmpty {
             engine.state.remove(pendingRecordZoneChanges: ids.map { .saveRecord($0) })
@@ -444,6 +461,10 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
             }
             for failure in sent.failedRecordSaves {
                 let id = failure.record.recordID
+                // Kept for every failure, also the ones sent again below: a row still unsent after
+                // the last round shows Apple's real answer, not just "not sent" (TestFlight 2.0 (10):
+                // every save failed with NOT_FOUND and the screen only said "failed").
+                lock.withLock { sendFailures[id] = Self.describe(failure.error) }
                 switch failure.error.code {
                 case .serverRecordChanged:
                     if let server = failure.error.serverRecord {
@@ -464,7 +485,6 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
                     syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
                 default:
                     lock.withLock {
-                        sendFailures[id] = "\(failure.error.code.rawValue) \(failure.error.localizedDescription)"
                         if failure.error.code == .quotaExceeded { storageFull = true }
                     }
                 }

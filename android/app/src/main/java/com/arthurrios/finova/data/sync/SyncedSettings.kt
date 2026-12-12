@@ -1,0 +1,121 @@
+package com.arthurrios.finova.data.sync
+
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.arthurrios.finova.data.db.SyncFieldClocks
+import com.arthurrios.finova.domain.importer.DeterministicIdentity
+import java.time.YearMonth
+import java.time.ZoneId
+
+/**
+ * Settings that sync like rows (docs/sync-wire-format.md "settings"): the balance offset and the
+ * month the balance starts from. Port of iOS `SyncedSettings.swift`. The app reads them from
+ * `user_settings`; this keeps the `SyncSettings` table (wire table `settings`) and that row the same.
+ *
+ * - One row per setting. Its uuid comes from the setting name, so every device writes the same row.
+ * - A user edit (Adjust balance) goes through the triggers, so it gets a clock and wins by time.
+ * - A value the user did not edit on this device (one held from before sync) is written with no
+ *   clock. The first full pull then replaces it with another device's value, and it is sent only
+ *   when the cloud has none (plan rule R2).
+ * - Defaults never get a row: offset 0, start "all history".
+ *
+ * Values travel as iOS writes them: the offset in minor units, the start as an iOS month anchor
+ * (epoch seconds), or [ALL_HISTORY].
+ */
+object SyncedSettings {
+    const val BALANCE_OFFSET = "balanceOffset"
+    const val BALANCE_HISTORY_START = "balanceHistoryStart"
+    val all = listOf(BALANCE_OFFSET, BALANCE_HISTORY_START)
+
+    /** iOS `BalanceHistoryStart.allHistory` (`Int.min`): every transaction counts. */
+    const val ALL_HISTORY = Long.MIN_VALUE
+
+    fun uuid(name: String): String = DeterministicIdentity.v5("setting|$name")
+
+    private const val TABLE = SyncFieldClocks.SETTINGS_TABLE
+
+    private fun rowExists(db: SupportSQLiteDatabase, name: String): Boolean =
+        db.query("SELECT 1 FROM $TABLE WHERE uuid = ?", arrayOf(uuid(name))).use { it.moveToFirst() }
+
+    /** A user edit. The triggers stamp it. */
+    private fun recordEdit(db: SupportSQLiteDatabase, name: String, value: Long) {
+        if (rowExists(db, name)) {
+            db.execSQL("UPDATE $TABLE SET value = ?, is_deleted = 0 WHERE uuid = ?", arrayOf(value, uuid(name)))
+        } else {
+            db.execSQL("INSERT INTO $TABLE (uuid, name, value) VALUES (?, ?, ?)", arrayOf(uuid(name), name, value))
+        }
+    }
+
+    /**
+     * Adjust balance. The offset was set against this device's balance start, so the two travel as
+     * a pair: the start gets a new clock in the same edit (even "all history"). Whichever device's
+     * offset wins by clock, its start wins too. Call it inside a transaction.
+     */
+    fun recordOffsetEdit(db: SupportSQLiteDatabase, offset: Long, start: YearMonth?, zone: ZoneId) {
+        recordEdit(db, BALANCE_OFFSET, offset)
+        // The update trigger stamps only a changed value: force a new clock on the start.
+        if (rowExists(db, BALANCE_HISTORY_START)) {
+            db.execSQL("UPDATE $TABLE SET value = NULL WHERE uuid = ?", arrayOf(uuid(BALANCE_HISTORY_START)))
+        }
+        recordEdit(db, BALANCE_HISTORY_START, startToWire(start, zone))
+    }
+
+    /** A value this device holds but the user did not edit here: no clock, and only when there is no row. */
+    fun recordUnclocked(db: SupportSQLiteDatabase, name: String, value: Long) {
+        if (rowExists(db, name)) return
+        db.execSQL("UPDATE SyncClock SET applying = 1 WHERE id = 1")
+        try {
+            db.execSQL("INSERT INTO $TABLE (uuid, name, value) VALUES (?, ?, ?)", arrayOf(uuid(name), name, value))
+        } finally {
+            db.execSQL("UPDATE SyncClock SET applying = 0 WHERE id = 1")
+        }
+    }
+
+    /**
+     * Before a sync: an offset this device had before sync gets its row (no clock). Android has no
+     * start of its own (it always counted all history), so only a start that came from the cloud
+     * has a row. Defaults get no row: an empty device must not send them.
+     */
+    fun backfill(db: SupportSQLiteDatabase) {
+        val offset = db.query("SELECT balance_offset FROM user_settings WHERE id = 0").use {
+            if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0L
+        }
+        if (offset != 0L) recordUnclocked(db, BALANCE_OFFSET, offset)
+    }
+
+    /**
+     * After a pull: copies the rows to `user_settings`. A setting with no row keeps the value the
+     * app has. Returns true when a value changed. Call it inside a transaction.
+     */
+    fun applyToUserSettings(db: SupportSQLiteDatabase, zone: ZoneId): Boolean {
+        val values = mutableMapOf<String, Long?>()
+        db.query("SELECT uuid, value FROM $TABLE WHERE is_deleted = 0").use { c ->
+            while (c.moveToNext()) {
+                val name = all.firstOrNull { uuid(it) == c.getString(0) } ?: continue
+                values[name] = if (c.isNull(1)) null else c.getLong(1)
+            }
+        }
+        val current = db.query("SELECT balance_offset, balance_history_start FROM user_settings WHERE id = 0").use {
+            if (it.moveToFirst()) it.getLong(0) to (if (it.isNull(1)) null else it.getInt(1)) else null
+        }
+        var offset = current?.first ?: 0L
+        var start = current?.second
+        values[BALANCE_OFFSET]?.let { offset = it }
+        if (values.containsKey(BALANCE_HISTORY_START)) {
+            values[BALANCE_HISTORY_START]?.let { start = startFromWire(it) }
+        }
+        if (current != null && current.first == offset && current.second == start) return false
+        if (current == null && offset == 0L && start == null) return false
+        db.execSQL(
+            "INSERT OR REPLACE INTO user_settings (id, balance_offset, balance_history_start) VALUES (0, ?, ?)",
+            arrayOf(offset, start),
+        )
+        return true
+    }
+
+    /** yyyymm (or null for all history) → the wire value. */
+    fun startToWire(start: YearMonth?, zone: ZoneId): Long =
+        start?.let { WireValues.monthAnchor(it.year * 100 + it.monthValue, zone) } ?: ALL_HISTORY
+
+    /** The wire value → yyyymm, or null for all history. */
+    fun startFromWire(value: Long): Int? = if (value == ALL_HISTORY) null else WireValues.monthKey(value)
+}
