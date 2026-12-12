@@ -1,20 +1,29 @@
 import type { MetadataRoute } from 'next';
 import { SITE_URL } from '@/lib/content';
+import { PAGES } from '@/lib/features';
 
 export const dynamic = 'force-static';
 
+/** Every page that has a Portuguese and an English version. `path` is after the language, '' for home. */
+const PATHS: { path: string; priority: number }[] = [
+  { path: '', priority: 1 },
+  ...Object.keys(PAGES).map((slug) => ({ path: `/features/${slug}`, priority: 0.8 })),
+  { path: '/your-data', priority: 0.7 },
+  { path: '/android', priority: 0.6 },
+  { path: '/privacy', priority: 0.3 },
+  { path: '/delete-account', priority: 0.2 },
+];
+
 export default function sitemap(): MetadataRoute.Sitemap {
-  const languages = { 'pt-BR': `${SITE_URL}/pt`, en: `${SITE_URL}/en` };
-  return [
-    { url: `${SITE_URL}/pt`, changeFrequency: 'monthly', priority: 1, alternates: { languages } },
-    { url: `${SITE_URL}/en`, changeFrequency: 'monthly', priority: 0.9, alternates: { languages } },
-    ...(['pt', 'en'] as const).map((l) => ({
-      url: `${SITE_URL}/${l}/your-data`, changeFrequency: 'monthly' as const, priority: 0.7,
-      alternates: { languages: { 'pt-BR': `${SITE_URL}/pt/your-data`, en: `${SITE_URL}/en/your-data` } },
-    })),
-    ...(['pt', 'en'] as const).map((l) => ({
-      url: `${SITE_URL}/${l}/android`, changeFrequency: 'monthly' as const, priority: 0.6,
-      alternates: { languages: { 'pt-BR': `${SITE_URL}/pt/android`, en: `${SITE_URL}/en/android` } },
-    })),
-  ];
+  const lastModified = new Date();
+  return PATHS.flatMap(({ path, priority }) => {
+    const languages = { 'pt-BR': `${SITE_URL}/pt${path}`, en: `${SITE_URL}/en${path}`, 'x-default': `${SITE_URL}/pt${path}` };
+    return (['pt', 'en'] as const).map((l) => ({
+      url: `${SITE_URL}/${l}${path}`,
+      lastModified,
+      changeFrequency: 'monthly' as const,
+      priority: l === 'pt' ? priority : Math.round(priority * 90) / 100,
+      alternates: { languages },
+    }));
+  });
 }

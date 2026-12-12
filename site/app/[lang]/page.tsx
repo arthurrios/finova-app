@@ -10,12 +10,14 @@ import { PrivacyHero } from '@/components/PrivacyHero';
 import { Download } from '@/components/Download';
 import { Thread } from '@/components/Thread';
 import { LogoLanding } from '@/components/LogoLanding';
+import { JsonLd } from '@/components/JsonLd';
 
 export default async function Page({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params;
   const d = dicts[lang as Lang];
   return (
     <HideProvider>
+      <JsonLd lang={lang as Lang} description={d.meta.description} />
       <Header d={d} />
       <LogoLanding />
       <main>
