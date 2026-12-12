@@ -36,10 +36,11 @@ enum FxRowPlanner {
     now: Int, calendar: Calendar = .current
   ) -> Change? {
     let fx = row.foreign
-    // The app currency changed to the income's own currency: it is an ordinary row now.
-    if fx.currency == appCurrency {
-      return Change(id: row.id, foreign: nil, amount: fx.amount, isLiveMove: false)
-    }
+    // A row in this device's own app currency is left as it is. The app currency is a setting of
+    // this device only, and this pass runs on its own: turning the row into an ordinary one here
+    // wrote the dollar amount as reais, erased the conversion, and sync sent that to every device
+    // (2026-12-12: a device whose app currency was USD rewrote 101 dollar incomes in a real account).
+    if fx.currency == appCurrency { return nil }
     guard !fx.isLocked else { return nil }  // Frozen forever.
 
     let payday = FxDay.string(
@@ -376,12 +377,12 @@ final class ForeignCurrencyService {
     quote.quotedAt ?? FxDay.epoch(of: quote.date, calendar: calendar)
   }
 
-  /// Foreign rows the pass may still change: live ones, plus any whose currency now equals the app's.
+  /// Foreign rows the pass may still change: live ones in another currency than the app's.
   private func pendingRows() -> [FxRowPlanner.Row] {
     let app = appCurrency
     let transactions = TransactionRepository(db: db).fetchAllTransactions()
     return transactions.compactMap { tx in
-      guard let id = tx.id, let fx = tx.foreign, !fx.isLocked || fx.currency == app else {
+      guard let id = tx.id, let fx = tx.foreign, !fx.isLocked, fx.currency != app else {
         return nil
       }
       return FxRowPlanner.Row(id: id, dateTimestamp: tx.dateTimestamp, amount: tx.amount, foreign: fx)
