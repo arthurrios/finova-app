@@ -29,8 +29,11 @@ playServicesAds = "25.5.0"
 ump = "3.2.0"
 # PDF statement import: text with positions (Apache PDFBox for Android).
 pdfboxAndroid = "2.0.27.0"
+# Subscriptions (2.0). Play requires Billing Library 8 for app updates from 2026-08-31.
+playBilling = "8.0.0"
 
 [libraries]
+play-billing = { group = "com.android.billingclient", name = "billing", version.ref = "playBilling" }
 pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfboxAndroid" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 play-app-update-ktx = { group = "com.google.android.play", name = "app-update-ktx", version.ref = "appUpdate" }

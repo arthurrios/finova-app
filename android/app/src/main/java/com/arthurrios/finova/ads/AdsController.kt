@@ -35,6 +35,8 @@ import kotlinx.coroutines.withContext
  */
 class AdsController(
     private val context: Context,
+    /** Nituva Plus / Family / Founder, or the tier is not known yet (2.0). Read each time. */
+    private val hidesAds: () -> Boolean = { false },
     /** The signed-in Firebase Auth UID, or null. Read each time, so a different sign-in counts. */
     private val currentUid: () -> String? = { null },
 ) {
@@ -60,8 +62,8 @@ class AdsController(
 
     fun ad(placement: AdPlacement): StateFlow<NativeAd?> = ads.getValue(placement)
 
-    /** The signed-in user is on the Remote Config ad-free list (`ads_disabled_uids`). */
-    fun isAdFree(): Boolean = AdsPolicy.isAdFree(currentUid(), remote.disabledUids)
+    /** Plus / Founder (or tier unknown), or the user is on the Remote Config ad-free list (`ads_disabled_uids`). */
+    fun isAdFree(): Boolean = hidesAds() || AdsPolicy.isAdFree(currentUid(), remote.disabledUids)
 
     /** Called once from the activity. Safe to call again; only the first call does anything. */
     fun start(activity: Activity) {

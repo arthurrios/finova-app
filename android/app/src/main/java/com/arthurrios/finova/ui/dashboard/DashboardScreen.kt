@@ -163,7 +163,9 @@ fun DashboardScreen(
     // be checked before any consent form shows. Only the first call does anything.
     val adsActivity = androidx.activity.compose.LocalActivity.current
     val adsController = androidx.compose.ui.platform.LocalContext.current.appContainer.ads
-    LaunchedEffect(Unit) { adsActivity?.let(adsController::start) }
+    // Subscriptions (2.0): tried again when the plan becomes known (no ads while it is unknown).
+    val adsPlan by androidx.compose.ui.platform.LocalContext.current.appContainer.entitlements.state.collectAsStateWithLifecycle()
+    LaunchedEffect(adsPlan.tier, adsPlan.isFounder, adsPlan.paywallEnabled) { adsActivity?.let(adsController::start) }
     LaunchedEffect(pagerState) {
         var previous: Int? = null
         snapshotFlow { pagerState.settledPage }.collect { index ->

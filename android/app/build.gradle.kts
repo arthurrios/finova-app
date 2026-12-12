@@ -48,6 +48,10 @@ android {
         manifestPlaceholders["admobAppId"] = admobTestAppId
         buildConfigField("String", "AD_UNIT_NATIVE_DASHBOARD", "\"$admobTestNativeUnit\"")
         buildConfigField("String", "AD_UNIT_NATIVE_SETTINGS", "\"$admobTestNativeUnit\"")
+        // Subscriptions (2.0): Play Console → Monetize → Monetization setup → Licensing (base64 RSA
+        // public key). Set `nituvaPlayLicenseKey=...` in ~/.gradle/gradle.properties for release
+        // builds; blank skips the purchase signature check.
+        buildConfigField("String", "PLAY_LICENSE_KEY", "\"${(project.findProperty("nituvaPlayLicenseKey") as String?).orEmpty()}\"")
     }
 
     signingConfigs {
@@ -142,6 +146,8 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.pdfbox.android)
+    // Subscriptions (2.0): Nituva Plus through Google Play.
+    implementation(libs.play.billing)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)

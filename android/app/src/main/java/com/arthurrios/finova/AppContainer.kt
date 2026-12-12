@@ -11,6 +11,7 @@ import com.arthurrios.finova.data.repo.TagRepository
 import com.arthurrios.finova.data.repo.CardRepository
 import com.arthurrios.finova.data.repo.FinanceRepository
 import com.arthurrios.finova.security.Biometrics
+import kotlinx.coroutines.launch
 
 /** The app's shared objects, built once. Plays the role of the iOS singletons (`.shared`). */
 class AppContainer(private val context: Context) {
@@ -91,8 +92,52 @@ class AppContainer(private val context: Context) {
     private var tags: TagRepository? = null
     private var history: com.arthurrios.finova.notifications.NotificationHistoryStore? = null
 
-    /** Ads (1.7.0): off unless Remote Config turns them on. See docs/ads-plan.md. */
-    val ads: com.arthurrios.finova.ads.AdsController by lazy { com.arthurrios.finova.ads.AdsController(context) { authRepository.currentUser()?.firebaseUid } }
+    /** Ads (1.7.0): off unless Remote Config turns them on. Never for Plus / Founders (2.0). See docs/ads-plan.md. */
+    val ads: com.arthurrios.finova.ads.AdsController by lazy {
+        com.arthurrios.finova.ads.AdsController(context, hidesAds = { entitlements.hidesAds }) { authRepository.currentUser()?.firebaseUid }
+    }
+
+    /** Subscriptions (2.0): Google Play Billing. */
+    val billing: com.arthurrios.finova.data.purchases.PlayBillingGateway by lazy {
+        com.arthurrios.finova.data.purchases.PlayBillingGateway(context).also { gateway ->
+            gateway.onPurchasesUpdated = { refreshEntitlements() }
+        }
+    }
+
+    /** Subscriptions (2.0): the one "may the user do this?" for every screen. See docs/subscription-plan.md. */
+    val entitlements: com.arthurrios.finova.data.purchases.Entitlements by lazy {
+        com.arthurrios.finova.data.purchases.Entitlements(
+            gateway = billing,
+            store = com.arthurrios.finova.data.purchases.SharedPrefsStore(
+                context.getSharedPreferences("nituva_entitlements", Context.MODE_PRIVATE),
+            ),
+            currentUid = { authRepository.currentUser()?.firebaseUid },
+            accountCreatedMillis = {
+                if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) null
+                else com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.metadata?.creationTimestamp
+            },
+            licenseKey = BuildConfig.PLAY_LICENSE_KEY,
+            log = { android.util.Log.i(com.arthurrios.finova.data.purchases.Entitlements.TAG, it) },
+        )
+    }
+
+    private val entitlementScope = kotlinx.coroutines.MainScope()
+
+    /** Reads Play purchases again (start, onResume, after a purchase flow). */
+    fun refreshEntitlements() {
+        entitlementScope.launch { runCatching { entitlements.refreshStore() } }
+    }
+
+    /** Once at launch: purchases, Remote Config, and the account listener for the Founder flag. */
+    fun startEntitlements() {
+        refreshEntitlements()
+        if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) return
+        com.google.firebase.auth.FirebaseAuth.getInstance().addAuthStateListener { entitlements.accountChanged() }
+        val config = com.google.firebase.remoteconfig.FirebaseRemoteConfig.getInstance()
+        fun read() = entitlements.applyRemote(com.arthurrios.finova.data.purchases.EntitlementsRemote.read(config))
+        read() // last activated values: work offline after one fetch
+        config.fetchAndActivate().addOnCompleteListener { read() }
+    }
 
     val notificationSettings = com.arthurrios.finova.notifications.NotificationSettingsStore(context)
 
@@ -182,6 +227,8 @@ class FinovaApplication : Application() {
         // PDFBox reads its fonts and glyph lists from the APK's assets; once, before any PDF opens.
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         container.startCategoriesIfSignedIn()
+        // Subscriptions (2.0): purchases + Founder flag from launch, so no ad shows to a payer.
+        container.startEntitlements()
         com.arthurrios.finova.notifications.DailyNotificationWorker.schedule(this)
     }
 }

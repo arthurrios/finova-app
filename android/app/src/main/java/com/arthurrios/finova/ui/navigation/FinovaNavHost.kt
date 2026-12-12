@@ -785,6 +785,8 @@ private fun importViewModel(owner: androidx.navigation.NavBackStackEntry, appCon
                 val container = appContext.appContainer
                 com.arthurrios.finova.ui.importer.ImportViewModel(
                     container.importRepository(), container.financeRepository(), container.settings, names, untitled, billPaymentTitle,
+                    // Subscriptions (2.0): a PDF import counts toward the free monthly number.
+                    onApplied = { isPdf -> if (isPdf) container.entitlements.recordPdfImport() },
                 )
             }
         },
