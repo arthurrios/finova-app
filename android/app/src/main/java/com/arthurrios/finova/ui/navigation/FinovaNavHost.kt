@@ -317,6 +317,8 @@ fun FinovaNavHost(
                 if (activeWallet != null && accounts.isNotEmpty() && accounts.none { it.walletUuid == activeWallet }) activeWallet = null
             }
             val walletUuid = activeWallet
+            // Subscriptions (2.0): the one-time Founder note shows here only, never over other screens.
+            com.arthurrios.finova.ui.paywall.FounderNote()
             androidx.compose.foundation.layout.Box {
             DashboardScreen(
                 state.copy(unreadNotifications = unread.count { !it.isRead }),
@@ -796,6 +798,8 @@ private fun importViewModel(owner: androidx.navigation.NavBackStackEntry, appCon
                 val container = appContext.appContainer
                 com.arthurrios.finova.ui.importer.ImportViewModel(
                     container.importRepository(), container.financeRepository(), container.settings, names, untitled, billPaymentTitle,
+                    // Subscriptions (2.0): a PDF import counts toward the free monthly number.
+                    onApplied = { isPdf -> if (isPdf) container.entitlements.recordPdfImport() },
                 )
             }
         },

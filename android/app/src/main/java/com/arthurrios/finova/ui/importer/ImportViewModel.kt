@@ -346,6 +346,8 @@ class ImportViewModel(
     private val categoryNames: Map<TransactionCategory, String>,
     private val untitled: String,
     private val billPaymentTitle: String = "Card bill payment",
+    /** Called once an import was applied; true for a PDF (Subscriptions 2.0: counts toward the free number). */
+    private val onApplied: (isPdf: Boolean) -> Unit = {},
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ImportUiState(currencyCode = settings.currencyCode))
@@ -650,6 +652,7 @@ class ImportViewModel(
                         },
                     ),
                 ) { done, total -> _state.update { it.copy(applying = done to total) } }
+                onApplied(plan.document != null)
                 _state.update { it.copy(applying = null, finished = batch) }
             } catch (e: ImportRepository.TooManyRows) {
                 _state.update { it.copy(applying = null, applyError = ImportMessage.BatchTooLarge(e.count, e.limit)) }

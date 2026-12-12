@@ -583,6 +583,8 @@ final class DashboardViewController: UIViewController {
         // flow; every visit asks for an ad, and a fresh one is reused instead of loading another.
         AdsManager.shared.start(from: self)
         AdsManager.shared.request(.dashboard, rootViewController: self)
+        // Subscriptions (2.0): once per login, tell existing users they keep everything + get Plus.
+        FounderWelcomeViewController.showIfNeeded(from: self)
         refreshSetupReminder()
 
 #if DEBUG

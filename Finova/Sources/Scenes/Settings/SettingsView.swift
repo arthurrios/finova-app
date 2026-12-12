@@ -365,6 +365,9 @@ final class SettingsView: UIView {
     }
     
     private func setupSections() {
+        // Nituva Plus (2.0): the user's plan; opens the paywall / status page.
+        contentStackView.addArrangedSubview(PlusSettingsRow())
+
         // Security section
         contentStackView.addArrangedSubview(securityHeaderView)
         setupBiometricContainer()

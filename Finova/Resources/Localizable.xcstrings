@@ -73,6 +73,60 @@
         }
       }
     },
+    "founder.body": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva now has a free plan and Nituva Plus. You keep everything you had. And because you were here before 2.0, you are a Founder: Nituva Plus is yours for free, for good. No ads, unlimited wallets, PDF imports, categories and sync."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Nituva agora tem um plano grátis e o Nituva Plus. Você continua com tudo o que tinha. E como você estava aqui antes da 2.0, você é Fundador: o Nituva Plus é seu, grátis, para sempre. Sem anúncios e com carteiras, importação de PDF, categorias e sincronização ilimitadas."
+          }
+        }
+      }
+    },
+    "founder.ok": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Great"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ótimo"
+          }
+        }
+      }
+    },
+    "founder.title": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thank you for being here early"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obrigado por estar aqui desde o começo"
+          }
+        }
+      }
+    },
     "fx.day.today": {
       "comment": "Day word before a quote time, e.g. 'today 08:30'",
       "extractionState": "manual",
@@ -1171,6 +1225,780 @@
         }
       }
     },
+    "paywall.buy": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar"
+          }
+        }
+      }
+    },
+    "paywall.buy.trial": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start free trial"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Começar teste grátis"
+          }
+        }
+      }
+    },
+    "paywall.close": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar"
+          }
+        }
+      }
+    },
+    "paywall.error.buy": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The purchase did not finish. You were not charged. Try again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A compra não foi concluída. Você não foi cobrado. Tente de novo."
+          }
+        }
+      }
+    },
+    "paywall.error.load": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The plans could not load. Check your connection and try again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível carregar os planos. Verifique sua conexão e tente de novo."
+          }
+        }
+      }
+    },
+    "paywall.error.restore": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore did not work. Check your connection and try again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível restaurar. Verifique sua conexão e tente de novo."
+          }
+        }
+      }
+    },
+    "paywall.feature.budgets": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Budgets of all currencies together"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orçamentos de todas as moedas juntos"
+          }
+        }
+      }
+    },
+    "paywall.feature.categories": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlimited custom categories"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Categorias próprias sem limite"
+          }
+        }
+      }
+    },
+    "paywall.feature.family": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared family budgets: you + up to 5 people"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orçamentos em família: você + até 5 pessoas"
+          }
+        }
+      }
+    },
+    "paywall.feature.familyDevices": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Family groups work on iPhone and iPad"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os grupos da família funcionam no iPhone e no iPad"
+          }
+        }
+      }
+    },
+    "paywall.feature.noAds": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No ads"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem anúncios"
+          }
+        }
+      }
+    },
+    "paywall.feature.pdf": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlimited PDF statement imports"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importação de faturas em PDF sem limite"
+          }
+        }
+      }
+    },
+    "paywall.feature.sync": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync between iPhone, iPad and Android, in your own cloud"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronização entre iPhone, iPad e Android, na sua própria nuvem"
+          }
+        }
+      }
+    },
+    "paywall.feature.wallets": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlimited wallets in other currencies"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carteiras ilimitadas em outras moedas"
+          }
+        }
+      }
+    },
+    "paywall.legal": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Payment is charged to your Apple ID. A subscription renews automatically at the same price unless you cancel it at least 24 hours before the period ends. Manage or cancel it in your App Store account settings."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O pagamento é cobrado no seu Apple ID. A assinatura renova automaticamente pelo mesmo preço, a menos que você cancele pelo menos 24 horas antes do fim do período. Gerencie ou cancele nos ajustes da sua conta da App Store."
+          }
+        }
+      }
+    },
+    "paywall.manage": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage subscription"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerenciar assinatura"
+          }
+        }
+      }
+    },
+    "paywall.option.lifetime": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lifetime"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitalício"
+          }
+        }
+      }
+    },
+    "paywall.option.lifetime.detail": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pay once. Does not include Family."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pague uma vez. Não inclui o Família."
+          }
+        }
+      }
+    },
+    "paywall.option.monthly": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monthly"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mensal"
+          }
+        }
+      }
+    },
+    "paywall.option.yearly": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yearly"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anual"
+          }
+        }
+      }
+    },
+    "paywall.pending": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your purchase is waiting for approval. Nituva Plus turns on when it is approved."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua compra está aguardando aprovação. O Nituva Plus é ativado quando ela for aprovada."
+          }
+        }
+      }
+    },
+    "paywall.plan.family": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Family"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Família"
+          }
+        }
+      }
+    },
+    "paywall.plan.plus": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva Plus"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva Plus"
+          }
+        }
+      }
+    },
+    "paywall.price.month": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ per month"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ por mês"
+          }
+        }
+      }
+    },
+    "paywall.price.once": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ once"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ uma vez"
+          }
+        }
+      }
+    },
+    "paywall.price.year": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ per year"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ por ano"
+          }
+        }
+      }
+    },
+    "paywall.privacy": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy Policy"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Política de Privacidade"
+          }
+        }
+      }
+    },
+    "paywall.reason.budgets": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See the budgets of all your currencies together with Nituva Plus."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veja os orçamentos de todas as suas moedas juntos com o Nituva Plus."
+          }
+        }
+      }
+    },
+    "paywall.reason.categories": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The free plan has %d custom categories. Nituva Plus has no limit."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O plano grátis tem %d categorias próprias. O Nituva Plus não tem limite."
+          }
+        }
+      }
+    },
+    "paywall.reason.family": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share budgets with up to 5 people with Nituva Family."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compartilhe orçamentos com até 5 pessoas com o Nituva Família."
+          }
+        }
+      }
+    },
+    "paywall.reason.pdf": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The free plan has %d PDF import each month. Nituva Plus has no limit."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O plano grátis tem %d importação de PDF por mês. O Nituva Plus não tem limite."
+          }
+        }
+      }
+    },
+    "paywall.reason.sync": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep your data in sync on all your devices with Nituva Plus. Your data stays in your own iCloud or Google Drive."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantenha seus dados sincronizados em todos os seus aparelhos com o Nituva Plus. Seus dados ficam no seu próprio iCloud ou Google Drive."
+          }
+        }
+      }
+    },
+    "paywall.reason.wallet": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The free plan has %d extra wallet. Nituva Plus has no limit."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O plano grátis tem %d carteira extra. O Nituva Plus não tem limite."
+          }
+        }
+      }
+    },
+    "paywall.restore": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore purchases"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar compras"
+          }
+        }
+      }
+    },
+    "paywall.restore.done": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your purchases are restored."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suas compras foram restauradas."
+          }
+        }
+      }
+    },
+    "paywall.restore.none": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We found no purchases for this Apple ID."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não encontramos compras para este Apple ID."
+          }
+        }
+      }
+    },
+    "paywall.status.family": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You have Nituva Family."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você tem o Nituva Família."
+          }
+        }
+      }
+    },
+    "paywall.status.founder": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are a Founder: you have Nituva Plus for free, for good. Thank you!"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você é Fundador: tem o Nituva Plus grátis, para sempre. Obrigado!"
+          }
+        }
+      }
+    },
+    "paywall.status.plus": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You have Nituva Plus."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você tem o Nituva Plus."
+          }
+        }
+      }
+    },
+    "paywall.terms": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terms of Use"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Termos de Uso"
+          }
+        }
+      }
+    },
+    "paywall.title.family": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva Family"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva Família"
+          }
+        }
+      }
+    },
+    "paywall.title.plus": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva Plus"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva Plus"
+          }
+        }
+      }
+    },
+    "paywall.trial": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d days free, then %@. Cancel any time before the trial ends."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d dias grátis, depois %@. Cancele quando quiser antes do fim do teste."
+          }
+        }
+      }
+    },
     "profile.header.subtitle": {
       "comment": "Profile tab header subtitle.",
       "extractionState": "manual",
@@ -1221,6 +2049,96 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tour de microinterações"
+          }
+        }
+      }
+    },
+    "settings.plus.status.family": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Family"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Família"
+          }
+        }
+      }
+    },
+    "settings.plus.status.founder": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Founder"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fundador"
+          }
+        }
+      }
+    },
+    "settings.plus.status.free": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grátis"
+          }
+        }
+      }
+    },
+    "settings.plus.status.plus": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus"
+          }
+        }
+      }
+    },
+    "settings.plus.title": {
+      "comment": "Subscriptions (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva Plus"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva Plus"
           }
         }
       }

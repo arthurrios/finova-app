@@ -498,6 +498,10 @@ final class BalancesViewController: WalletScreenViewController {
   }
 
   @objc private func newWallet() {
+    // Subscriptions (2.0): Free has a small number of wallets; Plus has no limit.
+    let open = WalletService.shared.wallets().count
+    guard Entitlements.shared.requirePlus(
+      .extraWallet, allowed: Entitlements.shared.canCreateWallet(existing: open), from: self) else { return }
     WalletNavigator.present(WalletEditFormViewController(wallet: nil), from: self)
   }
 
@@ -748,6 +752,10 @@ final class WalletsListViewController: WalletScreenViewController {
   }
 
   @objc private func newWallet() {
+    // Subscriptions (2.0): Free has a small number of wallets; Plus has no limit.
+    let open = WalletService.shared.wallets().count
+    guard Entitlements.shared.requirePlus(
+      .extraWallet, allowed: Entitlements.shared.canCreateWallet(existing: open), from: self) else { return }
     WalletNavigator.present(WalletEditFormViewController(wallet: nil), from: self)
   }
 

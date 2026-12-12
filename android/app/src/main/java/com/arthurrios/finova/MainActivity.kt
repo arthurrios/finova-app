@@ -78,12 +78,16 @@ class MainActivity : FragmentActivity() {
                     notificationTarget = notificationTarget.value,
                     onNotificationTargetOpened = { notificationTarget.value = null },
                 )
+                // Subscriptions (2.0): the paywall and the one-time Founder note, over any screen.
+                if (!restoring.value) com.arthurrios.finova.ui.paywall.PaywallHost()
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        // Subscriptions (2.0): Google's guide asks to read purchases again in onResume.
+        appContainer.refreshEntitlements()
         // Foreign-currency income: lock what reached payday (with that day's rate, even after days
         // closed) and move live rows to the newest rate. Also runs on a cold launch.
         lifecycleScope.launch { restoreJob?.join(); appContainer.fx.refresh() }
