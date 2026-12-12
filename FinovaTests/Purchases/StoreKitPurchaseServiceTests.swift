@@ -15,41 +15,83 @@ final class StoreKitPurchaseServiceTests: XCTestCase {
     private var session: SKTestSession!
     private let service = StoreKitPurchaseService()
 
-    override func setUpWithError() throws {
+    /// The local test store can answer late in a long run (seen in a full run on the tester build:
+    /// products came back empty and every buy stayed "free"). So each test starts a fresh
+    /// session, waits until the products load (a second fresh session if they do not), and waits
+    /// until no old purchase is left before it starts.
+    override func setUp() async throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Nituva", withExtension: "storekit"))
-        session = try SKTestSession(contentsOf: url)
-        session.resetToDefaultState()
-        session.clearTransactions()
-        session.disableDialogs = true
-        session.askToBuyEnabled = false
+        for attempt in 1...2 {
+            // Close the old session first: two live sessions on one file can disturb each other.
+            session?.clearTransactions()
+            session = nil
+            session = try SKTestSession(contentsOf: url)
+            session.resetToDefaultState()
+            session.clearTransactions()
+            session.disableDialogs = true
+            session.askToBuyEnabled = false
+            if try await productsLoad(within: 15) { break }
+            XCTAssertLessThan(attempt, 2, "the local test store gave no products in 30 s")
+        }
+        endAllPurchases()
+        try await waitUntilNothingOwned(within: 15)
     }
 
-    override func tearDown() {
-        session?.clearTransactions()
+    override func tearDown() async throws {
+        endAllPurchases()
         session = nil
+    }
+
+    /// clearTransactions() alone can leave a live subscription owned for a while (seen in the full
+    /// run). So every purchase is ended on purpose first: subscriptions expire, lifetime is refunded.
+    private func endAllPurchases() {
+        guard let session else { return }
+        for transaction in session.allTransactions() {
+            if transaction.productIdentifier == PurchaseProducts.plusLifetime {
+                try? session.refundTransaction(identifier: transaction.identifier)
+            } else {
+                try? session.expireSubscription(productIdentifier: transaction.productIdentifier)
+            }
+        }
+        session.clearTransactions()
+    }
+
+    private func productsLoad(within seconds: Int) async throws -> Bool {
+        for _ in 0..<(seconds * 4) {
+            if let products = try? await service.loadProducts(), products.count == PurchaseProducts.all.count { return true }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        return false
+    }
+
+    private func waitUntilNothingOwned(within seconds: Int) async throws {
+        for _ in 0..<(seconds * 4) {
+            if await service.currentEntitlements().isEmpty { return }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        XCTFail("an old purchase is still owned after \(seconds) s: the test store did not clear it")
     }
 
     private func tierNow() async -> PlanTier {
         EntitlementPolicy.tier(from: await service.currentEntitlements(), now: Date()).tier
     }
 
-    /// Like ownedAfterBuy, for a refund or an expiry: ask again for up to 5 s until the tier is Free.
+    /// Like ownedAfterBuy, for a refund or an expiry: ask again for up to 15 s until the tier is Free.
     private func tierAfterLoss() async throws -> PlanTier {
-        for _ in 0..<50 {
+        for _ in 0..<60 {
             let tier = await tierNow()
             if tier == .free { return tier }
-            try await Task.sleep(nanoseconds: 100_000_000)
+            try await Task.sleep(nanoseconds: 250_000_000)
         }
         return await tierNow()
     }
 
-    /// The local test store can take a moment after clearTransactions() before a new buy shows in
-    /// currentEntitlements. Ask again for up to 5 s before failing.
+    /// A new buy can take a moment to show in currentEntitlements. Ask again for up to 15 s.
     private func ownedAfterBuy() async throws -> [OwnedEntitlement] {
-        for _ in 0..<50 {
+        for _ in 0..<60 {
             let owned = await service.currentEntitlements()
             if !owned.isEmpty { return owned }
-            try await Task.sleep(nanoseconds: 100_000_000)
+            try await Task.sleep(nanoseconds: 250_000_000)
         }
         return await service.currentEntitlements()
     }
