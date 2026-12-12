@@ -56,8 +56,9 @@ extension DBHelper {
                AND t.user_id IS ? AND t.shared_group_id IS NULL
                AND t.credit_card_id IS NOT NULL AND t.statement_id IS NOT NULL
                AND (t.is_credit_card_statement IS NULL OR t.is_credit_card_statement = 0)
-               AND NOT (t.has_installments = 1 AND t.installment_number IS NULL)
-               AND NOT (t.is_recurring = 1 AND t.parent_transaction_id IS NULL)
+               -- COALESCE: these columns may be NULL, and NOT (NULL AND …) drops the row.
+               AND NOT (COALESCE(t.has_installments, 0) = 1 AND t.installment_number IS NULL)
+               AND NOT (COALESCE(t.is_recurring, 0) = 1 AND t.parent_transaction_id IS NULL)
                AND NOT EXISTS (SELECT 1 FROM CreditCardStatements s
                                 WHERE s.id = t.statement_id AND (s.is_deleted IS NULL OR s.is_deleted = 0))
                -- No uuid, or a uuid of a statement this device holds as deleted. A uuid to a statement
