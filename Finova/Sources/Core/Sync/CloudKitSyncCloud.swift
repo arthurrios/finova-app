@@ -276,7 +276,17 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
     }
 
     /// Send errors that mean "the saved copy of a record is wrong here": drop the copy, send again.
-    static let sendRetryCodes: Set<CKError.Code> = [.unknownItem, .zoneNotFound, .partialFailure, .batchRequestFailed]
+    static let sendRetryCodes: Set<CKError.Code> = [.unknownItem, .zoneNotFound, .partialFailure, .batchRequestFailed, .serverRecordChanged]
+
+    /// The server's copies a send error carries: the error itself, or each row of a partial failure.
+    static func conflictRecords(_ error: CKError) -> [CKRecord] {
+        if error.code == .serverRecordChanged { return error.serverRecord.map { [$0] } ?? [] }
+        guard let parts = error.partialErrorsByItemID else { return [] }
+        return parts.values.compactMap { value in
+            guard let ck = value as? CKError, ck.code == .serverRecordChanged else { return nil }
+            return ck.serverRecord
+        }
+    }
 
     /// The records a send error names as missing on the server (all of them for a whole-batch error).
     static func staleRecordIDs(_ error: CKError) -> [CKRecord.ID] {
@@ -368,14 +378,27 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
                 try wait { try await engine.sendChanges() }
             } catch let error as CKError where Self.sendRetryCodes.contains(error.code) {
                 // TestFlight 2.0 (43): the Sync screen showed a raw "iCloud 11" (unknownItem), and
-                // Apple's log showed a RecordSave with NOT_FOUND and no rows saved. So sendChanges
-                // threw, and the push ended before any row was sent again.
+                // Apple's log showed a RecordSave with NOT_FOUND and no rows saved: sendChanges threw,
+                // and the push ended before any row was sent again. TestFlight 2.0 (44): the same
+                // with "serverRecordChanged 14" - a conflict that reached us as a thrown error, not as
+                // a row event, so its server copy was never kept and every retry conflicted again.
+                let conflicts = Self.conflictRecords(error)
+                lock.withLock { for server in conflicts { serverCopies[server.recordID] = server } }
+                for server in conflicts { systemFields.save(server) }
                 let named = Self.staleRecordIDs(error)
-                if error.partialErrorsByItemID != nil && named.isEmpty { throw error }
+                if error.partialErrorsByItemID != nil && named.isEmpty && conflicts.isEmpty { throw error }
                 let unsent = lock.withLock { ids.filter { outgoing[$0] != nil } }
-                // Apple named the rows: drop only their saved copy. Apple named none: drop every
-                // copy in this push (only a cache; a row that exists comes back as a conflict).
-                let stale = named.isEmpty ? unsent : named
+                // Apple named missing rows: drop only their saved copy. A "not found" that names none:
+                // drop the copy of every unsent row that has no fresh server copy (a conflict just
+                // gave one; dropping it made the next save conflict again, without end).
+                let stale: [CKRecord.ID]
+                if !named.isEmpty {
+                    stale = named
+                } else if conflicts.isEmpty, error.code == .unknownItem || error.code == .zoneNotFound {
+                    stale = lock.withLock { unsent.filter { serverCopies[$0] == nil } }
+                } else {
+                    stale = []
+                }
                 lock.withLock { for id in stale { serverCopies[id] = nil } }
                 for id in stale { systemFields.remove(id) }
                 if error.code == .zoneNotFound {
@@ -383,7 +406,7 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
                 }
                 // Every unsent row goes again: the others failed only with the batch.
                 engine.state.add(pendingRecordZoneChanges: unsent.map { .saveRecord($0) })
-                logWarning("[Sync] iCloud send: \(Self.describe(error)); sending again, \(stale.count) without their saved copy")
+                logWarning("[Sync] iCloud send: \(Self.describe(error)); sending again, \(stale.count) without their saved copy, \(conflicts.count) with the server's")
                 conflictRounds += 1
                 continue
             }

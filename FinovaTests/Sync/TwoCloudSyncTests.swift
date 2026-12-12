@@ -488,6 +488,16 @@ final class TwoCloudSyncTests: XCTestCase {
         ]])
         XCTAssertEqual(CloudKitSyncCloud.staleRecordIDs(error), [gone])
         XCTAssertTrue(CloudKitSyncCloud.sendRetryCodes.contains(.unknownItem))
+        // TestFlight 2.0 (44): a conflict that arrives as a thrown error keeps the server's copy.
+        let server = CKRecord(recordType: "SyncRow", recordID: other)
+        let thrown = CKError(.serverRecordChanged, userInfo: [CKRecordChangedErrorServerRecordKey: server])
+        XCTAssertEqual(CloudKitSyncCloud.conflictRecords(thrown).map(\.recordID), [other])
+        let partial = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [
+            other: CKError(.serverRecordChanged, userInfo: [CKRecordChangedErrorServerRecordKey: server]),
+            gone: CKError(.batchRequestFailed),
+        ]])
+        XCTAssertEqual(CloudKitSyncCloud.conflictRecords(partial).map(\.recordID), [other])
+        XCTAssertTrue(CloudKitSyncCloud.sendRetryCodes.contains(.serverRecordChanged))
         let onlyConflicts = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [other: CKError(.serverRecordChanged)]])
         XCTAssertEqual(CloudKitSyncCloud.staleRecordIDs(onlyConflicts), [], "named rows, none stale: the error is thrown, no copy is dropped")
         XCTAssertEqual(CloudKitSyncCloud.staleRecordIDs(CKError(.unknownItem)), [], "no list: the caller drops every row's copy")
