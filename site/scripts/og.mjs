@@ -26,6 +26,7 @@ const PAGES = [
   { key: 'sync', draw: 'sync', pt: ['Nituva Plus', 'Seu iPhone e seu Android com os mesmos dados, na sua nuvem'], en: ['Nituva Plus', 'Your iPhone and your Android with the same data, in your own cloud'] },
   { key: 'your-data', draw: 'data', pt: ['Privacidade', 'Por que seus dados financeiros estão seguros no Nituva'], en: ['Privacy', 'Why your financial data is safe with Nituva'] },
   { key: 'android', draw: 'android', pt: ['Android', 'Teste o Nituva no Android antes de todo mundo'], en: ['Android', 'Try Nituva on Android before everyone else'] },
+  { key: 'clean-pdf', draw: 'clean', pt: ['Adicione seu banco ao Nituva', 'Limpar um PDF de banco'], en: ['Add your bank to Nituva', 'Clean a bank PDF'] },
   { key: 'privacy', draw: 'policy', pt: ['Nituva', 'Política de privacidade'], en: ['Nituva', 'Privacy policy'] },
 ];
 
@@ -41,6 +42,13 @@ function drawn(kind, lang) {
   if (kind === 'data') {
     const items = pt ? ['Lançamentos', 'Cartões e faturas', 'Orçamentos', 'Categorias'] : ['Entries', 'Cards and statements', 'Budgets', 'Categories'];
     return `<div class="card"><p class="cap">${pt ? 'Fica no seu celular' : 'Stays on your phone'}</p>${items.map((t) => `<div class="chk"><i>✓</i>${t}</div>`).join('')}</div>`;
+  }
+  if (kind === 'clean') {
+    // A statement whose names and amounts turn into fake ones. Made-up rows only; never a real PDF.
+    const rows = pt
+      ? [['Padaria Sol Nascente', 'Loja Exemplo 1', 'R$ 23,90', 'R$ 41,17'], ['PIX Ana Ribeiro', 'PIX Pessoa A', 'R$ 150,00', 'R$ 96,40'], ['Mercado Bom Preço', 'Loja Exemplo 2', 'R$ 312,58', 'R$ 287,03']]
+      : [['Sunrise Bakery', 'Example Shop 1', 'R$ 23,90', 'R$ 41,17'], ['PIX Ana Ribeiro', 'PIX Person A', 'R$ 150,00', 'R$ 96,40'], ['Good Price Market', 'Example Shop 2', 'R$ 312,58', 'R$ 287,03']];
+    return `<div class="card doc clean"><p class="h">${pt ? 'Fatura · dezembro' : 'Card bill · December'}</p>${rows.map(([a, b, x, y]) => `<div class="cr"><span><s>${a}</s><b>${b}</b></span><span class="v"><s>${x}</s><b>${y}</b></span></div>`).join('')}<p class="dev">${pt ? 'Tudo neste aparelho' : 'All on this device'}</p></div>`;
   }
   if (kind === 'policy') {
     const lines = [88, 72, 80, 64, 76, 58].map((w) => `<span style="width:${w}%"></span>`);
@@ -117,6 +125,12 @@ h1{text-wrap:balance;font-weight:900;font-size:${size}px;line-height:1.06;letter
 .sr b{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .sr b.in{color:#1F9D6B}
 .sr.new{box-shadow:0 0 0 2px #DA4BDD;background:#FDF5FD}
+.clean{transform:rotate(-2deg)}
+.cr{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid #E5E6E5;font-size:17px}
+.cr span{display:flex;flex-direction:column;gap:2px}.cr .v{text-align:right}
+.cr s{color:#A1A2A1}.cr b{color:#A52FA8;font-weight:900}
+.dev{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:15px;font-weight:700;color:#1FA342}
+.dev:before{content:"";width:8px;height:8px;border-radius:50%;background:#1FA342}
 .link{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 12px;border-radius:20px;background:#1B1B1B;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);font-size:14px;color:rgba(255,255,255,.8)}
 </style><div class="bg"></div>${right}
 <div class="copy"><div class="brand"><span class="tile">${MARK}</span>Nituva</div>
@@ -127,7 +141,7 @@ const tmp = join(tmpdir(), `nituva-og-${process.pid}`);
 mkdirSync(tmp, { recursive: true });
 for (const lang of ['pt', 'en']) {
   mkdirSync(join(PUB, 'og', lang), { recursive: true });
-  for (const p of PAGES) {
+  for (const p of PAGES.filter((q) => !process.env.ONLY || process.env.ONLY.split(',').includes(q.key))) {
     const file = join(tmp, `${lang}-${p.key}.html`);
     writeFileSync(file, html(p, lang));
     const png = join(PUB, 'og', lang, `${p.key}.png`);

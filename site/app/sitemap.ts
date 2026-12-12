@@ -11,6 +11,7 @@ const PATHS: { path: string; priority: number }[] = [
   ...Object.keys(PAGES).map((slug) => ({ path: `/features/${slug}`, priority: 0.8 })),
   { path: '/your-data', priority: 0.7 },
   { path: '/android', priority: 0.6 },
+  { path: '/clean-pdf', priority: 0.5 },
   { path: '/privacy', priority: 0.3 },
   { path: '/delete-account', priority: 0.2 },
 ];

@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3100",
-    "build": "node scripts/clean-pdf-en.mjs && next build && node scripts/localize.mjs",
+    "build": "node scripts/clean-pdf-en.mjs && next build && node scripts/localize.mjs && rm -f out/clean-pdf/index.html out/clean-pdf/en.html",
     "serve": "npx --yes serve out -l 3101"
   },
   "dependencies": {

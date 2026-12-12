@@ -10,12 +10,27 @@
     "redirects": [
       {
         "source": "/limpar-pdf",
-        "destination": "/clean-pdf",
+        "destination": "/pt/clean-pdf",
+        "type": 301
+      },
+      {
+        "source": "/limpar-pdf/en",
+        "destination": "/en/clean-pdf",
         "type": 301
       },
       {
         "source": "/limpar-pdf/:rest*",
         "destination": "/clean-pdf/:rest*",
+        "type": 301
+      },
+      {
+        "source": "/clean-pdf",
+        "destination": "/pt/clean-pdf",
+        "type": 301
+      },
+      {
+        "source": "/clean-pdf/en",
+        "destination": "/en/clean-pdf",
         "type": 301
       },
       {

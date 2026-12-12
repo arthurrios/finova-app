@@ -107,7 +107,7 @@ export default async function FeaturePage({ params }: { params: Promise<{ lang: 
             <p className="fp-banks-note">{P.banks.note}</p>
             <div className="fp-banks-invite">
               <p>{P.banks.invite}</p>
-              <a className="fp-banks-cta" href={pt ? '/clean-pdf' : '/clean-pdf/en'}>{P.banks.cta}</a>
+              <a className="fp-banks-cta" href={pt ? '/pt/clean-pdf' : '/en/clean-pdf'}>{P.banks.cta}</a>
             </div>
           </section>
         )}
