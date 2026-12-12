@@ -176,6 +176,41 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertEqual(try a.sync(cloud).pushedChanges, 0, "settled after one run")
     }
 
+    /// 2026-12-12: the iPad listed 3 card purchases month by month. Their rows had has_installments = 0,
+    /// and one pointed at a parent uuid no device has; the repair skipped both kinds.
+    func testOldInstallmentsWithNoFlagOrADeadParentUuidJoinAHeader() throws {
+        func addRow(_ title: String, number: Int, parent: Int, parentUuid: String?) -> String {
+            a.db.runStatement("""
+                INSERT INTO Transactions (title, category, type, amount, date, budget_month_date, is_recurring,
+                    has_installments, parent_transaction_id, parent_transaction_uuid, installment_number,
+                    total_installments, credit_card_id, user_id, is_deleted)
+                VALUES (?, 'shopping', 'expense', 5000, ?, ?, 0, 0, ?, ?, ?, 10, 5, ?, 0);
+                """, [title, 1_741_748_400 + number * 2_592_000, 1_740_798_000 + number * 2_592_000,
+                      parent, parentUuid, number, account!])
+            return a.scalar("SELECT uuid FROM Transactions ORDER BY id DESC LIMIT 1;") as! String
+        }
+        let noFlag = (1...3).map { addRow("Seguro Song", number: $0, parent: 32342, parentUuid: nil) }
+        let deadUuid = (1...3).map { addRow("Adam Audio", number: $0, parent: 38188, parentUuid: "55C4C76D-0000-4000-8000-000000000000") }
+
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+
+        for device in [a!, b!] {
+            for rows in [noFlag, deadUuid] {
+                let parents = rows.compactMap {
+                    device.scalar("SELECT parent_transaction_uuid FROM Transactions WHERE uuid = ?;", [$0]) as? String
+                }
+                XCTAssertEqual(parents.count, 3)
+                XCTAssertEqual(Set(parents).count, 1, "one header per purchase")
+                XCTAssertNotEqual(parents.first, "55C4C76D-0000-4000-8000-000000000000", "a dead uuid is replaced")
+                XCTAssertNotNil(device.scalar("SELECT id FROM Transactions WHERE uuid = ?;", [parents.first ?? ""]),
+                                "the header exists on \(device === a ? "A" : "B")")
+                XCTAssertNotNil(device.scalar("SELECT parent_transaction_id FROM Transactions WHERE uuid = ?;", [rows[0]]),
+                                "the local link is set, so the list folds the purchase")
+            }
+        }
+    }
+
     func testBudgetMonthsWithADeadParentArriveAsOneOffs() throws {
         func addAllocation(month: Int, parent: Int?, recurring: Int) -> String {
             a.db.runStatement("""
