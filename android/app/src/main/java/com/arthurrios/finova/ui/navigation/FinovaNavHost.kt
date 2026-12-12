@@ -145,6 +145,14 @@ fun FinovaNavHost(
         onNotificationTargetOpened()
     }
 
+    // Any screen past the login is the user being in, also one Android restores after the process
+    // was stopped: the launch's sync may start now (SyncController.onUnlocked).
+    val shownRoute = currentEntry?.destination?.route
+    LaunchedEffect(shownRoute) {
+        if (shownRoute != null && shownRoute !in setOf(Routes.SPLASH, Routes.LOGIN, Routes.REGISTER)) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { appContext.appContainer.sync.onUnlocked() }
+        }
+    }
     val coachMarks = androidx.compose.runtime.remember { appContext.appContainer.coachMarks }
     androidx.compose.runtime.CompositionLocalProvider(com.arthurrios.finova.ui.coachmarks.LocalCoachMarks provides coachMarks) {
     com.arthurrios.finova.ui.coachmarks.CoachMarkRoot(coachMarks, navController, Routes.DASHBOARD)
@@ -214,6 +222,8 @@ fun FinovaNavHost(
                     }
                 }
             )
+            // No sync starts behind the login screen (SyncController.onLocked).
+            LaunchedEffect(Unit) { appContext.appContainer.sync.onLocked() }
             LoginRoute(
                 viewModel = viewModel,
                 onSignedIn = {

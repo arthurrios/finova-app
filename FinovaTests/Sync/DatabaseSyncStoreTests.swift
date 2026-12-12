@@ -1034,6 +1034,35 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertEqual(categoryDirty(b), 0, "built-ins no longer stay dirty forever")
     }
 
+    func testRunsThatStartOnTheirOwnWaitForTheLogin() {
+        // Without Face ID the app shows the login at each start while the Firebase session stays.
+        var gate = SyncLoginGate()
+        for reason in ["launch", "foreground", "poll"] {
+            XCTAssertFalse(gate.allows(reason: reason), "\(reason) waits behind the login screen")
+        }
+        XCTAssertTrue(gate.allows(reason: "signed in"), "a run the user asked for is not held")
+        XCTAssertTrue(gate.open(), "the dashboard is the launch's run")
+        XCTAssertFalse(gate.open(), "later visits do not ask again")
+        XCTAssertTrue(gate.allows(reason: "poll"))
+        gate.close()
+        XCTAssertFalse(gate.allows(reason: "foreground"), "back at the login screen")
+    }
+
+    func testUntouchedBuiltInsAreNeverSent() throws {
+        // Every install seeds the same 27 rows with the same fixed uuids. Sent, each new install put
+        // 27 more records in the cloud (a reinstall read them back as "received 54").
+        CategoryRepository(db: a.db, user: { self.account }).ensureBuiltIns()
+        _ = try a.sync(cloud)
+        CategoryRepository(db: b.db, user: { self.account }).ensureBuiltIns()
+        _ = try b.sync(cloud)
+
+        XCTAssertFalse(cloud.rows.keys.contains { $0.table == "categories" }, "no seed reached the cloud")
+        XCTAssertEqual(categoryDirty(a), 0)
+        XCTAssertEqual(categoryDirty(b), 0)
+        XCTAssertEqual(b.scalar("SELECT COUNT(*) FROM Categories WHERE uuid LIKE 'builtin.%' AND user_id = ?;", [account]) as? Int,
+                       BuiltInCategory.allCases.count, "each device still has every default")
+    }
+
     func testABuiltInEditReachesADeviceThatHasOnlyTheTemplate() throws {
         CategoryRepository(db: a.db, user: { self.account }).ensureBuiltIns()
         a.db.runStatement("UPDATE Categories SET name = 'Comida' WHERE uuid = 'builtin.meals' AND user_id = ?;", [account])

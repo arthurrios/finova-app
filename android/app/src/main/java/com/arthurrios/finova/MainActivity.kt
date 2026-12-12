@@ -87,7 +87,8 @@ class MainActivity : FragmentActivity() {
         // Foreign-currency income: lock what reached payday (with that day's rate, even after days
         // closed) and move live rows to the newest rate. Also runs on a cold launch.
         lifecycleScope.launch { restoreJob?.join(); appContainer.fx.refresh() }
-        // Google Drive sync (test logins only): a run each time the app comes to the front.
+        // Google Drive sync: a run each time the app comes to the front, once the user is past the
+        // login screen (SyncController.onUnlocked).
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { restoreJob?.join(); appContainer.sync.onAppForeground() }
     }
 

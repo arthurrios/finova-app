@@ -110,7 +110,14 @@ object SyncFieldClocks {
             same("key", "name", "name_language", "icon_asset", "color_index", "sort_order", "is_hidden", "created_at") +
                 mapOf("is_deleted" to DELETED_FIELD),
         ),
+        // One row per synced setting (docs/sync-wire-format.md "settings", iOS `SyncedSettings`).
+        // Not a Room table: `SyncedSettings` copies the rows to `user_settings`, where the app reads them.
+        Table(SETTINGS, SETTINGS_TABLE, mapOf("value" to "value", "is_deleted" to DELETED_FIELD)),
     )
+
+    /** The wire table of the synced settings, and its local table. */
+    const val SETTINGS = "settings"
+    const val SETTINGS_TABLE = "SyncSettings"
 
     val createTables: List<String> = listOf(
         """CREATE TABLE IF NOT EXISTS SyncClock (
@@ -131,6 +138,14 @@ object SyncFieldClocks {
         ) WITHOUT ROWID""",
         "CREATE INDEX IF NOT EXISTS idx_syncfieldstate_dirty ON SyncFieldState(dirty) WHERE dirty = 1",
         "CREATE TABLE IF NOT EXISTS SyncState (key TEXT PRIMARY KEY NOT NULL, value TEXT)",
+        // `value` has no type, as on iOS: an integer stays an integer.
+        """CREATE TABLE IF NOT EXISTS $SETTINGS_TABLE (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uuid TEXT UNIQUE,
+            name TEXT,
+            value,
+            is_deleted INTEGER NOT NULL DEFAULT 0
+        )""",
     )
 
     private const val NOW_MS = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"
@@ -286,12 +301,16 @@ object SyncFieldClocks {
      * A freshly seeded default (a built-in category) gets the oldest clock there is, as iOS
      * `CategoryRepository.ensureBuiltIns` does: a seed is not an edit, so a device that joins later
      * never undoes a hide or a rename made on another device before it.
+     *
+     * It is also marked as sent. Every device seeds the same rows with the same fixed uuids, so a
+     * seed carries nothing new. Sent, it put 27 more records in the cloud from every new install
+     * (a reinstall read them back as "received 54"). A rename or a hide stamps a real clock and goes out.
      */
     fun markSeeded(db: SupportSQLiteDatabase, table: String, uuids: List<String>) {
         for (uuid in uuids) {
             db.execSQL(
-                "UPDATE SyncFieldState SET clock = (SELECT printf('%016d-%04x-%s', 0, 0, device) FROM SyncClock WHERE id = 1) " +
-                    "WHERE tbl = ? AND uuid = ? AND field = ?",
+                "UPDATE SyncFieldState SET clock = (SELECT printf('%016d-%04x-%s', 0, 0, device) FROM SyncClock WHERE id = 1), " +
+                    "dirty = 0 WHERE tbl = ? AND uuid = ? AND field = ?",
                 arrayOf(table, uuid, ALL_FIELDS),
             )
         }

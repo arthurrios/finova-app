@@ -563,6 +563,8 @@ final class DashboardViewController: UIViewController {
     
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        // The user is past the login screen: sync runs may start on their own now.
+        SyncController.shared.userPassedLogin()
         LoadingManager.shared.hideLoading()
 
         // Restore budget view state after view is fully visible

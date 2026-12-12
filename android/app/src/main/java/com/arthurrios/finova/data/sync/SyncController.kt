@@ -69,13 +69,27 @@ class SyncController(private val context: Context, private val container: AppCon
 
     private var watched: Pair<String, InvalidationTracker.Observer>? = null
 
+    /** Launch and foreground runs wait until the user is past the login screen. */
+    val loginGate = SyncLoginGate()
+
+    /** A signed-in screen is showing: the user is in. The first time, this is the launch's sync. */
+    fun onUnlocked() {
+        if (loginGate.open()) onAppForeground()
+    }
+
+    /** The login screen is showing: no sync starts on its own until the user is in again. */
+    fun onLocked() = loginGate.close()
+
     /** The app came to the front: watch local edits of this account and sync. */
     fun onAppForeground() {
+        if (!loginGate.isOpen) return
         val account = syncAccount() ?: return
         if (!auth.isConnected) return
         if (watched?.first != account) {
             val db = container.databases.forUser(account)
-            val observer = object : InvalidationTracker.Observer(SyncFieldClocks.tables.map { it.local }.toTypedArray()) {
+            // The settings table is not a Room table: an Adjust balance shows up as `user_settings`.
+            val watchedTables = SyncFieldClocks.tables.filter { it.wire != SyncFieldClocks.SETTINGS }.map { it.local } + "user_settings"
+            val observer = object : InvalidationTracker.Observer(watchedTables.toTypedArray()) {
                 override fun onInvalidated(tables: Set<String>) {
                     // A run writes these tables too; its own writes are not an edit to send.
                     if (!_status.value.running) SyncWorker.enqueueAfterEdit(context)

@@ -27,6 +27,8 @@ final class LoginViewController: UIViewController {
     
     override func viewDidLoad() {
         super.viewDidLoad()
+        // No sync run starts on its own behind the login screen.
+        SyncController.shared.userIsAtLogin()
         contentView.delegate = self
         setup()
         hideKeyboardWhenTappedAround()

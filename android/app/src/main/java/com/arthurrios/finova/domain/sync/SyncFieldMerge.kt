@@ -21,6 +21,9 @@ sealed interface SyncValue {
 /** The name of the delete mark field (docs/sync-wire-format.md section 1). */
 const val SYNC_DELETED_FIELD = "_deleted"
 
+/** The wire table of the synced settings (docs/sync-wire-format.md "settings"). */
+private const val SETTINGS_TABLE = "settings"
+
 /** One change on the wire: some fields of one row, each with its clock. */
 data class SyncChange(
     val table: String,
@@ -79,6 +82,9 @@ object SyncFieldMerge {
                     !row.values.containsKey(field) -> apply[field] = value to inboundClock
                     // Same value, written before sync: just learn its clock.
                     localValue == value -> adopt[field] = inboundClock
+                    // A setting with no clock was never edited here: it is a value held from before
+                    // sync. Any clocked value beats it (iOS SyncFieldMerge, SyncedSettings).
+                    inbound.table == SETTINGS_TABLE -> apply[field] = value to inboundClock
                     // A legacy local value that differs: keep local, give it a new clock, send it.
                     else -> stamp += field
                 }

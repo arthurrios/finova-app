@@ -298,9 +298,26 @@ final class SyncController {
     /// Runs the user asked for. Only these may keep running after the app closes on iOS 26.
     static let userStartedReasons: Set<String> = ["enable", "resume", "command", "confirm deletes", "connect", "sync now"]
 
+    /// Read and written on `queue` only. Opened by the dashboard, closed by the login screen.
+    private var loginGate = SyncLoginGate()
+
+    /// The dashboard is on screen: the user is in. The first time, this is the launch's run.
+    func userPassedLogin() {
+        queue.async { [weak self] in
+            guard let self, self.loginGate.open() else { return }
+            self.requestSync(reason: "past login", delay: 0)
+        }
+    }
+
+    /// The login screen is on screen: no run starts on its own until the user is in again.
+    func userIsAtLogin() {
+        queue.async { [weak self] in self?.loginGate.close() }
+    }
+
     func requestSync(reason: String, delay: TimeInterval = 1) {
         queue.async { [weak self] in
             guard let self, self.isEnabled else { return }
+            guard self.loginGate.allows(reason: reason) else { return }
             self.pendingRun?.cancel()
             let item = DispatchWorkItem { [weak self] in self?.runNow(reason: reason) }
             self.pendingRun = item
@@ -1317,4 +1334,24 @@ extension Notification.Name {
     /// A device with its own data joins a space that has data: ask "use the cloud's data or add
     /// this device's?". userInfo["place"] is the SyncPlace raw value. Posted on the main thread.
     static let syncJoinChoiceNeeded = Notification.Name("syncJoinChoiceNeeded")
+}
+
+/// Runs that start on their own wait until the user is past the login screen. Without Face ID the
+/// app asks for the login at each start while the Firebase session stays, and these runs synced
+/// from behind the login screen (seen on Android, 2026-12-12; iOS had the same path).
+struct SyncLoginGate {
+    static let waitForLogin: Set<String> = ["launch", "foreground", "poll"]
+
+    private(set) var isOpen = false
+
+    func allows(reason: String) -> Bool { isOpen || !Self.waitForLogin.contains(reason) }
+
+    /// True only the first time: that is the launch's run.
+    mutating func open() -> Bool {
+        guard !isOpen else { return false }
+        isOpen = true
+        return true
+    }
+
+    mutating func close() { isOpen = false }
 }
