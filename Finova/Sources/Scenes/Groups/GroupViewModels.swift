@@ -1,0 +1,476 @@
+//
+//  GroupViewModels.swift
+//  Finova
+//
+//  View models of the family group screens (step 6b): create, group details, permissions editor,
+//  join and the account-deletion warning. They call the new groups API (`GroupCloudKitService`,
+//  `GroupRules`, `ActiveSpace`); the old 1.6.0 view models are not used. Every CloudKit call is
+//  injected, so the rules here are tested without iCloud.
+//
+
+import Foundation
+
+// MARK: - Shared text
+
+enum GroupText {
+    /// "Owner", "View only", "Member default", "Full access" or "Custom".
+    static func roleLabel(_ member: GroupMember, in group: FamilyGroup) -> String {
+        if group.isOwner(member.uid) { return "groups.role.owner".localized }
+        if member.isRemoved { return "groups.member.former".localized }
+        switch MemberPermissionsEditorViewModel.Preset.matching(member.permissions) {
+        case .viewOnly?: return "groups.preset.viewOnly".localized
+        case .memberDefault?: return "groups.preset.memberDefault".localized
+        case .fullAccess?: return "groups.preset.fullAccess".localized
+        case nil: return "groups.preset.custom".localized
+        }
+    }
+
+    /// A member's display name. Deleted accounts carry the "Former member" key as their name.
+    static func displayName(_ member: GroupMember) -> String {
+        if member.name == GroupMember.formerMemberKey || member.name.isEmpty { return "groups.member.former".localized }
+        return member.name
+    }
+
+    static func initials(_ name: String) -> String {
+        let parts = name.split(separator: " ").prefix(2)
+        let letters = parts.compactMap(\.first).map(String.init).joined()
+        return letters.isEmpty ? "?" : letters.uppercased()
+    }
+
+    static func ownerName(of group: FamilyGroup) -> String {
+        group.members.first { $0.uid == group.ownerUid }.map(displayName) ?? ""
+    }
+}
+
+// MARK: - Create
+
+final class CreateGroupViewModel {
+    static let maxNameLength = 40
+
+    var name = ""
+    var currency: String
+
+    private let canOwn: () -> Bool
+    private let create: (String, String) async throws -> FamilyGroup
+    private let switchTo: (SyncSpace) -> Bool
+
+    init(currency: String = AppConfig.currencyCode,
+         canOwn: @escaping () -> Bool = GroupOwnershipGate.canOwnGroup,
+         create: ((String, String) async throws -> FamilyGroup)? = nil,
+         switchTo: @escaping (SyncSpace) -> Bool = { ActiveSpace.shared.switchTo($0) }) {
+        self.currency = currency
+        self.canOwn = canOwn
+        self.switchTo = switchTo
+        self.create = create ?? { name, currency in
+            guard let account = ActiveSpace.shared.currentAccount else { throw GroupServiceError.notSignedIn }
+            let ownerName = UserDefaultsManager.getUser()?.name ?? ""
+            return try await GroupCloudKitService.shared.createGroup(
+                name: name, currency: currency, account: account, ownerName: ownerName)
+        }
+    }
+
+    /// Owning a group is a plan feature (`GroupOwnershipGate`). Joining is always free.
+    var canOwnGroups: Bool { canOwn() }
+
+    var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var isValid: Bool { canOwnGroups && !trimmedName.isEmpty && trimmedName.count <= Self.maxNameLength }
+
+    /// Creates the group and makes it the active space.
+    func submit() async throws -> FamilyGroup {
+        guard canOwnGroups else { throw GroupServiceError.cannotOwnGroups }
+        let group = try await create(trimmedName, currency)
+        _ = await MainActor.run { switchTo(.group(group.id)) }
+        return group
+    }
+}
+
+// MARK: - Group details
+
+final class GroupDetailsViewModel {
+    struct MemberRow: Equatable {
+        let uid: String
+        let title: String
+        let subtitle: String
+        let initials: String
+        let isMe: Bool
+        let isOwner: Bool
+        let isFormer: Bool
+        /// The owner may open this member's permissions.
+        let opensPermissions: Bool
+    }
+
+    let groupId: String
+    let account: String
+    private let db: DBHelper
+    private let hydrated: (String, String) -> Bool
+    private let defaults: UserDefaults
+    private(set) var group: FamilyGroup?
+
+    init(groupId: String, account: String, db: DBHelper = .shared, defaults: UserDefaults = .standard,
+         hydrated: ((String, String) -> Bool)? = nil) {
+        self.groupId = groupId
+        self.account = account
+        self.db = db
+        self.defaults = defaults
+        self.hydrated = hydrated ?? { GroupSyncController.shared.isHydrated(groupId: $0, account: $1) }
+        reload()
+    }
+
+    func reload() {
+        group = GroupSpaceStore.load(groupId: groupId, db: db)
+    }
+
+    var exists: Bool { group?.activeMember(account) != nil }
+    var isOwner: Bool { group?.isOwner(account) ?? false }
+    var name: String { group?.name ?? "" }
+
+    /// "Owner: Ana · BRL · iCloud"
+    var subtitle: String {
+        guard let group else { return "" }
+        let owner = isOwner ? "groups.details.you".localized : GroupText.ownerName(of: group)
+        return "groups.details.subtitle".localized(owner, group.currency) + " · " + "groups.switcher.icloud".localized
+    }
+
+    /// Active members (owner first, then by join date), then former members, greyed.
+    var memberRows: [MemberRow] {
+        guard let group else { return [] }
+        let active = group.members.filter { !$0.isRemoved }
+            .sorted { lhs, rhs in
+                if group.isOwner(lhs.uid) != group.isOwner(rhs.uid) { return group.isOwner(lhs.uid) }
+                return lhs.joinedAt < rhs.joinedAt
+            }
+        let former = group.members.filter(\.isRemoved).sorted { $0.joinedAt < $1.joinedAt }
+        return (active + former).map { member in
+            let isMe = member.uid == account
+            var title = GroupText.displayName(member)
+            if isMe { title += " " + "groups.details.youSuffix".localized }
+            return MemberRow(
+                uid: member.uid, title: title, subtitle: GroupText.roleLabel(member, in: group),
+                initials: member.isRemoved ? "–" : GroupText.initials(GroupText.displayName(member)),
+                isMe: isMe, isOwner: group.isOwner(member.uid), isFormer: member.isRemoved,
+                opensPermissions: isOwner && !isMe && !member.isRemoved && !group.isOwner(member.uid))
+        }
+    }
+
+    func decision(_ action: GroupAction) -> GroupDecision {
+        guard let group else { return .denied(.notAMember) }
+        return GroupRules.decide(action, me: account, in: group, hydrated: hydrated(groupId, account))
+    }
+
+    var inviteDecision: GroupDecision { decision(.invite) }
+
+    /// Tapping another member's row: the owner edits permissions; anyone else gets the lock.
+    func memberTapDecision(_ uid: String) -> GroupDecision { decision(.editPermissions(memberUid: uid)) }
+
+    // MARK: Switches
+
+    var notifyEnabled: Bool {
+        get { GroupActivityNotifier.isEnabled(groupId: groupId, account: account, defaults: defaults) }
+        set { GroupActivityNotifier.setEnabled(newValue, groupId: groupId, account: account, defaults: defaults) }
+    }
+
+    /// Transparent Mode is the member's own switch (default OFF). The publish copy is not built
+    /// yet, so the switch shows disabled with "coming soon"; personal rows never move.
+    static let transparentModeAvailable = false
+
+    var transparentModeOn: Bool { group?.activeMember(account)?.permissions.publishesPersonalLedger ?? false }
+
+    // MARK: Delete
+
+    /// The typed confirmation for "Delete group": the group's name, case and spaces ignored.
+    func deleteConfirmationMatches(_ typed: String) -> Bool {
+        let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !wanted.isEmpty
+            && typed.trimmingCharacters(in: .whitespacesAndNewlines).compare(wanted, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+    }
+
+    // MARK: Actions
+
+    func rename(to newName: String) throws {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var group, !trimmed.isEmpty else { return }
+        if case .denied(let denial) = decision(.rename) { throw GroupServiceError.notAllowed(denial) }
+        group.name = String(trimmed.prefix(CreateGroupViewModel.maxNameLength))
+        guard GroupSpaceStore.save(group, db: db, account: account) else { throw SyncStoreError.writeFailed("rename") }
+        reload()
+        NotificationCenter.default.post(name: .familyGroupsChanged, object: nil)
+    }
+
+    func leave() async throws {
+        try await GroupCloudKitService.shared.leave(groupId: groupId, account: account)
+    }
+
+    func deleteGroup() async throws {
+        try await GroupCloudKitService.shared.deleteGroup(groupId: groupId, account: account)
+    }
+}
+
+// MARK: - Permissions editor
+
+final class MemberPermissionsEditorViewModel {
+    enum Preset: CaseIterable {
+        case viewOnly, memberDefault, fullAccess
+
+        var permissions: GroupPermissions {
+            switch self {
+            case .viewOnly: return .viewOnly
+            case .memberDefault: return .memberDefault
+            case .fullAccess: return .fullAccess
+            }
+        }
+
+        var titleKey: String {
+            switch self {
+            case .viewOnly: return "groups.preset.viewOnly"
+            case .memberDefault: return "groups.preset.memberDefault"
+            case .fullAccess: return "groups.preset.fullAccess"
+            }
+        }
+
+        /// The preset these switches equal (Transparent Mode is ignored: it is the member's own).
+        static func matching(_ permissions: GroupPermissions) -> Preset? {
+            var bare = permissions
+            bare.publishesPersonalLedger = false
+            return allCases.first { $0.permissions == bare }
+        }
+    }
+
+    struct Switch: Equatable {
+        let kind: GroupDataKind
+        let action: GroupDataAction
+    }
+
+    /// The 15 data switches, by kind then action (plan 9.1).
+    static let dataSwitches: [Switch] = GroupDataKind.allCases.flatMap { kind in
+        GroupDataAction.allCases.map { Switch(kind: kind, action: $0) }
+    }
+
+    let groupId: String
+    let memberUid: String
+    let account: String
+    let memberName: String
+    private let group: FamilyGroup?
+    private let hydrated: Bool
+    private let original: GroupPermissions
+    private(set) var permissions: GroupPermissions
+    private let saveAction: (GroupPermissions) async throws -> Void
+    private let removeAction: () async throws -> Void
+
+    init(groupId: String, memberUid: String, account: String, db: DBHelper = .shared, hydrated: Bool? = nil,
+         save: ((GroupPermissions) async throws -> Void)? = nil,
+         remove: (() async throws -> Void)? = nil) {
+        self.groupId = groupId
+        self.memberUid = memberUid
+        self.account = account
+        let group = GroupSpaceStore.load(groupId: groupId, db: db)
+        self.group = group
+        self.hydrated = hydrated ?? GroupSyncController.shared.isHydrated(groupId: groupId, account: account)
+        let member = group?.members.first { $0.uid == memberUid }
+        memberName = member.map(GroupText.displayName) ?? ""
+        original = member?.permissions ?? .viewOnly
+        permissions = original
+        saveAction = save ?? { permissions in
+            try await GroupCloudKitService.shared.updatePermissions(
+                groupId: groupId, memberUid: memberUid, permissions: permissions, account: account)
+        }
+        removeAction = remove ?? {
+            try await GroupCloudKitService.shared.removeMember(groupId: groupId, memberUid: memberUid, account: account)
+        }
+    }
+
+    private func decide(_ action: GroupAction) -> GroupDecision {
+        guard let group else { return .denied(.notAMember) }
+        return GroupRules.decide(action, me: account, in: group, hydrated: hydrated)
+    }
+
+    /// Only the owner edits permissions, and never their own.
+    var editDecision: GroupDecision { decide(.editPermissions(memberUid: memberUid)) }
+    var canEdit: Bool { editDecision.isAllowed }
+    var removeDecision: GroupDecision { decide(.removeMember(uid: memberUid)) }
+
+    var preset: Preset? { Preset.matching(permissions) }
+    var hasChanges: Bool { permissions != original }
+
+    func apply(_ preset: Preset) {
+        guard canEdit else { return }
+        let publishes = permissions.publishesPersonalLedger
+        permissions = preset.permissions
+        permissions.publishesPersonalLedger = publishes
+    }
+
+    func isOn(_ item: Switch) -> Bool { permissions.allows(item.action, on: item.kind) }
+
+    func set(_ item: Switch, _ on: Bool) {
+        guard canEdit else { return }
+        permissions.set(item.action, on: item.kind, on)
+    }
+
+    var canInvite: Bool {
+        get { permissions.canInvite }
+        set { if canEdit { permissions.canInvite = newValue } }
+    }
+
+    var canRemoveMembers: Bool {
+        get { permissions.canRemoveMembers }
+        set { if canEdit { permissions.canRemoveMembers = newValue } }
+    }
+
+    func save() async throws {
+        if case .denied(let denial) = editDecision { throw GroupServiceError.notAllowed(denial) }
+        try await saveAction(permissions)
+    }
+
+    func removeMember() async throws {
+        if case .denied(let denial) = removeDecision { throw GroupServiceError.notAllowed(denial) }
+        try await removeAction()
+    }
+
+    static func kindTitle(_ kind: GroupDataKind) -> String {
+        switch kind {
+        case .transactions: return "permissions.section.transactions".localized
+        case .budgets: return "groups.permissions.section.budgets".localized
+        case .cards: return "groups.permissions.section.cards".localized
+        }
+    }
+
+    static func actionTitle(_ action: GroupDataAction) -> String {
+        "groups.permissions.action.\(action.rawValue)".localized
+    }
+}
+
+// MARK: - Join
+
+final class GroupJoinViewModel {
+    enum State: Equatable {
+        case invited
+        /// The first full pull is running; `downloaded` rows are on this phone so far.
+        case joining(downloaded: Int)
+        case joined(groupId: String)
+        case failed(String)
+        case declined
+    }
+
+    let invite: GroupInvite
+    private(set) var state: State = .invited {
+        didSet { if state != oldValue { onChange?(state) } }
+    }
+    var onChange: ((State) -> Void)?
+
+    private let join: () throws -> Void
+    private let countRows: () -> Int
+    private let switchTo: (SyncSpace) -> Bool
+    private let workQueue: DispatchQueue
+    private let callbackQueue: DispatchQueue
+    private var polling: DispatchSourceTimer?
+
+    init(invite: GroupInvite, join: @escaping () throws -> Void, countRows: (() -> Int)? = nil,
+         switchTo: @escaping (SyncSpace) -> Bool = { ActiveSpace.shared.switchTo($0) },
+         workQueue: DispatchQueue = .global(qos: .userInitiated), callbackQueue: DispatchQueue = .main) {
+        self.invite = invite
+        self.join = join
+        let groupId = invite.target.groupId
+        self.countRows = countRows ?? {
+            DBHelper.shared.queryRows(
+                "SELECT COUNT(*) AS n FROM Transactions WHERE shared_group_id = ?;", [groupId]).first?["n"] as? Int ?? 0
+        }
+        self.switchTo = switchTo
+        self.workQueue = workQueue
+        self.callbackQueue = callbackQueue
+    }
+
+    var title: String { "groups.join.title".localized(invite.groupName) }
+
+    var subtitle: String {
+        invite.ownerName.isEmpty ? "groups.join.subtitle.noOwner".localized
+            : "groups.join.subtitle".localized(invite.ownerName)
+    }
+
+    /// The three privacy lines (plan section 3): personal stays private, Transparent Mode starts
+    /// off, the group lives in the owner's iCloud.
+    var privacyLines: [String] {
+        let owner = invite.ownerName.isEmpty ? "groups.denied.theOwner".localized : invite.ownerName
+        return ["groups.join.privacy.personal".localized,
+                "groups.join.privacy.transparent".localized,
+                "groups.join.privacy.icloud".localized(owner)]
+    }
+
+    var isBusy: Bool { if case .joining = state { return true } else { return false } }
+
+    func decline() {
+        guard !isBusy else { return }
+        state = .declined
+    }
+
+    /// Accepts and does the group's first full pull (personal data untouched), then switches to it.
+    func accept() {
+        guard !isBusy else { return }
+        state = .joining(downloaded: 0)
+        startPolling()
+        workQueue.async { [self] in
+            let result = Result { try join() }
+            callbackQueue.async { [self] in
+                stopPolling()
+                switch result {
+                case .success:
+                    let groupId = invite.target.groupId
+                    _ = switchTo(.group(groupId))
+                    state = .joined(groupId: groupId)
+                case .failure(let error):
+                    state = .failed(GroupJoinViewModel.message(for: error))
+                }
+            }
+        }
+    }
+
+    static func message(for error: Error) -> String {
+        if let error = error as? GroupServiceError, case .notSignedIn = error { return "groups.join.error.signIn".localized }
+        return "groups.join.error.generic".localized
+    }
+
+    private func startPolling() {
+        let timer = DispatchSource.makeTimerSource(queue: workQueue)
+        timer.schedule(deadline: .now() + 0.2, repeating: 0.25)
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            let count = self.countRows()
+            self.callbackQueue.async {
+                if case .joining = self.state { self.state = .joining(downloaded: count) }
+            }
+        }
+        polling = timer
+        timer.resume()
+    }
+
+    private func stopPolling() {
+        polling?.cancel()
+        polling = nil
+    }
+}
+
+// MARK: - Account deletion warning (plan section 8)
+
+enum AccountDeletionGroupWarning {
+    /// "Casa has 2 other members. It will be deleted for them too." One line per owned group with
+    /// other members, by name.
+    static func lines(_ owned: [(group: FamilyGroup, otherMembers: Int)]) -> [String] {
+        owned.sorted { $0.group.name.localizedCaseInsensitiveCompare($1.group.name) == .orderedAscending }
+            .map { entry in
+                entry.otherMembers == 1
+                    ? "groups.deleteAccount.line.one".localized(entry.group.name)
+                    : "groups.deleteAccount.line.other".localized(entry.group.name, entry.otherMembers)
+            }
+    }
+
+    /// The alert message, nil when no owned group has other members (no warning needed).
+    static func message(_ owned: [(group: FamilyGroup, otherMembers: Int)]) -> String? {
+        let lines = lines(owned)
+        guard !lines.isEmpty else { return nil }
+        return lines.joined(separator: "\n") + "\n\n" + "groups.deleteAccount.footer".localized
+    }
+
+    static func current(account: String?) -> String? {
+        guard let account else { return nil }
+        return message(GroupCloudKitService.shared.ownedGroupsWithOtherMembers(account: account))
+    }
+}
