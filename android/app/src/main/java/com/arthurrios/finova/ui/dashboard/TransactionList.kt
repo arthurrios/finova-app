@@ -326,6 +326,9 @@ private fun RowContent(
             )
             if (row.mode == TransactionModeUi.Installments && row.installmentNumber != null) {
                 Text("(${row.installmentNumber}/${row.totalInstallments})", style = FinovaType.TextXS, color = FinovaColors.Gray500)
+            } else if (row.mode == TransactionModeUi.Installments && row.totalInstallments != null) {
+                // The whole purchase on its purchase day (MonthList): how many installments it has.
+                Text("${row.totalInstallments}x", style = FinovaType.TextXS, color = FinovaColors.Gray500)
             }
             row.foreign?.let { fx ->
                 // `+8.0%` under the value, Stocks-style.

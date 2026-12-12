@@ -130,7 +130,7 @@ final class DashboardView: UIView {
     layout.scrollDirection = .horizontal
     layout.minimumLineSpacing = 0
 
-    let collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
+    let collectionView = MonthCarouselView(frame: .zero, collectionViewLayout: layout)
     collectionView.alpha = 0
     collectionView.isPagingEnabled = true
     collectionView.backgroundColor = .clear
@@ -894,4 +894,14 @@ extension DashboardView {
   }
 
   private static let reminderBannerTag = 7_301
+}
+
+/// The month carousel. Arthur (2026-12-12): with the card folded, a sideways swipe on the slim bar
+/// pages to the next month too. The bar is a control (a tap opens the card), and a scroll view never
+/// takes a touch from a control by default, so the swipe died on it.
+final class MonthCarouselView: UICollectionView {
+  override func touchesShouldCancel(in view: UIView) -> Bool {
+    if view is CollapsedCardBar || view.superview is CollapsedCardBar { return true }
+    return super.touchesShouldCancel(in: view)
+  }
 }

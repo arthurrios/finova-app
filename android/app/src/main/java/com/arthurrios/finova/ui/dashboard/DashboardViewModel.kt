@@ -83,7 +83,8 @@ class DashboardViewModel(
         val thisMonth = YearMonth.from(day)
         val months = SeriesMonths.carouselMonths(thisMonth)
         val summaries = LedgerCalculator.monthlySummaries(rows, budgets, offset, months, day)
-        val listed = rows.filter(FinanceRepository::isListed).groupBy { YearMonth.from(it.date) }
+        // A card purchase shows once, on its purchase day, at full value (MonthList).
+        val listed = com.arthurrios.finova.domain.ledger.MonthList.listed(rows).groupBy { YearMonth.from(it.date) }
         // One table for every open month, the one the budget history reads.
         val commitments = Allocations.balanceCommitments(allocations, stored, statements, Allocations.statementsDue(rows), thisMonth, months.last())
         DashboardUiState(

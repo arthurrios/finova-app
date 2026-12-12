@@ -36,12 +36,12 @@ final class DashboardViewController: UIViewController {
     weak var flowDelegate: DashboardFlowDelegate?
 
     private func mergeWithStatementTransactions(_ transactions: [Transaction]) -> [Transaction] {
-        // Credit-card purchases stay in this set (the "Credit Card" filter lists them), but the month
-        // list hides them: `MonthCarouselCell.transactions` drops them, so they show only inside the
-        // card statement. They never count toward the balance — only their synthetic statement row
-        // carries the debt; TransactionLedgerService computes the balance from its own fetch. So
-        // here we keep every transaction (installment/recurring parent placeholders are already
-        // filtered out upstream by fetchTransactions) and append the statement synthetics.
+        // Card purchases are listed once, on their purchase day, at full value; a card installment
+        // purchase is one "Nx" row, and "Payment received" is not listed (`MonthList`, Arthur's rule
+        // 2026-12-12). They never count toward the balance — only their synthetic statement row
+        // carries the debt; TransactionLedgerService computes the balance from its own fetch.
+        // Installment/recurring parent placeholders are already filtered out upstream by
+        // fetchTransactions; the installment parents are read here only for the purchase day.
         let statementTxs = viewModel.getStatementTransactions()
         // A split income shows once, whole; the legs that carry its parts to wallets are not rows
         // (they still count in the balance, which is computed from its own fetch).
@@ -59,14 +59,25 @@ final class DashboardViewController: UIViewController {
                 return tx.keepingSplitRest(mainMinor: sent.mainMinor, sourceMinor: sent.sourceMinor)
             }
         }
-        return rows + statementTxs
+        let parents = viewModel.transactionRepo.fetchParentInstallmentTransactions()
+            .filter { $0.parentTransactionId == nil }
+        return MonthList.listed(
+            rows + statementTxs,
+            installmentParents: parents,
+            paymentCreditIds: DBHelper.shared.statementPaymentCreditIds())
     }
 
     /// Split incomes as stored (whole), by id; the list shows them reduced. See `mergeWithStatementTransactions`.
     private var splitOriginals: [Int: Transaction] = [:]
 
     private func storedTransaction(_ tx: Transaction) -> Transaction {
-        tx.id.flatMap { splitOriginals[$0] } ?? tx
+        // The whole-purchase row is installment 1 redated and resized for the list; screens get the
+        // row as stored.
+        if MonthList.isWholePurchase(tx), let id = tx.id,
+           let stored = viewModel.transactionRepo.fetchAllTransactions().first(where: { $0.id == id }) {
+            return stored
+        }
+        return tx.id.flatMap { splitOriginals[$0] } ?? tx
     }
 
     // MARK: - Shimmer State Tracking
@@ -2158,7 +2169,10 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
             // A primary-key lookup per visible cell. Only the cells on screen are configured, and the
             // column is indexed, so this is cheaper than threading a settled-id set through the
             // carousel's data plumbing — and it cannot go stale between a reload and a scroll.
-            isSettledEarly: tx.id.map { DBHelper.shared.settledByTransactionId(transactionId: $0) != nil } ?? false,
+            // The whole-purchase row (`MonthList`) is never dimmed: one paid-early installment is not the purchase.
+            isSettledEarly: MonthList.showsSettledEarly(tx) {
+                DBHelper.shared.settledByTransactionId(transactionId: $0) != nil
+            },
             foreign: tx.foreign,
             showsFullDate: false,
             isSplit: tx.id.map { splitOriginals[$0] != nil } ?? false

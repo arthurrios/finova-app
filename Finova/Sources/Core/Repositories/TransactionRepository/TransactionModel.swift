@@ -488,3 +488,20 @@ enum BuiltInCategory: String, CaseIterable {
         }
     }
 }
+
+extension Transaction {
+    /// Installment 1 standing for the whole card purchase (`MonthList`). Display only; never written back.
+    func asWholePurchase(dateTimestamp: Int, amount: Int) -> Transaction {
+        let d = data
+        let copy = UITransactionData(
+            id: d.id, title: d.title, amount: amount, dateTimestamp: dateTimestamp,
+            budgetMonthDate: d.budgetMonthDate, isRecurring: d.isRecurring, hasInstallments: true,
+            parentTransactionId: d.parentTransactionId, installmentNumber: nil,
+            totalInstallments: d.totalInstallments, originalAmount: d.originalAmount,
+            creditCardId: d.creditCardId, statementId: d.statementId,
+            isCreditCardStatement: d.isCreditCardStatement, updatedAt: d.updatedAt, createdByUid: d.createdByUid,
+            businessDayRule: d.businessDayRule, unadjustedDateTimestamp: d.unadjustedDateTimestamp,
+            seriesPeriod: d.seriesPeriod, foreign: d.foreign, category: d.category, type: d.type)
+        return Transaction(data: copy)
+    }
+}
