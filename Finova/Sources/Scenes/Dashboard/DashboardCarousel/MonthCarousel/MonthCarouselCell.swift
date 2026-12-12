@@ -828,6 +828,7 @@ class MonthCarouselCell: UICollectionViewCell {
             self, action: #selector(manageTagsTapped), for: .touchUpInside)
         allocationsExplainButton.addTarget(
             self, action: #selector(explainProjectionTapped), for: .touchUpInside)
+        budgetCard.onProjectionTapped = { [weak self] in self?.explainProjectionTapped() }
         contentView.addSubview(allocationTagStripView)
         contentView.addSubview(allocationsTableView)
         contentView.addSubview(allocationsEmptyStateView)
