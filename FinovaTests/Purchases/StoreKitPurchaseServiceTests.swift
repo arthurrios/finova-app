@@ -92,9 +92,11 @@ final class StoreKitPurchaseServiceTests: XCTestCase {
     }
 
     func testExpiredSubscriptionIsFree() async throws {
-        try await session.buyProduct(identifier: PurchaseProducts.plusMonthly)
+        let transaction = try await session.buyProduct(identifier: PurchaseProducts.plusMonthly)
         let bought = try await ownedAfterBuy()
         XCTAssertFalse(bought.isEmpty)
+        // The user cancelled: with auto-renew on, the test store can renew it right after expiry.
+        try session.disableAutoRenewForTransaction(identifier: UInt(transaction.id))
         try session.expireSubscription(productIdentifier: PurchaseProducts.plusMonthly)
         let tier = try await tierAfterLoss()
         XCTAssertEqual(tier, .free)
