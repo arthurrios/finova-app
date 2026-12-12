@@ -27,8 +27,8 @@ import java.util.Date
 
 /**
  * Runs Google Drive sync for the signed-in account. The Android side of the iOS `SyncController`,
- * smaller: one cloud (Drive), and in this build only for test logins (`sync-test…`). A real login
- * never syncs (Arthur's rule: no real account in tests).
+ * smaller: one cloud (Drive). Release builds sync the signed-in login once the user connects Drive
+ * (2.0, Arthur 2026-12-11). Debug builds sync test logins (`sync-test…`) only: no real account in tests.
  *
  * Runs happen in `SyncWorker` (WorkManager), one at a time. A run starts when the app comes to the
  * front, a few seconds after a local edit, and from Settings → Sync → Sync now.
@@ -51,13 +51,15 @@ class SyncController(private val context: Context, private val container: AppCon
     private val _status = MutableStateFlow(Status(lastResult = prefs.getString(KEY_LAST_RESULT, null)))
     val status: StateFlow<Status> = _status.asStateFlow()
 
-    /** The account sync runs for: a test login only. */
+    /** The account sync runs for: the signed-in login (Debug builds: a test login only). */
     fun syncAccount(): String? {
         val user = container.authRepository.currentUser() ?: return null
+        if (!com.arthurrios.finova.BuildConfig.DEBUG) return user.firebaseUid
         return user.firebaseUid.takeIf { user.email.lowercase().startsWith(TEST_LOGIN_PREFIX) }
     }
 
-    val isTestLogin: Boolean get() = syncAccount() != null
+    /** The signed-in login may sync on this device. */
+    val loginMaySync: Boolean get() = syncAccount() != null
 
     /** Asks for a run (it waits for the one going on, if any). */
     fun requestSync(reason: String, confirmDeletes: Boolean = false) {
@@ -150,7 +152,7 @@ class SyncController(private val context: Context, private val container: AppCon
 
     /** Test screen: what the Drive space holds. Background thread. */
     fun fileSummary(): String {
-        val account = syncAccount() ?: return "not a test login"
+        val account = syncAccount() ?: return "this login does not sync"
         val device = SyncDeviceId.current(context)
         val cloud = DriveSyncCloud(DriveRestClient(auth::accessToken), account, device)
         val store = RoomSyncStore(container.databases.forUser(account), account)

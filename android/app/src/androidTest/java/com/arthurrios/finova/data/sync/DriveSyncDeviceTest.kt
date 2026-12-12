@@ -119,7 +119,9 @@ class DriveSyncDeviceTest {
         val lines = listOf(
             """{"c":{"amount":"$clock","budget_month_date":"$clock","category":"$clock","credit_card_uuid":"$clock","date":"$clock","import_batch_uuid":"$clock","is_recurring":"$clock","title":"$clock","type":"$clock"},"id":"T-1","s":1,"t":"transactions","v":{"amount":4200,"budget_month_date":$anchor,"category":"market","credit_card_uuid":"C-1","date":$late,"import_batch_uuid":"IB-9","is_recurring":false,"title":"Padaria \/ Café","type":"expense"}}""",
             """{"c":{"card_brand":"$clock","closing_day":"$clock","created_at":"$clock","due_day":"$clock","last_four_digits":"$clock","name":"$clock"},"id":"C-1","s":1,"t":"credit_cards","v":{"card_brand":"mastercard","closing_day":3,"created_at":1765400000,"due_day":10,"last_four_digits":"9876","name":"Inter"}}""",
-            """{"c":{"currency":"$clock","name":"$clock"},"id":"W-1","s":1,"t":"wallets","v":{"currency":"USD","name":"Dollars"}}""",
+            """{"c":{"currency":"$clock","name":"$clock","opening_date":"$clock","cost_spread_micros":"$clock"},"id":"W-1","s":1,"t":"wallets","v":{"currency":"USD","name":"Dollars","opening_date":$late,"cost_spread_micros":5000}}""",
+            """{"c":{"wallet_uuid":"$clock","kind":"$clock","amount_minor":"$clock","date":"$clock","cost_fee_bps":"$clock","split_of_tx_uuid":"$clock","series_period":"$clock","created_at":"$clock"},"id":"WE-1","s":1,"t":"wallet_entries","v":{"wallet_uuid":"W-1","kind":"income","amount_minor":1500,"date":$late,"cost_fee_bps":25,"split_of_tx_uuid":"T-1","series_period":$anchor,"created_at":1765400000}}""",
+            """{"c":{"currency":"$clock","month_date":"$clock","amount":"$clock","created_at":"$clock"},"id":"CB-1","s":1,"t":"currency_budgets","v":{"currency":"USD","month_date":$anchor,"amount":30000,"created_at":1765400000}}""",
         )
         folder.create("$account.owner.json", mapOf("space" to account, "kind" to "owner", "account" to account), """{"account":"$account"}""".toByteArray())
         folder.create("$account.1c05aaaa.changes.0000000001.jsonl",
@@ -136,7 +138,16 @@ class DriveSyncDeviceTest {
         assertEquals(1_765_400_000_000L, b.long("SELECT created_at FROM credit_cards WHERE uuid = 'C-1'"))
         // Fields and tables Android does not have are kept.
         assertEquals("[\"IB-9\"]", b.text("SELECT value FROM SyncExtraFields WHERE uuid = 'T-1' AND field = 'import_batch_uuid'"))
-        assertEquals("[\"Dollars\"]", b.text("SELECT value FROM SyncExtraFields WHERE uuid = 'W-1' AND field = 'name'"))
+        // Wallets sync (2.0): real rows in the iPhone's units.
+        assertEquals("Dollars", b.text("SELECT name FROM wallets WHERE uuid = 'W-1'"))
+        assertEquals(LocalDate.of(2026, 12, 10).toEpochDay(), b.long("SELECT opening_date FROM wallets WHERE uuid = 'W-1'"))
+        assertEquals(5000L, b.long("SELECT spread_micros FROM wallets WHERE uuid = 'W-1'"))
+        assertEquals(1500L, b.long("SELECT amount_minor FROM wallet_entries WHERE uuid = 'WE-1'"))
+        assertEquals(1L, b.long("SELECT has_costs FROM wallet_entries WHERE uuid = 'WE-1'"))
+        assertEquals(202612L, b.long("SELECT series_period FROM wallet_entries WHERE uuid = 'WE-1'"))
+        assertEquals(b.long("SELECT id FROM transactions WHERE uuid = 'T-1'"), b.long("SELECT split_of_transaction_id FROM wallet_entries WHERE uuid = 'WE-1'"))
+        assertEquals(202612L, b.long("SELECT month FROM currency_budgets WHERE uuid = 'CB-1'"))
+        assertEquals("[1765400000]", b.text("SELECT value FROM SyncExtraFields WHERE uuid = 'CB-1' AND field = 'created_at'"))
         assertFalse("the link is set: no pending copy", (b.long("SELECT COUNT(*) FROM SyncExtraFields WHERE field = 'credit_card_uuid'") ?: 0L) > 0)
 
         // The row as Android would send it holds the iPhone's units and every field it got.
@@ -151,5 +162,30 @@ class DriveSyncDeviceTest {
         assertEquals("sent: $sentLines", 0, report.pushedChanges)
         assertEquals("dirty: " + b.text("SELECT group_concat(tbl || '.' || uuid || '.' || field || '=' || clock, ' | ') FROM SyncFieldState WHERE dirty = 1"),
             0L, b.long("SELECT COUNT(*) FROM SyncFieldState WHERE dirty = 1"))
+    }
+
+    /** A wallet that arrived before Android synced wallets was kept in SyncExtraFields: it becomes a real row, unsent. */
+    @Test fun aWalletKeptBeforeWalletSyncBecomesARealRow() {
+        val b = Device("bbbbbbbb")
+        val w = b.db.openHelper.writableDatabase
+        val clock = "0001765400000000-0000-1c05aaaa"
+        val opening = ZonedDateTime.of(2026, 12, 10, 12, 0, 0, 0, zone).toEpochSecond()
+        val old = mapOf("name" to "[\"Euros\"]", "currency" to "[\"EUR\"]", "opening_date" to "[$opening]", "cost_spread_micros" to "[700]")
+        for ((field, value) in old) {
+            w.execSQL("INSERT INTO SyncExtraFields (tbl, uuid, field, value) VALUES ('wallets', 'W-OLD', ?, ?)", arrayOf(field, value))
+            w.execSQL("INSERT INTO SyncFieldState (tbl, uuid, field, clock, dirty) VALUES ('wallets', 'W-OLD', ?, ?, 0)", arrayOf(field, clock))
+        }
+        w.execSQL("INSERT INTO SyncExtraFields (tbl, uuid, field, value) VALUES ('wallets', 'W-OLD', 'ios_only', '[1]')")
+
+        RoomSyncStore(b.db, account, zone) // the next open promotes it
+
+        assertEquals("Euros", b.text("SELECT name FROM wallets WHERE uuid = 'W-OLD'"))
+        assertEquals(LocalDate.of(2026, 12, 10).toEpochDay(), b.long("SELECT opening_date FROM wallets WHERE uuid = 'W-OLD'"))
+        assertEquals(700L, b.long("SELECT spread_micros FROM wallets WHERE uuid = 'W-OLD'"))
+        assertEquals("only the field without a column stays kept", 1L,
+            b.long("SELECT COUNT(*) FROM SyncExtraFields WHERE uuid = 'W-OLD'"))
+        assertEquals("a promotion is not a local edit", 0L,
+            b.long("SELECT COUNT(*) FROM SyncFieldState WHERE uuid = 'W-OLD' AND dirty = 1"))
+        assertEquals(clock, b.text("SELECT clock FROM SyncFieldState WHERE uuid = 'W-OLD' AND field = 'name'"))
     }
 }

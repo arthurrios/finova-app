@@ -1210,7 +1210,7 @@
     <string name="sync_test_tools">Ferramentas de teste</string>
     <string name="sync_test_files">Mostrar arquivos do Drive</string>
     <string name="sync_test_demo_notification">Mostrar a notificação de progresso</string>
-    <string name="sync_not_test_login">A sincronização só funciona para logins de teste (sync-test…) nesta versão.</string>
+    <string name="sync_not_test_login">Entre na sua conta para sincronizar seus dados.</string>
     <!-- Wallets (2.0) -->
     <string name="wallet_leg_to">Para %1$s</string>
     <string name="wallet_leg_from">De %1$s</string>

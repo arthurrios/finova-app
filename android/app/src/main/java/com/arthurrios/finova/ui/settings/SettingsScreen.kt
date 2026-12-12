@@ -147,8 +147,8 @@ fun SettingsScreen(
                 Row(Icons.Outlined.Category, stringResource(R.string.settings_categories), onClick = onCategories) { Chevron() }
                 Section(stringResource(R.string.settings_section_data))
                 Row(Icons.Outlined.Backup, stringResource(R.string.settings_backups_title), onClick = onBackups) { Chevron() }
-                // Google Drive sync: test logins (sync-test…) only in this build.
-                if (LocalContext.current.appContainer.sync.isTestLogin) {
+                // Google Drive sync: every login in Release; test logins (sync-test…) in Debug.
+                if (LocalContext.current.appContainer.sync.loginMaySync) {
                     Row(Icons.Outlined.Sync, stringResource(R.string.sync_settings_title), onClick = onSync) { Chevron() }
                 }
                 if (STATEMENT_IMPORT_ENABLED) {

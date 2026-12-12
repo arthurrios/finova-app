@@ -27,7 +27,7 @@ import java.time.ZoneId
  * - Clocks: `SyncFieldState`. The clock of a field is the larger of its own row and the `*` row.
  * - Inbound rows are written with `SyncClock.applying = 1`, so the triggers stamp nothing; this file
  *   writes the arriving clocks itself, in the same transaction as the rows and the pull position.
- * - Fields and tables Android does not have (wallets, settings, iOS-only columns) are kept in
+ * - Fields and tables Android does not have (settings, iOS-only columns) are kept in
  *   `SyncExtraFields` and sent again with the row: a device never drops a field it does not know.
  * - A link whose row has not arrived yet is kept there too, and set once that row is in.
  * - One database per account on Android, so no `user_id` filter is needed.
@@ -53,6 +53,41 @@ class RoomSyncStore(
                 tbl TEXT NOT NULL, uuid TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL,
                 PRIMARY KEY (tbl, uuid, field)) WITHOUT ROWID""",
         )
+        promoteKnownExtras()
+    }
+
+    /**
+     * Rows of a table Android did not sync before (the wallets, 2.0) were kept whole in
+     * `SyncExtraFields`. Now that the table syncs, they become real rows, once: their clocks are
+     * already here, so a later pull would see nothing new and never write them. Written with
+     * `applying = 1`, so no trigger stamps a local edit.
+     */
+    private fun promoteKnownExtras() {
+        database.runInTransaction {
+            db.execSQL("UPDATE SyncClock SET applying = 1 WHERE id = 1")
+            try {
+                for (table in SyncFieldClocks.tables) {
+                    val wireFields = travelling(table).values.toSet()
+                    val uuids = db.query(
+                        "SELECT DISTINCT e.uuid FROM SyncExtraFields e WHERE e.tbl = ? " +
+                            "AND NOT EXISTS (SELECT 1 FROM ${table.local} r WHERE r.uuid = e.uuid)",
+                        arrayOf(table.wire),
+                    ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+                    for (uuid in uuids) {
+                        val key = SyncRowKey(table.wire, uuid)
+                        val state = row(key) ?: continue
+                        if (state.values.keys.none { it in wireFields }) continue
+                        // The fields that now have a column leave SyncExtraFields; `apply` puts back
+                        // only what still has no column (and links whose row is not here yet).
+                        db.execSQL("DELETE FROM SyncExtraFields WHERE tbl = ? AND uuid = ?", arrayOf(table.wire, uuid))
+                        apply(SyncRowWrite(key, state, emptySet(), emptySet()))
+                    }
+                }
+                resolvePendingLinks()
+            } finally {
+                db.execSQL("UPDATE SyncClock SET applying = 0 WHERE id = 1")
+            }
+        }
     }
 
     private class Column(val notNull: Boolean, val hasDefault: Boolean, val primaryKey: Boolean, val type: String)
@@ -233,6 +268,14 @@ class RoomSyncStore(
                 // Only a delete mark for a row this device never had: keep the clock, make no row.
                 write.row.isDeleted && values.size() <= 1 -> Unit
                 else -> if (!insert(key, table, values, existing)) return
+            }
+            // Android keeps a "has costs" flag; iOS has costs when one cost field is set.
+            if (table.local == "wallet_entries") {
+                db.execSQL(
+                    "UPDATE wallet_entries SET has_costs = (spread_micros IS NOT NULL OR fee_bps IS NOT NULL " +
+                        "OR fixed_fee_minor IS NOT NULL) WHERE uuid = ?",
+                    arrayOf(key.id),
+                )
             }
         } else {
             extras += write.row.values

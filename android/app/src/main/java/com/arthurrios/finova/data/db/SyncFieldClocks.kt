@@ -37,7 +37,7 @@ object SyncFieldClocks {
                 "is_early_payment", "is_cancellation_refund", "is_statement_payment", "business_day_rule",
                 "unadjusted_date", "series_period", "fx_currency", "fx_amount", "fx_rate_micros", "fx_rate_date",
                 "fx_locked_at", "fx_entry_rate_micros", "fx_entry_rate_date", "fx_is_received", "fx_rate_source",
-                "fx_fee_bps", "fx_spread_micros",
+                "fx_fee_bps", "fx_spread_micros", "wallet_transfer_uuid",
             ) + mapOf(
                 "budget_month" to "budget_month_date",
                 "credit_card_id" to "credit_card_uuid",
@@ -66,6 +66,43 @@ object SyncFieldClocks {
                 "month" to "month_date", "category" to "category_key", "amount" to "allocated_amount",
                 "is_recurring" to "is_recurring", "parent_allocation_id" to "parent_allocation_uuid",
                 "is_deleted" to DELETED_FIELD,
+            ),
+        ),
+        // Wallets (2.0): the same wire fields as iOS `SyncFieldClocks.swift`. Android keeps shorter
+        // cost column names, and a split part links to its income by local id (travels as a uuid).
+        Table(
+            "wallets", "wallets",
+            same("name", "currency", "opening_balance_minor", "opening_date", "sort_order", "is_archived", "created_at") +
+                mapOf(
+                    "spread_micros" to "cost_spread_micros", "fee_bps" to "cost_fee_bps", "iof_bps" to "cost_iof_bps",
+                    "fixed_fee_minor" to "cost_fixed_fee_minor", "fixed_fee_currency" to "cost_fixed_fee_currency",
+                    "is_deleted" to DELETED_FIELD,
+                ),
+        ),
+        Table(
+            "wallet_entries", "wallet_entries",
+            same(
+                "wallet_uuid", "kind", "amount_minor", "date", "title", "category", "transfer_uuid", "rate_micros",
+                "counter_currency", "counter_amount_minor", "market_rate_micros", "fee_main_minor", "iof_main_minor",
+                "split_source_minor", "series_uuid", "series_kind", "series_period", "installment_number",
+                "total_installments", "original_amount_minor", "business_day_rule", "unadjusted_date",
+                "credit_card_uuid", "statement_uuid", "series_end_period", "created_at",
+            ) + mapOf(
+                "spread_micros" to "cost_spread_micros", "fee_bps" to "cost_fee_bps", "iof_bps" to "cost_iof_bps",
+                "fixed_fee_minor" to "cost_fixed_fee_minor", "fixed_fee_currency" to "cost_fixed_fee_currency",
+                "split_of_transaction_id" to "split_of_tx_uuid",
+                "is_deleted" to DELETED_FIELD,
+            ),
+        ),
+        Table(
+            "currency_budgets", "currency_budgets",
+            mapOf("currency" to "currency", "month" to "month_date", "amount" to "amount", "is_deleted" to DELETED_FIELD),
+        ),
+        Table(
+            "currency_budget_allocations", "currency_budget_allocations",
+            mapOf(
+                "currency" to "currency", "month" to "month_date", "category_key" to "category_key",
+                "amount" to "allocated_amount", "is_recurring" to "is_recurring", "is_deleted" to DELETED_FIELD,
             ),
         ),
         Table(

@@ -1208,7 +1208,7 @@
     <string name="sync_test_tools">Test tools</string>
     <string name="sync_test_files">Show Drive files</string>
     <string name="sync_test_demo_notification">Play the progress notification</string>
-    <string name="sync_not_test_login">Sync is only on for test logins (sync-test…) in this build.</string>
+    <string name="sync_not_test_login">Sign in to sync your data.</string>
     <!-- Wallets (2.0) -->
     <string name="wallet_leg_to">To %1$s</string>
     <string name="wallet_leg_from">From %1$s</string>

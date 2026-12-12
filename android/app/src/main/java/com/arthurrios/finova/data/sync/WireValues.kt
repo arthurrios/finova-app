@@ -13,8 +13,8 @@ import java.time.ZoneOffset
  *
  * | Kind  | Columns                                              | iOS (wire)                 | Android            |
  * |-------|------------------------------------------------------|----------------------------|--------------------|
- * | DAY   | date, unadjusted_date, closing_date, due_date, paid_date | epoch seconds, time of day | epoch day          |
- * | MONTH | budget_month, series_period, month                   | month anchor (epoch s)     | yyyymm             |
+ * | DAY   | date, unadjusted_date, closing_date, due_date, paid_date, opening_date | epoch seconds | epoch day   |
+ * | MONTH | budget_month, series_period, series_end_period, month | month anchor (epoch s)    | yyyymm             |
  * | MILLIS| created_at (not categories)                          | epoch seconds              | epoch milliseconds |
  * | BOOL  | is_*, has_*, fx_is_received                          | true / false               | 0 / 1              |
  * | LINK  | credit_card_id, statement_id, parent_*_id, …         | the other row's uuid       | local id           |
@@ -30,8 +30,8 @@ import java.time.ZoneOffset
 object WireValues {
     enum class Kind { DAY, MONTH, MILLIS, BOOL, LINK, PLAIN }
 
-    private val dayColumns = setOf("date", "unadjusted_date", "closing_date", "due_date", "paid_date")
-    private val monthColumns = setOf("budget_month", "series_period", "month")
+    private val dayColumns = setOf("date", "unadjusted_date", "closing_date", "due_date", "paid_date", "opening_date")
+    private val monthColumns = setOf("budget_month", "series_period", "month", "series_end_period")
 
     /** Local link column → the local table it points at. */
     val linkTargets: Map<String, String> = mapOf(
@@ -42,6 +42,7 @@ object WireValues {
         "cancelled_by_transaction_id" to "transactions",
         "statement_payment_id" to "transactions",
         "parent_allocation_id" to "budget_allocations",
+        "split_of_transaction_id" to "transactions",
     )
 
     fun kind(localTable: String, column: String): Kind = when {
