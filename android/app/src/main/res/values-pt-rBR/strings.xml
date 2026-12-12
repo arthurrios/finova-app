@@ -1490,7 +1490,7 @@
     <string name="settings_plus_status_founder">Fundador</string>
     <string name="settings_plus_status_family">Família</string>
     <string name="founder_title">Obrigado por estar aqui desde o começo</string>
-    <string name="founder_body">O Nituva agora tem um plano grátis e o Nituva Plus. Você continua com tudo o que tinha. E como você estava aqui antes da 2.0, você é Fundador: o Nituva Plus é seu, grátis, para sempre. Sem anúncios, carteiras, importação de PDF, categorias e sincronização sem limite.</string>
+    <string name="founder_body">O Nituva agora tem um plano grátis e o Nituva Plus. Você continua com tudo o que tinha. E como você estava aqui antes da 2.0, você é Fundador: o Nituva Plus é seu, grátis, para sempre. Sem anúncios e com carteiras, importação de PDF, categorias e sincronização ilimitadas.</string>
     <string name="founder_ok">Ótimo</string>
     <string name="paywall_legal_android">O pagamento é cobrado na sua conta do Google Play. A assinatura renova automaticamente pelo mesmo preço até você cancelar. Cancele quando quiser em Google Play → Pagamentos e assinaturas → Assinaturas.</string>
     <string name="paywall_restore_none">Não encontramos compras para esta conta Google.</string>

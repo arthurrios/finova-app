@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Subscriptions (2.0): shows the paywall whenever [com.arthurrios.finova.data.purchases.Entitlements.paywallRequest]
- * asks for it, and the one-time Founder note. Sits once at the app root (MainActivity), so a gate
+ * asks for it. Sits once at the app root (MainActivity), so a gate
  * anywhere only calls `entitlements.requirePlus(...)`.
  */
 @Composable
@@ -81,10 +81,18 @@ fun PaywallHost() {
     val container = context.appContainer
     val entitlements = container.entitlements
     val request by entitlements.paywallRequest.collectAsStateWithLifecycle()
-    val plan by entitlements.state.collectAsStateWithLifecycle()
     request?.let { feature -> PaywallDialog(feature, onClose = entitlements::paywallClosed) }
+}
 
-    // Founders: once per login, say nothing was taken away and Plus is theirs (plan 4a).
+/**
+ * Founders: once per login, say nothing was taken away and Plus is theirs (plan 4a). Placed on the
+ * Dashboard only, so it never covers a sheet, an import or a settings screen.
+ */
+@Composable
+fun FounderNote() {
+    val context = LocalContext.current
+    val container = context.appContainer
+    val plan by container.entitlements.state.collectAsStateWithLifecycle()
     val prefs = remember { context.getSharedPreferences("nituva_entitlements_ui", android.content.Context.MODE_PRIVATE) }
     val uid = container.authRepository.currentUser()?.firebaseUid
     var founderNote by remember { mutableStateOf(false) }
@@ -94,16 +102,20 @@ fun PaywallHost() {
             founderNote = true
         }
     }
-    if (founderNote) {
-        AlertDialog(
-            onDismissRequest = { founderNote = false },
-            icon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = FinovaColors.IconAccent) },
-            title = { Text(stringResource(R.string.founder_title), style = FinovaType.TitleMD, textAlign = TextAlign.Center) },
-            text = { Text(stringResource(R.string.founder_body), style = FinovaType.TextSM) },
-            confirmButton = { TextButton(onClick = { founderNote = false }) { Text(stringResource(R.string.founder_ok), color = FinovaColors.AccentText) } },
-            containerColor = FinovaColors.SheetSurface,
-        )
-    }
+    if (founderNote) FounderNoteDialog(onDismiss = { founderNote = false })
+}
+
+/** The Founder note itself, with no state (the debug screenshot screen shows it too). */
+@Composable
+internal fun FounderNoteDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = FinovaColors.IconAccent) },
+        title = { Text(stringResource(R.string.founder_title), style = FinovaType.TitleMD, textAlign = TextAlign.Center) },
+        text = { Text(stringResource(R.string.founder_body), style = FinovaType.TextSM) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.founder_ok), color = FinovaColors.AccentText) } },
+        containerColor = FinovaColors.SheetSurface,
+    )
 }
 
 @Composable
@@ -133,71 +145,109 @@ private fun PaywallDialog(feature: PaidFeature, onClose: () -> Unit) {
     val limits = entitlements.freeLimits
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(FinovaColors.SheetSurface).statusBarsPadding().navigationBarsPadding()) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(Spacing.S4),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = Spacing.S6, vertical = Spacing.S4)
-                    .padding(top = Spacing.S10),
-            ) {
-                Text(stringResource(R.string.paywall_title_plus), style = FinovaType.TitleLG, color = FinovaColors.Gray700, modifier = Modifier.semantics { heading() })
-                reasonText(feature, limits)?.let { Text(it, style = FinovaType.TextSM, color = FinovaColors.Gray600) }
-                when {
-                    plan.isFounder -> Text(stringResource(R.string.paywall_status_founder), style = FinovaType.TextSMBold, color = FinovaColors.AccentText)
-                    alreadyPlus -> Text(stringResource(R.string.paywall_status_plus), style = FinovaType.TextSMBold, color = FinovaColors.AccentText)
+        PaywallContent(
+            feature = feature,
+            isFounder = plan.isFounder,
+            alreadyPlus = alreadyPlus,
+            hasPaidPlan = plan.tier?.hasPlusFeatures == true,
+            limits = limits,
+            options = options,
+            selected = selected,
+            busy = busy,
+            message = message,
+            onSelect = { selected = it },
+            onBuy = { option ->
+                activity?.let { host ->
+                    val result = container.billing.launch(host, option)
+                    if (result.responseCode != com.android.billingclient.api.BillingClient.BillingResponseCode.OK) message = R.string.paywall_error_buy
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.S3), modifier = Modifier.padding(bottom = Spacing.S2)) {
-                    Feature(Icons.Outlined.Block, R.string.paywall_feature_no_ads)
-                    Feature(Icons.Outlined.Wallet, R.string.paywall_feature_wallets)
-                    Feature(Icons.Outlined.DocumentScanner, R.string.paywall_feature_pdf)
-                    Feature(Icons.Outlined.Category, R.string.paywall_feature_categories)
-                    Feature(Icons.Outlined.BarChart, R.string.paywall_feature_budgets)
-                    Feature(Icons.Outlined.CloudSync, R.string.paywall_feature_sync)
+            },
+            onRestore = {
+                busy = true
+                scope.launch {
+                    entitlements.refreshStore()
+                    busy = false
+                    message = if (entitlements.hasPlus) R.string.paywall_restore_done else R.string.paywall_restore_none
                 }
-                if (!alreadyPlus) {
-                    when (val list = options) {
-                        null -> CircularProgressIndicator(color = FinovaColors.MainMagenta, modifier = Modifier.align(Alignment.CenterHorizontally))
-                        else -> list.forEach { option -> OptionCard(option, option == selected) { selected = option } }
-                    }
-                    selected?.let { option ->
-                        FinovaButton(
-                            text = stringResource(if (option.trialDays != null) R.string.paywall_buy_trial else R.string.paywall_buy),
-                            loading = busy,
-                            onClick = {
-                                val host = activity ?: return@FinovaButton
-                                val result = container.billing.launch(host, option)
-                                if (result.responseCode != com.android.billingclient.api.BillingClient.BillingResponseCode.OK) message = R.string.paywall_error_buy
-                            },
-                        )
-                    }
+            },
+            onManage = { open(context, PlayProducts.manageUrl(context.packageName)) },
+            onClose = onClose,
+        )
+    }
+}
+
+/** The paywall page with no state of its own (the debug screenshot screen shows it with sample prices). */
+@Composable
+internal fun PaywallContent(
+    feature: PaidFeature,
+    isFounder: Boolean,
+    alreadyPlus: Boolean,
+    hasPaidPlan: Boolean,
+    limits: com.arthurrios.finova.domain.purchases.FreeLimits,
+    options: List<PaywallOption>?,
+    selected: PaywallOption?,
+    busy: Boolean,
+    message: Int?,
+    onSelect: (PaywallOption) -> Unit,
+    onBuy: (PaywallOption) -> Unit,
+    onRestore: () -> Unit,
+    onManage: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    Box(Modifier.fillMaxSize().background(FinovaColors.SheetSurface).statusBarsPadding().navigationBarsPadding()) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(Spacing.S4),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Spacing.S6, vertical = Spacing.S4)
+                .padding(top = Spacing.S10),
+        ) {
+            Text(stringResource(R.string.paywall_title_plus), style = FinovaType.TitleLG, color = FinovaColors.Gray700, modifier = Modifier.semantics { heading() })
+            reasonText(feature, limits)?.let { Text(it, style = FinovaType.TextSM, color = FinovaColors.Gray600) }
+            when {
+                isFounder -> Text(stringResource(R.string.paywall_status_founder), style = FinovaType.TextSMBold, color = FinovaColors.AccentText)
+                alreadyPlus -> Text(stringResource(R.string.paywall_status_plus), style = FinovaType.TextSMBold, color = FinovaColors.AccentText)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.S3), modifier = Modifier.padding(bottom = Spacing.S2)) {
+                Feature(Icons.Outlined.Block, R.string.paywall_feature_no_ads)
+                Feature(Icons.Outlined.Wallet, R.string.paywall_feature_wallets)
+                Feature(Icons.Outlined.DocumentScanner, R.string.paywall_feature_pdf)
+                Feature(Icons.Outlined.Category, R.string.paywall_feature_categories)
+                Feature(Icons.Outlined.BarChart, R.string.paywall_feature_budgets)
+                Feature(Icons.Outlined.CloudSync, R.string.paywall_feature_sync)
+            }
+            if (!alreadyPlus) {
+                when (val list = options) {
+                    null -> CircularProgressIndicator(color = FinovaColors.MainMagenta, modifier = Modifier.align(Alignment.CenterHorizontally))
+                    else -> list.forEach { option -> OptionCard(option, option == selected) { onSelect(option) } }
                 }
-                message?.let { Text(stringResource(it), style = FinovaType.TextSM, color = FinovaColors.Gray600, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
-                TextButton(onClick = {
-                    busy = true
-                    scope.launch {
-                        entitlements.refreshStore()
-                        busy = false
-                        message = if (entitlements.hasPlus) R.string.paywall_restore_done else R.string.paywall_restore_none
-                    }
-                }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.paywall_restore), style = FinovaType.TextSMBold, color = FinovaColors.AccentText) }
-                if (plan.tier?.hasPlusFeatures == true) {
-                    TextButton(onClick = { open(context, PlayProducts.manageUrl(context.packageName)) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.paywall_manage), style = FinovaType.TextSMBold, color = FinovaColors.AccentText)
-                    }
-                }
-                Text(stringResource(R.string.paywall_legal_android), style = FinovaType.TextXS, color = FinovaColors.Gray500)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    TextButton(onClick = { open(context, PlayProducts.TERMS_URL) }) { Text(stringResource(R.string.paywall_terms), style = FinovaType.TextXS, color = FinovaColors.AccentText) }
-                    TextButton(onClick = { open(context, PlayProducts.PRIVACY_URL) }) { Text(stringResource(R.string.paywall_privacy), style = FinovaType.TextXS, color = FinovaColors.AccentText) }
+                selected?.let { option ->
+                    FinovaButton(
+                        text = stringResource(if (option.trialDays != null) R.string.paywall_buy_trial else R.string.paywall_buy),
+                        loading = busy,
+                        onClick = { onBuy(option) },
+                    )
                 }
             }
-            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).padding(Spacing.S2)) {
-                Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.paywall_close), tint = FinovaColors.Gray700)
+            message?.let { Text(stringResource(it), style = FinovaType.TextSM, color = FinovaColors.Gray600, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
+            TextButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.paywall_restore), style = FinovaType.TextSMBold, color = FinovaColors.AccentText) }
+            if (hasPaidPlan) {
+                TextButton(onClick = onManage, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.paywall_manage), style = FinovaType.TextSMBold, color = FinovaColors.AccentText)
+                }
             }
+            Text(stringResource(R.string.paywall_legal_android), style = FinovaType.TextXS, color = FinovaColors.Gray500)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                TextButton(onClick = { open(context, PlayProducts.TERMS_URL) }) { Text(stringResource(R.string.paywall_terms), style = FinovaType.TextXS, color = FinovaColors.AccentText) }
+                TextButton(onClick = { open(context, PlayProducts.PRIVACY_URL) }) { Text(stringResource(R.string.paywall_privacy), style = FinovaType.TextXS, color = FinovaColors.AccentText) }
+            }
+        }
+        IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).padding(Spacing.S2)) {
+            Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.paywall_close), tint = FinovaColors.Gray700)
         }
     }
 }

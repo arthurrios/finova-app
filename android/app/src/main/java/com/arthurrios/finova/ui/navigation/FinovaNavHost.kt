@@ -306,6 +306,8 @@ fun FinovaNavHost(
                 if (activeWallet != null && accounts.isNotEmpty() && accounts.none { it.walletUuid == activeWallet }) activeWallet = null
             }
             val walletUuid = activeWallet
+            // Subscriptions (2.0): the one-time Founder note shows here only, never over other screens.
+            com.arthurrios.finova.ui.paywall.FounderNote()
             androidx.compose.foundation.layout.Box {
             DashboardScreen(
                 state.copy(unreadNotifications = unread.count { !it.isRead }),

@@ -34,7 +34,8 @@ data class PaywallOption(
     /** "P1Y", "P1M", or null for the one-time product. */
     val period: String?,
     val trialDays: Int?,
-    internal val details: ProductDetails,
+    /** Null only for the debug screenshot screen's sample options, which never reach Play. */
+    internal val details: ProductDetails?,
     internal val offerToken: String?,
 )
 
@@ -147,7 +148,9 @@ class PlayBillingGateway(context: Context) : BillingGateway {
 
     /** Opens Google Play's purchase sheet. The result comes through [onPurchasesUpdated]. */
     fun launch(activity: Activity, option: PaywallOption): BillingResult {
-        val params = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(option.details)
+        val details = option.details ?: return BillingResult.newBuilder()
+            .setResponseCode(BillingClient.BillingResponseCode.ITEM_UNAVAILABLE).build()
+        val params = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details)
         option.offerToken?.let(params::setOfferToken)
         return client.launchBillingFlow(
             activity,
