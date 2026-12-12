@@ -19,7 +19,15 @@ final class BudgetRepository: BudgetRepositoryProtocol {
     // group silently landed as a personal one. That was invisible while `month_date` was a global
     // primary key (there could only be one row per month anyway); now that a month can hold a
     // personal budget and one per group, dropping the scope collapses them onto the same row.
-    let scope = budget.sharedGroupId
+    // Nil = the active space (a budget set while a group is on screen is the group's).
+    let scope = budget.sharedGroupId ?? db.activeWriteGroupId
+    if scope != nil, scope == db.activeWriteGroupId {
+      if exists(monthDate: budget.monthDate) {
+        try GroupWriteGate.checkBudget(monthDate: budget.monthDate, delete: false)
+      } else {
+        try GroupWriteGate.checkCreate(.budgets)
+      }
+    }
 
     try db.insertBudget(monthDate: budget.monthDate, amount: budget.amount, sharedGroupId: scope)
     markSyncPending(forMonthDate: budget.monthDate, sharedGroupId: scope)
@@ -49,13 +57,24 @@ final class BudgetRepository: BudgetRepositoryProtocol {
     _ entries: [(monthDate: Int, amount: Int)], sharedGroupId: String? = nil, replaceExisting: Bool
   ) throws -> [Int] {
     let existing = Set(fetchBudgets().map(\.monthDate))
+    // The space of these months: the one asked for, else the active one.
+    let sharedGroupId = sharedGroupId ?? db.activeWriteGroupId
+    let scope = LedgerScope(groupId: sharedGroupId, localUid: UIDUserDefaultsManager.shared.currentUserUID)
+    // Family groups (layer 1): every month is checked before the first write.
+    for (monthDate, _) in entries {
+      if existing.contains(monthDate) {
+        if replaceExisting { try GroupWriteGate.checkBudget(monthDate: monthDate, delete: false) }
+      } else {
+        try GroupWriteGate.checkCreate(.budgets)
+      }
+    }
     var written: [Int] = []
     try db.inTransaction {
       for (monthDate, amount) in entries {
         if existing.contains(monthDate) {
           guard replaceExisting else { continue }
-          // `updateBudget` already marks the row 'pending' in the same statement.
-          try db.updateBudget(monthDate: monthDate, amount: amount)
+          // Marks the row 'pending' in the same statement. Only this space's row of the month.
+          try db.updateBudget(monthDate: monthDate, amount: amount, scope: scope)
         } else {
           try db.insertBudget(monthDate: monthDate, amount: amount, sharedGroupId: sharedGroupId)
           // Checked (throwing) on purpose: a failed write here must roll the whole range back too.
@@ -76,35 +95,26 @@ final class BudgetRepository: BudgetRepositoryProtocol {
     return written
   }
 
+  /// Changes the amount of the active space's budget of that month (only that space's row).
   func update(budget: BudgetModel) throws {
-    try db.updateBudget(monthDate: budget.monthDate, amount: budget.amount)
-    db.executeSyncUpdate(
-      "UPDATE Budgets SET sync_status = 'pending' WHERE month_date = ?;",
-      intBindings: [budget.monthDate]
-    )
+    try GroupWriteGate.checkBudget(monthDate: budget.monthDate, delete: false)
+    try db.updateBudget(monthDate: budget.monthDate, amount: budget.amount, scope: .active)
     NotificationCenter.default.post(name: .budgetDataChanged, object: nil)
   }
 
+  /// Deletes the active space's budget of that month with a tombstone. Before, this matched the
+  /// month alone, so it could take a group's budget of the same month with it.
   func delete(monthDate: Int) throws {
-    // Check if synced
-    let ckName = db.fetchSingleString(
-      "SELECT ck_record_id FROM Budgets WHERE month_date = ?;",
-      intBinding: monthDate
-    )
-    if ckName != nil {
-      db.executeSyncUpdate(
-        "UPDATE Budgets SET is_deleted = 1, sync_status = 'pendingDelete' WHERE month_date = ?;",
-        intBindings: [monthDate]
-      )
-    } else {
-      try db.deleteBudget(monthDate: monthDate)
-    }
+    try GroupWriteGate.checkBudget(monthDate: monthDate, delete: true)
+    try db.softDeleteBudget(monthDate: monthDate, scope: .active)
     NotificationCenter.default.post(name: .budgetDataChanged, object: nil)
   }
 
+  /// The budgets of the ACTIVE space (`LedgerScope.active`).
   func fetchBudgets() -> [BudgetModel] {
-    if let uid = UIDUserDefaultsManager.shared.currentUserUID {
-      return (try? db.getBudgets(forUser: uid)) ?? []
+    let scope = LedgerScope.active
+    if scope.localUid != nil || scope.groupId != nil {
+      return (try? db.getBudgets(in: scope)) ?? []
     }
     return (try? db.getBudgets()) ?? []
   }

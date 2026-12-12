@@ -56,7 +56,8 @@ final class StatementNotificationManager {
   private func scheduleUnpaidStatements(userId: String) {
     let cardRepo = CreditCardRepository()
     let statementRepo = StatementRepository()
-    let cards = cardRepo.fetchAllCards(userId: userId)
+    // Personal reminders stay personal whatever space is on screen: a switch must not drop them.
+    let cards = cardRepo.fetchAllCards(userId: userId, scope: LedgerScope(groupId: nil, localUid: userId))
     let now = Date()
 
     for card in cards where !card.isDeleted {

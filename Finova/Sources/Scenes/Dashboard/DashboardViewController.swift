@@ -204,8 +204,8 @@ final class DashboardViewController: UIViewController {
         let monthAnchor = syncedViewModel.monthData[syncedViewModel.selectedIndex].date.monthAnchor
         if isGlobalBudgetViewActive {
             let allocationService = BudgetAllocationService()
-            let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .personal)
-            let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .personal)
+            let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .active)
+            let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .active)
             cell.restoreBudgetViewState(allocations: allocations, summary: summary)
         }
     }
@@ -268,8 +268,8 @@ final class DashboardViewController: UIViewController {
 
                 if shouldShowBudgetView {
                     let allocationService = BudgetAllocationService()
-                    let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .personal)
-                    let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .personal)
+                    let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .active)
+                    let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .active)
 
                     // Restore budget view if not already showing, then refresh
                     if !currentCell.isShowingBudgetView {
@@ -355,8 +355,8 @@ final class DashboardViewController: UIViewController {
                     if shouldShowBudgetView {
                         // Refresh budget view data
                         let allocationService = BudgetAllocationService()
-                        let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .personal)
-                        let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .personal)
+                        let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .active)
+                        let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .active)
 
                         if !cell.isShowingBudgetView {
                             cell.restoreBudgetViewState(allocations: allocations, summary: summary)
@@ -456,8 +456,8 @@ final class DashboardViewController: UIViewController {
                 }
 
                 let monthAnchor = cell.currentMonthAnchor
-                let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .personal)
-                let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .personal)
+                let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .active)
+                let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .active)
 
                 if cell.isShowingBudgetView {
                     // Already showing budget view, just refresh data
@@ -491,8 +491,8 @@ final class DashboardViewController: UIViewController {
 
             if isGlobalBudgetViewActive {
                 // Flip to budget view
-                let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .personal)
-                let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .personal)
+                let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .active)
+                let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .active)
                 cell.flipToBudgetView(allocations: allocations, summary: summary)
             } else {
                 // Flip back to transaction view
@@ -1019,6 +1019,7 @@ final class DashboardViewController: UIViewController {
     }
 
     private func repairMissingStatements() {
+        guard GroupWriteGate.mayGenerateRows() else { return }
         let stmtRepo = StatementRepository()
         let cardRepo = CreditCardRepository()
         let txRepo = TransactionRepository()
@@ -1655,7 +1656,7 @@ extension DashboardViewController: UICollectionViewDataSource {
                     monthAnchor: monthAnchor,
                     // The same expression the cell's own `ledgerScope` is set from, so the history
                     // in the sheet is read from the ledger whose allocations it lists.
-                    ledgerScope: .personal)
+                    ledgerScope: .active)
             }
 
             cell.transactionTableView.dataSource = self
@@ -1686,7 +1687,7 @@ extension DashboardViewController: UICollectionViewDataSource {
 
             cell.monthCard.ledgerService = viewModel.transactionLedger
             // Same scope the card displays, so its budget view can't read a different ledger.
-            cell.ledgerScope = .personal
+            cell.ledgerScope = .active
             // Read the balance live from the synced month data rather than handing over a
             // snapshot: this array is the only cumulative, scope-aware source of finalBalance,
             // and it is refreshed on paths that deliberately skip monthCard.refresh(with:).
@@ -1701,8 +1702,8 @@ extension DashboardViewController: UICollectionViewDataSource {
             // Restore budget view state if global budget view is active
             if isGlobalBudgetViewActive {
                 let allocationService = BudgetAllocationService()
-                let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .personal)
-                let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .personal)
+                let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .active)
+                let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .active)
                 cell.restoreBudgetViewState(allocations: allocations, summary: summary)
             }
             // A reused page was reset to the phone's transaction face; on a wide screen show both
@@ -1745,8 +1746,8 @@ extension DashboardViewController: UICollectionViewDelegate {
         let monthAnchor = syncedViewModel.monthData[indexPath.item].date.monthAnchor
         if isGlobalBudgetViewActive && !monthCell.isShowingBudgetView {
             let allocationService = BudgetAllocationService()
-            let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .personal)
-            let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .personal)
+            let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .active)
+            let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .active)
             monthCell.restoreBudgetViewState(allocations: allocations, summary: summary)
         } else if !isGlobalBudgetViewActive && monthCell.isShowingBudgetView {
             monthCell.flipToTransactionView()
@@ -1899,8 +1900,8 @@ extension DashboardViewController: UIScrollViewDelegate {
                     let monthAnchor = model.date.monthAnchor
                     if isGlobalBudgetViewActive && !firstCell.isShowingBudgetView {
                         let allocationService = BudgetAllocationService()
-                        let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .personal)
-                        let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .personal)
+                        let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .active)
+                        let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .active)
                         firstCell.restoreBudgetViewState(allocations: allocations, summary: summary)
                     } else if !isGlobalBudgetViewActive && firstCell.isShowingBudgetView {
                         firstCell.flipToTransactionView()

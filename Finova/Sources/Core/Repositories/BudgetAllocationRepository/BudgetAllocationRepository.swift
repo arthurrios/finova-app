@@ -123,10 +123,19 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
         return allAllocations.filter { $0.monthDate == monthDate }
     }
 
+    /// The allocations of the ACTIVE space (`LedgerScope.active`).
     func fetchAllAllocations() -> [BudgetAllocation] {
-        let uid = UIDUserDefaultsManager.shared.currentUserUID
-        let models = db.fetchAllBudgetAllocations(userId: uid)
-        return models.map { BudgetAllocation(from: $0) }
+        scopedAllocations().map { BudgetAllocation(from: $0) }
+    }
+
+    /// Every live allocation row of the active space. Series edits, deletes and materializing read
+    /// this, so a series is only ever looked for in the space on screen.
+    private func scopedAllocations() -> [BudgetAllocationModel] {
+        let scope = LedgerScope.active
+        guard scope.localUid != nil || scope.groupId != nil else {
+            return db.fetchAllBudgetAllocations(userId: nil)
+        }
+        return db.fetchAllBudgetAllocations(in: scope)
     }
 
     /// Fix 5a: Fetches only allocations tagged with the given group ID.
@@ -138,17 +147,18 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
     // MARK: - Insert
 
     func insertAllocation(_ model: BudgetAllocationModel) throws -> Int {
+        try GroupWriteGate.checkCreate(.budgets)
         // Check for duplicate (same category and month) WITHIN THE SAME SCOPE.
         //
         // Scope was missing from this predicate, so a group allocation was rejected as a duplicate
         // of the user's personal one for the same category and month — and vice versa. They are
         // separate records in separate ledgers; only a collision inside one ledger is a duplicate.
         // (Same defect family as Budgets' global `month_date` primary key, fixed in Stage 2.)
-        let allModels = db.fetchAllBudgetAllocations(userId: UIDUserDefaultsManager.shared.currentUserUID)
+        let allModels = scopedAllocations()
         if allModels.contains(where: {
             $0.categoryKey == model.categoryKey
                 && $0.monthDate == model.monthDate
-                && ($0.sharedGroupId ?? "") == (model.sharedGroupId ?? "")
+                && ($0.sharedGroupId ?? "") == (model.sharedGroupId ?? db.activeWriteGroupId ?? "")
         }) {
             throw BudgetAllocationError.duplicateAllocation
         }
@@ -210,6 +220,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
         guard let id = model.id else {
             throw BudgetAllocationError.allocationNotFound
         }
+        try GroupWriteGate.checkRows(.allocations, ids: [id], delete: false)
 
         guard db.fetchBudgetAllocation(byId: id) != nil else {
             logError("BudgetAllocationRepository: Could not find allocation with id \(id)")
@@ -222,6 +233,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
     }
 
     func updateRecurringAllocationAndFuture(id: Int, newAmount: Int) throws {
+        try GroupWriteGate.checkRows(.allocations, ids: [id], delete: false)
         guard let allocation = db.fetchBudgetAllocation(byId: id) else {
             logError("BudgetAllocationRepository: Allocation with id \(id) not found for future update")
             throw BudgetAllocationError.allocationNotFound
@@ -231,7 +243,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
         let currentMonthDate = allocation.monthDate
         let now = Int(Date().timeIntervalSince1970)
 
-        let allModels = db.fetchAllBudgetAllocations(userId: UIDUserDefaultsManager.shared.currentUserUID)
+        let allModels = scopedAllocations()
         // One transaction + one UI notification for the whole series (was: a commit and a full
         // main-thread allocation refresh per updated row).
         try performBulk {
@@ -255,6 +267,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
     /// Occurrences after `endMonth` keep their current amount — this is the "this through <month>"
     /// bounded edit.
     func updateRecurringAllocationsThrough(id: Int, newAmount: Int, endMonth: Int) throws {
+        try GroupWriteGate.checkRows(.allocations, ids: [id], delete: false)
         guard let allocation = db.fetchBudgetAllocation(byId: id) else {
             logError("BudgetAllocationRepository: Allocation with id \(id) not found for bounded update")
             throw BudgetAllocationError.allocationNotFound
@@ -264,7 +277,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
         let currentMonthDate = allocation.monthDate
         let now = Int(Date().timeIntervalSince1970)
 
-        let allModels = db.fetchAllBudgetAllocations(userId: UIDUserDefaultsManager.shared.currentUserUID)
+        let allModels = scopedAllocations()
         try performBulk {
             for model in allModels {
                 guard let modelId = model.id else { continue }
@@ -283,6 +296,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
     }
 
     func updateAllRecurringAllocations(id: Int, newAmount: Int) throws {
+        try GroupWriteGate.checkRows(.allocations, ids: [id], delete: false)
         guard let allocation = db.fetchBudgetAllocation(byId: id) else {
             logError("BudgetAllocationRepository: Allocation with id \(id) not found for all update")
             throw BudgetAllocationError.allocationNotFound
@@ -291,7 +305,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
         let keys = seriesKeys(for: allocation, id: id)
         let now = Int(Date().timeIntervalSince1970)
 
-        let allModels = db.fetchAllBudgetAllocations(userId: UIDUserDefaultsManager.shared.currentUserUID)
+        let allModels = scopedAllocations()
         // One transaction + one UI notification for the whole series.
         try performBulk {
             for model in allModels {
@@ -309,6 +323,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
     // MARK: - Delete
 
     func deleteAllocation(id: Int) throws {
+        try GroupWriteGate.checkRows(.allocations, ids: [id], delete: true)
         guard let allocationToDelete = db.fetchBudgetAllocation(byId: id) else {
             logError("BudgetAllocationRepository: Allocation with id \(id) not found for deletion")
             throw BudgetAllocationError.allocationNotFound
@@ -361,6 +376,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
     }
 
     func deleteRecurringAllocationAndFuture(id: Int) throws {
+        try GroupWriteGate.checkRows(.allocations, ids: [id], delete: true)
         guard let allocation = db.fetchBudgetAllocation(byId: id) else {
             logError("BudgetAllocationRepository: Allocation with id \(id) not found for future deletion")
             throw BudgetAllocationError.allocationNotFound
@@ -371,7 +387,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
         let currentMonthDate = allocation.monthDate
         let parentMonth = db.fetchBudgetAllocation(byId: parentId)?.monthDate ?? currentMonthDate
 
-        let allModels = db.fetchAllBudgetAllocations(userId: UIDUserDefaultsManager.shared.currentUserUID)
+        let allModels = scopedAllocations()
         // Whole delete-future operation (deletes + backfill inserts + parent update) as ONE
         // transaction and ONE UI notification.
         try performBulk {
@@ -423,7 +439,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
     /// top-up. Nothing generates on render any more, so this is the only thing that fills a month.
     @discardableResult
     func materializeSeries(parentId: Int, endMonth: Int? = nil) -> Int {
-        let all = db.fetchAllBudgetAllocations(userId: UIDUserDefaultsManager.shared.currentUserUID)
+        let all = scopedAllocations()
         guard let parent = all.first(where: { $0.id == parentId }) else { return 0 }
 
         // A BOUNDED series is one whose parent has already stopped recurring while still owning
@@ -443,8 +459,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
         // SERIES-scoped tombstones. The category-wide key ("<month>|<category>") suppressed a month
         // for that category permanently, so any later series was born with a hole exactly where an
         // older one had been deleted — silently, because the skip was not logged.
-        let tombstonedMonths = db.fetchDeletedAllocationMonthsBySeries(
-            userId: UIDUserDefaultsManager.shared.currentUserUID)[parentId] ?? []
+        let tombstonedMonths = db.fetchDeletedAllocationMonthsBySeries(in: .active)[parentId] ?? []
 
         // Occurrences of THIS series, ascending, for picking the in-effect template.
         let series = all
@@ -520,7 +535,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
     /// top-up; also covers series that arrived from another device.
     @discardableResult
     func materializeAllSeries() -> Int {
-        let all = db.fetchAllBudgetAllocations(userId: UIDUserDefaultsManager.shared.currentUserUID)
+        let all = scopedAllocations()
 
         // Ongoing series (still recurring) AND bounded ones (stopped recurring but still owning
         // children). Bounded series were excluded entirely, so a gap inside one — say, two months a
@@ -541,6 +556,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
     }
 
     func deleteAllRecurringAllocations(id: Int) throws {
+        try GroupWriteGate.checkRows(.allocations, ids: [id], delete: true)
         guard let allocation = db.fetchBudgetAllocation(byId: id) else {
             logError("BudgetAllocationRepository: Allocation with id \(id) not found for all deletion")
             throw BudgetAllocationError.allocationNotFound
@@ -548,7 +564,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
 
         let keys = seriesKeys(for: allocation, id: id)
 
-        let allModels = db.fetchAllBudgetAllocations(userId: UIDUserDefaultsManager.shared.currentUserUID)
+        let allModels = scopedAllocations()
         // One transaction + one UI notification for the whole series.
         try performBulk {
             for model in allModels {

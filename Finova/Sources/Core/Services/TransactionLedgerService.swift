@@ -636,6 +636,9 @@ final class TransactionLedgerService {
 
   /// Clean up any duplicate transactions that might exist from before the fix
   func cleanupDuplicateTransactions() {
+    // Family groups: deleting other members' rows the user did not tap needs the full pull and
+    // the delete-everyone's switch (GroupRules automaticPass).
+    guard GroupWriteGate.mayRunAutomaticPass(.transactions) else { return }
     let allTransactions = transactionRepo.fetchAllTransactions()
     duplicateKeepOrderUuids = transactionRepo.uuidsById()
     defer { duplicateKeepOrderUuids = [:] }

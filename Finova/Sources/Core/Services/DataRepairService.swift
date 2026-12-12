@@ -40,6 +40,11 @@ enum DataRepairService {
     /// silently does harm.
     @discardableResult
     static func repairAll() -> Result {
+        // Every pass below was written for the personal ledger. Run on it even while a group is
+        // on screen; group repairs are automatic passes with their own rules.
+        if ActiveSpace.shared.isGroup {
+            return ActiveSpace.shared.performInPersonalSpace { repairAll() }
+        }
         guard let uid = UIDUserDefaultsManager.shared.currentUserUID else {
             return Result(ran: false, summary: "repair.notSignedIn".localized)
         }

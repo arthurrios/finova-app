@@ -279,12 +279,12 @@ final class ViewControllersFactory: ViewControllersFactoryProtocol {
     ) -> BudgetHistoryViewController {
         guard currency != mainCurrency else {
             let viewModel = BudgetHistoryViewModel(
-                ledgerScope: .personal, filter: .wholeMonth, monthAnchor: monthAnchor)
+                ledgerScope: .active, filter: .wholeMonth, monthAnchor: monthAnchor)
             return BudgetHistoryViewController(viewModel: viewModel, subtitle: "", embedded: true)
         }
         let service = WalletBudgetHistoryService(currency: currency)
         let viewModel = BudgetHistoryViewModel(
-            ledgerScope: .personal, filter: .wholeMonth, monthAnchor: monthAnchor, service: service,
+            ledgerScope: .active, filter: .wholeMonth, monthAnchor: monthAnchor, service: service,
             currencyCode: currency)
         return BudgetHistoryViewController(
             viewModel: viewModel, subtitle: "", embedded: true,

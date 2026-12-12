@@ -11,11 +11,34 @@ final class TransactionRepository: TransactionRepositoryProtocol {
   /// Injectable so tests can point two repositories at two genuinely separate databases.
   /// Production always uses `.shared`.
   private let db: DBHelper
+  /// The space this repository reads and writes. Nil = the ACTIVE space (`ActiveSpace`), read on
+  /// every call, so every screen follows the space switcher. Pinned only by paths that must stay
+  /// in one space whatever is on screen (personal reminders, tests).
+  private let scopeProvider: () -> LedgerScope
 
-  init(db: DBHelper = .shared) { self.db = db }
+  init(db: DBHelper = .shared, scope: LedgerScope? = nil) {
+    self.db = db
+    self.scopeProvider = scope.map { pinned in { pinned } } ?? { .active }
+  }
+
+  /// A repository that always reads the signed-in login's PERSONAL space, whatever is on screen
+  /// (personal reminders: switching to a group must not drop them).
+  static func personal(db: DBHelper = .shared) -> TransactionRepository {
+    let repo = TransactionRepository(db: db, scopeProvider: { .personal })
+    return repo
+  }
+
+  private init(db: DBHelper, scopeProvider: @escaping () -> LedgerScope) {
+    self.db = db
+    self.scopeProvider = scopeProvider
+  }
+
+  /// The space of this call.
+  var scope: LedgerScope { scopeProvider() }
 
   // MARK: - In-Memory Cache
   private static var cachedTransactions: [Transaction]?
+  /// The scope the cached rows were read for (`LedgerScope.cacheKey`).
   private static var cacheUserUID: String?
   /// The database the cached rows came from. The cache is static, so without this a repository on
   /// one database could return rows read from another (for the same uid). Production has only
@@ -55,6 +78,7 @@ final class TransactionRepository: TransactionRepositoryProtocol {
   }
 
   func insertTransaction(_ transaction: TransactionModel) throws {
+    try GroupWriteGate.checkCreate(.transactions)
     Self.invalidateCache()
     try db.insertTransaction(transaction)
     NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
@@ -179,6 +203,9 @@ final class TransactionRepository: TransactionRepositoryProtocol {
   /// atomicity here, so this stays a plain loop until that interaction is untangled.
   func deleteBatch(ids requested: [Int], leaveTombstone: Bool = true) throws {
     guard !requested.isEmpty else { return }
+    // Family groups (layer 1): a member without the delete switch for any of these rows deletes
+    // none of them. Checked before the first write.
+    try GroupWriteGate.checkRows(.transactions, ids: requested, delete: true)
     Self.invalidateCache()
 
     // An income split across wallets takes its parts with it: a part left behind would keep taking
@@ -284,8 +311,9 @@ final class TransactionRepository: TransactionRepositoryProtocol {
         intBindings: [id]
       )
     } else {
-      // Not synced yet: still a tombstone, never a removed row (sync plan step 3b).
-      if leaveTombstone {
+      // Not synced yet: still a tombstone, never a removed row (sync plan step 3b). A group row
+      // is always a tombstone: a removed row can not carry its delete to the other members.
+      if leaveTombstone || GroupWriteGate.isGroupRow(.transactions, id: id) {
         try db.deleteTransaction(id: id)
       } else {
         db.runStatement("DELETE FROM Transactions WHERE id = ?;", [id])
@@ -294,21 +322,22 @@ final class TransactionRepository: TransactionRepositoryProtocol {
   }
 
   func fetchAllTransactions() -> [Transaction] {
-    let currentUID = UIDUserDefaultsManager.shared.currentUserUID
+    let scope = self.scope
+    let key = scope.cacheKey
 
-    if let cached = Self.cachedTransactions, Self.cacheUserUID == currentUID, Self.cacheDB === db {
+    if let cached = Self.cachedTransactions, Self.cacheUserUID == key, Self.cacheDB === db {
       return cached
     }
 
     let transactions: [Transaction]
-    if let uid = currentUID {
-      transactions = (try? db.getTransactions(forUser: uid)) ?? []
+    if scope.localUid != nil || scope.groupId != nil {
+      transactions = (try? db.getTransactions(in: scope)) ?? []
     } else {
       transactions = (try? db.getTransactions()) ?? []
     }
 
     Self.cachedTransactions = transactions
-    Self.cacheUserUID = currentUID
+    Self.cacheUserUID = key
     Self.cacheDB = db
     return transactions
   }
@@ -356,11 +385,13 @@ final class TransactionRepository: TransactionRepositoryProtocol {
   }
 
   func insertTransactionAndGetId(_ transaction: TransactionModel) throws -> Int {
+    try GroupWriteGate.checkCreate(.transactions)
     Self.invalidateCache()
     return try db.insertTransaction(transaction)
   }
 
   func updateTransactionDirectly(_ transaction: TransactionModel) throws {
+    if let id = transaction.data.id { try GroupWriteGate.checkRows(.transactions, ids: [id], delete: false) }
     Self.invalidateCache()
     try db.updateTransaction(transaction)
 
@@ -411,6 +442,7 @@ final class TransactionRepository: TransactionRepositoryProtocol {
   }
 
   func updateTransaction(_ transaction: TransactionModel) throws {
+    if let id = transaction.data.id { try GroupWriteGate.checkRows(.transactions, ids: [id], delete: false) }
     let allTransactions = fetchAllTransactions()
     guard
       let existingTransaction = allTransactions.first(where: { $0.id == transaction.data.id })
@@ -671,6 +703,7 @@ final class TransactionRepository: TransactionRepositoryProtocol {
     amount: Int,
     date: Date
   ) throws {
+    try GroupWriteGate.checkRows(.transactions, ids: [id], delete: false)
     Self.invalidateCache()
     let updatedTransaction = TransactionModel(
       id: id,
@@ -704,6 +737,7 @@ final class TransactionRepository: TransactionRepositoryProtocol {
   }
 
   func deleteTransactionAndRelated(id: Int) throws {
+    try GroupWriteGate.checkRows(.transactions, ids: [id], delete: true)
     let allTransactions = fetchAllTransactions()
     guard let transaction = allTransactions.first(where: { $0.id == id }) else {
       throw TransactionError.transactionNotFound
@@ -725,6 +759,7 @@ final class TransactionRepository: TransactionRepositoryProtocol {
   }
 
   func deleteTransactionWithOption(id: Int, option: RecurringCleanupOption) throws {
+    try GroupWriteGate.checkRows(.transactions, ids: [id], delete: true)
     let transaction = fetchAllTransactions().first { $0.id == id }
 
     guard let transaction = transaction else {

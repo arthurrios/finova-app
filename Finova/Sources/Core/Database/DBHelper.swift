@@ -249,6 +249,15 @@ class DBHelper {
         // A deleted budget for this month is a tombstone that still holds the month's unique key,
         // so setting the month again brings that row back instead of inserting a second one.
         let nowSeconds = Int(Date().timeIntervalSince1970)
+        // A group has ONE budget per month, whoever set it: an existing row of the month (live or
+        // a tombstone, any member's) takes the new amount, and a new one gets the group's uuid.
+        if let groupId = sharedGroupId, !groupId.isEmpty {
+            let updated = runStatement("""
+                UPDATE Budgets SET amount = ?, is_deleted = 0, sync_status = 'pending', updated_at = ?, ck_modified_at = ?
+                 WHERE month_date = ? AND shared_group_id = ?;
+                """, [amount, nowSeconds, nowSeconds, monthDate, groupId])
+            if updated && lastChangeCount > 0 { return }
+        }
         let revived = runStatement("""
             UPDATE Budgets SET amount = ?, is_deleted = 0, sync_status = 'pending', updated_at = ?, ck_modified_at = ?
              WHERE month_date = ? AND COALESCE(user_id, '') = ? AND COALESCE(shared_group_id, '') = ?
@@ -286,8 +295,9 @@ class DBHelper {
         } else {
             sqlite3_bind_null(statement, 7)
         }
+        let isGroup = !(sharedGroupId ?? "").isEmpty
         let derivedUuid = DeterministicIdentity.budget(
-            userId: uid ?? "", sharedGroupId: sharedGroupId ?? "", monthDate: monthDate)
+            userId: isGroup ? "" : (uid ?? ""), sharedGroupId: sharedGroupId ?? "", monthDate: monthDate)
         // The derived uuid is held only if another month got it (a row keyed before the month key
         // was zone-stable). The save must still work: this month then keeps a random uuid.
         let uuid = uuidIsHeld(derivedUuid, in: "Budgets") ? UUID().uuidString : derivedUuid
@@ -296,6 +306,32 @@ class DBHelper {
         guard sqlite3_step(statement) == SQLITE_DONE else {
             let msg = String(cString: sqlite3_errmsg(db))
             throw DBError.stepFailed(message: msg)
+        }
+    }
+
+    /// Sets the amount of one month's budget in one space. Personal: this login's untagged row.
+    /// Group: the group's row of the month, whoever set it.
+    func updateBudget(monthDate: Int, amount: Int, scope: LedgerScope) throws {
+        guard isInitialized else { return }
+        let filter = scope.sqlFilter()
+        let now = Int(Date().timeIntervalSince1970)
+        guard runStatement("""
+            UPDATE Budgets SET amount = ?, sync_status = 'pending', ck_modified_at = ?, updated_at = ?
+             WHERE month_date = ? AND \(filter.sql) AND (is_deleted IS NULL OR is_deleted = 0);
+            """, [amount, now, now, monthDate] + filter.bindings) else {
+            throw DBError.stepFailed(message: String(cString: sqlite3_errmsg(db)))
+        }
+    }
+
+    /// Deletes one month's budget in one space with a tombstone (`is_deleted = 1`).
+    func softDeleteBudget(monthDate: Int, scope: LedgerScope) throws {
+        guard isInitialized else { return }
+        let filter = scope.sqlFilter()
+        guard runStatement("""
+            UPDATE Budgets SET is_deleted = 1, sync_status = 'pending', updated_at = ?
+             WHERE month_date = ? AND \(filter.sql) AND (is_deleted IS NULL OR is_deleted = 0);
+            """, [Int(Date().timeIntervalSince1970), monthDate] + filter.bindings) else {
+            throw DBError.stepFailed(message: String(cString: sqlite3_errmsg(db)))
         }
     }
 
@@ -576,9 +612,10 @@ class DBHelper {
               series_period,
               fx_currency, fx_amount, fx_rate_micros, fx_rate_date, fx_locked_at,
               fx_entry_rate_micros, fx_entry_rate_date, fx_is_received, fx_rate_source, fx_fee_bps,
-              fx_spread_micros
+              fx_spread_micros,
+              shared_group_id
               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
       """
         
         var statement: OpaquePointer?
@@ -683,6 +720,12 @@ class DBHelper {
         // Foreign-currency income: bound here so a recurring occurrence copied from a foreign
         // template keeps its currency without every generation site knowing the columns.
         bindForeign(transaction.data.foreign, to: statement, from: 23)
+        // Family groups: a row made while a group is the active space belongs to that group.
+        if let groupId = activeWriteGroupId {
+            sqlite3_bind_text(statement, 34, groupId, -1, SQLITE_TRANSIENT)
+        } else {
+            sqlite3_bind_null(statement, 34)
+        }
 
         guard sqlite3_step(statement) == SQLITE_DONE else {
             let msg = String(cString: sqlite3_errmsg(db))
@@ -1623,8 +1666,9 @@ class DBHelper {
         let query = """
         INSERT INTO CreditCards (
           name, last_four_digits, card_brand, closing_day, due_day,
-          credit_limit, card_color, user_id, is_deleted, is_default, created_at, updated_at, ck_modified_at, created_by_uid
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?);
+          credit_limit, card_color, user_id, is_deleted, is_default, created_at, updated_at, ck_modified_at, created_by_uid,
+          shared_group_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?);
         """
 
         var statement: OpaquePointer?
@@ -1653,6 +1697,11 @@ class DBHelper {
         sqlite3_bind_int64(statement, 11, now)
         sqlite3_bind_int64(statement, 12, now)
         sqlite3_bind_text(statement, 13, userId, -1, SQLITE_TRANSIENT)
+        if let groupId = activeWriteGroupId {
+            sqlite3_bind_text(statement, 14, groupId, -1, SQLITE_TRANSIENT)
+        } else {
+            sqlite3_bind_null(statement, 14)
+        }
 
         guard sqlite3_step(statement) == SQLITE_DONE else {
             let msg = String(cString: sqlite3_errmsg(db))
@@ -1667,13 +1716,20 @@ class DBHelper {
     /// `updateFromCloud` then NULLed the column on every device — defeating
     /// `mayPushDeleteForGroupRecord` and letting any group member delete the owner's cards.
     func getCreditCards(userId: String) throws -> [(id: Int, name: String, lastFourDigits: String, cardBrand: String, closingDay: Int, dueDay: Int, creditLimit: Int?, cardColor: String, isDeleted: Bool, isDefault: Bool, createdAt: Int, updatedAt: Int, sharedGroupId: String?, createdByUid: String?)] {
+        try getCreditCards(in: LedgerScope(groupId: nil, localUid: userId))
+    }
+
+    /// The live cards of one space (`LedgerScope.sqlFilter`). Personal no longer lists a card
+    /// tagged to a group.
+    func getCreditCards(in scope: LedgerScope) throws -> [(id: Int, name: String, lastFourDigits: String, cardBrand: String, closingDay: Int, dueDay: Int, creditLimit: Int?, cardColor: String, isDeleted: Bool, isDefault: Bool, createdAt: Int, updatedAt: Int, sharedGroupId: String?, createdByUid: String?)] {
         guard isInitialized else { return [] }
+        let filter = scope.sqlFilter()
 
         let query = """
         SELECT id, name, last_four_digits, card_brand, closing_day, due_day,
                credit_limit, card_color, is_deleted, is_default, created_at, updated_at, shared_group_id,
                created_by_uid
-        FROM CreditCards WHERE user_id = ? AND is_deleted = 0
+        FROM CreditCards WHERE \(filter.sql) AND is_deleted = 0
         ORDER BY created_at DESC;
         """
 
@@ -1683,7 +1739,9 @@ class DBHelper {
             throw DBError.prepareFailed(message: msg)
         }
         defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, userId, -1, SQLITE_TRANSIENT)
+        for (i, text) in filter.bindings.enumerated() {
+            sqlite3_bind_text(statement, Int32(i + 1), text, -1, SQLITE_TRANSIENT)
+        }
 
         var results: [(id: Int, name: String, lastFourDigits: String, cardBrand: String, closingDay: Int, dueDay: Int, creditLimit: Int?, cardColor: String, isDeleted: Bool, isDefault: Bool, createdAt: Int, updatedAt: Int, sharedGroupId: String?, createdByUid: String?)] = []
 
@@ -1856,8 +1914,10 @@ class DBHelper {
         guard isInitialized else { return 0 }
         let query = """
         INSERT INTO CreditCardStatements (
-          credit_card_id, closing_date, due_date, total_amount, is_paid, user_id, created_at, updated_at, ck_modified_at, created_by_uid
-        ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?);
+          credit_card_id, closing_date, due_date, total_amount, is_paid, user_id, created_at, updated_at, ck_modified_at, created_by_uid,
+          shared_group_id
+        ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?,
+                  (SELECT c.shared_group_id FROM CreditCards c WHERE c.id = ?1));
         """
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, query, -1, &statement, nil) == SQLITE_OK else {
@@ -3323,7 +3383,7 @@ class DBHelper {
         // 1. Series heads with a dead pointer of their own.
         let heads = queryRows("""
             SELECT c.id AS id FROM Transactions c
-             WHERE \(live) AND c.user_id IS ? AND \(dangling)
+             WHERE \(live) AND c.user_id IS ? AND c.shared_group_id IS NULL AND \(dangling)
                AND EXISTS (SELECT 1 FROM Transactions k WHERE k.parent_transaction_id = c.id AND k.id <> c.id
                              AND (k.is_deleted IS NULL OR k.is_deleted = 0));
             """, [userId]).compactMap { $0["id"] as? Int }
@@ -3342,7 +3402,7 @@ class DBHelper {
                    AND \(day("p")) = \(day("c")) AND \(start("p")) <= \(start("c"))
                  ORDER BY \(start("p")) DESC LIMIT 1) AS pid
               FROM Transactions c
-             WHERE \(live) AND c.user_id IS ? AND \(dangling) AND c.installment_number IS NULL;
+             WHERE \(live) AND c.user_id IS ? AND c.shared_group_id IS NULL AND \(dangling) AND c.installment_number IS NULL;
             """, [userId])
         // Only into a month the series does not fill yet. RecurringDuplicateCleanup keeps ONE live row
         // per (series, month) and removes the others, so adopting into a filled month deletes a real
@@ -3378,7 +3438,7 @@ class DBHelper {
         // 3. The rest become one-off rows.
         let rest = queryRows("""
             SELECT c.id AS id FROM Transactions c
-             WHERE \(live) AND c.user_id IS ? AND \(dangling) AND c.installment_number IS NULL;
+             WHERE \(live) AND c.user_id IS ? AND c.shared_group_id IS NULL AND \(dangling) AND c.installment_number IS NULL;
             """, [userId]).compactMap { $0["id"] as? Int }
         for id in rest {
             runStatement("UPDATE Transactions SET parent_transaction_id = NULL, is_recurring = 0 WHERE id = ?;", [id])
@@ -4199,7 +4259,14 @@ class DBHelper {
     // MARK: - User-Filtered Queries
 
     func getTransactions(forUser uid: String) throws -> [Transaction] {
+        try getTransactions(in: LedgerScope(groupId: nil, localUid: uid))
+    }
+
+    /// The live transactions of one space (`LedgerScope.sqlFilter`): personal = this login's
+    /// untagged rows; group = the group's rows, every member's.
+    func getTransactions(in scope: LedgerScope) throws -> [Transaction] {
         guard isInitialized else { return [] }
+        let filter = scope.sqlFilter()
 
         // Personal scope means shared_group_id IS NULL. Filtering on `user_id` alone returned rows
         // tagged to a group as well, so the personal view showed group records — and, symmetrically,
@@ -4214,20 +4281,28 @@ class DBHelper {
                  credit_card_id, statement_id, is_credit_card_statement, created_by_uid,
                  business_day_rule, unadjusted_date, series_period
           FROM Transactions
-          WHERE user_id = ? AND shared_group_id IS NULL
+          WHERE \(filter.sql)
             AND (is_deleted IS NULL OR is_deleted = 0);
           """
 
-        return try executeTransactionQueryPublicText(query, textBindings: [uid])
+        return try executeTransactionQueryPublicText(query, textBindings: filter.bindings)
     }
 
     func getBudgets(forUser uid: String) throws -> [BudgetModel] {
+        try getBudgets(in: LedgerScope(groupId: nil, localUid: uid))
+    }
+
+    /// The live main-currency budgets of one space. In a group every member's rows count: the
+    /// group has one budget per month (`DeterministicIdentity.budget` with no user in a group).
+    func getBudgets(in scope: LedgerScope) throws -> [BudgetModel] {
         guard isInitialized else { return [] }
+        let filter = scope.sqlFilter()
 
         let query = """
-            SELECT month_date, amount FROM Budgets
-            WHERE user_id = ? AND shared_group_id IS NULL
-              AND (is_deleted IS NULL OR is_deleted = 0);
+            SELECT month_date, amount, shared_group_id FROM Budgets
+            WHERE \(filter.sql)
+              AND (is_deleted IS NULL OR is_deleted = 0)
+            ORDER BY month_date, updated_at DESC;
             """
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, query, -1, &statement, nil) == SQLITE_OK else {
@@ -4235,13 +4310,18 @@ class DBHelper {
             throw DBError.prepareFailed(message: msg)
         }
         defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, uid, -1, SQLITE_TRANSIENT)
+        for (i, text) in filter.bindings.enumerated() {
+            sqlite3_bind_text(statement, Int32(i + 1), text, -1, SQLITE_TRANSIENT)
+        }
 
         var results: [BudgetModel] = []
+        var seen = Set<Int>()
         while sqlite3_step(statement) == SQLITE_ROW {
             let monthDate = Int(sqlite3_column_int64(statement, 0))
             let amount = Int(sqlite3_column_int64(statement, 1))
-            results.append(BudgetModel(monthDate: monthDate, amount: amount))
+            // A group month set by two members before they synced: the newest one shows.
+            guard seen.insert(monthDate).inserted else { continue }
+            results.append(BudgetModel(monthDate: monthDate, amount: amount, sharedGroupId: scope.groupId))
         }
         return results
     }
@@ -5020,7 +5100,7 @@ class DBHelper {
         } else {
             sqlite3_bind_null(statement, 6)
         }
-        if let groupId = model.sharedGroupId {
+        if let groupId = model.sharedGroupId ?? activeWriteGroupId {
             sqlite3_bind_text(statement, 7, groupId, -1, SQLITE_TRANSIENT)
         } else {
             sqlite3_bind_null(statement, 7)
@@ -5039,29 +5119,29 @@ class DBHelper {
     }
 
     func fetchAllBudgetAllocations(userId: String?) -> [BudgetAllocationModel] {
+        guard let userId else { return fetchAllBudgetAllocations(scopeFilter: nil) }
+        return fetchAllBudgetAllocations(in: LedgerScope(groupId: nil, localUid: userId))
+    }
+
+    /// The live allocations of one space (`LedgerScope.sqlFilter`).
+    func fetchAllBudgetAllocations(in scope: LedgerScope) -> [BudgetAllocationModel] {
+        fetchAllBudgetAllocations(scopeFilter: scope.sqlFilter())
+    }
+
+    private func fetchAllBudgetAllocations(scopeFilter filter: (sql: String, bindings: [String])?) -> [BudgetAllocationModel] {
         guard isInitialized else { return [] }
-        let query: String
-        if userId != nil {
-            query = """
-                SELECT id, month_date, category_key, allocated_amount, is_recurring,
-                       parent_allocation_id, shared_group_id
-                FROM BudgetAllocations
-                WHERE user_id = ? AND shared_group_id IS NULL
-                  AND (is_deleted IS NULL OR is_deleted = 0);
-                """
-        } else {
-            query = """
-                SELECT id, month_date, category_key, allocated_amount, is_recurring,
-                       parent_allocation_id, shared_group_id
-                FROM BudgetAllocations WHERE (is_deleted IS NULL OR is_deleted = 0);
-                """
-        }
+        let query = """
+            SELECT id, month_date, category_key, allocated_amount, is_recurring,
+                   parent_allocation_id, shared_group_id
+            FROM BudgetAllocations
+            WHERE \(filter.map { $0.sql + " AND" } ?? "") (is_deleted IS NULL OR is_deleted = 0);
+            """
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, query, -1, &statement, nil) == SQLITE_OK else { return [] }
         defer { sqlite3_finalize(statement) }
 
-        if let uid = userId {
-            sqlite3_bind_text(statement, 1, uid, -1, SQLITE_TRANSIENT)
+        for (i, text) in (filter?.bindings ?? []).enumerated() {
+            sqlite3_bind_text(statement, Int32(i + 1), text, -1, SQLITE_TRANSIENT)
         }
 
         var results: [BudgetAllocationModel] = []
@@ -5102,18 +5182,23 @@ class DBHelper {
     /// re-materializing an EXISTING series still honours its own deletions, which is the invariant
     /// that actually matters (never resurrect what the user removed).
     func fetchDeletedAllocationMonthsBySeries(userId: String?) -> [Int: Set<Int>] {
+        fetchDeletedAllocationMonthsBySeries(
+            filter: userId.map { ("user_id = ?", [$0]) })
+    }
+
+    /// Tombstoned allocation months of one space, by series.
+    func fetchDeletedAllocationMonthsBySeries(in scope: LedgerScope) -> [Int: Set<Int>] {
+        fetchDeletedAllocationMonthsBySeries(filter: scope.sqlFilter())
+    }
+
+    private func fetchDeletedAllocationMonthsBySeries(filter: (sql: String, bindings: [String])?) -> [Int: Set<Int>] {
         guard isInitialized else { return [:] }
-        let query: String
-        if userId != nil {
-            query = "SELECT COALESCE(parent_allocation_id, id), month_date FROM BudgetAllocations WHERE user_id = ? AND is_deleted = 1;"
-        } else {
-            query = "SELECT COALESCE(parent_allocation_id, id), month_date FROM BudgetAllocations WHERE is_deleted = 1;"
-        }
+        let query = "SELECT COALESCE(parent_allocation_id, id), month_date FROM BudgetAllocations WHERE \(filter.map { $0.sql + " AND" } ?? "") is_deleted = 1;"
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, query, -1, &statement, nil) == SQLITE_OK else { return [:] }
         defer { sqlite3_finalize(statement) }
-        if let uid = userId {
-            sqlite3_bind_text(statement, 1, uid, -1, SQLITE_TRANSIENT)
+        for (i, text) in (filter?.bindings ?? []).enumerated() {
+            sqlite3_bind_text(statement, Int32(i + 1), text, -1, SQLITE_TRANSIENT)
         }
         var result: [Int: Set<Int>] = [:]
         while sqlite3_step(statement) == SQLITE_ROW {
@@ -5513,10 +5598,10 @@ class DBHelper {
             SELECT DISTINCT t.parent_transaction_id, t.title
             FROM Transactions t
             WHERE t.parent_transaction_id IS NOT NULL
-              AND t.user_id = ?
+              AND t.user_id = ? AND t.shared_group_id IS NULL
               AND (t.is_deleted IS NULL OR t.is_deleted = 0)
               AND t.parent_transaction_id NOT IN (
-                SELECT id FROM Transactions WHERE (is_deleted IS NULL OR is_deleted = 0) AND user_id = ?
+                SELECT id FROM Transactions WHERE (is_deleted IS NULL OR is_deleted = 0) AND user_id = ? AND shared_group_id IS NULL
               );
             """
 
@@ -5527,7 +5612,7 @@ class DBHelper {
             FROM Transactions t
             JOIN Transactions p ON p.id = t.parent_transaction_id
             WHERE t.parent_transaction_id IS NOT NULL
-              AND t.user_id = ?
+              AND t.user_id = ? AND t.shared_group_id IS NULL
               AND (t.is_deleted IS NULL OR t.is_deleted = 0)
               AND (p.is_deleted IS NULL OR p.is_deleted = 0)
               AND p.title != t.title;
@@ -5567,7 +5652,7 @@ class DBHelper {
             let findParentQuery = """
                 SELECT id FROM Transactions
                 WHERE title = ? AND is_recurring = 1
-                  AND user_id = ?
+                  AND user_id = ? AND shared_group_id IS NULL
                   AND (is_deleted IS NULL OR is_deleted = 0)
                   AND (parent_transaction_id IS NULL OR parent_transaction_id = id)
                 LIMIT 1;
@@ -5588,7 +5673,7 @@ class DBHelper {
             guard correctParentId != group.oldParentId else { continue }
 
             // Remap orphaned instances to the correct parent (mixed int+text bindings, scoped to user)
-            let updateQuery = "UPDATE Transactions SET parent_transaction_id = ? WHERE parent_transaction_id = ? AND title = ? AND user_id = ? AND (is_deleted IS NULL OR is_deleted = 0);"
+            let updateQuery = "UPDATE Transactions SET parent_transaction_id = ? WHERE parent_transaction_id = ? AND title = ? AND user_id = ? AND shared_group_id IS NULL AND (is_deleted IS NULL OR is_deleted = 0);"
             var updateStmt: OpaquePointer?
             if sqlite3_prepare_v2(db, updateQuery, -1, &updateStmt, nil) == SQLITE_OK {
                 sqlite3_bind_int64(updateStmt, 1, Int64(correctParentId))
@@ -5631,13 +5716,13 @@ class DBHelper {
             UPDATE Transactions SET is_deleted = 1, sync_status = 'pendingDelete'
             WHERE (is_deleted IS NULL OR is_deleted = 0)
               AND parent_transaction_id IS NOT NULL
-              AND user_id = ?
+              AND user_id = ? AND shared_group_id IS NULL
               AND ck_record_id IS NOT NULL
               AND id NOT IN (
                 SELECT MIN(id) FROM Transactions
                 WHERE (is_deleted IS NULL OR is_deleted = 0)
                   AND parent_transaction_id IS NOT NULL
-                  AND user_id = ?
+                  AND user_id = ? AND shared_group_id IS NULL
                 GROUP BY user_id, title, budget_month_date
               );
             """
@@ -5648,14 +5733,14 @@ class DBHelper {
             UPDATE Transactions SET is_deleted = 1, sync_status = 'pendingDelete'
             WHERE (is_deleted IS NULL OR is_deleted = 0)
               AND is_recurring = 1
-              AND user_id = ?
+              AND user_id = ? AND shared_group_id IS NULL
               AND ck_record_id IS NOT NULL
               AND (parent_transaction_id IS NULL OR parent_transaction_id = id)
               AND id NOT IN (
                 SELECT MIN(id) FROM Transactions
                 WHERE (is_deleted IS NULL OR is_deleted = 0)
                   AND is_recurring = 1
-                  AND user_id = ?
+                  AND user_id = ? AND shared_group_id IS NULL
                   AND (parent_transaction_id IS NULL OR parent_transaction_id = id)
                 GROUP BY user_id, title, budget_month_date
               );
@@ -5683,7 +5768,7 @@ class DBHelper {
             FROM Transactions
             WHERE (is_deleted IS NULL OR is_deleted = 0)
               AND parent_transaction_id IS NOT NULL
-              AND user_id = ?
+              AND user_id = ? AND shared_group_id IS NULL
             GROUP BY title, budget_month_date
             HAVING cnt > 1;
             """

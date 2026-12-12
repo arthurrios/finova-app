@@ -23,7 +23,7 @@ final class MonthlyNotificationManager {
   private static let fallbackPrefix = "monthly_fallback_"
 
   init(
-    transactionRepo: TransactionRepository = TransactionRepository(),
+    transactionRepo: TransactionRepository = .personal(),
     budgetRepo: BudgetRepository = BudgetRepository()
   ) {
     self.transactionRepo = transactionRepo

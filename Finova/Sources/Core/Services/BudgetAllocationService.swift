@@ -773,7 +773,7 @@ final class BudgetAllocationService {
     func materializeAllSeries(completion: ((Int) -> Void)? = nil) {
         Self.materializationQueue.async { [self] in
             // Same rule as the transaction pass — see LegacySyncState.
-            guard LegacySyncState.canRunHydratedOnlyPasses else {
+            guard LegacySyncState.canRunHydratedOnlyPasses, GroupWriteGate.mayGenerateRows() else {
                 completion?(0)
                 return
             }

@@ -101,8 +101,11 @@ final class DashboardViewModel {
       // broken, so a healthy ledger costs one query and marks nothing pending — which is what keeps
       // this safe to run on every load (see the note in `loadMonthlyCards`). Runs first so
       // generation does not fill a "gap" that is really a row sitting in the wrong month.
-      let removed = RecurringDuplicateCleanup.sweepIfDirty(repository: self.transactionRepo)
-      if removed > 0 { self.transactionLedger.invalidateCache() }
+      // In a group the sweep deletes rows: an automatic pass (full pull + delete-everyone's).
+      if GroupWriteGate.mayRunAutomaticPass(.transactions) {
+        let removed = RecurringDuplicateCleanup.sweepIfDirty(repository: self.transactionRepo)
+        if removed > 0 { self.transactionLedger.invalidateCache() }
+      }
 
       // Both passes walk every recurring PARENT and fill that parent's own start month through the
       // horizon. Deliberately not a window of months: a series older than the window would keep

@@ -56,7 +56,7 @@ final class BudgetAllocationDetailsViewModel {
         transactionRepository: TransactionRepositoryProtocol = TransactionRepository(),
         allocationRepository: BudgetAllocationRepositoryProtocol = BudgetAllocationRepository(),
         allocationService: BudgetAllocationService = BudgetAllocationService(),
-        ledgerScope: LedgerScope = .personal
+        ledgerScope: LedgerScope = .active
     ) {
         self.mode = .allocated(allocation)
         self.allocation = allocation
@@ -73,7 +73,7 @@ final class BudgetAllocationDetailsViewModel {
         transactionRepository: TransactionRepositoryProtocol = TransactionRepository(),
         allocationRepository: BudgetAllocationRepositoryProtocol = BudgetAllocationRepository(),
         allocationService: BudgetAllocationService = BudgetAllocationService(),
-        ledgerScope: LedgerScope = .personal
+        ledgerScope: LedgerScope = .active
     ) {
         self.mode = .unallocated(unallocatedSpending)
         self.allocation = nil

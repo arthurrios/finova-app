@@ -244,7 +244,7 @@ class MonthCarouselCell: UICollectionViewCell {
     /// `monthCard.dataContext`, so the cell reads allocations from the same scope it displays
     /// transactions for. Cells are reused, so this must be set on every configure — the default is
     /// personal, which is also the correct fallback for a cell that has not been configured yet.
-    var ledgerScope: LedgerScope = .personal
+    var ledgerScope: LedgerScope = .active
 
     /// Resolves the displayed month's ledger row on demand, for the budget card's projected
     /// balance. Deliberately pull-based rather than a stored snapshot: while the budget face is

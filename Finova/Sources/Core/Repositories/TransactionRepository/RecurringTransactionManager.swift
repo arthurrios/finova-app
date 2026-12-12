@@ -171,6 +171,11 @@ final class RecurringTransactionManager {
         completion?(0)
         return
       }
+      // Family groups: no generated row in a group before its first full pull.
+      guard GroupWriteGate.mayGenerateRows() else {
+        completion?(0)
+        return
+      }
 
       let all = self.transactionRepo.fetchAllTransactions()
       let parents = all.filter {

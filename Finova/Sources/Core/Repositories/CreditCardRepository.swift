@@ -13,6 +13,8 @@ class CreditCardRepository {
     init(db: DBHelper = .shared) { self.db = db }
 
     func insertCard(_ card: CreditCard) -> Int? {
+        // Layer 1: a new card in a group needs the create switch. Joins the active space.
+        guard GroupWriteGate.allows(.create(.cards)) else { return nil }
         do {
             let id = try db.insertCreditCard(
                 name: card.name,
@@ -39,9 +41,11 @@ class CreditCardRepository {
         }
     }
 
-    func fetchAllCards(userId: String) -> [CreditCard] {
+    /// The cards of the ACTIVE space for this login (`LedgerScope.active`), or of `scope` when given.
+    func fetchAllCards(userId: String, scope: LedgerScope? = nil) -> [CreditCard] {
         do {
-            let rows = try db.getCreditCards(userId: userId)
+            let scope = scope ?? LedgerScope(groupId: ActiveSpace.shared.groupId, localUid: userId)
+            let rows = try db.getCreditCards(in: scope)
             return rows.map { row in
                 var card = CreditCard(
                     id: row.id,
@@ -95,6 +99,7 @@ class CreditCardRepository {
 
     func updateCard(_ card: CreditCard) -> Bool {
         guard let id = card.id else { return false }
+        guard GroupWriteGate.decideRow(.cards, id: id, delete: false).isAllowed else { return false }
         do {
             try db.updateCreditCard(
                 id: id, name: card.name, lastFourDigits: card.lastFourDigits,
@@ -125,6 +130,8 @@ class CreditCardRepository {
     }
 
     func deleteCard(id: Int) -> Bool {
+        // A group card is a tombstone like every card (`softDeleteCreditCard`), and needs the switch.
+        guard GroupWriteGate.decideRow(.cards, id: id, delete: true).isAllowed else { return false }
         do {
             // Cancel due/pay reminders for every one of this card's statements before the card
             // (and its statements) are soft-deleted — otherwise they keep firing for a card that

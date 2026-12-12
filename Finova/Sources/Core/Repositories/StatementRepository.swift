@@ -13,6 +13,14 @@ class StatementRepository {
     init(db: DBHelper = .shared) { self.db = db }
 
     func insertStatement(_ stmt: CreditCardStatement) -> Int? {
+        // A statement joins its card's space. The app makes statements: in a group only after the
+        // group's first full pull (no generated rows before it).
+        if let groupId = db.queryRows("SELECT shared_group_id FROM CreditCards WHERE id = ?;",
+                                      [stmt.creditCardId]).first?["shared_group_id"] as? String,
+           !GroupWriteGate.decide(.generateRows, groupId: groupId).isAllowed {
+            logWarning("[Groups] Statement not made: group \(groupId.prefix(8)) is not hydrated")
+            return nil
+        }
         do {
             let id = try db.insertStatement(
                 creditCardId: stmt.creditCardId,
@@ -81,6 +89,11 @@ class StatementRepository {
     }
 
     func deleteStatement(statementId: Int) -> Bool {
+        // In a group the app removes an emptied statement only as an automatic pass (full pull done
+        // and the delete-everyone's switch for cards).
+        if GroupWriteGate.isGroupRow(.statements, id: statementId), !GroupWriteGate.mayRunAutomaticPass(.cards) {
+            return false
+        }
         let ckName = fetchCKRecordName(for: statementId)
         if ckName != nil {
             db.executeSyncUpdate(
@@ -133,6 +146,7 @@ class StatementRepository {
     }
 
     func updateDates(statementId: Int, closingDate: Date, dueDate: Date, isDatesOverridden: Bool = false) -> Bool {
+        guard GroupWriteGate.decideRow(.statements, id: statementId, delete: false).isAllowed else { return false }
         do {
             try db.updateStatementDates(
                 statementId: statementId,
@@ -153,6 +167,7 @@ class StatementRepository {
     }
 
     func markAsPaid(statementId: Int, paidAmount: Int?, paidDate: Date) -> Bool {
+        guard GroupWriteGate.decideRow(.statements, id: statementId, delete: false).isAllowed else { return false }
         do {
             try db.markStatementAsPaid(
                 statementId: statementId,
@@ -177,6 +192,7 @@ class StatementRepository {
 
     /// Reopens a paid statement. The undo half of `markAsPaid`.
     func markAsUnpaid(statementId: Int) -> Bool {
+        guard GroupWriteGate.decideRow(.statements, id: statementId, delete: false).isAllowed else { return false }
         do {
             try db.markStatementAsUnpaid(statementId: statementId)
             db.executeSyncUpdate(
