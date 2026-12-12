@@ -55,9 +55,19 @@ struct GroupRunChanges {
 }
 
 final class GroupSyncController {
-    static let defaultBackend: GroupCloudBackend = CloudKitGroupBackend()
+    static let defaultBackend: GroupCloudBackend = {
+        #if DEBUG || DEMO
+        // Screenshot demo on a simulator with no iCloud (`-GroupsDemo`, never in Release).
+        if GroupsDemo.isOn { return GroupsDemo.backend }
+        #endif
+        return CloudKitGroupBackend()
+    }()
     static let shared: GroupSyncController = {
+        #if DEBUG || DEMO
+        let controller = GroupsDemo.isOn ? GroupSyncController(makeCloud: GroupsDemo.cloud(for:)) : GroupSyncController()
+        #else
         let controller = GroupSyncController()
+        #endif
         controller.onChanges = { GroupActivityNotifier.shared.handle($0) }
         return controller
     }()

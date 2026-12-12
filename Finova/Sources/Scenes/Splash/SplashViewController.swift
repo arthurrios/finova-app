@@ -615,11 +615,20 @@ extension SplashViewController {
       #endif
     }
 
+    // Family groups demo for screenshots (`-GroupsDemo`, DEBUG/DEMO only): its groups are seeded
+    // after the personal demo data, with the in-memory iCloud fake.
+    var proceed: () -> Void = navigate
+    #if DEBUG || DEMO
+    if GroupsDemo.isOn {
+      proceed = { GroupsDemo.prepare(account: uid, ownerName: user.name, completion: navigate) }
+    }
+    #endif
+
     if self.shouldSeedDemoData {
       // Seeds off the main queue and answers on it.
-      DemoSeedGenerator.seed(for: uid, completion: navigate)
+      DemoSeedGenerator.seed(for: uid, completion: proceed)
     } else {
-      DispatchQueue.main.async(execute: navigate)
+      DispatchQueue.main.async(execute: proceed)
     }
   }
 
