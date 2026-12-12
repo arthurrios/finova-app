@@ -94,21 +94,10 @@ class MonthCarouselCell: UICollectionViewCell {
     // MARK: - Properties
 
     let monthCard = MonthBudgetCard()
-    /// The rows the list shows. Credit card purchases are not listed: they live in their card's
-    /// statement, and the statement row stands for them here. Every row of the month, purchases
-    /// included, stays in `monthRows`; only the Credit Card filter lists purchases. Totals never read
-    /// this list (the ledger has its own fetch), so hiding a row changes no figure.
-    var transactions: [Transaction] = [] {
-        didSet {
-            monthRows = transactions
-            transactions = transactions.filter { !Self.isCardPurchase($0) }
-        }
-    }
-    private(set) var monthRows: [Transaction] = []
-
-    static func isCardPurchase(_ tx: Transaction) -> Bool {
-        tx.creditCardId != nil && tx.isCreditCardStatement != true
-    }
+    /// The rows the list shows, already shaped by `MonthList`: a card purchase is listed once, on its
+    /// purchase day, at full value, and the bill row stands for the card on its due day. Totals never
+    /// read this list (the ledger has its own fetch), so the list changes no figure.
+    var transactions: [Transaction] = []
     var filteredTransactions: [Transaction] = []
     private var tableHeightConstraint: NSLayoutConstraint?
     private var allocationsTableHeightConstraint: NSLayoutConstraint?
@@ -1329,8 +1318,7 @@ class MonthCarouselCell: UICollectionViewCell {
         let searchText = (searchInput.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         isSearchActive = !searchText.isEmpty || !currentFilters.isEmpty
         
-        let rows = currentFilters.categories.contains(.creditCard) ? monthRows : transactions
-        filteredTransactions = rows.filter { transaction in
+        filteredTransactions = transactions.filter { transaction in
             // Search text filter (case-insensitive and accent-insensitive)
             let normalizedSearchText = searchText.normalizedForSearch()
             let normalizedTitle = transaction.title.normalizedForSearch()

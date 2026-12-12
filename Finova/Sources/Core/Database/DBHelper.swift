@@ -2382,6 +2382,23 @@ class DBHelper {
         installmentPointerUuid(.statementPayment, transactionId: transactionId)
     }
 
+    /// Every "Payment received" row: the card-side credit of a statement payment. The month list
+    /// hides them, since the payment debit already shows that money (`MonthList`).
+    func statementPaymentCreditIds() -> Set<Int> {
+        guard isInitialized else { return [] }
+        var stmt: OpaquePointer?
+        let sql = """
+            SELECT id FROM Transactions
+             WHERE \(InstallmentPointer.statementPayment.intColumn) IS NOT NULL
+               AND (is_deleted IS NULL OR is_deleted = 0);
+            """
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        var out: Set<Int> = []
+        while sqlite3_step(stmt) == SQLITE_ROW { out.insert(Int(sqlite3_column_int64(stmt, 0))) }
+        return out
+    }
+
     /// The statement credit rows a given payment debit produced. Normally exactly one.
     func creditIds(paidBy paymentId: Int) -> [Int] {
         installmentIds(.statementPayment, pointingAt: paymentId)

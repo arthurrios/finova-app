@@ -479,6 +479,13 @@ public final class TransactionCell: UITableViewCell {
       let installmentText = "(\(currentInstallment)/\(totalInstallments))"
       self.installmentLabel.text = installmentText
       self.installmentLabel.isHidden = false
+    } else if configuration.transactionMode == .installments,
+      configuration.installmentNumber == nil,
+      let totalInstallments = configuration.totalInstallments
+    {
+      // The whole card purchase on its purchase day (`MonthList`): how many installments it has.
+      self.installmentLabel.text = "\(totalInstallments)x"
+      self.installmentLabel.isHidden = false
     }
 
     // Show credit card indicator for transactions linked to a card (but not statement rows themselves)
