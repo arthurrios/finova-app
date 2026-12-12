@@ -115,12 +115,16 @@ enum Colors {
         static let text = textOnColor
         static let secondary = UIColor(hex: "#A1A2A1")
         // tertiary, magenta and red: light mode keeps the tones the card had before dark mode
-        // (Arthur, 2026-12-12); dark mode uses brighter ones.
+        // (restored 2026-12-12: dark mode had made light mode lighter by mistake); dark mode uses brighter ones.
         static let tertiary = UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: "#8C8E8C") : UIColor(hex: "#676767") }
         /// Progress tracks and idle bars on the dark cards.
         static let track = UIColor(hex: "#494A49")
         static let magenta = UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: "#E37BE5") : UIColor(hex: "#DA4BDD") }
         static let red = UIColor { $0.userInterfaceStyle == .dark ? brightRed : UIColor(hex: "#D93A4A") }
+        /// The donut's "Allocated" caption: gray500 in light (as before), secondary in dark.
+        static let caption = UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: "#A1A2A1") : UIColor(hex: "#676767") }
+        /// The donut's small segment labels: gray300 in light (as before), text in dark.
+        static let softText = UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: "#F9FBF9") : UIColor(hex: "#E5E6E5") }
         static let green = brightGreen
         static let amber = brightAmber
     }

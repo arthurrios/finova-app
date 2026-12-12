@@ -38,7 +38,7 @@ final class ColorRolesTests: XCTestCase {
         let foreground: UIColor
         let background: UIColor
         let minimum: CGFloat
-        /// A lower floor for light mode only, when Arthur chose to keep a pre-dark-mode tone.
+        /// A lower floor for light mode only, where light mode restores a pre-dark-mode tone (open question for Arthur: accept or brighten).
         var lightMinimum: CGFloat? = nil
     }
 
@@ -74,7 +74,7 @@ final class ColorRolesTests: XCTestCase {
                 ("OnDark.magenta", Colors.OnDark.magenta), ("OnDark.red", Colors.OnDark.red),
                 ("OnDark.green", Colors.OnDark.green), ("OnDark.amber", Colors.OnDark.amber),
             ] {
-                // Light mode keeps the card's pre-dark-mode magenta and red (Arthur, 2026-12-12). Red
+                // Light mode keeps the card's pre-dark-mode magenta and red (restored, not yet approved). Red
                 // is only a bar there (3:1); magenta text is 4:1 at the card's lighter end, as before.
                 let keptLight = textName == "OnDark.magenta" || textName == "OnDark.red"
                 pairs.append(Pair(what: "\(textName) on \(name)", foreground: text, background: card, minimum: 4.5,

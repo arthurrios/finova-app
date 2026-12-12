@@ -444,7 +444,7 @@ private fun DonutCenter(
             }
             page.allocations.isEmpty() && page.offPlan.isEmpty() -> {
                 Text("0%", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = FinovaColors.OnDark.Secondary)
-                Text(stringResource(R.string.budget_allocated_label), fontSize = 11.sp, color = FinovaColors.OnDark.Secondary)
+                Text(stringResource(R.string.budget_allocated_label), fontSize = 11.sp, color = FinovaColors.OnDark.Caption)
             }
             else -> {
                 Text(Money.compactMasked(page.unallocated.totalBudget, currencyCode, valuesHidden), fontSize = 16.sp,
@@ -457,7 +457,7 @@ private fun DonutCenter(
 
 @Composable
 private fun CenterLabel(text: String) =
-    Text(text, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = FinovaColors.OnDark.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = FinovaColors.OnDark.SoftText, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
 @Composable
 private fun CenterValue(text: String) = Text(text, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = FinovaColors.OnDark.Text, maxLines = 1)

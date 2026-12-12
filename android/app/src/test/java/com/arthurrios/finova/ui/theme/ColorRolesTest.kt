@@ -35,7 +35,7 @@ class ColorRolesTest {
 
     private data class Pair(
         val what: String, val foreground: () -> Color, val background: () -> Color, val minimum: Double,
-        /** A lower floor for light mode only, when Arthur chose to keep a pre-dark-mode tone. */
+        /** A lower floor for light mode only, where light mode restores a pre-dark-mode tone (open question for Arthur: accept or brighten). */
         val lightMinimum: Double? = null,
     )
 
@@ -69,7 +69,7 @@ class ColorRolesTest {
                 "OnDark.Magenta" to { FinovaColors.OnDark.Magenta }, "OnDark.Red" to { FinovaColors.OnDark.Red },
                 "OnDark.Green" to { FinovaColors.OnDark.Green }, "OnDark.Amber" to { FinovaColors.OnDark.Amber },
             )) {
-                // Light mode keeps the card's pre-dark-mode magenta and red (Arthur, 2026-12-12).
+                // Light mode keeps the card's pre-dark-mode magenta and red (restored, not yet approved).
                 val keptLight = textName == "OnDark.Magenta" || textName == "OnDark.Red"
                 add(Pair("$textName on $name", text, card, 4.5, if (keptLight) 3.0 else null))
             }

@@ -68,7 +68,7 @@ def main():
             problems.append(f"iOS and Android differ for {key}: {values} vs {k.get(key)}")
 
     on_color = fixed["textOnColor"]
-    # OnDark tones that differ by mode: light keeps the card's pre-dark-mode tone (Arthur, 2026-12-12).
+    # OnDark tones that differ by mode: light restores the card's pre-dark-mode tone (not yet approved by Arthur).
     text = SWIFT.read_text()
     dyn = {k: (l.upper(), d.upper()) for k, d, l in re.findall(
         r'static let (\w+) = UIColor \{ \$0\.userInterfaceStyle == \.dark \? UIColor\(hex: "(#\w{6})"\) : UIColor\(hex: "(#\w{6})"\) \}', text)}

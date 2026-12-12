@@ -412,7 +412,7 @@ struct BudgetDonutChartView: View {
                     .foregroundColor(Color(Colors.OnDark.secondary))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                centerCaption("budget.allocated.label".localized, color: Colors.OnDark.secondary)
+                centerCaption("budget.allocated.label".localized, color: Colors.OnDark.caption)
             } else {
                 // Show total budget
                 Text(isValuesHidden ? ValueMask.placeholder : totalBudget.compactCurrencyString(in: currencyCode))
@@ -445,7 +445,7 @@ struct BudgetDonutChartView: View {
     private func centerLabel(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 10, weight: .medium))
-            .foregroundColor(Color(Colors.OnDark.text))
+            .foregroundColor(Color(Colors.OnDark.softText))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
     }
