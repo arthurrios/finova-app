@@ -47,6 +47,11 @@ class RoomSyncStore(
     /** Rows that could not be written. Logged; the rest of the page is still applied. */
     val skippedRows = mutableListOf<Pair<SyncRowKey, String>>()
 
+    private class Column(val notNull: Boolean, val hasDefault: Boolean, val primaryKey: Boolean, val type: String)
+
+    // Declared before `init`: Kotlin sets fields in order, and `init` already reads this cache.
+    private val columnCache = mutableMapOf<String, Map<String, Column>>()
+
     init {
         db.execSQL(
             """CREATE TABLE IF NOT EXISTS SyncExtraFields (
@@ -89,10 +94,6 @@ class RoomSyncStore(
             }
         }
     }
-
-    private class Column(val notNull: Boolean, val hasDefault: Boolean, val primaryKey: Boolean, val type: String)
-
-    private val columnCache = mutableMapOf<String, Map<String, Column>>()
 
     private fun columns(table: String): Map<String, Column> = columnCache.getOrPut(table) {
         db.query("SELECT name, \"notnull\", dflt_value, pk, type FROM pragma_table_info('$table')").use { c ->
