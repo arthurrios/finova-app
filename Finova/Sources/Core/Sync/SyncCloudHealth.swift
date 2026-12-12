@@ -78,8 +78,8 @@ enum SyncCloudProblem: Equatable {
             case .networkUnavailable, .networkFailure: return .offline
             case .partialFailure:
                 if let first = ck.partialErrorsByItemID?.values.first { return classify(first) }
-                return .other("iCloud \(ck.code.rawValue)")
-            default: return .other("iCloud \(ck.code.rawValue)")
+                return .other("iCloud " + CloudKitSyncCloud.describe(ck))
+            default: return .other("iCloud " + CloudKitSyncCloud.describe(ck))
             }
         case let url as URLError:
             switch url.code {
