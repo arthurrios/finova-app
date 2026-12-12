@@ -282,6 +282,22 @@ final class AccountCloudEraseTests: XCTestCase {
         XCTAssertEqual(try folder.list(properties: ["space": me]).count, 4, "nothing deleted without the marker")
     }
 
+    /// A user who never synced (every Release user today) is never blocked: a cloud this device
+    /// did not use fails quietly, even when the marker can not be written there.
+    func testAnUnusedCloudNeverBlocksTheDelete() throws {
+        let folder = MarkerRefusingFolder()
+        let drive = DriveSpaceEraser(api: folder, space: me, connected: { true })
+        let zone = FakeZoneEraser()
+        zone.markerError = CKError(.serverRejectedRequest)
+        let result = CloudAccountEraser.erase(account: me, erasers: [zone, drive], usedPlaces: [])
+        XCTAssertTrue(result.succeeded)
+        XCTAssertEqual(Set(result.skipped), [.icloud, .drive])
+
+        let offline = FakeZoneEraser()
+        offline.eraseError = CKError(.networkUnavailable)
+        XCTAssertTrue(CloudAccountEraser.erase(account: me, erasers: [offline], usedPlaces: []).succeeded)
+    }
+
     /// Same tag as Android `DriveAccountEraser.markerTag`, so both apps read one Drive marker.
     func testMarkerTagMatchesAndroid() {
         XCTAssertEqual(AccountDeletedMarker.tag(account: "abc"), "FinovaSync-ba7816bf8f01cfea")

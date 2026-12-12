@@ -176,4 +176,11 @@ class DriveAccountMarkerFailureTest {
         assertTrue(outcome is DriveAccountEraser.Outcome.Failed)
         assertEquals(2, folder.list(mapOf("space" to me)).size)
     }
+
+    /** Drive not used for this login: a failure never blocks the account delete. */
+    @Test
+    fun unusedDriveNeverBlocks() {
+        val outcome = DriveAccountEraser.erase(MarkerRefusingFolder(), me, connected = true, used = false)
+        assertEquals(DriveAccountEraser.Outcome.Skipped, outcome)
+    }
 }

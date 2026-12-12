@@ -105,13 +105,16 @@ enum CloudAccountEraser {
                 try eraser.writeDeletedMarker()
                 try eraser.eraseSpace()
                 guard try eraser.spaceIsGone() else {
-                    result.failed[place] = .failed("files are still there after the delete")
+                    if used { result.failed[place] = .failed("files are still there after the delete") } else { result.skipped.append(place) }
                     continue
                 }
                 result.erased.append(place)
             } catch {
                 let problem = classify(error)
-                if !used, problem == .signedOut {
+                // A cloud this device never synced with is best effort: any failure there (no
+                // network, the SyncDeleted type missing in Production, Drive refusing the marker)
+                // is logged only. A user who never synced is never blocked from deleting.
+                if !used {
                     result.skipped.append(place)
                 } else {
                     result.failed[place] = problem

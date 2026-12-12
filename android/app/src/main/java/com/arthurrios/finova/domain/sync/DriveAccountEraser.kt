@@ -32,11 +32,13 @@ object DriveAccountEraser {
             writeDeletedMarker(api, space)
             deleteSpaceFiles(api, space)
             if (api.list(mapOf("space" to space)).isEmpty()) Outcome.Erased
+            else if (!used) Outcome.Skipped
             else Outcome.Failed(Problem.Failed, "files are still there after the delete")
         } catch (e: Throwable) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             val problem = classify(e, isSignedOut)
-            if (!used && problem == Problem.SignedOut) Outcome.Skipped else Outcome.Failed(problem, e.message ?: e.toString())
+            // Drive not used for this login: best effort, never blocks the account delete.
+            if (!used) Outcome.Skipped else Outcome.Failed(problem, e.message ?: e.toString())
         }
     }
 

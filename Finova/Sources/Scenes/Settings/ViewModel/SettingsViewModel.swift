@@ -243,7 +243,13 @@ final class SettingsViewModel {
 
   /// Deletes the account's own sync space in iCloud and Google Drive. Replaceable for tests.
   var eraseCloudCopy: (String, @escaping (CloudEraseResult) -> Void) -> Void = { account, done in
+    #if DEBUG
     SyncController.shared.eraseCloudCopy(account: account, done: done)
+    #else
+    // Sync is Debug-only today (SyncController), so a Release build never wrote a cloud copy:
+    // nothing to delete. When sync ships in Release, this branch goes.
+    done(CloudEraseResult())
+    #endif
   }
 
   /// Signs out after the delete. Replaceable: tests run without Firebase.
