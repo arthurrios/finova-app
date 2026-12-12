@@ -5,6 +5,7 @@
 //  Created by Arthur Rios on 07/05/25.
 //
 
+import CloudKit
 import GoogleSignIn
 import UIKit
 
@@ -36,6 +37,21 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     // Nituva Sync app only: floating SYNC button with the sync test panel.
     SyncTestPanel.shared.install(in: windowScene)
 #endif
+    // A family group invite that launched the app.
+    if let metadata = connectionOptions.cloudKitShareMetadata {
+      acceptGroupInvite(metadata)
+    }
+  }
+
+  /// A family group invite (iCloud share link) was tapped while the app runs.
+  func windowScene(_ windowScene: UIWindowScene, userDidAcceptCloudKitShareWith cloudKitShareMetadata: CKShare.Metadata) {
+    acceptGroupInvite(cloudKitShareMetadata)
+  }
+
+  private func acceptGroupInvite(_ metadata: CKShare.Metadata) {
+    GroupCloudKitService.shared.handleIncomingShare(
+      metadata, account: UIDUserDefaultsManager.shared.currentUserUID,
+      memberName: UserDefaultsManager.getUser()?.name ?? "")
   }
 
   func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {

@@ -241,9 +241,32 @@ final class SettingsViewModel {
     Auth.auth().currentUser?.delete(completion: completion)
   }
 
+  /// Family groups go before the account (plan section 8): owned groups are deleted, joined groups
+  /// are left with the member row marked "Former member". Throws when iCloud can not be reached;
+  /// the account deletion then waits. Replaceable for tests.
+  var prepareGroupsForDeletion: (String) throws -> Void = { account in
+    try GroupCloudKitService.shared.prepareForAccountDeletion(account: account)
+  }
+
   func deleteAccount() {
     delegate?.shouldShowLoading(true, message: "settings.delete.account.processing".localized)
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      guard let self else { return }
+      do {
+        if let uid = UIDUserDefaultsManager.shared.currentUserUID { try self.prepareGroupsForDeletion(uid) }
+      } catch {
+        DispatchQueue.main.async {
+          self.delegate?.shouldShowLoading(false, message: nil)
+          self.delegate?.didFailAccountDeletion(
+            title: "settings.delete.account.error.title".localized, message: error.localizedDescription)
+        }
+        return
+      }
+      DispatchQueue.main.async { self.deleteAuthAccountAfterGroups() }
+    }
+  }
 
+  private func deleteAuthAccountAfterGroups() {
     // The account goes first; this device's copy of its data only once that has worked (see
     // `handleSuccessfulAccountDeletion`). Clearing it up front meant any refusal (a
     // `requiresRecentLogin`, which is common, or no network) left the account in place with its
