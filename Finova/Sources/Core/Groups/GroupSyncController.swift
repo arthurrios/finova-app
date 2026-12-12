@@ -308,6 +308,10 @@ final class GroupSyncController {
                 NotificationCenter.default.post(name: .creditCardDataChanged, object: nil)
                 StatementNotificationManager.shared.rescheduleAllNotifications()
             }
+            // The group row holds the owner's adjusted balance: balances read it.
+            if tables.contains(GroupWire.groupsTable) {
+                NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
+            }
             if tables.contains(GroupWire.groupsTable) || tables.contains(GroupWire.membersTable) {
                 NotificationCenter.default.post(name: .familyGroupsChanged, object: nil)
             }

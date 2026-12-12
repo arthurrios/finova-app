@@ -114,10 +114,13 @@ final class TransactionLedgerService {
       canDecide: LegacySyncState.canRunHydratedOnlyPasses)
   }
 
-  /// The adjusted balance is the personal account's. A group starts from zero; without this guard
-  /// the personal offset showed up as the balance of a brand new group.
+  /// Each space has its own adjusted balance: the personal one, or the one the group's owner set.
+  /// Never mixed: the personal offset once showed up as the balance of a brand new group.
   private func balanceOffset() -> Int {
-    transactionRepo.scope.isPersonal ? UIDUserDefaultsManager.shared.getCurrentUserBalanceOffset() : 0
+    guard let groupId = transactionRepo.scope.groupId else {
+      return UIDUserDefaultsManager.shared.getCurrentUserBalanceOffset()
+    }
+    return GroupSpaceStore.balanceOffset(groupId: groupId, db: transactionRepo.database)
   }
 
   // MARK: - Monthly Calculations

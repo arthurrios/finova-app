@@ -120,6 +120,14 @@ final class ActiveSpace {
         return GroupSpaceStore.load(groupId: groupId, db: db())
     }
 
+    /// The balance can be adjusted: always in the personal space; in a group only by its owner,
+    /// once the group is downloaded.
+    var canAdjustBalance: Bool {
+        guard let groupId else { return true }
+        guard let uid = account(), let group = currentGroup else { return false }
+        return group.isOwner(uid) && isHydrated(groupId, uid)
+    }
+
     /// The scope every read uses.
     var ledgerScope: LedgerScope { LedgerScope(groupId: groupId, localUid: account()) }
 

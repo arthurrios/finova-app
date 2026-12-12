@@ -165,6 +165,17 @@ extension AdjustBalanceModalViewController: AdjustBalanceModalViewDelegate {
             flowDelegate?.didAdjustBalance()
             return
         }
+        if let groupId = ActiveSpace.shared.groupId {
+            // The group's own adjustment (owner only); the personal one is left alone.
+            let difference = realBalanceCents - currentCalculatedBalance
+            if difference != 0, ActiveSpace.shared.canAdjustBalance {
+                let old = GroupSpaceStore.balanceOffset(groupId: groupId, db: .shared)
+                GroupSpaceStore.setBalanceOffset(old + difference, groupId: groupId, db: .shared)
+                NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
+            }
+            flowDelegate?.didAdjustBalance()
+            return
+        }
         let oldOffset = UIDUserDefaultsManager.shared.getCurrentUserBalanceOffset()
         let newOffset = realBalanceCents - currentCalculatedBalance + oldOffset
         UIDUserDefaultsManager.shared.setCurrentUserBalanceOffset(newOffset)

@@ -126,6 +126,17 @@ enum GroupSpaceStore {
                   member.isRemoved ? 1 : 0, seconds(member.joinedAt), groupId, account])
     }
 
+    /// The group's adjusted balance, in cents. Set by the owner, synced with the group row.
+    static func balanceOffset(groupId: String, db: DBHelper) -> Int {
+        db.queryRows("SELECT balance_offset AS v FROM FamilyGroups WHERE uuid = ?;", [groupId])
+            .first?["v"] as? Int ?? 0
+    }
+
+    @discardableResult
+    static func setBalanceOffset(_ offset: Int, groupId: String, db: DBHelper) -> Bool {
+        db.runStatement("UPDATE FamilyGroups SET balance_offset = ? WHERE uuid = ?;", [offset, groupId])
+    }
+
     /// The CloudKit zone owner of a group (members reach the zone through the shared database).
     static func zoneOwner(groupId: String, db: DBHelper) -> String? {
         db.queryRows("SELECT ck_zone_owner FROM FamilyGroups WHERE uuid = ?;", [groupId]).first?["ck_zone_owner"] as? String

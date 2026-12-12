@@ -34789,23 +34789,6 @@
           }
         }
       }
-    },
-    "groups.copy.startingBalance": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Starting balance"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saldo inicial"
-          }
-        }
-      }
     }
   },
   "version": "1.1"

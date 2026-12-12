@@ -848,7 +848,7 @@ class MonthBudgetCard: UIView {
 
     @objc
     private func handleBalanceLongPress(_ gesture: UILongPressGestureRecognizer) {
-        guard gesture.state == .began, showsAdjustBalance, !ActiveSpace.shared.isGroup else { return }
+        guard gesture.state == .began, showsAdjustBalance, ActiveSpace.shared.canAdjustBalance else { return }
 
         // A press that starts on the pencil belongs to the button: it opens the menu on its own,
         // and without this the same press would also fire the modal behind it.
@@ -1068,8 +1068,8 @@ class MonthBudgetCard: UIView {
     /// a nonsense offset.
     private func applyAdjustAffordanceVisibility() {
         let hasBudget = (currentMonthData?.budgetLimit ?? 0) > 0
-        // The adjusted balance is a personal setting, so a group has no pencil.
-        let shows = hasBudget && !isFilterActive && showsAdjustBalance && !ActiveSpace.shared.isGroup
+        // In a group only the owner adjusts the balance.
+        let shows = hasBudget && !isFilterActive && showsAdjustBalance && ActiveSpace.shared.canAdjustBalance
 
         adjustBalanceButton.isHidden = !shows
         adjustBalanceButtonWidth?.constant = shows ? Metrics.hideValuesButtonSize : 0

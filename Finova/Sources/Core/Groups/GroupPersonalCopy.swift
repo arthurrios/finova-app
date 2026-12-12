@@ -7,8 +7,8 @@
 //  personal rows do not change, and later personal edits do not reach the group. Every copy gets a
 //  new uuid, so the sync triggers send it to the group like any new row.
 //
-//  Not copied: wallets and other currencies (a group has none), and the adjusted balance, which is a
-//  personal setting. The balance is carried by one "starting balance" transaction instead.
+//  Not copied: wallets and other currencies (a group has none). The balance is matched by setting
+//  the group's own adjusted balance, so no made-up income or expense appears.
 //
 
 import Foundation
@@ -22,6 +22,8 @@ enum GroupPersonalCopy {
     }
 
     enum Failure: Error {
+        /// Only the owner starts a group: the balance it sets is the owner's to set.
+        case notOwner
         /// The group already has transactions; copying again would double them.
         case groupNotEmpty
         /// The group cannot be made the active space, so nothing was copied.
@@ -39,7 +41,7 @@ enum GroupPersonalCopy {
     }
 
     /// The whole flow: switch to the group, copy, then make the balance match the personal one.
-    /// The rows and the starting balance are written together or not at all.
+    /// The rows and the group's balance adjustment are written together or not at all.
     @MainActor
     @discardableResult
     static func run(groupId: String, account: String) throws -> Summary {
@@ -57,7 +59,9 @@ enum GroupPersonalCopy {
             TransactionRepository.invalidateCache()
             let difference = personalBalance - TransactionLedgerService().balanceAsOf()
             if difference != 0 {
-                try insertStartingBalance(difference, groupId: groupId)
+                let old = GroupSpaceStore.balanceOffset(groupId: groupId, db: .shared)
+                guard GroupSpaceStore.setBalanceOffset(old + difference, groupId: groupId, db: .shared)
+                else { throw Failure.writeFailed("balance") }
             }
         }
         let center = NotificationCenter.default
@@ -76,6 +80,8 @@ enum GroupPersonalCopy {
     }
 
     private static func insertRows(groupId: String, account: String, db: DBHelper) throws -> Summary {
+        guard GroupSpaceStore.load(groupId: groupId, db: db)?.isOwner(account) == true
+        else { throw Failure.notOwner }
         guard isAvailable(groupId: groupId, db: db) else { throw Failure.groupNotEmpty }
         // Deleted cards and statements come too (still deleted): old purchases point at them.
         let cards = try copy("CreditCards", groupId: groupId, account: account, db: db, includingDeleted: true)
@@ -164,23 +170,5 @@ enum GroupPersonalCopy {
             map[oldId] = newId
         }
         return map
-    }
-
-    /// Dated in the month BEFORE the oldest copied transaction: every real month carries it, and
-    /// no real month's income or spending includes it.
-    private static func insertStartingBalance(_ difference: Int, groupId: String) throws {
-        let now = Int(Date().timeIntervalSince1970)
-        let oldest = DBHelper.shared.queryRows("""
-            SELECT MIN(date) AS d FROM Transactions
-             WHERE shared_group_id = ? AND (is_deleted IS NULL OR is_deleted = 0);
-            """, [groupId]).first?["d"] as? Int
-        let first = Date(timeIntervalSince1970: TimeInterval(min(oldest ?? now, now)))
-        let calendar = Calendar.current
-        let monthStart = calendar.dateInterval(of: .month, for: first)?.start ?? first
-        let date = calendar.date(byAdding: .hour, value: -12, to: monthStart) ?? first
-        try TransactionRepository().insertTransaction(TransactionModel(
-            title: "groups.copy.startingBalance".localized, category: "miscellaneous",
-            amount: abs(difference), type: difference > 0 ? "income" : "expense",
-            dateTimestamp: Int(date.timeIntervalSince1970), budgetMonthDate: date.monthAnchor))
     }
 }

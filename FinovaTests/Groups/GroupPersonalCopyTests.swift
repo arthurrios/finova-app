@@ -6,6 +6,7 @@
 //  the copies. And the personal adjusted balance never counts in a group.
 //
 
+import SQLite3
 import XCTest
 @testable import Finova
 
@@ -98,6 +99,36 @@ final class GroupPersonalCopyTests: XCTestCase {
         }
     }
 
+    func testAMemberWhoIsNotTheOwnerCannotCopy() {
+        _ = insertTx("one", uuid: "p-one")
+        XCTAssertThrowsError(try GroupPersonalCopy.copyRows(groupId: group, account: "uid-other", db: db))
+        XCTAssertEqual(count("Transactions", group: group), 0)
+    }
+
+    /// A phone that already had groups gets the new column, and its changes are stamped for sync.
+    func testAnOlderGroupsTableGetsTheBalanceColumnWithItsTriggers() throws {
+        let old = FileManager.default.temporaryDirectory
+            .appendingPathComponent("OldGroups-\(UUID().uuidString).sqlite")
+        defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: old.path + suffix) } }
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(old.path, &handle), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(handle, """
+            CREATE TABLE FamilyGroups (uuid TEXT PRIMARY KEY NOT NULL, name TEXT, currency TEXT, owner_uid TEXT,
+                created_at INTEGER, is_deleted INTEGER NOT NULL DEFAULT 0, shared_group_id TEXT, user_id TEXT,
+                ck_zone_owner TEXT);
+            INSERT INTO FamilyGroups (uuid, name, owner_uid, shared_group_id) VALUES ('old', 'Casa', 'uid-me', 'old');
+            """, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(handle)
+
+        let upgraded = DBHelper(path: old, syncDeviceId: "device-me")
+        XCTAssertTrue(GroupSpaceStore.setBalanceOffset(700, groupId: "old", db: upgraded))
+
+        XCTAssertEqual(GroupSpaceStore.balanceOffset(groupId: "old", db: upgraded), 700)
+        XCTAssertFalse(upgraded.queryRows(
+            "SELECT 1 AS ok FROM SyncFieldState WHERE tbl = 'groups' AND uuid = 'old' AND field = 'balance_offset';",
+            []).isEmpty)
+    }
+
     func testASecondCopyIsRefused() throws {
         _ = insertTx("one", uuid: "p-one")
         _ = try GroupPersonalCopy.copyRows(groupId: group, account: me, db: db)
@@ -137,5 +168,14 @@ final class GroupPersonalCopyTests: XCTestCase {
 
         XCTAssertEqual(ledger(LedgerScope(groupId: group, localUid: uid)).balanceAsOf(transactions: []), 0)
         XCTAssertEqual(ledger(LedgerScope(groupId: nil, localUid: uid)).balanceAsOf(transactions: []), 23_000_000)
+
+        // The owner's adjustment counts in the group only, and is stamped for sync.
+        XCTAssertTrue(GroupSpaceStore.setBalanceOffset(500, groupId: group, db: db))
+        XCTAssertEqual(ledger(LedgerScope(groupId: group, localUid: uid)).balanceAsOf(transactions: []), 500)
+        XCTAssertEqual(ledger(LedgerScope(groupId: nil, localUid: uid)).balanceAsOf(transactions: []), 23_000_000)
+        let stamped = db.queryRows("""
+            SELECT 1 AS ok FROM SyncFieldState WHERE tbl = 'groups' AND uuid = ? AND field = 'balance_offset';
+            """, [group])
+        XCTAssertFalse(stamped.isEmpty)
     }
 }

@@ -38,6 +38,9 @@ final class TransactionRepository: TransactionRepositoryProtocol {
 
   // MARK: - In-Memory Cache
   private static var cachedTransactions: [Transaction]?
+  /// The database this repository reads.
+  var database: DBHelper { db }
+
   /// The scope the cached rows were read for (`LedgerScope.cacheKey`).
   private static var cacheUserUID: String?
   /// The database the cached rows came from. The cache is static, so without this a repository on

@@ -6946,7 +6946,8 @@ class DBHelper {
                 is_deleted INTEGER NOT NULL DEFAULT 0,
                 shared_group_id TEXT,
                 user_id TEXT,
-                ck_zone_owner TEXT
+                ck_zone_owner TEXT,
+                balance_offset INTEGER
             );
             CREATE TABLE IF NOT EXISTS FamilyGroupMembers (
                 uuid TEXT PRIMARY KEY NOT NULL,
@@ -6966,6 +6967,12 @@ class DBHelper {
             CREATE INDEX IF NOT EXISTS idx_family_group_members_group ON FamilyGroupMembers(shared_group_id);
             """
         if sqlite3_exec(db, sql, nil, nil, nil) != SQLITE_OK {
+            throw DBError.prepareFailed(message: String(cString: sqlite3_errmsg(db)))
+        }
+        // Added after the first group builds: the owner's adjusted balance of the group.
+        let columns = sqlite3_exec(db, "SELECT balance_offset FROM FamilyGroups LIMIT 0;", nil, nil, nil)
+        if columns != SQLITE_OK,
+           sqlite3_exec(db, "ALTER TABLE FamilyGroups ADD COLUMN balance_offset INTEGER;", nil, nil, nil) != SQLITE_OK {
             throw DBError.prepareFailed(message: String(cString: sqlite3_errmsg(db)))
         }
     }
