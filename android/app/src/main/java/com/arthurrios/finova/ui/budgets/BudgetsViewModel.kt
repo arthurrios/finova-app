@@ -152,6 +152,47 @@ class BudgetsViewModel(
         viewModelScope.launch { source.setBudgets(months, amount) }
     }
 
+    // Adding months while the budget follows income: the amount is not typed (Arthur, 2026-12-11).
+
+    /** An "Add" with the switch on that meets months with a different budget, waiting for an answer. */
+    data class PendingFollow(val plan: BudgetFollowsIncome.AddPlan, val isRange: Boolean)
+
+    private val _pendingFollow = MutableStateFlow<PendingFollow?>(null)
+    val pendingFollow: StateFlow<PendingFollow?> = _pendingFollow.asStateFlow()
+
+    /**
+     * Saves income × percent from [start] through [end] (or [start] alone). Returns true when saved
+     * straight away (the form can clear); false when the picked month has no income (nothing saved)
+     * or when some months already hold a different budget and the user must answer first.
+     */
+    fun saveFollowingIncome(start: YearMonth, end: YearMonth?): Boolean {
+        val months = if (end != null && end > start) BudgetRange.months(start, end) else listOf(start)
+        val plan = BudgetFollowsIncome.addPlan(
+            months, followSettings.value.percent, incomeByMonth.value, budgets.value.associate { it.month to it.amount },
+        )
+        if (!plan.firstMonthHasIncome) return false
+        if (plan.conflicts.isNotEmpty()) {
+            _pendingFollow.value = PendingFollow(plan, isRange = months.size > 1)
+            return false
+        }
+        writeFollowing(plan, replaceExisting = true)
+        return true
+    }
+
+    /** Takes the question itself: the dialog dismisses (clearing [pendingFollow]) before it answers. */
+    fun resolveFollowing(pending: PendingFollow, replaceExisting: Boolean) {
+        _pendingFollow.value = null
+        writeFollowing(pending.plan, replaceExisting)
+    }
+
+    fun cancelFollowing() {
+        _pendingFollow.value = null
+    }
+
+    private fun writeFollowing(plan: BudgetFollowsIncome.AddPlan, replaceExisting: Boolean) {
+        viewModelScope.launch { source.saveFollowingIncome(plan, replaceExisting, YearMonth.now()) }
+    }
+
     /** What comes in during a month, which the guide offers as its budget. Zero with no month. */
     fun incomeOf(month: YearMonth?): kotlinx.coroutines.flow.Flow<Long> = source.incomeOf(month)
 

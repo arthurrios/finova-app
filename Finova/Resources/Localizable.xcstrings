@@ -7578,13 +7578,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Each month's budget is %d%% of its income. A budget you save below stays fixed for that month."
+            "value": "Each month's budget is %d%% of its income. Pick a month to add it."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O orçamento de cada mês é %d%% da renda dele. Um orçamento salvo abaixo fica fixo naquele mês."
+            "value": "O orçamento de cada mês é %d%% da renda dele. Escolha um mês para adicioná-lo."
           }
         }
       }

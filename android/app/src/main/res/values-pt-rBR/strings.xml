@@ -1065,7 +1065,7 @@
     <string name="budgets_follow_income_enable_title">Orçamento segue a renda</string>
     <string name="budgets_follow_income_fixed_month_message">Este mês tem um orçamento fixo. Quer que ele volte a seguir a renda ou excluí-lo?</string>
     <string name="budgets_follow_income_fixed_month_rejoin">Voltar a seguir a renda</string>
-    <string name="budgets_follow_income_hint">O orçamento de cada mês é %d%% da renda dele. Um orçamento salvo abaixo fica fixo naquele mês.</string>
+    <string name="budgets_follow_income_hint">O orçamento de cada mês é %d%% da renda dele. Escolha um mês para adicioná-lo.</string>
     <string name="budgets_follow_income_no_income">Adicione sua renda para definir este orçamento</string>
     <string name="budgets_follow_income_percent">Percentual da renda</string>
     <string name="budgets_follow_income_percent_other">Outro…</string>
