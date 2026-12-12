@@ -68,7 +68,7 @@ final class CreateGroupViewController: UIViewController {
         nameField.placeholder = "budgetGroups.create.namePlaceholder".localized
         nameField.font = Fonts.input.font
         nameField.textColor = Colors.gray700
-        nameField.backgroundColor = Colors.sheetRow
+        nameField.backgroundColor = GroupsUI.cardRow
         nameField.layer.cornerRadius = CornerRadius.large
         nameField.layer.borderWidth = 1
         nameField.dynamicBorderColor = Colors.gray300
@@ -89,7 +89,7 @@ final class CreateGroupViewController: UIViewController {
         config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: Metrics.spacing4, bottom: 0, trailing: Metrics.spacing4)
         currencyButton.configuration = config
         currencyButton.contentHorizontalAlignment = .fill
-        currencyButton.backgroundColor = Colors.sheetRow
+        currencyButton.backgroundColor = GroupsUI.cardRow
         currencyButton.layer.cornerRadius = CornerRadius.large
         currencyButton.layer.borderWidth = 1
         currencyButton.dynamicBorderColor = Colors.gray300

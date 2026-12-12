@@ -16,7 +16,11 @@ enum GroupText {
     /// "Owner", "View only", "Member default", "Full access" or "Custom".
     static func roleLabel(_ member: GroupMember, in group: FamilyGroup) -> String {
         if group.isOwner(member.uid) { return "groups.role.owner".localized }
-        if member.isRemoved { return "groups.member.former".localized }
+        if member.isRemoved {
+            // A deleted account already reads "Former member" as its name; say why instead.
+            let deleted = member.name == GroupMember.formerMemberKey || member.name.isEmpty
+            return (deleted ? "groups.member.accountDeleted" : "groups.member.former").localized
+        }
         switch MemberPermissionsEditorViewModel.Preset.matching(member.permissions) {
         case .viewOnly?: return "groups.preset.viewOnly".localized
         case .memberDefault?: return "groups.preset.memberDefault".localized

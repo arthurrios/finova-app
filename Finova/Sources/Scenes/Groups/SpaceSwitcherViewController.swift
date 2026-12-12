@@ -106,7 +106,7 @@ final class SpaceSwitcherViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: "cell")
-        cell.backgroundColor = Colors.sheetRow
+        cell.backgroundColor = GroupsUI.cardRow
         var content = cell.defaultContentConfiguration()
         switch Section(rawValue: indexPath.section) {
         case .spaces:
@@ -119,11 +119,10 @@ final class SpaceSwitcherViewController: UITableViewController {
             content.secondaryTextProperties.color = Colors.gray500
             content.image = UIImage(systemName: row.space == .personal ? "person.fill" : "person.3.fill")
             content.imageProperties.tintColor = Colors.mainMagenta
-            cell.accessoryType = row.space == current ? .checkmark : .none
+            cell.accessoryType = .none
             cell.tintColor = Colors.mainMagenta
-            if let groupId = row.space.groupId {
-                cell.accessoryView = accessory(groupId: groupId, selected: row.space == current)
-            }
+            cell.accessoryView = accessory(groupId: row.space.groupId, selected: row.space == current)
+            cell.accessibilityTraits = row.space == current ? [.button, .selected] : [.button]
         default:
             content.text = "groups.switcher.create".localized
             content.textProperties.font = Fonts.textSMBold.font
@@ -137,25 +136,35 @@ final class SpaceSwitcherViewController: UITableViewController {
         return cell
     }
 
-    /// The checkmark of the active space, and an info button that opens the group screen.
-    private func accessory(groupId: String, selected: Bool) -> UIView {
+    /// An info button that opens the group screen (groups only), then the checkmark of the active
+    /// space. Both columns keep a fixed width so every row lines up, selected or not.
+    private func accessory(groupId: String?, selected: Bool) -> UIView {
         let info = UIButton(type: .system)
         info.setImage(UIImage(systemName: "info.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)), for: .normal)
         info.tintColor = Colors.iconAccent
         info.accessibilityLabel = "groupDetails.header.title".localized
-        info.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            let open = self.onOpenGroup
-            self.dismiss(animated: true) { open(groupId) }
-        }, for: .touchUpInside)
+        if let groupId {
+            info.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                let open = self.onOpenGroup
+                self.dismiss(animated: true) { open(groupId) }
+            }, for: .touchUpInside)
+        } else {
+            info.alpha = 0
+            info.isUserInteractionEnabled = false
+            info.isAccessibilityElement = false
+        }
         let check = UIImageView(image: UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)))
         check.tintColor = Colors.mainMagenta
-        check.isHidden = !selected
-        let stack = UIStackView(arrangedSubviews: [check, info])
-        stack.spacing = Metrics.spacing3
-        stack.alignment = .center
-        stack.frame = CGRect(x: 0, y: 0, width: 60, height: 32)
-        return stack
+        check.contentMode = .center
+        check.alpha = selected ? 1 : 0
+        check.isAccessibilityElement = false
+        let container = UIView(frame: CGRect(x: 0, y: 0, width: 72, height: 32))
+        info.frame = CGRect(x: 0, y: 0, width: 32, height: 32)
+        check.frame = CGRect(x: 48, y: 4, width: 24, height: 24)
+        container.addSubview(info)
+        container.addSubview(check)
+        return container
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {

@@ -299,7 +299,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     NotificationHistoryManager.shared.handleDeliveredLocalNotification(notification)
 
     // Show notification even when app is in foreground
-    completionHandler([.alert, .sound, .badge])
+    completionHandler([.banner, .list, .sound, .badge])
   }
 
   func userNotificationCenter(

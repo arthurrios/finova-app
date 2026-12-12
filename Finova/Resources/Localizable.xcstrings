@@ -34093,6 +34093,23 @@
         }
       }
     },
+    "groups.member.accountDeleted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account deleted"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conta excluída"
+          }
+        }
+      }
+    },
     "groups.member.former": {
       "extractionState": "manual",
       "localizations": {

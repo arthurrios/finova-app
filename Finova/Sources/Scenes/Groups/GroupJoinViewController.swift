@@ -68,7 +68,7 @@ final class GroupJoinViewController: UIViewController {
             privacyStack.addArrangedSubview(privacyRow(icon: icons[index % icons.count], text: line))
         }
         let card = UIView()
-        card.backgroundColor = Colors.sheetRow
+        card.backgroundColor = GroupsUI.cardRow
         card.layer.cornerRadius = CornerRadius.extraLarge
         card.layer.borderWidth = 1
         card.dynamicBorderColor = Colors.cardEdge

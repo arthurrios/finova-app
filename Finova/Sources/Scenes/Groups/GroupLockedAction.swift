@@ -62,7 +62,17 @@ enum GroupLockedAction {
     static func applyLock(to button: UIButton, locked: Bool) {
         if locked {
             let config = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
-            button.setImage(UIImage(systemName: lockSymbol, withConfiguration: config), for: .normal)
+            let color = button.currentTitleColor
+            if let symbol = UIImage(systemName: lockSymbol, withConfiguration: config)?
+                .withTintColor(color, renderingMode: .alwaysOriginal) {
+                // The lock takes the label's color and keeps a small gap before the text.
+                let gap: CGFloat = 6
+                let size = CGSize(width: symbol.size.width + gap, height: symbol.size.height)
+                let padded = UIGraphicsImageRenderer(size: size).image { _ in
+                    symbol.draw(at: .zero)
+                }.withRenderingMode(.alwaysOriginal)
+                button.setImage(padded, for: .normal)
+            }
             button.accessibilityHint = "groups.denied.title".localized
         } else if button.accessibilityHint == "groups.denied.title".localized {
             button.setImage(nil, for: .normal)

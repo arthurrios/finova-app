@@ -23,6 +23,14 @@ enum GroupsUI {
         return nav
     }
 
+    /// Cards and rows on a group sheet: white in light mode; in dark mode one step above the sheet,
+    /// so grouped sections stay visible (the shared `sheetRow` matches the sheet there).
+    static let cardRow = UIColor {
+        $0.userInterfaceStyle == .dark
+            ? Colors.inverseSurface.resolvedColor(with: $0)
+            : Colors.surface.resolvedColor(with: $0)
+    }
+
     static func styleTable(_ tableView: UITableView) {
         tableView.backgroundColor = Colors.sheetSurface
         tableView.separatorColor = Colors.gray300
@@ -102,7 +110,7 @@ final class GroupAvatarView: UIView {
     func configure(initials: String, muted: Bool) {
         label.text = initials
         label.textColor = muted ? Colors.gray400 : Colors.accentText
-        backgroundColor = muted ? Colors.gray200 : Colors.lowMagenta
+        backgroundColor = muted ? Colors.gray300 : Colors.lowMagenta
         layer.borderWidth = muted ? 0 : 1
         dynamicBorderColor = muted ? nil : Colors.mainMagenta.withAlphaComponent(0.35)
     }
@@ -116,7 +124,7 @@ final class GroupMemberCell: UITableViewCell {
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        backgroundColor = Colors.sheetRow
+        backgroundColor = GroupsUI.cardRow
         nameLabel.font = Fonts.textSMBold.font
         nameLabel.adjustsFontForContentSizeCategory = true
         roleLabel.font = Fonts.textXS.font
@@ -166,7 +174,7 @@ final class GroupSwitchCell: UITableViewCell {
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        backgroundColor = Colors.sheetRow
+        backgroundColor = GroupsUI.cardRow
         selectionStyle = .none
         toggle.onTintColor = Colors.mainMagenta
         toggle.addAction(UIAction { [weak self] _ in

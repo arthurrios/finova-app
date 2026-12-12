@@ -190,7 +190,7 @@ final class GroupDetailsViewController: UITableViewController {
             return actionCell(indexPath, title: item.title, image: item.image, locked: false)
         case .danger:
             let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
-            cell.backgroundColor = Colors.sheetRow
+            cell.backgroundColor = GroupsUI.cardRow
             var content = cell.defaultContentConfiguration()
             content.text = viewModel.isOwner ? "groupDetails.delete.button".localized : "groupDetails.leave.button".localized
             content.textProperties.font = Fonts.textSMBold.font
@@ -205,7 +205,7 @@ final class GroupDetailsViewController: UITableViewController {
 
     private func actionCell(_ indexPath: IndexPath, title: String, image: String, locked: Bool) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
-        cell.backgroundColor = Colors.sheetRow
+        cell.backgroundColor = GroupsUI.cardRow
         var content = cell.defaultContentConfiguration()
         content.text = title
         content.textProperties.font = Fonts.textSMBold.font

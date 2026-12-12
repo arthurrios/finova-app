@@ -90,7 +90,7 @@ final class GroupsDemoInviteViewController: UIViewController {
         link.textColor = Colors.accentText
         link.lineBreakMode = .byTruncatingMiddle
         let linkBox = UIView()
-        linkBox.backgroundColor = Colors.sheetRow
+        linkBox.backgroundColor = GroupsUI.cardRow
         linkBox.layer.cornerRadius = CornerRadius.large
         linkBox.layer.borderWidth = 1
         linkBox.dynamicBorderColor = Colors.gray300

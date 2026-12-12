@@ -179,7 +179,7 @@ final class MemberPermissionsViewController: UITableViewController {
             return cell
         default:
             let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
-            cell.backgroundColor = Colors.sheetRow
+            cell.backgroundColor = GroupsUI.cardRow
             var content = cell.defaultContentConfiguration()
             content.text = "permissions.removeMember.button".localized
             content.textProperties.font = Fonts.textSMBold.font

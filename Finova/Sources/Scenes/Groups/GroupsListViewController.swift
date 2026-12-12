@@ -82,7 +82,7 @@ final class GroupsListViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: "cell")
-        cell.backgroundColor = Colors.sheetRow
+        cell.backgroundColor = GroupsUI.cardRow
         var content = cell.defaultContentConfiguration()
         switch Section(rawValue: indexPath.section)! {
         case .groups:

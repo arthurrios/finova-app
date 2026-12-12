@@ -47,7 +47,7 @@ enum GroupsDemo {
     static let viagemId = "demo-viagem"
     static let familiaId = "demo-familia"
 
-    private static let seedVersion = 1
+    private static let seedVersion = 2
     private static func seedKey(_ account: String) -> String { "groupsDemo.seedVersion:\(account)" }
     private static let queue = DispatchQueue(label: "com.finova.groups-demo", qos: .userInitiated)
 
@@ -140,7 +140,7 @@ enum GroupsDemo {
         group.members.append(GroupMember(uid: pedro.uid, name: pedro.name, permissions: .fullAccess,
                                          joinedAt: created.addingTimeInterval(7_200),
                                          deviceIds: [pedro.device], cloudId: pedro.cloudId))
-        group.members.append(GroupMember(uid: formerUid, name: GroupMember.formerMemberKey,
+        group.members.append(GroupMember(uid: formerUid, name: "Lucas",
                                          joinedAt: created.addingTimeInterval(10_800), isRemoved: true,
                                          deviceIds: ["d0d0d0d0"], cloudId: "_demoFormer"))
         guard GroupSpaceStore.save(group, db: db, account: account, zoneOwner: CKCurrentUserDefaultName) else {
