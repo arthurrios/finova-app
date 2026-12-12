@@ -269,6 +269,15 @@ extension AppFlowController: DashboardFlowDelegate, SettingsFlowDelegate, Profil
         navigationController?.popViewController(animated: true)
     }
 
+    /// "Create group" from the space switcher. Step 6b replaces the placeholder with the create
+    /// screen (name, currency, `GroupCloudKitService.createGroup`, then switch to the new group).
+    func navigateToCreateGroup() {
+        let viewController = GroupCreatePlaceholderViewController()
+        let nav = UINavigationController(rootViewController: viewController)
+        nav.view.tintColor = Colors.mainMagenta
+        navigationController?.present(nav, animated: true)
+    }
+
     func navigateToSettings() {
         let viewController = viewControllersFactory.makeSettingsViewController(flowDelegate: self)
         navigationController?.pushViewController(viewController, animated: true)

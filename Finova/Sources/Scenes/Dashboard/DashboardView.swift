@@ -53,7 +53,8 @@ final class DashboardView: UIView {
     let label = UILabel()
     label.font = Fonts.textSM.font
     label.textColor = Colors.accentText
-    label.text = "dashboard.context.label".localized
+    // The active space (family groups step 6a): "Personal" or the group's name.
+    label.text = "dashboard.context.personal".localized
     label.textAlignment = .left
     label.translatesAutoresizingMaskIntoConstraints = false
     return label
@@ -62,7 +63,7 @@ final class DashboardView: UIView {
   private let accountContextChevron: UIImageView = {
     let imageView = UIImageView()
     let config = UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
-    imageView.image = UIImage(systemName: "chevron.right", withConfiguration: config)
+    imageView.image = UIImage(systemName: "chevron.down", withConfiguration: config)
     imageView.tintColor = Colors.mainMagenta
     imageView.contentMode = .scaleAspectFit
     imageView.translatesAutoresizingMaskIntoConstraints = false
@@ -611,8 +612,27 @@ final class DashboardView: UIView {
 
   private func setupContextTapGesture() {
     let tapGesture = UITapGestureRecognizer(
-      target: self, action: #selector(handleProfileTap))
+      target: self, action: #selector(handleSpaceTap))
     contextTapArea.addGestureRecognizer(tapGesture)
+    contextTapArea.isAccessibilityElement = true
+    contextTapArea.accessibilityTraits = .button
+  }
+
+  @objc
+  private func handleSpaceTap() {
+    delegate?.didTapSpaceSwitcher()
+  }
+
+  /// Family groups: a lock on the + when this member may not add transactions in the group.
+  func setAddLocked(_ locked: Bool) {
+    GroupLockedAction.setLockBadge(on: addTransactionButton, locked: locked)
+  }
+
+  /// The active space's name under the greeting, with the switcher's chevron.
+  func setSpaceTitle(_ title: String) {
+    accountContextLabel.text = title
+    contextTapArea.accessibilityLabel = title
+    contextTapArea.accessibilityHint = "groups.switcher.title".localized
   }
 
   @objc
@@ -830,7 +850,8 @@ final class DashboardView: UIView {
   func refreshAccountSwitcher(selected: String? = nil) {
     selectedAccount = selected
     accountSwitcher.refresh(selected: selected)
-    accountSwitcher.isHidden = accountSwitcher.accountCount < 2
+    // Wallets are personal only: no wallet switcher inside a family group.
+    accountSwitcher.isHidden = accountSwitcher.accountCount < 2 || ActiveSpace.shared.isGroup
   }
 
   /// A wallet account's card and list, laid exactly over the month carousel (the header, month

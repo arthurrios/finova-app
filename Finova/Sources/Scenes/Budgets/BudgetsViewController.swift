@@ -140,6 +140,9 @@ final class BudgetsViewController: UIViewController {
 
 extension BudgetsViewController: BudgetsViewDelegate {
     func didTapAddBudgetButton(monthYearDate: String, budgetAmount: Int) {
+        // Family groups (layer 1): adding a budget needs "add budgets" (the repository checks
+        // "edit" again when a month is replaced).
+        guard GroupLockedAction.ensure(.create(.budgets), from: self) else { return }
         let result = viewModel.addBudget(
             amount: budgetAmount,
             monthYearDate: monthYearDate
@@ -196,6 +199,7 @@ extension BudgetsViewController: BudgetsViewDelegate {
     }
     
     func didTapAddBudgets(monthYearDate: String, budgetAmount: Int, endMonth: Int) {
+        guard GroupLockedAction.ensure(.create(.budgets), from: self) else { return }
         let conflicts = viewModel.existingBudgetMonths(monthYearDate: monthYearDate, endMonth: endMonth)
         guard !conflicts.isEmpty else {
             saveBudgets(amount: budgetAmount, monthYearDate: monthYearDate, endMonth: endMonth, replaceExisting: true)
@@ -316,6 +320,14 @@ extension BudgetsViewController: UITableViewDataSource, UITableViewDelegate, Bud
     func budgetCellDidRequestDelete(_ cell: BudgetsCell, completion: @escaping (Bool) -> Void) {
         guard let ip = contentView.budgetsTableView.indexPath(for: cell) else { return }
         let model = budgetsData[ip.row]
+        // Family groups (layer 1): the delete switch for budgets, before the confirmation.
+        do {
+            try GroupWriteGate.checkBudget(monthDate: model.date.monthAnchor, delete: true)
+        } catch let denied as GroupWriteDenied {
+            GroupLockedAction.showDenied(denied, from: self)
+            completion(false)
+            return
+        } catch {}
         
         let monthDate = DateFormatter.monthYearFormatter.string(from: model.date)
         let anchor = model.date.monthAnchor

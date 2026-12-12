@@ -326,6 +326,16 @@ final class BalancesViewController: WalletScreenViewController {
       title: "wallet.balances.main".localized,
       subtitle: service.mainCurrency,
       amount: WalletText.shown(WalletText.main(main)), chevron: true, action: open(nil))]
+    // Family groups: wallets are personal only (2.0). A group shows its own balance and says so;
+    // personal wallets never show or count inside a group.
+    if ActiveSpace.shared.isGroup {
+      stack.addArrangedSubview(WalletViews.listCard(
+        title: "wallet.balances.byCurrency".localized, count: nil, rows: rows))
+      stack.addArrangedSubview(WalletViews.card([
+        WalletViews.label("groups.wallets.personalOnly".localized, Fonts.textSM, Colors.gray500, lines: 0),
+      ]))
+      return
+    }
     var rateNote: String?
     var missingRate = false
     for group in service.balancesByCurrency(asOf: asOf) {

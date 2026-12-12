@@ -42,4 +42,10 @@ protocol DashboardFlowDelegate: AnyObject {
         allocations: [BudgetAllocation],
         monthAnchor: Int,
         ledgerScope: LedgerScope)
+    /// "Create group" in the space switcher (family groups; the screen comes in step 6b).
+    func navigateToCreateGroup()
+}
+
+extension DashboardFlowDelegate {
+    func navigateToCreateGroup() {}
 }

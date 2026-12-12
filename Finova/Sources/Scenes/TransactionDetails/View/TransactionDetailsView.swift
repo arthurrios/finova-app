@@ -1360,6 +1360,12 @@ final class TransactionDetailsView: UIView {
   }
 
   // MARK: - Loading State
+  /// Family groups: a lock on Edit / Delete the member may not use (the tap explains why).
+  func setGroupLocks(edit: Bool, delete: Bool) {
+    GroupLockedAction.applyLock(to: editButton, locked: edit)
+    GroupLockedAction.applyLock(to: deleteButton, locked: delete)
+  }
+
   func startDeleteLoading() { deleteButton.startLoading() }
   func stopDeleteLoading() { deleteButton.stopLoading() }
 

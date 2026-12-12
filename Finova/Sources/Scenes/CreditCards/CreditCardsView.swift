@@ -237,6 +237,11 @@ final class CreditCardsView: UIView, KeepsScrollAreaFullWidth {
 
     // MARK: - Public
 
+    /// Family groups: a lock on the + when this member may not add cards in the group.
+    func setAddLocked(_ locked: Bool) {
+        GroupLockedAction.setLockBadge(on: addButton, locked: locked)
+    }
+
     func showEmptyState(_ show: Bool) {
         emptyStateView.isHidden = !show
     }

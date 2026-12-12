@@ -55,6 +55,7 @@ final class TransactionDetailsViewController: UIViewController {
     buildHierarchy()
     setupDelegates()
     contentView.configure(with: viewModel)
+    applyGroupLocks()
     // A wallet's income or expense is changed by the wallet service, not the main repository.
     if viewModel.walletCurrency != nil {
       NotificationCenter.default.addObserver(
@@ -67,6 +68,15 @@ final class TransactionDetailsViewController: UIViewController {
       guard let self, self.viewModel.walletEntry != nil else { return }
       self.refreshTransactionData()
     }
+  }
+
+  /// Family groups (layer 1): lock Edit / Delete when this member may not change this row.
+  private func applyGroupLocks() {
+    guard viewModel.walletCurrency == nil else { return }
+    let id = viewModel.transaction.id
+    contentView.setGroupLocks(
+      edit: !GroupLockedAction.decision(.transactions, id: id, delete: false).isAllowed,
+      delete: !GroupLockedAction.decision(.transactions, id: id, delete: true).isAllowed)
   }
 
   private func buildHierarchy() {
@@ -85,10 +95,14 @@ final class TransactionDetailsViewController: UIViewController {
 // MARK: - TransactionDetailsViewDelegate
 extension TransactionDetailsViewController: TransactionDetailsViewDelegate {
   func didTapEdit() {
+    if viewModel.walletCurrency == nil,
+       !GroupLockedAction.ensure(.transactions, id: viewModel.transaction.id, delete: false, from: self) { return }
     flowDelegate?.editTransaction(viewModel.transaction)
   }
 
   func didTapDelete() {
+    if viewModel.walletCurrency == nil,
+       !GroupLockedAction.ensure(.transactions, id: viewModel.transaction.id, delete: true, from: self) { return }
     let transactionType = viewModel.getTransactionType(for: viewModel.transaction)
 
     if transactionType == .simple {

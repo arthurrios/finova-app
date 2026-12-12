@@ -739,6 +739,13 @@ final class DashboardViewController: UIViewController {
             object: nil
         )
 
+        // Family groups: the switcher, and group renames.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleActiveSpaceChanged), name: .activeSpaceChanged, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(updateSpaceTitle), name: .familyGroupsChanged, object: nil)
+        updateSpaceTitle()
+
         // Listen for currency changes to refresh displayed values
         NotificationCenter.default.addObserver(
             self,
@@ -1460,6 +1467,25 @@ extension DashboardViewController: DashboardViewDelegate {
         self.flowDelegate?.navigateToProfile()
     }
 
+    func didTapSpaceSwitcher() {
+        SpaceSwitcherViewController.present(from: self) { [weak self] in
+            self?.flowDelegate?.navigateToCreateGroup()
+        }
+    }
+
+    /// The active space changed (switcher, or the group went away): new title, main balance, and
+    /// every card and list read again.
+    @objc private func handleActiveSpaceChanged() {
+        updateSpaceTitle()
+        selectAccount(nil, animated: false)
+        refreshDashboardData()
+    }
+
+    @objc private func updateSpaceTitle() {
+        contentView.setSpaceTitle(SpaceSwitcherViewController.title(of: ActiveSpace.shared.current))
+        contentView.setAddLocked(!GroupWriteGate.allows(.create(.transactions)))
+    }
+
     func didSelectTab(_ index: Int) {
         flowDelegate?.selectTab(index)
     }
@@ -1481,6 +1507,8 @@ extension DashboardViewController: DashboardViewDelegate {
     /// and the list change (a cross-fade), with a selection haptic.
     /// `walletUuid`: nil = the main balance. An unknown or archived wallet falls back to it.
     func selectAccount(_ walletUuid: String?, animated: Bool) {
+        // Wallets are personal only: a group space always shows its main balance.
+        let walletUuid = ActiveSpace.shared.isGroup ? nil : walletUuid
         let wallet = walletUuid.flatMap { id in WalletService.shared.wallets().first { $0.uuid == id } }
         activeAccount = wallet?.uuid
         contentView.refreshAccountSwitcher(selected: wallet?.uuid)
@@ -1523,11 +1551,14 @@ extension DashboardViewController: DashboardViewDelegate {
         }
         // If budget view is showing, open add allocation modal instead
         if let currentCell = currentCell, currentCell.isShowingBudgetView {
+            guard GroupLockedAction.ensure(.create(.budgets), from: self) else { return }
             let monthAnchor = syncedViewModel.monthData[syncedViewModel.selectedIndex].date.monthAnchor
             // Track that budget view is active before opening modal
             isGlobalBudgetViewActive = true
             self.flowDelegate?.openAddAllocationModal(forMonth: monthAnchor, preselectedCategory: nil)
         } else {
+            // Family groups (layer 1): a member without "add transactions" gets the reason.
+            guard GroupLockedAction.ensure(.create(.transactions), from: self) else { return }
             self.flowDelegate?.openAddTransactionModal()
         }
     }

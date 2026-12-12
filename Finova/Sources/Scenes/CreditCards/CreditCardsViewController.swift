@@ -30,6 +30,7 @@ final class CreditCardsViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         viewModel.loadCards()
+        contentView.setAddLocked(!GroupWriteGate.allows(.create(.cards)))
     }
 
     private func setup() {
@@ -46,14 +47,17 @@ extension CreditCardsViewController: CreditCardsViewDelegate {
     }
 
     func didTapAdd() {
+        guard GroupLockedAction.ensure(.create(.cards), from: self) else { return }
         flowDelegate?.navigateToAddCreditCard()
     }
 
     func didTapCard(_ card: CreditCard) {
+        guard GroupLockedAction.ensure(.cards, id: card.id, delete: false, from: self) else { return }
         flowDelegate?.navigateToEditCreditCard(card)
     }
 
     func didTapDeleteCard(_ card: CreditCard) {
+        guard GroupLockedAction.ensure(.cards, id: card.id, delete: true, from: self) else { return }
         showConfirmation(
             title: "creditCards.delete.title".localized,
             message: "creditCards.delete.message".localized,

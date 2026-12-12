@@ -14,6 +14,8 @@ protocol DashboardViewDelegate: AnyObject {
   /// The header switcher: nil = the main balance, or a wallet currency.
   func didSelectAccount(_ walletUuid: String?)
   func didTapProfile()
+  /// The space name under the greeting: opens the space switcher (Personal, groups, Create group).
+  func didTapSpaceSwitcher()
   func didTapNotifications()
   func dashboardViewDidRequestRefresh(_ dashboardView: DashboardView)
 }

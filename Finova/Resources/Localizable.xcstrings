@@ -32965,6 +32965,420 @@
           }
         }
       }
+    },
+    "groups.denied.title": {
+      "comment": "Family groups: title of the alert on a locked action",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No access"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem acesso"
+          }
+        }
+      }
+    },
+    "groups.denied.noPermission": {
+      "comment": "Family groups: a locked action. 1 = group owner name, 2 = the action, e.g. \"delete transactions\"",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ did not give you access to %2$@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ não deu a você acesso para %2$@."
+          }
+        }
+      }
+    },
+    "groups.denied.notHydrated": {
+      "comment": "Family groups: action refused before the group's first full download",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This group is still downloading to this phone. Try again when it finishes."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este grupo ainda está sendo baixado neste celular. Tente de novo quando terminar."
+          }
+        }
+      }
+    },
+    "groups.denied.onlyOwner": {
+      "comment": "Family groups: owner-only action. %@ = owner name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only %@ can do this in this group."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só %@ pode fazer isso neste grupo."
+          }
+        }
+      }
+    },
+    "groups.denied.notAMember": {
+      "comment": "Family groups: action in a group this login left",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are no longer a member of this group."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você não é mais membro deste grupo."
+          }
+        }
+      }
+    },
+    "groups.denied.theOwner": {
+      "comment": "Family groups: stands in for the owner name when it is unknown",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The group owner"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O dono do grupo"
+          }
+        }
+      }
+    },
+    "groups.action.create.transactions": {
+      "comment": "Family groups: action phrase inside groups.denied.noPermission",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "add transactions"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "adicionar transações"
+          }
+        }
+      }
+    },
+    "groups.action.edit.transactions": {
+      "comment": "Family groups: action phrase",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "edit transactions"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "editar transações"
+          }
+        }
+      }
+    },
+    "groups.action.delete.transactions": {
+      "comment": "Family groups: action phrase",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "delete transactions"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "excluir transações"
+          }
+        }
+      }
+    },
+    "groups.action.create.budgets": {
+      "comment": "Family groups: action phrase",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "add budgets"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "adicionar orçamentos"
+          }
+        }
+      }
+    },
+    "groups.action.edit.budgets": {
+      "comment": "Family groups: action phrase",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "edit budgets"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "editar orçamentos"
+          }
+        }
+      }
+    },
+    "groups.action.delete.budgets": {
+      "comment": "Family groups: action phrase",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "delete budgets"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "excluir orçamentos"
+          }
+        }
+      }
+    },
+    "groups.action.create.cards": {
+      "comment": "Family groups: action phrase",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "add cards"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "adicionar cartões"
+          }
+        }
+      }
+    },
+    "groups.action.edit.cards": {
+      "comment": "Family groups: action phrase",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "edit cards"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "editar cartões"
+          }
+        }
+      }
+    },
+    "groups.action.delete.cards": {
+      "comment": "Family groups: action phrase",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "delete cards"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "excluir cartões"
+          }
+        }
+      }
+    },
+    "groups.action.generic": {
+      "comment": "Family groups: action phrase for other actions",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "do this"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fazer isso"
+          }
+        }
+      }
+    },
+    "groups.switcher.title": {
+      "comment": "Family groups: title of the space switcher sheet",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spaces"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espaços"
+          }
+        }
+      }
+    },
+    "groups.switcher.members.one": {
+      "comment": "Family groups: member count in the switcher",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 member"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 membro"
+          }
+        }
+      }
+    },
+    "groups.switcher.members.other": {
+      "comment": "Family groups: member count in the switcher (2 or more)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d members"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d membros"
+          }
+        }
+      }
+    },
+    "groups.switcher.icloud": {
+      "comment": "Family groups: where a group lives, in the switcher",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud"
+          }
+        }
+      }
+    },
+    "groups.switcher.create": {
+      "comment": "Family groups: last row of the space switcher",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create group"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar grupo"
+          }
+        }
+      }
+    },
+    "groups.create.comingSoon": {
+      "comment": "Family groups: placeholder until the create screen (step 6b)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creating a family group is coming in the next update."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A criação de grupos familiares chega na próxima atualização."
+          }
+        }
+      }
+    },
+    "groups.wallets.personalOnly": {
+      "comment": "Family groups: Balances screen inside a group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wallets are personal. Switch to Personal to see them."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As carteiras são pessoais. Mude para Pessoal para vê-las."
+          }
+        }
+      }
     }
   },
   "version": "1.1"
