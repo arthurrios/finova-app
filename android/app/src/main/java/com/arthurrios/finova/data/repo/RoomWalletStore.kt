@@ -60,6 +60,7 @@ class RoomWalletStore(
     override suspend fun insertMainRow(row: Transaction): Long = database().transactions().insert(row.toEntity())
     override suspend fun mainRows(): List<Transaction> = database().transactions().getAll().map { it.toDomain() }
     override suspend fun deleteMainRows(ids: List<Long>) = database().transactions().deleteByIds(ids)
+    override suspend fun setMainRowAmount(id: Long, amount: Long) = database().transactions().setAmount(id, amount)
 
     private fun key(currency: String, name: String) = "walletFollowsIncome.$currency.$name.${uid()}"
 

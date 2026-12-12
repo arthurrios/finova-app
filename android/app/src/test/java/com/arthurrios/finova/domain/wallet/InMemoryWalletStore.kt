@@ -65,6 +65,10 @@ class InMemoryWalletStore : WalletStore {
 
     override suspend fun mainRows() = main.toList()
     override suspend fun deleteMainRows(ids: List<Long>) { main.removeAll { it.id in ids } }
+    override suspend fun setMainRowAmount(id: Long, amount: Long) {
+        val i = main.indexOfFirst { it.id == id }
+        if (i >= 0) main[i] = main[i].copy(amount = amount)
+    }
 
     override fun followSettings(currency: String) = follow[currency] ?: WalletFollowSettings()
     override fun setFollowSettings(currency: String, settings: WalletFollowSettings) { follow[currency] = settings }
