@@ -7,7 +7,6 @@
 //  screens. Debug builds only, like the sync.
 //
 
-#if DEBUG
 import UIKit
 
 protocol CloudSyncSettingsViewDelegate: AnyObject {
@@ -335,4 +334,3 @@ private final class CloudCard: UIView {
 
     @objc private func actionTapped() { onAction?() }
 }
-#endif

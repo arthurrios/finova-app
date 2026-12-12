@@ -2,8 +2,9 @@
 //  SyncController.swift
 //  Finova
 //
-//  Runs iCloud sync in Debug builds only (cloud sync plan step 5). Not in Release: the whole file
-//  is inside `#if DEBUG`.
+//  Runs cloud sync (iCloud and Google Drive) in every build since 2.0 (Arthur, 2026-12-11: TestFlight
+//  builds must sync). Release builds sync the signed-in login once the user connects a cloud in
+//  Settings → Sync. The command file and the one-real-login opt-in below are Debug only.
 //
 //  Both clouds at once (Arthur, 2026-12-11): a device syncs with every connected cloud (`places`),
 //  one after the other on the sync queue. Each cloud has its own pull position and "sent" marks
@@ -11,17 +12,17 @@
 //  fails waits for its retry time; the other cloud goes on. All of it runs off the main thread.
 //
 //  Safety (docs/cloud-sync-e2e-test-plan.md section 1):
-//  - Off until the hidden switch is turned on (`enable` command).
-//  - Runs only when the signed-in Nituva login is a test login (email starts with `sync-test`).
-//    A real account never syncs from a Debug build.
-//  - Debug builds use CloudKit Development (`Finova/FinovaDebug.entitlements`).
+//  - Off until the user connects a cloud (Settings → Sync, or the `enable` command).
+//  - Debug builds: runs only for a test login (email starts with `sync-test`) or the one real
+//    login allowed on this device. Release builds: the signed-in login.
+//  - Debug builds use CloudKit Development (`Finova/FinovaDebug.entitlements`); Release and
+//    TestFlight use CloudKit Production (`Finova/Finova.entitlements`).
 //
 //  Test commands: a script writes one line into `Documents/sync-debug/command.txt`, for example
 //  `edit?table=transactions&uuid=…&field=amount&value=5000`. The app reads it within a second,
 //  runs it, and writes `result.json` (and `dump.json` / `cloud-dump.json`) next to it.
 //
 
-#if DEBUG
 import BackgroundTasks
 import CloudKit
 import CryptoKit
@@ -35,7 +36,7 @@ final class SyncController {
 
     enum Status: String {
         case off, idle, working, paused, error, needsConfirmation, accountMismatch, iCloudOff, notTestLogin, signedOut,
-             needsJoinChoice
+             needsJoinChoice, accountDeleted
     }
 
     /// True only while the app shows a signed-in screen. A Firebase session survives on the device
@@ -188,7 +189,8 @@ final class SyncController {
         guard commandTimer == nil else { return }
         SyncLiveActivityObserver.shared.register()
         // Google Drive sync needs the Google account back after a launch (the access token).
-        DriveRESTClient.restore()
+        // It also lets a cloud delete left from an account delete try again (needs the token).
+        DriveRESTClient.restore { [weak self] in self?.retryPendingCloudErase() }
         // Test runs: launched with `-syncTestStartOff`, the app starts with sync off, so a device
         // holding old test data sends nothing before the test resets it (wipe-local).
         if ProcessInfo.processInfo.arguments.contains("-syncTestStartOff") {
@@ -198,8 +200,11 @@ final class SyncController {
         // from the first screen on, not only once the run starts 2 s later.
         markFirstDownloadIfPending()
         let timer = DispatchSource.makeTimerSource(queue: queue)
+        #if DEBUG
+        // Test command channel (Debug only): a script writes Documents/sync-debug/command.txt.
         timer.schedule(deadline: .now() + 1, repeating: 1)
         timer.setEventHandler { [weak self] in self?.readCommandFile() }
+        #endif
         timer.resume()
         commandTimer = timer
 
@@ -319,12 +324,20 @@ final class SyncController {
 
     /// The account sync runs for: a test login, or the one real login opted in on this device.
     private func syncAccount() -> String? {
+        #if DEBUG
         if let test = testAccount() { return test }
         guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser,
               let allowed = defaults.string(forKey: realAccountOptInKey), allowed == user.uid,
               let uid = UIDUserDefaultsManager.shared.currentUserUID, uid == user.uid
         else { return nil }
         return uid
+        #else
+        // Release and TestFlight: the signed-in login syncs (after the user connects a cloud).
+        guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser,
+              let uid = UIDUserDefaultsManager.shared.currentUserUID, uid == user.uid
+        else { return nil }
+        return uid
+        #endif
     }
 
     private func testAccount() -> String? {
@@ -435,6 +448,7 @@ final class SyncController {
                                   multi: targets.count > 1, confirmDeletes: confirmDeletes, toast: passToast)
             results.append((place, result.status, result.error))
             if let report = result.report { lastReports.append(report) }
+            if result.status == .accountDeleted { break }
         }
         lastReport = lastReports.last
         if let combined = Self.combine(lastReports) { lastReport = combined }
@@ -514,6 +528,13 @@ final class SyncController {
                 }
                 runLog.append("\(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)) \(reason) \(place.rawValue): FAILED (not reachable)")
                 return (.iCloudOff, failure, nil)
+            }
+            // The account was deleted on another device: nothing is pulled or sent (a device
+            // before its first full download, or with pending rows, would rebuild the copy).
+            if try DeletedAccountGuard.accountWasDeleted(eraser: spaceEraser(place, account: account)) {
+                failure = "This Nituva account was deleted on another device. Sync is off."
+                accountWasDeletedElsewhere(account: account)
+                return (.accountDeleted, failure, nil)
             }
             // Real-time: iCloud pushes this device when another device changes the data.
             // A failure only means changes wait for the 30 s check.
@@ -643,7 +664,7 @@ final class SyncController {
         return show
     }
 
-    // MARK: - Real login opt-in (test builds)
+    // MARK: - Real login opt-in (Debug builds; Release lets the signed-in login sync)
 
     /// The signed-in login may sync on this device (a test login, or a real one allowed here).
     var loginMaySync: Bool { syncAccount() != nil }
@@ -737,6 +758,117 @@ final class SyncController {
             self.runNow(reason: "sync now")
             let message = self.lastError ?? self.status.rawValue
             DispatchQueue.main.async { done(self.status == .idle, message) }
+        }
+    }
+
+    // MARK: - Account delete
+
+    /// The clouds this device synced with for `account`: on now, or holding sync state for it.
+    /// Sync queue only.
+    private func placesInUse(account: String) -> Set<SyncPlace> {
+        var used = isEnabled ? Set(places) : []
+        for place in SyncPlace.allCases {
+            let store = DatabaseSyncStore(db: .shared, account: account, place: place)
+            if store.firstPullDone || store.pullToken != nil { used.insert(place) }
+        }
+        return used
+    }
+
+    /// Account delete: turns sync off and deletes `account`'s own space in iCloud and Google Drive
+    /// (never a group or another login's space). Runs on the sync queue, so a run in progress ends
+    /// first. Call it after the Firebase account is gone: no later run can find the login. Other
+    /// devices still signed in find the "deleted" marker and stop (`DeletedAccountGuard`).
+    /// `done` is called on the main queue. A failure is kept and tried again at the next launch.
+    func eraseCloudCopy(account: String, done: @escaping (CloudEraseResult) -> Void) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let pending = PendingCloudErase()
+            let entry = pending.all[account] ?? PendingCloudErase.Entry(places: self.placesInUse(account: account))
+            pending.set(account, entry)
+            self.turnSyncOff(account: account)
+            OwnedGroupSpaces.deleteOwnedGroupSpaces(account: account)
+            let result = self.runErase(account: account, entry: entry, isRetry: false)
+            DispatchQueue.main.async { done(result) }
+        }
+    }
+
+    /// Sync queue only.
+    private func turnSyncOff(account: String) {
+        pendingRun?.cancel()
+        pendingRun = nil
+        defaults.set(false, forKey: enabledKey)
+        if defaults.string(forKey: realAccountOptInKey) == account {
+            defaults.removeObject(forKey: realAccountOptInKey)
+        }
+        setPlaces([])
+        clouds = [:]
+        health = [:]
+        status = .off
+        setFirstDownloadRunning(false)
+        publishHealth()
+    }
+
+    /// The account-delete side of one cloud. iCloud only when this device synced with it: a build
+    /// whose entitlements lack the sync container (Release before 2.0, Demo) crashes on
+    /// `CKContainer(identifier:)`.
+    private func spaceEraser(_ place: SyncPlace, account: String) -> CloudSpaceEraser {
+        switch place {
+        case .icloud: return CloudKitSpaceEraser(account: account)
+        case .drive:
+            return DriveSpaceEraser(api: DriveRESTClient(), space: account,
+                                    connected: { DriveRESTClient.connectedEmail != nil },
+                                    identity: { DriveRESTClient.connectedEmail })
+        }
+    }
+
+    /// Sync queue only.
+    private func runErase(account: String, entry: PendingCloudErase.Entry, isRetry: Bool) -> CloudEraseResult {
+        let erasers = (entry.places.contains(.icloud) ? [SyncPlace.icloud, .drive] : [.drive]).map { spaceEraser($0, account: account) }
+        let result = CloudAccountEraser.erase(account: account, erasers: erasers, usedPlaces: entry.places,
+                                              expectedIdentities: isRetry ? entry.identities : [:])
+        for place in result.erased {
+            try? DatabaseSyncStore(db: .shared, account: account, place: place).forgetPlace()
+            switch place {
+            case .icloud:
+                SyncSystemFieldsCache(db: .shared).removeAll(zone: CKRecordZone.ID(zoneName: SyncCloudRecordFormat.zoneName(account: account)))
+            case .drive:
+                DriveDiskCache.removeAll()
+                UserDefaultsDriveSeqStore(space: account, device: DBHelper.shared.syncDeviceId).save(0)
+            }
+        }
+        let pending = PendingCloudErase()
+        if result.succeeded {
+            pending.remove(account)
+        } else {
+            // Only the clouds still to do are tried next time, against the same cloud accounts.
+            var identities = entry.identities
+            for (place, identity) in result.identities where identities[place] == nil { identities[place] = identity }
+            pending.set(account, .init(places: Set(result.failed.keys), identities: identities))
+        }
+        logInfo("[AccountDelete] cloud copy: erased \(result.erased.map(\.rawValue)), skipped \(result.skipped.map(\.rawValue)), failed \(result.failed.keys.map(\.rawValue))")
+        return result
+    }
+
+    /// A cloud delete that failed during an account delete, tried again quietly at launch. Only the
+    /// stored OLD uid's space, never the login signed in now.
+    private func retryPendingCloudErase() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let current = UIDUserDefaultsManager.shared.currentUserUID
+            for (account, entry) in PendingCloudErase().all where account != current {
+                _ = self.runErase(account: account, entry: entry, isRetry: true)
+            }
+        }
+    }
+
+    /// Another device deleted this account: its marker is in the cloud. Sync stops at once and the
+    /// app signs out. Local data stays (a remote signal never deletes local data). Sync queue only.
+    private func accountWasDeletedElsewhere(account: String) {
+        runLog.append("\(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)) account deleted on another device: sync off, signing out")
+        turnSyncOff(account: account)
+        status = .accountDeleted
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .syncAccountDeletedElsewhere, object: nil, userInfo: ["account": account])
         }
     }
 
@@ -1126,6 +1258,9 @@ final class SyncController {
     /// allocations, cards, statements, wallets). Replaces the account's local data: only while sync
     /// is off, so nothing is sent until the test turns sync on.
     private func seedDemo() -> (Bool, String) {
+        #if !DEBUG
+        return (false, "Debug builds only")
+        #else
         guard let account = testAccount() else { return (false, "not a test login") }
         guard !isEnabled else { return (false, "turn sync off first (disable)") }
         // The demo seeder empties whole tables. Refuse when any row of another account is on
@@ -1152,6 +1287,7 @@ final class SyncController {
         DemoSeedGenerator.seed(for: account) { done.signal() }
         guard done.wait(timeout: .now() + 300) == .success else { return (false, "seed timed out") }
         return report()
+        #endif
     }
 
     /// Per table: live rows and a fingerprint of their values only (no clocks). The same report
@@ -1292,7 +1428,6 @@ private struct SimulatedCloudFailure: Error, CustomStringConvertible {
     let problem: SyncCloudProblem
     var description: String { "simulated \(problem.code)" }
 }
-#endif
 
 import Foundation
 
@@ -1302,4 +1437,6 @@ extension Notification.Name {
     /// A device with its own data joins a space that has data: ask "use the cloud's data or add
     /// this device's?". userInfo["place"] is the SyncPlace raw value. Posted on the main thread.
     static let syncJoinChoiceNeeded = Notification.Name("syncJoinChoiceNeeded")
+    /// Another device deleted the signed-in account (userInfo "account" = its uid): sign out.
+    static let syncAccountDeletedElsewhere = Notification.Name("syncAccountDeletedElsewhere")
 }

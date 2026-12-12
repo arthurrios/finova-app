@@ -40,6 +40,7 @@ import com.arthurrios.finova.ui.details.TransactionDetailsViewModel
 import com.arthurrios.finova.ui.budgets.BudgetsViewModel
 import androidx.navigation.compose.composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.arthurrios.finova.R
@@ -146,6 +147,16 @@ fun FinovaNavHost(
     }
 
     val coachMarks = androidx.compose.runtime.remember { appContext.appContainer.coachMarks }
+    // The signed-in account was deleted on another device (Drive "deleted" marker): sync already
+    // stopped and signed out; show the login. This phone's local data stays.
+    val deletedElsewhere by appContext.appContainer.sync.accountDeletedElsewhere.collectAsState()
+    LaunchedEffect(deletedElsewhere) {
+        if (deletedElsewhere) {
+            coachMarks.stop()
+            navController.navigate(Routes.LOGIN) { popUpTo(0) { inclusive = true } }
+            appContext.appContainer.sync.clearAccountDeletedElsewhere()
+        }
+    }
     androidx.compose.runtime.CompositionLocalProvider(com.arthurrios.finova.ui.coachmarks.LocalCoachMarks provides coachMarks) {
     com.arthurrios.finova.ui.coachmarks.CoachMarkRoot(coachMarks, navController, Routes.DASHBOARD)
     // 2.0: Home, Budgets, +, Wallets and Profile in a tab bar under the tab roots.

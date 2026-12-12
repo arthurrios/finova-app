@@ -387,8 +387,19 @@
     <string name="settings_privacy_choices">Opções de privacidade</string>
     <string name="settings_version">Versão</string>
     <string name="settings_delete_account">Apagar conta</string>
-    <string name="settings_delete_warning">Esta ação é irreversível. Todos os seus dados serão excluídos permanentemente. Tem certeza?</string>
+    <string name="settings_delete_warning">Esta ação é irreversível. Todos os seus dados serão excluídos permanentemente, inclusive a cópia sincronizada no seu Google Drive. Tem certeza?</string>
     <string name="settings_delete_confirm">Excluir</string>
+    <string name="settings_cloud_erase_failed_title">Cópia na nuvem não apagada</string>
+    <string name="settings_cloud_erase_failed_message">Sua conta foi apagada, mas a cópia sincronizada no Google Drive ainda não pôde ser apagada.</string>
+    <string name="settings_cloud_erase_reason_offline">Google Drive: sem conexão.</string>
+    <string name="settings_cloud_erase_reason_signed_out">Google Drive: não está conectado neste celular.</string>
+    <string name="settings_cloud_erase_reason_other_account">Google Drive: esta cópia pertence a outro login, então não foi tocada.</string>
+    <string name="settings_cloud_erase_reason_failed">Google Drive: a nuvem respondeu com um erro.</string>
+    <string name="settings_cloud_erase_retry">Tentar de novo</string>
+    <string name="settings_cloud_erase_manual">Vou apagar eu mesmo</string>
+    <string name="settings_cloud_erase_manual_title">Como apagar</string>
+    <string name="settings_cloud_erase_manual_drive">Abra drive.google.com no computador → Configurações → Gerenciar apps → Nituva → Opções → Excluir dados ocultos do app.</string>
+    <string name="settings_cloud_erase_manual_later">O Nituva também vai tentar de novo sozinho na próxima vez que abrir.</string>
     <string name="settings_delete_processing">Excluindo conta...</string>
     <string name="settings_delete_error_title">Erro na Exclusão</string>
     <string name="settings_delete_error_message">Não foi possível excluir a conta. Nada foi alterado.</string>
@@ -1210,7 +1221,7 @@
     <string name="sync_test_tools">Ferramentas de teste</string>
     <string name="sync_test_files">Mostrar arquivos do Drive</string>
     <string name="sync_test_demo_notification">Mostrar a notificação de progresso</string>
-    <string name="sync_not_test_login">A sincronização só funciona para logins de teste (sync-test…) nesta versão.</string>
+    <string name="sync_not_test_login">Entre na sua conta para sincronizar seus dados.</string>
     <!-- Wallets (2.0) -->
     <string name="wallet_leg_to">Para %1$s</string>
     <string name="wallet_leg_from">De %1$s</string>

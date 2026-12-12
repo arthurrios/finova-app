@@ -37,11 +37,9 @@ protocol ViewControllersFactoryProtocol: AnyObject {
   func makeNotificationHistoryViewController(
     flowDelegate: NotificationHistoryFlowDelegate
   ) -> NotificationHistoryViewController
-#if DEBUG
   func makeCloudSyncSettingsViewController(
     flowDelegate: CloudSyncSettingsFlowDelegate
   ) -> CloudSyncSettingsViewController
-#endif
   func makeCreditCardsViewController(flowDelegate: CreditCardsFlowDelegate) -> CreditCardsViewController
   func makeAddCreditCardViewController(flowDelegate: AddCreditCardFlowDelegate, cardToEdit: CreditCard?) -> AddCreditCardViewController
   func makeStatementDetailsViewController(flowDelegate: StatementDetailsFlowDelegate, statement: CreditCardStatement, card: CreditCard) -> StatementDetailsViewController

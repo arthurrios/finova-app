@@ -183,6 +183,11 @@ class FinovaApplication : Application() {
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         container.startCategoriesIfSignedIn()
         com.arthurrios.finova.notifications.DailyNotificationWorker.schedule(this)
+        // A Drive copy an account delete could not remove: try again, quietly, off the main thread.
+        Thread {
+            runCatching { container.sync.retryPendingCloudErase() }
+                .onFailure { android.util.Log.w("NituvaSync", "Pending cloud delete retry failed", it) }
+        }.start()
     }
 }
 

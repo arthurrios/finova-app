@@ -7,7 +7,6 @@
 //  screen only reads its state and asks it to act. Debug builds only, like the sync.
 //
 
-#if DEBUG
 import Foundation
 
 /// What the screen needs from the sync. `SyncController` in the app, a fake in tests.
@@ -180,4 +179,3 @@ final class CloudSyncSettingsViewModel {
         return formatter.localizedString(for: date, relativeTo: now)
     }
 }
-#endif

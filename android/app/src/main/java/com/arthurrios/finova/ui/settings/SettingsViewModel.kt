@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** What a dialog on the screen should show. */
-enum class SettingsDialog { BiometricNotEnrolled, BiometricError, DeleteConfirm, NeedsRecentLogin, Deleted, DeleteFailed }
+enum class SettingsDialog { BiometricNotEnrolled, BiometricError, DeleteConfirm, NeedsRecentLogin, Deleted, DeleteFailed, CloudEraseFailed, CloudEraseManual }
 
 data class SettingsUiState(
     val biometricEnabled: Boolean = false,
@@ -24,6 +24,8 @@ data class SettingsUiState(
     val dialog: SettingsDialog? = null,
     /** Set once the user is signed out, so the screen goes to login. */
     val signedOut: Boolean = false,
+    /** Why the Drive copy could not be deleted (with [SettingsDialog.CloudEraseFailed]). */
+    val cloudProblem: com.arthurrios.finova.domain.sync.DriveAccountEraser.Problem? = null,
 )
 
 /** Port of SettingsViewModel.swift (tag translation is iOS 26 only and not ported). */
@@ -89,21 +91,57 @@ class SettingsViewModel(private val container: AppContainer, val appVersion: Str
      * first, so a deletion Firebase refuses still wipes the data.) Without a Firebase account (a
      * build without Firebase) there is only local data, so that is what goes.
      */
+    /** The login whose Drive copy is being deleted (its Firebase account is already gone). */
+    private var accountBeingDeleted: String? = null
+
     fun deleteAccount() {
         val uid = container.currentUid()
         _state.update { it.copy(dialog = null, deleting = true) }
         viewModelScope.launch {
             val result = container.authRepository.deleteAccount()
-            _state.update { it.copy(deleting = false) }
             when (result) {
-                DeleteResult.Deleted, DeleteResult.NoAccount -> {
-                    container.clearLocalData(uid)
-                    _state.update { it.copy(dialog = SettingsDialog.Deleted) }
+                // The cloud copy waits for the account: a refusal leaves it whole.
+                DeleteResult.Deleted -> {
+                    accountBeingDeleted = uid
+                    eraseCloudThenFinish()
                 }
-                DeleteResult.NeedsRecentLogin -> _state.update { it.copy(dialog = SettingsDialog.NeedsRecentLogin) }
-                DeleteResult.Failed -> _state.update { it.copy(dialog = SettingsDialog.DeleteFailed) }
+                DeleteResult.NoAccount -> finishLocal(uid)
+                DeleteResult.NeedsRecentLogin -> _state.update { it.copy(deleting = false, dialog = SettingsDialog.NeedsRecentLogin) }
+                DeleteResult.Failed -> _state.update { it.copy(deleting = false, dialog = SettingsDialog.DeleteFailed) }
             }
         }
+    }
+
+    private suspend fun eraseCloudThenFinish() {
+        val uid = accountBeingDeleted ?: return
+        if (uid == com.arthurrios.finova.data.db.UserDatabaseProvider.LOCAL_UID) return finishLocal(uid)
+        _state.update { it.copy(dialog = null, deleting = true) }
+        val outcome = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { container.sync.eraseCloudCopy(uid) }
+        if (outcome is com.arthurrios.finova.domain.sync.DriveAccountEraser.Outcome.Failed) {
+            // Never pretend it worked: say why and offer a retry or the steps to do it by hand.
+            _state.update { it.copy(deleting = false, dialog = SettingsDialog.CloudEraseFailed, cloudProblem = outcome.problem) }
+        } else {
+            finishLocal(uid)
+        }
+    }
+
+    private fun finishLocal(uid: String) {
+        container.clearLocalData(uid)
+        accountBeingDeleted = null
+        _state.update { it.copy(deleting = false, cloudProblem = null, dialog = SettingsDialog.Deleted) }
+    }
+
+    /** "Try again" after the Drive copy could not be deleted. */
+    fun retryCloudErase() {
+        viewModelScope.launch { eraseCloudThenFinish() }
+    }
+
+    /** "Delete it myself": shows the steps. */
+    fun showManualCloudErase() = _state.update { it.copy(dialog = SettingsDialog.CloudEraseManual) }
+
+    /** The user read the steps. The app also tries again at the next start. */
+    fun finishWithoutCloudErase() {
+        accountBeingDeleted?.let(::finishLocal)
     }
 
     /** "Sign Out & Clear Data" when Firebase wants a recent sign-in before deleting. */

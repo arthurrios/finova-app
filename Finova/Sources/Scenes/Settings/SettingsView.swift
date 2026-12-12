@@ -395,10 +395,8 @@ final class SettingsView: UIView {
 
         // Data section
         contentStackView.addArrangedSubview(dataHeaderView)
-        #if DEBUG
         setupCloudSyncContainer()
         contentStackView.addArrangedSubview(cloudSyncContainer)
-        #endif
         setupBackupsContainer()
         contentStackView.addArrangedSubview(backupsContainer)
         if Self.isStatementImportEnabled {

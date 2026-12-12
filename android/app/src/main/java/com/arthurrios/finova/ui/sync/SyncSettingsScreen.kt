@@ -59,7 +59,7 @@ import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 
 /**
- * Settings → Sync (test logins only in this build). The Android side of the iOS Settings → Sync
+ * Settings → Sync (every login in Release; test logins only in Debug). The Android side of the iOS Settings → Sync
  * screen, with Google Drive as the one cloud. Material 3: cards, a filled button for the main action,
  * an outlined one for disconnect, a linear progress bar while a run is on.
  */
@@ -104,7 +104,7 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(Spacing.S4),
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(Spacing.S4),
         ) {
-            if (!sync.isTestLogin) {
+            if (!sync.loginMaySync) {
                 Card { Text(stringResource(R.string.sync_not_test_login), style = FinovaType.TextSM, color = FinovaColors.Gray600) }
                 return@Column
             }
@@ -176,7 +176,8 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
                 }
             }
 
-            if (connected) {
+            // Test tools: Debug builds only.
+            if (connected && com.arthurrios.finova.BuildConfig.DEBUG) {
                 Card {
                     Text(stringResource(R.string.sync_test_tools), style = FinovaType.TitleSM, color = FinovaColors.Gray700)
                     TextButton(onClick = {

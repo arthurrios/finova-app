@@ -5,7 +5,6 @@
 //  Settings → Sync. Debug builds only, like the sync.
 //
 
-#if DEBUG
 import UIKit
 
 protocol CloudSyncSettingsFlowDelegate: AnyObject {
@@ -134,4 +133,3 @@ extension CloudSyncSettingsViewController: CloudSyncSettingsViewModelDelegate {
         present(alert, animated: true)
     }
 }
-#endif

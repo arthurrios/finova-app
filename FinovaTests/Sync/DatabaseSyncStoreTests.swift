@@ -684,6 +684,20 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertEqual(titles, [.text("Mine")])
     }
 
+    /// A device kept the rows of an account deleted on another device (it only signed out), some
+    /// still pending. A DIFFERENT login then signs in here: none of those rows is sent to its space.
+    func testPendingRowsOfADeletedAccountNeverReachTheNextLogin() throws {
+        UIDUserDefaultsManager.shared.currentUserUID = "deleted_account"
+        _ = try addTransaction(on: a, title: "Deleted account, pending")
+        UIDUserDefaultsManager.shared.currentUserUID = account
+        _ = try addTransaction(on: a, title: "New login")
+
+        _ = try a.sync(cloud)
+        let titles = cloud.rows.values.compactMap { $0.row.values["title"] }
+        XCTAssertEqual(titles, [.text("New login")])
+        XCTAssertFalse(a.store.dirtyChanges().contains { $0.values["title"] == .text("Deleted account, pending") })
+    }
+
     func testACloudOfAnotherAccountIsNotRead() throws {
         cloud.marker = "another_account"
         _ = try addTransaction(on: a, title: "Mine")
@@ -722,7 +736,7 @@ final class DatabaseSyncStoreTests: XCTestCase {
 
     // MARK: - Entitlements (test plan rule 3)
 
-    func testDebugUsesCloudKitDevelopmentAndReleaseHasNoICloud() throws {
+    func testDebugUsesCloudKitDevelopmentAndReleaseUsesProduction() throws {
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Finova")
         func plist(_ name: String) throws -> [String: Any] {
@@ -746,10 +760,14 @@ final class DatabaseSyncStoreTests: XCTestCase {
         }
         XCTAssertEqual(entitlements("Debug"), "CODE_SIGN_ENTITLEMENTS = Finova/FinovaDebug.entitlements;")
         XCTAssertEqual(entitlements("Release"), "CODE_SIGN_ENTITLEMENTS = Finova/Finova.entitlements;")
-        for name in ["Finova.entitlements", "FinovaDemo.entitlements"] {
-            let release = try plist(name)
-            XCTAssertNil(release["com.apple.developer.icloud-container-identifiers"], "\(name) must not reach iCloud yet")
-        }
+        // 2.0: App Store and TestFlight builds sync (Arthur, 2026-12-11). They reach only the sync
+        // container, with no environment key, so the store build uses CloudKit Production.
+        let release = try plist("Finova.entitlements")
+        XCTAssertEqual(release["com.apple.developer.icloud-container-identifiers"] as? [String],
+                       ["iCloud.com.arthurrios.FinanceApp.sync"])
+        XCTAssertNil(release["com.apple.developer.icloud-container-environment"], "Release must use Production")
+        // The screenshot build never reaches iCloud.
+        XCTAssertNil(try plist("FinovaDemo.entitlements")["com.apple.developer.icloud-container-identifiers"])
 
         // Nituva Sync (config SyncTest) runs on a real phone next to the real app: it must have its
         // own bundle id (own sandbox) and reach only the sync container, in Development.

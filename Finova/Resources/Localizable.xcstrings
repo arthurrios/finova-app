@@ -17573,6 +17573,244 @@
         }
       }
     },
+    "settings.delete.account.cloud.failed.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your account is deleted, but its synced copy could not be deleted yet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua conta foi apagada, mas a cópia sincronizada ainda não pôde ser apagada."
+          }
+        }
+      }
+    },
+    "settings.delete.account.cloud.failed.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud copy not deleted"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cópia na nuvem não apagada"
+          }
+        }
+      }
+    },
+    "settings.delete.account.cloud.manual": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete it myself"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vou apagar eu mesmo"
+          }
+        }
+      }
+    },
+    "settings.delete.account.cloud.manual.drive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive: open drive.google.com on a computer → Settings → Manage apps → Nituva → Options → Delete hidden app data."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive: abra drive.google.com no computador → Configurações → Gerenciar apps → Nituva → Opções → Excluir dados ocultos do app."
+          }
+        }
+      }
+    },
+    "settings.delete.account.cloud.manual.icloud": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud: open Settings → your name → iCloud → Manage Storage → Nituva → Delete Data."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud: abra Ajustes → seu nome → iCloud → Gerenciar Armazenamento → Nituva → Apagar Dados."
+          }
+        }
+      }
+    },
+    "settings.delete.account.cloud.manual.later": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva will also try again by itself the next time it opens."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Nituva também vai tentar de novo sozinho na próxima vez que abrir."
+          }
+        }
+      }
+    },
+    "settings.delete.account.cloud.manual.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How to delete it"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como apagar"
+          }
+        }
+      }
+    },
+    "settings.delete.account.cloud.processing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleting your cloud copy..."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagando sua cópia na nuvem..."
+          }
+        }
+      }
+    },
+    "settings.delete.account.cloud.reason.driveSignedOut": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive: not connected on this device."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive: não está conectado neste aparelho."
+          }
+        }
+      }
+    },
+    "settings.delete.account.cloud.reason.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: the cloud answered with an error."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: a nuvem respondeu com um erro."
+          }
+        }
+      }
+    },
+    "settings.delete.account.cloud.reason.icloudSignedOut": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud: you are signed out of iCloud on this device."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud: você não está conectado ao iCloud neste aparelho."
+          }
+        }
+      }
+    },
+    "settings.delete.account.cloud.reason.offline": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: no connection."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: sem conexão."
+          }
+        }
+      }
+    },
+    "settings.delete.account.cloud.reason.otherAccount": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: this copy belongs to another login, so it was left alone."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: esta cópia pertence a outro login, então não foi tocada."
+          }
+        }
+      }
+    },
+    "settings.delete.account.cloud.retry": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try again"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tentar de novo"
+          }
+        }
+      }
+    },
     "settings.delete.account.error.title": {
       "extractionState": "manual",
       "localizations": {
@@ -17715,13 +17953,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This action is irreversible. All your data will be permanently deleted. Are you sure?"
+            "value": "This action is irreversible. All your data will be permanently deleted, including the copy synced to your iCloud or Google Drive. Are you sure?"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esta ação é irreversível. Todos os seus dados serão excluídos permanentemente. Tem certeza?"
+            "value": "Esta ação é irreversível. Todos os seus dados serão excluídos permanentemente, inclusive a cópia sincronizada no seu iCloud ou Google Drive. Tem certeza?"
           }
         }
       }

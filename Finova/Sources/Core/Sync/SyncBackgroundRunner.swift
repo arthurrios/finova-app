@@ -22,7 +22,6 @@
 //  All work stays on the sync queue: this file only adds bookkeeping around a run.
 //
 
-#if DEBUG
 import BackgroundTasks
 import Foundation
 import UIKit
@@ -391,4 +390,3 @@ private final class ContinuedTaskHandle: SyncContinuedTaskHandle {
     func update(title: String, subtitle: String) { task.updateTitle(title, subtitle: subtitle) }
     func complete(success: Bool) { task.setTaskCompleted(success: success) }
 }
-#endif
