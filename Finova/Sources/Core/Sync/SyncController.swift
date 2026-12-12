@@ -235,11 +235,17 @@ final class SyncController {
 
     /// A silent iCloud push: another device changed the data. Pull at once. iOS also wakes a
     /// suspended app for this and gives it about 30 s; `done` tells iOS the run ended.
-    func handlePush(done: @escaping () -> Void) {
+    func handlePush(userInfo: [AnyHashable: Any] = [:], done: @escaping () -> Void) {
         notePushEvent("iCloud push received")
         queue.async { [weak self] in
             defer { DispatchQueue.main.async(execute: done) }
             guard let self, self.isEnabled else { return }
+            // A group this login joined changed (shared database): only the groups run.
+            if GroupSyncController.isSharedDatabasePush(userInfo), self.sessionOpen || self.mayRunWithoutScreen,
+               let account = self.syncAccount() {
+                GroupSyncController.shared.runAll(account: account, refreshList: true)
+                return
+            }
             self.pendingRun?.cancel()
             self.pendingRun = nil
             self.runNow(reason: "push")
@@ -448,6 +454,8 @@ final class SyncController {
             results.append((place, result.status, result.error))
             if let report = result.report { lastReports.append(report) }
         }
+        // Family groups: each group zone syncs as its own space, after the personal pass.
+        if !skippedByStop { GroupSyncController.shared.runAll(account: account, shouldStop: { runner.shouldStop }) }
         lastReport = lastReports.last
         if let combined = Self.combine(lastReports) { lastReport = combined }
         let failed = results.filter { $0.status != .idle }

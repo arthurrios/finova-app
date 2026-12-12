@@ -214,7 +214,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
   ) {
     SyncController.shared.notePushEvent("remote notification arrived, sync push: \(CloudKitSyncCloud.isSyncPush(userInfo)), state \(application.applicationState.rawValue)")
     if CloudKitSyncCloud.isSyncPush(userInfo) {
-      SyncController.shared.handlePush { completionHandler(.newData) }
+      SyncController.shared.handlePush(userInfo: userInfo) { completionHandler(.newData) }
       return
     }
     completionHandler(.noData)

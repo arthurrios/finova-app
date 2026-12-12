@@ -1,0 +1,193 @@
+//
+//  GroupLocalStore.swift
+//  Finova
+//
+//  Local bookkeeping of the groups this device syncs, and the local-only removal of a group.
+//
+//  - Zone registry: which group zones this login reaches, and through whom. Kept in `SyncState`
+//    (`group_zone:<account>:<groupId>` = the zone owner's user record name, or
+//    `CKCurrentUserDefaultName` for a zone this login owns). Written at create and at join, BEFORE
+//    the group's rows exist on the device, so the first full pull knows where to read.
+//  - `removeGroupLocally`: the rows of ONE group leave this device only (leave, removed by the
+//    owner, group deleted). Backup first. Deletes run with `SyncClock.applying = 1`, so no delete
+//    clock (tombstone) is recorded and nothing is sent. Only that group's clocks and marks go: the
+//    tombstones of other spaces stay (`dropLocalDataForCloud` removes every clock with no row,
+//    which would also drop personal tombstones of hard-deleted rows).
+//
+
+import CloudKit
+import Foundation
+
+/// One group zone this login syncs.
+struct GroupZoneTarget: Hashable {
+    let groupId: String
+    /// The zone owner's CloudKit user record name; `CKCurrentUserDefaultName` for own zones.
+    let zoneOwner: String
+
+    var ownedHere: Bool { zoneOwner == CKCurrentUserDefaultName }
+    var scope: CKDatabase.Scope { ownedHere ? .private : .shared }
+    var zoneID: CKRecordZone.ID {
+        CKRecordZone.ID(zoneName: SyncSpace.group(groupId).cloudKitZoneName, ownerName: zoneOwner)
+    }
+
+    init(groupId: String, zoneOwner: String) {
+        self.groupId = groupId
+        self.zoneOwner = zoneOwner
+    }
+
+    /// A zone CloudKit listed, if it is a group zone.
+    init?(zoneID: CKRecordZone.ID) {
+        guard case .group(let id)? = SyncSpace(cloudKitZoneName: zoneID.zoneName) else { return nil }
+        self.init(groupId: id, zoneOwner: zoneID.ownerName)
+    }
+}
+
+enum GroupLocalStore {
+
+    // MARK: - Zone registry
+
+    private static func zoneKey(account: String, groupId: String) -> String { "group_zone:\(account):\(groupId)" }
+
+    static func registerZone(_ target: GroupZoneTarget, account: String, db: DBHelper) {
+        db.runStatement("INSERT OR REPLACE INTO SyncState (key, value) VALUES (?, ?);",
+                        [zoneKey(account: account, groupId: target.groupId), target.zoneOwner])
+        // The local-only column the screens read (`GroupSpaceStore.zoneOwner`), once the row exists.
+        db.runStatement("UPDATE FamilyGroups SET ck_zone_owner = ? WHERE uuid = ?;", [target.zoneOwner, target.groupId])
+    }
+
+    static func unregisterZone(groupId: String, account: String, db: DBHelper) {
+        db.runStatement("DELETE FROM SyncState WHERE key = ?;", [zoneKey(account: account, groupId: groupId)])
+    }
+
+    static func zone(groupId: String, account: String, db: DBHelper) -> GroupZoneTarget? {
+        guard let owner = db.queryRows("SELECT value FROM SyncState WHERE key = ?;",
+                                       [zoneKey(account: account, groupId: groupId)]).first?["value"] as? String
+        else { return nil }
+        return GroupZoneTarget(groupId: groupId, zoneOwner: owner)
+    }
+
+    /// Every group zone this login syncs on this device, by group id.
+    static func registeredZones(account: String, db: DBHelper) -> [GroupZoneTarget] {
+        let prefix = "group_zone:\(account):"
+        return db.queryRows("SELECT key, value FROM SyncState WHERE substr(key, 1, ?) = ? ORDER BY key;",
+                            [prefix.count, prefix]).compactMap { row in
+            guard let key = row["key"] as? String, let owner = row["value"] as? String else { return nil }
+            return GroupZoneTarget(groupId: String(key.dropFirst(prefix.count)), zoneOwner: owner)
+        }
+    }
+
+    // MARK: - Hydration
+
+    /// The group's first full pull is done on this device (GroupRules' `hydrated`).
+    static func isHydrated(groupId: String, account: String, db: DBHelper) -> Bool {
+        GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, backup: { _ in true }).firstPullDone
+    }
+
+    // MARK: - Local removal
+
+    /// Local tables that hold rows of a group space.
+    static func groupTables(db: DBHelper) -> [SyncedTable] {
+        DatabaseSyncStore.dataTables(in: .group("_")).filter { table in
+            db.queryRows("SELECT 1 AS x FROM pragma_table_info(?) WHERE name = 'shared_group_id';", [table.local]).first != nil
+        }
+    }
+
+    /// Removes one group's rows from this device only. Returns the removed rows.
+    @discardableResult
+    static func removeGroupLocally(groupId: String, account: String, db: DBHelper,
+                                   backup: (String) -> Bool, reason: String) throws -> Set<SyncRowKey> {
+        guard backup("pre-group-\(reason)") else { throw SyncStoreError.writeFailed("backup before removing group") }
+        var removed = Set<SyncRowKey>()
+        var transactionIds: [Int] = []
+        let tables = groupTables(db: db)
+        try db.inTransaction {
+            guard db.runStatement("UPDATE SyncClock SET applying = 1 WHERE id = 1;", []) else {
+                throw SyncStoreError.writeFailed("applying flag")
+            }
+            defer { db.runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", []) }
+            for table in tables {
+                let idColumn = table.local == "Transactions" ? ", id" : ""
+                for row in db.queryRows("SELECT uuid\(idColumn) FROM \(table.local) WHERE shared_group_id = ?;", [groupId]) {
+                    if let uuid = row["uuid"] as? String { removed.insert(SyncRowKey(table: table.wire, id: uuid)) }
+                    if let id = row["id"] as? Int { transactionIds.append(id) }
+                }
+                guard db.runStatement("DELETE FROM \(table.local) WHERE shared_group_id = ?;", [groupId]) else {
+                    throw SyncStoreError.writeFailed("remove group rows \(table.local)")
+                }
+            }
+            for key in removed {
+                for sql in ["DELETE FROM SyncFieldState WHERE tbl = ? AND uuid = ?;",
+                            "DELETE FROM SyncSent WHERE tbl = ? AND uuid = ?;",
+                            "DELETE FROM SyncExtraFields WHERE tbl = ? AND uuid = ?;"] {
+                    db.runStatement(sql, [key.table, key.id])
+                }
+            }
+            // Sent marks and state (pull position, first pull) of this group's space, every cloud.
+            for place in SyncPlace.allCases {
+                db.runStatement("DELETE FROM SyncSent WHERE place = ?;", [SyncSpace.group(groupId).sentTag(place)])
+            }
+            let suffix = "\(SyncSpace.group(groupId).stateSuffix):\(account)"
+            for row in db.queryRows("SELECT key FROM SyncState WHERE substr(key, 1, 5) = 'sync_';", []) {
+                guard let key = row["key"] as? String, key.hasSuffix(suffix) else { continue }
+                db.runStatement("DELETE FROM SyncState WHERE key = ?;", [key])
+            }
+            unregisterZone(groupId: groupId, account: account, db: db)
+        }
+        // The CloudKit change tags of the zone (only a cache; the table may not exist yet).
+        let zonePrefix = SyncSpace.group(groupId).cloudKitZoneName + "|"
+        db.runStatement("DELETE FROM SyncCloudRecords WHERE substr(name, 1, ?) = ?;", [zonePrefix.count, zonePrefix])
+
+        TransactionRepository.invalidateCache()
+        if db === DBHelper.shared {
+            // Reminders of the removed rows go (one call for all, see TransactionNotificationManager).
+            let ids = transactionIds
+            DispatchQueue.main.async {
+                TransactionNotificationManager.shared.cancelNotifications(for: ids)
+                StatementNotificationManager.shared.rescheduleAllNotifications()
+                for name: Notification.Name in [.transactionDataChanged, .budgetDataChanged,
+                                                .creditCardDataChanged, .allocationDataChanged] {
+                    NotificationCenter.default.post(name: name, object: nil)
+                }
+            }
+        }
+        logWarning("[Groups] Removed group \(groupId.prefix(8)) from this device (\(reason)): \(removed.count) rows, backup taken")
+        return removed
+    }
+
+    // MARK: - Owner restore and endorsement
+
+    /// Gives fields of a local row a new clock (same values) so they are sent again and win over
+    /// the refused or unvouched copy in the cloud.
+    static func restamp(_ key: SyncRowKey, fields: Set<String>, clock: HybridLogicalClockGenerator, db: DBHelper) {
+        for field in fields.sorted() {
+            db.runStatement("""
+                INSERT INTO SyncFieldState (tbl, uuid, field, clock, dirty) VALUES (?, ?, ?, ?, 1)
+                ON CONFLICT (tbl, uuid, field) DO UPDATE SET clock = excluded.clock, dirty = 1;
+                """, [key.table, key.id, field, clock.next().description])
+        }
+    }
+
+    // MARK: - Transparent Mode copies
+
+    /// Marks deleted (with a normal delete clock, so it is sent) every Transparent Mode copy this
+    /// login published into the group. The copies are personal data (plan section 8 b).
+    @discardableResult
+    static func tombstonePublishedCopies(groupId: String, account: String, db: DBHelper) -> Int {
+        var count = 0
+        for table in groupTables(db: db) where !SyncSpace.groupOnlyTables.contains(table.wire) {
+            let personal = db.queryRows("""
+                SELECT uuid FROM \(table.local) WHERE user_id = ? AND shared_group_id IS NULL AND uuid IS NOT NULL;
+                """, [account]).compactMap { $0["uuid"] as? String }
+            let copies = personal.map { GroupIdentity.publishedCopyUuid(groupId: groupId, personalUuid: $0) }
+            for start in stride(from: 0, to: copies.count, by: 200) {
+                let chunk = Array(copies[start..<min(start + 200, copies.count)])
+                let marks = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+                let sql = "UPDATE \(table.local) SET is_deleted = 1 WHERE shared_group_id = ? AND is_deleted = 0 AND uuid IN (\(marks));"
+                if db.runStatement(sql, [groupId] + chunk) {
+                    count += db.queryRows("SELECT changes() AS n;", []).first?["n"] as? Int ?? 0
+                }
+            }
+        }
+        return count
+    }
+}
