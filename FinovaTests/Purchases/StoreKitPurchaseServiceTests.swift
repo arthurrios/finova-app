@@ -33,6 +33,27 @@ final class StoreKitPurchaseServiceTests: XCTestCase {
         EntitlementPolicy.tier(from: await service.currentEntitlements(), now: Date()).tier
     }
 
+    /// Like ownedAfterBuy, for a refund or an expiry: ask again for up to 5 s until the tier is Free.
+    private func tierAfterLoss() async throws -> PlanTier {
+        for _ in 0..<50 {
+            let tier = await tierNow()
+            if tier == .free { return tier }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return await tierNow()
+    }
+
+    /// The local test store can take a moment after clearTransactions() before a new buy shows in
+    /// currentEntitlements. Ask again for up to 5 s before failing.
+    private func ownedAfterBuy() async throws -> [OwnedEntitlement] {
+        for _ in 0..<50 {
+            let owned = await service.currentEntitlements()
+            if !owned.isEmpty { return owned }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return await service.currentEntitlements()
+    }
+
     func testAllProductsLoad() async throws {
         let products = try await service.loadProducts()
         XCTAssertEqual(Set(products.map(\.id)), Set(PurchaseProducts.all))
@@ -45,33 +66,37 @@ final class StoreKitPurchaseServiceTests: XCTestCase {
 
     func testBuyingPlusYearlyGivesPlus() async throws {
         try await session.buyProduct(identifier: PurchaseProducts.plusYearly)
-        let tier = await tierNow()
+        let tier = EntitlementPolicy.tier(from: try await ownedAfterBuy(), now: Date()).tier
         XCTAssertEqual(tier, .plus)
     }
 
     func testBuyingLifetimeGivesPlusWithNoEnd() async throws {
         try await session.buyProduct(identifier: PurchaseProducts.plusLifetime)
-        let owned = await service.currentEntitlements()
+        let owned = try await ownedAfterBuy()
         XCTAssertEqual(EntitlementPolicy.tier(from: owned, now: Date()), CachedTier(tier: .plus, expiresAt: nil))
     }
 
     func testBuyingFamilyOwnsAGroup() async throws {
         try await session.buyProduct(identifier: PurchaseProducts.familyMonthly)
-        let tier = await tierNow()
+        let tier = EntitlementPolicy.tier(from: try await ownedAfterBuy(), now: Date()).tier
         XCTAssertEqual(tier, .familyOwner)
     }
 
     func testRefundTakesPlusAway() async throws {
         let transaction = try await session.buyProduct(identifier: PurchaseProducts.plusMonthly)
+        let bought = try await ownedAfterBuy()
+        XCTAssertFalse(bought.isEmpty)
         try session.refundTransaction(identifier: UInt(transaction.id))
-        let tier = await tierNow()
+        let tier = try await tierAfterLoss()
         XCTAssertEqual(tier, .free)
     }
 
     func testExpiredSubscriptionIsFree() async throws {
         try await session.buyProduct(identifier: PurchaseProducts.plusMonthly)
+        let bought = try await ownedAfterBuy()
+        XCTAssertFalse(bought.isEmpty)
         try session.expireSubscription(productIdentifier: PurchaseProducts.plusMonthly)
-        let tier = await tierNow()
+        let tier = try await tierAfterLoss()
         XCTAssertEqual(tier, .free)
     }
 }
