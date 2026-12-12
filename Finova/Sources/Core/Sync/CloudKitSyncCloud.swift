@@ -275,6 +275,19 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         systemFields.removeAll(zone: zoneID)
     }
 
+    /// Send errors that mean "the saved copy of a record is wrong here": drop the copy, send again.
+    static let sendRetryCodes: Set<CKError.Code> = [.unknownItem, .zoneNotFound, .partialFailure, .batchRequestFailed]
+
+    /// The records a send error names as missing on the server (all of them for a whole-batch error).
+    static func staleRecordIDs(_ error: CKError) -> [CKRecord.ID] {
+        guard let parts = error.partialErrorsByItemID else { return [] }
+        return parts.compactMap { key, value in
+            guard let id = key as? CKRecord.ID, let ck = value as? CKError,
+                  ck.code == .unknownItem || ck.code == .zoneNotFound else { return nil }
+            return id
+        }
+    }
+
     /// Apple's answer for one record, short enough for the Sync screen: the code's name and number.
     static func describe(_ error: CKError) -> String {
         let names: [CKError.Code: String] = [
@@ -351,7 +364,29 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         var gaveUpWaiting: TimeInterval?
         while conflictRounds < 4 {
             lock.withLock { throttledFor = 0 }
-            try wait { try await engine.sendChanges() }
+            do {
+                try wait { try await engine.sendChanges() }
+            } catch let error as CKError where Self.sendRetryCodes.contains(error.code) {
+                // TestFlight 2.0 (43): the Sync screen showed a raw "iCloud 11" (unknownItem), and
+                // Apple's log showed a RecordSave with NOT_FOUND and no rows saved. So sendChanges
+                // threw, and the push ended before any row was sent again.
+                let named = Self.staleRecordIDs(error)
+                if error.partialErrorsByItemID != nil && named.isEmpty { throw error }
+                let unsent = lock.withLock { ids.filter { outgoing[$0] != nil } }
+                // Apple named the rows: drop only their saved copy. Apple named none: drop every
+                // copy in this push (only a cache; a row that exists comes back as a conflict).
+                let stale = named.isEmpty ? unsent : named
+                lock.withLock { for id in stale { serverCopies[id] = nil } }
+                for id in stale { systemFields.remove(id) }
+                if error.code == .zoneNotFound {
+                    engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: zoneID))])
+                }
+                // Every unsent row goes again: the others failed only with the batch.
+                engine.state.add(pendingRecordZoneChanges: unsent.map { .saveRecord($0) })
+                logWarning("[Sync] iCloud send: \(Self.describe(error)); sending again, \(stale.count) without their saved copy")
+                conflictRounds += 1
+                continue
+            }
             let pending = Set(engine.state.pendingRecordZoneChanges.compactMap { change -> CKRecord.ID? in
                 if case .saveRecord(let id) = change { return id } else { return nil }
             })
@@ -474,10 +509,15 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
                     syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
                 case .zoneNotFound:
                     systemFields.remove(id)
+                    lock.withLock { serverCopies[id] = nil }
                     syncEngine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: zoneID))])
                     syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
                 case .unknownItem:
                     systemFields.remove(id)
+                    lock.withLock { serverCopies[id] = nil }
+                    syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
+                case .batchRequestFailed:
+                    // Failed only because another row of the same batch failed: send it again.
                     syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
                 case let code where Self.throttleCodes.contains(code):
                     let delay = Self.throttleDelay(failure.error) ?? 5
