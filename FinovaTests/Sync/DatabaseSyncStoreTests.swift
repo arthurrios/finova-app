@@ -1048,6 +1048,25 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertFalse(gate.allows(reason: "foreground"), "back at the login screen")
     }
 
+    /// 2026-12-12: a device whose app currency was USD rewrote the account's dollar incomes. The
+    /// account currency travels like a setting, and a device on another currency converts nothing.
+    func testTheAccountCurrencyReachesTheOtherDeviceAndGatesConversion() throws {
+        XCTAssertEqual(SyncedSettings.packCurrency("BRL"), 0x42524C, "same wire value as Android")
+        XCTAssertEqual(SyncedSettings.unpackCurrency(0x42524C), "BRL")
+        XCTAssertNil(SyncedSettings.packCurrency("R$"))
+        XCTAssertTrue(SyncedSettings.allowsAutomaticConversion(appCurrency: "USD", uid: account, db: b.db),
+                      "no account currency yet: as before sync")
+
+        SyncedSettings.recordCurrencyEdit("BRL", uid: account, db: a.db)
+        _ = try a.sync(cloud)
+        _ = try b.sync(cloud)
+
+        XCTAssertEqual(SyncedSettings.storedAccountCurrency(uid: account, db: b.db), "BRL")
+        XCTAssertTrue(SyncedSettings.allowsAutomaticConversion(appCurrency: "BRL", uid: account, db: b.db))
+        XCTAssertFalse(SyncedSettings.allowsAutomaticConversion(appCurrency: "USD", uid: account, db: b.db),
+                       "a device on dollars writes no converted amount")
+    }
+
     func testUntouchedBuiltInsAreNeverSent() throws {
         // Every install seeds the same 27 rows with the same fixed uuids. Sent, each new install put
         // 27 more records in the cloud (a reinstall read them back as "received 54").

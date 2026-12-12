@@ -380,6 +380,12 @@ final class ForeignCurrencyService {
   /// Foreign rows the pass may still change: live ones in another currency than the app's.
   private func pendingRows() -> [FxRowPlanner.Row] {
     let app = appCurrency
+    // Amounts are written in `app`: only when that is the account's currency on every device.
+    guard SyncedSettings.allowsAutomaticConversion(
+      appCurrency: app, uid: UIDUserDefaultsManager.shared.currentUserUID, db: db) else {
+      logWarning("[FX] App currency \(app) is not the account's: no automatic conversion")
+      return []
+    }
     let transactions = TransactionRepository(db: db).fetchAllTransactions()
     return transactions.compactMap { tx in
       guard let id = tx.id, let fx = tx.foreign, !fx.isLocked, fx.currency != app else {

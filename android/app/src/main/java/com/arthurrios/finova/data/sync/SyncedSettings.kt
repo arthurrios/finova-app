@@ -31,6 +31,50 @@ object SyncedSettings {
 
     fun uuid(name: String): String = DeterministicIdentity.v5("setting|$name")
 
+    // ---- Account currency (iOS SyncedSettings "accountCurrency")
+
+    /**
+     * The currency the account's amounts are kept in, one value for every device. A device that kept
+     * its own (Android: the phone's language) and converted with it wrote dollar amounts as reais into
+     * the shared data (2026-12-12). It lives in [com.arthurrios.finova.data.UserSettingsStore], so it
+     * is not in [all].
+     */
+    const val ACCOUNT_CURRENCY = "accountCurrency"
+
+    /** "BRL" → one integer (three letters, 8 bits each): the `value` column holds integers. */
+    fun packCurrency(code: String): Long? {
+        val b = code.uppercase().toByteArray(Charsets.US_ASCII)
+        if (b.size != 3 || b.any { it !in 65..90 }) return null
+        return (b[0].toLong() shl 16) or (b[1].toLong() shl 8) or b[2].toLong()
+    }
+
+    fun unpackCurrency(value: Long): String? {
+        if (value shr 24 != 0L) return null
+        val b = byteArrayOf(((value shr 16) and 0xFF).toByte(), ((value shr 8) and 0xFF).toByte(), (value and 0xFF).toByte())
+        if (b.any { it !in 65..90 }) return null
+        return String(b, Charsets.US_ASCII)
+    }
+
+    /** The account's currency, when a device of the account has set it. */
+    fun storedAccountCurrency(db: SupportSQLiteDatabase): String? =
+        db.query("SELECT value FROM $TABLE WHERE uuid = ? AND is_deleted = 0", arrayOf(uuid(ACCOUNT_CURRENCY))).use {
+            if (it.moveToFirst() && !it.isNull(0)) unpackCurrency(it.getLong(0)) else null
+        }
+
+    /** The user picked a currency in Settings: it becomes the account's, on every device (with a clock). */
+    fun recordCurrencyEdit(db: SupportSQLiteDatabase, code: String) {
+        packCurrency(code)?.let { recordEdit(db, ACCOUNT_CURRENCY, it) }
+    }
+
+    /** This device's currency, no clock, only when the account has none (call it after a full download). */
+    fun backfillCurrency(db: SupportSQLiteDatabase, code: String) {
+        packCurrency(code)?.let { recordUnclocked(db, ACCOUNT_CURRENCY, it) }
+    }
+
+    /** The rate pass writes amounts in [appCurrency]: only when that is the account's (or it has none yet). */
+    fun allowsAutomaticConversion(db: SupportSQLiteDatabase, appCurrency: String): Boolean =
+        storedAccountCurrency(db)?.let { it == appCurrency.uppercase() } ?: true
+
     private const val TABLE = SyncFieldClocks.SETTINGS_TABLE
 
     private fun rowExists(db: SupportSQLiteDatabase, name: String): Boolean =

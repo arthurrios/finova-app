@@ -118,7 +118,14 @@ class SyncController(private val context: Context, private val container: AppCon
             val plan = SyncNotificationPlan()
             try {
                 val db = container.databases.forUser(account)
-                val store = RoomSyncStore(db, account, backup = { tag -> container.backupService().createBackup(db, tag) })
+                val store = RoomSyncStore(
+                    db, account, backup = { tag -> container.backupService().createBackup(db, tag) },
+                    currency = object : RoomSyncStore.CurrencySetting {
+                        override val effective get() = container.settings.currencyCode
+                        override val stored get() = container.settings.currencySetting
+                        override fun adopt(code: String) { container.settings.currencySetting = code }
+                    },
+                )
                 val device = SyncDeviceId.current(context)
                 val api = DriveRestClient(token = auth::accessToken, shouldKeepWaiting = { !shouldStop() })
                 val cloud = DriveSyncCloud(api, account, device, DriveDiskCache(context.cacheDir, account), PrefsSeqStore(seqPrefs, account, device))

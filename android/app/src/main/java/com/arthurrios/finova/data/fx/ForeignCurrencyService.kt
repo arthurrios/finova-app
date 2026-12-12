@@ -176,6 +176,8 @@ class ForeignCurrencyService(
     private suspend fun runPass(force: Boolean) {
         val db = database()
         val app = appCurrency
+        // Amounts are written in `app`: only when that is the account's currency on every device.
+        if (!com.arthurrios.finova.data.sync.SyncedSettings.allowsAutomaticConversion(db.openHelper.writableDatabase, app)) return
         // Foreign rows the pass may still change: live ones in another currency than the app's.
         val rows = db.transactions().getAll().map { it.toDomain() }
             .filter { row -> row.foreign?.let { !it.isLocked && it.currency != app } == true }

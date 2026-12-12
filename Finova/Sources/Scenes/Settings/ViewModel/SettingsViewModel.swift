@@ -175,6 +175,10 @@ final class SettingsViewModel {
   }
 
   private func notifyCurrencyChange() {
+    // The user's pick becomes the account's currency on every device (a user edit, with a clock).
+    if let uid = UIDUserDefaultsManager.shared.currentUserUID {
+      SyncedSettings.recordCurrencyEdit(AppConfig.currencyCode, uid: uid)
+    }
     logDebug("Posting currencyDidChange notification")
     NotificationCenter.default.post(name: .currencyDidChange, object: nil)
   }

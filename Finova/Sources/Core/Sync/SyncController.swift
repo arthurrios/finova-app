@@ -416,7 +416,8 @@ final class SyncController {
         }
         status = .working
         // Settings this device had before sync get their row now, with no clock.
-        SyncedSettings.backfill(uid: account, db: db)
+        SyncedSettings.backfill(uid: account, db: db,
+                                includeCurrency: DatabaseSyncStore(db: db, account: account).anyPlacePulled)
         // Until the first full download from ANY cloud ends, the repeat generator and the repairs
         // wait (LegacySyncState.isFirstDownloadRunning): they must not decide on half the ledger.
         let device = DatabaseSyncStore(db: db, account: account)

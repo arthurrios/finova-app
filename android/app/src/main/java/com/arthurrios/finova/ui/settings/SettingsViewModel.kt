@@ -77,6 +77,14 @@ class SettingsViewModel(private val container: AppContainer, val appVersion: Str
 
     fun setCurrency(code: String) {
         settings.currencySetting = code
+        // The user's pick becomes the account's currency on every device (a user edit, with a clock).
+        val effective = settings.currencyCode
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val db = container.currentDatabase()
+                db.runInTransaction { com.arthurrios.finova.data.sync.SyncedSettings.recordCurrencyEdit(db.openHelper.writableDatabase, effective) }
+            }
+        }
         refresh()
     }
 
