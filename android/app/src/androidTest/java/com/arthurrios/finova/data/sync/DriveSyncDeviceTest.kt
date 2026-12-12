@@ -55,7 +55,7 @@ class DriveSyncDeviceTest {
         fun text(name: String) = String(contents.getValue(files.first { it.name == name }.id))
     }
 
-    private inner class Device(val id: String) {
+    private inner class Device(val id: String, val zone: ZoneId = this@DriveSyncDeviceTest.zone) {
         val name = "drive-test-$id-${UUID.randomUUID()}.db"
         val db: FinovaDatabase = Room.databaseBuilder(context, FinovaDatabase::class.java, name)
             .addCallback(FinovaDatabase.syncClocks(id))
@@ -151,5 +151,42 @@ class DriveSyncDeviceTest {
         assertEquals("sent: $sentLines", 0, report.pushedChanges)
         assertEquals("dirty: " + b.text("SELECT group_concat(tbl || '.' || uuid || '.' || field || '=' || clock, ' | ') FROM SyncFieldState WHERE dirty = 1"),
             0L, b.long("SELECT COUNT(*) FROM SyncFieldState WHERE dirty = 1"))
+    }
+
+    @Test fun androidNeverMovesTheIphonesDateOrMonth() {
+        // The iPhone is in São Paulo; this Android phone is in UTC (3 hours away).
+        val utc = Device("cccccccc", ZoneId.of("UTC"))
+        val late = ZonedDateTime.of(2026, 12, 10, 22, 30, 0, 0, zone).toEpochSecond()
+        val anchor = ZonedDateTime.of(2026, 12, 1, 0, 0, 0, 0, zone).toEpochSecond()
+        val clock = "0001765400000000-0000-1c05aaaa"
+        val line = """{"c":{"amount":"$clock","budget_month_date":"$clock","category":"$clock","date":"$clock","title":"$clock","type":"$clock"},"id":"T-2","s":1,"t":"transactions","v":{"amount":700,"budget_month_date":$anchor,"category":"market","date":$late,"title":"Pizza","type":"expense"}}"""
+        folder.create("$account.owner.json", mapOf("space" to account, "kind" to "owner", "account" to account), """{"account":"$account"}""".toByteArray())
+        folder.create("$account.1c05aaaa.changes.0000000001.jsonl",
+            mapOf("space" to account, "kind" to "changes", "device" to "1c05aaaa", "seq" to "1"), line.toByteArray())
+        assertEquals(SyncRunStatus.Ok, utc.sync().status)
+        val key = com.arthurrios.finova.domain.sync.SyncRowKey("transactions", "T-2")
+
+        // Shown here in this phone's zone (11 Dec in UTC), the same as an iPhone set to UTC would show it.
+        assertEquals(LocalDate.of(2026, 12, 11).toEpochDay(), utc.long("SELECT date FROM transactions WHERE uuid = 'T-2'"))
+        // But sent back exactly as the iPhone wrote it: 22:30 on 10 Dec in São Paulo, and its month anchor.
+        val row = utc.store.row(key)!!
+        assertEquals(com.arthurrios.finova.domain.sync.SyncValue.Int(late), row.values["date"])
+        assertEquals(com.arthurrios.finova.domain.sync.SyncValue.Int(anchor), row.values["budget_month_date"])
+
+        // An edit of another field sends only that field; the date is not touched on the iPhone.
+        utc.db.openHelper.writableDatabase.execSQL("UPDATE transactions SET amount = 800 WHERE uuid = 'T-2'")
+        assertEquals(1, utc.sync().pushedChanges)
+        val sent = folder.files.filter { it.appProperties?.get("device") == "cccccccc" }.joinToString("\n") { folder.text(it.name) }
+        assertTrue(sent, sent.contains("\"v\":{\"amount\":800}"))
+        assertFalse(sent, sent.contains("\"date\""))
+
+        // A date changed here is a new value: local noon of the new day.
+        utc.db.openHelper.writableDatabase.execSQL("UPDATE transactions SET date = ${LocalDate.of(2026, 12, 15).toEpochDay()} WHERE uuid = 'T-2'")
+        assertEquals(
+            com.arthurrios.finova.domain.sync.SyncValue.Int(ZonedDateTime.of(2026, 12, 15, 12, 0, 0, 0, ZoneId.of("UTC")).toEpochSecond()),
+            utc.store.row(key)!!.values["date"],
+        )
+        // The month did not change: still the iPhone's anchor.
+        assertEquals(com.arthurrios.finova.domain.sync.SyncValue.Int(anchor), utc.store.row(key)!!.values["budget_month_date"])
     }
 }

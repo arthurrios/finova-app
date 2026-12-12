@@ -30,6 +30,10 @@ import java.time.ZoneId
  * - Fields and tables Android does not have (wallets, settings, iOS-only columns) are kept in
  *   `SyncExtraFields` and sent again with the row: a device never drops a field it does not know.
  * - A link whose row has not arrived yet is kept there too, and set once that row is in.
+ * - Dates and months from another device are kept as they came (`SyncWireOriginals`): while the
+ *   day or month here is still the one read from them, that exact value is sent again. So Android
+ *   never moves an iPhone's 22:30 to noon, or an iPhone's month anchor to this phone's zone, and a
+ *   phone in another zone cannot shift the date on the iPhone (Arthur, 2026-12-12: fix dates first).
  * - One database per account on Android, so no `user_id` filter is needed.
  */
 class RoomSyncStore(
@@ -53,6 +57,33 @@ class RoomSyncStore(
                 tbl TEXT NOT NULL, uuid TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL,
                 PRIMARY KEY (tbl, uuid, field)) WITHOUT ROWID""",
         )
+        // The wire value of a date or month as another device sent it, and the local value it was read as.
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS SyncWireOriginals (
+                tbl TEXT NOT NULL, uuid TEXT NOT NULL, field TEXT NOT NULL,
+                wire INTEGER NOT NULL, local INTEGER NOT NULL,
+                PRIMARY KEY (tbl, uuid, field)) WITHOUT ROWID""",
+        )
+    }
+
+    private fun keepsOriginal(kind: WireValues.Kind) = kind == WireValues.Kind.DAY || kind == WireValues.Kind.MONTH
+
+    private fun originals(key: SyncRowKey): Map<String, Pair<Long, Long>> =
+        db.query("SELECT field, wire, local FROM SyncWireOriginals WHERE tbl = ? AND uuid = ?", arrayOf(key.table, key.id)).use { c ->
+            buildMap { while (c.moveToNext()) put(c.getString(0), c.getLong(1) to c.getLong(2)) }
+        }
+
+    private fun rememberOriginal(key: SyncRowKey, field: String, value: SyncValue, local: Any?) {
+        val wire = (value as? SyncValue.Int)?.value
+        val read = (local as? Number)?.toLong()
+        if (wire != null && read != null) {
+            db.execSQL(
+                "INSERT OR REPLACE INTO SyncWireOriginals (tbl, uuid, field, wire, local) VALUES (?, ?, ?, ?, ?)",
+                arrayOf(key.table, key.id, field, wire, read),
+            )
+        } else {
+            db.execSQL("DELETE FROM SyncWireOriginals WHERE tbl = ? AND uuid = ? AND field = ?", arrayOf(key.table, key.id, field))
+        }
     }
 
     private class Column(val notNull: Boolean, val hasDefault: Boolean, val primaryKey: Boolean, val type: String)
@@ -102,6 +133,7 @@ class RoomSyncStore(
 
         if (table != null) {
             val cols = travelling(table)
+            val originals = originals(key)
             db.query("SELECT ${cols.keys.joinToString()} FROM ${table.local} WHERE uuid = ? LIMIT 1", arrayOf(key.id)).use { c ->
                 if (c.moveToFirst()) {
                     found = true
@@ -113,7 +145,12 @@ class RoomSyncStore(
                             if (uuid != null) localLinks += wire
                             uuid?.let { SyncValue.Text(it) } ?: SyncValue.Null
                         } else {
-                            WireValues.toWire(kind, raw, zone)
+                            val original = originals[wire]
+                            if (keepsOriginal(kind) && original != null && (raw as? Number)?.toLong() == original.second) {
+                                SyncValue.Int(original.first) // unchanged here: the value as it came
+                            } else {
+                                WireValues.toWire(kind, raw, zone)
+                            }
                         }
                     }
                 }
@@ -220,6 +257,7 @@ class RoomSyncStore(
                     // An empty value for a column Android requires (iOS may leave the budget month
                     // empty): keep what the row has, or let `insert` fill it.
                     if (local == null && existing[column]?.notNull == true) continue
+                    if (keepsOriginal(kind)) rememberOriginal(key, field, value, local)
                     values.putAny(column, local)
                 }
             }
