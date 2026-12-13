@@ -9,6 +9,11 @@
     ],
     "redirects": [
       {
+        "regex": "^/(?P<lang>pt|en)/(plans|features/groups)(\\.html|\\.txt|/.*)?$",
+        "destination": "/:lang",
+        "type": 302
+      },
+      {
         "source": "/limpar-pdf",
         "destination": "/pt/clean-pdf",
         "type": 301

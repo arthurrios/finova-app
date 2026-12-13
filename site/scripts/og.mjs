@@ -27,6 +27,8 @@ const PAGES = [
   { key: 'your-data', draw: 'data', pt: ['Privacidade', 'Por que seus dados financeiros estão seguros no Nituva'], en: ['Privacy', 'Why your financial data is safe with Nituva'] },
   { key: 'android', draw: 'android', pt: ['Android', 'Teste o Nituva no Android antes de todo mundo'], en: ['Android', 'Try Nituva on Android before everyone else'] },
   { key: 'clean-pdf', draw: 'clean', pt: ['Adicione seu banco ao Nituva', 'Limpar um PDF de banco'], en: ['Add your bank to Nituva', 'Clean a bank PDF'] },
+  { key: 'plans', draw: 'plans', pt: ['Planos', 'Comece grátis. Assine quando quiser mais.'], en: ['Plans', 'Start free. Subscribe when you want more.'] },
+  { key: 'groups', draw: 'groups', pt: ['Grupos da família', 'Um orçamento da casa, cada um no seu celular'], en: ['Family groups', 'One budget for the home, each on their own phone'] },
   { key: 'privacy', draw: 'policy', pt: ['Nituva', 'Política de privacidade'], en: ['Nituva', 'Privacy policy'] },
 ];
 
@@ -49,6 +51,14 @@ function drawn(kind, lang) {
       ? [['Padaria Sol Nascente', 'Loja Exemplo 1', 'R$ 23,90', 'R$ 41,17'], ['PIX Ana Ribeiro', 'PIX Pessoa A', 'R$ 150,00', 'R$ 96,40'], ['Mercado Bom Preço', 'Loja Exemplo 2', 'R$ 312,58', 'R$ 287,03']]
       : [['Sunrise Bakery', 'Example Shop 1', 'R$ 23,90', 'R$ 41,17'], ['PIX Ana Ribeiro', 'PIX Person A', 'R$ 150,00', 'R$ 96,40'], ['Good Price Market', 'Example Shop 2', 'R$ 312,58', 'R$ 287,03']];
     return `<div class="card doc clean"><p class="h">${pt ? 'Fatura · dezembro' : 'Card bill · December'}</p>${rows.map(([a, b, x, y]) => `<div class="cr"><span><s>${a}</s><b>${b}</b></span><span class="v"><s>${x}</s><b>${y}</b></span></div>`).join('')}<p class="dev">${pt ? 'Tudo neste aparelho' : 'All on this device'}</p></div>`;
+  }
+  if (kind === 'plans') {
+    const rows = pt ? [['Grátis', 'R$ 0'], ['Nituva Plus', 'R$ 79,90/ano'], ['Família', 'R$ 119,90/ano']] : [['Free', '$0'], ['Nituva Plus', '$24.99/year'], ['Family', '$39.99/year']];
+    return `<div class="card">${rows.map(([n, v], i) => `<div class="row${i === 1 ? ' hi' : ''}"><span>${n}</span><b class="pv">${v}</b></div>`).join('')}</div>`;
+  }
+  if (kind === 'groups') {
+    const ppl = pt ? [['A', 'Ana', 'Dona do grupo'], ['B', 'Bruno', 'Pode lançar'], ['C', 'Clara', 'Só vê']] : [['A', 'Ana', 'Group owner'], ['B', 'Ben', 'Can add'], ['C', 'Clara', 'View only']];
+    return `<div class="card"><p class="cap">${pt ? 'Casa · 3 de 6 pessoas' : 'Home · 3 of 6 people'}</p>${ppl.map(([a, n, r]) => `<div class="chk"><i>${a}</i>${n}<small class="sm">${r}</small></div>`).join('')}</div>`;
   }
   if (kind === 'policy') {
     const lines = [88, 72, 80, 64, 76, 58].map((w) => `<span style="width:${w}%"></span>`);
@@ -97,6 +107,9 @@ h1{text-wrap:balance;font-weight:900;font-size:${size}px;line-height:1.06;letter
 .days{list-style:none;display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-top:10px}
 .days li{aspect-ratio:1;display:grid;place-items:center;border-radius:10px;font-size:16px;font-weight:700;background:rgba(218,75,221,.18);box-shadow:inset 0 0 0 1px rgba(218,75,221,.35)}
 .days li.on{background:#DA4BDD;box-shadow:none}
+.row.hi{padding:12px 16px;margin:0 -16px 14px;border-radius:16px;background:rgba(218,75,221,.18);box-shadow:inset 0 0 0 1px rgba(218,75,221,.45)}
+.row b.pv{font-size:34px;min-width:0;margin-left:auto}
+.chk .sm{margin-left:auto;font-size:20px;font-weight:400;color:rgba(255,255,255,.7)}
 .cap{font-size:22px;color:rgba(255,255,255,.7);margin-bottom:18px}
 .chk{display:flex;align-items:center;gap:14px;font-size:28px;font-weight:700;padding:12px 0;border-top:1px solid rgba(255,255,255,.08)}
 .chk i{font-style:normal;width:34px;height:34px;border-radius:50%;background:#DA4BDD;display:grid;place-items:center;font-size:18px}

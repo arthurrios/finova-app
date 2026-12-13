@@ -5,8 +5,9 @@ import { SITE_PUBLIC } from '@/lib/content';
  * Pages kept out of search even when SITE_PUBLIC is on, until their blocker clears. Remove a path to let Google in.
  * - /features/sync: release/v2.0.0 still runs sync only for test logins (RELEASE BLOCKER, 2026-12-11).
  * - /android: the FAQ data answer is a privacy claim the lawyer has not reviewed (see lib/android.ts).
+ * - /plans, /features/groups: hidden previews (Arthur, 2026-12-12). Not linked; firebase.json redirects them home.
  */
-export const SEARCH_HOLD = ['/features/sync', '/android'];
+export const SEARCH_HOLD = ['/features/sync', '/android', '/plans', '/features/groups'];
 const held = (path: string) => SEARCH_HOLD.includes(path);
 
 /** Keeps whole sentences until the text is at most `max` characters (search results cut near 155–160). */

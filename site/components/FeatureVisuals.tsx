@@ -10,7 +10,7 @@ import { Mark } from './Logo';
  * Drawn visuals for the feature pages. All numbers are the Demo build's fake data (the same
  * account as the screenshots), never a real account and never anything from a bank PDF.
  */
-export type VisualName = 'early' | 'forecast' | 'pdf-rows' | 'catuse' | 'scope' | 'alloc' | 'income' | 'fx' | 'currencies' | 'businessday' | 'pdf-file' | 'pdf-review' | 'pdf-extrato' | 'icons' | 'cloud-choice' | 'sync' | 'sync-clouds' | 'sync-lock';
+export type VisualName = 'early' | 'forecast' | 'pdf-rows' | 'catuse' | 'scope' | 'alloc' | 'income' | 'fx' | 'currencies' | 'businessday' | 'pdf-file' | 'pdf-review' | 'pdf-extrato' | 'icons' | 'cloud-choice' | 'sync' | 'sync-clouds' | 'sync-lock' | 'group-members' | 'group-budget' | 'group-activity';
 type L = 'pt' | 'en';
 
 const fmt = (l: L, v: number, cur?: string) => {
@@ -434,6 +434,66 @@ function SyncLock({ l }: { l: L }) {
   );
 }
 
+/* Family groups (hidden preview): the group's people and what each can do. Made-up names. */
+function GroupMembers({ l }: { l: L }) {
+  const pt = l === 'pt';
+  const rows = pt
+    ? [['Ana', 'Dona do grupo', 'iPhone'], ['Bruno', 'Pode lançar e editar', 'Android'], ['Clara', 'Só vê', 'iPad']]
+    : [['Ana', 'Group owner', 'iPhone'], ['Ben', 'Can add and edit', 'Android'], ['Clara', 'View only', 'iPad']];
+  return (
+    <Panel className="fv-group">
+      <div className="fv-row fv-between"><span className="fv-label">{pt ? 'Casa' : 'Home'}</span><span className="fv-chip">{pt ? '3 de 6 pessoas' : '3 of 6 people'}</span></div>
+      <ul className="fv-people">
+        {rows.map(([n, role, dev]) => (
+          <li key={n}><span className="fv-avatar" aria-hidden="true">{n[0]}</span><span><b>{n}</b><small>{role}</small></span><em>{dev}</em></li>
+        ))}
+      </ul>
+      <span className="fv-btn fv-wide">{pt ? 'Convidar alguém' : 'Invite someone'}</span>
+    </Panel>
+  );
+}
+
+/* Family groups: one shared budget, with who used what. */
+function GroupBudget({ l }: { l: L }) {
+  const pt = l === 'pt';
+  const rows = pt
+    ? [['Mercado', 'Ana e Bruno', 1840, 2200], ['Contas da casa', 'Ana', 960, 1100], ['Lazer', 'Clara', 310, 600]] as const
+    : [['Groceries', 'Ana and Ben', 640, 800], ['Home bills', 'Ana', 410, 450], ['Fun', 'Clara', 120, 250]] as const;
+  return (
+    <Panel className="fv-group">
+      <div className="fv-row fv-between"><span className="fv-label">{pt ? 'Orçamento da casa · dezembro' : 'Home budget · December'}</span></div>
+      <ul className="fv-gbudget">
+        {rows.map(([t, who, used, cap]) => (
+          <li key={t}>
+            <div className="fv-row fv-between"><span><b>{t}</b><small>{who}</small></span><span className="fv-n">{fmt(l, used)} <small>/ {fmt(l, cap)}</small></span></div>
+            <span className="fv-bar"><i style={{ width: `${Math.round((used / cap) * 100)}%` }} /></span>
+          </li>
+        ))}
+      </ul>
+      <p className="fv-note">{pt ? 'Desenho do recurso. Ainda não está no app.' : 'A sketch of the feature. It is not in the app yet.'}</p>
+    </Panel>
+  );
+}
+
+/* Family groups: every change by one person reaches the others. */
+function GroupActivity({ l }: { l: L }) {
+  const pt = l === 'pt';
+  const rows = pt
+    ? [['Bruno', 'lançou Mercado', fmt(l, -412.37), 'agora'], ['Clara', 'lançou Cinema', fmt(l, -64), '2 h'], ['Ana', 'mudou Contas da casa', fmt(l, 1100), 'ontem']]
+    : [['Ben', 'added Groceries', fmt(l, -112.37), 'now'], ['Clara', 'added Movies', fmt(l, -24), '2 h'], ['Ana', 'changed Home bills', fmt(l, 450), 'yesterday']];
+  return (
+    <Panel className="fv-group">
+      <div className="fv-row fv-between"><span className="fv-label">{pt ? 'No grupo' : 'In the group'}</span></div>
+      <ul className="fv-people">
+        {rows.map(([n, what, v, when]) => (
+          <li key={n + what}><span className="fv-avatar" aria-hidden="true">{n[0]}</span><span><b>{n} {what}</b><small>{when}</small></span><em>{v}</em></li>
+        ))}
+      </ul>
+      <p className="fv-note">{pt ? 'Cada pessoa recebe um aviso. Quem fez não recebe.' : 'Everyone else gets a notice. The person who made it does not.'}</p>
+    </Panel>
+  );
+}
+
 export function FeatureVisual({ name, lang }: { name: VisualName; lang: L }) {
   switch (name) {
     case 'early': return <Early l={lang} />;
@@ -454,5 +514,8 @@ export function FeatureVisual({ name, lang }: { name: VisualName; lang: L }) {
     case 'sync': return <Sync l={lang} />;
     case 'sync-clouds': return <SyncClouds l={lang} />;
     case 'sync-lock': return <SyncLock l={lang} />;
+    case 'group-members': return <GroupMembers l={lang} />;
+    case 'group-budget': return <GroupBudget l={lang} />;
+    case 'group-activity': return <GroupActivity l={lang} />;
   }
 }

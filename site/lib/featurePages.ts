@@ -482,4 +482,67 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       closing: 'installments',
     },
   },
+
+  // HIDDEN PREVIEW (Arthur, 2026-12-12). Family groups are not in the app yet: iPhone/iPad (iCloud) first,
+  // Android (Google Drive) later. Facts from docs/family-groups-plan.md and Arthur's picks of 2026-12-10/11.
+  groups: {
+    pt: {
+      kicker: 'Grupos da família',
+      title: 'Um orçamento da casa, cada um no seu celular',
+      problem: 'Numa casa, o dinheiro é de todos, mas cada um anota num lugar. No fim do mês ninguém sabe quanto já foi gasto.',
+      heroVisual: 'group-members',
+      story: {
+        title: 'Como vai ser',
+        body: [
+          'Você cria um grupo e convida quem mora com você. Cada pessoa usa o Nituva no próprio celular.',
+          'Os lançamentos e orçamentos do grupo ficam na sua nuvem, não num servidor do Nituva. Os seus lançamentos pessoais continuam só seus.',
+        ],
+      },
+      stepsTitle: 'O plano',
+      steps: [
+        { visual: 'drawn', drawn: 'group-budget', title: 'Um orçamento para a casa', body: 'Mercado, contas e lazer num só lugar. Cada pessoa lança o que gastou, e todos veem quanto ainda cabe no mês.' },
+        { visual: 'drawn', drawn: 'group-activity', title: 'Todo mundo fica sabendo', body: 'Quando alguém lança, muda ou apaga algo no grupo, as outras pessoas recebem um aviso.' },
+      ],
+      extras: {
+        title: 'O que já está decidido',
+        items: [
+          'Faz parte do plano Família: você e mais 5 pessoas',
+          'Só quem cria o grupo paga. Quem entra não paga nada',
+          'Você escolhe o que cada pessoa pode fazer: só ver, lançar ou editar tudo',
+          'Seus lançamentos pessoais só entram no grupo se você quiser',
+          'Primeiro no iPhone e no iPad, pelo iCloud. Android depois, pelo Google Drive',
+        ],
+      },
+      closing: 'allocations',
+    },
+    en: {
+      kicker: 'Family groups',
+      title: 'One budget for the home, each on their own phone',
+      problem: 'At home the money belongs to everyone, but each person writes it down somewhere else. At the end of the month nobody knows how much is gone.',
+      heroVisual: 'group-members',
+      story: {
+        title: 'How it will work',
+        body: [
+          'You make a group and invite the people you live with. Each person uses Nituva on their own phone.',
+          'The group’s entries and budgets stay in your cloud, not on a Nituva server. Your personal entries stay yours.',
+        ],
+      },
+      stepsTitle: 'The plan',
+      steps: [
+        { visual: 'drawn', drawn: 'group-budget', title: 'One budget for the home', body: 'Groceries, bills and fun in one place. Each person adds what they spent, and everyone sees how much still fits in the month.' },
+        { visual: 'drawn', drawn: 'group-activity', title: 'Everyone stays in the loop', body: 'When someone adds, changes or deletes something in the group, the others get a notice.' },
+      ],
+      extras: {
+        title: 'What is already decided',
+        items: [
+          'Part of the Family plan: you and 5 more people',
+          'Only the person who makes the group pays. People who join pay nothing',
+          'You choose what each person can do: view only, add, or edit everything',
+          'Your personal entries go into the group only if you want',
+          'First on iPhone and iPad, through iCloud. Android later, through Google Drive',
+        ],
+      },
+      closing: 'allocations',
+    },
+  },
 };

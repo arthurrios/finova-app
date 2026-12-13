@@ -8,20 +8,22 @@ import { SYNC_LIVE } from '@/lib/flags';
  * Every number on a page comes from the Demo build's seeded fake data ("Banco Horizonte", the R$ 9.599 phone),
  * never from a real account or a bank PDF.
  */
-export type Status = 'store' | 'v2' | 'plus';
+export type Status = 'store' | 'v2' | 'plus' | 'family';
 export type L = 'pt' | 'en';
 
 export type FeatureMeta = {
   slug: string;
-  icon: 'card' | 'pie' | 'repeat' | 'chart' | 'globe' | 'file' | 'tag' | 'shield' | 'cloud';
+  icon: 'card' | 'pie' | 'repeat' | 'chart' | 'globe' | 'file' | 'tag' | 'shield' | 'cloud' | 'users';
   status: Status;
   ready: boolean; // the page is built
   title: Record<L, string>;
   blurb: Record<L, string>;
   href?: string; // a page that already exists elsewhere
+  hidden?: boolean; // built but not linked anywhere; live hosting redirects it to home (firebase.json)
 };
 
-export const FEATURES: FeatureMeta[] = [
+/** Every feature, hidden ones too. Only the feature page itself reads this; menus and lists use FEATURES. */
+export const ALL_FEATURES: FeatureMeta[] = [
   { slug: 'budgets', icon: 'pie', status: 'store', ready: true,
     title: { pt: 'Orçamento e alocações', en: 'Budgets and allocations' },
     blurb: { pt: 'Divida o mês em partes e veja o resto se ajustar', en: 'Split the month into parts and watch the rest adjust' } },
@@ -49,11 +51,19 @@ export const FEATURES: FeatureMeta[] = [
   { slug: 'sync', icon: 'cloud', status: 'plus', ready: true,
     title: { pt: 'Sincronização', en: 'Sync' },
     blurb: { pt: 'Na sua própria nuvem, iPhone e Android', en: 'In your own cloud, iPhone and Android' } },
+  // HIDDEN PREVIEW (Arthur, 2026-12-12): family groups are not in the app yet. Not linked; nituva.com redirects it home.
+  { slug: 'groups', icon: 'users', status: 'family', ready: true, hidden: true,
+    title: { pt: 'Grupos da família', en: 'Family groups' },
+    blurb: { pt: 'Um orçamento da casa, cada um no seu celular', en: 'One budget for the home, each on their own phone' } },
 ];
+
+/** The features shown in menus, lists and the sitemap. */
+export const FEATURES: FeatureMeta[] = ALL_FEATURES.filter((f) => !f.hidden);
 
 export const STATUS_LABEL: Record<Status, Record<L, string>> = {
   store: { pt: '', en: '' },
   v2: { pt: 'Na versão 2.0', en: 'In version 2.0' },
+  family: { pt: 'Plano Família, na versão 2.0', en: 'Family plan, in version 2.0' },
   plus: { pt: (SYNC_LIVE ? 'Nituva Plus, na versão 2.0' : 'Em breve no Nituva Plus'), en: (SYNC_LIVE ? 'Nituva Plus, in version 2.0' : 'Coming soon with Nituva Plus') },
 };
 

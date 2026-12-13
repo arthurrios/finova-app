@@ -2,7 +2,7 @@ import { pageMeta, fitSentences } from '@/lib/seo';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { dicts, LANGS, SITE_PUBLIC, type Lang } from '@/lib/content';
-import { FEATURES, PAGES, STATUS_LABEL, type L } from '@/lib/features';
+import { ALL_FEATURES, FEATURES, PAGES, STATUS_LABEL, type L } from '@/lib/features';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Closing';
 import { Download } from '@/components/Download';
@@ -50,7 +50,7 @@ export default async function FeaturePage({ params }: { params: Promise<{ lang: 
   const { lang, slug } = await params;
   const l = lang as L;
   const P = PAGES[slug]?.[l];
-  const meta = FEATURES.find((f) => f.slug === slug);
+  const meta = ALL_FEATURES.find((f) => f.slug === slug);
   if (!P || !meta) notFound();
   const d = dicts[lang as Lang];
   const pt = l === 'pt';
