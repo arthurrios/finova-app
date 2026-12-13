@@ -196,6 +196,11 @@ class SyncController(private val context: Context, private val container: AppCon
                     val nowMillis = System.currentTimeMillis()
                     if (SyncPlusRecord.pausedReadDue(lastPlusRecordRead, nowMillis, reason in USER_STARTED)) {
                         lastPlusRecordRead = nowMillis
+                        // Still notice an account deleted on another device: sync stops and the app signs out.
+                        if (runCatching { DriveAccountEraser.accountWasDeleted(api, account) }.getOrDefault(false)) {
+                            onAccountDeletedElsewhere(account)
+                            return true
+                        }
                         refreshPlusRecord(cloud)
                     }
                     return true

@@ -469,10 +469,17 @@ final class SyncController {
             lastError = nil
             // The only cloud call while paused: another device (an Android phone with Plus) may have
             // written a "plus until" record. Found valid, Entitlements changes and sync starts again.
-            if targets.contains(.drive),
-               SyncPlusRecord.pausedReadDue(lastRead: lastPlusRecordRead, now: Date(), userStarted: userStarted) {
+            if SyncPlusRecord.pausedReadDue(lastRead: lastPlusRecordRead, now: Date(), userStarted: userStarted) {
                 lastPlusRecordRead = Date()
-                refreshPlusRecord(currentCloud(.drive, account: account))
+                // Still notice an account deleted on another device: sync stops and the app signs out.
+                for place in targets {
+                    if (try? DeletedAccountGuard.accountWasDeleted(eraser: spaceEraser(place, account: account))) == true {
+                        accountWasDeletedElsewhere(account: account)
+                        status = .accountDeleted
+                        return
+                    }
+                }
+                if targets.contains(.drive) { refreshPlusRecord(currentCloud(.drive, account: account)) }
             }
             return
         }
@@ -632,9 +639,6 @@ final class SyncController {
                 accountWasDeletedElsewhere(account: account)
                 return (.accountDeleted, failure, nil)
             }
-            // "Plus until" (Drive): read on every run, the free first download included, so a new
-            // phone can sync on another device's Plus; written when this device's own Plus changed.
-            refreshPlusRecord(cloud)
             // Real-time: iCloud pushes this device when another device changes the data.
             // A failure only means changes wait for the 30 s check.
             do {
@@ -673,6 +677,10 @@ final class SyncController {
                 cloud.clearFlags()
                 afterApply(dropped, db: db)
             }
+            // After the fresh-start check, so nothing is written into a space being reset.
+            // "Plus until" (Drive): read on every run, the free first download included, so a new
+            // phone can sync on another device's Plus; written when this device's own Plus changed.
+            refreshPlusRecord(cloud)
             if cloud.spaceWasReset {
                 logWarning("[Sync] The \(cloud.placeName) space was deleted; sending every row to it again")
                 try store.markAllForResend()
