@@ -241,7 +241,15 @@ fun DashboardScreen(
             else if (showingBudget) addAllocationFor = state.months.getOrNull(pagerState.currentPage)?.month
             else showAddSheet = true
         }
-        androidx.compose.runtime.LaunchedEffect(addRequests) { if (addRequests > 0) onAdd() }
+        // Each + tap opens the form once. The count lives above this screen, so coming back here
+        // must not count an old tap again: remember which taps this screen already handled.
+        var handledAddRequests by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(addRequests) }
+        androidx.compose.runtime.LaunchedEffect(addRequests) {
+            if (addRequests > handledAddRequests) {
+                handledAddRequests = addRequests
+                onAdd()
+            }
+        }
         if (showAddButton) FloatingActionButton(
             onClick = onAdd,
             shape = CircleShape,
