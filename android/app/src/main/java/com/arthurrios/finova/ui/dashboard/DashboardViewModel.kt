@@ -84,7 +84,11 @@ class DashboardViewModel(
         val months = SeriesMonths.carouselMonths(thisMonth)
         val summaries = LedgerCalculator.monthlySummaries(rows, budgets, offset, months, day)
         // A card purchase shows once, on its purchase day, at full value (MonthList).
-        val listed = com.arthurrios.finova.domain.ledger.MonthList.listed(rows).groupBy { YearMonth.from(it.date) }
+        // A split income shows once, with only the part that stayed; its wallet legs are not rows
+        // (iOS rule). The balance above still reads every stored row.
+        val splitSent = wallets?.splitTotals().orEmpty()
+        val shown = wallets?.let { com.arthurrios.finova.domain.wallet.SplitRows.listed(rows, it.splitLegTransactionIds(), splitSent) } ?: rows
+        val listed = com.arthurrios.finova.domain.ledger.MonthList.listed(shown).groupBy { YearMonth.from(it.date) }
         // One table for every open month, the one the budget history reads.
         val commitments = Allocations.balanceCommitments(allocations, stored, statements, Allocations.statementsDue(rows), thisMonth, months.last())
         DashboardUiState(
@@ -111,7 +115,7 @@ class DashboardViewModel(
                     reservedPlan = commitments[summary.month]?.reservedPlan,
                     transactions = listed[summary.month].orEmpty()
                         .sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.id })
-                        .map { it.toRowUi() },
+                        .map { tx -> tx.toRowUi().let { if (tx.id in splitSent) it.copy(isSplit = true) else it } },
                 )
             },
             selectedMonth = selected,

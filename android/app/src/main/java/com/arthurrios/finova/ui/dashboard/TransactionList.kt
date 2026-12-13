@@ -1,5 +1,6 @@
 package com.arthurrios.finova.ui.dashboard
 
+import androidx.compose.material.icons.automirrored.outlined.CallSplit
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -300,6 +301,16 @@ private fun RowContent(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+                if (row.isSplit) {
+                    // Same place and look as iOS (TransactionCell.splitIndicator: 14pt, gray500).
+                    Spacer(Modifier.width(Spacing.S1))
+                    Icon(
+                        androidx.compose.material.icons.Icons.AutoMirrored.Outlined.CallSplit,
+                        contentDescription = stringResource(R.string.wallet_split_row_mark),
+                        tint = FinovaColors.Gray500,
+                        modifier = Modifier.size(14.dp),
                     )
                 }
                 if (row.isCreditCard && !isStatement) {

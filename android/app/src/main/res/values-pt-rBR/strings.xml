@@ -1411,6 +1411,7 @@
     <string name="wallet_split_stays">Fica em %s</string>
     <string name="wallet_split_summary">Fica aqui: %s</string>
     <string name="wallet_split_title">DIVIDIR ENTRE CARTEIRAS</string>
+    <string name="wallet_split_row_mark">Dividida entre carteiras</string>
     <string name="wallet_switcher_accessibility">Conta</string>
     <string name="wallet_switcher_manage">Gerenciar carteiras</string>
     <string name="wallet_transfer_amounts_missing">Digite os dois valores.</string>

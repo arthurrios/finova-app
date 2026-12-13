@@ -1409,6 +1409,7 @@
     <string name="wallet_split_stays">Stays in %s</string>
     <string name="wallet_split_summary">Stays here: %s</string>
     <string name="wallet_split_title">SPLIT ACROSS WALLETS</string>
+    <string name="wallet_split_row_mark">Split across wallets</string>
     <string name="wallet_switcher_accessibility">Account</string>
     <string name="wallet_switcher_manage">Manage wallets</string>
     <string name="wallet_transfer_amounts_missing">Type both amounts.</string>

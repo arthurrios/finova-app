@@ -326,6 +326,40 @@ class WalletServiceTest {
         assertEquals(100_000L, wallets.balance(w.uuid))
     }
 
+    /** The main list hides the leg and shows only what stayed, foreign amount too (iOS rule). */
+    @Test fun theMainListShowsOnlyWhatStayedOfASplitIncome() = runBlocking {
+        val w = wallets.createWallet("Higlobe", "USD", 0)
+        val income = store.insertMainRow(
+            com.arthurrios.finova.domain.model.Transaction(
+                title = "Salary", category = com.arthurrios.finova.domain.model.TransactionCategory.Salary,
+                type = TransactionType.Income, amount = 500_000, date = day(0, 1), budgetMonth = month(0),
+                foreign = com.arthurrios.finova.domain.fx.ForeignAmount("USD", 100_000),
+            )
+        )
+        val other = addMainIncome(70_000, day(0, 2))
+        wallets.saveSplit(income, listOf(IncomeSplitPart(w.uuid, 40_000))) { null }
+
+        val listed = wallets.splitListed(store.mainRows())
+        assertEquals("the leg is not a row", setOf(income, other), listed.map { it.id }.toSet())
+        val shown = listed.single { it.id == income }
+        assertEquals(500_000L - 200_000, shown.amount)
+        assertEquals(60_000L, shown.foreign?.amount)
+        assertEquals("other rows are untouched", 70_000L, listed.single { it.id == other }.amount)
+        assertEquals("stored rows keep the whole income", 500_000L, store.mainRows().single { it.id == income }.amount)
+        // The split mark: the dashboard marks rows whose id is in splitTotals (only the split income);
+        // the wallet screen marks entries that point at an income splitIncome finds.
+        assertEquals(setOf(income), wallets.splitTotals().keys)
+        val part = wallets.splitEntries(income).single()
+        assertTrue(part.splitOfTransactionId?.let { wallets.splitIncome(it) } != null)
+    }
+
+    @Test fun withNoSplitsTheMainListIsUnchanged() = runBlocking {
+        val income = addMainIncome(70_000, day(0, 2))
+        val rows = store.mainRows()
+        assertEquals(rows, wallets.splitListed(rows))
+        assertEquals(setOf(income), rows.map { it.id }.toSet())
+    }
+
     /** US$ 1.000 at R$ 5 = R$ 5.000; half goes to the USD wallet. The rate moves to R$ 6: the part follows. */
     @Test fun resyncMovesASplitPartWithItsIncomesRate() = runBlocking {
         val w = wallets.createWallet("Higlobe", "USD", 0)
