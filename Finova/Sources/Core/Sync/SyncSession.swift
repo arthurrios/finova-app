@@ -130,6 +130,9 @@ struct SyncRunOptions {
     /// next batch edge: a page is saved whole with its pull position, a sent batch is marked sent,
     /// never half of either. The next run goes on from there.
     var shouldStop: () -> Bool = { false }
+    /// Download only: nothing is sent and the cloud is not claimed (`SyncPlusGate.restoreOnly`,
+    /// a Free or lapsed user restoring their cloud copy).
+    var pullOnly = false
 }
 
 struct SyncRunReport {
@@ -345,7 +348,7 @@ final class SyncSession {
         endStage(\.save)
 
         // 5. Send. Only now: the first full pull is done.
-        guard store.firstPullDone else { return report }
+        guard store.firstPullDone, !options.pullOnly else { return report }
         if marker == nil { try cloud.claim(account: store.account) }
         let outbound = store.dirtyChanges()
         var batchCount = 0

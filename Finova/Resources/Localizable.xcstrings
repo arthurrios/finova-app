@@ -36179,6 +36179,150 @@
           }
         }
       }
+    },
+    "cloudSync.plus.needs.title": {
+      "comment": "Sync needs Plus (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync is part of Nituva Plus"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A sincronização faz parte do Nituva Plus"
+          }
+        }
+      }
+    },
+    "cloudSync.plus.needs.body": {
+      "comment": "Sync needs Plus (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With Plus, your data stays the same on all your devices. You can still download the copy you already have in the cloud, once, for free."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Com o Plus, seus dados ficam iguais em todos os seus aparelhos. Você ainda pode baixar uma vez, de graça, a cópia que já está na nuvem."
+          }
+        }
+      }
+    },
+    "cloudSync.plus.paused.title": {
+      "comment": "Sync needs Plus (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync is paused"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A sincronização está pausada"
+          }
+        }
+      }
+    },
+    "cloudSync.plus.paused.body": {
+      "comment": "Sync needs Plus (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync needs Nituva Plus. Your data stays on this device and your copy stays in the cloud. Nothing was deleted. Get Plus to sync again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A sincronização precisa do Nituva Plus. Seus dados continuam neste aparelho e sua cópia continua na nuvem. Nada foi apagado. Assine o Plus para sincronizar de novo."
+          }
+        }
+      }
+    },
+    "cloudSync.plus.button": {
+      "comment": "Sync needs Plus (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get Nituva Plus"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assinar o Nituva Plus"
+          }
+        }
+      }
+    },
+    "cloudSync.plus.restore": {
+      "comment": "Sync needs Plus (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download my copy from the cloud"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixar minha cópia da nuvem"
+          }
+        }
+      }
+    },
+    "cloudSync.plus.restore.title": {
+      "comment": "Sync needs Plus (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download from which cloud?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixar de qual nuvem?"
+          }
+        }
+      }
+    },
+    "cloudSync.status.pausedPlus": {
+      "comment": "Sync needs Plus (2.0)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused. Sync needs Nituva Plus."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausada. A sincronização precisa do Nituva Plus."
+          }
+        }
+      }
     }
   },
   "version": "1.1"

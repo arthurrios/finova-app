@@ -395,6 +395,10 @@ final class AccountSwitcher: UIView {
   /// menu; press-drag-release selects, with the system's per-row haptic.
   private let chip = UIButton(type: .system)
   private var ids: [String?] = []
+  /// Builds the dashboard menu again. The menu's amounts are written when it is built, so hiding or
+  /// showing values must rebuild it (2026-12-13: the rows kept their amounts until a switch).
+  private var rebuildDashboardMenu: (() -> Void)?
+  private var visibilityObservation: ValueVisibilityObservation?
 
   init(compact: Bool = true) {
     super.init(frame: .zero)
@@ -427,6 +431,9 @@ final class AccountSwitcher: UIView {
     ])
     setContentHuggingPriority(.required, for: .horizontal)
     setContentCompressionResistancePriority(.required, for: .horizontal)
+    visibilityObservation = ValueVisibilityStore.shared.observe { [weak self] _ in
+      self?.rebuildDashboardMenu?()
+    }
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -460,6 +467,7 @@ final class AccountSwitcher: UIView {
   }
 
   func refresh(selected: String?) {
+    rebuildDashboardMenu = { [weak self] in self?.refresh(selected: selected) }
     let items = Self.accounts()
     ids = items.map(\.id)
     var title = AttributedString(Self.chipTitle(id: selected, in: items))
@@ -528,6 +536,8 @@ final class AccountSwitcher: UIView {
   /// The Budgets tab's menu: one row per item, then "Gerenciar carteiras". The dashboard's menu
   /// (`refresh(selected:)`) is untouched.
   func refreshBudgets(selected: BudgetItem, rows: [BudgetRow], onSelect: @escaping (BudgetItem) -> Void) {
+    // The Budgets tab builds its rows itself and rebuilds them when values are hidden or shown.
+    rebuildDashboardMenu = nil
     ids = rows.map { $0.item.storageValue }
     var title = AttributedString(Self.budgetChipTitle(selected))
     title.font = Fonts.textSMBold.font

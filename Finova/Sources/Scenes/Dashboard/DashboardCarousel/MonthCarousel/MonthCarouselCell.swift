@@ -1677,15 +1677,26 @@ class MonthCarouselCell: UICollectionViewCell {
         // the list down only at the next layout: lay the page out first, so the list's top is current.
         contentView.layoutIfNeeded()
         let barTop = bar.convert(bar.bounds, to: window).minY
-        let listTop = table.convert(table.bounds, to: window).minY
+        let listTop = table.convert(table.bounds, to: window).minY - pageShiftDown()
         return max(0, barTop + Self.tuckBelowBarTop - listTop)
+    }
+
+    /// How far a pull-to-refresh has moved this page down from its resting place. While the refresh
+    /// runs the month pages sit about 60 pt lower, and a list measured then came out that much
+    /// shorter and stayed so after the refresh (Arthur, 2026-12-13). Measures use the resting place.
+    private func pageShiftDown() -> CGFloat {
+        var view = superview
+        while let current = view, !(current is UICollectionView) { view = current.superview }
+        guard let carousel = view as? UICollectionView else { return 0 }
+        let restingOffset = -(carousel.contentInset.top + carousel.safeAreaInsets.top)
+        return max(0, restingOffset - carousel.contentOffset.y)
     }
 
     /// How far the floating tab bar reaches up over this page, in points (0 where there is none).
     private func tabBarOverlap() -> CGFloat {
         guard let window, let bar = Self.findTabBar(in: window), !bar.isHidden, bar.alpha > 0 else { return 0 }
         let barTop = bar.convert(bar.bounds, to: window).minY
-        let pageBottom = contentView.convert(contentView.bounds, to: window).maxY
+        let pageBottom = contentView.convert(contentView.bounds, to: window).maxY - pageShiftDown()
         return max(0, pageBottom - barTop)
     }
 

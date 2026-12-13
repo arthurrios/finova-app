@@ -89,6 +89,8 @@ data class TransactionRowUi(
     val category: TransactionCategory = TransactionCategory.Miscellaneous,
     /** Received in another currency (1.7.0): the row shows the foreign amount and the % badge. */
     val foreign: com.arthurrios.finova.domain.fx.ForeignAmount? = null,
+    /** An income with parts in wallets: the row shows the split mark after the date (iOS). */
+    val isSplit: Boolean = false,
 )
 
 /** How a stored (or statement) row shows in a list. Shared by the dashboard and statement details. */

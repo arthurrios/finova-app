@@ -859,6 +859,29 @@ class WalletService(
         val transfers = store.entries().filter { !it.isDeleted && it.splitOfTransactionId != null }.mapNotNull { it.transferUuid }.toSet()
         return store.mainRows().filter { it.walletTransferUuid in transfers }.map { it.id }.toSet()
     }
+
+    /**
+     * What each split income sent to wallets, by income id: the sum of its parts' main legs (main
+     * currency) and of its parts in the income's currency. Same as iOS `WalletService.splitTotals`.
+     * The main list shows the income minus these, so it shows only the part that stayed.
+     */
+    suspend fun splitTotals(): Map<Long, SplitSent> {
+        val parts = store.entries().filter { !it.isDeleted && it.splitOfTransactionId != null && it.transferUuid != null }
+        if (parts.isEmpty()) return emptyMap()
+        val legs = store.mainRows().filter { it.walletTransferUuid != null }.associateBy { it.walletTransferUuid }
+        return parts.filter { legs.containsKey(it.transferUuid) }
+            .groupBy { it.splitOfTransactionId!! }
+            .mapValues { (_, ps) ->
+                SplitSent(
+                    mainMinor = ps.sumOf { legs.getValue(it.transferUuid).amount },
+                    sourceMinor = ps.sumOf { it.splitSourceMinor ?: 0L },
+                )
+            }
+    }
+
+    /** The main list's view of split incomes (iOS DashboardViewController.mergeWithStatementTransactions). */
+    suspend fun splitListed(rows: List<com.arthurrios.finova.domain.model.Transaction>) =
+        SplitRows.listed(rows, splitLegTransactionIds(), splitTotals())
 }
 
 /** One part, as the form edits it. [sourceMinor] is in the income's currency. */
@@ -872,6 +895,33 @@ data class IncomeSplitPart(
     /** Set for a part already saved. */
     val transferUuid: String? = null,
 )
+
+/** What one split income sent to wallets: main-currency legs and parts in the income's currency. */
+data class SplitSent(val mainMinor: Long, val sourceMinor: Long)
+
+/**
+ * How split incomes show in the main list, as on iOS: the legs that carry the parts to wallets are
+ * not rows (they still count in the balance, which reads the stored rows), and the income row shows
+ * only what stayed in the main account. Its foreign amount is reduced the same way. Taps still open
+ * the stored row by id, which keeps the whole income.
+ */
+object SplitRows {
+    fun listed(
+        rows: List<com.arthurrios.finova.domain.model.Transaction>,
+        legIds: Set<Long>,
+        sent: Map<Long, SplitSent>,
+    ): List<com.arthurrios.finova.domain.model.Transaction> {
+        if (legIds.isEmpty() && sent.isEmpty()) return rows
+        return rows.filter { it.id !in legIds }.map { tx ->
+            val s = sent[tx.id]
+            if (tx.type != com.arthurrios.finova.domain.model.TransactionType.Income || s == null) tx
+            else tx.copy(
+                amount = maxOf(0L, tx.amount - s.mainMinor),
+                foreign = tx.foreign?.let { it.copy(amount = maxOf(0L, it.amount - s.sourceMinor)) },
+            )
+        }
+    }
+}
 
 /** Written with a part's transfer: the income it belongs to. */
 data class SplitLink(val incomeId: Long, val sourceMinor: Long, val title: String)

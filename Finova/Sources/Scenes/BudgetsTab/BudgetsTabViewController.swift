@@ -107,6 +107,8 @@ final class BudgetsTabViewController: UIViewController {
     }()
 
     let accountSwitcher = AccountSwitcher(compact: true)
+    /// The switcher's rows show amounts: hiding or showing values rebuilds them.
+    private var visibilityObservation: ValueVisibilityObservation?
     private let hideValuesButton = HideValuesButton(style: .onHeader)
     let gearButton = HeaderGlassIconButton(
         image: UIImage(systemName: "gearshape.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)),
@@ -127,6 +129,7 @@ final class BudgetsTabViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        visibilityObservation = ValueVisibilityStore.shared.observe { [weak self] _ in self?.refreshSwitcher() }
         navigationController?.setNavigationBarHidden(true, animated: false)
         view.backgroundColor = Colors.gray200
         setupHeader()

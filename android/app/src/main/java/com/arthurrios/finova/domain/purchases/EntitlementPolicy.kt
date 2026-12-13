@@ -65,7 +65,7 @@ object PlayProducts {
     const val BASE_MONTHLY = "monthly"
     const val BASE_YEARLY = "yearly"
 
-    const val PRIVACY_URL = "https://finova-privacy-policy.vercel.app/"
+    const val PRIVACY_URL = "https://nituva.com/privacy"
     const val TERMS_URL = "https://play.google.com/about/play-terms/"
     fun manageUrl(packageName: String) =
         "https://play.google.com/store/account/subscriptions?sku=$PLUS&package=$packageName"
@@ -148,11 +148,15 @@ object EntitlementPolicy {
     fun canStartPdfImport(s: State, importsThisMonth: Int): Boolean = hasPlus(s) || importsThisMonth < s.limits.pdfImportsPerMonth
     fun canUseAllCurrencyBudgets(s: State): Boolean = hasPlus(s)
 
-    /** The "plus until" date to write into the sync space; lifetime, Play subscriptions and Founders roll. */
+    /**
+     * The "plus until" date to write into the sync space. Play subscriptions write their trust horizon;
+     * lifetime and Founders write "no end" ([com.arthurrios.finova.domain.sync.SyncPlusRecord.NO_END]).
+     */
+    @Suppress("UNUSED_PARAMETER")
     fun syncSpacePlusUntilToWrite(tier: PlanTier?, storeExpiryMillis: Long?, isFounder: Boolean, nowMillis: Long): Long? {
-        val rolling = nowMillis + 30 * DAY
-        if (tier != null && tier.hasPlusFeatures) return storeExpiryMillis ?: rolling
-        return if (isFounder) rolling else null
+        val noEnd = com.arthurrios.finova.domain.sync.SyncPlusRecord.NO_END
+        if (tier != null && tier.hasPlusFeatures) return storeExpiryMillis ?: noEnd
+        return if (isFounder) noEnd else null
     }
 
     // ---- Founders (plan section 4c) --------------------------------------------------------------

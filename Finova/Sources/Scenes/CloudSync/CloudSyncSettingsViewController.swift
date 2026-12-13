@@ -75,6 +75,19 @@ extension CloudSyncSettingsViewController: CloudSyncSettingsViewDelegate {
     }
 
     func didTapCloudAction(_ place: SyncPlace) {
+        if connected.contains(place) {
+            // Disconnecting is always free: it deletes nothing.
+            confirmDisconnect(place)
+            return
+        }
+        // Turning sync on needs Nituva Plus. The free one-time download is on the Plus note.
+        guard requirePlusForSync() else { return }
+        connectCloud(place)
+    }
+
+    /// Connects a cloud. Without Plus this is the free restore: one download, then sync pauses
+    /// (`SyncPlusGate`); nothing is sent.
+    private func connectCloud(_ place: SyncPlace) {
         if !connected.contains(place), !SyncController.shared.loginMaySync {
             // Test builds sync only test logins unless this login is allowed on this device.
             let alert = UIAlertController(
@@ -84,14 +97,12 @@ extension CloudSyncSettingsViewController: CloudSyncSettingsViewDelegate {
             alert.addAction(UIAlertAction(title: "common.cancel".localized, style: .cancel))
             alert.addAction(UIAlertAction(title: "Allow", style: .default) { [weak self] _ in
                 SyncController.shared.allowSignedInLogin()
-                self?.didTapCloudAction(place)
+                self?.connectCloud(place)
             })
             present(alert, animated: true)
             return
         }
-        if connected.contains(place) {
-            confirmDisconnect(place)
-        } else if place == .drive {
+        if place == .drive {
             // The Google permission for the Drive app folder first, on screen.
             DriveRESTClient.connect(presenting: self) { [weak self] result in
                 switch result {
@@ -105,11 +116,44 @@ extension CloudSyncSettingsViewController: CloudSyncSettingsViewDelegate {
     }
 
     func didTapSyncNow() {
+        guard requirePlusForSync() else { return }
         viewModel.syncNow()
+    }
+
+    func didTapGetPlus() {
+        PaywallViewController.present(for: .cloudSync, from: self)
+    }
+
+    /// Free for everyone (plan 5f): a Free or lapsed user gets their cloud copy back on this device.
+    func didTapRestoreCopy() {
+        let free = SyncPlace.allCases.filter { !connected.contains($0) }
+        guard free.count > 1 else {
+            if let only = free.first { connectCloud(only) }
+            return
+        }
+        let sheet = UIAlertController(title: "cloudSync.plus.restore.title".localized, message: nil,
+                                      preferredStyle: .actionSheet)
+        for place in free {
+            sheet.addAction(UIAlertAction(title: place.displayName, style: .default) { [weak self] _ in
+                self?.connectCloud(place)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "common.cancel".localized, style: .cancel))
+        sheet.popoverPresentationController?.sourceView = contentView
+        sheet.popoverPresentationController?.sourceRect = CGRect(x: contentView.bounds.midX, y: contentView.bounds.midY,
+                                                                 width: 1, height: 1)
+        present(sheet, animated: true)
+    }
+
+    /// Shows the paywall when ongoing sync needs Plus. True when the caller may go on.
+    private func requirePlusForSync() -> Bool {
+        Entitlements.shared.requirePlus(.cloudSync, allowed: SyncController.shared.plusAllowsSync, from: self)
     }
 
     /// Two confirmations: it deletes the cloud copy every device syncs with.
     func didTapStartFresh() {
+        // It sends this device's data to the cloud: ongoing sync, so Plus.
+        guard requirePlusForSync() else { return }
         let alert = UIAlertController(title: "cloudSync.startFresh.title".localized,
                                       message: "cloudSync.startFresh.message".localized, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "common.cancel".localized, style: .cancel))
@@ -149,6 +193,10 @@ extension CloudSyncSettingsViewController: CloudSyncSettingsViewModelDelegate {
     func didUpdate(rows: [CloudSyncRow], canSyncNow: Bool, isSyncing: Bool) {
         connected = Set(rows.filter(\.connected).map(\.place))
         contentView.update(rows: rows, canSyncNow: canSyncNow, isSyncing: isSyncing)
+    }
+
+    func didUpdatePlusNotice(_ notice: CloudSyncPlusNotice?) {
+        contentView.updatePlusNotice(notice)
     }
 
     func didFail(_ message: String) {

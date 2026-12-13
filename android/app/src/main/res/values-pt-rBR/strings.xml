@@ -1218,6 +1218,14 @@
     <string name="sync_now">Sincronizar agora</string>
     <string name="sync_status_title">Situação</string>
     <string name="sync_status_never">Nenhuma sincronização ainda</string>
+    <!-- Sync needs Nituva Plus (2.0) -->
+    <string name="sync_plus_needs_title">A sincronização faz parte do Nituva Plus</string>
+    <string name="sync_plus_needs_body">Com o Plus, seus dados ficam iguais em todos os seus aparelhos. Você ainda pode baixar uma vez, de graça, a cópia que já está no Google Drive.</string>
+    <string name="sync_plus_paused_title">A sincronização está pausada</string>
+    <string name="sync_plus_paused_body">A sincronização precisa do Nituva Plus. Seus dados continuam neste celular e sua cópia continua no Google Drive. Nada foi apagado. Assine o Plus para sincronizar de novo.</string>
+    <string name="sync_plus_button">Assinar o Nituva Plus</string>
+    <string name="sync_plus_restore">Baixar minha cópia do Google Drive</string>
+    <string name="sync_status_paused_plus">Pausada. A sincronização precisa do Nituva Plus.</string>
     <string name="sync_test_tools">Ferramentas de teste</string>
     <string name="sync_test_files">Mostrar arquivos do Drive</string>
     <string name="sync_test_demo_notification">Mostrar a notificação de progresso</string>
@@ -1411,6 +1419,7 @@
     <string name="wallet_split_stays">Fica em %s</string>
     <string name="wallet_split_summary">Fica aqui: %s</string>
     <string name="wallet_split_title">DIVIDIR ENTRE CARTEIRAS</string>
+    <string name="wallet_split_row_mark">Dividida entre carteiras</string>
     <string name="wallet_switcher_accessibility">Conta</string>
     <string name="wallet_switcher_manage">Gerenciar carteiras</string>
     <string name="wallet_transfer_amounts_missing">Digite os dois valores.</string>

@@ -22,6 +22,6 @@ enum PurchaseProducts {
 
     /// Shown under the buy button and in Settings. Terms = Apple's standard EULA.
     static let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
-    static let privacyURL = URL(string: "https://finova-privacy-policy.vercel.app/")!
+    static let privacyURL = URL(string: "https://nituva.com/privacy")!
     static let manageURL = URL(string: "https://apps.apple.com/account/subscriptions")!
 }

@@ -12,6 +12,8 @@ import com.arthurrios.finova.domain.sync.DriveAccountEraser
 import com.arthurrios.finova.domain.sync.DriveSyncCloud
 import com.arthurrios.finova.domain.sync.HybridLogicalClockGenerator
 import com.arthurrios.finova.domain.sync.SyncNotificationPlan
+import com.arthurrios.finova.domain.sync.SyncPlusGate
+import com.arthurrios.finova.domain.sync.SyncPlusRecord
 import com.arthurrios.finova.domain.sync.SyncProgress
 import com.arthurrios.finova.domain.sync.SyncRunOptions
 import com.arthurrios.finova.domain.sync.SyncRunStatus
@@ -47,6 +49,8 @@ class SyncController(private val context: Context, private val container: AppCon
         val lastResult: String? = null,
         val lastError: String? = null,
         val deletesWaiting: Int = 0,
+        /** No Nituva Plus: sync is paused ([SyncPlusGate]). Local data and the Drive copy stay. */
+        val needsPlus: Boolean = false,
     )
 
     private val _status = MutableStateFlow(Status(lastResult = prefs.getString(KEY_LAST_RESULT, null)))
@@ -61,6 +65,54 @@ class SyncController(private val context: Context, private val container: AppCon
 
     /** The signed-in login may sync on this device. */
     val loginMaySync: Boolean get() = syncAccount() != null
+
+    // ---- Plus gate (sync is part of Nituva Plus, plan 5f) ----------------------------------------
+
+    /**
+     * Ongoing sync may run. Without it, Drive downloads once (restore), then pauses. Debug builds keep
+     * test logins syncing unless the test tools turn the gate on.
+     */
+    val plusAllowsSync: Boolean
+        get() {
+            val user = container.authRepository.currentUser()
+            val debugTestLogin = com.arthurrios.finova.BuildConfig.DEBUG &&
+                user?.email?.lowercase()?.startsWith(TEST_LOGIN_PREFIX) == true
+            return SyncPlusGate.allows(container.entitlements.canSync, debugTestLogin, enforcePlusInDebug)
+        }
+
+    /** Debug test tools: test logins obey the Plus gate too, to try it. */
+    var enforcePlusInDebug: Boolean
+        get() = prefs.getBoolean(KEY_ENFORCE_PLUS, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_ENFORCE_PLUS, value).apply()
+            plusMayHaveChanged()
+        }
+
+    private var lastPlusAllowed: Boolean? = null
+    /** When a paused run last read the "plus until" records. */
+    @Volatile private var lastPlusRecordRead: Long? = null
+
+    /** Reads (and, when this phone's own Plus changed, writes) the records. Never stops a run. True when read. */
+    private fun refreshPlusRecord(cloud: DriveSyncCloud): Boolean = runCatching {
+        container.entitlements.applySyncSpacePlusUntil(cloud.refreshPlusRecord(container.entitlements.syncSpacePlusUntilToWrite))
+    }.onFailure { Log.w(TAG, "Drive plus record: ${it.message}") }.isSuccess
+    private val plusScope = kotlinx.coroutines.MainScope()
+
+    init {
+        // Plus came back (purchase, restore, a valid "plus until"): sync starts again by itself.
+        plusScope.launch { container.entitlements.state.collect { plusMayHaveChanged() } }
+    }
+
+    private fun plusMayHaveChanged() {
+        val allowed = plusAllowsSync
+        val before = lastPlusAllowed ?: allowed
+        lastPlusAllowed = allowed
+        _status.update { it.copy(needsPlus = !allowed) }
+        if (SyncPlusGate.resumes(before, allowed)) {
+            Log.i(TAG, "Plus is back: sync starts again")
+            requestSync("plus")
+        }
+    }
 
     /** Asks for a run (it waits for the one going on, if any). */
     fun requestSync(reason: String, confirmDeletes: Boolean = false) {
@@ -129,13 +181,36 @@ class SyncController(private val context: Context, private val container: AppCon
                 )
                 val device = SyncDeviceId.current(context)
                 val api = DriveRestClient(token = auth::accessToken, shouldKeepWaiting = { !shouldStop() })
+                val cloud = DriveSyncCloud(api, account, device, DriveDiskCache(context.cacheDir, account), PrefsSeqStore(seqPrefs, account, device))
+                // Sync is part of Nituva Plus. Without it, Drive downloads once (restore) and then
+                // pauses: no sync call to Drive (only the small plus-record read below), nothing deleted
+                // here or there, unsent changes wait for Plus.
+                val plusAllowed = plusAllowsSync
+                lastPlusAllowed = plusAllowed
+                val mode = SyncPlusGate.mode(plusAllowed, store.firstPullDone)
+                if (mode == SyncPlusGate.Mode.PAUSED) {
+                    Log.i(TAG, "Sync paused: no Nituva Plus ($reason)")
+                    _status.update { it.copy(running = false, progress = null, needsPlus = true) }
+                    // The only Drive call while paused: another device (an iPhone with Plus) may have
+                    // written a "plus until" record. Found valid, sync starts again by itself.
+                    val nowMillis = System.currentTimeMillis()
+                    if (SyncPlusRecord.pausedReadDue(lastPlusRecordRead, nowMillis, reason in USER_STARTED)) {
+                        lastPlusRecordRead = nowMillis
+                        // Still notice an account deleted on another device: sync stops and the app signs out.
+                        if (runCatching { DriveAccountEraser.accountWasDeleted(api, account) }.getOrDefault(false)) {
+                            onAccountDeletedElsewhere(account)
+                            return true
+                        }
+                        refreshPlusRecord(cloud)
+                    }
+                    return true
+                }
                 // The account was deleted on another device: nothing is pulled or sent (a phone
                 // before its first full download, or with pending rows, would rebuild the copy).
                 if (DriveAccountEraser.accountWasDeleted(api, account)) {
                     onAccountDeletedElsewhere(account)
                     return true
                 }
-                val cloud = DriveSyncCloud(api, account, device, DriveDiskCache(context.cacheDir, account), PrefsSeqStore(seqPrefs, account, device))
                 // An iPhone started the Drive space fresh (2026-12-12). This phone must not send its
                 // old rows into the new copy. Taking the new copy is not built on Android yet, so a
                 // phone that synced before stops; a new phone joins like any space.
@@ -152,6 +227,9 @@ class SyncController(private val context: Context, private val container: AppCon
                         return true
                     }
                 }
+                // "Plus until": read on every run, the free first download included, so a new phone
+                // can sync on another device's Plus; written when this phone's own Plus changed.
+                refreshPlusRecord(cloud)
                 val clock = HybridLogicalClockGenerator(device)
                 store.currentLocalClock()?.let(clock::observe)
                 val session = SyncSession(store, cloud, clock)
@@ -166,7 +244,10 @@ class SyncController(private val context: Context, private val container: AppCon
                     }
                 }
                 val started = System.currentTimeMillis()
-                val report = session.run(SyncRunOptions(confirmDeletes = confirmDeletes, shouldStop = shouldStop))
+                val report = session.run(SyncRunOptions(
+                    confirmDeletes = confirmDeletes, shouldStop = shouldStop,
+                    pullOnly = mode == SyncPlusGate.Mode.RESTORE_ONLY,
+                ))
                 if (report.status == SyncRunStatus.Ok && store.skippedRows.isEmpty() && report.changed.isNotEmpty()) {
                     // Card statement totals are a local cache: bring them up to date for what arrived.
                     runBlocking { container.financeRepository().settle() }
@@ -179,7 +260,7 @@ class SyncController(private val context: Context, private val container: AppCon
                 prefs.edit().putString(KEY_LAST_RESULT, line).apply()
                 _status.update {
                     it.copy(
-                        running = false, progress = null, lastResult = line,
+                        running = false, progress = null, lastResult = line, needsPlus = !plusAllowed,
                         deletesWaiting = if (report.status == SyncRunStatus.NeedsConfirmation) report.deletesAwaitingConfirmation else 0,
                         lastError = if (report.status == SyncRunStatus.AccountMismatch) "This Drive space belongs to another account. Nothing was read or sent." else null,
                     )
@@ -304,6 +385,9 @@ class SyncController(private val context: Context, private val container: AppCon
         private const val TAG = "NituvaSync"
         const val TEST_LOGIN_PREFIX = "sync-test"
         private const val KEY_LAST_RESULT = "last_result"
+        private const val KEY_ENFORCE_PLUS = "debug_enforce_plus"
+        /** Runs the user asked for: a paused phone reads the plus record at once for these. */
+        private val USER_STARTED = setOf("connect", "sync-now", "confirm-deletes")
         private const val KEY_PENDING_UIDS = "pending_cloud_erase"
         private const val KEY_EMAIL_PREFIX = "pending_email."
     }

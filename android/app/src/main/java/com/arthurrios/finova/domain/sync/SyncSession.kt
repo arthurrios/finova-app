@@ -67,6 +67,8 @@ data class SyncRunOptions(
     val stopAfterPushBatches: Int? = null,
     /** The system is about to stop the work. The run ends at the next batch edge (iOS `shouldStop`). */
     val shouldStop: () -> Boolean = { false },
+    /** Download only: nothing is sent and Drive is not claimed ([SyncPlusGate.Mode.RESTORE_ONLY]). */
+    val pullOnly: Boolean = false,
 )
 
 /** Where a run is, for the progress notification (iOS `SyncProgress`). */
@@ -214,7 +216,7 @@ class SyncSession(
         if (report.changed.isNotEmpty()) onApplied(report.changed.toSet())
 
         // 5. Send. Only now: the first full pull is done.
-        if (!store.firstPullDone) return
+        if (!store.firstPullDone || options.pullOnly) return
         if (marker == null) cloud.claim(store.account)
         val outbound = store.dirtyChanges()
         var batchCount = 0

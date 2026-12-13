@@ -13,7 +13,7 @@
 //
 //  Files are flat (no folders) and found by their app properties:
 //    space  = the Nituva account (one space per login, decided 2026-12-10)
-//    kind   = owner | changes
+//    kind   = owner | changes | generation | plus ("plus until" record, SyncPlusRecord)
 //    device = the writer's device id (changes)
 //    seq    = the file number, 10 digits (changes)
 //  Receiving downloads several files at once and keeps them on the device until applied.
@@ -239,6 +239,43 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
     }
 
     private static func writtenAt(_ file: DriveFile) -> Int64 { Int64(file.appProperties?["at"] ?? "") ?? 0 }
+
+    // MARK: - "Plus until" record (SyncPlusRecord)
+
+    /// Every device's record: device id → until. Not a change file: `pull` never reads it.
+    func readPlusRecords() throws -> [String: Date] {
+        var out: [String: Date] = [:]
+        for file in try api.list(properties: ["space": space, "kind": "plus"]) {
+            guard let device = file.appProperties?["device"],
+                  let until = SyncPlusRecord.decode(file.appProperties?["until"]) else { continue }
+            out[device] = max(out[device] ?? until, until)
+        }
+        return out
+    }
+
+    /// Writes this device's record. The new file first, then this device's old ones go: a reader
+    /// always finds one. Other devices' records are never touched.
+    func writePlusRecord(until: Date) throws {
+        let old = try api.list(properties: ["space": space, "kind": "plus", "device": device])
+        let value = SyncPlusRecord.encode(until)
+        let body = try JSONEncoder().encode(["until": value, "device": device])
+        _ = try api.create(name: "\(space).plus.\(device).json", properties: [
+            "space": space, "kind": "plus", "device": device, "until": value,
+            "at": String(Int64(Date().timeIntervalSince1970 * 1000)),
+        ], data: body)
+        for file in old { try? api.delete(id: file.id) }
+    }
+
+    /// Reads every device's record, writes this device's own when `wanted` (its store Plus) changed,
+    /// and returns the date for `canSync` (the latest of all, nil when none). Never deletes a record.
+    func refreshPlusRecord(wanted: Date?) throws -> Date? {
+        var records = try readPlusRecords()
+        if SyncPlusRecord.needsWrite(own: records[device], wanted: wanted), let wanted {
+            try writePlusRecord(until: wanted)
+            records[device] = wanted
+        }
+        return SyncPlusRecord.best(Array(records.values))
+    }
 
     // MARK: - Receive
 

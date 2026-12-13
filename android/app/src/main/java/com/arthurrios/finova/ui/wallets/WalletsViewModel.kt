@@ -266,6 +266,8 @@ class WalletsViewModel(
                     com.arthurrios.finova.domain.wallet.WalletSeriesKind.Installments -> com.arthurrios.finova.domain.series.SeriesKind.Installments
                     null -> com.arthurrios.finova.domain.series.SeriesKind.Simple
                 },
+                // A part of a split income carries the split mark (iOS WalletScreens: isSplit: splitRow != nil).
+                isSplit = splitRow != null,
             )
         }
         val daily = (1..month.lengthOfMonth()).map { service.balance(walletUuid, month.atDay(it)) }
