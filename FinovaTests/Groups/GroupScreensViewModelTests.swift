@@ -271,6 +271,31 @@ final class GroupScreensViewModelTests: XCTestCase {
         XCTAssertEqual(switched, .group("new-group"), "the new group becomes the active space")
     }
 
+    /// Only the Create button makes a group: not the keyboard's Done, not the copy switch.
+    func testKeyboardDoneAndTheCopySwitchCreateNothing() async throws {
+        let created = expectation(description: "no group is created")
+        created.isInverted = true
+        let vm = CreateGroupViewModel(currency: "BRL", canOwn: { true }, create: { name, currency in
+            created.fulfill()
+            return FamilyGroup(id: "new-group", name: name, ownerUid: "me", ownerName: "Me", currency: currency)
+        }, switchTo: { _ in true })
+        await MainActor.run {
+            let screen = CreateGroupViewController(viewModel: vm)
+            screen.loadViewIfNeeded()
+            func views(_ root: UIView) -> [UIView] { [root] + root.subviews.flatMap(views) }
+            let all = views(screen.view)
+            let field = all.compactMap { $0 as? UITextField }.first
+            field?.text = "Casa"
+            field?.sendActions(for: .editingChanged)
+            let toggle = all.compactMap { $0 as? UISwitch }.first
+            toggle?.isOn = true
+            toggle?.sendActions(for: .valueChanged)
+            field?.sendActions(for: .editingDidEndOnExit)
+            XCTAssertTrue(vm.isValid, "the button would create it")
+        }
+        await fulfillment(of: [created], timeout: 0.5)
+    }
+
     func testCreateIsBlockedWhenThePlanCanNotOwnGroups() async {
         let vm = CreateGroupViewModel(canOwn: { false }, create: { _, _ in
             XCTFail("must not create"); throw GroupServiceError.cannotOwnGroups

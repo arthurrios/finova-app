@@ -84,7 +84,9 @@ final class CreateGroupViewController: UIViewController {
             self.viewModel.name = String((self.nameField.text ?? "").prefix(CreateGroupViewModel.maxNameLength))
             self.update()
         }, for: .editingChanged)
-        nameField.addAction(UIAction { [weak self] _ in self?.create() }, for: .editingDidEndOnExit)
+        // "Done" only closes the keyboard: the group is made by the Create button alone, after the
+        // person has seen the choices under the keyboard (currency, copy my personal data).
+        nameField.addAction(UIAction { [weak self] _ in self?.nameField.resignFirstResponder() }, for: .editingDidEndOnExit)
 
         var config = UIButton.Configuration.plain()
         config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: Metrics.spacing4, bottom: 0, trailing: Metrics.spacing4)
