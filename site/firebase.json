@@ -14,7 +14,7 @@
       },
       {
         "source": "/privacidade",
-        "destination": "https://finova-privacy-policy.vercel.app/",
+        "destination": "https://nituva.com/privacy",
         "type": 301
       }
     ],

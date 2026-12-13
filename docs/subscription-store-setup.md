@@ -32,7 +32,7 @@ Prices and decisions: `docs/subscription-plan.md`.
    Subscriptions).
 8. App Store listing: add the Terms of Use (EULA) link and the Privacy Policy link in the app
    description (Apple rule 3.1.2). The app uses Apple's standard EULA and
-   https://finova-privacy-policy.vercel.app/ (change `PurchaseProducts.termsURL/privacyURL` if the
+   https://nituva.com/privacy (change `PurchaseProducts.termsURL/privacyURL` if the
    Nituva site gets its own pages).
 9. Testing: Xcode uses `FinovaTests/Nituva.storekit` (no App Store needed). For sandbox on a phone,
    create a Sandbox Tester (Users and Access → Sandbox). Note: in sandbox and TestFlight every tester
