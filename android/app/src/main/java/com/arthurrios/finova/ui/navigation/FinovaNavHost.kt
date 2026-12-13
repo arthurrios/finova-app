@@ -745,14 +745,20 @@ fun FinovaNavHost(
         walletRoutes(navController, appContext, ::selectTab)
     }
     }
-    if (currentTab != null) FinovaTabBar(
-        current = currentTab,
-        onSelect = ::selectTab,
-        onAdd = {
-            // Like iOS (nav.onPlus): on another tab the add sheet opens over that tab.
-            if (currentTab == FinovaTab.Home) addRequests++ else addOverTab = true
-        },
-    )
+    // The bar lives outside every screen, but a guide only looks at the screen on top. So its +
+    // belongs to the screen it sits over, or the salary and transaction guides never find it.
+    if (currentTab != null) androidx.compose.runtime.CompositionLocalProvider(
+        com.arthurrios.finova.ui.coachmarks.LocalCoachMarkScreen provides currentEntry,
+    ) {
+        FinovaTabBar(
+            current = currentTab,
+            onSelect = ::selectTab,
+            onAdd = {
+                // Like iOS (nav.onPlus): on another tab the add sheet opens over that tab.
+                if (currentTab == FinovaTab.Home) addRequests++ else addOverTab = true
+            },
+        )
+    }
     if (addOverTab) {
         // The dashboard sits under every tab, so its view model (made by the dashboard) is there.
         val dashboardEntry = androidx.compose.runtime.remember(currentEntry) { runCatching { navController.getBackStackEntry(Routes.DASHBOARD) }.getOrNull() }

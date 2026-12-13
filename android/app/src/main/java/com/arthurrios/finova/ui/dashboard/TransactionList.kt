@@ -379,3 +379,16 @@ private val DateFormatter: DateTimeFormatter get() = com.arthurrios.finova.ui.fo
 
 /** iOS `DateFormatter.dayFormatter`: the day only ("26"), for the dashboard list. */
 private val DayFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd")
+
+/**
+ * Room under the last row so it can scroll clear of the add button, as iOS adds it. Only a list
+ * that already scrolls gets it: a short list keeps its box as tall as its rows. Adding the room
+ * never makes a scrolling list stop scrolling, so this cannot flip back and forth.
+ */
+@Composable
+fun addButtonClearance(state: androidx.compose.foundation.lazy.LazyListState): androidx.compose.foundation.layout.PaddingValues {
+    val scrolls by androidx.compose.runtime.remember(state) {
+        androidx.compose.runtime.derivedStateOf { state.canScrollForward || state.canScrollBackward }
+    }
+    return androidx.compose.foundation.layout.PaddingValues(bottom = if (scrolls) 72.dp else 0.dp)
+}
