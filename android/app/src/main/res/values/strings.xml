@@ -1216,6 +1216,14 @@
     <string name="sync_now">Sync now</string>
     <string name="sync_status_title">Status</string>
     <string name="sync_status_never">No sync yet</string>
+    <!-- Sync needs Nituva Plus (2.0) -->
+    <string name="sync_plus_needs_title">Sync is part of Nituva Plus</string>
+    <string name="sync_plus_needs_body">With Plus, your data stays the same on all your devices. You can still download the copy you already have in Google Drive, once, for free.</string>
+    <string name="sync_plus_paused_title">Sync is paused</string>
+    <string name="sync_plus_paused_body">Sync needs Nituva Plus. Your data stays on this phone and your copy stays in Google Drive. Nothing was deleted. Get Plus to sync again.</string>
+    <string name="sync_plus_button">Get Nituva Plus</string>
+    <string name="sync_plus_restore">Download my copy from Google Drive</string>
+    <string name="sync_status_paused_plus">Paused. Sync needs Nituva Plus.</string>
     <string name="sync_test_tools">Test tools</string>
     <string name="sync_test_files">Show Drive files</string>
     <string name="sync_test_demo_notification">Play the progress notification</string>

@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arthurrios.finova.R
 import com.arthurrios.finova.appContainer
 import com.arthurrios.finova.data.sync.GoogleDriveAuth
+import com.arthurrios.finova.domain.purchases.PaidFeature
 import com.arthurrios.finova.domain.sync.SyncProgress
 import com.arthurrios.finova.ui.components.ScreenHeader
 import com.arthurrios.finova.ui.theme.CornerRadius
@@ -67,7 +68,11 @@ import java.text.NumberFormat
 fun SyncSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val sync = context.appContainer.sync
+    val entitlements = context.appContainer.entitlements
     val status by sync.status.collectAsStateWithLifecycle()
+    // Re-read the Plus gate whenever the plan changes (purchase, restore, lapse).
+    val plusState by entitlements.state.collectAsStateWithLifecycle()
+    val plusAllowed = remember(plusState, status.needsPlus) { sync.plusAllowsSync }
     val scope = rememberCoroutineScope()
     var connected by remember { mutableStateOf(sync.auth.isConnected) }
     var email by remember { mutableStateOf(sync.auth.connectedEmail) }
@@ -83,6 +88,7 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
         }
     }
 
+    /** Connects Drive. Without Plus this is the free restore: one download, then sync pauses. */
     fun connect() {
         val activity = context as? Activity ?: return
         if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -111,6 +117,31 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
             Text(stringResource(R.string.sync_settings_explainer), style = FinovaType.TextSM, color = FinovaColors.Gray500,
                 modifier = Modifier.padding(horizontal = Spacing.S2))
 
+            // Sync is part of Nituva Plus (plan 5f): plain words, the paywall, and the free restore.
+            if (!plusAllowed) {
+                Card {
+                    Text(
+                        stringResource(if (connected) R.string.sync_plus_paused_title else R.string.sync_plus_needs_title),
+                        style = FinovaType.TitleSM, color = FinovaColors.Gray700,
+                    )
+                    Text(
+                        stringResource(if (connected) R.string.sync_plus_paused_body else R.string.sync_plus_needs_body),
+                        style = FinovaType.TextSM, color = FinovaColors.Gray600,
+                    )
+                    Spacer(Modifier.size(Spacing.S3))
+                    Button(
+                        onClick = { entitlements.showPaywall(PaidFeature.CLOUD_SYNC) },
+                        colors = ButtonDefaults.buttonColors(containerColor = FinovaColors.MainMagenta),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.sync_plus_button)) }
+                    if (!connected) {
+                        TextButton(onClick = ::connect, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.sync_plus_restore), color = FinovaColors.MainMagenta)
+                        }
+                    }
+                }
+            }
+
             Card {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (connected) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff, contentDescription = null,
@@ -122,12 +153,15 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
                             if (connected) stringResource(R.string.sync_drive_connected, email ?: "Google") else stringResource(R.string.sync_drive_not_connected),
                             style = FinovaType.TextSM, color = FinovaColors.Gray500,
                         )
+                        if (connected && !plusAllowed && !status.running) {
+                            Text(stringResource(R.string.sync_status_paused_plus), style = FinovaType.TextSM, color = FinovaColors.Gray600)
+                        }
                     }
                 }
                 Spacer(Modifier.size(Spacing.S3))
                 if (connected) {
                     Button(
-                        onClick = { sync.requestSync("sync-now") },
+                        onClick = { if (entitlements.requirePlus(PaidFeature.CLOUD_SYNC, sync.plusAllowsSync)) sync.requestSync("sync-now") },
                         enabled = !status.running,
                         colors = ButtonDefaults.buttonColors(containerColor = FinovaColors.MainMagenta),
                         modifier = Modifier.fillMaxWidth(),
@@ -139,7 +173,8 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
                     ) { Text(stringResource(R.string.sync_drive_disconnect), color = FinovaColors.Gray700) }
                 } else {
                     Button(
-                        onClick = ::connect,
+                        // Turning sync on needs Nituva Plus. The free one-time download is on the Plus card.
+                        onClick = { if (entitlements.requirePlus(PaidFeature.CLOUD_SYNC, sync.plusAllowsSync)) connect() },
                         colors = ButtonDefaults.buttonColors(containerColor = FinovaColors.MainMagenta),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(stringResource(R.string.sync_drive_connect)) }
@@ -187,6 +222,12 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
                         if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                         sync.playDemoNotification(scope)
                     }) { Text(stringResource(R.string.sync_test_demo_notification), color = FinovaColors.MainMagenta) }
+                    TextButton(onClick = { sync.enforcePlusInDebug = !sync.enforcePlusInDebug }) {
+                        Text(
+                            if (sync.enforcePlusInDebug) "Plus gate: ON for this test login (tap to turn off)" else "Plus gate: off for test logins (tap to try it)",
+                            color = FinovaColors.MainMagenta,
+                        )
+                    }
                     files?.let { Text(it, style = FinovaType.TextXS.copy(fontFamily = FontFamily.Monospace), color = FinovaColors.Gray600) }
                 }
             }
