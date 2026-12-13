@@ -2,9 +2,10 @@
 //  PlusSettingsRow.swift
 //  Finova
 //
-//  Subscriptions (2.0): the "Nituva Plus" row at the top of Settings. Says the user's plan and
-//  opens the paywall (which is also the status page: restore, manage). Self-contained, so
-//  SettingsView only adds it to its stack (that file is shared with other work).
+//  Subscriptions (2.0): the "Nituva Plus" row on the Profile screen, under the user's name.
+//  It was in Settings; Arthur moved it to Profile (2026-12-12) because the plan belongs with
+//  the account. Says the user's plan and opens the paywall (which is also the status page:
+//  restore, manage). Self-contained, so ProfileView only adds it to its stack.
 //
 
 import UIKit
@@ -26,7 +27,7 @@ final class PlusSettingsRow: UIControl {
     deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
 
     private func setup() {
-        // Same look as the other Settings rows (SettingsView.createSettingContainer and friends).
+        // Same look as the other Profile and Settings rows (56pt, gray100, large corner radius).
         backgroundColor = Colors.gray100
         layer.cornerRadius = CornerRadius.large
         translatesAutoresizingMaskIntoConstraints = false

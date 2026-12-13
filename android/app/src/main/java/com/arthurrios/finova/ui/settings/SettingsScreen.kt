@@ -126,15 +126,6 @@ fun SettingsScreen(
                     .navigationBarsPadding()
                     .padding(Spacing.S4),
             ) {
-                // Nituva Plus (2.0): the user's plan; opens the paywall / status page.
-                val plus = LocalContext.current.appContainer.entitlements
-                val plusPlan by plus.state.collectAsStateWithLifecycle()
-                Row(Icons.Outlined.AutoAwesome, stringResource(R.string.settings_plus_title), tint = FinovaColors.IconAccent,
-                    onClick = { plus.showPaywall(com.arthurrios.finova.domain.purchases.PaidFeature.SETTINGS) }) {
-                    Text(com.arthurrios.finova.ui.paywall.planStatusText(plusPlan.tier, plusPlan.isFounder), style = FinovaType.TextSM, color = FinovaColors.Gray500)
-                    Spacer(Modifier.width(Spacing.S2))
-                    Chevron()
-                }
                 Section(stringResource(R.string.settings_section_security))
                 Row(Icons.Outlined.Fingerprint, biometricName) {
                     Switch(
