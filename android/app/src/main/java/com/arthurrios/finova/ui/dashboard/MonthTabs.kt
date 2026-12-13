@@ -23,6 +23,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.widthIn
 import com.arthurrios.finova.R
 import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaType
@@ -80,18 +82,29 @@ fun MonthTabs(
             months.forEachIndexed { index, month ->
                 val isSelected = index == selected
                 Tab(
-                    modifier = Modifier.width(tabWidth),
+                    // The text slot of a tab keeps 16.dp free on each side, which leaves a five-across
+                    // month too little room once the phone's font is big ("NO" / "V"). This form of
+                    // Tab has no such padding, so the month name gets the whole tab.
+                    modifier = Modifier.width(tabWidth).height(TabHeight),
                     selected = isSelected,
                     onClick = { onSelect(index) },
                     selectedContentColor = FinovaColors.Gray700,
                     unselectedContentColor = FinovaColors.Gray500,
-                    text = {
-                        Text(
-                            text = names[month.monthValue - 1].uppercase(),
-                            style = if (isSelected) FinovaType.TitleXS else FinovaType.Title2XS,
-                        )
-                    },
-                )
+                ) {
+                    // One line always. Shrink only as much as a big phone font makes it need.
+                    val style = if (isSelected) FinovaType.TitleXS else FinovaType.Title2XS
+                    androidx.compose.foundation.text.BasicText(
+                        text = names[month.monthValue - 1].uppercase(),
+                        style = style.copy(color = androidx.compose.material3.LocalContentColor.current),
+                        maxLines = 1,
+                        modifier = Modifier.widthIn(max = (tabWidth - TabTextSidePadding * 2).coerceAtLeast(1.dp)),
+                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                            minFontSize = 4.sp,
+                            maxFontSize = style.fontSize,
+                            stepSize = 0.5.sp,
+                        ),
+                    )
+                }
             }
         }
         }
@@ -110,3 +123,10 @@ fun MonthTabs(
 }
 
 private const val VisibleMonths = 5
+
+
+/** A little air on each side of a month name, so neighbours never touch. */
+private val TabTextSidePadding = 2.dp
+
+/** The height Material 3 gives a text tab. */
+private val TabHeight = 48.dp

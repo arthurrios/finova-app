@@ -145,7 +145,7 @@ class WalletsV9GuardTest {
     }
 
     private fun open(name: String) = Room.databaseBuilder(context, FinovaDatabase::class.java, name)
-        .addMigrations(Migration8To9("guard-test"), Migration9To10("guard-test"))
+        .addMigrations(Migration8To9("guard-test"), Migration9To10("guard-test"), Migration10To11)
         .addCallback(FinovaDatabase.syncClocks("guard-test-device"))
         .build()
 

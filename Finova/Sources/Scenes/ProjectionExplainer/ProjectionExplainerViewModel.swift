@@ -18,6 +18,10 @@ struct ProjectionExplainerLine: Equatable {
         case addition
         /// The figure the card shows, after a rule.
         case result
+        /// One part of the line above it, indented and smaller. Never a sign: the parent carries it.
+        case detail
+        /// Context under the result, not part of the sum: money the formula leaves alone.
+        case info
     }
 
     let kind: Kind
@@ -49,15 +53,23 @@ final class ProjectionExplainerViewModel {
     private let monthAnchor: Int
     private let ledgerScope: LedgerScope
     private let allocationService: BudgetAllocationService
+    /// The parts behind the card and plan lines. Shown only when they add up to the lines exactly;
+    /// a breakdown that disagreed with its own total would be worse than none.
+    private let breakdown: BalanceCommitments.Month?
 
+    /// - Parameter breakdown: defaults to the dashboard's own table for an open month, the one the
+    ///   card's figure was built from. A closed month has none: its terms are its own month's.
     init(
         projection: AllocationBalanceProjection,
         balanceDay: Int,
         allocations: [BudgetAllocation],
         monthAnchor: Int,
         ledgerScope: LedgerScope,
-        allocationService: BudgetAllocationService = BudgetAllocationService()
+        allocationService: BudgetAllocationService = BudgetAllocationService(),
+        breakdown: BalanceCommitments.Month?? = nil
     ) {
+        self.breakdown = breakdown ?? (projection.tense == .projected
+            ? BalanceCommitmentsCache.shared.commitments(in: ledgerScope)[monthAnchor] : nil)
         self.projection = projection
         self.balanceDay = balanceDay
         self.allocations = allocations
@@ -93,6 +105,17 @@ final class ProjectionExplainerViewModel {
                     kind: projection.deferredCardSpending > 0 ? .subtraction : .addition,
                     label: "projection.explainer.formula.card".localized,
                     amount: abs(projection.deferredCardSpending)))
+            if let parts = breakdown?.cardBySettlement,
+               parts.reduce(0, { $0 + $1.amount }) == projection.deferredCardSpending {
+                lines += parts.map { part in
+                    ProjectionExplainerLine(
+                        kind: .detail,
+                        label: part.settles.map {
+                            "projection.explainer.formula.card.bill.format".localized(Self.monthName($0))
+                        } ?? "projection.explainer.formula.card.noBill".localized,
+                        amount: part.amount)
+                }
+            }
         }
         if projection.reservedPlan > 0 {
             lines.append(
@@ -100,6 +123,25 @@ final class ProjectionExplainerViewModel {
                     kind: .subtraction,
                     label: "projection.explainer.formula.unspent".localized,
                     amount: projection.reservedPlan))
+            if let parts = breakdown?.planByMonth,
+               parts.reduce(0, { $0 + $1.amount }) == projection.reservedPlan {
+                lines += parts.map { part in
+                    ProjectionExplainerLine(
+                        kind: .detail,
+                        label: "projection.explainer.formula.unspent.month.format".localized(
+                            Self.monthName(part.month)),
+                        amount: part.amount)
+                }
+                // Not one of the parts above (those are by month): the share of them a Credit Card
+                // plan holds. Named because card purchases also sit in their own categories' plans.
+                if let card = breakdown?.creditCardPlan, card > 0 {
+                    lines.append(
+                        ProjectionExplainerLine(
+                            kind: .info,
+                            label: "projection.explainer.formula.unspent.creditCard".localized,
+                            amount: card))
+                }
+            }
         }
 
         lines.append(
@@ -107,7 +149,25 @@ final class ProjectionExplainerViewModel {
                 kind: .result,
                 label: "projection.explainer.formula.result".localized,
                 amount: projection.projected))
+
+        // Budget never given to a category is not taken off: it is money with no plan, so the figure
+        // keeps it. Said here because the card shows it beside the figure and readers expected the
+        // figure to move with it.
+        if projection.tense == .projected && projection.unallocatedHeadroom > 0 {
+            lines.append(
+                ProjectionExplainerLine(
+                    kind: .info,
+                    label: "projection.explainer.formula.unallocated".localized,
+                    amount: projection.unallocatedHeadroom))
+        }
         return lines
+    }
+
+    /// "Jan 2027", in the phone's language.
+    static func monthName(_ monthAnchor: Int) -> String {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("MMMyyyy")
+        return formatter.string(from: Date.fromMonthAnchor(monthAnchor))
     }
 
     /// Why the figure is usually beaten. Stated plainly because the caption on the card has 72pt and

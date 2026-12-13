@@ -266,11 +266,30 @@ final class BudgetCardLayoutTests: XCTestCase {
         }
     }
 
+    /// A touch on "If fully used" must reach its block: hit-testing through the real card, with its
+    /// z-order and clipping, not a direct call to the handler.
+    func testATouchOnIfFullyUsedReachesItsBlock() {
+        for width in widths {
+            let card = makeLaidOutCard(width: width, finalBalance: 428_000)
+            guard let block = visibleProjectionBlocks(in: card)
+                .first(where: { $0.accessibilityIdentifier == BudgetCard.projectionBlockIdentifier })
+            else { XCTFail("no visible If fully used block at \(width)"); continue }
+            let point = CGPoint(x: block.frame.midX, y: block.frame.midY)
+            let hit = card.hitTest(point, with: nil)
+            XCTAssertTrue(
+                hit.map { $0 === block || $0.isDescendant(of: block) } ?? false,
+                "touch at \(point) went to \(String(describing: hit)) at \(width)")
+        }
+    }
+
     func testProjectionBlocksDoNotSwallowDonutTaps() {
         // The donut's own tap handling lives in the embedded chart; the blocks sit above it in
-        // z-order, so they must stay transparent to touches.
+        // z-order. The balance block stays transparent to touches. The "If fully used" block takes
+        // taps (it opens the explainer), which is safe only because it clears the donut's circle:
+        // `testProjectionBlocksClearTheInscribedDonut`.
         let card = makeLaidOutCard(width: narrowestCardWidth, finalBalance: 428_000)
-        for projectionBlock in visibleProjectionBlocks(in: card) {
+        for projectionBlock in visibleProjectionBlocks(in: card)
+        where projectionBlock.accessibilityIdentifier != BudgetCard.projectionBlockIdentifier {
             XCTAssertFalse(
                 projectionBlock.isUserInteractionEnabled,
                 "\(projectionBlock.accessibilityIdentifier ?? "?") would intercept donut taps")

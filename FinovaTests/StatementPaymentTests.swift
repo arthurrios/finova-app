@@ -128,6 +128,47 @@ final class StatementPaymentTests: XCTestCase {
         XCTAssertEqual(service.remainingBalance(statementId: stmtId), 100_000)
     }
 
+    // MARK: - Month list (MonthList, Arthur's rule 2026-12-12)
+
+    /// Through the real database and the real balance rows: the list hides "Payment received" and
+    /// shows the purchase, the bill rest and the payment; the balance counts the bill rest and the
+    /// payment once and never the purchase or the credit.
+    func testTheListHidesPaymentReceivedAndTheBalanceCountsTheCardOnce() throws {
+        let fixture = try makeStatementWithCharge(amount: 100_000)
+        let stmtId = try XCTUnwrap(fixture.statement.id)
+        try service.pay(
+            statement: fixture.statement, card: fixture.card, amount: 40_000, paymentDate: Date())
+        TransactionRepository.invalidateCache()
+
+        let all = transactionRepo.fetchAllTransactions()
+        let charge = try XCTUnwrap(all.first { $0.title == "Charge" }?.id)
+        let debit = try XCTUnwrap(all.compactMap(\.id).first { db.isStatementPayment(transactionId: $0) })
+        let credit = try XCTUnwrap(db.creditIds(paidBy: debit).first)
+        XCTAssertTrue(db.statementPaymentCreditIds().contains(credit))
+
+        let uid = try XCTUnwrap(UIDUserDefaultsManager.shared.currentUserUID)
+        let statementRows = CreditCardService().generateStatementTransactions(userId: uid)
+            .filter { $0.statementId == stmtId }
+        XCTAssertEqual(statementRows.map(\.amount), [60_000], "the bill row is what is still owed")
+
+        let listed = MonthList.listed(
+            transactionRepo.fetchTransactions() + statementRows,
+            installmentParents: [], paymentCreditIds: db.statementPaymentCreditIds())
+        let listedIds = Set(listed.compactMap(\.id))
+        XCTAssertTrue(listedIds.isSuperset(of: [charge, debit]))
+        XCTAssertFalse(listedIds.contains(credit), "Payment received is not listed")
+        XCTAssertEqual(listed.filter { $0.isCreditCardStatement == true }.count, 1)
+
+        let ledger = TransactionLedgerService(
+            transactionRepo: transactionRepo, budgetRepo: BudgetRepository(), statementUserId: { uid })
+        let cash = ledger.cashTransactionsForBalance()
+        let cashIds = Set(cash.compactMap(\.id))
+        XCTAssertFalse(cashIds.contains(charge), "the purchase never moves the balance")
+        XCTAssertFalse(cashIds.contains(credit))
+        let cardMoney = cash.filter { $0.id == debit || ($0.isCreditCardStatement == true && $0.statementId == stmtId) }
+        XCTAssertEqual(cardMoney.reduce(0) { $0 + $1.amount }, 100_000, "bill rest + payment = the charge, once")
+    }
+
     // MARK: - Paying
 
     func testFullPaymentZeroesTheStatementAndMarksItPaid() throws {

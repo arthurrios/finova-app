@@ -38,7 +38,17 @@ class RoomSyncStore(
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val backup: (String) -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
+    /** The app's currency setting: its effective code, and how to adopt the account's. */
+    private val currency: CurrencySetting? = null,
 ) : SyncLocalStore {
+    interface CurrencySetting {
+        /** The code the app uses now (a pick, or the phone's). */
+        val effective: String
+        /** The code the user picked, or "auto". */
+        val stored: String
+        fun adopt(code: String)
+    }
+
     private val db: SupportSQLiteDatabase get() = database.openHelper.writableDatabase
 
     /** Rows per write transaction while applying inbound changes. */
@@ -47,6 +57,9 @@ class RoomSyncStore(
     /** Rows that could not be written. Logged; the rest of the page is still applied. */
     val skippedRows = mutableListOf<Pair<SyncRowKey, String>>()
 
+    // Set before init: promoteKnownExtras() reads it, and Kotlin sets fields top to bottom.
+    private val columnCache = mutableMapOf<String, Map<String, Column>>()
+
     init {
         db.execSQL(
             """CREATE TABLE IF NOT EXISTS SyncExtraFields (
@@ -54,6 +67,26 @@ class RoomSyncStore(
                 PRIMARY KEY (tbl, uuid, field)) WITHOUT ROWID""",
         )
         promoteKnownExtras()
+        database.runInTransaction {
+            // An offset from before sync gets its row with no clock (iOS backfill), and settings kept
+            // from the cloud before Android read them reach `user_settings` now.
+            SyncedSettings.backfill(db)
+            SyncedSettings.applyToUserSettings(db, zone)
+            // Only after a full download: a new device never offers its phone's currency first.
+            // Only a currency the user picked here (not "auto", the phone's language).
+            if (firstPullDone) currency?.takeIf { it.stored != com.arthurrios.finova.data.UserSettingsStore.CURRENCY_AUTO }?.let { SyncedSettings.backfillCurrency(db, it.effective) }
+        }
+        adoptAccountCurrency()
+    }
+
+    /** The account's currency becomes this device's (also when it was "auto": the phone's language). */
+    private fun adoptAccountCurrency() {
+        val setting = currency ?: return
+        val account = SyncedSettings.storedAccountCurrency(db) ?: return
+        if (setting.stored == account) return
+        // A pick made in Settings wins everywhere. A value a device only offered is taken by a device on
+        // "auto", never over this device's own pick (two existing devices each offer theirs at first).
+        if (SyncedSettings.isCurrencyEdited(db) || setting.stored == com.arthurrios.finova.data.UserSettingsStore.CURRENCY_AUTO) setting.adopt(account)
     }
 
     /**
@@ -92,7 +125,6 @@ class RoomSyncStore(
 
     private class Column(val notNull: Boolean, val hasDefault: Boolean, val primaryKey: Boolean, val type: String)
 
-    private val columnCache = mutableMapOf<String, Map<String, Column>>()
 
     private fun columns(table: String): Map<String, Column> = columnCache.getOrPut(table) {
         db.query("SELECT name, \"notnull\", dflt_value, pk, type FROM pragma_table_info('$table')").use { c ->
@@ -210,6 +242,11 @@ class RoomSyncStore(
                 try {
                     batch.forEach(::apply)
                     if (isLast) resolvePendingLinks()
+                    // Where the app reads them (iOS `settingsApplied`): the balance offset and start.
+                    if (isLast && writes.any { it.key.table == SyncFieldClocks.SETTINGS }) {
+                        SyncedSettings.applyToUserSettings(db, zone)
+                        adoptAccountCurrency()
+                    }
                     advanceLocalClock(batch.flatMap { it.row.clocks.values })
                     if (isLast) {
                         setState("pull_token", pullToken)
@@ -430,13 +467,17 @@ class RoomSyncStore(
             val device = currentLocalClock()?.device ?: return@runInTransaction
             val oldest = HybridLogicalClock(0, 0, device).toString()
             for (table in SyncFieldClocks.tables) {
+                // A setting with no clock was never edited here (a value from before sync): the
+                // oldest clock, so any real edit on any device beats it (iOS SyncedSettings).
+                val isSetting = table.wire == SyncFieldClocks.SETTINGS
                 db.execSQL(
                     """INSERT INTO SyncFieldState (tbl, uuid, field, clock, dirty)
                        SELECT ?, r.uuid, ?, ?, 1 FROM ${table.local} r
                         WHERE r.uuid IS NOT NULL
                           AND NOT EXISTS (SELECT 1 FROM SyncFieldState s WHERE s.tbl = ? AND s.uuid = r.uuid)""",
-                    arrayOf(table.wire, SyncFieldClocks.ALL_FIELDS, fresh, table.wire),
+                    arrayOf(table.wire, SyncFieldClocks.ALL_FIELDS, if (isSetting) oldest else fresh, table.wire),
                 )
+                if (isSetting) continue
                 for (field in travelling(table).values) {
                     db.execSQL(
                         """INSERT OR IGNORE INTO SyncFieldState (tbl, uuid, field, clock, dirty)
@@ -494,6 +535,14 @@ class RoomSyncStore(
             setState("pull_token", null)
         }
     }
+
+    /** The Drive space generation this phone last synced with (iOS `knownGeneration`). */
+    var knownGeneration: String?
+        get() = state("space_generation")
+        set(value) = setState("space_generation", value)
+
+    /** No Drive state here: never connected, or forgotten. It joins the space like a new device. */
+    val isNewToPlace: Boolean get() = !firstPullDone && pullToken == null
 
     /** Test screen: forget the Drive read position and the "read in full" mark. Data stays. */
     fun forgetPlace() {

@@ -635,6 +635,9 @@ final class DatabaseSyncStore: SyncLocalStore {
             // the other device reads those rows as new series and makes their months again.
             db.relinkOrphanInstallments(userId: account)
             db.repairDanglingSeriesLinks(userId: account)
+            // A card purchase on a statement that no longer exists has no statement uuid to send,
+            // so it reaches the other device on no statement. Put it on its live one first.
+            db.relinkDeadStatementLinks(userId: account)
             // Links that exist only as a local integer (rows from before step 3, the demo seeder,
             // older write paths) get their uuid twin: only the uuid travels. Without it the other
             // device gets series months with no series, rebuilds every month and sends the copies back.
@@ -863,6 +866,35 @@ final class DatabaseSyncStore: SyncLocalStore {
             try clearPullToken(place)
             try setState(placeKey("first_pull_done", place), nil)
         }
+    }
+
+    // MARK: - Space generation ("Start the cloud fresh")
+
+    /// The generation of this store's cloud space that this device last synced with.
+    var knownGeneration: String? { state(placeKey("space_generation", place)) }
+    func setKnownGeneration(_ id: String?) throws { try setState(placeKey("space_generation", place), id) }
+
+    /// A fresh start left this cloud out: it is read again only once it holds this generation.
+    var requiredGeneration: String? { state(placeKey("required_generation", place)) }
+    func setRequiredGeneration(_ id: String?) throws { try setState(placeKey("required_generation", place), id) }
+
+    /// This device started the space fresh and has not sent all its rows yet.
+    var freshUploadPending: Bool { state(placeKey("fresh_pending", place)) == "1" }
+    func setFreshUploadPending(_ on: Bool) throws { try setState(placeKey("fresh_pending", place), on ? "1" : nil) }
+
+    /// True when this device holds no sync state for this store's cloud (never connected, or
+    /// disconnected): it joins the space like a new device.
+    var isNewToPlace: Bool { !firstPullDone && pullToken == nil }
+
+    /// Another device started the space fresh: this device takes the new copy. A backup first,
+    /// then every synced row of this device goes (none is sent), and every cloud reads from the
+    /// start like a new device, so the repairs wait for the full download.
+    func adoptFreshSpace() throws -> Set<SyncRowKey> {
+        try takeBackup(reason: "pre-fresh-cloud")
+        let dropped = try dropLocalDataForCloud()
+        for other in SyncPlace.allCases { try setState(placeKey("first_pull_done", other), nil) }
+        try setJoinChoice(.done)
+        return dropped
     }
 
     // MARK: - Debug

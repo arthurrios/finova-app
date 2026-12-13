@@ -59,6 +59,8 @@ interface WalletStore {
     suspend fun insertMainRow(row: Transaction): Long
     suspend fun mainRows(): List<Transaction>
     suspend fun deleteMainRows(ids: List<Long>)
+    /** Sets a main row's amount in place (sync sends only that field). */
+    suspend fun setMainRowAmount(id: Long, amount: Long)
 
     fun followSettings(currency: String): WalletFollowSettings
     fun setFollowSettings(currency: String, settings: WalletFollowSettings)

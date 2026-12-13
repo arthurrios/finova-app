@@ -8,6 +8,7 @@ import com.arthurrios.finova.data.db.SyncDeviceId
 import com.arthurrios.finova.data.db.SyncFieldClocks
 import com.arthurrios.finova.domain.sync.DriveFileCache
 import com.arthurrios.finova.domain.sync.DriveSeqStore
+import com.arthurrios.finova.domain.sync.DriveAccountEraser
 import com.arthurrios.finova.domain.sync.DriveSyncCloud
 import com.arthurrios.finova.domain.sync.HybridLogicalClockGenerator
 import com.arthurrios.finova.domain.sync.SyncNotificationPlan
@@ -69,13 +70,27 @@ class SyncController(private val context: Context, private val container: AppCon
 
     private var watched: Pair<String, InvalidationTracker.Observer>? = null
 
+    /** Launch and foreground runs wait until the user is past the login screen. */
+    val loginGate = SyncLoginGate()
+
+    /** A signed-in screen is showing: the user is in. The first time, this is the launch's sync. */
+    fun onUnlocked() {
+        if (loginGate.open()) onAppForeground()
+    }
+
+    /** The login screen is showing: no sync starts on its own until the user is in again. */
+    fun onLocked() = loginGate.close()
+
     /** The app came to the front: watch local edits of this account and sync. */
     fun onAppForeground() {
+        if (!loginGate.isOpen) return
         val account = syncAccount() ?: return
         if (!auth.isConnected) return
         if (watched?.first != account) {
             val db = container.databases.forUser(account)
-            val observer = object : InvalidationTracker.Observer(SyncFieldClocks.tables.map { it.local }.toTypedArray()) {
+            // The settings table is not a Room table: an Adjust balance shows up as `user_settings`.
+            val watchedTables = SyncFieldClocks.tables.filter { it.wire != SyncFieldClocks.SETTINGS }.map { it.local } + "user_settings"
+            val observer = object : InvalidationTracker.Observer(watchedTables.toTypedArray()) {
                 override fun onInvalidated(tables: Set<String>) {
                     // A run writes these tables too; its own writes are not an edit to send.
                     if (!_status.value.running) SyncWorker.enqueueAfterEdit(context)
@@ -104,10 +119,39 @@ class SyncController(private val context: Context, private val container: AppCon
             val plan = SyncNotificationPlan()
             try {
                 val db = container.databases.forUser(account)
-                val store = RoomSyncStore(db, account, backup = { tag -> container.backupService().createBackup(db, tag) })
+                val store = RoomSyncStore(
+                    db, account, backup = { tag -> container.backupService().createBackup(db, tag) },
+                    currency = object : RoomSyncStore.CurrencySetting {
+                        override val effective get() = container.settings.currencyCode
+                        override val stored get() = container.settings.currencySetting
+                        override fun adopt(code: String) { container.settings.currencySetting = code }
+                    },
+                )
                 val device = SyncDeviceId.current(context)
                 val api = DriveRestClient(token = auth::accessToken, shouldKeepWaiting = { !shouldStop() })
+                // The account was deleted on another device: nothing is pulled or sent (a phone
+                // before its first full download, or with pending rows, would rebuild the copy).
+                if (DriveAccountEraser.accountWasDeleted(api, account)) {
+                    onAccountDeletedElsewhere(account)
+                    return true
+                }
                 val cloud = DriveSyncCloud(api, account, device, DriveDiskCache(context.cacheDir, account), PrefsSeqStore(seqPrefs, account, device))
+                // An iPhone started the Drive space fresh (2026-12-12). This phone must not send its
+                // old rows into the new copy. Taking the new copy is not built on Android yet, so a
+                // phone that synced before stops; a new phone joins like any space.
+                cloud.readGeneration()?.takeIf { it.id != store.knownGeneration }?.let { remote ->
+                    val mine = remote.device == device
+                    val stop = when {
+                        !remote.ready && !mine -> "Another device is starting Google Drive fresh. Sync waits until it ends."
+                        mine || store.isNewToPlace -> { store.knownGeneration = remote.id; null }
+                        else -> "Google Drive was started fresh on another device. This phone stopped syncing, so its old data is not sent. Taking the new copy on Android is not built yet."
+                    }
+                    if (stop != null) {
+                        Log.w(TAG, "Sync: $stop")
+                        _status.update { it.copy(running = false, progress = null, lastError = stop) }
+                        return true
+                    }
+                }
                 val clock = HybridLogicalClockGenerator(device)
                 store.currentLocalClock()?.let(clock::observe)
                 val session = SyncSession(store, cloud, clock)
@@ -181,6 +225,74 @@ class SyncController(private val context: Context, private val container: AppCon
         }
     }
 
+    private val pendingErase = context.getSharedPreferences("account_delete", Context.MODE_PRIVATE)
+
+    /** Old uids whose Drive copy is not deleted yet (never the login signed in now). */
+    private fun pendingUids(): Set<String> = pendingErase.getStringSet(KEY_PENDING_UIDS, emptySet()).orEmpty()
+
+    /**
+     * Account delete: deletes [uid]'s own Drive space (never another login's or a group's). Call it
+     * after the Firebase account is gone, so no sync run here can find the login. Other phones still
+     * signed in find the "deleted" marker and stop. Blocking: background thread. A failure is kept
+     * with the Google account seen now, and tried again at the next app start.
+     */
+    fun eraseCloudCopy(uid: String): DriveAccountEraser.Outcome {
+        val pending = pendingUids()
+        // This phone used Drive for this login when Drive is connected here (Drive sync is the only
+        // sync on Android), or when an earlier try already found it.
+        val used = auth.isConnected || uid in pending
+        if (used) {
+            val edit = pendingErase.edit().putStringSet(KEY_PENDING_UIDS, pending + uid)
+            if (pendingErase.getString(KEY_EMAIL_PREFIX + uid, null) == null) edit.putString(KEY_EMAIL_PREFIX + uid, auth.connectedEmail)
+            edit.commit()
+        }
+        _status.update { Status() }
+        DriveAccountEraser.deleteOwnedGroupSpaces(null, uid)
+        val outcome = DriveAccountEraser.erase(
+            api = DriveRestClient(token = auth::accessToken),
+            space = uid,
+            connected = auth.isConnected,
+            used = used,
+            isSignedOut = { it is GoogleDriveAuth.DriveNotConnected },
+        )
+        Log.i(TAG, "Account delete: Drive copy $outcome")
+        if (outcome !is DriveAccountEraser.Outcome.Failed) {
+            pendingErase.edit().putStringSet(KEY_PENDING_UIDS, pendingUids() - uid).remove(KEY_EMAIL_PREFIX + uid).commit()
+            if (outcome == DriveAccountEraser.Outcome.Erased) {
+                DriveDiskCache.removeAll(context.cacheDir)
+                seqPrefs.edit().apply { seqPrefs.all.keys.filter { it.startsWith("nextSeq.$uid.") }.forEach(::remove) }.apply()
+            }
+        }
+        return outcome
+    }
+
+    /**
+     * A Drive delete left from an account delete, tried again quietly. Only stored OLD uids, never
+     * the login signed in now, and only when the same Google account is connected. Background thread.
+     */
+    fun retryPendingCloudErase() {
+        val current = container.authRepository.currentUser()?.firebaseUid
+        for (uid in pendingUids()) {
+            if (uid == current) continue
+            val email = pendingErase.getString(KEY_EMAIL_PREFIX + uid, null)
+            if (email != null && email != auth.connectedEmail) continue
+            eraseCloudCopy(uid)
+        }
+    }
+
+    /** Another device deleted this account (its marker is on Drive): sync stops and the app signs out. Local data stays. */
+    private fun onAccountDeletedElsewhere(account: String) {
+        Log.w(TAG, "Account deleted on another device: sync off, signing out")
+        _status.update { it.copy(running = false, progress = null, lastError = "This Nituva account was deleted on another device. Sync is off.") }
+        if (container.authRepository.currentUser()?.firebaseUid == account) container.authRepository.signOut()
+        _accountDeletedElsewhere.value = true
+    }
+
+    private val _accountDeletedElsewhere = MutableStateFlow(false)
+    /** True once a run found this account deleted on another device; the app shows the login. */
+    val accountDeletedElsewhere: StateFlow<Boolean> = _accountDeletedElsewhere.asStateFlow()
+    fun clearAccountDeletedElsewhere() { _accountDeletedElsewhere.value = false }
+
     fun disconnect() {
         auth.disconnect()
         DriveDiskCache.removeAll(context.cacheDir)
@@ -192,6 +304,8 @@ class SyncController(private val context: Context, private val container: AppCon
         private const val TAG = "NituvaSync"
         const val TEST_LOGIN_PREFIX = "sync-test"
         private const val KEY_LAST_RESULT = "last_result"
+        private const val KEY_PENDING_UIDS = "pending_cloud_erase"
+        private const val KEY_EMAIL_PREFIX = "pending_email."
     }
 }
 

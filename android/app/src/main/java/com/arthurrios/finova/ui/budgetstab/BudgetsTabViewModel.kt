@@ -94,6 +94,11 @@ class BudgetsTabViewModel(
     private val prefs: SharedPreferences,
     private val uid: String,
     private val today: () -> LocalDate = LocalDate::now,
+    /**
+     * Subscriptions (2.0): "All currencies" is Plus. Called with true when the user taps it; returns
+     * whether it may open (it shows the paywall when not). Called with false only to ask.
+     */
+    private val allCurrencies: (userTapped: Boolean) -> Boolean = { true },
 ) : ViewModel() {
     private val _state = MutableStateFlow(BudgetsTabUiState(mainCurrency = settings.currencyCode, hidden = settings.hideValues))
     val state: StateFlow<BudgetsTabUiState> = _state
@@ -132,7 +137,9 @@ class BudgetsTabViewModel(
         val items = if (codes.isEmpty()) listOf<BudgetItem>(BudgetItem.Currency(main.currency))
         else listOf(BudgetItem.All, BudgetItem.Currency(main.currency)) + codes.map { BudgetItem.Currency(it) }
         val saved = BudgetItem.of(prefs.getString(selectionKey, null)) ?: BudgetItem.All
-        val selected = if (saved in items) saved else items.first()
+        var selected = if (saved in items) saved else items.first()
+        // Free opens on the main currency; "All currencies" is Plus.
+        if (selected == BudgetItem.All && !allCurrencies(false)) selected = BudgetItem.Currency(main.currency)
         val cached = cachedRates()
         apply(cached, items, selected)
         refresh?.cancel()
@@ -195,6 +202,7 @@ class BudgetsTabViewModel(
 
     fun show(item: BudgetItem, month: YearMonth? = null) {
         if (item !in _state.value.items) return
+        if (item == BudgetItem.All && !allCurrencies(true)) return
         prefs.edit().putString(selectionKey, item.storageValue).apply()
         _state.update { s -> s.copy(selected = item, selectedMonth = month ?: s.selectedMonth) }
     }

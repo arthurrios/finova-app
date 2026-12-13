@@ -76,6 +76,17 @@ object LedgerCalculator {
         }
     }
 
+    /**
+     * Net of the cash rows dated before [start]: what a fixed balance start leaves out (iOS
+     * `BalanceHistoryStart.netBefore`). Zero when every row counts ([start] null). The same rows as
+     * [balanceOn]: early-paid installments are skipped.
+     */
+    fun netBefore(rows: List<Transaction>, start: YearMonth?): Long {
+        if (start == null) return 0
+        val first = start.atDay(1)
+        return rows.filter { !it.isSettledEarly && it.isCash && it.date < first }.sumOf { it.signedAmount }
+    }
+
     /** The balance at the end of [day]. Port of `calculateBalanceForDay` / `balanceAsOf`. */
     fun balanceOn(rows: List<Transaction>, balanceOffset: Long, day: LocalDate): Long =
         balanceOffset + rows.filter { !it.isSettledEarly && it.isCash && it.date <= day }.sumOf { it.signedAmount }

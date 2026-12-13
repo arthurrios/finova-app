@@ -143,6 +143,85 @@ final class BudgetsViewModel {
         }
     }
 
+    // MARK: - Adding months while the budget follows income
+    //
+    // Arthur, 2026-12-11: with the switch on, the amount is not typed. The form shows income ×
+    // percent for the picked month, and Add saves that. A month with no income is not saved as 0.
+
+    /// What one "Add" writes while the switch is on.
+    struct FollowIncomeSave: Equatable {
+        /// Month anchor → income × percent, only for months with income.
+        var amounts: [Int: Int]
+        /// Months in `amounts` that already hold a different budget: the user picks replace or keep.
+        var conflicts: [Int]
+        /// False when the picked (first) month has no income: nothing is saved.
+        var firstMonthHasIncome: Bool
+    }
+
+    /// The pure rule behind `followIncomeSave(monthYearDate:endMonth:)`. A month with no income
+    /// is left out, so nothing is saved as 0. A month that already holds this same amount is no
+    /// conflict.
+    static func followIncomeSave(
+        months: [Int], percent: Int, income: [Int: Int], existing: [Int: Int]
+    ) -> FollowIncomeSave {
+        var amounts: [Int: Int] = [:]
+        for month in months {
+            let amount = BudgetFollowsIncomeService.budget(income: income[month] ?? 0, percent: percent)
+            if amount > 0 { amounts[month] = amount }
+        }
+        let conflicts = amounts.keys.sorted().filter { month in
+            existing[month].map { $0 != amounts[month] } ?? false
+        }
+        return FollowIncomeSave(
+            amounts: amounts, conflicts: conflicts,
+            firstMonthHasIncome: months.first.map { amounts[$0] != nil } ?? false)
+    }
+
+    /// The amount the form shows for a month while the switch is on: income × percent. 0 when the
+    /// month has no income yet, or the date is not a month.
+    func followIncomeAmount(monthYearDate: String) -> Int {
+        guard let anchor = Self.monthAnchor(of: monthYearDate) else { return 0 }
+        let income = followIncome.availableIncomeByMonth()[anchor] ?? 0
+        return BudgetFollowsIncomeService.budget(income: income, percent: followIncome.settings.percent)
+    }
+
+    /// What "Add" writes while the switch is on, from the picked month through `endMonth` (or the
+    /// picked month alone). Nil when the date is not a month.
+    func followIncomeSave(monthYearDate: String, endMonth: Int?) -> FollowIncomeSave? {
+        guard let start = Self.monthAnchor(of: monthYearDate) else { return nil }
+        let months = endMonth.map { Self.monthAnchors(from: start, through: $0) } ?? [start]
+        let existing = Dictionary(
+            budgetRepo.fetchBudgets().map { ($0.monthDate, $0.amount) }, uniquingKeysWith: { a, _ in a })
+        return Self.followIncomeSave(
+            months: months, percent: followIncome.settings.percent,
+            income: followIncome.availableIncomeByMonth(), existing: existing)
+    }
+
+    /// Writes the planned amounts. `replaceExisting` false keeps the conflicting months as they
+    /// are. A written month inside the switch's range follows income again, so it keeps up with
+    /// later income. Returns the months written.
+    func saveFollowingIncome(_ plan: FollowIncomeSave, replaceExisting: Bool) -> Result<[Int], Error> {
+        let skipped = replaceExisting ? [] : Set(plan.conflicts)
+        let months = plan.amounts.keys.sorted().filter { !skipped.contains($0) }
+        do {
+            for month in months {
+                let model = BudgetModel(monthDate: month, amount: plan.amounts[month] ?? 0)
+                if budgetRepo.exists(monthDate: month) {
+                    try budgetRepo.update(budget: model)
+                } else {
+                    try budgetRepo.insert(budget: model)
+                }
+            }
+        } catch {
+            return .failure(error)
+        }
+        let settings = followIncome.settings
+        for month in months where month >= settings.startMonth && settings.optedOutMonths.contains(month) {
+            followIncome.optIn(month: month)
+        }
+        return .success(months)
+    }
+
     func forceUpdateBudget(amount: Int, monthYearDate: String) -> Result<Void, Error> {
         guard let date = DateFormatter.monthYearFormatter.date(from: monthYearDate) else {
             return .failure(BudgetError.invalidDateFormat)

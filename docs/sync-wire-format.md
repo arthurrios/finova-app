@@ -175,6 +175,11 @@ Local table: `SyncSettings (uuid, user_id, name, value, is_deleted)`. `name` is 
 - `balanceOffset` — integer, minor units. A user edit (Adjust balance) is clocked like any edit.
 - `balanceHistoryStart` — integer month anchor the balances start from, or `Int.min` for
   "all history" (see the balance-history note). Decided by the app, so written with NO clock.
+- `accountCurrency` — the currency the account's amounts are kept in, as one integer: the three
+  ASCII capitals, 8 bits each (`BRL` = `0x42524C`). A pick in Settings is a clocked user edit. A
+  device offers its own currency with NO clock, and only after its first full download. Every
+  device adopts the value as its app currency (also over "auto"), and the automatic rate pass
+  writes nothing while the device's currency differs from it (2026-12-12 incident).
 - `allocationTagBook` — the allocation tags (today in `AllocationTagStore`). Not built yet.
 
 Rules (both apps):
@@ -183,6 +188,8 @@ Rules (both apps):
   sent only when the cloud has none, after the first full pull (plan rule R2).
 - Defaults never get a row and never travel: offset `0`, start "all history". An empty device
   decides "all history" before it has seen the other device's offset.
+- Seeded built-in categories never travel either: every device seeds the same rows with the same
+  fixed uuids, so a seed is marked as sent (2026-12-12). A rename or a hide gets a real clock.
 - A reset that is not a user edit (the demo seeder) writes no row.
 - After a pull, the rows are copied to where the app reads them (iOS: UserDefaults).
 Other UserDefaults values stay local (screen state, coach marks, cache values).
@@ -372,4 +379,41 @@ Room version 9, `Migration8To9`. Code: `data/db/SyncFieldClocks.kt`, `Migration8
   `sync_first_pull_done:<account>`. Another login on the same device starts from zero.
 - **`SyncSettings`** (section 4 "settings"): `balanceOffset` and `balanceHistoryStart` are built
   (`SyncedSettings.swift`). Before each run, values from before sync are backfilled with no clock.
-  Android needs the same table and rules before it joins.
+  Android has the same table and rules since 2026-12-12 (`SyncedSettings.kt`, local table
+  `SyncSettings` without `user_id`; values copied to `user_settings.balance_offset` and
+  `balance_history_start`, database version 11). Before that, Android kept the rows aside and
+  counted the whole history: a real Drive restore showed -$211,017.37 where the iPhone showed
+  R$13,063.00. Android never decides a start itself (it always counted all history).
+
+## Space generation ("Start the cloud fresh", 2026-12-12)
+
+A device can empty the space and send its own data as the new copy (iOS Settings → Sync →
+"Start the cloud fresh from this device"). It writes a generation marker:
+
+- iCloud: a record of type `SyncOwner` named `generation` in the login's zone. Its `account`
+  field holds `gen:<id>|<device>|<0 or 1>` (no new record type or field in the Production schema).
+- Drive: a file `<space>.generation.json` with app properties `space`, `kind=generation`,
+  `generation`, `device`, `ready` (`0`/`1`) and `at` (ms). The newest `at` wins; older ones are
+  removed after the new one is written.
+
+Order on the resetting device: backup, delete the space, claim the owner, write the generation
+with `ready=0`, forget this place's sync state, send every row, then write `ready=1`.
+
+Every other device reads the generation before each run and compares it with the one it synced
+with last:
+- `ready=0` and written by another device: the run waits (nothing read or sent).
+- A device with no sync state for the place (never connected, or disconnected): records it and
+  joins like a new device (iOS asks "use the cloud's data" or "add mine").
+- A device that synced before: iOS takes a backup, drops its own synced rows, and reads every
+  cloud from the start. Android (not built yet) stops syncing Drive and says so.
+
+Safety rules (review, 2026-12-12):
+- One reset uses ONE generation id for every cloud it resets. It refuses to start if a cloud
+  this device syncs with is not reachable or belongs to another account.
+- A cloud left out of a reset (on the resetting device, or on a device that took the copy) gets a
+  "required generation": it is disconnected, never read, until it holds that id.
+- A device that sees its iCloud zone deleted with no marker waits 10 s and reads again before it
+  sends every row back (the reset writes its marker right after the delete).
+- A reset that never ends (`ready=0` forever) is undone only by another "Start the cloud fresh"
+  (a newer generation). There is no timeout.
+

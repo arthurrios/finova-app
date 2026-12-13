@@ -720,6 +720,8 @@ final class ImportReviewViewModel {
                 }
                 DispatchQueue.main.async {
                     self.isApplying = false
+                    // Counts toward the free monthly PDF imports. Undo never gives it back.
+                    Entitlements.shared.recordPDFImport()
                     self.onApplyFinished?(batch)
                 }
             } catch {

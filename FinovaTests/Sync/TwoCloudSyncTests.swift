@@ -479,6 +479,45 @@ final class TwoCloudSyncTests: XCTestCase {
         XCTAssertTrue(off.allSatisfy { !$0.connected && $0.actionTitle == "cloudSync.connect".localized })
     }
 
+    func testASendErrorNamesTheRowsWhoseSavedCopyIsStale() {
+        let zone = CKRecordZone.ID(zoneName: "FinovaSync-test", ownerName: CKCurrentUserDefaultName)
+        let gone = CKRecord.ID(recordName: "transactions|T-1", zoneID: zone)
+        let other = CKRecord.ID(recordName: "transactions|T-2", zoneID: zone)
+        let error = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [
+            gone: CKError(.unknownItem), other: CKError(.batchRequestFailed),
+        ]])
+        XCTAssertEqual(CloudKitSyncCloud.staleRecordIDs(error), [gone])
+        XCTAssertTrue(CloudKitSyncCloud.sendRetryCodes.contains(.unknownItem))
+        // TestFlight 2.0 (44): a conflict that arrives as a thrown error keeps the server's copy.
+        let server = CKRecord(recordType: "SyncRow", recordID: other)
+        let thrown = CKError(.serverRecordChanged, userInfo: [CKRecordChangedErrorServerRecordKey: server])
+        XCTAssertEqual(CloudKitSyncCloud.conflictRecords(thrown).map(\.recordID), [other])
+        let partial = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [
+            other: CKError(.serverRecordChanged, userInfo: [CKRecordChangedErrorServerRecordKey: server]),
+            gone: CKError(.batchRequestFailed),
+        ]])
+        XCTAssertEqual(CloudKitSyncCloud.conflictRecords(partial).map(\.recordID), [other])
+        XCTAssertTrue(CloudKitSyncCloud.sendRetryCodes.contains(.serverRecordChanged))
+        let onlyConflicts = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [other: CKError(.serverRecordChanged)]])
+        XCTAssertEqual(CloudKitSyncCloud.staleRecordIDs(onlyConflicts), [], "named rows, none stale: the error is thrown, no copy is dropped")
+        XCTAssertEqual(CloudKitSyncCloud.staleRecordIDs(CKError(.unknownItem)), [], "no list: the caller drops every row's copy")
+        XCTAssertTrue(SyncCloudProblem.classify(CKError(.unknownItem)) == .other("iCloud " + CloudKitSyncCloud.describe(CKError(.unknownItem))))
+    }
+
+    func testAFailedCloudShowsApplesOwnWordsUnderThePlainLine() {
+        let now = Date()
+        var health = SyncCloudHealth()
+        let detail = CloudKitSyncError.sendFailed(["unknownItem 11: Record not found [transactions|T-1]"]).description
+        _ = health.failed(SyncCloudProblem.classify(CloudKitSyncError.sendFailed(["unknownItem 11: Record not found [transactions|T-1]"])),
+                          at: now, userStarted: true)
+        let rows = CloudSyncSettingsViewModel.rows(connected: [.icloud], health: [.icloud: health], driveEmail: nil, now: now)
+        XCTAssertTrue(rows[0].isProblem)
+        XCTAssertTrue(rows[0].status.hasPrefix(String(format: "sync.toast.failed".localized, "iCloud")))
+        XCTAssertTrue(rows[0].status.contains("unknownItem 11"), rows[0].status)
+        XCTAssertTrue(detail.contains("1 rows"), detail)
+        XCTAssertEqual(CloudKitSyncCloud.describe(CKError(.unknownItem)).prefix(15), "unknownItem 11:")
+    }
+
     func testSettingsRowsShowEachCloudsOwnProgressDuringAPass() {
         let now = Date()
         var icloudHealth = SyncCloudHealth()

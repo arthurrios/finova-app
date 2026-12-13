@@ -105,6 +105,12 @@ data class UserSettingsEntity(
     @PrimaryKey val id: Int = 0,
     /** Starting balance that every running balance begins from (balanceOffset_<uid>). */
     @ColumnInfo(name = "balance_offset") val balanceOffset: Long = 0,
+    /**
+     * The first month (yyyymm) whose transactions count toward the balance, or null when all of
+     * them do (iOS `BalanceHistoryStart`). Android never decides one itself: it comes with sync
+     * from an iPhone whose offset was set against a fixed start (version 11).
+     */
+    @ColumnInfo(name = "balance_history_start") val balanceHistoryStart: Int? = null,
 )
 
 /**

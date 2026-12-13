@@ -79,6 +79,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arthurrios.finova.R
+import com.arthurrios.finova.appContainer
+import com.arthurrios.finova.domain.purchases.PaidFeature
 import com.arthurrios.finova.domain.importer.ColumnRole
 import com.arthurrios.finova.domain.importer.CsvImportEngine
 import com.arthurrios.finova.domain.importer.DateFormatSpec
@@ -190,7 +192,11 @@ fun ImportHistoryScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
         ) {
             FinovaButton(
                 text = stringResource(R.string.import_history_pick_file),
-                onClick = { picker.launch(PickerTypes) },
+                onClick = {
+                    // Subscriptions (2.0): Free has a few PDF imports a month; Plus has no limit.
+                    val entitlements = context.appContainer.entitlements
+                    if (entitlements.requirePlus(PaidFeature.PDF_IMPORT, entitlements.canStartPdfImport())) picker.launch(PickerTypes)
+                },
                 loading = state.parsing,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -590,6 +596,7 @@ private fun OptionSheet(title: String, options: List<Pair<String, () -> Unit>>, 
  */
 @Composable
 fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFinished: () -> Unit, onCreateCard: () -> Unit = {}) {
+    val reviewContext = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     var pickCard by remember { mutableStateOf(false) }
     var pickBank by remember { mutableStateOf(false) }
@@ -780,7 +787,14 @@ fun ImportReviewScreen(viewModel: ImportViewModel, onDiscard: () -> Unit, onFini
             // Last step: apply. Other steps: go on to the next one.
             FinovaButton(
                 text = stringResource(if (state.isFinalStep) R.string.import_review_apply else R.string.import_step_next),
-                onClick = { if (state.isFinalStep) confirmApply = true else viewModel.goNext() },
+                onClick = {
+                    // Subscriptions (2.0): a Free user who picked several files gets the free number only.
+                    val entitlements = reviewContext.appContainer.entitlements
+                    when {
+                        !state.isFinalStep -> viewModel.goNext()
+                        entitlements.requirePlus(PaidFeature.PDF_IMPORT, entitlements.canStartPdfImport()) -> confirmApply = true
+                    }
+                },
                 enabled = if (state.isFinalStep) state.canApply else state.applying == null,
                 loading = state.applying != null,
                 modifier = Modifier.fillMaxWidth(),

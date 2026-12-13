@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Settings
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arthurrios.finova.R
+import com.arthurrios.finova.appContainer
 import com.arthurrios.finova.ui.components.ScreenHeader
 import com.arthurrios.finova.ui.dashboard.Avatar
 import com.arthurrios.finova.ui.theme.CornerRadius
@@ -117,6 +119,18 @@ fun ProfileScreen(
                 Text(state.name, style = FinovaType.TextSMBold, color = FinovaColors.Gray700, textAlign = TextAlign.Center)
                 Text(state.email, style = FinovaType.TextXS, color = FinovaColors.Gray500, textAlign = TextAlign.Center)
             }
+            // Nituva Plus (2.0): the user's plan, under the user card. It was in Settings;
+            // Arthur moved it to Profile (2026-12-12) because the plan belongs with the account.
+            // Opens the paywall, which is also the status page (restore, manage).
+            val plus = androidx.compose.ui.platform.LocalContext.current.appContainer.entitlements
+            val plusPlan by plus.state.collectAsStateWithLifecycle()
+            SettingRow(
+                Icons.Outlined.AutoAwesome,
+                stringResource(R.string.settings_plus_title),
+                value = com.arthurrios.finova.ui.paywall.planStatusText(plusPlan.tier, plusPlan.isFounder).ifEmpty { null },
+                iconTint = FinovaColors.IconAccent,
+                onClick = { plus.showPaywall(com.arthurrios.finova.domain.purchases.PaidFeature.SETTINGS) },
+            )
             SectionHeader(stringResource(R.string.profile_section_financial))
             SettingRow(
                 Icons.Outlined.CreditCard,
@@ -180,7 +194,7 @@ private fun SectionHeader(title: String) {
 
 /** A 56dp settings row: icon, label, chevron. */
 @Composable
-fun SettingRow(icon: ImageVector, label: String, value: String? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun SettingRow(icon: ImageVector, label: String, value: String? = null, modifier: Modifier = Modifier, iconTint: androidx.compose.ui.graphics.Color = FinovaColors.Gray600, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -191,7 +205,7 @@ fun SettingRow(icon: ImageVector, label: String, value: String? = null, modifier
             .clickable(onClick = onClick)
             .padding(horizontal = Spacing.S4),
     ) {
-        Icon(icon, contentDescription = null, tint = FinovaColors.Gray600, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(Spacing.S3))
         Text(label, style = FinovaType.TitleSM, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
         if (value != null) {

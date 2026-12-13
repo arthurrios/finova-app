@@ -5,6 +5,8 @@ import com.arthurrios.finova.data.db.FinovaDatabase
 import com.arthurrios.finova.data.db.RecurringExclusionEntity
 import com.arthurrios.finova.data.db.StatementEntity
 import com.arthurrios.finova.data.db.UserSettingsEntity
+import com.arthurrios.finova.data.sync.SyncedSettings
+import com.arthurrios.finova.domain.ledger.LedgerCalculator
 import com.arthurrios.finova.domain.budget.BudgetRange
 import com.arthurrios.finova.domain.card.CardCycle
 import com.arthurrios.finova.domain.card.CardCycleChange
@@ -72,7 +74,14 @@ class FinanceRepository(
 
     val budgets: Flow<List<Budget>> = db.budgets().observeAll().map { rows -> rows.map { it.toDomain() } }
 
-    val balanceOffset: Flow<Long> = db.userSettings().observe().map { it?.balanceOffset ?: 0 }
+    /**
+     * The starting balance every running balance begins from. When the balance starts at a fixed
+     * month (a start synced from an iPhone, iOS `BalanceHistoryStart`), the rows before it do not
+     * count: their net is taken out here, so every balance in the app follows the same rule.
+     */
+    val balanceOffset: Flow<Long> = combine(db.userSettings().observe(), ledgerRows) { settings, rows ->
+        (settings?.balanceOffset ?: 0) - LedgerCalculator.netBefore(rows, settings?.balanceHistoryStart?.let(::yearMonth))
+    }
 
     suspend fun add(transaction: Transaction): Long = db.withTransaction {
         db.transactions().insert(transaction.toEntity()).also { settleCardRows() }
@@ -431,7 +440,26 @@ class FinanceRepository(
 
     suspend fun deleteBudget(month: java.time.YearMonth) = db.budgets().delete(month)
 
-    suspend fun setBalanceOffset(value: Long) = db.userSettings().save(UserSettingsEntity(balanceOffset = value))
+    /**
+     * Adjust balance. [value] is the starting balance as [balanceOffset] gives it (the rows before
+     * the start month already taken out), so the stored offset gets their net back. A [userEdit]
+     * also writes the synced setting, with a clock (iOS `SyncedSettings.recordOffsetEdit`). The demo
+     * seeder is not a user edit: it writes no synced row.
+     */
+    suspend fun setBalanceOffset(value: Long, userEdit: Boolean = true) {
+        val rows = ledgerRows.first()
+        db.withTransaction {
+            val current = db.userSettings().observe().first() ?: UserSettingsEntity()
+            val start = current.balanceHistoryStart?.let(::yearMonth)
+            val stored = value + LedgerCalculator.netBefore(rows, start)
+            db.userSettings().save(current.copy(balanceOffset = stored))
+            if (userEdit) {
+                SyncedSettings.recordOffsetEdit(db.openHelper.writableDatabase, stored, start, java.time.ZoneId.systemDefault())
+            }
+        }
+    }
+
+    private fun yearMonth(yyyymm: Int): java.time.YearMonth = java.time.YearMonth.of(yyyymm / 100, yyyymm % 100)
 
     suspend fun isEmpty(): Boolean = db.transactions().count() == 0
 

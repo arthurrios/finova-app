@@ -13,6 +13,8 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import com.arthurrios.finova.appContainer
+import com.arthurrios.finova.domain.purchases.PaidFeature
+import kotlinx.coroutines.launch
 import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.budgetstab.BudgetsTabScreen
 import com.arthurrios.finova.ui.budgetstab.BudgetsTabViewModel
@@ -57,6 +59,11 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
                         settings = container.settings,
                         prefs = appContext.getSharedPreferences("finova_wallets", Context.MODE_PRIVATE),
                         uid = container.currentUid(),
+                        allCurrencies = { tapped ->
+                            val entitlements = container.entitlements
+                            if (tapped) entitlements.requirePlus(PaidFeature.ALL_CURRENCY_BUDGETS, entitlements.canUseAllCurrencyBudgets)
+                            else entitlements.canUseAllCurrencyBudgets
+                        },
                     )
                 }
             }
@@ -71,11 +78,19 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
     composable(Routes.WALLETS) {
         val viewModel = walletsViewModel(appContext)
         var creating by remember { mutableStateOf(false) }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
         WalletsScreen(
             viewModel,
             onOpenMain = { selectTab(FinovaTab.Home) },
             onOpenWallet = { navController.navigate(Routes.wallet(it)) },
-            onNewWallet = { creating = true },
+            onNewWallet = {
+                // Subscriptions (2.0): Free has a small number of wallets; Plus has no limit.
+                val entitlements = appContext.appContainer.entitlements
+                scope.launch {
+                    val open = appContext.appContainer.wallets.wallets(false).size
+                    if (entitlements.requirePlus(PaidFeature.EXTRA_WALLET, entitlements.canCreateWallet(open))) creating = true
+                }
+            },
         )
         if (creating) WalletFormSheet(viewModel, null, onDismiss = { creating = false }, onCreated = { navController.navigate(Routes.wallet(it)) })
     }

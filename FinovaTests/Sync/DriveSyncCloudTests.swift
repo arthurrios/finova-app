@@ -316,6 +316,25 @@ final class DriveSyncCloudTests: XCTestCase {
             .compactMap { $0.appProperties?["seq"].flatMap(Int.init) }.sorted()
     }
 
+    /// "Start the cloud fresh" (2026-12-12): the generation survives a round trip on Drive, the
+    /// newest one wins, and the old one is removed. iCloud keeps the same text in one field.
+    func testASpaceGenerationIsWrittenAndReadBack() throws {
+        let cloud = DriveSyncCloud(api: folder, space: account, device: "aaaaaaaa")
+        XCTAssertNil(try cloud.readGeneration())
+        try cloud.writeGeneration(SyncSpaceGeneration(id: "g1", device: "aaaaaaaa", ready: false))
+        XCTAssertEqual(try cloud.readGeneration(), SyncSpaceGeneration(id: "g1", device: "aaaaaaaa", ready: false))
+        Thread.sleep(forTimeInterval: 0.01)
+        try cloud.writeGeneration(SyncSpaceGeneration(id: "g1", device: "aaaaaaaa", ready: true))
+        XCTAssertEqual(try cloud.readGeneration()?.ready, true)
+        XCTAssertEqual(folder.files.filter { $0.appProperties?["kind"] == "generation" }.count, 1)
+        try cloud.deleteSpace()
+        XCTAssertNil(try cloud.readGeneration(), "an emptied space has no generation")
+
+        let text = SyncSpaceGeneration(id: "g2", device: "bbbbbbbb", ready: true).text
+        XCTAssertEqual(SyncSpaceGeneration(text: text), SyncSpaceGeneration(id: "g2", device: "bbbbbbbb", ready: true))
+        XCTAssertNil(SyncSpaceGeneration(text: "sync_uid_123"), "the owner record's account is not a generation")
+    }
+
     /// The list hides the newest file after an app restart: the device still takes a new number.
     func testANumberIsNotTakenTwiceWhenTheListLags() throws {
         let seqs = MemoryDriveSeqStore()

@@ -25,6 +25,7 @@ import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.arthurrios.finova.R
 import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaType
@@ -63,7 +64,21 @@ fun MonthYearPickerDialog(initial: YearMonth, onPick: (YearMonth) -> Unit, onDis
                             FilterChip(
                                 selected = month == value,
                                 onClick = { month = value },
-                                label = { Text(names[value - 1], modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
+                                label = {
+                                    // One line always: a big phone font made "May" break into "Ma" / "y".
+                                    val style = androidx.compose.material3.LocalTextStyle.current
+                                    androidx.compose.foundation.text.BasicText(
+                                        text = names[value - 1],
+                                        style = style.copy(color = androidx.compose.material3.LocalContentColor.current, textAlign = TextAlign.Center),
+                                        maxLines = 1,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                                            minFontSize = 4.sp,
+                                            maxFontSize = style.fontSize,
+                                            stepSize = 0.5.sp,
+                                        ),
+                                    )
+                                },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = FinovaColors.AccentFill,
                                     selectedLabelColor = FinovaColors.TextOnColor,

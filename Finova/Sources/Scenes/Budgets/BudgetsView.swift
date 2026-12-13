@@ -119,7 +119,7 @@ final class BudgetsView: UIView {
             axis: .vertical, spacing: Metrics.spacing4,
             arrangedSubviews: [
                 followIncomeRowStackView, followIncomePercentRowStackView, followIncomeHintLabel,
-                inputStackView, suggestionButton, repeatRowStackView, repeatResolvedLabel, addButton,
+                inputStackView, followIncomeNoIncomeLabel, suggestionButton, repeatRowStackView, repeatResolvedLabel, addButton,
             ])
         stackView.layoutMargins = UIEdgeInsets(
             top: Metrics.spacing5, left: Metrics.spacing5, bottom: Metrics.spacing5,
@@ -234,8 +234,38 @@ final class BudgetsView: UIView {
         return label
     }()
 
+    /// With the switch on, the amount field is locked: it shows income × percent for the picked
+    /// month, and Add saves that (Arthur, 2026-12-11). Read-only rather than hidden, so the user
+    /// still sees what Add will save, in the same place a typed amount sits.
+    private(set) var isFollowingIncome = false
+
+    /// Income × percent for the month typed in the form, from the view controller.
+    var followIncomeAmount: ((String) -> Int)?
+    private var followIncomeCents = 0
+
+    /// Under the amount when the picked month has no income yet: the same words the list shows
+    /// for such a month.
+    private let followIncomeNoIncomeLabel: UILabel = {
+        let label = UILabel()
+        label.font = Fonts.textXS.font
+        label.textColor = Colors.gray500
+        label.numberOfLines = 0
+        label.text = "budgets.followIncome.noIncome".localized
+        label.isHidden = true
+        label.accessibilityIdentifier = "budgets.followIncome.noIncome"
+        label.setContentCompressionResistancePriority(.required, for: .vertical)
+        return label
+    }()
+
     /// Shows the switch state and percent. Called by the view controller.
     func setFollowIncome(enabled: Bool, percent: Int) {
+        if isFollowingIncome != enabled {
+            isFollowingIncome = enabled
+            // The field held income × percent (on) or a typed amount (off): neither carries over.
+            budgetValueInput.textField.text = ""
+            budgetValueInput.setError(false)
+            budgetValueInput.setReadOnly(enabled)
+        }
         followIncomeSwitch.isOn = enabled
         followIncomePercentRowStackView.isHidden = !enabled
         followIncomeHintLabel.isHidden = !enabled
@@ -251,6 +281,13 @@ final class BudgetsView: UIView {
             self?.delegate?.didTapCustomFollowIncomePercent()
         })
         followIncomePercentButton.menu = UIMenu(title: "", children: actions)
+        refreshSuggestion()
+    }
+
+    /// The picked month has no income: nothing to save. Shows why, and marks the amount.
+    func showFollowIncomeNoIncome() {
+        followIncomeNoIncomeLabel.isHidden = false
+        budgetValueInput.setError(true, nudge: true)
     }
 
     @objc private func followIncomeSwitchChanged() {
@@ -686,6 +723,12 @@ final class BudgetsView: UIView {
     }
 
     private func refreshSuggestion() {
+        guard !isFollowingIncome else {
+            refreshFollowIncomeAmount()
+            refreshRepeatRow()
+            return
+        }
+        followIncomeNoIncomeLabel.isHidden = true
         suggestedCents = dateInput.textField.text.flatMap { suggestedAmount?($0) } ?? 0
         suggestionButton.isHidden = suggestedCents <= 0
         suggestionButton.setTitle(
@@ -695,6 +738,39 @@ final class BudgetsView: UIView {
             for: .normal)
         refreshRepeatRow()
     }
+
+    /// Fills the locked field with income × percent for the picked month.
+    private func refreshFollowIncomeAmount() {
+        suggestionButton.isHidden = true
+        let date = dateInput.textField.text ?? ""
+        followIncomeCents = date.isEmpty ? 0 : (followIncomeAmount?(date) ?? 0)
+        if followIncomeCents > 0 {
+            if ValueMask.isActive {
+                budgetValueInput.textField.text = ValueMask.placeholder
+            } else {
+                budgetValueInput.setCentsValue(followIncomeCents)
+            }
+            budgetValueInput.setError(false)
+        } else {
+            budgetValueInput.textField.text = ""
+        }
+        followIncomeNoIncomeLabel.isHidden = date.isEmpty || followIncomeCents > 0
+    }
+
+    /// For tests: what the locked field shows, and whether the no-income note is up.
+    var followIncomeFormState: (cents: Int, isReadOnly: Bool, showsNoIncome: Bool) {
+        (followIncomeCents, budgetValueInput.isReadOnly, !followIncomeNoIncomeLabel.isHidden)
+    }
+
+    /// For tests: types a month and an amount as the user would.
+    func fillForm(monthYearDate: String, cents: Int?) {
+        dateInput.textField.text = monthYearDate
+        if let cents { budgetValueInput.setCentsValue(cents) }
+        refreshSuggestion()
+    }
+
+    /// For tests: the Add button.
+    func tapAdd() { didTapAddBudgetButton() }
 
     @objc
     private func didTapSuggestion() {
@@ -718,6 +794,19 @@ final class BudgetsView: UIView {
     
     @objc
     private func didTapAddBudgetButton() {
+        if isFollowingIncome {
+            guard dateInput.textField.hasText, let date = dateInput.textField.text else {
+                dateInput.setError(true)
+                return
+            }
+            refreshFollowIncomeAmount()
+            guard followIncomeCents > 0 else {
+                showFollowIncomeNoIncome()
+                return
+            }
+            delegate?.didTapAddFollowingIncome(monthYearDate: date, endMonth: repeatEndMonth)
+            return
+        }
         let inputs = [dateInput, budgetValueInput]
         
         let invalids = inputs.filter { !$0.textField.hasText }

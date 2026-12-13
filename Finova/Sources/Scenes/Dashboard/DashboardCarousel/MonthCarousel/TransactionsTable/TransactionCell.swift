@@ -479,6 +479,13 @@ public final class TransactionCell: UITableViewCell {
       let installmentText = "(\(currentInstallment)/\(totalInstallments))"
       self.installmentLabel.text = installmentText
       self.installmentLabel.isHidden = false
+    } else if configuration.transactionMode == .installments,
+      configuration.installmentNumber == nil,
+      let totalInstallments = configuration.totalInstallments
+    {
+      // The whole card purchase on its purchase day (`MonthList`): how many installments it has.
+      self.installmentLabel.text = "\(totalInstallments)x"
+      self.installmentLabel.isHidden = false
     }
 
     // Show credit card indicator for transactions linked to a card (but not statement rows themselves)
@@ -604,7 +611,16 @@ extension TransactionCell {
   override public func gestureRecognizerShouldBegin(_ gr: UIGestureRecognizer) -> Bool {
     guard let pan = gr as? UIPanGestureRecognizer else { return true }
     let velocity = pan.velocity(in: contentView)
-    return abs(velocity.x) > abs(velocity.y)
+    return Self.swipeOpensDelete(velocity: velocity, rowOffset: contentView.frame.origin.x)
+  }
+
+  /// Only a swipe to the left opens delete (or one on a row already pulled open). A swipe to the right
+  /// on a closed row moves nothing here, so it is left to the carousel, which pages to the month
+  /// before. Arthur (2026-12-12): with the card folded the rows fill the screen, and they took every
+  /// sideways swipe.
+  static func swipeOpensDelete(velocity: CGPoint, rowOffset: CGFloat) -> Bool {
+    guard abs(velocity.x) > abs(velocity.y) else { return false }
+    return velocity.x < 0 || rowOffset < 0
   }
 
   override public func gestureRecognizer(

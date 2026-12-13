@@ -67,16 +67,25 @@ final class BudgetsTabTests: XCTestCase {
   // MARK: - The screen
 
   func testOnlyTheMainCurrencyShowsItsHistoryWithNoSwitch() {
-    let controller = BudgetsTabViewController(wallets: wallets, defaults: defaults)
+    let controller = BudgetsTabViewController(wallets: wallets, defaults: defaults, allCurrenciesAllowed: { true })
     controller.loadViewIfNeeded()
     XCTAssertEqual(controller.items, [.currency("BRL")])
     XCTAssertEqual(controller.selected, .currency("BRL"))
     XCTAssertTrue(controller.children.first is BudgetHistoryViewController)
   }
 
+  /// Free (2.0): "All currencies" is Plus, so a Free user opens on the main currency.
+  func testFreeOpensOnTheMainCurrencyNotAll() throws {
+    _ = try wallets.createWallet(name: "Wise", currency: "USD", openingBalanceMinor: 10_000)
+    let controller = BudgetsTabViewController(wallets: wallets, defaults: defaults, allCurrenciesAllowed: { false })
+    controller.loadViewIfNeeded()
+    XCTAssertEqual(controller.items, [.all, .currency("BRL"), .currency("USD")], "All stays in the list, locked")
+    XCTAssertEqual(controller.selected, .currency("BRL"))
+  }
+
   func testWalletCurrencyAddsAllAndTheLastPickIsKept() throws {
     _ = try wallets.createWallet(name: "Wise", currency: "USD", openingBalanceMinor: 10_000)
-    let controller = BudgetsTabViewController(wallets: wallets, defaults: defaults)
+    let controller = BudgetsTabViewController(wallets: wallets, defaults: defaults, allCurrenciesAllowed: { true })
     controller.loadViewIfNeeded()
     XCTAssertEqual(controller.items, [.all, .currency("BRL"), .currency("USD")])
     XCTAssertEqual(controller.selected, .all, "All is the default")
@@ -89,7 +98,7 @@ final class BudgetsTabTests: XCTestCase {
     XCTAssertTrue(history?.isEmbedded == true)
     XCTAssertNotNil(history?.viewModel.onSetBudget, "the empty state offers the settings")
 
-    let again = BudgetsTabViewController(wallets: wallets, defaults: defaults)
+    let again = BudgetsTabViewController(wallets: wallets, defaults: defaults, allCurrenciesAllowed: { true })
     again.loadViewIfNeeded()
     XCTAssertEqual(again.selected, .currency("USD"), "the last item used comes back")
 

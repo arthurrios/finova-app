@@ -128,8 +128,12 @@ object FxRowPlanner {
         historical: FxQuote?,
         now: Long,
     ): Change? {
-        // The app currency changed to the income's own currency: it is an ordinary row now.
-        if (fx.currency == appCurrency) return Change(id, null, fx.amount, isLiveMove = false)
+        // A row in this device's own app currency is left as it is. The app currency is a setting of
+        // this device only (on Android it follows the phone's language until the user picks one), and
+        // this pass runs on its own at every resume: turning the row into an ordinary one here wrote the
+        // dollar amount as reais and erased the conversion, and sync sent that to every device
+        // (2026-12-12: a device whose app currency was USD rewrote 101 dollar incomes in a real account).
+        if (fx.currency == appCurrency) return null
         if (fx.isLocked) return null // Frozen forever.
 
         return when (val decision = FxLockRule.decide(date.toString(), today, historical)) {

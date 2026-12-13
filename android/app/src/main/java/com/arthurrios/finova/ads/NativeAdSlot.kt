@@ -41,6 +41,8 @@ fun NativeAdSlot(placement: AdPlacement, modifier: Modifier = Modifier, dividerA
     // One request per screen visit; the controller reuses a fresh ad instead of loading another.
     LaunchedEffect(ready, placement) { if (ready) ads.request(placement) }
     val ad by ads.ad(placement).collectAsState()
+    // Subscriptions (2.0): redraw when the plan changes, so buying Plus takes the ad away at once.
+    val plan by LocalContext.current.appContainer.entitlements.state.collectAsState()
     if (ads.isAdFree()) return
     val current = ad ?: return
     Column(modifier) {

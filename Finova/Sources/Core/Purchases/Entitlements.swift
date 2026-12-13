@@ -1,0 +1,324 @@
+//
+//  Entitlements.swift
+//  Finova
+//
+//  Subscriptions (2.0): the ONE place every screen asks "may the user do this?". It joins the
+//  App Store (StoreKit 2), the Founder rule, Remote Config and the sync-space "plus until" date,
+//  and hands them to `EntitlementPolicy`. See docs/subscription-plan.md.
+//
+//  Gates (call these, never read StoreKit directly):
+//    hasPlus, hidesAds, canSync, canOwnGroup, canUseAllCurrencyBudgets,
+//    canCreateWallet(existing:), canCreateCategory(existing:), canStartPDFImport()
+//  To gate and show the paywall in one step: `requirePlus(_:allowed:from:)`.
+//  Reads are safe from any thread; changes post `Entitlements.didChange` on the main queue.
+//
+
+import FirebaseAuth
+import FirebaseCore
+import FirebaseRemoteConfig
+import StoreKit
+import UIKit
+
+final class Entitlements {
+    static let shared = Entitlements()
+
+    /// Posted on the main queue whenever the tier, the Founder flag or a remote value changes.
+    static let didChange = Notification.Name("Entitlements.didChange")
+
+    // MARK: Remote Config keys
+
+    static let keyPaywallEnabled = "paywall_enabled"
+    static let keyFounderCutoff = "founder_cutoff"
+    static let keyFounderUids = "founder_uids"
+    static let keyFamilyOffer = "family_offer_enabled"
+    static let keyFreeWallets = "free_extra_wallets"
+    static let keyFreeCategories = "free_custom_categories"
+    static let keyFreePDFImports = "free_pdf_imports_per_month"
+
+    // MARK: State (guarded by `lock`)
+
+    private let lock = NSLock()
+    private var storeTier: CachedTier?
+    private var cache: CachedTier?
+    private var paywallEnabled = true
+    private var familyOfferEnabled = false
+    private var limits = FreeLimits()
+    private var remoteCutoff: Date?
+    private var founderUids = ""
+    private var founder = false
+    private var syncSpaceUntil: Date?
+
+    private let service = StoreKitPurchaseService()
+    private let keychain = EntitlementKeychain()
+    private let defaults = UserDefaults.standard
+    private var started = false
+    private var authHandle: AuthStateDidChangeListenerHandle?
+    private var originalPurchaseDate: Date?
+
+    private init() {
+        if let data = keychain.data(Self.cacheAccount) {
+            cache = try? JSONDecoder().decode(CachedTier.self, from: data)
+        }
+    }
+
+    // MARK: Start
+
+    /// Call once at launch, after Firebase is configured. Listens for App Store changes at once, so
+    /// no renewal or refund is missed, then loads the tier, Remote Config and the Founder flag.
+    func start() {
+        guard !started else { return }
+        started = true
+        service.onTransactionsChanged = { [weak self] in self?.refreshStore() }
+        service.startListening()
+        readActivatedRemoteValues()
+        if FirebaseApp.app() != nil {
+            authHandle = Auth.auth().addStateDidChangeListener { [weak self] _, _ in
+                self?.reloadAccountState()
+            }
+        }
+        reloadAccountState()
+        refreshStore()
+        fetchRemote()
+        Task { [weak self] in
+            guard let self else { return }
+            let date = await self.service.productionOriginalPurchaseDate()
+            await MainActor.run {
+                self.originalPurchaseDate = date
+                self.recomputeFounder()
+            }
+        }
+    }
+
+    // MARK: Gates
+
+    var state: EntitlementPolicy.State {
+        lock.lock(); defer { lock.unlock() }
+        return EntitlementPolicy.State(
+            tier: EntitlementPolicy.effectiveTier(store: storeTier?.tier, cache: cache, now: Date()),
+            isFounder: founder,
+            paywallEnabled: paywallEnabled,
+            syncSpacePlusUntil: syncSpaceUntil,
+            limits: limits,
+            now: Date())
+    }
+
+    /// nil = not known yet.
+    var tier: PlanTier? { state.tier }
+    var isFounder: Bool { state.isFounder }
+    var hasPlus: Bool { EntitlementPolicy.hasPlus(state) }
+    var hidesAds: Bool { EntitlementPolicy.hidesAds(state) }
+    /// The sync hook: ongoing cloud sync may run. Restoring an old cloud copy is never gated.
+    var canSync: Bool { EntitlementPolicy.canSync(state) }
+    /// The family hook: this Apple ID bought Family and may create (own) a group.
+    var canOwnGroup: Bool { EntitlementPolicy.canOwnGroup(state) }
+    var canUseAllCurrencyBudgets: Bool { EntitlementPolicy.canUseAllCurrencyBudgets(state) }
+    var freeLimits: FreeLimits { state.limits }
+    /// The Family tab on the paywall. Off until family groups exist (Remote Config `family_offer_enabled`).
+    var showsFamilyOffer: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return familyOfferEnabled
+    }
+
+    func canCreateWallet(existing: Int) -> Bool { EntitlementPolicy.canCreateWallet(state, existing: existing) }
+    func canCreateCategory(existing: Int) -> Bool { EntitlementPolicy.canCreateCategory(state, existing: existing) }
+    func canStartPDFImport() -> Bool { EntitlementPolicy.canStartPDFImport(state, importsThisMonth: pdfImportsThisMonth) }
+
+    /// Shows the paywall when `allowed` (default: `hasPlus`) is false. Returns true when the caller
+    /// may go on. Never call it in the middle of a flow, only when the user taps the locked thing.
+    @discardableResult
+    func requirePlus(_ feature: PaidFeature, allowed: Bool? = nil, from viewController: UIViewController) -> Bool {
+        if allowed ?? hasPlus { return true }
+        PaywallViewController.present(for: feature, from: viewController)
+        return false
+    }
+
+    /// The custom-category gate with the count read from the catalog (built-in ones never count).
+    func requirePlusForNewCategory(from viewController: UIViewController) -> Bool {
+        let own = CategoryCatalog.shared.allEntries.filter { !$0.isBuiltIn }.count
+        return requirePlus(.customCategory, allowed: canCreateCategory(existing: own), from: viewController)
+    }
+
+    // MARK: PDF import count (free: N per calendar month, per login)
+
+    var pdfImportsThisMonth: Int { defaults.integer(forKey: pdfKey()) }
+
+    /// Call once an import was applied (not on undo; undo never gives the import back).
+    func recordPDFImport() {
+        defaults.set(pdfImportsThisMonth + 1, forKey: pdfKey())
+    }
+
+    private func pdfKey() -> String {
+        "plus.pdfImports.\(currentUID() ?? "none").\(EntitlementPolicy.monthKey(Date()))"
+    }
+
+    // MARK: Sync space "plus until" (Decision 7)
+
+    /// What this device should write into the login's sync space ("plus until <date>") so the
+    /// login's other devices (Android included) may sync. nil = nothing to write.
+    var syncSpacePlusUntilToWrite: Date? {
+        let s = state
+        lock.lock(); let expiry = storeTier?.expiresAt ?? cache?.expiresAt; lock.unlock()
+        return EntitlementPolicy.syncSpacePlusUntilToWrite(
+            tier: s.paywallEnabled ? s.tier : nil, storeExpiry: expiry, isFounder: s.isFounder, now: Date())
+    }
+
+    /// The sync engine calls this with the latest valid "plus until" date read from the sync space
+    /// (the latest over all devices), or nil when there is none.
+    func applySyncSpacePlusUntil(_ date: Date?) {
+        let key = "plus.syncSpaceUntil.\(currentUID() ?? "none")"
+        defaults.set(date, forKey: key)
+        update { $0.syncSpaceUntil = date }
+    }
+
+    // MARK: Store
+
+    var paywallProducts: [Product] = []
+
+    func loadProducts() async throws -> [Product] {
+        let products = try await service.loadProducts()
+        paywallProducts = products
+        return products
+    }
+
+    func purchase(_ product: Product) async throws -> PurchaseOutcome {
+        let outcome = try await service.purchase(product)
+        logInfo("Purchase \(product.id): \(outcome)")
+        await refreshStoreNow()
+        return outcome
+    }
+
+    func restore() async throws {
+        try await service.restore()
+        logInfo("Purchases restored")
+        await refreshStoreNow()
+    }
+
+    func refreshStore() {
+        Task { [weak self] in await self?.refreshStoreNow() }
+    }
+
+    private func refreshStoreNow() async {
+        let owned = await service.currentEntitlements()
+        let tier = EntitlementPolicy.tier(from: owned, now: Date())
+        if let data = try? JSONEncoder().encode(tier) { keychain.set(data, for: Self.cacheAccount) }
+        update {
+            $0.storeTier = tier
+            $0.cache = tier
+        }
+    }
+
+    // MARK: Remote Config
+
+    private func fetchRemote() {
+        guard FirebaseApp.app() != nil else { return }
+        RemoteConfig.remoteConfig().fetchAndActivate { [weak self] _, error in
+            if let error { logWarning("Remote Config (plus): \(error.localizedDescription)") }
+            DispatchQueue.main.async { self?.readActivatedRemoteValues() }
+        }
+    }
+
+    /// Reads the last activated values (kept on disk by Firebase, so this works offline after one
+    /// fetch). A key Remote Config never sent keeps the in-app default.
+    private func readActivatedRemoteValues() {
+        guard FirebaseApp.app() != nil else { return }
+        let config = RemoteConfig.remoteConfig()
+        func remote(_ key: String) -> RemoteConfigValue? {
+            let value = config.configValue(forKey: key)
+            return value.source == .remote ? value : nil
+        }
+        let defaultsLimits = FreeLimits()
+        update {
+            $0.paywallEnabled = remote(Self.keyPaywallEnabled)?.boolValue ?? true
+            $0.familyOfferEnabled = remote(Self.keyFamilyOffer)?.boolValue ?? false
+            $0.founderUids = remote(Self.keyFounderUids)?.stringValue ?? ""
+            $0.remoteCutoff = remote(Self.keyFounderCutoff).flatMap { EntitlementPolicy.parseCutoff($0.stringValue) }
+            $0.limits = FreeLimits(
+                extraWallets: remote(Self.keyFreeWallets)?.numberValue.intValue ?? defaultsLimits.extraWallets,
+                customCategories: remote(Self.keyFreeCategories)?.numberValue.intValue ?? defaultsLimits.customCategories,
+                pdfImportsPerMonth: remote(Self.keyFreePDFImports)?.numberValue.intValue ?? defaultsLimits.pdfImportsPerMonth)
+        }
+        recomputeFounder()
+    }
+
+    // MARK: Founders
+
+    private static let cacheAccount = "tier.cache"
+    private static let founderUidsAccount = "founder.uids"
+    private static let founderAppleIDAccount = "founder.appleID"
+
+    private func reloadAccountState() {
+        let key = "plus.syncSpaceUntil.\(currentUID() ?? "none")"
+        let until = defaults.object(forKey: key) as? Date
+        update { $0.syncSpaceUntil = until }
+        recomputeFounder()
+    }
+
+    private func recomputeFounder() {
+        let uid = currentUID()
+        let created = FirebaseApp.app() != nil ? Auth.auth().currentUser?.metadata.creationDate : nil
+        lock.lock()
+        let cutoff = remoteCutoff, list = founderUids
+        lock.unlock()
+
+        var storedUids = Set((keychain.string(Self.founderUidsAccount) ?? "").split(separator: ",").map(String.init))
+        var appleIDFounder = keychain.string(Self.founderAppleIDAccount) == "1"
+
+        // The Firebase account (and the manual list).
+        var accountFounder = uid.map { storedUids.contains($0) } ?? false
+        if !accountFounder, uid != nil {
+            let decision = EntitlementPolicy.founder(.init(
+                accountCreated: created, uid: uid, founderUids: list, remoteCutoff: cutoff))
+            accountFounder = decision.isFounder
+            if decision.permanent, let uid {
+                storedUids.insert(uid)
+                keychain.set(storedUids.sorted().joined(separator: ","), for: Self.founderUidsAccount)
+            }
+        }
+        // The Apple ID (App Store, Production only).
+        if !appleIDFounder, let original = originalPurchaseDate {
+            let decision = EntitlementPolicy.founder(.init(originalPurchaseDate: original, remoteCutoff: cutoff))
+            appleIDFounder = decision.isFounder
+            if decision.permanent { keychain.set("1", for: Self.founderAppleIDAccount) }
+        }
+        update { $0.founder = accountFounder || appleIDFounder }
+    }
+
+    // MARK: Helpers
+
+    private struct Mutable {
+        var storeTier: CachedTier?
+        var cache: CachedTier?
+        var paywallEnabled: Bool
+        var familyOfferEnabled: Bool
+        var limits: FreeLimits
+        var remoteCutoff: Date?
+        var founderUids: String
+        var founder: Bool
+        var syncSpaceUntil: Date?
+    }
+
+    /// Changes the state under the lock and posts `didChange` when anything moved.
+    private func update(_ change: (inout Mutable) -> Void) {
+        lock.lock()
+        var m = Mutable(
+            storeTier: storeTier, cache: cache, paywallEnabled: paywallEnabled, familyOfferEnabled: familyOfferEnabled,
+            limits: limits, remoteCutoff: remoteCutoff, founderUids: founderUids, founder: founder,
+            syncSpaceUntil: syncSpaceUntil)
+        let before = (storeTier, cache, paywallEnabled, familyOfferEnabled, limits, remoteCutoff, founderUids, founder, syncSpaceUntil)
+        change(&m)
+        storeTier = m.storeTier; cache = m.cache; paywallEnabled = m.paywallEnabled
+        familyOfferEnabled = m.familyOfferEnabled; limits = m.limits; remoteCutoff = m.remoteCutoff
+        founderUids = m.founderUids; founder = m.founder; syncSpaceUntil = m.syncSpaceUntil
+        let changed = before.0 != storeTier || before.1 != cache || before.2 != paywallEnabled
+            || before.3 != familyOfferEnabled || before.4 != limits || before.5 != remoteCutoff
+            || before.6 != founderUids || before.7 != founder || before.8 != syncSpaceUntil
+        lock.unlock()
+        guard changed else { return }
+        DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: self) }
+    }
+
+    private func currentUID() -> String? {
+        guard FirebaseApp.app() != nil else { return nil }
+        return Auth.auth().currentUser?.uid
+    }
+}

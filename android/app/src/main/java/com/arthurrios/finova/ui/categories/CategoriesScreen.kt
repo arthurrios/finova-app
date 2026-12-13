@@ -38,6 +38,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.arthurrios.finova.R
+import com.arthurrios.finova.ui.paywall.newCategoryAllowed
 import com.arthurrios.finova.appContainer
 import com.arthurrios.finova.domain.model.CategoryCatalog
 import com.arthurrios.finova.domain.model.CategoryEntry
@@ -130,7 +131,7 @@ fun CategoriesScreen(onBack: () -> Unit) {
             }
         }
         FloatingActionButton(
-            onClick = { creating = true },
+            onClick = { if (newCategoryAllowed(context)) creating = true },
             containerColor = FinovaColors.AccentFill,
             contentColor = FinovaColors.TextOnColor,
             modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(Spacing.S5),

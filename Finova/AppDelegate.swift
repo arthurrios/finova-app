@@ -25,6 +25,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
       // Cloud sync: the resume task must be registered before launch ends (BGTaskScheduler rule).
       SyncController.shared.registerBackgroundTasks()
     registerForNotifications()
+    // Subscriptions (2.0): listen to the App Store from launch, so no renewal or refund is missed.
+    Entitlements.shared.start()
     // "Budget follows income": recompute budgets whenever income changes.
     BudgetFollowsIncomeService.shared.start()
 

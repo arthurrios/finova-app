@@ -108,6 +108,30 @@ extension CloudSyncSettingsViewController: CloudSyncSettingsViewDelegate {
         viewModel.syncNow()
     }
 
+    /// Two confirmations: it deletes the cloud copy every device syncs with.
+    func didTapStartFresh() {
+        let alert = UIAlertController(title: "cloudSync.startFresh.title".localized,
+                                      message: "cloudSync.startFresh.message".localized, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "common.cancel".localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: "cloudSync.startFresh.confirm".localized, style: .destructive) { [weak self] _ in
+            self?.confirmStartFreshAgain()
+        })
+        present(alert, animated: true)
+    }
+
+    private func confirmStartFreshAgain() {
+        let alert = UIAlertController(title: "cloudSync.startFresh.sureTitle".localized,
+                                      message: "cloudSync.startFresh.sureMessage".localized, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "common.cancel".localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: "cloudSync.startFresh.confirm".localized, style: .destructive) { [weak self] _ in
+            SyncController.shared.startFresh { _, message in
+                self?.viewModel.refresh()
+                self?.didFail(message)
+            }
+        })
+        present(alert, animated: true)
+    }
+
     private func confirmDisconnect(_ place: SyncPlace) {
         let alert = UIAlertController(
             title: String(format: "cloudSync.disconnect.title".localized, place.displayName),

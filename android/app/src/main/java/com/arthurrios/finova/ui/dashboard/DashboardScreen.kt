@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -163,7 +164,9 @@ fun DashboardScreen(
     // be checked before any consent form shows. Only the first call does anything.
     val adsActivity = androidx.activity.compose.LocalActivity.current
     val adsController = androidx.compose.ui.platform.LocalContext.current.appContainer.ads
-    LaunchedEffect(Unit) { adsActivity?.let(adsController::start) }
+    // Subscriptions (2.0): tried again when the plan becomes known (no ads while it is unknown).
+    val adsPlan by androidx.compose.ui.platform.LocalContext.current.appContainer.entitlements.state.collectAsStateWithLifecycle()
+    LaunchedEffect(adsPlan.tier, adsPlan.isFounder, adsPlan.paywallEnabled) { adsActivity?.let(adsController::start) }
     LaunchedEffect(pagerState) {
         var previous: Int? = null
         snapshotFlow { pagerState.settledPage }.collect { index ->
@@ -238,7 +241,15 @@ fun DashboardScreen(
             else if (showingBudget) addAllocationFor = state.months.getOrNull(pagerState.currentPage)?.month
             else showAddSheet = true
         }
-        androidx.compose.runtime.LaunchedEffect(addRequests) { if (addRequests > 0) onAdd() }
+        // Each + tap opens the form once. The count lives above this screen, so coming back here
+        // must not count an old tap again: remember which taps this screen already handled.
+        var handledAddRequests by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(addRequests) }
+        androidx.compose.runtime.LaunchedEffect(addRequests) {
+            if (addRequests > handledAddRequests) {
+                handledAddRequests = addRequests
+                onAdd()
+            }
+        }
         if (showAddButton) FloatingActionButton(
             onClick = onAdd,
             shape = CircleShape,
@@ -415,11 +426,14 @@ private fun MonthPage(
         if (rows.isEmpty()) {
             Box(Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions)) { TransactionEmptyState() }
         } else {
-            TransactionListBox(modifier = Modifier.weight(1f).coachMarkTarget(CoachMarkTarget.DashboardTransactions)) {
+            // Like iOS: the box is as tall as its rows, up to the rest of the page. It no longer
+            // stretches to the bottom under a short list.
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            TransactionListBox(modifier = Modifier.weight(1f, fill = false).coachMarkTarget(CoachMarkTarget.DashboardTransactions)) {
                 LazyColumn(
-                    // Room under the last row so it can scroll clear of the add button.
-                    contentPadding = PaddingValues(bottom = 72.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    state = listState,
+                    contentPadding = addButtonClearance(listState),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
                         if (index > 0) HorizontalDivider(color = FinovaColors.Gray300)
@@ -563,8 +577,8 @@ internal fun BudgetFace(
             // A new allocation lands at the top; show it instead of keeping the old first row in view.
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             LaunchedEffect(page.allocations.size) { listState.scrollToItem(0) }
-            TransactionListBox(modifier = Modifier.weight(1f).coachMarkTarget(CoachMarkTarget.DashboardAllocations)) {
-                LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 72.dp), modifier = Modifier.fillMaxSize()) {
+            TransactionListBox(modifier = Modifier.weight(1f, fill = false).coachMarkTarget(CoachMarkTarget.DashboardAllocations)) {
+                LazyColumn(state = listState, contentPadding = addButtonClearance(listState), modifier = Modifier.fillMaxWidth()) {
                     itemsIndexed(allocations, key = { _, a -> "a${a.id}" }) { index, allocation ->
                         if (index > 0) HorizontalDivider(color = FinovaColors.Gray300)
                         com.arthurrios.finova.ui.budget.AllocationRowView(allocation, state.currencyCode, state.valuesHidden) {

@@ -167,4 +167,22 @@ class LedgerCalculatorTest {
         assertEquals(70_00 + 10_00, LedgerCalculator.balanceOn(rows, 10_00, LocalDate.of(2026, 9, 10)))
         assertEquals(50_00 + 10_00, LedgerCalculator.balanceOn(rows, 10_00, LocalDate.of(2026, 9, 11)))
     }
+
+    @Test
+    fun aFixedBalanceStartLeavesOutTheCashRowsBeforeIt() {
+        // An iPhone whose offset was set against a fixed start (iOS BalanceHistoryStart): rows
+        // before the start month do not count. Before this, Android counted them and showed
+        // -$211,017.37 where the iPhone showed R$13,063.00.
+        val rows = listOf(
+            tx(900_00, LocalDate.of(2026, 7, 31)), // before the start: left out
+            tx(5_00, LocalDate.of(2026, 7, 10), card = 1), // a card purchase is never cash
+            tx(1_000_00, LocalDate.of(2026, 8, 1), type = TransactionType.Income),
+            tx(200_00, LocalDate.of(2026, 9, 3)),
+        )
+        val offset = 50_00L
+        val effective = offset - LedgerCalculator.netBefore(rows, aug)
+        assertEquals(offset + 1_000_00 - 200_00, LedgerCalculator.balanceOn(rows, effective, LocalDate.of(2026, 9, 10)))
+        assertEquals(offset + 1_000_00, summaries(rows, effective)[0].finalBalance)
+        assertEquals("no start: every row counts", 0L, LedgerCalculator.netBefore(rows, null))
+    }
 }

@@ -297,6 +297,10 @@ final class ProfileView: UIView {
         setupUserInfoContainer()
         contentStackView.addArrangedSubview(userInfoContainer)
 
+        // Nituva Plus (2.0): the user's plan belongs with the account, so it sits under the user;
+        // it opens the paywall / status page.
+        contentStackView.addArrangedSubview(PlusSettingsRow())
+
         // Financial section
         contentStackView.addArrangedSubview(financialHeaderView)
         setupCreditCardsContainer()

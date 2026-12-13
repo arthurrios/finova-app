@@ -13,6 +13,7 @@ protocol CloudSyncSettingsViewDelegate: AnyObject {
     func handleDidTapBackButton()
     func didTapCloudAction(_ place: SyncPlace)
     func didTapSyncNow()
+    func didTapStartFresh()
 }
 
 final class CloudSyncSettingsView: UIView, KeepsScrollAreaFullWidth {
@@ -91,6 +92,19 @@ final class CloudSyncSettingsView: UIView, KeepsScrollAreaFullWidth {
         return button
     }()
 
+    /// "Start the cloud fresh from this device" (2026-12-12). Asks first; see the controller.
+    private lazy var startFreshButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.setTitle("cloudSync.startFresh".localized, for: .normal)
+        button.setTitleColor(Colors.mainRed, for: .normal)
+        button.titleLabel?.font = Fonts.buttonSM.font
+        button.titleLabel?.numberOfLines = 0
+        button.titleLabel?.textAlignment = .center
+        button.addTarget(self, action: #selector(startFreshTapped), for: .touchUpInside)
+        button.accessibilityIdentifier = "cloudSyncStartFresh"
+        return button
+    }()
+
     init() {
         super.init(frame: .zero)
         setupView()
@@ -122,6 +136,7 @@ final class CloudSyncSettingsView: UIView, KeepsScrollAreaFullWidth {
         contentStackView.addArrangedSubview(footerLabel)
         contentStackView.setCustomSpacing(Metrics.spacing6, after: footerLabel)
         contentStackView.addArrangedSubview(syncNowButton)
+        contentStackView.addArrangedSubview(startFreshButton)
         setupConstraints()
     }
 
@@ -189,12 +204,14 @@ final class CloudSyncSettingsView: UIView, KeepsScrollAreaFullWidth {
         syncNowButton.isEnabled = canSyncNow
         syncNowButton.alpha = canSyncNow || isSyncing ? 1 : 0.5
         if isSyncing { syncNowButton.startLoading() } else { syncNowButton.stopLoading() }
+        startFreshButton.isEnabled = !isSyncing
     }
 
     // MARK: - Actions
 
     @objc private func backTapped() { delegate?.handleDidTapBackButton() }
     @objc private func syncNowTapped() { delegate?.didTapSyncNow() }
+    @objc private func startFreshTapped() { delegate?.didTapStartFresh() }
 
     // MARK: - Factory
 

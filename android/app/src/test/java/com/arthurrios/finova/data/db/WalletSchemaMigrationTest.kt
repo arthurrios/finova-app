@@ -50,7 +50,20 @@ class WalletSchemaMigrationTest {
     @Test fun theMigrationIsDeclared() {
         val source = listOf("src/main/java", "app/src/main/java").map { File(it, "com/arthurrios/finova/data/db/FinovaDatabase.kt") }.first { it.exists() }.readText()
         assertTrue(source.contains("Migration9To10(uid)"))
-        assertTrue(source.contains("const val VERSION = 10"))
+        assertTrue(source.contains("Migration10To11"))
+        assertTrue(source.contains("const val VERSION = 11"))
+    }
+
+    /** Version 11 only adds the nullable balance start to `user_settings` (Migration10To11). */
+    @Test fun version11OnlyAddsTheBalanceStart() {
+        val old = tables(10)
+        val new = tables(11)
+        assertEquals(old.keys, new.keys)
+        for ((table, columns) in old) {
+            val added = new.getValue(table).drop(columns.size)
+            assertEquals("columns of $table", columns, new.getValue(table).take(columns.size))
+            assertEquals(table, if (table == "user_settings") listOf("`balance_history_start` INTEGER") else emptyList<String>(), added)
+        }
     }
 
     /** The guard migration creates the wallet tables with exactly the SQL Room exported for 10. */

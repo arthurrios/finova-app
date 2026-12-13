@@ -36,7 +36,7 @@ final class SyncController {
 
     enum Status: String {
         case off, idle, working, paused, error, needsConfirmation, accountMismatch, iCloudOff, notTestLogin, signedOut,
-             needsJoinChoice
+             needsJoinChoice, accountDeleted
     }
 
     /// True only while the app shows a signed-in screen. A Firebase session survives on the device
@@ -189,7 +189,8 @@ final class SyncController {
         guard commandTimer == nil else { return }
         SyncLiveActivityObserver.shared.register()
         // Google Drive sync needs the Google account back after a launch (the access token).
-        DriveRESTClient.restore()
+        // It also lets a cloud delete left from an account delete try again (needs the token).
+        DriveRESTClient.restore { [weak self] in self?.retryPendingCloudErase() }
         // Test runs: launched with `-syncTestStartOff`, the app starts with sync off, so a device
         // holding old test data sends nothing before the test resets it (wipe-local).
         if ProcessInfo.processInfo.arguments.contains("-syncTestStartOff") {
@@ -304,9 +305,26 @@ final class SyncController {
     /// Runs the user asked for. Only these may keep running after the app closes on iOS 26.
     static let userStartedReasons: Set<String> = ["enable", "resume", "command", "confirm deletes", "connect", "sync now"]
 
+    /// Read and written on `queue` only. Opened by the dashboard, closed by the login screen.
+    private var loginGate = SyncLoginGate()
+
+    /// The dashboard is on screen: the user is in. The first time, this is the launch's run.
+    func userPassedLogin() {
+        queue.async { [weak self] in
+            guard let self, self.loginGate.open() else { return }
+            self.requestSync(reason: "past login", delay: 0)
+        }
+    }
+
+    /// The login screen is on screen: no run starts on its own until the user is in again.
+    func userIsAtLogin() {
+        queue.async { [weak self] in self?.loginGate.close() }
+    }
+
     func requestSync(reason: String, delay: TimeInterval = 1) {
         queue.async { [weak self] in
             guard let self, self.isEnabled else { return }
+            guard self.loginGate.allows(reason: reason) else { return }
             self.pendingRun?.cancel()
             let item = DispatchWorkItem { [weak self] in self?.runNow(reason: reason) }
             self.pendingRun = item
@@ -405,7 +423,8 @@ final class SyncController {
         }
         status = .working
         // Settings this device had before sync get their row now, with no clock.
-        SyncedSettings.backfill(uid: account, db: db)
+        SyncedSettings.backfill(uid: account, db: db,
+                                includeCurrency: DatabaseSyncStore(db: db, account: account).anyPlacePulled)
         // Until the first full download from ANY cloud ends, the repeat generator and the repairs
         // wait (LegacySyncState.isFirstDownloadRunning): they must not decide on half the ledger.
         let device = DatabaseSyncStore(db: db, account: account)
@@ -453,6 +472,7 @@ final class SyncController {
                                   multi: targets.count > 1, confirmDeletes: confirmDeletes, toast: passToast)
             results.append((place, result.status, result.error))
             if let report = result.report { lastReports.append(report) }
+            if result.status == .accountDeleted { break }
         }
         // Family groups: each group zone syncs as its own space, after the personal pass.
         if !skippedByStop { GroupSyncController.shared.runAll(account: account, shouldStop: { runner.shouldStop }) }
@@ -535,6 +555,13 @@ final class SyncController {
                 runLog.append("\(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)) \(reason) \(place.rawValue): FAILED (not reachable)")
                 return (.iCloudOff, failure, nil)
             }
+            // The account was deleted on another device: nothing is pulled or sent (a device
+            // before its first full download, or with pending rows, would rebuild the copy).
+            if try DeletedAccountGuard.accountWasDeleted(eraser: spaceEraser(place, account: account)) {
+                failure = "This Nituva account was deleted on another device. Sync is off."
+                accountWasDeletedElsewhere(account: account)
+                return (.accountDeleted, failure, nil)
+            }
             // Real-time: iCloud pushes this device when another device changes the data.
             // A failure only means changes wait for the 30 s check.
             do {
@@ -542,6 +569,36 @@ final class SyncController {
             } catch {
                 logWarning("[Sync] Push subscription failed: \(error)")
                 notePushEvent("\(place.rawValue) push subscription FAILED: \(String(describing: error).prefix(200))")
+            }
+            // "Start the cloud fresh" on some device (2026-12-12). Read before the "space deleted"
+            // check: a device that takes the new copy must not send its own rows into it.
+            var remote = try cloud.readGeneration()
+            // The zone was just deleted and no marker yet: a reset may be between its delete and
+            // its marker. Look once more before sending every row back into it.
+            if remote == nil, cloud.spaceWasReset {
+                Thread.sleep(forTimeInterval: Self.freshMarkerGrace)
+                remote = try cloud.readGeneration()
+            }
+            func nowText() -> String { DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium) }
+            switch try FreshStart.gate(remote: remote, store: store, deviceId: db.syncDeviceId,
+                                       storeFor: { DatabaseSyncStore(db: db, account: account, place: $0) }) {
+            case .proceed:
+                break
+            case .wait:
+                runLog.append("\(nowText()) \(reason) \(place.rawValue): waits (another device is starting the cloud fresh)")
+                failed = false
+                return (.idle, "Another device is starting \(cloud.placeName) fresh. Sync waits until it ends. If it never ends, tap \"Start the cloud fresh\" on the device whose data is right.", nil)
+            case .leftOut:
+                // A reset on some device left this cloud out: its old copy must not come back.
+                runLog.append("\(nowText()) \(reason) \(place.rawValue): disconnected (not part of the fresh start)")
+                failed = false
+                disconnect(place)
+                return (.idle, "\(cloud.placeName) still holds the old copy: it was not started fresh with your other cloud. It was disconnected so the old data does not come back. To use it again, tap \"Start the cloud fresh\" with it connected.", nil)
+            case .adopted(let dropped):
+                logWarning("[Sync] \(cloud.placeName) was started fresh by device \(remote?.device ?? "?"): took its copy")
+                if place == .drive { DriveDiskCache.removeAll() }
+                cloud.clearFlags()
+                afterApply(dropped, db: db)
             }
             if cloud.spaceWasReset {
                 logWarning("[Sync] The \(cloud.placeName) space was deleted; sending every row to it again")
@@ -621,6 +678,17 @@ final class SyncController {
             case .ok, .interrupted:
                 result = (.idle, nil)
                 updateHealth(place) { $0.succeeded(at: Date()) }
+                // This device started the space fresh and every row is there now: the other
+                // devices may take the copy.
+                if report.status == .ok, !freshHooks.neverReady {
+                    do {
+                        if try FreshStart.markReadyIfComplete(cloud: cloud, store: store, deviceId: db.syncDeviceId) {
+                            logInfo("[Sync] \(cloud.placeName) fresh copy complete; other devices may take it")
+                        }
+                    } catch {
+                        logWarning("[Sync] \(cloud.placeName) fresh copy: could not mark it ready: \(error)")
+                    }
+                }
             case .needsConfirmation:
                 result = (.needsConfirmation,
                           "Another device deleted \(report.deletesAwaitingConfirmation) items. A backup was taken. Send `confirm-deletes` to apply.")
@@ -700,6 +768,101 @@ final class SyncController {
         disconnect(place)
     }
 
+    // MARK: - Start the cloud fresh (Settings → Sync)
+
+    /// How long a device waits, after seeing its zone deleted with no marker, before it treats the
+    /// delete as one made outside the app (the reset writes its marker right after the delete).
+    static let freshMarkerGrace: TimeInterval = 10
+
+    /// Empties this login's space in every cloud this device can reach, and sends this device's
+    /// data as the new copy (2026-12-12: a device on another currency had written wrong amounts
+    /// into both clouds). A backup is taken first; the user confirmed on the screen. Other devices
+    /// that synced before take the new copy once it is complete (`SyncSpaceGeneration`). A cloud
+    /// that is not reachable here is not touched, and the message says so.
+    func startFresh(done: @escaping (Bool, String) -> Void) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let (ok, lines) = self.startFreshNow()
+            let text = lines.joined(separator: "\n")
+            DispatchQueue.main.async { done(ok, text) }
+        }
+    }
+
+    /// Test hooks for the simulator runs (`start-fresh` command): wait between the delete and the
+    /// marker (the race case), or never mark the copy ready (the stuck case).
+    struct FreshTestHooks {
+        var pauseAfterDelete: TimeInterval = 0
+        var neverReady = false
+    }
+    private var freshHooks = FreshTestHooks()
+
+    /// On the sync queue.
+    private func startFreshNow(hooks: FreshTestHooks = FreshTestHooks()) -> (Bool, [String]) {
+            freshHooks = hooks
+            func finish(_ ok: Bool, _ lines: [String]) -> (Bool, [String]) { (ok, lines) }
+            guard let account = self.syncAccount() else { return finish(false, ["Sign in first."]) }
+            let db = DBHelper.shared
+            do {
+                try DatabaseSyncStore(db: db, account: account).takeBackup(reason: "pre-start-fresh")
+            } catch {
+                return finish(false, ["The backup failed, so nothing was deleted."])
+            }
+            // Every cloud this device syncs with must be reset, or none: a cloud left out would bring
+            // its old copy back on the next run.
+            var targets: [SyncPlace] = []
+            for place in SyncPlace.allCases {
+                let cloud = self.currentCloud(place, account: account)
+                cloud.beginRun()
+                let reachable = (try? cloud.isReachable()) ?? false
+                let owner = reachable ? (try? cloud.accountMarker()) ?? nil : nil
+                let ownedByOther = owner != nil && owner != account
+                if self.places.contains(place), !reachable || ownedByOther {
+                    return finish(false, ["\(cloud.placeName) is connected but cannot be started fresh now (\(reachable ? "it belongs to another account" : "not reachable")). Nothing was deleted. Connect it again or disconnect it, then try again."])
+                }
+                if reachable, !ownedByOther { targets.append(place) }
+            }
+            guard !targets.isEmpty else { return finish(false, ["No cloud is reachable on this device. Nothing was deleted."]) }
+            let generationID = UUID().uuidString
+            var lines: [String] = []
+            var reset: [SyncPlace] = []
+            for place in targets {
+                let cloud = self.currentCloud(place, account: account)
+                do {
+                    let generation = SyncSpaceGeneration(id: generationID, device: db.syncDeviceId, ready: false)
+                    let store = DatabaseSyncStore(db: db, account: account, place: place)
+                    try FreshStart.reset(cloud: cloud, store: store, account: account, generation: generation,
+                                         pauseAfterDelete: hooks.pauseAfterDelete)
+                    if place == .drive { DriveDiskCache.removeAll() }
+                    reset.append(place)
+                    lines.append("\(cloud.placeName): emptied. This device's data is being sent.")
+                    logWarning("[Sync] \(cloud.placeName) started fresh from this device (generation \(generation.id))")
+                } catch {
+                    let problem = SyncCloudProblem.classify(error)
+                    lines.append("\(cloud.placeName): failed (\(problem.code)). \(error)")
+                    logError("[Sync] Start fresh on \(cloud.placeName) failed: \(error)")
+                }
+            }
+            guard !reset.isEmpty else { return finish(false, lines) }
+            // A cloud not reset here keeps its old copy: this device reads it again only once it holds
+            // this generation (a later "Start the cloud fresh" with it connected).
+            for place in SyncPlace.allCases where !reset.contains(place) {
+                try? DatabaseSyncStore(db: db, account: account, place: place).setRequiredGeneration(generationID)
+                if self.places.contains(place) {
+                    lines.append("\(place.displayName) failed, so it was disconnected. Its old copy does not come back.")
+                    self.disconnect(place)
+                }
+            }
+            var list = self.places
+            for place in reset where !list.contains(place) { list.append(place) }
+            self.setPlaces(list)
+            for place in reset { self.updateHealth(place) { $0.retryAt = nil; $0.problem = nil; $0.failuresInARow = 0 } }
+            self.defaults.set(true, forKey: self.enabledKey)
+            self.pendingRun?.cancel()
+            self.pendingRun = nil
+            self.runNow(reason: "start fresh")
+            return finish(true, lines)
+    }
+
     // MARK: - Connect and disconnect (Settings → Sync)
 
     /// Adds a cloud and syncs with it now. Sync turns on with the first cloud. Google Drive needs
@@ -757,6 +920,117 @@ final class SyncController {
             self.runNow(reason: "sync now")
             let message = self.lastError ?? self.status.rawValue
             DispatchQueue.main.async { done(self.status == .idle, message) }
+        }
+    }
+
+    // MARK: - Account delete
+
+    /// The clouds this device synced with for `account`: on now, or holding sync state for it.
+    /// Sync queue only.
+    private func placesInUse(account: String) -> Set<SyncPlace> {
+        var used = isEnabled ? Set(places) : []
+        for place in SyncPlace.allCases {
+            let store = DatabaseSyncStore(db: .shared, account: account, place: place)
+            if store.firstPullDone || store.pullToken != nil { used.insert(place) }
+        }
+        return used
+    }
+
+    /// Account delete: turns sync off and deletes `account`'s own space in iCloud and Google Drive
+    /// (never a group or another login's space). Runs on the sync queue, so a run in progress ends
+    /// first. Call it after the Firebase account is gone: no later run can find the login. Other
+    /// devices still signed in find the "deleted" marker and stop (`DeletedAccountGuard`).
+    /// `done` is called on the main queue. A failure is kept and tried again at the next launch.
+    func eraseCloudCopy(account: String, done: @escaping (CloudEraseResult) -> Void) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let pending = PendingCloudErase()
+            let entry = pending.all[account] ?? PendingCloudErase.Entry(places: self.placesInUse(account: account))
+            pending.set(account, entry)
+            self.turnSyncOff(account: account)
+            OwnedGroupSpaces.deleteOwnedGroupSpaces(account: account)
+            let result = self.runErase(account: account, entry: entry, isRetry: false)
+            DispatchQueue.main.async { done(result) }
+        }
+    }
+
+    /// Sync queue only.
+    private func turnSyncOff(account: String) {
+        pendingRun?.cancel()
+        pendingRun = nil
+        defaults.set(false, forKey: enabledKey)
+        if defaults.string(forKey: realAccountOptInKey) == account {
+            defaults.removeObject(forKey: realAccountOptInKey)
+        }
+        setPlaces([])
+        clouds = [:]
+        health = [:]
+        status = .off
+        setFirstDownloadRunning(false)
+        publishHealth()
+    }
+
+    /// The account-delete side of one cloud. iCloud only when this device synced with it: a build
+    /// whose entitlements lack the sync container (Release before 2.0, Demo) crashes on
+    /// `CKContainer(identifier:)`.
+    private func spaceEraser(_ place: SyncPlace, account: String) -> CloudSpaceEraser {
+        switch place {
+        case .icloud: return CloudKitSpaceEraser(account: account)
+        case .drive:
+            return DriveSpaceEraser(api: DriveRESTClient(), space: account,
+                                    connected: { DriveRESTClient.connectedEmail != nil },
+                                    identity: { DriveRESTClient.connectedEmail })
+        }
+    }
+
+    /// Sync queue only.
+    private func runErase(account: String, entry: PendingCloudErase.Entry, isRetry: Bool) -> CloudEraseResult {
+        let erasers = (entry.places.contains(.icloud) ? [SyncPlace.icloud, .drive] : [.drive]).map { spaceEraser($0, account: account) }
+        let result = CloudAccountEraser.erase(account: account, erasers: erasers, usedPlaces: entry.places,
+                                              expectedIdentities: isRetry ? entry.identities : [:])
+        for place in result.erased {
+            try? DatabaseSyncStore(db: .shared, account: account, place: place).forgetPlace()
+            switch place {
+            case .icloud:
+                SyncSystemFieldsCache(db: .shared).removeAll(zone: CKRecordZone.ID(zoneName: SyncCloudRecordFormat.zoneName(account: account)))
+            case .drive:
+                DriveDiskCache.removeAll()
+                UserDefaultsDriveSeqStore(space: account, device: DBHelper.shared.syncDeviceId).save(0)
+            }
+        }
+        let pending = PendingCloudErase()
+        if result.succeeded {
+            pending.remove(account)
+        } else {
+            // Only the clouds still to do are tried next time, against the same cloud accounts.
+            var identities = entry.identities
+            for (place, identity) in result.identities where identities[place] == nil { identities[place] = identity }
+            pending.set(account, .init(places: Set(result.failed.keys), identities: identities))
+        }
+        logInfo("[AccountDelete] cloud copy: erased \(result.erased.map(\.rawValue)), skipped \(result.skipped.map(\.rawValue)), failed \(result.failed.keys.map(\.rawValue))")
+        return result
+    }
+
+    /// A cloud delete that failed during an account delete, tried again quietly at launch. Only the
+    /// stored OLD uid's space, never the login signed in now.
+    private func retryPendingCloudErase() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let current = UIDUserDefaultsManager.shared.currentUserUID
+            for (account, entry) in PendingCloudErase().all where account != current {
+                _ = self.runErase(account: account, entry: entry, isRetry: true)
+            }
+        }
+    }
+
+    /// Another device deleted this account: its marker is in the cloud. Sync stops at once and the
+    /// app signs out. Local data stays (a remote signal never deletes local data). Sync queue only.
+    private func accountWasDeletedElsewhere(account: String) {
+        runLog.append("\(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)) account deleted on another device: sync off, signing out")
+        turnSyncOff(account: account)
+        status = .accountDeleted
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .syncAccountDeletedElsewhere, object: nil, userInfo: ["account": account])
         }
     }
 
@@ -919,6 +1193,19 @@ final class SyncController {
                 try target.deleteSpace()
                 return (true, "\(target.placeName) space deleted")
             } catch { return (false, "\(error)") }
+        case "start-fresh":
+            // start-fresh[?pauseAfterDelete=20][&neverReady=1] — the Sync screen button, test login only.
+            guard testAccount() != nil else { return (false, "not a test login") }
+            var hooks = FreshTestHooks()
+            hooks.pauseAfterDelete = TimeInterval(args["pauseAfterDelete"] ?? "") ?? 0
+            hooks.neverReady = args["neverReady"] == "1"
+            let (ok, lines) = startFreshNow(hooks: hooks)
+            return (ok, lines.joined(separator: " | ") + " | " + (lastError ?? status.rawValue))
+        case "generation":
+            guard let account = syncAccount(), let target = argPlace(args) ?? places.first else { return (false, "generation?place=icloud|drive") }
+            let store = DatabaseSyncStore(db: .shared, account: account, place: target)
+            let remote = try? currentCloud(target, account: account).readGeneration()
+            return (true, "remote \(remote?.text ?? "none"), known \(store.knownGeneration ?? "none"), required \(store.requiredGeneration ?? "none"), pending \(store.freshUploadPending)")
         case "edit", "delete":
             return edit(args, delete: name == "delete")
         case "backup":
@@ -1325,4 +1612,26 @@ extension Notification.Name {
     /// A device with its own data joins a space that has data: ask "use the cloud's data or add
     /// this device's?". userInfo["place"] is the SyncPlace raw value. Posted on the main thread.
     static let syncJoinChoiceNeeded = Notification.Name("syncJoinChoiceNeeded")
+    /// Another device deleted the signed-in account (userInfo "account" = its uid): sign out.
+    static let syncAccountDeletedElsewhere = Notification.Name("syncAccountDeletedElsewhere")
+}
+
+/// Runs that start on their own wait until the user is past the login screen. Without Face ID the
+/// app asks for the login at each start while the Firebase session stays, and these runs synced
+/// from behind the login screen (seen on Android, 2026-12-12; iOS had the same path).
+struct SyncLoginGate {
+    static let waitForLogin: Set<String> = ["launch", "foreground", "poll"]
+
+    private(set) var isOpen = false
+
+    func allows(reason: String) -> Bool { isOpen || !Self.waitForLogin.contains(reason) }
+
+    /// True only the first time: that is the launch's run.
+    mutating func open() -> Bool {
+        guard !isOpen else { return false }
+        isOpen = true
+        return true
+    }
+
+    mutating func close() { isOpen = false }
 }

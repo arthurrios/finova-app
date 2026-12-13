@@ -20,6 +20,7 @@ final class AccountDeletionOrderTests: XCTestCase {
 
         func didRequestReAuthentication() { onReAuthentication?() }
         func didFailAccountDeletion(title: String, message: String) { onFailure?() }
+        func didFailCloudErase(title: String, message: String, manualSteps: String) {}
         func didUpdateBiometricUI(isEnabled: Bool, biometricType: String) {}
         func didRequestOpenSettings(title: String, message: String) {}
         func didUpdateAppVersion(version: String) {}

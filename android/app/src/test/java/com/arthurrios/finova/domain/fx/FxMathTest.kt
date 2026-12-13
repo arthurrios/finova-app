@@ -157,12 +157,17 @@ class FxMathTest {
         assertNull(change.foreign!!.lockedAt)
     }
 
-    @Test fun aLockedRowNeverChangesUnlessTheAppCurrencyBecameItsOwn() {
+    @Test fun aLockedRowNeverChanges() {
         val locked = ForeignAmount("USD", 500_000, rateMicros = 5_000_000, lockedAt = 1)
         assertNull(FxRowPlanner.plan(1, LocalDate.parse(today), 5, locked, "BRL", today, quote(6_000_000), quote(6_000_000), now))
-        val plain = FxRowPlanner.plan(1, LocalDate.parse(today), 5, locked, "USD", today, null, null, now)!!
-        assertNull(plain.foreign)
-        assertEquals(500_000L, plain.amount)
+    }
+
+    /** 2026-12-12: a device whose app currency was USD turned 101 synced dollar incomes into reais rows. */
+    @Test fun aRowInThisDevicesAppCurrencyIsNeverRewritten() {
+        val locked = ForeignAmount("USD", 500_000, rateMicros = 5_000_000, lockedAt = 1)
+        assertNull(FxRowPlanner.plan(1, LocalDate.parse(today), 2_500_000, locked, "USD", today, null, null, now))
+        val live = ForeignAmount("USD", 500_000, rateMicros = 5_000_000)
+        assertNull(FxRowPlanner.plan(1, LocalDate.parse(today), 2_500_000, live, "USD", today, quote(6_000_000), null, now))
     }
 
     // ---- Editing

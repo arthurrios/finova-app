@@ -714,7 +714,31 @@ class WalletService(
         changed()
     }
 
-    private class SplitPlan(val incomeId: Long, val row: Transaction, val items: List<Triple<IncomeSplitPart, SplitQuote, Boolean>>, val doomed: Set<String>)
+    private class SplitPlan(
+        val incomeId: Long, val row: Transaction, val items: List<Triple<IncomeSplitPart, SplitQuote, Boolean>>, val doomed: Set<String>,
+        /** Parts saved as they are now, on the same day: a rewrite of one is only a new price. */
+        val samePlaceParts: List<IncomeSplitPart> = emptyList(),
+    ) {
+        fun inPlace(part: IncomeSplitPart) = samePlaceParts.any { it.transferUuid == part.transferUuid && it == part }
+    }
+
+    /**
+     * Writes new amounts onto a part's existing legs, in one DB transaction (the caller's). False
+     * when the legs are not both there, so the caller writes a new transfer as before.
+     */
+    private suspend fun repriceInPlace(transferUuid: String, q: SplitQuote): Boolean {
+        val leg = store.mainRows().firstOrNull { it.walletTransferUuid == transferUuid } ?: return false
+        val entry = store.entries().firstOrNull { it.transferUuid == transferUuid && !it.isDeleted } ?: return false
+        val wallet = wallet(entry.walletUuid) ?: return false
+        val rate = FxMath.impliedRateMicros(q.mainMinor, q.receivedMinor, FxCurrency.digits(wallet.currency), FxCurrency.digits(mainCurrency))
+        store.setMainRowAmount(leg.id, q.mainMinor)
+        store.upsertEntries(listOf(entry.copy(
+            amountMinor = q.receivedMinor, counterAmountMinor = q.mainMinor, rateMicros = rate,
+            marketRateMicros = q.breakdown?.marketRateMicros ?: entry.marketRateMicros,
+            feeMainMinor = q.breakdown?.feeMainMinor, iofMainMinor = q.breakdown?.iofMainMinor,
+        )))
+        return true
+    }
 
     /** Prices every part of one income and says which to write again. Throws before any write. */
     private suspend fun planSplit(
@@ -745,7 +769,7 @@ class WalletService(
         }
         val keep = parts.mapNotNull { it.transferUuid }.toSet()
         val removed = saved.mapNotNull { it.transferUuid }.filter { it !in keep }.toSet()
-        return SplitPlan(incomeId, row, items, removed)
+        return SplitPlan(incomeId, row, items, removed, if (moved) emptyList() else saved)
     }
 
     /** Writes the new and changed parts; returns the transfers to remove after every write. */
@@ -753,6 +777,12 @@ class WalletService(
         val doomed = plan.doomed.toMutableSet()
         for ((part, q, rewrite) in plan.items) {
             if (!rewrite) continue
+            // Same part, same day: only the income's rate moved (the USD reprice at every resume).
+            // Its legs are updated where they are. A new transfer here gave every reprice new rows,
+            // and two devices that both repriced before syncing each sent their own copy: the part
+            // counted twice. Port of iOS 3e5c0c9c (repriceInPlace).
+            val uuid = part.transferUuid
+            if (uuid != null && plan.inPlace(part) && repriceInPlace(uuid, q)) continue
             val wallet = wallet(part.walletUuid)!!
             transfer(
                 WalletTransferSide.Main, WalletTransferSide.Of(part.walletUuid), q.mainMinor, q.receivedMinor, plan.row.date,

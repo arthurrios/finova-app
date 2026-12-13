@@ -93,6 +93,16 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
     val incomeByMonth by viewModel.incomeByMonth.collectAsStateWithLifecycle()
     var askEnable by rememberSaveable { mutableStateOf(false) }
     var askPercent by rememberSaveable { mutableStateOf(false) }
+    val pendingFollow by viewModel.pendingFollow.collectAsStateWithLifecycle()
+    // With the switch on the amount is not typed: it is income × percent for the picked month.
+    val followAmount = BudgetFollowsIncome.budget(month?.let { incomeByMonth[it] } ?: 0L, follow.percent)
+    fun clearForm() {
+        month = null
+        amount = 0
+        endMonth = null
+        showErrors = false
+        coachMarks?.post(CoachMarkEvent.BudgetSaved)
+    }
 
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         ScreenHeader(
@@ -133,7 +143,12 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
                     FollowIncomeSection(
                         enabled = follow.isEnabled,
                         percent = follow.percent,
-                        onToggle = { on -> if (on) askEnable = true else viewModel.disableFollow() },
+                        onToggle = { on ->
+                            // The field held a typed amount (off) or income × percent (on): neither carries over.
+                            amount = 0
+                            showErrors = false
+                            if (on) askEnable = true else viewModel.disableFollow()
+                        },
                         onPickPercent = viewModel::setFollowPercent,
                         onOtherPercent = { askPercent = true },
                     )
@@ -150,15 +165,37 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
                             },
                             modifier = Modifier.weight(1f),
                         )
-                        CurrencyTextField(
-                            cents = amount,
-                            onCentsChange = { amount = it },
-                            currencyCode = viewModel.currencyCode,
-                            isError = showErrors && amount <= 0,
-                            modifier = Modifier.weight(1f),
+                        if (follow.isEnabled) {
+                            // Locked, and in the card's colour: a value the app works out, not a box
+                            // to fill. Shown rather than hidden, so the user sees what Add saves.
+                            FinovaTextField(
+                                value = if (followAmount > 0) Money.formatMasked(followAmount, viewModel.currencyCode, hidden) else "",
+                                onValueChange = {},
+                                placeholder = com.arthurrios.finova.ui.components.zeroAmount(viewModel.currencyCode),
+                                isError = showErrors && month != null && followAmount <= 0,
+                                enabled = false,
+                                containerColor = FinovaColors.Gray100,
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            CurrencyTextField(
+                                cents = amount,
+                                onCentsChange = { amount = it },
+                                currencyCode = viewModel.currencyCode,
+                                isError = showErrors && amount <= 0,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    if (follow.isEnabled && month != null && followAmount <= 0) {
+                        // The same words the list shows for a following month with no income yet.
+                        Text(
+                            stringResource(R.string.budgets_follow_income_no_income),
+                            style = FinovaType.TextXS,
+                            color = if (showErrors) FinovaColors.MainRed else FinovaColors.Gray500,
                         )
                     }
-                    if (guideRuns && income > 0) {
+                    if (!follow.isEnabled && guideRuns && income > 0) {
                         // A suggestion only: it fills the field, and saving stays the user's act.
                         TextButton(onClick = { amount = income }, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
                             Text(
@@ -183,18 +220,16 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
                         onClick = {
                             focusManager.clearFocus()
                             showErrors = true
-                            val picked = month ?: return@FinovaButton
-                            if (amount <= 0) return@FinovaButton
-                            val end = endMonth
-                            val saved = if (end != null && end > picked) viewModel.saveRange(picked, end, amount)
-                                else viewModel.save(picked, amount)
-                            if (saved) {
-                                month = null
-                                amount = 0
-                                endMonth = null
-                                showErrors = false
-                                coachMarks?.post(CoachMarkEvent.BudgetSaved)
+                            val saved = when (val add = BudgetForm.add(follow.isEnabled, month, amount, followAmount)) {
+                                BudgetForm.Add.NeedMonth, BudgetForm.Add.NeedAmount, BudgetForm.Add.NoIncome -> false
+                                is BudgetForm.Add.FollowingIncome -> viewModel.saveFollowingIncome(add.month, endMonth)
+                                is BudgetForm.Add.Typed -> {
+                                    val end = endMonth
+                                    if (end != null && end > add.month) viewModel.saveRange(add.month, end, add.amount)
+                                    else viewModel.save(add.month, add.amount)
+                                }
                             }
+                            if (saved) clearForm()
                         },
                     )
                 }
@@ -293,6 +328,35 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
             ),
             onDismiss = viewModel::cancelRange,
         )
+    }
+    pendingFollow?.let { pendingAdd ->
+        if (pendingAdd.isRange) {
+            val names = stringArrayResource(R.array.month_long)
+            val shown = pendingAdd.plan.conflicts.map { "${names[it.monthValue - 1]} ${it.year}" }
+            val list = shown.take(3).joinToString(", ") + if (shown.size > 3) " (+${shown.size - 3})" else ""
+            ChoiceDialog(
+                title = stringResource(R.string.budgets_multi_conflict_title),
+                message = stringResource(R.string.budgets_multi_conflict_message, list),
+                choices = listOf(
+                    stringResource(R.string.budgets_multi_conflict_replace) to { viewModel.resolveFollowing(pendingAdd, true); clearForm() },
+                    stringResource(R.string.budgets_multi_conflict_keep) to { viewModel.resolveFollowing(pendingAdd, false); clearForm() },
+                ),
+                onDismiss = viewModel::cancelFollowing,
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = viewModel::cancelFollowing,
+                title = { Text(stringResource(R.string.budgets_alert_exists_title)) },
+                text = { Text(stringResource(R.string.budgets_alert_exists_description)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        viewModel.resolveFollowing(pendingAdd, true)
+                        clearForm()
+                    }) { Text(stringResource(R.string.alert_update)) }
+                },
+                dismissButton = { TextButton(onClick = viewModel::cancelFollowing) { Text(stringResource(R.string.alert_cancel)) } },
+            )
+        }
     }
     if (askEnable) {
         ChoiceDialog(
@@ -393,8 +457,8 @@ private fun BudgetRow(budget: Budget, currencyCode: String, hidden: Boolean, not
 }
 
 /**
- * "Budget follows income": one switch for every month and one percent. Months typed below stay
- * fixed. iOS uses a UISwitch and a menu; this is the Material switch and dropdown.
+ * "Budget follows income": one switch for every month and one percent. While it is on the amount
+ * is not typed: the form shows income × percent and Add saves that. iOS uses a UISwitch and a menu; this is the Material switch and dropdown.
  */
 @Composable
 private fun FollowIncomeSection(

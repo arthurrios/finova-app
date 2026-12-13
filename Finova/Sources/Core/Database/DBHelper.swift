@@ -2443,6 +2443,23 @@ class DBHelper {
         installmentPointerUuid(.statementPayment, transactionId: transactionId)
     }
 
+    /// Every "Payment received" row: the card-side credit of a statement payment. The month list
+    /// hides them, since the payment debit already shows that money (`MonthList`).
+    func statementPaymentCreditIds() -> Set<Int> {
+        guard isInitialized else { return [] }
+        var stmt: OpaquePointer?
+        let sql = """
+            SELECT id FROM Transactions
+             WHERE \(InstallmentPointer.statementPayment.intColumn) IS NOT NULL
+               AND (is_deleted IS NULL OR is_deleted = 0);
+            """
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        var out: Set<Int> = []
+        while sqlite3_step(stmt) == SQLITE_ROW { out.insert(Int(sqlite3_column_int64(stmt, 0))) }
+        return out
+    }
+
     /// The statement credit rows a given payment debit produced. Normally exactly one.
     func creditIds(paidBy paymentId: Int) -> [Int] {
         installmentIds(.statementPayment, pointingAt: paymentId)
@@ -3262,6 +3279,10 @@ class DBHelper {
     /// Only when exactly one qualifies. With none, a header is made as the add screen makes it: zero
     /// amount, so totals do not move. Its uuid comes from the purchase's first installment, so two
     /// devices repairing the same purchase make the same header. Personal rows only.
+    ///
+    /// 2026-12-12 (the iPad listed 3 card purchases month by month): old rows had has_installments = 0,
+    /// and some pointed at a parent uuid no row has. Both kept 42 rows out of this repair, so the other
+    /// device got them with no parent at all. An installment number and total are enough.
     @discardableResult
     func relinkOrphanInstallments(userId: String) -> (linked: Int, headersMade: Int) {
         guard isInitialized else { return (0, 0) }
@@ -3278,9 +3299,10 @@ class DBHelper {
                    MIN(c.installment_number) AS first_number
               FROM Transactions c
              WHERE (c.is_deleted IS NULL OR c.is_deleted = 0) AND c.user_id IS ? AND c.shared_group_id IS NULL
-               AND c.has_installments = 1 AND c.installment_number IS NOT NULL AND c.total_installments IS NOT NULL
+               AND c.installment_number IS NOT NULL AND c.total_installments IS NOT NULL
                AND c.parent_transaction_id IS NOT NULL AND c.parent_transaction_id <> c.id
-               AND c.parent_transaction_uuid IS NULL
+               AND (c.parent_transaction_uuid IS NULL
+                    OR NOT EXISTS (SELECT 1 FROM Transactions y WHERE y.uuid = c.parent_transaction_uuid))
                AND NOT EXISTS (SELECT 1 FROM Transactions x WHERE x.id = c.parent_transaction_id)
              GROUP BY c.parent_transaction_id, c.title, c.total_installments, c.type;
             """, [userId])
@@ -3336,9 +3358,11 @@ class DBHelper {
             linked += executeSyncUpdateCount("""
                 UPDATE Transactions SET parent_transaction_id = \(head),
                        parent_transaction_uuid = (SELECT x.uuid FROM Transactions x WHERE x.id = \(head))
-                 WHERE parent_transaction_id = \(dead) AND parent_transaction_uuid IS NULL
+                 WHERE parent_transaction_id = \(dead)
+                   AND (parent_transaction_uuid IS NULL
+                        OR NOT EXISTS (SELECT 1 FROM Transactions y WHERE y.uuid = Transactions.parent_transaction_uuid))
                    AND user_id IS ? AND shared_group_id IS NULL
-                   AND has_installments = 1 AND installment_number IS NOT NULL AND title = ?
+                   AND installment_number IS NOT NULL AND title = ?
                    AND total_installments = \(m) AND (is_deleted IS NULL OR is_deleted = 0);
                 """, textBindings: [userId, title])
         }
@@ -3598,7 +3622,15 @@ class DBHelper {
                 .url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
                 .appendingPathComponent("Backups", isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let url = dir.appendingPathComponent("AppFinance-\(tag)-\(Int(Date().timeIntervalSince1970)).sqlite")
+            // Two snapshots with one tag in the same second would share a name, and VACUUM INTO refuses
+            // an existing file: the second caller got nil and skipped its work. Take the next free
+            // second instead; the name keeps its `<tag>-<timestamp>` shape for pruning.
+            var stamp = Int(Date().timeIntervalSince1970)
+            var url = dir.appendingPathComponent("AppFinance-\(tag)-\(stamp).sqlite")
+            while FileManager.default.fileExists(atPath: url.path) {
+                stamp += 1
+                url = dir.appendingPathComponent("AppFinance-\(tag)-\(stamp).sqlite")
+            }
 
             var err: UnsafeMutablePointer<Int8>?
             let escaped = url.path.replacingOccurrences(of: "'", with: "''")

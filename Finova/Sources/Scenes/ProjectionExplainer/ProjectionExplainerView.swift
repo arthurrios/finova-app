@@ -204,15 +204,16 @@ final class ProjectionExplainerView: UIView {
             container.addArrangedSubview(rule)
         }
 
+        let isSmall = line.kind == .detail || line.kind == .info
         let label = UILabel()
-        label.fontStyle = line.kind == .result ? Fonts.textSMBold : Fonts.textSM
+        label.fontStyle = line.kind == .result ? Fonts.textSMBold : (isSmall ? Fonts.textXS : Fonts.textSM)
         label.textColor = line.kind == .result ? Colors.gray700 : Colors.gray500
         label.numberOfLines = 0
         label.text = line.label
         label.applyStyle()
 
         let value = UILabel()
-        value.fontStyle = line.kind == .result ? Fonts.textSMBold : Fonts.textSM
+        value.fontStyle = line.kind == .result ? Fonts.textSMBold : (isSmall ? Fonts.textXS : Fonts.textSM)
         value.textAlignment = .right
         value.setContentCompressionResistancePriority(.required, for: .horizontal)
 
@@ -228,6 +229,9 @@ final class ProjectionExplainerView: UIView {
         case .base:
             value.text = line.amount.maskedSignedCurrencyString(hidden: isValuesHidden)
             value.textColor = Colors.gray700
+        case .detail, .info:
+            value.text = line.amount.maskedCurrencyString(hidden: isValuesHidden)
+            value.textColor = Colors.gray500
         case .result:
             value.text = line.amount.maskedSignedCurrencyString(hidden: isValuesHidden)
             // Colour suppressed while masked, matching the card: a red row of bullets would still
@@ -247,6 +251,17 @@ final class ProjectionExplainerView: UIView {
         row.translatesAutoresizingMaskIntoConstraints = false
         row.isAccessibilityElement = true
         row.accessibilityLabel = "\(line.label), \(value.text ?? "")"
+        // A part sits under the line it belongs to.
+        if line.kind == .detail {
+            row.isLayoutMarginsRelativeArrangement = true
+            row.directionalLayoutMargins = NSDirectionalEdgeInsets(
+                top: 0, leading: Metrics.spacing4, bottom: 0, trailing: 0)
+        }
+        // The note under the result gets air above it: it is not part of the sum.
+        if line.kind == .info {
+            container.layoutMargins = UIEdgeInsets(top: Metrics.spacing3, left: 0, bottom: 0, right: 0)
+            container.isLayoutMarginsRelativeArrangement = true
+        }
 
         container.addArrangedSubview(row)
         return container

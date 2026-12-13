@@ -40,6 +40,7 @@ import com.arthurrios.finova.ui.details.TransactionDetailsViewModel
 import com.arthurrios.finova.ui.budgets.BudgetsViewModel
 import androidx.navigation.compose.composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.arthurrios.finova.R
@@ -145,7 +146,25 @@ fun FinovaNavHost(
         onNotificationTargetOpened()
     }
 
+    // Any screen past the login is the user being in, also one Android restores after the process
+    // was stopped: the launch's sync may start now (SyncController.onUnlocked).
+    val shownRoute = currentEntry?.destination?.route
+    LaunchedEffect(shownRoute) {
+        if (shownRoute != null && shownRoute !in setOf(Routes.SPLASH, Routes.LOGIN, Routes.REGISTER)) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { appContext.appContainer.sync.onUnlocked() }
+        }
+    }
     val coachMarks = androidx.compose.runtime.remember { appContext.appContainer.coachMarks }
+    // The signed-in account was deleted on another device (Drive "deleted" marker): sync already
+    // stopped and signed out; show the login. This phone's local data stays.
+    val deletedElsewhere by appContext.appContainer.sync.accountDeletedElsewhere.collectAsState()
+    LaunchedEffect(deletedElsewhere) {
+        if (deletedElsewhere) {
+            coachMarks.stop()
+            navController.navigate(Routes.LOGIN) { popUpTo(0) { inclusive = true } }
+            appContext.appContainer.sync.clearAccountDeletedElsewhere()
+        }
+    }
     androidx.compose.runtime.CompositionLocalProvider(com.arthurrios.finova.ui.coachmarks.LocalCoachMarks provides coachMarks) {
     com.arthurrios.finova.ui.coachmarks.CoachMarkRoot(coachMarks, navController, Routes.DASHBOARD)
     // 2.0: Home, Budgets, +, Wallets and Profile in a tab bar under the tab roots.
@@ -214,6 +233,8 @@ fun FinovaNavHost(
                     }
                 }
             )
+            // No sync starts behind the login screen (SyncController.onLocked).
+            LaunchedEffect(Unit) { appContext.appContainer.sync.onLocked() }
             LoginRoute(
                 viewModel = viewModel,
                 onSignedIn = {
@@ -306,6 +327,8 @@ fun FinovaNavHost(
                 if (activeWallet != null && accounts.isNotEmpty() && accounts.none { it.walletUuid == activeWallet }) activeWallet = null
             }
             val walletUuid = activeWallet
+            // Subscriptions (2.0): the one-time Founder note shows here only, never over other screens.
+            com.arthurrios.finova.ui.paywall.FounderNote()
             androidx.compose.foundation.layout.Box {
             DashboardScreen(
                 state.copy(unreadNotifications = unread.count { !it.isRead }),
@@ -722,14 +745,20 @@ fun FinovaNavHost(
         walletRoutes(navController, appContext, ::selectTab)
     }
     }
-    if (currentTab != null) FinovaTabBar(
-        current = currentTab,
-        onSelect = ::selectTab,
-        onAdd = {
-            // Like iOS (nav.onPlus): on another tab the add sheet opens over that tab.
-            if (currentTab == FinovaTab.Home) addRequests++ else addOverTab = true
-        },
-    )
+    // The bar lives outside every screen, but a guide only looks at the screen on top. So its +
+    // belongs to the screen it sits over, or the salary and transaction guides never find it.
+    if (currentTab != null) androidx.compose.runtime.CompositionLocalProvider(
+        com.arthurrios.finova.ui.coachmarks.LocalCoachMarkScreen provides currentEntry,
+    ) {
+        FinovaTabBar(
+            current = currentTab,
+            onSelect = ::selectTab,
+            onAdd = {
+                // Like iOS (nav.onPlus): on another tab the add sheet opens over that tab.
+                if (currentTab == FinovaTab.Home) addRequests++ else addOverTab = true
+            },
+        )
+    }
     if (addOverTab) {
         // The dashboard sits under every tab, so its view model (made by the dashboard) is there.
         val dashboardEntry = androidx.compose.runtime.remember(currentEntry) { runCatching { navController.getBackStackEntry(Routes.DASHBOARD) }.getOrNull() }
@@ -785,6 +814,8 @@ private fun importViewModel(owner: androidx.navigation.NavBackStackEntry, appCon
                 val container = appContext.appContainer
                 com.arthurrios.finova.ui.importer.ImportViewModel(
                     container.importRepository(), container.financeRepository(), container.settings, names, untitled, billPaymentTitle,
+                    // Subscriptions (2.0): a PDF import counts toward the free monthly number.
+                    onApplied = { isPdf -> if (isPdf) container.entitlements.recordPdfImport() },
                 )
             }
         },

@@ -100,6 +100,35 @@ object BudgetFollowsIncome {
         return month <= lastMonth
     }
 
+    /**
+     * What one "Add" writes while the switch is on (Arthur, 2026-12-11): the amount is not typed,
+     * each month gets its income × percent. Port of iOS BudgetsViewModel.followIncomeSave.
+     */
+    data class AddPlan(
+        /** Month → income × percent, only for months with income: nothing is saved as 0. */
+        val amounts: Map<YearMonth, Long>,
+        /** Months in [amounts] that already hold a different budget: the user picks replace or keep. */
+        val conflicts: List<YearMonth>,
+        /** False when the picked (first) month has no income: nothing is saved. */
+        val firstMonthHasIncome: Boolean,
+    )
+
+    /** A month that already holds this same amount is no conflict. */
+    fun addPlan(
+        months: List<YearMonth>,
+        percent: Int,
+        incomeByMonth: Map<YearMonth, Long>,
+        existing: Map<YearMonth, Long>,
+    ): AddPlan {
+        val amounts = linkedMapOf<YearMonth, Long>()
+        for (month in months) {
+            val amount = budget(incomeByMonth[month] ?: 0, percent)
+            if (amount > 0) amounts[month] = amount
+        }
+        val conflicts = amounts.keys.sorted().filter { month -> existing[month]?.let { it != amounts[month] } ?: false }
+        return AddPlan(amounts, conflicts, firstMonthHasIncome = months.firstOrNull()?.let { it in amounts } ?: false)
+    }
+
     /** Turning it on: from this month, or from the first month with income when past months count. */
     fun enabled(settings: Settings, percent: Int, includePastMonths: Boolean, rows: List<Transaction>, currentMonth: YearMonth): Settings {
         val first = incomeByMonth(rows).keys.minOrNull()

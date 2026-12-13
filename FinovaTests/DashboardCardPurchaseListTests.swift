@@ -2,8 +2,8 @@
 //  DashboardCardPurchaseListTests.swift
 //  FinovaTests
 //
-//  The month list does not show credit card purchases: they live in their card's statement, and
-//  the statement row stands for them. Only the Credit Card filter lists them.
+//  The month list shows a card purchase on its own day (`MonthList`, Arthur's rule 2026-12-12), and
+//  the bill row stands for the card on its due day. The Credit Card filter lists the purchases only.
 //
 
 import XCTest
@@ -19,13 +19,11 @@ final class DashboardCardPurchaseListTests: XCTestCase {
       category: .groceries, type: .expense))
   }
 
-  func testTheListHidesCardPurchasesButKeepsTheStatementRow() {
+  func testTheListShowsCardPurchasesAndTheStatementRow() {
     let cell = MonthCarouselCell(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
     cell.transactions = [row(1), row(2, card: 7), row(3, card: 7, statement: true)]
 
-    XCTAssertEqual(cell.transactions.compactMap(\.id), [1, 3], "the purchase is not listed")
-    XCTAssertEqual(cell.monthRows.compactMap(\.id), [1, 2, 3], "it is still there for the card filter")
-    XCTAssertEqual(cell.getDisplayedTransactions().compactMap(\.id), [1, 3])
+    XCTAssertEqual(cell.getDisplayedTransactions().compactMap(\.id), [1, 2, 3])
   }
 
   func testTheCreditCardFilterListsThePurchases() {

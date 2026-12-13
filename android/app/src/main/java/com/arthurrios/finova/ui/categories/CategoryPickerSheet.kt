@@ -36,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.arthurrios.finova.R
+import com.arthurrios.finova.ui.paywall.newCategoryAllowed
 import com.arthurrios.finova.domain.model.CategoryCatalog
 import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.model.TransactionType
@@ -103,6 +104,7 @@ fun CategoryPickerSheet(
     val rows by CategoryCatalog.flow.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     var creating by rememberSaveable { mutableStateOf(false) }
+    val pickerContext = androidx.compose.ui.platform.LocalContext.current
     val context = LocalContext.current
 
     val all = remember(rows, options, selected) {
@@ -140,7 +142,7 @@ fun CategoryPickerSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(role = Role.Button) { creating = true }
+                        .clickable(role = Role.Button) { if (newCategoryAllowed(pickerContext)) creating = true }
                         .padding(horizontal = Spacing.S5, vertical = Spacing.S3),
                 ) {
                     Icon(Icons.Filled.Add, null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(22.dp))

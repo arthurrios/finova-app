@@ -121,6 +121,19 @@ class Input: UIView {
     }
   }
 
+  /// True while the field shows a value the app works out (it cannot be focused or typed in).
+  public private(set) var isReadOnly = false
+
+  /// Locks the field to show a value the app works out. It takes the card's colour, so it reads as
+  /// a value and not as a box to fill.
+  func setReadOnly(_ readOnly: Bool) {
+    isReadOnly = readOnly
+    if readOnly { textField.resignFirstResponder() }
+    textField.isEnabled = !readOnly
+    dynamicLayerBackgroundColor = readOnly ? Colors.gray100 : Defaults.backgroundColor
+    accessibilityTraits = readOnly ? [.staticText, .notEnabled] : []
+  }
+
   func setCentsValue(_ cents: Int) {
     guard type == .currency else { return }
 

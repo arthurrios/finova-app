@@ -34,7 +34,11 @@ final class AllocationChangeNoticeTests: XCTestCase {
             forName: .allocationDataChanged, object: nil, queue: nil) { _ in posts += 1 }
         defer { NotificationCenter.default.removeObserver(token) }
         work()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        // Wait for the main queue to reach a marker queued after the work: the notice is queued
+        // before it, so it has been delivered. A fixed 0.3 s was too short on a busy machine.
+        let drained = XCTestExpectation(description: "main queue")
+        DispatchQueue.main.async { drained.fulfill() }
+        XCTAssertEqual(XCTWaiter().wait(for: [drained], timeout: 30), .completed)
         return posts
     }
 

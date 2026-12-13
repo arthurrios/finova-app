@@ -143,6 +143,7 @@ final class CategoryPickerViewController: UITableViewController, UISearchResults
         tableView.deselectRow(at: indexPath, animated: true)
         switch sections[indexPath.section] {
         case .create:
+            guard Entitlements.shared.requirePlusForNewCategory(from: self) else { return }
             let editor = CategoryEditViewController(mode: .create) { [weak self] category in
                 guard let self else { return }
                 self.onPick(category, true)

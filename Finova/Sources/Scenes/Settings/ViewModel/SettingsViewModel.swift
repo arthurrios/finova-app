@@ -175,6 +175,10 @@ final class SettingsViewModel {
   }
 
   private func notifyCurrencyChange() {
+    // The user's pick becomes the account's currency on every device (a user edit, with a clock).
+    if let uid = UIDUserDefaultsManager.shared.currentUserUID {
+      SyncedSettings.recordCurrencyEdit(AppConfig.currencyCode, uid: uid)
+    }
     logDebug("Posting currencyDidChange notification")
     NotificationCenter.default.post(name: .currencyDidChange, object: nil)
   }
@@ -248,12 +252,28 @@ final class SettingsViewModel {
     try GroupCloudKitService.shared.prepareForAccountDeletion(account: account)
   }
 
+  /// Deletes the account's own sync space in iCloud and Google Drive. Replaceable for tests.
+  var eraseCloudCopy: (String, @escaping (CloudEraseResult) -> Void) -> Void = { account, done in
+    // Every build (Debug, TestFlight, App Store): sync runs in all of them since 2.0. Never put a
+    // build condition here: a Release build that skipped this would keep the cloud copy after an
+    // account delete, and nobody would see it (ReleaseEraseWiringTests checks this).
+    SyncController.shared.eraseCloudCopy(account: account, done: done)
+  }
+
+  /// Signs out after the delete. Replaceable: tests run without Firebase.
+  var signOutAfterDeletion: () -> Void = { AuthenticationManager.shared.signOut() }
+
+  /// The login whose cloud copy is being deleted (the Firebase account is already gone).
+  private var accountBeingDeleted: String?
+
   func deleteAccount() {
+    // Read before Firebase signs the user out: the cloud space is named after this uid.
+    let uid = UIDUserDefaultsManager.shared.currentUserUID
     delegate?.shouldShowLoading(true, message: "settings.delete.account.processing".localized)
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       guard let self else { return }
       do {
-        if let uid = UIDUserDefaultsManager.shared.currentUserUID { try self.prepareGroupsForDeletion(uid) }
+        if let uid { try self.prepareGroupsForDeletion(uid) }
       } catch {
         DispatchQueue.main.async {
           self.delegate?.shouldShowLoading(false, message: nil)
@@ -262,26 +282,88 @@ final class SettingsViewModel {
         }
         return
       }
-      DispatchQueue.main.async { self.deleteAuthAccountAfterGroups() }
+      DispatchQueue.main.async { self.deleteAuthAccountAfterGroups(uid) }
     }
   }
 
-  private func deleteAuthAccountAfterGroups() {
+  private func deleteAuthAccountAfterGroups(_ uid: String?) {
     // The account goes first; this device's copy of its data only once that has worked (see
     // `handleSuccessfulAccountDeletion`). Clearing it up front meant any refusal (a
     // `requiresRecentLogin`, which is common, or no network) left the account in place with its
-    // data already gone. Cancelling the re-authentication prompt did the same.
+    // data already gone. Cancelling the re-authentication prompt did the same. The cloud copy
+    // also waits for the account: a refusal leaves it whole.
     deleteAuthAccount { [weak self] error in
       DispatchQueue.main.async {
         self?.delegate?.shouldShowLoading(false, message: nil)
 
         if let error = error {
           self?.handleAccountDeletionError(error)
+        } else if let uid {
+          self?.accountBeingDeleted = uid
+          self?.eraseCloudThenFinish()
         } else {
           self?.handleSuccessfulAccountDeletion()
         }
       }
     }
+  }
+
+  /// "Try again" after the cloud copy could not be deleted.
+  func retryCloudErase() {
+    eraseCloudThenFinish()
+  }
+
+  /// "Delete it myself": the user was shown the steps. The app also retries at the next launch.
+  func finishWithoutCloudErase() {
+    handleSuccessfulAccountDeletion()
+  }
+
+  private func eraseCloudThenFinish() {
+    guard let uid = accountBeingDeleted else {
+      handleSuccessfulAccountDeletion()
+      return
+    }
+    delegate?.shouldShowLoading(true, message: "settings.delete.account.cloud.processing".localized)
+    eraseCloudCopy(uid) { [weak self] result in
+      guard let self else { return }
+      self.delegate?.shouldShowLoading(false, message: nil)
+      if result.succeeded {
+        self.handleSuccessfulAccountDeletion()
+      } else {
+        // Never pretend it worked: say which cloud still holds data and why.
+        self.delegate?.didFailCloudErase(
+          title: "settings.delete.account.cloud.failed.title".localized,
+          message: Self.cloudFailureMessage(result),
+          manualSteps: Self.manualSteps(for: result))
+      }
+    }
+  }
+
+  static func cloudFailureMessage(_ result: CloudEraseResult) -> String {
+    let lines = SyncPlace.allCases.compactMap { place -> String? in
+      guard let problem = result.failed[place] else { return nil }
+      switch problem {
+      case .offline:
+        return String(format: "settings.delete.account.cloud.reason.offline".localized, place.displayName)
+      case .signedOut:
+        return place == .icloud
+          ? "settings.delete.account.cloud.reason.icloudSignedOut".localized
+          : "settings.delete.account.cloud.reason.driveSignedOut".localized
+      case .otherAccount:
+        return String(format: "settings.delete.account.cloud.reason.otherAccount".localized, place.displayName)
+      case .failed:
+        return String(format: "settings.delete.account.cloud.reason.failed".localized, place.displayName)
+      }
+    }
+    return (["settings.delete.account.cloud.failed.message".localized] + lines).joined(separator: "\n\n")
+  }
+
+  static func manualSteps(for result: CloudEraseResult) -> String {
+    var lines: [String] = []
+    if result.failed[.icloud] != nil { lines.append("settings.delete.account.cloud.manual.icloud".localized) }
+    if result.failed[.drive] != nil { lines.append("settings.delete.account.cloud.manual.drive".localized) }
+    lines.append("settings.delete.account.cloud.manual.later".localized)
+    return lines.joined(separator: "\n\n")
   }
 
   private func clearCurrentUserDataForDeletion() {
@@ -318,8 +400,9 @@ final class SettingsViewModel {
     clearCurrentUserDataForDeletion()
 
     // Sign out from authentication systems
-    AuthenticationManager.shared.signOut()
+    signOutAfterDeletion()
 
+    accountBeingDeleted = nil
     delegate?.didCompleteAccountDeletion()
   }
 
