@@ -229,4 +229,72 @@ final class GroupPersonalCopyTests: XCTestCase {
             """, [group])
         XCTAssertFalse(stamped.isEmpty)
     }
+
+    /// A dollar salary split to a dollar wallet, plus a plain transfer: the group shows what the
+    /// personal list shows, with the same balance and the same spending.
+    func testSplitIncomeAndWalletTransfersCopyLikeThePersonalList() throws {
+        let savedUid = UIDUserDefaultsManager.shared.currentUserUID
+        UIDUserDefaultsManager.shared.currentUserUID = me
+        let suite = "copy-wallet-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            UIDUserDefaultsManager.shared.currentUserUID = savedUid
+            defaults.removePersistentDomain(forName: suite)
+            TransactionRepository.invalidateCache()
+        }
+        let me = self.me
+        let wallets = WalletService(db: db, mainCurrency: { "BRL" }, user: { me }, defaults: defaults)
+        let usd = try wallets.createWallet(name: "BTG", currency: "USD", openingBalanceMinor: 0)
+        let now = Date()
+        TransactionRepository.invalidateCache()
+        try TransactionRepository(db: db, scope: LedgerScope(groupId: nil, localUid: me)).insertTransaction(
+            TransactionModel(title: "Salary", category: TransactionCategory.salary.key, amount: 2_800_000,
+                             type: "income", dateTimestamp: Int(now.timeIntervalSince1970),
+                             budgetMonthDate: month))
+        let salary = try XCTUnwrap(db.fetchSingleInt("SELECT MAX(id) FROM Transactions;"))
+        XCTAssertTrue(db.runStatement(
+            "UPDATE Transactions SET fx_currency = 'USD', fx_amount = 500000 WHERE id = ?;", [salary]))
+        try wallets.saveSplit(incomeId: salary,
+                              parts: [IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 200_000)])
+        _ = try wallets.transfer(from: .main, to: .wallet(usd.uuid), sentMinor: 100_000,
+                                 receivedMinor: 18_000, date: now)
+        _ = insertTx("market", uuid: "p-market")
+        let walletBalance = wallets.balance(walletUuid: usd.uuid)
+
+        _ = try GroupPersonalCopy.copyRows(groupId: group, account: me, db: db)
+
+        let personal = LedgerScope(groupId: nil, localUid: me)
+        let shared = LedgerScope(groupId: group, localUid: me)
+        let rows = db.queryRows("""
+            SELECT type, amount, fx_amount FROM Transactions WHERE shared_group_id = ? ORDER BY amount;
+            """, [group])
+        XCTAssertEqual(rows.compactMap { $0["amount"] as? Int }, [1_000, 100_000, 1_680_000],
+                       "the split part is inside the salary, not a second row")
+        XCTAssertEqual(rows.last?["fx_amount"] as? Int, 300_000, "US$ 5.000 less the US$ 2.000 sent")
+
+        func figures(_ scope: LedgerScope) -> (balance: Int, used: Int) {
+            TransactionRepository.invalidateCache()
+            let ledger = TransactionLedgerService(
+                transactionRepo: TransactionRepository(db: db, scope: scope), statementUserId: { nil })
+            return (ledger.balanceAsOf(), ledger.calculateMonthlyData(for: 0...0).first?.usedValue ?? -1)
+        }
+        XCTAssertEqual(figures(shared).balance, figures(personal).balance)
+        XCTAssertEqual(figures(personal).used, 1_000)
+        XCTAssertEqual(figures(shared).used, 1_000, "a transfer is not spending in the group either")
+
+        let follows = BudgetFollowsIncomeService(
+            defaults: defaults, transactionRepo: TransactionRepository(db: db, scope: personal), db: db,
+            userKey: { me })
+        XCTAssertEqual(follows.walletTransfersOutByMonth()[month], 1_220_000,
+                       "the group copy does not leave the personal income twice")
+
+        // Deleting the copied transfer in the group does not touch the owner's wallet.
+        TransactionRepository.invalidateCache()
+        let groupRepo = TransactionRepository(db: db, scope: shared)
+        let copy = try XCTUnwrap(db.queryRows(
+            "SELECT id FROM Transactions WHERE shared_group_id = ? AND amount = 100000;", [group])
+            .first?["id"] as? Int)
+        try groupRepo.delete(id: copy)
+        XCTAssertEqual(wallets.balance(walletUuid: usd.uuid), walletBalance)
+    }
 }

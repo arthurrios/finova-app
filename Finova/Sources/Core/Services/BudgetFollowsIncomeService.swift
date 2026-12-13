@@ -274,14 +274,16 @@ final class BudgetFollowsIncomeService {
             .filter { Self.isCountedIncome($0, excludedIds: excluded) }
     }
 
-    /// Reais sent to wallets per budget month (the main legs of main→wallet transfers).
+    /// Reais sent to wallets per budget month (the main legs of main→wallet transfers), in the
+    /// space on screen: a group's copied transfers never count against the personal income.
     func walletTransfersOutByMonth() -> [Int: Int] {
         db.queryRows("""
             SELECT budget_month_date AS month, SUM(amount) AS total FROM Transactions
              WHERE wallet_transfer_uuid IS NOT NULL AND type = 'expense'
                AND (is_deleted IS NULL OR is_deleted = 0)
+               AND IFNULL(shared_group_id, '') = ?
              GROUP BY budget_month_date;
-            """, []).reduce(into: [:]) { out, row in
+            """, [transactionRepo.scope.groupId ?? ""]).reduce(into: [:]) { out, row in
             if let m = row["month"] as? Int, let t = row["total"] as? Int { out[m] = t }
         }
     }

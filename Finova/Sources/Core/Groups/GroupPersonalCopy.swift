@@ -7,7 +7,10 @@
 //  personal rows do not change, and later personal edits do not reach the group. Every copy gets a
 //  new uuid, so the sync triggers send it to the group like any new row.
 //
-//  Not copied: wallets and other currencies (a group has none). The balance is matched by setting
+//  Not copied: wallets and other currencies (a group has none). Money the owner moved to a wallet
+//  still left the main account, so the group shows it the way the personal list does: a split part
+//  stays inside its income (the income is copied as what was left of it), and any other transfer is
+//  a transfer row, not spending. The balance is matched by setting
 //  the group's own adjusted balance, so no made-up income or expense appears.
 //
 
@@ -86,9 +89,38 @@ enum GroupPersonalCopy {
         let cards = try copy("CreditCards", groupId: groupId, account: account, db: db, includingDeleted: true)
         let statements = try copy("CreditCardStatements", groupId: groupId, account: account, db: db,
                                   includingDeleted: true, requiring: ("credit_card_id", cards))
+        // The main-account side of each wallet transfer, and the income it is a part of, if any.
+        let legs = db.queryRows("""
+            SELECT t.id AS id, t.amount AS main, i.id AS income, e.split_source_minor AS source
+              FROM Transactions t
+              LEFT JOIN WalletEntries e ON e.transfer_uuid = t.wallet_transfer_uuid AND e.is_deleted = 0
+              LEFT JOIN Transactions i ON i.id = e.split_of_tx_id AND i.shared_group_id IS NULL
+                   AND i.user_id = t.user_id AND (i.is_deleted IS NULL OR i.is_deleted = 0)
+             WHERE t.shared_group_id IS NULL AND t.user_id = ? AND t.wallet_transfer_uuid IS NOT NULL
+               AND (t.is_deleted IS NULL OR t.is_deleted = 0);
+            """, [account])
+        let splitLegs = legs.filter { $0["income"] as? Int != nil }
         // Deleted rows come too (still deleted): they tell the series maker not to make them again.
         let transactions = try copy("Transactions", groupId: groupId, account: account, db: db,
-                                    includingDeleted: true)
+                                    includingDeleted: true,
+                                    excluding: Set(splitLegs.compactMap { $0["id"] as? Int }))
+        // A split part stays inside its income, as the personal list shows it.
+        for leg in splitLegs {
+            guard let income = (leg["income"] as? Int).flatMap({ transactions[$0] }) else { continue }
+            guard db.runStatement("""
+                UPDATE Transactions SET amount = MAX(0, amount - ?), fx_amount = MAX(0, fx_amount - ?)
+                 WHERE rowid = ?;
+                """, [leg["main"] as? Int ?? 0, leg["source"] as? Int ?? 0, income])
+            else { throw Failure.writeFailed("Transactions") }
+        }
+        // Any other transfer keeps the mark that says "not spending", with an id of its own: the
+        // personal one would make a delete in the group also delete the owner's wallet entry.
+        for leg in legs where leg["income"] as? Int == nil {
+            guard let id = (leg["id"] as? Int).flatMap({ transactions[$0] }) else { continue }
+            guard db.runStatement("UPDATE Transactions SET wallet_transfer_uuid = ? WHERE rowid = ?;",
+                                  [UUID().uuidString, id])
+            else { throw Failure.writeFailed("Transactions") }
+        }
         let budgets = try copy("Budgets", groupId: groupId, account: account, db: db, includingDeleted: true,
                                skipping: "g.month_date = s.month_date")
         let allocations = try copy("BudgetAllocations", groupId: groupId, account: account, db: db,
@@ -137,6 +169,7 @@ enum GroupPersonalCopy {
     private static func copy(_ table: String, groupId: String, account: String, db: DBHelper,
                              includingDeleted: Bool = false,
                              requiring: (column: String, map: [Int: Int])? = nil,
+                             excluding: Set<Int> = [],
                              skipping: String? = nil) throws -> [Int: Int] {
         let columns = db.queryRows("PRAGMA table_info(\(table));", []).compactMap { $0["name"] as? String }
         let replaced = ["id", "uuid", "shared_group_id", "user_id", "created_by_uid",
@@ -154,7 +187,7 @@ enum GroupPersonalCopy {
         let source = db.queryRows("SELECT s.rowid AS id FROM \(table) s WHERE \(filter);",
                                   skipping == nil ? [account] : [account, groupId])
         var map: [Int: Int] = [:]
-        for oldId in source.compactMap({ $0["id"] as? Int }) {
+        for oldId in source.compactMap({ $0["id"] as? Int }) where !excluding.contains(oldId) {
             var overrides: [(String, Any?)] = [("uuid", UUID().uuidString), ("shared_group_id", groupId),
                                                ("user_id", account)]
             if columns.contains("created_by_uid") { overrides.append(("created_by_uid", account)) }
