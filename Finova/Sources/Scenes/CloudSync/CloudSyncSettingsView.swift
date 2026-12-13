@@ -14,6 +14,10 @@ protocol CloudSyncSettingsViewDelegate: AnyObject {
     func didTapCloudAction(_ place: SyncPlace)
     func didTapSyncNow()
     func didTapStartFresh()
+    /// The "Sync needs Nituva Plus" note: open the paywall.
+    func didTapGetPlus()
+    /// The note's free one-time download of the cloud copy (restore is never paywalled).
+    func didTapRestoreCopy()
 }
 
 final class CloudSyncSettingsView: UIView, KeepsScrollAreaFullWidth {
@@ -81,6 +85,13 @@ final class CloudSyncSettingsView: UIView, KeepsScrollAreaFullWidth {
     }()
 
     private let introLabel = makeFootnote("cloudSync.intro".localized)
+    private lazy var plusNoticeCard: PlusNoticeCard = {
+        let card = PlusNoticeCard()
+        card.isHidden = true
+        card.onGetPlus = { [weak self] in self?.delegate?.didTapGetPlus() }
+        card.onRestore = { [weak self] in self?.delegate?.didTapRestoreCopy() }
+        return card
+    }()
     private let cloudsHeaderView = makeSectionHeader("cloudSync.section.clouds".localized)
     private var cards: [SyncPlace: CloudCard] = [:]
     private let footerLabel = makeFootnote("cloudSync.footer".localized)
@@ -126,6 +137,7 @@ final class CloudSyncSettingsView: UIView, KeepsScrollAreaFullWidth {
         headerItemsView.addSubview(headerTitleLabel)
 
         contentStackView.addArrangedSubview(introLabel)
+        contentStackView.addArrangedSubview(plusNoticeCard)
         contentStackView.addArrangedSubview(cloudsHeaderView)
         for place in SyncPlace.allCases {
             let card = CloudCard(place: place)
@@ -205,6 +217,12 @@ final class CloudSyncSettingsView: UIView, KeepsScrollAreaFullWidth {
         syncNowButton.alpha = canSyncNow || isSyncing ? 1 : 0.5
         if isSyncing { syncNowButton.startLoading() } else { syncNowButton.stopLoading() }
         startFreshButton.isEnabled = !isSyncing
+    }
+
+    /// nil hides the "Sync needs Nituva Plus" note.
+    func updatePlusNotice(_ notice: CloudSyncPlusNotice?) {
+        if let notice { plusNoticeCard.apply(notice) }
+        plusNoticeCard.isHidden = notice == nil
     }
 
     // MARK: - Actions
@@ -350,4 +368,69 @@ private final class CloudCard: UIView {
     }
 
     @objc private func actionTapped() { onAction?() }
+}
+
+/// "Sync is part of Nituva Plus" / "Sync is paused": plain words, a button to the paywall, and the
+/// free one-time download of the cloud copy (plan 5f).
+private final class PlusNoticeCard: UIView {
+    var onGetPlus: (() -> Void)?
+    var onRestore: (() -> Void)?
+    private let titleLabel = UILabel()
+    private let bodyLabel = UILabel()
+    private lazy var plusButton: Button = {
+        let button = Button(label: "cloudSync.plus.button".localized)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.addTarget(self, action: #selector(plusTapped), for: .touchUpInside)
+        button.accessibilityIdentifier = "cloudSyncGetPlus"
+        return button
+    }()
+    private let restoreButton = UIButton(type: .system)
+
+    init() {
+        super.init(frame: .zero)
+        backgroundColor = Colors.gray100
+        layer.cornerRadius = CornerRadius.large
+        translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.font = Fonts.titleSM.font
+        titleLabel.textColor = Colors.gray700
+        titleLabel.numberOfLines = 0
+        titleLabel.accessibilityTraits = .header
+        bodyLabel.font = Fonts.textXS.font
+        bodyLabel.textColor = Colors.gray600
+        bodyLabel.numberOfLines = 0
+
+        restoreButton.setTitle("cloudSync.plus.restore".localized, for: .normal)
+        restoreButton.titleLabel?.font = Fonts.buttonSM.font
+        restoreButton.titleLabel?.numberOfLines = 0
+        restoreButton.tintColor = Colors.mainMagenta
+        restoreButton.addTarget(self, action: #selector(restoreTapped), for: .touchUpInside)
+        restoreButton.accessibilityIdentifier = "cloudSyncRestoreCopy"
+
+        let stack = UIStackView(arrangedSubviews: [titleLabel, bodyLabel, plusButton, restoreButton])
+        stack.axis = .vertical
+        stack.spacing = Metrics.spacing2
+        stack.setCustomSpacing(Metrics.spacing4, after: bodyLabel)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: Metrics.spacing4),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing4),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Metrics.spacing3),
+            plusButton.heightAnchor.constraint(equalToConstant: Metrics.buttonHeight),
+            restoreButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func apply(_ notice: CloudSyncPlusNotice) {
+        titleLabel.text = notice.title
+        bodyLabel.text = notice.body
+        restoreButton.isHidden = !notice.offersRestore
+    }
+
+    @objc private func plusTapped() { onGetPlus?() }
+    @objc private func restoreTapped() { onRestore?() }
 }

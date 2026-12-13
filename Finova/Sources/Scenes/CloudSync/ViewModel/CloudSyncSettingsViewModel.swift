@@ -20,6 +20,12 @@ protocol CloudSyncService: AnyObject {
     func connect(_ place: SyncPlace, done: @escaping (Bool, String) -> Void)
     func disconnect(_ place: SyncPlace, done: @escaping (Bool, String) -> Void)
     func syncNow(done: @escaping (Bool, String) -> Void)
+    /// Ongoing sync may run (Nituva Plus, `SyncPlusGate`). False: a cloud downloads once, then pauses.
+    var plusAllowsSync: Bool { get }
+}
+
+extension CloudSyncService {
+    var plusAllowsSync: Bool { true }
 }
 
 extension SyncController: CloudSyncService {
@@ -43,9 +49,41 @@ struct CloudSyncRow: Equatable {
     var actionTitle: String { connected ? "cloudSync.disconnect".localized : "cloudSync.connect".localized }
 }
 
+/// The note at the top of Settings → Sync when sync needs Nituva Plus (plan 5f).
+struct CloudSyncPlusNotice: Equatable {
+    enum Kind: Equatable {
+        /// No cloud connected: sync is a Plus feature; a one-time download stays free.
+        case needsPlus
+        /// A cloud is connected but Plus is gone: paused, nothing deleted.
+        case paused
+    }
+    let kind: Kind
+    /// "Download my copy from the cloud" shows while a cloud is not connected yet.
+    let offersRestore: Bool
+
+    var title: String {
+        kind == .paused ? "cloudSync.plus.paused.title".localized : "cloudSync.plus.needs.title".localized
+    }
+    var body: String {
+        kind == .paused ? "cloudSync.plus.paused.body".localized : "cloudSync.plus.needs.body".localized
+    }
+
+    static func make(plusAllowed: Bool, connected: [SyncPlace]) -> CloudSyncPlusNotice? {
+        guard !plusAllowed else { return nil }
+        return CloudSyncPlusNotice(kind: connected.isEmpty ? .needsPlus : .paused,
+                                   offersRestore: connected.count < SyncPlace.allCases.count)
+    }
+}
+
 protocol CloudSyncSettingsViewModelDelegate: AnyObject {
     func didUpdate(rows: [CloudSyncRow], canSyncNow: Bool, isSyncing: Bool)
     func didFail(_ message: String)
+    /// nil hides the note.
+    func didUpdatePlusNotice(_ notice: CloudSyncPlusNotice?)
+}
+
+extension CloudSyncSettingsViewModelDelegate {
+    func didUpdatePlusNotice(_ notice: CloudSyncPlusNotice?) {}
 }
 
 final class CloudSyncSettingsViewModel {
@@ -67,7 +105,7 @@ final class CloudSyncSettingsViewModel {
     func load() {
         if observers.isEmpty {
             // Both arrive on the main thread; neither reads through the sync queue.
-            observers = [Notification.Name.syncStatusChanged, .syncActivityBoardChanged].map { name in
+            observers = [Notification.Name.syncStatusChanged, .syncActivityBoardChanged, Entitlements.didChange].map { name in
                 NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) {
                     [weak self] _ in self?.refresh()
                 }
@@ -77,9 +115,13 @@ final class CloudSyncSettingsViewModel {
     }
 
     func refresh() {
-        let rows = Self.rows(connected: service.connectedPlaces, health: service.cloudHealth,
-                             board: service.activityBoard, driveEmail: service.driveAccountEmail, now: now())
+        let plusAllowed = service.plusAllowsSync
+        let connected = service.connectedPlaces
+        let rows = Self.rows(connected: connected, health: service.cloudHealth,
+                             board: service.activityBoard, driveEmail: service.driveAccountEmail, now: now(),
+                             plusAllowed: plusAllowed)
         let running = syncing || rows.contains(where: \.isRunning)
+        delegate?.didUpdatePlusNotice(CloudSyncPlusNotice.make(plusAllowed: plusAllowed, connected: connected))
         delegate?.didUpdate(rows: rows, canSyncNow: rows.contains(where: \.connected) && !running, isSyncing: running)
     }
 
@@ -116,7 +158,8 @@ final class CloudSyncSettingsViewModel {
     // MARK: - Rows (pure)
 
     static func rows(connected: [SyncPlace], health: [SyncPlace: SyncCloudHealth],
-                     board: SyncActivityBoard = SyncActivityBoard(), driveEmail: String?, now: Date) -> [CloudSyncRow] {
+                     board: SyncActivityBoard = SyncActivityBoard(), driveEmail: String?, now: Date,
+                     plusAllowed: Bool = true) -> [CloudSyncRow] {
         SyncPlace.allCases.map { place in
             let isOn = connected.contains(place)
             let entry = health[place] ?? SyncCloudHealth()
@@ -138,6 +181,9 @@ final class CloudSyncSettingsViewModel {
                 running = true
             } else if entry.running {
                 status = "cloudSync.status.syncing".localized
+            } else if !plusAllowed, entry.problem == nil {
+                // No Plus: this cloud is paused (after its free first download). A problem still shows.
+                status = "cloudSync.status.pausedPlus".localized
             } else if let issue = entry.problem {
                 status = issue.message(place: place)
                 // Apple's or Google's own words under the plain line (plan rule R6): a screenshot of

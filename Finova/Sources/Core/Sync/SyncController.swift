@@ -36,7 +36,9 @@ final class SyncController {
 
     enum Status: String {
         case off, idle, working, paused, error, needsConfirmation, accountMismatch, iCloudOff, notTestLogin, signedOut,
-             needsJoinChoice, accountDeleted
+             needsJoinChoice, accountDeleted,
+             /// No Nituva Plus: sync is paused (SyncPlusGate). Local data and the cloud copy stay.
+             needsPlus
     }
 
     /// True only while the app shows a signed-in screen. A Firebase session survives on the device
@@ -68,6 +70,10 @@ final class SyncController {
     /// `allow-real-account` debug command (Arthur's first real-account test, 2026-12-11). Wipe, seed
     /// and edit commands stay test-login only.
     private let realAccountOptInKey = "debug.cloudSync.realAccountUid"
+    /// Debug only (`plus-gate on`): test logins obey the Plus gate too, to try it.
+    private let enforcePlusKey = "debug.cloudSync.enforcePlus"
+    /// The gate's last answer, to start sync again when Plus comes back. Sync queue only.
+    private var lastPlusAllowed: Bool?
     private let sessionWasOpenKey = "debug.cloudSync.sessionWasOpen"
     /// The app came to the front in this launch while no signed-in screen showed (splash waiting
     /// for Face ID, the login). A resume task must not run then. Guarded by `sessionLock`.
@@ -229,6 +235,10 @@ final class SyncController {
         ) { [weak self] _ in
             self?.syncBeforeSuspend()
         }
+        // Plus came back (purchase, restore, a valid "plus until"): sync starts again by itself.
+        NotificationCenter.default.addObserver(forName: Entitlements.didChange, object: nil, queue: nil) {
+            [weak self] _ in self?.plusMayHaveChanged()
+        }
         // Silent pushes need a device token even when the user said no to alerts.
         DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() }
         requestSync(reason: "launch", delay: 2)
@@ -337,6 +347,34 @@ final class SyncController {
         }
     }
 
+    // MARK: - Plus gate (sync is part of Nituva Plus, plan 5f)
+
+    /// Ongoing sync may run for the signed-in login. Without it a cloud may still download once
+    /// (restore), then pauses. Debug builds keep test logins syncing. Any thread.
+    var plusAllowsSync: Bool {
+        #if DEBUG
+        let debugTestLogin = testAccount() != nil
+        #else
+        let debugTestLogin = false
+        #endif
+        return SyncPlusGate.allows(canSync: Entitlements.shared.canSync, isDebugTestLogin: debugTestLogin,
+                                   enforceInDebug: defaults.bool(forKey: enforcePlusKey))
+    }
+
+    private func plusMayHaveChanged() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let allowed = self.plusAllowsSync
+            let before = self.lastPlusAllowed ?? allowed
+            self.lastPlusAllowed = allowed
+            if SyncPlusGate.resumes(before: before, after: allowed) {
+                logInfo("[Sync] Plus is back: sync starts again")
+                self.requestSync(reason: "plus", delay: 1)
+            }
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .syncStatusChanged, object: nil) }
+        }
+    }
+
     // MARK: - Run
 
     /// The account sync runs for: a test login, or the one real login opted in on this device.
@@ -402,6 +440,20 @@ final class SyncController {
             return
         }
         let db = DBHelper.shared
+        // Sync is part of Nituva Plus. Without it, a cloud downloads once (restore) and then pauses:
+        // no call to the cloud, nothing deleted here or there, unsent changes wait for Plus.
+        let plusAllowed = plusAllowsSync
+        lastPlusAllowed = plusAllowed
+        func plusMode(_ place: SyncPlace) -> SyncPlusGate.Mode {
+            SyncPlusGate.mode(canSync: plusAllowed,
+                              firstPullDone: DatabaseSyncStore(db: db, account: account, place: place).firstPullDone)
+        }
+        let modes = Dictionary(uniqueKeysWithValues: targets.map { ($0, plusMode($0)) })
+        if modes.values.allSatisfy({ $0 == .paused }) {
+            status = .needsPlus
+            lastError = nil
+            return
+        }
         let userStarted = Self.userStartedReasons.contains(reason)
         let runner = backgroundRunner
         var skippedByStop = false
@@ -409,10 +461,12 @@ final class SyncController {
             // Unsent changes, an unfinished first download, or a cloud this run did not reach
             // because iOS asked it to stop: a later run (resume task) has work to do. A cloud that
             // only waits for its retry time does not count: it has nothing to send, and a resume
-            // task would skip it again; the next app run or poll reaches it.
+            // task would skip it again; the next app run or poll reaches it. A paused cloud (no
+            // Plus) does not count either: its changes wait for Plus, not for a run.
             lastOutcome.workLeft = isEnabled && !isPaused && (skippedByStop || places.contains { place in
                 let store = DatabaseSyncStore(db: db, account: account, place: place)
-                return !store.firstPullDone || store.dirtyFieldCount() > 0
+                return SyncPlusGate.workLeft(mode: plusMode(place), firstPullDone: store.firstPullDone,
+                                             unsentFields: store.dirtyFieldCount())
             })
         }
         status = .working
@@ -443,6 +497,7 @@ final class SyncController {
         // A cloud that failed waits for its own retry time; "Sync now" does not wait.
         let now = Date()
         let runList = targets.filter { place in
+            if modes[place] == .paused { return false }
             guard !userStarted, let entry = health[place], entry.isWaiting(now: now) else { return true }
             logInfo("[Sync] \(place.displayName) waits until \(entry.retryAt.map { "\($0)" } ?? "?") (\(entry.problem?.code ?? "?"))")
             return false
@@ -463,7 +518,8 @@ final class SyncController {
             // iOS asked the background run to stop: the next cloud waits for the resume task.
             if runner.shouldStop { lastOutcome.stoppedEarly = true; skippedByStop = true; break }
             let result = runPlace(place, account: account, reason: reason, userStarted: userStarted,
-                                  multi: targets.count > 1, confirmDeletes: confirmDeletes, toast: passToast)
+                                  multi: targets.count > 1, confirmDeletes: confirmDeletes, toast: passToast,
+                                  pullOnly: modes[place] == .restoreOnly)
             results.append((place, result.status, result.error))
             if let report = result.report { lastReports.append(report) }
             if result.status == .accountDeleted { break }
@@ -472,7 +528,7 @@ final class SyncController {
         if let combined = Self.combine(lastReports) { lastReport = combined }
         let failed = results.filter { $0.status != .idle }
         if failed.isEmpty {
-            status = .idle
+            status = plusAllowed ? .idle : .needsPlus
             lastError = nil
         } else {
             status = failed[0].status
@@ -500,7 +556,8 @@ final class SyncController {
 
     /// One cloud's run. Never throws: a failure is recorded on that cloud only.
     private func runPlace(_ place: SyncPlace, account: String, reason: String, userStarted: Bool, multi: Bool,
-                          confirmDeletes: Bool, toast: SyncPassToast) -> (status: Status, error: String?, report: SyncRunReport?) {
+                          confirmDeletes: Bool, toast: SyncPassToast,
+                          pullOnly: Bool = false) -> (status: Status, error: String?, report: SyncRunReport?) {
         let db = DBHelper.shared
         let cloud = currentCloud(place, account: account)
         let runner = backgroundRunner
@@ -647,6 +704,7 @@ final class SyncController {
             var options = SyncRunOptions()
             options.confirmDeletes = confirmDeletes
             options.shouldStop = { runner.shouldStop }
+            options.pullOnly = pullOnly
             let report = try session.run(options)
             let stamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
             runLog.append("\(stamp) \(reason) \(place.rawValue): pulled \(report.pulledChanges), sent \(report.pushedChanges), own back \(report.ownUploadsReceived), rows changed here \(Dictionary(grouping: report.changed, by: \.table).mapValues(\.count).sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))")
@@ -672,7 +730,7 @@ final class SyncController {
                 updateHealth(place) { $0.succeeded(at: Date()) }
                 // This device started the space fresh and every row is there now: the other
                 // devices may take the copy.
-                if report.status == .ok, !freshHooks.neverReady {
+                if report.status == .ok, !pullOnly, !freshHooks.neverReady {
                     do {
                         if try FreshStart.markReadyIfComplete(cloud: cloud, store: store, deviceId: db.syncDeviceId) {
                             logInfo("[Sync] \(cloud.placeName) fresh copy complete; other devices may take it")
@@ -793,6 +851,8 @@ final class SyncController {
             freshHooks = hooks
             func finish(_ ok: Bool, _ lines: [String]) -> (Bool, [String]) { (ok, lines) }
             guard let account = self.syncAccount() else { return finish(false, ["Sign in first."]) }
+            // It sends this device's data: ongoing sync, so Plus (the screen shows the paywall first).
+            guard self.plusAllowsSync else { return finish(false, ["cloudSync.plus.paused.title".localized]) }
             let db = DBHelper.shared
             do {
                 try DatabaseSyncStore(db: db, account: account).takeBackup(reason: "pre-start-fresh")
@@ -872,7 +932,8 @@ final class SyncController {
             self.pendingRun = nil
             self.runNow(reason: "connect")
             let message = self.lastError ?? self.status.rawValue
-            DispatchQueue.main.async { done(self.status == .idle, message) }
+            let ok = self.status == .idle || self.status == .needsPlus
+            DispatchQueue.main.async { done(ok, message) }
         }
     }
 
@@ -911,7 +972,8 @@ final class SyncController {
             self.pendingRun = nil
             self.runNow(reason: "sync now")
             let message = self.lastError ?? self.status.rawValue
-            DispatchQueue.main.async { done(self.status == .idle, message) }
+            let ok = self.status == .idle || self.status == .needsPlus
+            DispatchQueue.main.async { done(ok, message) }
         }
     }
 
@@ -1147,6 +1209,11 @@ final class SyncController {
             defaults.set(true, forKey: pausedKey)
             status = .paused
             return (true, "paused")
+        case "plus-gate":
+            // plus-gate?on=1|0 — Debug: test logins obey the Plus gate (to try it), or skip it (default).
+            defaults.set(args["on"] == "1", forKey: enforcePlusKey)
+            plusMayHaveChanged()
+            return (true, "plus gate \(args["on"] == "1" ? "on" : "off") for test logins, sync allowed: \(plusAllowsSync)")
         case "resume":
             defaults.set(false, forKey: pausedKey)
             runNow(reason: "resume")
