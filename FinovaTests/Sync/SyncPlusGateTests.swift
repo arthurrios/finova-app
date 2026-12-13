@@ -188,4 +188,101 @@ final class SyncPlusGateTests: XCTestCase {
         // After the restore, the phone is paused like any Free device.
         XCTAssertNil(try fresh.sync(cloud, canSync: false))
     }
+
+    // MARK: - "Plus until" record on Drive (SyncPlusRecord)
+
+    private func plusFiles(_ folder: FakeDriveFolder) -> [DriveFile] {
+        folder.files.filter { $0.appProperties?["kind"] == "plus" }
+    }
+
+    private func drive(_ folder: FakeDriveFolder, _ device: String) -> DriveSyncCloud {
+        DriveSyncCloud(api: folder, space: account, device: device)
+    }
+
+    func testAPhoneWithPlusWritesTheRecord() throws {
+        let folder = FakeDriveFolder()
+        let end = now.addingTimeInterval(30 * 24 * 3600)
+        XCTAssertEqual(try drive(folder, "iphone").refreshPlusRecord(wanted: end), end)
+        let files = plusFiles(folder)
+        XCTAssertEqual(files.count, 1)
+        XCTAssertEqual(files.first?.appProperties?["device"], "iphone")
+        XCTAssertEqual(SyncPlusRecord.decode(files.first?.appProperties?["until"]), end)
+
+        // Lifetime and Founders: a clear "no end".
+        let founder = FakeDriveFolder()
+        XCTAssertEqual(try drive(founder, "iphone").refreshPlusRecord(wanted: SyncPlusRecord.noEnd), SyncPlusRecord.noEnd)
+        XCTAssertEqual(plusFiles(founder).first?.appProperties?["until"], "never")
+    }
+
+    func testTheRecordIsWrittenAgainOnlyWhenItChanges() throws {
+        let folder = FakeDriveFolder()
+        let cloud = drive(folder, "android")
+        let end = now.addingTimeInterval(3 * 24 * 3600)
+        _ = try cloud.refreshPlusRecord(wanted: end)
+        let first = try XCTUnwrap(plusFiles(folder).first?.id)
+        _ = try cloud.refreshPlusRecord(wanted: end)
+        _ = try cloud.refreshPlusRecord(wanted: end.addingTimeInterval(3600))
+        XCTAssertEqual(plusFiles(folder).map(\.id), [first], "same value (or Play's horizon moved an hour): not written")
+        _ = try cloud.refreshPlusRecord(wanted: end.addingTimeInterval(2 * 24 * 3600))
+        XCTAssertEqual(plusFiles(folder).count, 1, "renewed: one file, the old one replaced")
+        XCTAssertNotEqual(plusFiles(folder).first?.id, first)
+        XCTAssertFalse(SyncPlusRecord.needsWrite(own: SyncPlusRecord.noEnd, wanted: SyncPlusRecord.noEnd))
+        XCTAssertTrue(SyncPlusRecord.needsWrite(own: end, wanted: SyncPlusRecord.noEnd), "lifetime bought")
+    }
+
+    func testAnotherDevicesRecordUnlocksSyncAndAnExpiredOneDoesNot() throws {
+        let folder = FakeDriveFolder()
+        _ = try drive(folder, "iphone").refreshPlusRecord(wanted: now.addingTimeInterval(24 * 3600))
+        let seen = try drive(folder, "android").refreshPlusRecord(wanted: nil)
+        XCTAssertTrue(policy(.free, syncUntil: seen), "a Free phone syncs on the other device's Plus")
+        XCTAssertTrue(plusFiles(folder).allSatisfy { $0.appProperties?["device"] == "iphone" }, "a Free phone writes nothing")
+
+        let old = FakeDriveFolder()
+        _ = try drive(old, "iphone").refreshPlusRecord(wanted: now.addingTimeInterval(-60))
+        XCTAssertFalse(policy(.free, syncUntil: try drive(old, "android").refreshPlusRecord(wanted: nil)))
+    }
+
+    func testALapseKeepsTheRecordAndItIsNeverData() throws {
+        let folder = FakeDriveFolder()
+        let iphone = device("0000000a")
+        let iphoneDrive = drive(folder, iphone.db.syncDeviceId)
+        try add(on: iphone, title: "Rent")
+        _ = try iphoneDrive.refreshPlusRecord(wanted: now.addingTimeInterval(24 * 3600))
+        try iphone.sync(iphoneDrive, canSync: true)
+
+        // Plus lapses: nothing to write, nothing deleted. The date runs out on its own.
+        _ = try iphoneDrive.refreshPlusRecord(wanted: nil)
+        XCTAssertEqual(plusFiles(folder).count, 1)
+
+        // The record never reaches a database: a new device pulls the one transaction only.
+        let fresh = device("0000000b")
+        let report = try XCTUnwrap(try fresh.sync(drive(folder, fresh.db.syncDeviceId), canSync: false))
+        XCTAssertEqual(fresh.count(), 1)
+        XCTAssertEqual(report.pushedChanges, 0)
+        XCTAssertEqual(plusFiles(folder).count, 1, "sync never deletes the record")
+    }
+
+    /// A new Android phone, Free, joins an iPhone's Drive space: the first (free) download reads the
+    /// iPhone's record, so the next run is a full sync without any purchase.
+    func testTheFirstDownloadReadsTheRecordSoANewPhoneSyncs() throws {
+        let folder = FakeDriveFolder()
+        let iphone = device("0000000a")
+        let iphoneDrive = drive(folder, iphone.db.syncDeviceId)
+        try add(on: iphone, title: "Rent")
+        _ = try iphoneDrive.refreshPlusRecord(wanted: now.addingTimeInterval(30 * 24 * 3600))
+        try iphone.sync(iphoneDrive, canSync: true)
+
+        let android = device("0000000b")
+        let androidDrive = drive(folder, android.db.syncDeviceId)
+        try add(on: android, title: "Typed on Android")
+        try android.store.setJoinChoice(.addMine)
+        // The controller's order: the record first, then the run. Free, first download not done.
+        XCTAssertEqual(SyncPlusGate.mode(canSync: policy(.free), firstPullDone: android.store.firstPullDone), .restoreOnly)
+        let seen = try androidDrive.refreshPlusRecord(wanted: nil)
+        let canSync = policy(.free, syncUntil: seen)
+        XCTAssertTrue(canSync)
+        let report = try XCTUnwrap(try android.sync(androidDrive, canSync: canSync))
+        XCTAssertEqual(report.pulledChanges, 1)
+        XCTAssertGreaterThan(report.pushedChanges, 0, "a full sync: Android's own row goes up")
+    }
 }

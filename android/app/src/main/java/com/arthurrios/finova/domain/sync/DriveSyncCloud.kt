@@ -17,7 +17,7 @@ import java.util.concurrent.Executors
  *
  * Files are flat (no folders) and found by their app properties:
  *   space  = the Nituva account (the Firebase uid; one space per login)
- *   kind   = owner | changes
+ *   kind   = owner | changes | generation | plus ("plus until" record, [SyncPlusRecord])
  *   device = the writer's device id (changes)
  *   seq    = the file number (changes)
  * Names: `<space>.owner.json`, `<space>.<device>.changes.<seq, 10 digits>.jsonl`.
@@ -93,6 +93,45 @@ class DriveSyncCloud(
         val id = p["generation"] ?: return null
         val device = p["device"] ?: return null
         return SyncSpaceGeneration(id, device, p["ready"] == "1")
+    }
+
+    // "Plus until" record ([SyncPlusRecord])
+
+    /** Every device's record: device id → until. Not a change file: [pull] never reads it. */
+    fun readPlusRecords(): Map<String, Long> {
+        val out = mutableMapOf<String, Long>()
+        for (file in api.list(mapOf("space" to space, "kind" to "plus"))) {
+            val p = file.appProperties ?: continue
+            val dev = p["device"] ?: continue
+            val until = SyncPlusRecord.decode(p["until"]) ?: continue
+            out[dev] = maxOf(out[dev] ?: until, until)
+        }
+        return out
+    }
+
+    /** Writes this device's record: the new file first, then this device's old ones go. Others are never touched. */
+    fun writePlusRecord(until: Long) {
+        val old = api.list(mapOf("space" to space, "kind" to "plus", "device" to device))
+        val value = SyncPlusRecord.encode(until)
+        api.create(
+            "$space.plus.$device.json",
+            mapOf("space" to space, "kind" to "plus", "device" to device, "until" to value, "at" to System.currentTimeMillis().toString()),
+            "{\"until\":\"$value\",\"device\":\"$device\"}".toByteArray(),
+        )
+        for (file in old) runCatching { api.delete(file.id) }
+    }
+
+    /**
+     * Reads every record, writes this device's own when [wanted] (its store Plus) changed, and returns
+     * the date for `canSync` (the latest of all, null when none). Never deletes a record.
+     */
+    fun refreshPlusRecord(wanted: Long?): Long? {
+        val records = readPlusRecords().toMutableMap()
+        if (wanted != null && SyncPlusRecord.needsWrite(records[device], wanted)) {
+            writePlusRecord(wanted)
+            records[device] = wanted
+        }
+        return SyncPlusRecord.best(records.values)
     }
 
     // Receive

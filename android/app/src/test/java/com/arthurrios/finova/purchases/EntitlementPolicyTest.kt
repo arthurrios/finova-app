@@ -110,7 +110,8 @@ class EntitlementPolicyTest {
 
     @Test fun syncSpaceDateToWrite() {
         assertEquals(now + 10, EntitlementPolicy.syncSpacePlusUntilToWrite(PlanTier.PLUS, now + 10, false, now))
-        assertEquals(now + 30 * day, EntitlementPolicy.syncSpacePlusUntilToWrite(PlanTier.FREE, null, true, now))
+        assertEquals("Founder: no end", com.arthurrios.finova.domain.sync.SyncPlusRecord.NO_END, EntitlementPolicy.syncSpacePlusUntilToWrite(PlanTier.FREE, null, true, now))
+        assertEquals("lifetime: no end", com.arthurrios.finova.domain.sync.SyncPlusRecord.NO_END, EntitlementPolicy.syncSpacePlusUntilToWrite(PlanTier.PLUS, null, false, now))
         assertNull(EntitlementPolicy.syncSpacePlusUntilToWrite(PlanTier.FREE, null, false, now))
         assertNull(EntitlementPolicy.syncSpacePlusUntilToWrite(null, null, false, now))
     }

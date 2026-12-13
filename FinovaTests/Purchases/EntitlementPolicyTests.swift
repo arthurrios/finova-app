@@ -156,9 +156,9 @@ final class EntitlementPolicyTests: XCTestCase {
         let end = now.addingTimeInterval(10 * day)
         XCTAssertEqual(EntitlementPolicy.syncSpacePlusUntilToWrite(tier: .plus, storeExpiry: end, isFounder: false, now: now), end)
         XCTAssertEqual(EntitlementPolicy.syncSpacePlusUntilToWrite(tier: .plus, storeExpiry: nil, isFounder: false, now: now),
-                       now.addingTimeInterval(30 * day))
+                       SyncPlusRecord.noEnd, "lifetime: no end")
         XCTAssertEqual(EntitlementPolicy.syncSpacePlusUntilToWrite(tier: .free, storeExpiry: nil, isFounder: true, now: now),
-                       now.addingTimeInterval(30 * day))
+                       SyncPlusRecord.noEnd, "Founder: no end")
         XCTAssertNil(EntitlementPolicy.syncSpacePlusUntilToWrite(tier: .free, storeExpiry: nil, isFounder: false, now: now))
         XCTAssertNil(EntitlementPolicy.syncSpacePlusUntilToWrite(tier: nil, storeExpiry: nil, isFounder: false, now: now))
     }

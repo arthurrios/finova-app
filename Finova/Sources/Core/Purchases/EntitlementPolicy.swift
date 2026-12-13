@@ -173,11 +173,11 @@ enum EntitlementPolicy {
 
     /// The "plus until" date this device may write into the sync space for the other devices of
     /// the login, or nil when it has nothing to share. Paid tiers write their store end date;
-    /// lifetime and Founders write a rolling date, renewed on every sync.
+    /// lifetime and Founders write "no end" (`SyncPlusRecord.noEnd`), so the record is written once,
+    /// not on every sync.
     static func syncSpacePlusUntilToWrite(tier: PlanTier?, storeExpiry: Date?, isFounder: Bool, now: Date) -> Date? {
-        let rolling = now.addingTimeInterval(30 * 24 * 60 * 60)
-        if let tier, tier.hasPlusFeatures { return storeExpiry ?? rolling }
-        return isFounder ? rolling : nil
+        if let tier, tier.hasPlusFeatures { return storeExpiry ?? SyncPlusRecord.noEnd }
+        return isFounder ? SyncPlusRecord.noEnd : nil
     }
 
     // MARK: Founders (plan section 4c)

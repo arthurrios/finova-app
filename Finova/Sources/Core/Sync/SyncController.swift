@@ -74,6 +74,8 @@ final class SyncController {
     private let enforcePlusKey = "debug.cloudSync.enforcePlus"
     /// The gate's last answer, to start sync again when Plus comes back. Sync queue only.
     private var lastPlusAllowed: Bool?
+    /// When a paused run last read the "plus until" records on Drive. Sync queue only.
+    private var lastPlusRecordRead: Date?
     private let sessionWasOpenKey = "debug.cloudSync.sessionWasOpen"
     /// The app came to the front in this launch while no signed-in screen showed (splash waiting
     /// for Face ID, the login). A resume task must not run then. Guarded by `sessionLock`.
@@ -375,6 +377,18 @@ final class SyncController {
         }
     }
 
+    /// Reads (and, when this device's own Plus changed, writes) the Drive "plus until" records, and
+    /// gives the result to Entitlements. A failure only logs: the record never stops a run.
+    private func refreshPlusRecord(_ cloud: any SyncTransport) {
+        guard let drive = cloud as? DriveSyncCloud else { return }
+        do {
+            let best = try drive.refreshPlusRecord(wanted: Entitlements.shared.syncSpacePlusUntilToWrite)
+            Entitlements.shared.applySyncSpacePlusUntil(best)
+        } catch {
+            logWarning("[Sync] Drive plus record: \(error)")
+        }
+    }
+
     // MARK: - Run
 
     /// The account sync runs for: a test login, or the one real login opted in on this device.
@@ -441,7 +455,7 @@ final class SyncController {
         }
         let db = DBHelper.shared
         // Sync is part of Nituva Plus. Without it, a cloud downloads once (restore) and then pauses:
-        // no call to the cloud, nothing deleted here or there, unsent changes wait for Plus.
+        // only the small Drive plus-record read, nothing deleted here or there, unsent changes wait.
         let plusAllowed = plusAllowsSync
         lastPlusAllowed = plusAllowed
         func plusMode(_ place: SyncPlace) -> SyncPlusGate.Mode {
@@ -449,12 +463,19 @@ final class SyncController {
                               firstPullDone: DatabaseSyncStore(db: db, account: account, place: place).firstPullDone)
         }
         let modes = Dictionary(uniqueKeysWithValues: targets.map { ($0, plusMode($0)) })
+        let userStarted = Self.userStartedReasons.contains(reason)
         if modes.values.allSatisfy({ $0 == .paused }) {
             status = .needsPlus
             lastError = nil
+            // The only cloud call while paused: another device (an Android phone with Plus) may have
+            // written a "plus until" record. Found valid, Entitlements changes and sync starts again.
+            if targets.contains(.drive),
+               SyncPlusRecord.pausedReadDue(lastRead: lastPlusRecordRead, now: Date(), userStarted: userStarted) {
+                lastPlusRecordRead = Date()
+                refreshPlusRecord(currentCloud(.drive, account: account))
+            }
             return
         }
-        let userStarted = Self.userStartedReasons.contains(reason)
         let runner = backgroundRunner
         var skippedByStop = false
         defer {
@@ -611,6 +632,9 @@ final class SyncController {
                 accountWasDeletedElsewhere(account: account)
                 return (.accountDeleted, failure, nil)
             }
+            // "Plus until" (Drive): read on every run, the free first download included, so a new
+            // phone can sync on another device's Plus; written when this device's own Plus changed.
+            refreshPlusRecord(cloud)
             // Real-time: iCloud pushes this device when another device changes the data.
             // A failure only means changes wait for the 30 s check.
             do {
