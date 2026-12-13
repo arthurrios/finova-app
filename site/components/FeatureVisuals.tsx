@@ -438,8 +438,8 @@ function SyncLock({ l }: { l: L }) {
 function GroupMembers({ l }: { l: L }) {
   const pt = l === 'pt';
   const rows = pt
-    ? [['Ana', 'Dona do grupo', 'iPhone'], ['Bruno', 'Pode lançar e editar', 'Android'], ['Clara', 'Só vê', 'iPad']]
-    : [['Ana', 'Group owner', 'iPhone'], ['Ben', 'Can add and edit', 'Android'], ['Clara', 'View only', 'iPad']];
+    ? [['Ana', 'Dona do grupo', 'iPhone'], ['Bruno', 'Membro', 'Android'], ['Clara', 'Só ver', 'iPad']]
+    : [['Ana', 'Group owner', 'iPhone'], ['Ben', 'Member', 'Android'], ['Clara', 'View only', 'iPad']];
   return (
     <Panel className="fv-group">
       <div className="fv-row fv-between"><span className="fv-label">{pt ? 'Casa' : 'Home'}</span><span className="fv-chip">{pt ? '3 de 6 pessoas' : '3 of 6 people'}</span></div>

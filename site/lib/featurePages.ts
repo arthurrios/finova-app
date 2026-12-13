@@ -508,7 +508,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
         items: [
           'Faz parte do plano Família: você e mais 5 pessoas',
           'Só quem cria o grupo paga. Quem entra não paga nada',
-          'Você escolhe o que cada pessoa pode fazer: só ver, lançar ou editar tudo',
+          'Você escolhe o acesso de cada pessoa: Só ver, Membro ou Acesso total',
           'Seus lançamentos pessoais só entram no grupo se você quiser',
           'Primeiro no iPhone e no iPad, pelo iCloud. Android depois, pelo Google Drive',
         ],
@@ -537,7 +537,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
         items: [
           'Part of the Family plan: you and 5 more people',
           'Only the person who makes the group pays. People who join pay nothing',
-          'You choose what each person can do: view only, add, or edit everything',
+          'You choose each person’s access: View only, Member or Full access',
           'Your personal entries go into the group only if you want',
           'First on iPhone and iPad, through iCloud. Android later, through Google Drive',
         ],

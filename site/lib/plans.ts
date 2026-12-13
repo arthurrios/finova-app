@@ -46,7 +46,7 @@ export const PLANS_PAGE: Record<'pt' | 'en', Page> = {
       },
       {
         id: 'family', name: 'Família', tagline: 'Para a casa toda', price: 'R$ 119,90/ano', priceNote: 'ou R$ 14,90/mês',
-        extra: '7 dias grátis no plano anual. Até 6 pessoas: você e mais 5.',
+        extra: '7 dias grátis no plano anual. Até 6 pessoas: você e mais 5. Os grupos começam no iPhone e no iPad; Android depois.',
         items: ['Nituva Plus para cada pessoa do grupo', 'Orçamentos e lançamentos em conjunto', 'Cada pessoa vê o que as outras fazem no grupo', 'Só quem assina paga. Quem entra no grupo não paga nada'],
       },
     ],
@@ -71,6 +71,7 @@ export const PLANS_PAGE: Record<'pt' | 'en', Page> = {
       { q: 'O plano grátis vai acabar?', a: 'Não. O plano grátis é para sempre e mantém tudo o que o app faz hoje.' },
       { q: 'Já uso o Nituva. Vou ter que pagar?', a: 'Não. Quem usa o Nituva antes da 2.0 é Fundador e ganha o Nituva Plus grátis, para sempre. O plano Família é à parte: para criar um grupo, o Fundador assina o Família. Para entrar no grupo de outra pessoa, não paga nada.' },
       { q: 'Comprei no iPhone. Vale no Android?', a: 'Sim, para a sincronização. Quando os dois aparelhos sincronizam pelo Google Drive, o Plus comprado em um vale no outro.' },
+      { q: 'Posso testar o Plus e depois o Família?', a: 'Na App Store, o teste grátis de 7 dias vale uma vez para o Plus e o Família juntos. Quem já testou o Plus não ganha outro teste no Família.' },
       { q: 'Como cancelo?', a: 'Nos ajustes de assinaturas da App Store ou do Google Play. O Plus continua até o fim do período pago.' },
       { q: 'O que acontece se eu cancelar?', a: 'Você volta para o plano grátis. Nada é apagado: carteiras, categorias e importações que você já tem continuam funcionando.' },
       { q: 'Posso pagar com Pix ou boleto?', a: 'Por enquanto, não. Na 2.0, o pagamento é só pela App Store ou pelo Google Play, com as formas que a loja aceita.' },
@@ -97,7 +98,7 @@ export const PLANS_PAGE: Record<'pt' | 'en', Page> = {
       },
       {
         id: 'family', name: 'Family', tagline: 'For the whole home', price: '$39.99/year', priceNote: 'or $4.99/month',
-        extra: '7 days free on the yearly plan. Up to 6 people: you and 5 more.',
+        extra: '7 days free on the yearly plan. Up to 6 people: you and 5 more. Groups start on iPhone and iPad; Android later.',
         items: ['Nituva Plus for each person in the group', 'Shared budgets and entries', 'Everyone sees what the others do in the group', 'Only the buyer pays. People who join pay nothing'],
       },
     ],
@@ -122,6 +123,7 @@ export const PLANS_PAGE: Record<'pt' | 'en', Page> = {
       { q: 'Will the free plan go away?', a: 'No. The free plan is for good and keeps everything the app does today.' },
       { q: 'I already use Nituva. Do I have to pay?', a: 'No. People who use Nituva before 2.0 are Founders and get Nituva Plus for free, for good. Family is separate: to make a group, a Founder buys Family. To join someone else’s group, they pay nothing.' },
       { q: 'I bought on iPhone. Does it work on Android?', a: 'Yes, for sync. When both devices sync through Google Drive, Plus bought on one works on the other.' },
+      { q: 'Can I try Plus and then Family?', a: 'On the App Store, the 7-day free trial counts once for Plus and Family together. If you already tried Plus, you do not get another trial for Family.' },
       { q: 'How do I cancel?', a: 'In the subscription settings of the App Store or Google Play. Plus stays until the end of the paid period.' },
       { q: 'What happens if I cancel?', a: 'You go back to the free plan. Nothing is deleted: the wallets, categories and imports you have keep working.' },
       { q: 'Can I pay another way?', a: 'Not for now. In 2.0 you pay only through the App Store or Google Play, with the ways the store takes.' },

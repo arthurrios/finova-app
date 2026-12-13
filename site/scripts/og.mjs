@@ -57,7 +57,7 @@ function drawn(kind, lang) {
     return `<div class="card">${rows.map(([n, v], i) => `<div class="row${i === 1 ? ' hi' : ''}"><span>${n}</span><b class="pv">${v}</b></div>`).join('')}</div>`;
   }
   if (kind === 'groups') {
-    const ppl = pt ? [['A', 'Ana', 'Dona do grupo'], ['B', 'Bruno', 'Pode lançar'], ['C', 'Clara', 'Só vê']] : [['A', 'Ana', 'Group owner'], ['B', 'Ben', 'Can add'], ['C', 'Clara', 'View only']];
+    const ppl = pt ? [['A', 'Ana', 'Dona do grupo'], ['B', 'Bruno', 'Membro'], ['C', 'Clara', 'Só ver']] : [['A', 'Ana', 'Group owner'], ['B', 'Ben', 'Member'], ['C', 'Clara', 'View only']];
     return `<div class="card"><p class="cap">${pt ? 'Casa · 3 de 6 pessoas' : 'Home · 3 of 6 people'}</p>${ppl.map(([a, n, r]) => `<div class="chk"><i>${a}</i>${n}<small class="sm">${r}</small></div>`).join('')}</div>`;
   }
   if (kind === 'policy') {
