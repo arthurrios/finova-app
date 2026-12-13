@@ -77,7 +77,8 @@ object DriveAccountEraser {
      * TODO(family groups): Arthur's rule (2026-12-11). When the OWNER deletes the account, the app
      * warns first and then deletes each Drive group folder it owns. When a MEMBER deletes the
      * account, nothing of the group is deleted: the member's rows stay, shown as "Former member".
-     * Groups are not built on this branch, so this does nothing yet.
+     * Family groups are iOS (iCloud) only today: Android makes no Drive group folder, so there is
+     * nothing to delete and this does nothing. Fill it in with the Drive groups work.
      */
     @Suppress("UNUSED_PARAMETER")
     fun deleteOwnedGroupSpaces(api: DriveApi?, account: String) {}

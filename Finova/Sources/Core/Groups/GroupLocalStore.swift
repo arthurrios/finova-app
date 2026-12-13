@@ -67,6 +67,15 @@ enum GroupLocalStore {
     }
 
     /// Every group zone this login syncs on this device, by group id.
+    static func isRegisteredByAnotherLogin(groupId: String, account: String, db: DBHelper) -> Bool {
+        let mine = zoneKey(account: account, groupId: groupId)
+        return db.queryRows("SELECT key FROM SyncState WHERE substr(key, 1, 11) = 'group_zone:';", [])
+            .contains { row in
+                guard let key = row["key"] as? String else { return false }
+                return key != mine && key.hasSuffix(":\(groupId)")
+            }
+    }
+
     static func registeredZones(account: String, db: DBHelper) -> [GroupZoneTarget] {
         let prefix = "group_zone:\(account):"
         return db.queryRows("SELECT key, value FROM SyncState WHERE substr(key, 1, ?) = ? ORDER BY key;",

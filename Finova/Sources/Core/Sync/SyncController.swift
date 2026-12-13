@@ -936,8 +936,14 @@ final class SyncController {
         return used
     }
 
-    /// Account delete: turns sync off and deletes `account`'s own space in iCloud and Google Drive
-    /// (never a group or another login's space). Runs on the sync queue, so a run in progress ends
+    /// True when this device synced `account` with iCloud. Never call it on the sync queue.
+    func usesICloud(account: String) -> Bool {
+        queue.sync { placesInUse(account: account).contains(.icloud) }
+    }
+
+    /// Account delete: turns sync off, deletes the groups `account` owns and leaves the ones it
+    /// joined (`OwnedGroupSpaces`), then deletes `account`'s own space in iCloud and Google Drive
+    /// (never another login's space). Runs on the sync queue, so a run in progress ends
     /// first. Call it after the Firebase account is gone: no later run can find the login. Other
     /// devices still signed in find the "deleted" marker and stop (`DeletedAccountGuard`).
     /// `done` is called on the main queue. A failure is kept and tried again at the next launch.
@@ -948,7 +954,6 @@ final class SyncController {
             let entry = pending.all[account] ?? PendingCloudErase.Entry(places: self.placesInUse(account: account))
             pending.set(account, entry)
             self.turnSyncOff(account: account)
-            OwnedGroupSpaces.deleteOwnedGroupSpaces(account: account)
             let result = self.runErase(account: account, entry: entry, isRetry: false)
             DispatchQueue.main.async { done(result) }
         }
@@ -986,8 +991,14 @@ final class SyncController {
     /// Sync queue only.
     private func runErase(account: String, entry: PendingCloudErase.Entry, isRetry: Bool) -> CloudEraseResult {
         let erasers = (entry.places.contains(.icloud) ? [SyncPlace.icloud, .drive] : [.drive]).map { spaceEraser($0, account: account) }
-        let result = CloudAccountEraser.erase(account: account, erasers: erasers, usedPlaces: entry.places,
+        // Groups first. A group not done counts as iCloud still holding data, so it is tried again.
+        let groupProblem = OwnedGroupSpaces.deleteOwnedGroupSpaces(account: account)
+        var result = CloudAccountEraser.erase(account: account, erasers: erasers, usedPlaces: entry.places,
                                               expectedIdentities: isRetry ? entry.identities : [:])
+        if let groupProblem {
+            result.failed[.icloud] = result.failed[.icloud] ?? groupProblem
+            result.skipped.removeAll { $0 == .icloud }
+        }
         for place in result.erased {
             try? DatabaseSyncStore(db: .shared, account: account, place: place).forgetPlace()
             switch place {

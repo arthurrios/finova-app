@@ -6,7 +6,7 @@
 //  promises it). Only this login's OWN space is touched:
 //  - iCloud: the zone `SyncCloudRecordFormat.zoneName(account:)` in the private database of
 //    `iCloud.com.arthurrios.FinanceApp.sync`. Never another zone, never the shared database (group
-//    spaces), never the old `iCloud.com.arthurrios.Finova` container.
+//    spaces: see `OwnedGroupSpaces`), never the old `iCloud.com.arthurrios.Finova` container.
 //  - Google Drive: the app data folder files whose `space` property is this uid.
 //  A space whose owner marker names another login is left alone and reported.
 //
@@ -170,12 +170,17 @@ enum DeletedAccountGuard {
 // MARK: - Family groups
 
 enum OwnedGroupSpaces {
-    /// TODO(family groups): Arthur's rule (2026-12-11). When the OWNER deletes the account, the app
-    /// warns first and then deletes each group it owns: the iCloud group zone with its CKShare, and
-    /// the Drive group folder. When a MEMBER deletes the account, nothing of the group is deleted:
-    /// the member's rows stay in the group, shown as "Former member". Groups are not built on this
-    /// branch, so this does nothing yet. It runs before the personal space is deleted.
-    static func deleteOwnedGroupSpaces(account: String) {}
+    /// Arthur's rule (2026-12-11). When the OWNER deletes the account, the app warns first and then
+    /// deletes each iCloud group zone it owns (the CKShare goes with it, so members lose access).
+    /// A MEMBER's account delete deletes nothing of the group: the member's rows stay, shown as
+    /// "Former member", and the share is left. Groups are iCloud only; there are no Drive groups.
+    /// The plan is made before the account delete (`prepareForAccountDeletion`). Returns nil when
+    /// nothing is left to do.
+    static func deleteOwnedGroupSpaces(account: String, defaults: UserDefaults = .standard,
+                                       service: () -> GroupCloudKitService = { .shared }) -> CloudEraseProblem? {
+        guard PendingGroupExits(defaults: defaults).all[account] != nil else { return nil }
+        return service().finishAccountDeletion(account: account).map(CloudAccountEraser.classify)
+    }
 }
 
 // MARK: - iCloud

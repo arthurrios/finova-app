@@ -245,11 +245,13 @@ final class SettingsViewModel {
     Auth.auth().currentUser?.delete(completion: completion)
   }
 
-  /// Family groups go before the account (plan section 8): owned groups are deleted, joined groups
-  /// are left with the member row marked "Former member". Throws when iCloud can not be reached;
-  /// the account deletion then waits. Replaceable for tests.
+  /// Family groups (plan section 8), before the account: only decides which groups are deleted
+  /// (owned) and left (joined). Both happen after the account is gone, with the cloud copy, so a
+  /// refused account delete changes nothing. Throws when iCloud can not be reached; the account
+  /// deletion then waits. Replaceable for tests.
   var prepareGroupsForDeletion: (String) throws -> Void = { account in
-    try GroupCloudKitService.shared.prepareForAccountDeletion(account: account)
+    try GroupCloudKitService.shared.prepareForAccountDeletion(
+      account: account, listCloud: SyncController.shared.usesICloud(account: account))
   }
 
   /// Deletes the account's own sync space in iCloud and Google Drive. Replaceable for tests.

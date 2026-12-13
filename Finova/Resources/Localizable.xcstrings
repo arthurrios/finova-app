@@ -1,6 +1,24 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "groups.activity.group.gone": {
+      "comment": "Group notice: the group is gone from this phone. 1 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You no longer have access to %@. The owner deleted the group or removed you."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você não tem mais acesso a %@. O dono apagou o grupo ou removeu você."
+          }
+        }
+      }
+    },
     "ads.tracking.explainer.title": {
       "comment": "Ads (1.7.0): title of the note before the iOS tracking prompt",
       "extractionState": "manual",

@@ -49,7 +49,9 @@ private final class StampedZoneView: GroupZoneCloud {
 }
 
 private final class FakeGroupBackend: GroupCloudBackend {
-    let userRecordName: String
+    var userRecordName: String
+    var shared: [CKRecordZone.ID] = []
+    var owned: [CKRecordZone.ID] = []
     var created: [CKRecordZone.ID] = []
     var deletedZones: [CKRecordZone.ID] = []
     var left: [CKRecordZone.ID] = []
@@ -62,10 +64,15 @@ private final class FakeGroupBackend: GroupCloudBackend {
     func saveShare(_ share: CKShare, scope: CKDatabase.Scope) throws -> CKShare { savedShares += 1; return share }
     func leaveShare(zoneID: CKRecordZone.ID) throws { left.append(zoneID) }
     func accept(_ metadata: CKShare.Metadata) throws {}
-    func sharedZoneIDs() throws -> [CKRecordZone.ID] { [] }
-    func ownGroupZoneIDs() throws -> [CKRecordZone.ID] { [] }
+    func sharedZoneIDs() throws -> [CKRecordZone.ID] { shared }
+    func ownGroupZoneIDs() throws -> [CKRecordZone.ID] { owned }
     func ensureSharedSubscription() throws {}
     var container: CKContainer { fatalError("not used in tests") }
+}
+
+private final class SpyPoster: GroupActivityPosting {
+    var posted: [GroupActivityNotice] = []
+    func post(_ notices: [GroupActivityNotice]) { posted += notices }
 }
 
 final class GroupCloudSyncTests: XCTestCase {
@@ -499,5 +506,160 @@ final class GroupCloudSyncTests: XCTestCase {
 
     func testSharedDatabasePushIsRecognized() {
         XCTAssertFalse(GroupSyncController.isSharedDatabasePush([:]))
+    }
+
+    // MARK: - Account delete
+
+    private var suite = ""
+
+    private func exitDefaults() -> UserDefaults {
+        suite = "groups-exit-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { [suite] in defaults.removePersistentDomain(forName: suite) }
+        return defaults
+    }
+
+    private func service(_ device: Device, _ backend: FakeGroupBackend, _ defaults: UserDefaults) -> GroupCloudKitService {
+        GroupCloudKitService(db: device.db, backend: backend, backup: { _ in true },
+                             runGroup: { [unowned device] in try device.controller.run($0, account: $1) },
+                             defaults: defaults)
+    }
+
+    /// A owns g1 and B has joined it; both phones hold it in full.
+    private func sharedGroup() throws -> (zone: StampedZone, groceries: String) {
+        let zone = StampedZone()
+        _ = makeGroup(g1)
+        let groceries = try a.addTransaction("Groceries", group: g1)
+        a.reach(g1, zone, owner: nil)
+        try a.sync(g1)
+        b.reach(g1, zone, owner: "_ana")
+        try b.sync(g1)
+        return (zone, groceries)
+    }
+
+    func testOwnerAccountDeleteDeletesTheGroupOnlyOnceTheAccountIsGone() throws {
+        _ = try sharedGroup()
+        let mine = try a.addTransaction("A personal")
+        let backend = FakeGroupBackend("_ana")
+        let defaults = exitDefaults()
+        let owner = service(a, backend, defaults)
+
+        try owner.prepareForAccountDeletion(account: a.account)
+        XCTAssertEqual(backend.deletedZones, [], "a refused account delete must leave the group")
+        XCTAssertNotNil(GroupSpaceStore.load(groupId: g1, db: a.db))
+
+        XCTAssertNil(owner.finishAccountDeletion(account: a.account))
+        XCTAssertEqual(backend.deletedZones.map(\.zoneName), ["Group-\(g1)"])
+        XCTAssertEqual(backend.left, [])
+        XCTAssertNil(GroupSpaceStore.load(groupId: g1, db: a.db))
+        XCTAssertEqual(a.title(mine), "A personal")
+        XCTAssertNil(PendingGroupExits(defaults: defaults).all[a.account])
+    }
+
+    func testMemberAccountDeleteOnlyLeavesAndDeletesNothingOfTheGroup() throws {
+        let (zone, groceries) = try sharedGroup()
+        let mine = try b.addTransaction("B personal")
+        let backend = FakeGroupBackend("_bruno")
+        let member = service(b, backend, exitDefaults())
+
+        try member.prepareForAccountDeletion(account: b.account)
+        XCTAssertNil(member.finishAccountDeletion(account: b.account))
+
+        XCTAssertEqual(backend.deletedZones, [], "never delete a group of someone else")
+        XCTAssertEqual(backend.left.map(\.ownerName), ["_ana"])
+        XCTAssertEqual(zone.row(key(groceries))?.isDeleted, false)
+        let row = zone.row(SyncRowKey(table: GroupWire.membersTable,
+                                      id: GroupWire.memberRowUuid(groupId: g1, uid: b.account)))
+        XCTAssertEqual(row?.values["name"], .text(GroupMember.formerMemberKey))
+        XCTAssertNil(b.title(groceries))
+        XCTAssertEqual(b.title(mine), "B personal")
+    }
+
+    func testARetryAfterTheDataIsGoneNeverRunsAgainstAnotherICloud() throws {
+        let defaults = exitDefaults()
+        let exits = [GroupExit(groupId: g1, zoneOwner: CKCurrentUserDefaultName, deletes: true, cloudUser: "_ana"),
+                     GroupExit(groupId: g2, zoneOwner: "_carla", deletes: false, cloudUser: "_ana")]
+        PendingGroupExits(defaults: defaults).set(a.account, exits)
+        let backend = FakeGroupBackend("_other")
+        let owner = service(a, backend, defaults)
+
+        XCTAssertNotNil(OwnedGroupSpaces.deleteOwnedGroupSpaces(account: a.account, defaults: defaults,
+                                                                service: { owner }))
+        XCTAssertEqual(backend.deletedZones, [])
+        XCTAssertEqual(backend.left, [])
+        XCTAssertEqual(PendingGroupExits(defaults: defaults).all[a.account], exits)
+
+        backend.userRecordName = "_ana"
+        XCTAssertNil(OwnedGroupSpaces.deleteOwnedGroupSpaces(account: a.account, defaults: defaults,
+                                                             service: { owner }))
+        XCTAssertEqual(backend.deletedZones.map(\.zoneName), ["Group-\(g1)"])
+        XCTAssertEqual(backend.left.map(\.zoneName), ["Group-\(g2)"])
+        XCTAssertNil(PendingGroupExits(defaults: defaults).all[a.account])
+    }
+
+    func testAGroupMadeOnAnotherPhoneIsDeletedAndAnotherLoginsGroupIsNot() throws {
+        let mineZone = StampedZone()
+        let theirZone = StampedZone()
+        _ = makeGroup(g1, withB: false)
+        a.reach(g1, mineZone, owner: nil)
+        try a.sync(g1)
+        // Another Nituva login that used the same iCloud made g2.
+        let other = Device(id: "0000000d", account: "acct-d-\(UUID().uuidString)", cloudId: "_ana")
+        defer { other.remove() }
+        var theirs = FamilyGroup(id: g2, name: "Outra", ownerUid: other.account, ownerName: "Duda",
+                                 createdAt: Date(timeIntervalSince1970: 1_790_000_000))
+        theirs.members[0].deviceIds = [other.deviceId]
+        theirs.members[0].cloudId = "_ana"
+        XCTAssertTrue(GroupSpaceStore.save(theirs, db: other.db, account: other.account,
+                                           zoneOwner: CKCurrentUserDefaultName))
+        other.reach(g2, theirZone, owner: nil)
+        try other.sync(g2)
+
+        // A second phone of A that never saw either group.
+        let phone = Device(id: "0000000e", account: a.account, cloudId: "_ana")
+        defer { phone.remove() }
+        phone.zones = [g1: mineZone, g2: theirZone]
+        let backend = FakeGroupBackend("_ana")
+        backend.owned = [g1, g2].map { GroupZoneTarget(groupId: $0, zoneOwner: CKCurrentUserDefaultName).zoneID }
+        let owner = service(phone, backend, exitDefaults())
+
+        try owner.prepareForAccountDeletion(account: a.account, listCloud: true)
+        XCTAssertNil(owner.finishAccountDeletion(account: a.account))
+        XCTAssertEqual(backend.deletedZones.map(\.zoneName), ["Group-\(g1)"])
+        XCTAssertEqual(backend.left, [])
+    }
+
+    func testARefusedAccountDeleteKeepsAGroupThisLoginDoesNotOwn() throws {
+        let (_, groceries) = try sharedGroup()
+        // Another login's group in this iCloud user's own zone, already held by this phone.
+        var theirs = FamilyGroup(id: g2, name: "Outra", ownerUid: "someone-else", ownerName: "Duda",
+                                 createdAt: Date(timeIntervalSince1970: 1_790_000_000))
+        theirs.members[0].cloudId = "_bruno"
+        XCTAssertTrue(GroupSpaceStore.save(theirs, db: b.db, account: b.account,
+                                           zoneOwner: CKCurrentUserDefaultName))
+        b.reach(g2, StampedZone(), owner: nil)
+        let backend = FakeGroupBackend("_bruno")
+
+        // Preparing is all that runs when Firebase then refuses the delete.
+        try service(b, backend, exitDefaults()).prepareForAccountDeletion(account: b.account)
+
+        XCTAssertNotNil(GroupSpaceStore.load(groupId: g2, db: b.db))
+        XCTAssertNotNil(GroupLocalStore.zone(groupId: g2, account: b.account, db: b.db))
+        XCTAssertEqual(b.title(groceries), "Groceries")
+        XCTAssertEqual(backend.left, [])
+        XCTAssertEqual(backend.deletedZones, [])
+    }
+
+    func testAMemberIsToldOnceWhenTheOwnersGroupIsGone() throws {
+        let (zone, _) = try sharedGroup()
+        let poster = SpyPoster()
+        let notifier = GroupActivityNotifier(db: b.db, poster: poster, defaults: exitDefaults())
+        b.controller.onGroupRemoved = { notifier.groupGone(groupId: $0, name: $1, ownerUid: $2, account: $3) }
+
+        zone.deleted = true
+        try b.sync(g1)
+
+        XCTAssertEqual(poster.posted.map(\.groupId), [g1])
+        XCTAssertEqual(poster.posted.first?.body, "groups.activity.group.gone".localized("Casa"))
     }
 }

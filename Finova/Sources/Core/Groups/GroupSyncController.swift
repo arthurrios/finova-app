@@ -69,6 +69,9 @@ final class GroupSyncController {
         let controller = GroupSyncController()
         #endif
         controller.onChanges = { GroupActivityNotifier.shared.handle($0) }
+        controller.onGroupRemoved = {
+            GroupActivityNotifier.shared.groupGone(groupId: $0, name: $1, ownerUid: $2, account: $3)
+        }
         return controller
     }()
 
@@ -87,8 +90,9 @@ final class GroupSyncController {
 
     /// Called after a group run that changed rows on this device (any thread).
     var onChanges: ((GroupRunChanges) -> Void)?
-    /// Called after a group was removed from this device because its zone is gone.
-    var onGroupRemoved: ((String) -> Void)?
+    /// Called after a JOINED group was removed from this device because its zone is gone (the
+    /// owner deleted it, or removed this login): group id, its name, the owner's uid, this login.
+    var onGroupRemoved: ((String, String, String, String) -> Void)?
 
     init(db: DBHelper = .shared, backend: GroupCloudBackend? = GroupSyncController.defaultBackend,
          backup: ((String) -> Bool)? = nil,
@@ -188,6 +192,7 @@ final class GroupSyncController {
     }
 
     private func removeGone(_ target: GroupZoneTarget, account: String) {
+        let group = GroupSpaceStore.load(groupId: target.groupId, db: db)  // read before it goes
         do {
             try GroupLocalStore.removeGroupLocally(groupId: target.groupId, account: account, db: db,
                                                    backup: backup, reason: "gone")
@@ -197,7 +202,9 @@ final class GroupSyncController {
         }
         clouds[target] = nil
         statusByGroup[target.groupId] = nil
-        onGroupRemoved?(target.groupId)
+        if !target.ownedHere, let group {
+            onGroupRemoved?(group.id, group.name, group.ownerUid, account)
+        }
         DispatchQueue.main.async { NotificationCenter.default.post(name: .familyGroupsChanged, object: nil) }
     }
 

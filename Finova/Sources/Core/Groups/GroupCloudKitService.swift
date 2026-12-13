@@ -27,6 +27,8 @@ enum GroupServiceError: Error, Equatable, CustomStringConvertible {
     case notAGroupShare
     case notSignedIn
     case backupFailed
+    /// The phone uses another iCloud account than the one the delete was planned with.
+    case otherICloudAccount
 
     var description: String {
         switch self {
@@ -37,6 +39,7 @@ enum GroupServiceError: Error, Equatable, CustomStringConvertible {
         case .notAGroupShare: return "This iCloud share is not a Nituva family group"
         case .notSignedIn: return "Sign in to Nituva to join the group"
         case .backupFailed: return "Could not take a backup first"
+        case .otherICloudAccount: return "Another iCloud account is signed in"
         }
     }
 }
@@ -44,6 +47,38 @@ enum GroupServiceError: Error, Equatable, CustomStringConvertible {
 extension Notification.Name {
     /// A group was created, joined, left, removed or deleted on this device.
     static let familyGroupsChanged = Notification.Name("familyGroupsChanged")
+}
+
+/// One group the account delete still has to delete (owner) or leave (member).
+struct GroupExit: Codable, Equatable {
+    let groupId: String
+    let zoneOwner: String
+    /// True only for a group this LOGIN owns, in this iCloud user's own zone.
+    let deletes: Bool
+    /// The iCloud user the plan was made with: nothing runs against another one.
+    let cloudUser: String
+
+    var target: GroupZoneTarget { GroupZoneTarget(groupId: groupId, zoneOwner: zoneOwner) }
+}
+
+/// The group part of an account delete, kept by the deleted login's uid until it is done.
+struct PendingGroupExits {
+    static let key = "account.delete.pendingGroupExits.v1"
+    let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    var all: [String: [GroupExit]] {
+        guard let data = defaults.data(forKey: Self.key),
+              let decoded = try? JSONDecoder().decode([String: [GroupExit]].self, from: data) else { return [:] }
+        return decoded
+    }
+
+    func set(_ account: String, _ exits: [GroupExit]) {
+        var map = all
+        map[account] = exits.isEmpty ? nil : exits
+        defaults.set(try? JSONEncoder().encode(map), forKey: Self.key)
+    }
 }
 
 final class GroupCloudKitService {
@@ -54,14 +89,17 @@ final class GroupCloudKitService {
     private let backup: (String) -> Bool
     /// One sync run of one group (pull, then send). `GroupSyncController` in the app.
     private let runGroup: (GroupZoneTarget, String) throws -> SyncRunReport
+    private let defaults: UserDefaults
     private let lock = NSLock()
     private var pendingShare: CKShare.Metadata?
 
     init(db: DBHelper = .shared, backend: GroupCloudBackend = GroupSyncController.defaultBackend,
          backup: ((String) -> Bool)? = nil,
-         runGroup: ((GroupZoneTarget, String) throws -> SyncRunReport)? = nil) {
+         runGroup: ((GroupZoneTarget, String) throws -> SyncRunReport)? = nil,
+         defaults: UserDefaults = .standard) {
         self.db = db
         self.backend = backend
+        self.defaults = defaults
         self.backup = backup ?? { reason in
             BackupService.shared.createBackup(tag: reason, snapshot: { db.snapshotDatabase(tag: $0) }) != nil
         }
@@ -338,36 +376,106 @@ final class GroupCloudKitService {
         }
     }
 
-    /// Runs before the Nituva account is deleted (after the user saw the warning). Owned groups are
-    /// deleted for everyone. Joined groups: full pull, Transparent Mode copies tombstoned, own member
-    /// row marked removed and named "Former member", sent, then the share is left and the rows go
-    /// from this device. Rows this login made stay in those groups. Throws when the cloud can not be
-    /// reached: the account deletion waits and says why.
-    func prepareForAccountDeletion(account: String) throws {
-        for target in GroupLocalStore.registeredZones(account: account, db: db) {
-            guard let group = GroupSpaceStore.load(groupId: target.groupId, db: db) else {
-                try GroupLocalStore.removeGroupLocally(groupId: target.groupId, account: account, db: db,
-                                                       backup: backup, reason: "account-deletion")
-                continue
+    /// Runs BEFORE the Nituva account is deleted (after the user saw the warning). It deletes and
+    /// leaves nothing: a refused account delete must leave every group as it was. It only decides,
+    /// per group, what `finishAccountDeletion` does once the account is gone.
+    /// `listCloud`: this device syncs with iCloud, so also find groups made or joined on another
+    /// phone of the login. Throws when a group can not be read: the account deletion waits.
+    func prepareForAccountDeletion(account: String, listCloud: Bool = false) throws {
+        let pending = PendingGroupExits(defaults: defaults)
+        pending.set(account, [])
+        let known = GroupLocalStore.registeredZones(account: account, db: db)
+        var found: [GroupZoneTarget] = []
+        if listCloud || !known.isEmpty {
+            do { found = try listGroupZones().filter { !known.contains($0) } } catch {
+                if !known.isEmpty { throw error }
+                logWarning("[Groups] Account delete: could not list group zones: \(error)")
             }
-            if group.isOwner(account) {
-                try deleteGroup(groupId: group.id, account: account)
-                continue
+        }
+        guard !(known + found).isEmpty else { return }
+        let cloudUser = try backend.currentUserRecordName()
+        var exits: [GroupExit] = []
+        for target in known + found {
+            let isKnown = known.contains(target)
+            if !isKnown || GroupSpaceStore.load(groupId: target.groupId, db: db) == nil {
+                _ = try runGroup(target, account)
             }
-            _ = try runGroup(target, account)
-            GroupLocalStore.tombstonePublishedCopies(groupId: group.id, account: account, db: db)
-            if var me = GroupSpaceStore.load(groupId: group.id, db: db)?.members.first(where: { $0.uid == account }) {
-                me.isRemoved = true
-                me.name = GroupMember.formerMemberKey
-                me.permissions.publishesPersonalLedger = false
-                GroupSpaceStore.saveMember(me, groupId: group.id, db: db, account: account)
+            let group = GroupSpaceStore.load(groupId: target.groupId, db: db)
+            let owns = group?.isOwner(account) == true
+            // A member (also a removed one whose phone still holds the zone) leaves it. A zone of
+            // this iCloud user that another LOGIN owns is left whole.
+            let joined = !target.ownedHere && group != nil
+                && (isKnown || group?.activeMember(account) != nil)
+            if owns || joined {
+                exits.append(GroupExit(groupId: target.groupId, zoneOwner: target.zoneOwner,
+                                       deletes: owns && target.ownedHere, cloudUser: cloudUser))
+            } else if !isKnown {
+                // Only undoes the pull above. A group this phone already held stays as it is,
+                // since the account delete can still be refused.
+                try forget(target.groupId, account: account)
             }
-            _ = try runGroup(target, account)
-            try backend.leaveShare(zoneID: target.zoneID)
-            try GroupLocalStore.removeGroupLocally(groupId: group.id, account: account, db: db,
+        }
+        pending.set(account, exits)
+    }
+
+    /// Runs AFTER the account is gone: deletes each owned group for everyone (its zone, by zone
+    /// ID) and leaves each joined one. Never deletes a record of a group this login does not own.
+    /// Returns the first error; what is not done stays stored for the next try.
+    @discardableResult
+    func finishAccountDeletion(account: String) -> Error? {
+        let pending = PendingGroupExits(defaults: defaults)
+        guard let exits = pending.all[account] else { return nil }
+        var left: [GroupExit] = []
+        var firstError: Error?
+        for exit in exits {
+            do { try finish(exit, account: account) } catch {
+                logWarning("[Groups] Account delete: group \(exit.groupId.prefix(8)) not done: \(error)")
+                left.append(exit)
+                firstError = firstError ?? error
+            }
+        }
+        pending.set(account, left)
+        changed()
+        return firstError
+    }
+
+    private func finish(_ exit: GroupExit, account: String) throws {
+        guard try backend.currentUserRecordName() == exit.cloudUser else { throw GroupServiceError.otherICloudAccount }
+        let target = exit.target
+        // False on a retry after this phone's data was cleared: the zone ID is all that is needed.
+        let held = GroupLocalStore.zone(groupId: exit.groupId, account: account, db: db) != nil
+        if exit.deletes {
+            try backend.deleteZone(target.zoneID)
+        } else {
+            if held, GroupSpaceStore.load(groupId: exit.groupId, db: db) != nil {
+                _ = try runGroup(target, account)
+                GroupLocalStore.tombstonePublishedCopies(groupId: exit.groupId, account: account, db: db)
+                if var me = GroupSpaceStore.load(groupId: exit.groupId, db: db)?.members.first(where: { $0.uid == account }) {
+                    me.isRemoved = true
+                    me.name = GroupMember.formerMemberKey
+                    me.permissions.publishesPersonalLedger = false
+                    GroupSpaceStore.saveMember(me, groupId: exit.groupId, db: db, account: account)
+                }
+                _ = try runGroup(target, account)
+            }
+            // A group this login owns in another iCloud user's zone can only be left too.
+            if !target.ownedHere { try backend.leaveShare(zoneID: target.zoneID) }
+        }
+        if GroupLocalStore.zone(groupId: exit.groupId, account: account, db: db) != nil {
+            try GroupLocalStore.removeGroupLocally(groupId: exit.groupId, account: account, db: db,
                                                    backup: backup, reason: "account-deletion")
         }
-        changed()
+    }
+
+    /// Drops this login's view of a group that is not its own. Another login of this phone may
+    /// hold the same group: then only this login's registration goes.
+    private func forget(_ groupId: String, account: String) throws {
+        if GroupLocalStore.isRegisteredByAnotherLogin(groupId: groupId, account: account, db: db) {
+            GroupLocalStore.unregisterZone(groupId: groupId, account: account, db: db)
+        } else {
+            try GroupLocalStore.removeGroupLocally(groupId: groupId, account: account, db: db,
+                                                   backup: backup, reason: "account-deletion")
+        }
     }
 }
 
@@ -406,7 +514,7 @@ extension GroupCloudKitService {
         try await offMain { try self.deleteGroup(groupId: groupId, account: account) }
     }
 
-    func prepareForAccountDeletion(account: String) async throws {
-        try await offMain { try self.prepareForAccountDeletion(account: account) }
+    func prepareForAccountDeletion(account: String, listCloud: Bool = false) async throws {
+        try await offMain { try self.prepareForAccountDeletion(account: account, listCloud: listCloud) }
     }
 }

@@ -112,6 +112,14 @@ final class GroupActivityNotifier {
         poster.post(notices)
     }
 
+    /// The group left this phone: the owner deleted it (also with their account) or removed this
+    /// login. One notice, with the same per-group switch.
+    func groupGone(groupId: String, name: String, ownerUid: String, account: String) {
+        guard Self.isEnabled(groupId: groupId, account: account, defaults: defaults) else { return }
+        poster.post([GroupActivityNotice(groupId: groupId, memberUid: ownerUid,
+                                         body: "groups.activity.group.gone".localized(name))])
+    }
+
     // MARK: - Text
 
     enum Kind { case added, edited, deleted }

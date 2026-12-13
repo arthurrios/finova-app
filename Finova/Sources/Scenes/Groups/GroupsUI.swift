@@ -54,7 +54,7 @@ enum GroupsUI {
         case .cannotOwnGroups: return "groups.create.gate".localized
         case .backupFailed: return "groups.error.backup".localized
         case .notSignedIn: return "groups.join.error.signIn".localized
-        case .unknownGroup, .noShare, .notAGroupShare: return "groups.error.generic".localized
+        case .unknownGroup, .noShare, .notAGroupShare, .otherICloudAccount: return "groups.error.generic".localized
         }
     }
 
