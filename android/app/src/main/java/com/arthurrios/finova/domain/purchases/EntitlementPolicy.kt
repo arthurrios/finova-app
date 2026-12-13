@@ -65,7 +65,7 @@ object PlayProducts {
     const val BASE_MONTHLY = "monthly"
     const val BASE_YEARLY = "yearly"
 
-    const val PRIVACY_URL = "https://finova-privacy-policy.vercel.app/"
+    const val PRIVACY_URL = "https://nituva.com/privacy"
     const val TERMS_URL = "https://play.google.com/about/play-terms/"
     fun manageUrl(packageName: String) =
         "https://play.google.com/store/account/subscriptions?sku=$PLUS&package=$packageName"
