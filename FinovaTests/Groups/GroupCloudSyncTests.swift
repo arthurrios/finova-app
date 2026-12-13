@@ -181,6 +181,26 @@ final class GroupCloudSyncTests: XCTestCase {
 
     // MARK: - Group cloud marker
 
+    /// Groups sync with no personal cloud, the switch off or no Plus: only for a login that holds a
+    /// group here, and never while sync is paused.
+    func testGroupsRunWithoutPersonalSyncOnlyForALoginThatHoldsAGroup() throws {
+        let path = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GroupsAlone-\(UUID().uuidString).sqlite")
+        let db = DBHelper(path: path, syncDeviceId: "device-alone")
+        defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path.path + suffix) } }
+        let groups = GroupSyncController(db: db, backend: nil)
+        XCTAssertFalse(groups.holdsGroup(account: "uid-member"))
+
+        GroupLocalStore.registerZone(GroupZoneTarget(groupId: "g1", zoneOwner: "_owner"),
+                                     account: "uid-member", db: db)
+
+        XCTAssertTrue(groups.holdsGroup(account: "uid-member"))
+        XCTAssertFalse(groups.holdsGroup(account: "uid-other"), "another login on the same phone")
+        XCTAssertTrue(GroupSyncController.runsWithoutPersonalSync(holdsGroup: true, syncPaused: false))
+        XCTAssertFalse(GroupSyncController.runsWithoutPersonalSync(holdsGroup: true, syncPaused: true))
+        XCTAssertFalse(GroupSyncController.runsWithoutPersonalSync(holdsGroup: false, syncPaused: false))
+    }
+
     func testGroupCloudHasNoAccountMarkerAndNeverClaims() throws {
         let zone = StampedZone()
         zone.inner.marker = "somebody-else"

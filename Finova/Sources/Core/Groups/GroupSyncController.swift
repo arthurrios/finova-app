@@ -109,6 +109,20 @@ final class GroupSyncController {
         }
     }
 
+    // MARK: - When groups run
+
+    /// Family groups do not follow the personal sync switch, its clouds or the Plus gate: a group
+    /// lives in iCloud by itself, and a member may join without buying anything (subscription plan
+    /// 2b). Only a login that already holds a group here is run, so nobody else gets iCloud calls.
+    static func runsWithoutPersonalSync(holdsGroup: Bool, syncPaused: Bool) -> Bool {
+        holdsGroup && !syncPaused
+    }
+
+    /// A group zone is registered on this device for `account`.
+    func holdsGroup(account: String) -> Bool {
+        !GroupLocalStore.registeredZones(account: account, db: db).isEmpty
+    }
+
     // MARK: - Status
 
     func status(groupId: String) -> GroupSyncStatus? { runLock.withLock { statusByGroup[groupId] } }

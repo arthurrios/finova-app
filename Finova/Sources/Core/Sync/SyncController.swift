@@ -252,7 +252,7 @@ final class SyncController {
         notePushEvent("iCloud push received")
         queue.async { [weak self] in
             defer { DispatchQueue.main.async(execute: done) }
-            guard let self, self.isEnabled else { return }
+            guard let self, self.isEnabled || self.groupsRunAlone else { return }
             // A group this login joined changed (shared database): only the groups run.
             if GroupSyncController.isSharedDatabasePush(userInfo), self.sessionOpen || self.mayRunWithoutScreen,
                let account = self.syncAccount() {
@@ -270,7 +270,7 @@ final class SyncController {
     /// unsent changes stay marked and the next run sends them.
     private func syncBeforeSuspend() {
         runInBackgroundTask(name: "Nituva sync") { [weak self] in
-            guard let self, self.isEnabled else { return }
+            guard let self, self.isEnabled || self.groupsRunAlone else { return }
             self.pendingRun?.cancel()
             self.pendingRun = nil
             self.runNow(reason: "background")
@@ -335,7 +335,7 @@ final class SyncController {
 
     func requestSync(reason: String, delay: TimeInterval = 1) {
         queue.async { [weak self] in
-            guard let self, self.isEnabled else { return }
+            guard let self, self.isEnabled || self.groupsRunAlone else { return }
             guard self.loginGate.allows(reason: reason) else { return }
             self.pendingRun?.cancel()
             let item = DispatchWorkItem { [weak self] in self?.runNow(reason: reason) }
@@ -444,8 +444,25 @@ final class SyncController {
             screenShownWithoutSession: sessionLock.withLock { _screenShownWithoutSession })
     }
 
+    /// Groups have work of their own when the personal sync is off or has no cloud.
+    private var groupsRunAlone: Bool {
+        #if DEBUG
+        // A test launch with sync off sends nothing at all before it resets the device.
+        if ProcessInfo.processInfo.arguments.contains("-syncTestStartOff") { return false }
+        #endif
+        guard let account = syncAccount() else { return false }
+        return GroupSyncController.runsWithoutPersonalSync(
+            holdsGroup: GroupSyncController.shared.holdsGroup(account: account), syncPaused: isPaused)
+    }
+
+    private func runGroupsAlone() {
+        guard groupsRunAlone, sessionOpen || mayRunWithoutScreen, let account = syncAccount() else { return }
+        let runner = backgroundRunner
+        GroupSyncController.shared.runAll(account: account, shouldStop: { runner.shouldStop })
+    }
+
     private func runOnce(reason: String) {
-        guard isEnabled else { status = .off; return }
+        guard isEnabled else { status = .off; runGroupsAlone(); return }
         guard !isPaused else { status = .paused; return }
         guard sessionOpen || mayRunWithoutScreen else { status = .signedOut; return }
         guard let account = syncAccount() else {
@@ -457,6 +474,7 @@ final class SyncController {
         guard !targets.isEmpty else {
             status = .off
             lastError = "No cloud is connected (Settings → Sync)."
+            runGroupsAlone()
             return
         }
         let db = DBHelper.shared
@@ -487,9 +505,8 @@ final class SyncController {
                 }
                 if targets.contains(.drive) { refreshPlusRecord(currentCloud(.drive, account: account)) }
             }
-            // The gate is for this login's own ledger. Family groups keep syncing: a member may join
-            // a group without buying anything (subscription plan 2b).
-            GroupSyncController.shared.runAll(account: account, shouldStop: { [backgroundRunner] in backgroundRunner.shouldStop })
+            // The gate is for this login's own ledger, not for its groups.
+            runGroupsAlone()
             return
         }
         let runner = backgroundRunner
