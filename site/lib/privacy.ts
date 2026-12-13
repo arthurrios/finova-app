@@ -33,6 +33,7 @@
  *    iCloud share link. Group tables: transactions, budgets, allocations, cards, statements, group info and
  *    members (name, role, permissions). Activity notices are LOCAL notifications made on each phone after a
  *    sync run (GroupActivityNotifier). "Start from my personal data" is a one-time copy (GroupPersonalCopy).
+ *    Transparent Mode is built but off ("Coming soon"): the text says personal data is not shared; see the BLOCKER notes.
  *    Drive groups (drive.file) are NOT built: the text names iCloud only. Add Drive when it ships.
  * BLOCKERS (app, not this text), before this version goes live:
  *  - Sync runs only for test logins on the testers branch (SyncController testLoginPrefix). Open it first.
@@ -92,6 +93,9 @@ const en: Policy = {
         { t: 'p', text: 'The copy is linked to your Nituva login, so two Nituva logins that use the same Apple Account or Google account keep separate copies. Your Apple Account or Google account is used only to store the copy. The copy also holds the date until which your Plus plan is active, so your other devices can use it.' },
         { t: 'h3', text: 'Family groups (optional)' },
         { t: 'p', text: 'With the Family plan, you can create a family group on iPhone and iPad and invite people with an iCloud share link. The group’s data is kept in iCloud, in a space of the group owner’s CloudKit database that is shared only with the group’s members, and it counts against the owner’s iCloud storage.' },
+        // BLOCKER (2026-12-13): Transparent Mode (publishesPersonalLedger) is built on the groups branch but OFF
+        // (GroupDetailsViewModel.transparentModeAvailable = false, "Coming soon"). Before it ships, add: "If you turn on
+        // Transparent Mode (off by default), the group's members see a copy of your personal spending." (pt too)
         { t: 'p', text: 'Everything added to the group, such as entries, budgets, allocations, cards and statements, can be seen by all members. Members also see each member’s name and role, and who made each change. Your personal data is not shared with the group. When you create a group, you can choose to copy your personal data into it once. When another member changes something, your phone makes the notice itself after it syncs; no server sends it.' },
         { t: 'h3', text: 'Purchases' },
         { t: 'p', text: 'Nituva Plus and Family are sold through Apple’s App Store or Google Play. Apple or Google handles the payment, and we never receive your card or bank details. The app receives from the store only which plan you have and until when. On iPhone and iPad, Apple Family Sharing can share the Family plan with your family.' },
@@ -257,6 +261,9 @@ const pt: Policy = {
         { t: 'p', text: 'A cópia é ligada ao seu login do Nituva, então dois logins do Nituva que usam a mesma Conta Apple ou a mesma conta Google têm cópias separadas. Sua Conta Apple ou sua conta Google serve só para guardar a cópia. A cópia também guarda a data até quando seu plano Plus vale, para seus outros aparelhos poderem usá-lo.' },
         { t: 'h3', text: 'Grupos da família (opcional)' },
         { t: 'p', text: 'Com o plano Família, você pode criar um grupo da família no iPhone e no iPad e convidar pessoas com um link de compartilhamento do iCloud. Os dados do grupo ficam no iCloud, num espaço do banco de dados CloudKit de quem é dono do grupo, compartilhado só com os membros do grupo, e ocupam o armazenamento do iCloud do dono.' },
+        // BLOCKER (2026-12-13): Transparent Mode (publishesPersonalLedger) is built on the groups branch but OFF
+        // (GroupDetailsViewModel.transparentModeAvailable = false, "Coming soon"). Before it ships, add: "If you turn on
+        // Transparent Mode (off by default), the group's members see a copy of your personal spending." (pt too)
         { t: 'p', text: 'Tudo o que entra no grupo, como lançamentos, orçamentos, alocações, cartões e faturas, pode ser visto por todos os membros. Os membros também veem o nome e o papel de cada membro e quem fez cada mudança. Seus dados pessoais não são compartilhados com o grupo. Ao criar um grupo, você pode escolher copiar seus dados pessoais para ele uma vez. Quando outro membro muda algo, seu telefone cria o aviso sozinho depois de sincronizar; nenhum servidor envia esse aviso.' },
         { t: 'h3', text: 'Compras' },
         { t: 'p', text: 'O Nituva Plus e o Família são vendidos pela App Store da Apple ou pelo Google Play. A Apple ou o Google cuida do pagamento, e nunca recebemos os dados do seu cartão ou do seu banco. O app recebe da loja só qual plano você tem e até quando. No iPhone e no iPad, o Compartilhamento Familiar da Apple pode compartilhar o plano Família com sua família.' },
