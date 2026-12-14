@@ -107,11 +107,11 @@ enum SyncFieldClocks {
         // personal one (`SyncSpace.includes`). Wire names match `GroupWire`. The local members table
         // is `FamilyGroupMembers`: `GroupMembers` is the old (unused) 1.6.0 groups table.
         SyncedTable(wire: "groups", local: "FamilyGroups", columns: [
-            "name", "currency", "owner_uid", "created_at", "balance_offset", "is_deleted",
+            "name", "currency", "owner_uid", "created_at", "balance_offset", "moved_to", "is_deleted",
         ]),
         SyncedTable(wire: "group_members", local: "FamilyGroupMembers", columns: [
             "uid", "name", "role", "permissions", "publishes", "device_ids", "cloud_id", "is_removed",
-            "joined_at", "is_deleted",
+            "joined_at", "drive_email", "is_on_drive", "is_deleted",
         ]),
     ]
 

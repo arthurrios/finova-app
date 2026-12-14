@@ -260,6 +260,7 @@ final class GroupGuardedCloud: SyncCloud {
         case GroupWire.groupsTable:
             if let name = text(row.values["name"]) { group.name = name }
             if let currency = text(row.values["currency"]) { group.currency = currency }
+            if let movedTo = text(row.values[GroupWire.movedTo]), !movedTo.isEmpty { group.movedToDrive = true }
         case GroupWire.membersTable:
             guard let uid = text(row.values[GroupWire.uid]) else { return }
             var permissions = GroupPermissions.fromJSON(text(row.values[GroupWire.permissions]) ?? "{}")

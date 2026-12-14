@@ -38,12 +38,12 @@ enum DriveGroupError: Error, Equatable, CustomStringConvertible {
 final class GroupDriveService {
     static let shared = GroupDriveService()
 
-    private let db: DBHelper
+    let db: DBHelper
     private let backendProvider: () -> DriveGroupBackend?
     let keys: GroupKeyStore
     let relay: GroupWakeRelaying
-    private let backup: (String) -> Bool
-    private let runGroup: (GroupZoneTarget, String) throws -> SyncRunReport
+    let backup: (String) -> Bool
+    let runGroup: (GroupZoneTarget, String) throws -> SyncRunReport
     /// Shows the Google Picker for one folder and waits (off the main thread). nil: no Picker.
     private let pickFolder: ((String) -> Result<Void, DriveFolderPickError>)?
 
@@ -65,7 +65,7 @@ final class GroupDriveService {
         self.runGroup = runGroup ?? { target, account in try GroupSyncController.shared.run(target, account: account) }
     }
 
-    private func backend() throws -> DriveGroupBackend {
+    func backend() throws -> DriveGroupBackend {
         guard let backend = backendProvider() else { throw DriveSyncError.notConnected }
         return backend
     }
@@ -73,12 +73,12 @@ final class GroupDriveService {
     /// The folder's owner. With drive.file a member's app can not open a folder someone else
     /// shared until the member picks it once in the Google Picker: Google answers 404 (or 403)
     /// before that. So: try, on "can not see it" show the Picker, then try once more.
-    private func reachableOwner(_ folderId: String, backend: DriveGroupBackend) throws -> String {
+    private func reachableOwner(_ folderId: String, backend: DriveGroupBackend, allowPicker: Bool = true) throws -> String {
         func read() throws -> String? {
             do { return try backend.folderOwner(folderId) } catch DriveSyncError.http(403, _) { return nil }
         }
         if let owner = try read() { return owner }
-        guard let pickFolder else { throw DriveGroupError.folderNotReachable }
+        guard allowPicker, let pickFolder else { throw DriveGroupError.folderNotReachable }
         switch pickFolder(folderId) {
         case .failure(.cancelled), .failure(.wrongPick): throw DriveGroupError.folderNotPicked
         case .failure(let reason): throw reason
@@ -95,19 +95,19 @@ final class GroupDriveService {
         return target
     }
 
-    private func group(_ groupId: String) throws -> FamilyGroup {
+    func group(_ groupId: String) throws -> FamilyGroup {
         guard let group = GroupSpaceStore.load(groupId: groupId, db: db) else { throw GroupServiceError.unknownGroup }
         return group
     }
 
-    private func decide(_ action: GroupAction, account: String, group: FamilyGroup) throws {
+    func decide(_ action: GroupAction, account: String, group: FamilyGroup) throws {
         let hydrated = GroupLocalStore.isHydrated(groupId: group.id, account: account, db: db)
         if case .denied(let denial) = GroupRules.decide(action, me: account, in: group, hydrated: hydrated) {
             throw GroupServiceError.notAllowed(denial)
         }
     }
 
-    private func changed() {
+    func changed() {
         DispatchQueue.main.async { NotificationCenter.default.post(name: .familyGroupsChanged, object: nil) }
     }
 
@@ -173,9 +173,10 @@ final class GroupDriveService {
     /// login's member row (`cloud_id` = this Google account: the join proof other phones check
     /// against Google's owner stamp), then a send. A second phone of a member only adds its id.
     @discardableResult
-    func join(_ invite: DriveGroupInvite, account: String, memberName: String) throws -> SyncRunReport {
+    func join(_ invite: DriveGroupInvite, account: String, memberName: String,
+              allowPicker: Bool = true) throws -> SyncRunReport {
         let backend = try backend()
-        let owner = try reachableOwner(invite.folderId, backend: backend)
+        let owner = try reachableOwner(invite.folderId, backend: backend, allowPicker: allowPicker)
         guard owner == invite.ownerCloudId else { throw DriveGroupError.wrongOwner }
         let cloudId = try backend.myPermissionId()
 

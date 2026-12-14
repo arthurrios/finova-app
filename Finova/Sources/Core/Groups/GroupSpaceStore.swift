@@ -26,7 +26,7 @@ enum GroupSpaceStore {
     /// is missing or deleted.
     static func load(groupId: String, db: DBHelper) -> FamilyGroup? {
         guard let row = db.queryRows("""
-            SELECT uuid, name, currency, owner_uid, created_at FROM FamilyGroups
+            SELECT uuid, name, currency, owner_uid, created_at, moved_to FROM FamilyGroups
              WHERE uuid = ? AND is_deleted = 0;
             """, [groupId]).first,
               let ownerUid = row["owner_uid"] as? String else { return nil }
@@ -36,6 +36,7 @@ enum GroupSpaceStore {
             ownerName: members.first { $0.uid == ownerUid }?.name ?? "",
             currency: row["currency"] as? String ?? "BRL",
             createdAt: date(row["created_at"]))
+        group.movedToDrive = !((row["moved_to"] as? String) ?? "").isEmpty
         // No member row of the owner yet (still downloading): keep the one the model makes.
         if !members.isEmpty { group.members = members }
         return group

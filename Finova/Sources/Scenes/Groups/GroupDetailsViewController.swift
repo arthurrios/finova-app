@@ -13,7 +13,7 @@ import UIKit
 
 final class GroupDetailsViewController: UITableViewController {
 
-    private enum Section: Int, CaseIterable { case members, settings, demo, danger }
+    private enum Section: Int, CaseIterable { case members, settings, cloud, demo, danger }
     private enum SettingsRow: Int, CaseIterable { case notify, transparent, copyPersonal, mergePersonal }
 
     /// The rows shown: the starting copy only while the group can take it.
@@ -128,6 +128,7 @@ final class GroupDetailsViewController: UITableViewController {
         switch Section(rawValue: section)! {
         case .members: return viewModel.memberRows.count + 1
         case .settings: return settingsRows.count
+        case .cloud: return viewModel.cloudRow == nil ? 0 : 1
         case .demo: return showsDemo ? demoRows.count : 0
         case .danger: return 1
         }
@@ -137,6 +138,7 @@ final class GroupDetailsViewController: UITableViewController {
         switch Section(rawValue: section)! {
         case .members: return "groupDetails.members.title".localized
         case .settings: return "groups.details.section.you".localized
+        case .cloud: return viewModel.cloudRow == nil ? nil : "groups.move.section".localized
         case .demo: return showsDemo ? "groups.demo.section".localized : nil
         case .danger: return "groupDetails.dangerZone.title".localized
         }
@@ -145,6 +147,7 @@ final class GroupDetailsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch Section(rawValue: section)! {
         case .settings: return "groups.transparent.footer".localized
+        case .cloud: return viewModel.cloudRow == .moveToDrive ? "groups.move.footer".localized : nil
         case .danger:
             return viewModel.isOwner ? "groups.delete.footer".localized : "groups.leave.footer".localized
         case .demo: return showsDemo ? "groups.demo.footer".localized : nil
@@ -199,6 +202,18 @@ final class GroupDetailsViewController: UITableViewController {
                 break
             }
             return cell
+        case .cloud:
+            switch viewModel.cloudRow {
+            case .moveToDrive?:
+                return actionCell(indexPath, title: "groups.move.row".localized, image: "arrow.right.doc.on.clipboard",
+                                  locked: !viewModel.moveDecision.isAllowed)
+            case .connectGoogle?:
+                return actionCell(indexPath, title: "groups.move.connect".localized, image: "link.badge.plus", locked: false)
+            case .moving(let onDrive, let total)?:
+                return infoCell(indexPath, text: "groups.move.progress".localized(onDrive, total), image: "arrow.triangle.2.circlepath")
+            case .waitingForOwner?, nil:
+                return infoCell(indexPath, text: "groups.move.waiting".localized, image: "hourglass")
+            }
         case .demo:
             let item = demoRows[indexPath.row]
             return actionCell(indexPath, title: item.title, image: item.image, locked: false)
@@ -215,6 +230,21 @@ final class GroupDetailsViewController: UITableViewController {
             cell.accessoryView = nil
             return cell
         }
+    }
+
+    private func infoCell(_ indexPath: IndexPath, text: String, image: String) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
+        cell.backgroundColor = GroupsUI.cardRow
+        var content = cell.defaultContentConfiguration()
+        content.text = text
+        content.textProperties.font = Fonts.textSM.font
+        content.textProperties.color = Colors.gray500
+        content.image = UIImage(systemName: image)
+        content.imageProperties.tintColor = Colors.gray400
+        cell.contentConfiguration = content
+        cell.accessoryView = nil
+        cell.selectionStyle = .none
+        return cell
     }
 
     private func actionCell(_ indexPath: IndexPath, title: String, image: String, locked: Bool) -> UITableViewCell {
@@ -261,6 +291,12 @@ final class GroupDetailsViewController: UITableViewController {
                 alert.addAction(UIAlertAction(title: "OK", style: .default))
                 present(alert, animated: true)
             }
+        case .cloud:
+            switch viewModel.cloudRow {
+            case .moveToDrive?: confirmMoveToDrive()
+            case .connectGoogle?: connectGoogleForMove()
+            default: break
+            }
         case .demo:
             demoRows[indexPath.row].run()
         case .danger:
@@ -268,6 +304,43 @@ final class GroupDetailsViewController: UITableViewController {
             askMergeFirst { [weak self] in
                 guard let self else { return }
                 self.viewModel.isOwner ? self.confirmDelete() : self.confirmLeave()
+            }
+        }
+    }
+
+    // MARK: - Move to Google Drive (`GroupCloudMove`)
+
+    private func confirmMoveToDrive() {
+        if case .denied(let denial) = viewModel.moveDecision {
+            GroupsUI.showDenied(denial, action: .moveToDrive, group: viewModel.group, from: self)
+            return
+        }
+        let alert = UIAlertController(title: "groups.move.confirmTitle".localized,
+                                      message: "groups.move.confirmMessage".localized, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: "groups.move.confirmButton".localized, style: .default) { [weak self] _ in
+            self?.withGoogle { _ in self?.run { try await $0.moveToDrive() } }
+        })
+        present(alert, animated: true)
+    }
+
+    private func connectGoogleForMove() {
+        withGoogle { [weak self] email in self?.run { try await $0.requestDriveAccess(email: email) } }
+    }
+
+    /// Nituva's Drive access for groups on this phone, then `next` with the Google email.
+    private func withGoogle(_ next: @escaping (String) -> Void) {
+        if let email = DriveRESTClient.groupsEmail { return next(email) }
+        DriveRESTClient.connectGroups(presenting: self) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success:
+                guard let email = DriveRESTClient.groupsEmail else {
+                    return GroupsUI.showError(DriveSyncError.notConnected, from: self)
+                }
+                next(email)
+            case .failure(let error):
+                GroupsUI.showError(error, from: self)
             }
         }
     }

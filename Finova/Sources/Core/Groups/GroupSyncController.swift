@@ -209,6 +209,13 @@ final class GroupSyncController {
         guard !targets.isEmpty else { return [:] }
         if backend != nil { try? backend?.ensureSharedSubscription() }
 
+        // Groups moving from iCloud to Google Drive (`GroupCloudMove`): first the owner's old iCloud
+        // zone, so members who did not move yet reach Drive in this same pass.
+        for bridge in GroupLocalStore.moveBridges(account: account, db: db) {
+            if shouldStop() { break }
+            runMoveBridge(bridge, account: account)
+        }
+
         var reports: [String: SyncRunReport] = [:]
         for target in targets {
             if shouldStop() { break }
@@ -219,8 +226,45 @@ final class GroupSyncController {
                 statusByGroup[target.groupId, default: GroupSyncStatus()].lastRun = Date()
                 statusByGroup[target.groupId, default: GroupSyncStatus()].lastError = "\(error)"
             }
+            if !target.isDrive, !target.ownedHere { memberMoveStep(target, account: account) }
+        }
+        // After the Drive runs: a member's "on Drive" note may have just come in.
+        for bridge in GroupLocalStore.moveBridges(account: account, db: db)
+        where GroupMoveStore.everyoneOnDrive(groupId: bridge.groupId, db: db) {
+            GroupLocalStore.endMoveBridge(groupId: bridge.groupId, account: account, db: db)
+            logInfo("[Groups] \(bridge.groupId.prefix(8)) every member syncs with Google Drive: iCloud bridge ends")
         }
         return reports
+    }
+
+    /// The owner's phone: keep the old iCloud zone in step, share the Drive folder with members who
+    /// asked. `runAll` stops it once every member syncs with Drive. Never deletes the iCloud copy.
+    private func runMoveBridge(_ bridge: GroupZoneTarget, account: String) {
+        let groupId = bridge.groupId
+        do {
+            _ = try run(bridge, account: account, bridge: true)
+            if driveBackend != nil, driveConnected() {
+                try driveService.shareWithMovingMembers(groupId: groupId, account: account)
+            }
+        } catch {
+            logWarning("[Groups] \(groupId.prefix(8)) iCloud bridge waits: \(error)")
+        }
+    }
+
+    /// A member's phone, for an iCloud group the owner moved to Drive: the notice, then the join
+    /// once the owner shared the folder.
+    private func memberMoveStep(_ target: GroupZoneTarget, account: String) {
+        if db === DBHelper.shared { GroupMoveNotice.showIfNeeded(groupId: target.groupId, account: account, db: db) }
+        guard GroupMoveStore.memberStep(groupId: target.groupId, account: account, db: db) == .waitingForOwner,
+              driveBackend != nil, driveConnected() else { return }
+        do {
+            if try driveService.finishMemberMove(groupId: target.groupId, account: account) {
+                clouds[target] = nil
+                statusByGroup[target.groupId] = nil
+            }
+        } catch {
+            logWarning("[Groups] \(target.groupId.prefix(8)) move to Drive waits: \(error)")
+        }
     }
 
     /// The zones to run: the ones this device registered, plus any the iCloud lists show (a group
@@ -245,7 +289,8 @@ final class GroupSyncController {
             let owned = try backend.ownGroupZoneIDs().compactMap(GroupZoneTarget.init(zoneID:))
             lastListed = Date()
             let listed = Set(joined + owned)
-            for target in listed where !known.contains(target) {
+            // A group id this login already syncs elsewhere (moved to Google Drive) keeps that place.
+            for target in listed where !known.contains(where: { $0.groupId == target.groupId }) {
                 GroupLocalStore.registerZone(target, account: account, db: db)
                 known.append(target)
             }
@@ -288,8 +333,10 @@ final class GroupSyncController {
     }
 
     /// One group: pull (judged), merge, send. Then the owner's follow-ups.
+    /// `bridge`: the owner's old iCloud zone of a group that moved to Drive (`GroupCloudMove`):
+    /// synced, but not registered as the group's place, and no share or status follow-ups.
     @discardableResult
-    func run(_ target: GroupZoneTarget, account: String) throws -> SyncRunReport {
+    func run(_ target: GroupZoneTarget, account: String, bridge: Bool = false) throws -> SyncRunReport {
         runLock.lock()
         defer { runLock.unlock() }
         let groupId = target.groupId
@@ -310,10 +357,15 @@ final class GroupSyncController {
 
         if zone.zoneWasDeleted {
             zone.clearFlags()
+            if bridge {
+                // The old iCloud copy is gone: nothing left to carry across.
+                GroupLocalStore.endMoveBridge(groupId: groupId, account: account, db: db)
+                return report
+            }
             removeGone(target, account: account)
             return report
         }
-        GroupLocalStore.registerZone(target, account: account, db: db)
+        if !bridge { GroupLocalStore.registerZone(target, account: account, db: db) }
 
         // Owner's phones: send back refused values, vouch for members' device lists.
         var restamped = false
@@ -358,7 +410,7 @@ final class GroupSyncController {
             report.pulledChanges += second.pulledChanges
         }
 
-        if target.ownedHere, report.changed.contains(where: { $0.table == GroupWire.membersTable }) {
+        if !bridge, target.ownedHere, report.changed.contains(where: { $0.table == GroupWire.membersTable }) {
             do {
                 if target.isDrive, let driveBackend {
                     try driveService.applyFolderPermissions(groupId: groupId, account: account)
@@ -370,6 +422,22 @@ final class GroupSyncController {
             }
         }
         if target.isDrive, report.pushedChanges > 0 { onDriveSent?(groupId) }
+
+        if bridge {
+            if !report.changed.isEmpty {
+                var changes = GroupRunChanges(groupId: groupId, account: account, changed: report.changed,
+                                              makers: guarded.makers.filter { report.changed.contains($0.key) },
+                                              wasFirstPull: !wasHydrated)
+                if wasHydrated {
+                    changes.before = guarded.before.filter { report.changed.contains($0.key) }
+                    for key in report.changed { changes.after[key] = store.row(key) }
+                }
+                GroupChangeLog.record(changes, db: db)
+                onChanges?(changes)
+            }
+            logInfo("[Groups] \(groupId.prefix(8)) iCloud bridge run: pulled \(report.pulledChanges), sent \(report.pushedChanges)")
+            return report
+        }
 
         var status = statusByGroup[groupId] ?? GroupSyncStatus()
         status.lastRun = Date()

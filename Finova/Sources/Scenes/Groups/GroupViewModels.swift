@@ -243,6 +243,59 @@ final class GroupDetailsViewModel {
     func deleteGroup() async throws {
         try await GroupCloudKitService.shared.deleteGroup(groupId: groupId, account: account)
     }
+
+    // MARK: Move to Google Drive (`GroupCloudMove`)
+
+    enum CloudRow: Equatable {
+        /// The owner of an iCloud group may move it.
+        case moveToDrive
+        /// The owner's phone is carrying changes across until every member moved.
+        case moving(onDrive: Int, total: Int)
+        /// A member must connect Google to keep syncing.
+        case connectGoogle
+        /// A member asked; the owner's phone has not shared the folder yet.
+        case waitingForOwner
+    }
+
+    /// The one cloud row the screen shows, if any.
+    var cloudRow: CloudRow? {
+        guard let group, group.activeMember(account) != nil,
+              let zone = GroupLocalStore.zone(groupId: groupId, account: account, db: db) else { return nil }
+        if isOwner {
+            if zone.isDrive {
+                guard GroupLocalStore.moveBridges(account: account, db: db).contains(where: { $0.groupId == groupId })
+                else { return nil }
+                let active = GroupMoveStore.members(groupId: groupId, db: db).filter { !$0.isRemoved }
+                return .moving(onDrive: active.filter(\.isOnDrive).count, total: active.count)
+            }
+            return SyncPlace.driveGroupsAvailable && zone.ownedHere ? .moveToDrive : nil
+        }
+        switch GroupMoveStore.memberStep(groupId: groupId, account: account, db: db) {
+        case .none: return nil
+        case .connectGoogle: return .connectGoogle
+        case .waitingForOwner: return .waitingForOwner
+        }
+    }
+
+    var moveDecision: GroupDecision { decision(.moveToDrive) }
+
+    private func offMain(_ work: @escaping () throws -> Void) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            DispatchQueue.global(qos: .userInitiated).async { continuation.resume(with: Result { try work() }) }
+        }
+    }
+
+    func moveToDrive() async throws {
+        let (groupId, account) = (groupId, account)
+        try await offMain { try GroupDriveService.shared.moveToDrive(groupId: groupId, account: account) }
+    }
+
+    func requestDriveAccess(email: String) async throws {
+        let (groupId, account) = (groupId, account)
+        try await offMain {
+            try GroupDriveService.shared.requestDriveAccess(groupId: groupId, account: account, email: email)
+        }
+    }
 }
 
 // MARK: - Permissions editor

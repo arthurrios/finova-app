@@ -171,6 +171,7 @@ enum GroupLocalStore {
                 db.runStatement("DELETE FROM SyncState WHERE key = ?;", [key])
             }
             unregisterZone(groupId: groupId, account: account, db: db)
+            endMoveBridge(groupId: groupId, account: account, db: db)
         }
         // The CloudKit change tags of the zone (only a cache; the table may not exist yet).
         let zonePrefix = SyncSpace.group(groupId).cloudKitZoneName + "|"

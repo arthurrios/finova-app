@@ -68,6 +68,13 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
         GIDSignIn.sharedInstance.currentUser?.grantedScopes?.contains(groupScope) == true
     }
 
+    /// The Google account that gave the family groups permission (a member asks for access to a
+    /// group's Drive folder with it, `GroupCloudMove`).
+    static var groupsEmail: String? {
+        guard groupsConnected else { return nil }
+        return GIDSignIn.sharedInstance.currentUser?.profile?.email
+    }
+
     /// The connected Google account's email, for the test panel and the sync settings.
     static var connectedEmail: String? {
         guard let user = GIDSignIn.sharedInstance.currentUser,

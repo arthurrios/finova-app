@@ -39,9 +39,13 @@ enum GroupWire {
     static let deviceIds = "device_ids"
     static let cloudId = "cloud_id"
     static let isRemoved = "is_removed"
+    // Moving a group from iCloud to Google Drive (`GroupCloudMove`)
+    static let movedTo = "moved_to"
+    static let driveEmail = "drive_email"
+    static let isOnDrive = "is_on_drive"
 
     /// Fields of a member's own row that the member may change themself.
-    static let selfEditable: Set<String> = ["name", publishes, deviceIds]
+    static let selfEditable: Set<String> = ["name", publishes, deviceIds, driveEmail, isOnDrive]
 
     static func memberRowUuid(groupId: String, uid: String) -> String {
         DeterministicIdentity.v5("groupmember|\(groupId)|\(uid)")
@@ -233,8 +237,12 @@ enum GroupChangeGuard {
             }
 
             guard let author else { refused[field] = .unknownDevice; continue }
-            if [GroupWire.uid, GroupWire.role, GroupWire.cloudId].contains(field) {
+            if [GroupWire.uid, GroupWire.role].contains(field) {
                 refused[field] = .fixedField
+            } else if field == GroupWire.cloudId {
+                // The member's cloud identity is fixed, except that the owner sets each member's
+                // Google account once the group row says it moved to Google Drive (`GroupCloudMove`).
+                if !group.isOwner(author) || !group.movedToDrive { refused[field] = .fixedField }
             } else if group.isOwner(author) {
                 if field == GroupWire.isRemoved, rowUid == group.ownerUid { refused[field] = .notAllowed(.ownerCanNotLeave) }
             } else if field == GroupWire.isRemoved {
