@@ -466,4 +466,67 @@ final class GroupActivityNotifierTests: XCTestCase {
         XCTAssertEqual(notices[0].details.count, 2, "the series edit and the one-time add")
         XCTAssertTrue(notices[0].details.contains("groups.activity.recurring.edited".localized("Bruno", "Recurring test", "Casa")))
     }
+
+    // 2026-12-14 (Arthur chose A): a big delete made on purpose carries a note, so the other
+    // phones apply it; the same delete with no note still stops and asks.
+    private func sixtyRows() throws -> [String] {
+        try startGroup()
+        let ids = try (1...60).map { try a.addTransaction("Row \($0)", group: g1) }
+        try a.sync(g1)
+        try b.sync(g1)
+        XCTAssertEqual(b.db.queryRows("SELECT 1 FROM Transactions WHERE shared_group_id = ? AND is_deleted = 0;", [g1]).count, 60)
+        return ids
+    }
+
+    func testABigDeleteWithANoteReachesTheOtherPhone() throws {
+        _ = try sixtyRows()
+        UIDUserDefaultsManager.shared.currentUserUID = a.account
+        let rows = a.db.queryRows("SELECT id FROM Transactions WHERE title LIKE 'Row %' AND shared_group_id = ?;", [g1]).compactMap { $0["id"] as? Int }
+        XCTAssertEqual(rows.count, 60)
+        try TransactionRepository(db: a.db).deleteBatch(ids: rows)
+        let note = a.db.queryRows("SELECT rows, shared_group_id FROM DeleteActs;", [])
+        XCTAssertEqual(note.first?["rows"] as? Int, 60)
+        XCTAssertEqual(note.first?["shared_group_id"] as? String, g1)
+        try a.sync(g1)
+
+        let report = try b.sync(g1)
+        XCTAssertEqual(report.status, .ok)
+        XCTAssertEqual(b.db.queryRows("SELECT 1 FROM Transactions WHERE shared_group_id = ? AND is_deleted = 0;", [g1]).count, 0)
+    }
+
+    func testABigDeleteWithNoNoteStillAsks() throws {
+        _ = try sixtyRows()
+        XCTAssertTrue(a.db.runStatement("UPDATE Transactions SET is_deleted = 1 WHERE shared_group_id = ?;", [g1]))
+        XCTAssertTrue(a.db.queryRows("SELECT 1 FROM DeleteActs;", []).isEmpty)
+        try a.sync(g1)
+
+        let report = try b.sync(g1)
+        XCTAssertEqual(report.status, .needsConfirmation)
+        XCTAssertEqual(b.db.queryRows("SELECT 1 FROM Transactions WHERE shared_group_id = ? AND is_deleted = 0;", [g1]).count, 60)
+    }
+
+    func testAFewDeletesWriteNoNote() throws {
+        _ = try sixtyRows()
+        UIDUserDefaultsManager.shared.currentUserUID = a.account
+        let rows = a.db.queryRows("SELECT id FROM Transactions WHERE title LIKE 'Row %' AND shared_group_id = ?;", [g1]).compactMap { $0["id"] as? Int }
+        try TransactionRepository(db: a.db).deleteBatch(ids: Array(rows.prefix(3)))
+        XCTAssertTrue(a.db.queryRows("SELECT 1 FROM DeleteActs;", []).isEmpty)
+    }
+
+    func testANoteCoversOnlyItsOwnDeletes() throws {
+        try startGroup()
+        _ = try (1...120).map { try a.addTransaction("Row \($0)", group: g1) }
+        try a.sync(g1)
+        try b.sync(g1)
+        UIDUserDefaultsManager.shared.currentUserUID = a.account
+        let ids = a.db.queryRows("SELECT id FROM Transactions WHERE title LIKE 'Row %' AND shared_group_id = ? ORDER BY id;", [g1])
+            .compactMap { $0["id"] as? Int }
+        try TransactionRepository(db: a.db).deleteBatch(ids: Array(ids.prefix(60)))   // on purpose: a note
+        XCTAssertTrue(a.db.runStatement(                                               // a "bug": no note
+            "UPDATE Transactions SET is_deleted = 1 WHERE shared_group_id = ? AND is_deleted = 0;", [g1]))
+        try a.sync(g1)
+
+        let report = try b.sync(g1)
+        XCTAssertEqual(report.status, .needsConfirmation, "60 deletes with no note still stop the run")
+    }
 }

@@ -832,6 +832,9 @@ final class DatabaseSyncStoreTests: XCTestCase {
             VALUES ('Rent', 'housing', 0, 100000, 1798600000, 1798000000, ?, ?);
             """, [parentId, account]))
         let parentUuid = a.scalar("SELECT uuid FROM Transactions WHERE id = ?;", [parentId]) as! String
+        // Since 2026-12-14 a trigger fills the uuid at insert; rows made by older builds have only
+        // the local id, so take it away again to test those.
+        XCTAssertTrue(a.db.runStatement("UPDATE Transactions SET parent_transaction_uuid = NULL WHERE parent_transaction_id = ?;", [parentId]))
         XCTAssertNil(a.scalar("SELECT parent_transaction_uuid FROM Transactions WHERE parent_transaction_id = ?;", [parentId]))
 
         _ = try a.sync(cloud)

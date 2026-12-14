@@ -99,6 +99,10 @@ enum SyncFieldClocks {
         SyncedTable(wire: "settings", local: "SyncSettings", columns: [
             "value", "is_deleted",
         ]),
+        // "N rows deleted on purpose" notes for the delete brake (`DeleteAct`).
+        SyncedTable(wire: "delete_acts", local: "DeleteActs", columns: [
+            "rows", "made_ms", "device", "first_clock", "last_clock", "is_deleted",
+        ]),
         // Family groups (docs/family-groups-build.md): synced only in a group space, never in the
         // personal one (`SyncSpace.includes`). Wire names match `GroupWire`. The local members table
         // is `FamilyGroupMembers`: `GroupMembers` is the old (unused) 1.6.0 groups table.

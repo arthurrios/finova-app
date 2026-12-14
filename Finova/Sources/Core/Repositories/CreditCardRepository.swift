@@ -130,30 +130,33 @@ class CreditCardRepository {
     }
 
     func deleteCard(id: Int) -> Bool {
-        // A group card is a tombstone like every card (`softDeleteCreditCard`), and needs the switch.
-        guard GroupWriteGate.decideRow(.cards, id: id, delete: true).isAllowed else { return false }
-        do {
-            // Cancel due/pay reminders for every one of this card's statements before the card
-            // (and its statements) are soft-deleted — otherwise they keep firing for a card that
-            // no longer exists.
-            for statementId in StatementRepository().fetchStatements(forCardId: id).compactMap({ $0.id }) {
-                StatementNotificationManager.shared.cancelNotifications(for: statementId)
-            }
+      // One act for the delete brake: the other devices get a note with the row count (`DeleteAct`).
+      return DeleteAct.run(account: DeleteAct.currentAccount, db: db) {
+          // A group card is a tombstone like every card (`softDeleteCreditCard`), and needs the switch.
+          guard GroupWriteGate.decideRow(.cards, id: id, delete: true).isAllowed else { return false }
+          do {
+              // Cancel due/pay reminders for every one of this card's statements before the card
+              // (and its statements) are soft-deleted — otherwise they keep firing for a card that
+              // no longer exists.
+              for statementId in StatementRepository().fetchStatements(forCardId: id).compactMap({ $0.id }) {
+                  StatementNotificationManager.shared.cancelNotifications(for: statementId)
+              }
 
-            try db.softDeleteCreditCard(id: id)
-            // Check if synced — use pendingDelete to trigger CK deletion
-            let ckName = fetchCKRecordName(for: id)
-            let syncStatus = ckName != nil ? "pendingDelete" : "pending"
-            db.executeSyncUpdate(
-                "UPDATE CreditCards SET sync_status = '\(syncStatus)' WHERE id = ?;",
-                intBindings: [id]
-            )
-            NotificationCenter.default.post(name: .creditCardDataChanged, object: nil)
-            return true
-        } catch {
-            logError("Failed to delete credit card: \(error)")
-            return false
-        }
+              try db.softDeleteCreditCard(id: id)
+              // Check if synced — use pendingDelete to trigger CK deletion
+              let ckName = fetchCKRecordName(for: id)
+              let syncStatus = ckName != nil ? "pendingDelete" : "pending"
+              db.executeSyncUpdate(
+                  "UPDATE CreditCards SET sync_status = '\(syncStatus)' WHERE id = ?;",
+                  intBindings: [id]
+              )
+              NotificationCenter.default.post(name: .creditCardDataChanged, object: nil)
+              return true
+          } catch {
+              logError("Failed to delete credit card: \(error)")
+              return false
+          }
+      }
     }
 
     // MARK: - Group Sharing

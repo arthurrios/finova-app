@@ -201,18 +201,21 @@ final class WalletService {
   /// Deletes a wallet, its entries and every transfer it took part in (both legs: the reais of a
   /// transfer go back to the main balance as if it never happened). Soft delete, like the rest.
   func deleteWallet(uuid: String) throws {
-    try requireRight(.manageWallets, groupId: owner("Wallets", uuid: uuid).groupId)
-    let transfers = Set(entries(walletUuid: uuid).compactMap(\.transferUuid))
-    for t in transfers { try deleteTransfer(transferUuid: t) }
-    guard db.runStatement("""
-      UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending'
-       WHERE wallet_uuid = ? AND is_deleted = 0;
-      """, [nowEpoch, uuid]),
-      db.runStatement(
-        "UPDATE Wallets SET is_deleted = 1, updated_at = ?, sync_status = 'pending' WHERE uuid = ?;",
-        [nowEpoch, uuid])
-    else { throw WalletError.writeFailed }
-    changed(mainLedger: !transfers.isEmpty)
+    // One act for the delete brake: the other devices get a note with the row count (`DeleteAct`).
+    try DeleteAct.run(account: DeleteAct.currentAccount, db: db) {
+      try requireRight(.manageWallets, groupId: owner("Wallets", uuid: uuid).groupId)
+      let transfers = Set(entries(walletUuid: uuid).compactMap(\.transferUuid))
+      for t in transfers { try deleteTransfer(transferUuid: t) }
+      guard db.runStatement("""
+        UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending'
+         WHERE wallet_uuid = ? AND is_deleted = 0;
+        """, [nowEpoch, uuid]),
+        db.runStatement(
+          "UPDATE Wallets SET is_deleted = 1, updated_at = ?, sync_status = 'pending' WHERE uuid = ?;",
+          [nowEpoch, uuid])
+      else { throw WalletError.writeFailed }
+      changed(mainLedger: !transfers.isEmpty)
+    }
   }
 
   /// How many entries and transfers a delete would remove (the confirm text).
@@ -358,14 +361,17 @@ final class WalletService {
 
   /// Deletes an entry; a transfer leg deletes the whole transfer (both sides).
   func deleteEntry(uuid: String) throws {
-    guard let row = db.queryRows("SELECT * FROM WalletEntries WHERE uuid = ?;", [uuid]).first,
-          let entry = Self.entry(from: row) else { throw WalletError.notFound }
-    try requireEntryRight(uuid, delete: true)
-    if let transfer = entry.transferUuid { return try deleteTransfer(transferUuid: transfer) }
-    guard db.runStatement(
-      "UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending' WHERE uuid = ?;",
-      [nowEpoch, uuid]) else { throw WalletError.writeFailed }
-    changed()
+    // One act for the delete brake: the other devices get a note with the row count (`DeleteAct`).
+    try DeleteAct.run(account: DeleteAct.currentAccount, db: db) {
+      guard let row = db.queryRows("SELECT * FROM WalletEntries WHERE uuid = ?;", [uuid]).first,
+            let entry = Self.entry(from: row) else { throw WalletError.notFound }
+      try requireEntryRight(uuid, delete: true)
+      if let transfer = entry.transferUuid { return try deleteTransfer(transferUuid: transfer) }
+      guard db.runStatement(
+        "UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending' WHERE uuid = ?;",
+        [nowEpoch, uuid]) else { throw WalletError.writeFailed }
+      changed()
+    }
   }
 
   // MARK: - Transfers (two legs, one DB transaction)
@@ -440,18 +446,21 @@ final class WalletService {
   /// leg and reconciles notifications. Not wrapped in `inTransaction`: `deleteBatch` must not run
   /// inside one (see its comment).
   func deleteTransfer(transferUuid: String) throws {
-    for row in db.queryRows("SELECT uuid FROM WalletEntries WHERE transfer_uuid = ? AND is_deleted = 0;", [transferUuid]) {
-      if let uuid = row["uuid"] as? String { try requireEntryRight(uuid, delete: true) }
+    // One act for the delete brake: the other devices get a note with the row count (`DeleteAct`).
+    try DeleteAct.run(account: DeleteAct.currentAccount, db: db) {
+      for row in db.queryRows("SELECT uuid FROM WalletEntries WHERE transfer_uuid = ? AND is_deleted = 0;", [transferUuid]) {
+        if let uuid = row["uuid"] as? String { try requireEntryRight(uuid, delete: true) }
+      }
+      let ids = db.queryRows(
+        "SELECT id FROM Transactions WHERE wallet_transfer_uuid = ? AND (is_deleted IS NULL OR is_deleted = 0);",
+        [transferUuid]).compactMap { $0["id"] as? Int }
+      if !ids.isEmpty { try TransactionRepository(db: db).deleteBatch(ids: ids) }
+      guard db.runStatement("""
+        UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending'
+         WHERE transfer_uuid = ? AND is_deleted = 0;
+        """, [nowEpoch, transferUuid]) else { throw WalletError.writeFailed }
+      changed(mainLedger: true)
     }
-    let ids = db.queryRows(
-      "SELECT id FROM Transactions WHERE wallet_transfer_uuid = ? AND (is_deleted IS NULL OR is_deleted = 0);",
-      [transferUuid]).compactMap { $0["id"] as? Int }
-    if !ids.isEmpty { try TransactionRepository(db: db).deleteBatch(ids: ids) }
-    guard db.runStatement("""
-      UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending'
-       WHERE transfer_uuid = ? AND is_deleted = 0;
-      """, [nowEpoch, transferUuid]) else { throw WalletError.writeFailed }
-    changed(mainLedger: true)
   }
 
   /// Edits a transfer: both legs change together. The old pair is removed and the new pair written;

@@ -323,105 +323,111 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
     // MARK: - Delete
 
     func deleteAllocation(id: Int) throws {
-        try GroupWriteGate.checkRows(.allocations, ids: [id], delete: true)
-        guard let allocationToDelete = db.fetchBudgetAllocation(byId: id) else {
-            logError("BudgetAllocationRepository: Allocation with id \(id) not found for deletion")
-            throw BudgetAllocationError.allocationNotFound
-        }
+      // One act for the delete brake: the other devices get a note with the row count (`DeleteAct`).
+      try DeleteAct.run(account: DeleteAct.currentAccount, db: db) {
+          try GroupWriteGate.checkRows(.allocations, ids: [id], delete: true)
+          guard let allocationToDelete = db.fetchBudgetAllocation(byId: id) else {
+              logError("BudgetAllocationRepository: Allocation with id \(id) not found for deletion")
+              throw BudgetAllocationError.allocationNotFound
+          }
 
-        let now = Int(Date().timeIntervalSince1970)
+          let now = Int(Date().timeIntervalSince1970)
 
-        // Deleting ONE occurrence must not stop the series. This used to clear the PARENT's
-        // `is_recurring`, so removing a single month silently killed every future month of that
-        // series — and, because the create-conflict flow deletes conflicting rows one at a time, it
-        // could stop several unrelated series as a side effect of creating one.
-        //
-        // The tombstone below (`is_deleted = 1`, read back per series by
-        // `fetchDeletedAllocationMonthsBySeries`) already
-        // suppresses regeneration of exactly this month, which is all a single-occurrence delete
-        // should do. Stopping a whole series remains the job of `deleteRecurringAllocationAndFuture`.
+          // Deleting ONE occurrence must not stop the series. This used to clear the PARENT's
+          // `is_recurring`, so removing a single month silently killed every future month of that
+          // series — and, because the create-conflict flow deletes conflicting rows one at a time, it
+          // could stop several unrelated series as a side effect of creating one.
+          //
+          // The tombstone below (`is_deleted = 1`, read back per series by
+          // `fetchDeletedAllocationMonthsBySeries`) already
+          // suppresses regeneration of exactly this month, which is all a single-occurrence delete
+          // should do. Stopping a whole series remains the job of `deleteRecurringAllocationAndFuture`.
 
-        // An occurrence of a recurring series is ALWAYS soft-deleted, whether or not CloudKit knows
-        // it. The `is_deleted = 1` row IS the tombstone, and the tombstone is the only thing that
-        // stops the next materialization pass from recreating the month.
-        //
-        // Hard-deleting when there was no `ck_record_id` meant that with sync switched off — or
-        // before a row's first push — the row vanished, no tombstone remained, and the very next
-        // dashboard load generated the month straight back. The delete looked like it had failed.
-        // A plain one-off is a tombstone too (sync plan step 3b): a removed row can not carry its
-        // delete to other devices.
-        let isSeriesOccurrence =
-            allocationToDelete.isRecurring || allocationToDelete.parentAllocationId != nil
-        let ckName = fetchCKRecordName(for: id)
+          // An occurrence of a recurring series is ALWAYS soft-deleted, whether or not CloudKit knows
+          // it. The `is_deleted = 1` row IS the tombstone, and the tombstone is the only thing that
+          // stops the next materialization pass from recreating the month.
+          //
+          // Hard-deleting when there was no `ck_record_id` meant that with sync switched off — or
+          // before a row's first push — the row vanished, no tombstone remained, and the very next
+          // dashboard load generated the month straight back. The delete looked like it had failed.
+          // A plain one-off is a tombstone too (sync plan step 3b): a removed row can not carry its
+          // delete to other devices.
+          let isSeriesOccurrence =
+              allocationToDelete.isRecurring || allocationToDelete.parentAllocationId != nil
+          let ckName = fetchCKRecordName(for: id)
 
-        if ckName != nil {
-            db.executeSyncUpdate(
-                "UPDATE BudgetAllocations SET is_deleted = 1, sync_status = 'pendingDelete', ck_modified_at = ?, updated_at = ? WHERE id = ?;",
-                intBindings: [now, now, id]
-            )
-        } else if isSeriesOccurrence {
-            // No CK record to delete, so nothing to push — but the tombstone has to persist.
-            db.executeSyncUpdate(
-                "UPDATE BudgetAllocations SET is_deleted = 1, sync_status = 'synced', ck_modified_at = ?, updated_at = ? WHERE id = ?;",
-                intBindings: [now, now, id]
-            )
-        } else {
-            db.executeSyncUpdate(
-                "UPDATE BudgetAllocations SET is_deleted = 1, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?;",
-                intBindings: [id]
-            )
-        }
+          if ckName != nil {
+              db.executeSyncUpdate(
+                  "UPDATE BudgetAllocations SET is_deleted = 1, sync_status = 'pendingDelete', ck_modified_at = ?, updated_at = ? WHERE id = ?;",
+                  intBindings: [now, now, id]
+              )
+          } else if isSeriesOccurrence {
+              // No CK record to delete, so nothing to push — but the tombstone has to persist.
+              db.executeSyncUpdate(
+                  "UPDATE BudgetAllocations SET is_deleted = 1, sync_status = 'synced', ck_modified_at = ?, updated_at = ? WHERE id = ?;",
+                  intBindings: [now, now, id]
+              )
+          } else {
+              db.executeSyncUpdate(
+                  "UPDATE BudgetAllocations SET is_deleted = 1, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?;",
+                  intBindings: [id]
+              )
+          }
 
-        notifyAllocationDataChanged()
+          notifyAllocationDataChanged()
+      }
     }
 
     func deleteRecurringAllocationAndFuture(id: Int) throws {
-        try GroupWriteGate.checkRows(.allocations, ids: [id], delete: true)
-        guard let allocation = db.fetchBudgetAllocation(byId: id) else {
-            logError("BudgetAllocationRepository: Allocation with id \(id) not found for future deletion")
-            throw BudgetAllocationError.allocationNotFound
-        }
+      // One act for the delete brake: the other devices get a note with the row count (`DeleteAct`).
+      try DeleteAct.run(account: DeleteAct.currentAccount, db: db) {
+          try GroupWriteGate.checkRows(.allocations, ids: [id], delete: true)
+          guard let allocation = db.fetchBudgetAllocation(byId: id) else {
+              logError("BudgetAllocationRepository: Allocation with id \(id) not found for future deletion")
+              throw BudgetAllocationError.allocationNotFound
+          }
 
-        let parentId = resolvedParentId(for: allocation, id: id)
-        let keys = seriesKeys(for: allocation, id: id)
-        let currentMonthDate = allocation.monthDate
-        let parentMonth = db.fetchBudgetAllocation(byId: parentId)?.monthDate ?? currentMonthDate
+          let parentId = resolvedParentId(for: allocation, id: id)
+          let keys = seriesKeys(for: allocation, id: id)
+          let currentMonthDate = allocation.monthDate
+          let parentMonth = db.fetchBudgetAllocation(byId: parentId)?.monthDate ?? currentMonthDate
 
-        let allModels = scopedAllocations()
-        // Whole delete-future operation (deletes + backfill inserts + parent update) as ONE
-        // transaction and ONE UI notification.
-        try performBulk {
-            for model in allModels {
-                guard let modelId = model.id else { continue }
+          let allModels = scopedAllocations()
+          // Whole delete-future operation (deletes + backfill inserts + parent update) as ONE
+          // transaction and ONE UI notification.
+          try performBulk {
+              for model in allModels {
+                  guard let modelId = model.id else { continue }
 
-                if modelId == id {
-                    softDeleteOrHardDelete(id: modelId)
-                    continue
-                }
+                  if modelId == id {
+                      softDeleteOrHardDelete(id: modelId)
+                      continue
+                  }
 
-                let isFutureOrCurrent = model.monthDate >= currentMonthDate
-                if isMember(model, ofSeries: keys) && isFutureOrCurrent {
-                    softDeleteOrHardDelete(id: modelId)
-                }
-            }
+                  let isFutureOrCurrent = model.monthDate >= currentMonthDate
+                  if isMember(model, ofSeries: keys) && isFutureOrCurrent {
+                      softDeleteOrHardDelete(id: modelId)
+                  }
+              }
 
-            // Preserve months between the parent and the cutoff that were never materialized,
-            // BEFORE disabling the parent's recurrence below (which stops all future generation —
-            // including pre-cutoff months). Bounded at the month before the cutoff, so this never
-            // re-creates a month the loop above just deleted.
-            let lastKeptMonth = Date.fromMonthAnchor(currentMonthDate).monthAnchor(offsetByMonths: -1)
-            if lastKeptMonth > parentMonth {
-                materializeSeries(parentId: parentId, endMonth: lastKeptMonth)
-            }
+              // Preserve months between the parent and the cutoff that were never materialized,
+              // BEFORE disabling the parent's recurrence below (which stops all future generation —
+              // including pre-cutoff months). Bounded at the month before the cutoff, so this never
+              // re-creates a month the loop above just deleted.
+              let lastKeptMonth = Date.fromMonthAnchor(currentMonthDate).monthAnchor(offsetByMonths: -1)
+              if lastKeptMonth > parentMonth {
+                  materializeSeries(parentId: parentId, endMonth: lastKeptMonth)
+              }
 
-            // Stop parent from generating future instances
-            if db.fetchBudgetAllocation(byId: parentId) != nil {
-                db.executeSyncUpdate(
-                    "UPDATE BudgetAllocations SET is_recurring = 0, sync_status = 'pending' WHERE id = ?;",
-                    intBindings: [parentId]
-                )
-            }
-        }
+              // Stop parent from generating future instances
+              if db.fetchBudgetAllocation(byId: parentId) != nil {
+                  db.executeSyncUpdate(
+                      "UPDATE BudgetAllocations SET is_recurring = 0, sync_status = 'pending' WHERE id = ?;",
+                      intBindings: [parentId]
+                  )
+              }
+          }
+      }
     }
 
     // MARK: - Materialization
@@ -556,24 +562,27 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
     }
 
     func deleteAllRecurringAllocations(id: Int) throws {
-        try GroupWriteGate.checkRows(.allocations, ids: [id], delete: true)
-        guard let allocation = db.fetchBudgetAllocation(byId: id) else {
-            logError("BudgetAllocationRepository: Allocation with id \(id) not found for all deletion")
-            throw BudgetAllocationError.allocationNotFound
-        }
+      // One act for the delete brake: the other devices get a note with the row count (`DeleteAct`).
+      try DeleteAct.run(account: DeleteAct.currentAccount, db: db) {
+          try GroupWriteGate.checkRows(.allocations, ids: [id], delete: true)
+          guard let allocation = db.fetchBudgetAllocation(byId: id) else {
+              logError("BudgetAllocationRepository: Allocation with id \(id) not found for all deletion")
+              throw BudgetAllocationError.allocationNotFound
+          }
 
-        let keys = seriesKeys(for: allocation, id: id)
+          let keys = seriesKeys(for: allocation, id: id)
 
-        let allModels = scopedAllocations()
-        // One transaction + one UI notification for the whole series.
-        try performBulk {
-            for model in allModels {
-                guard let modelId = model.id else { continue }
-                if modelId == id || isMember(model, ofSeries: keys) {
-                    softDeleteOrHardDelete(id: modelId)
-                }
-            }
-        }
+          let allModels = scopedAllocations()
+          // One transaction + one UI notification for the whole series.
+          try performBulk {
+              for model in allModels {
+                  guard let modelId = model.id else { continue }
+                  if modelId == id || isMember(model, ofSeries: keys) {
+                      softDeleteOrHardDelete(id: modelId)
+                  }
+              }
+          }
+      }
     }
 
     // MARK: - Update Is Recurring

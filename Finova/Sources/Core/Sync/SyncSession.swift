@@ -85,6 +85,8 @@ protocol SyncLocalStore: AnyObject {
     /// forgets every pull position. Built-in categories and settings rows stay (settings lose their
     /// clocks, so the cloud's settings win). Returns the removed rows.
     func dropLocalDataForCloud() throws -> Set<SyncRowKey>
+    /// The delete notes of this space this device already holds (`DeleteAct`).
+    func deleteNotes() -> [DeleteAct.Cover]
 }
 
 extension SyncLocalStore {
@@ -93,6 +95,7 @@ extension SyncLocalStore {
     func setJoinChoice(_ choice: SyncJoinChoice?) throws {}
     var hasOwnData: Bool { false }
     func dropLocalDataForCloud() throws -> Set<SyncRowKey> { [] }
+    func deleteNotes() -> [DeleteAct.Cover] { [] }
 }
 
 enum SyncRunStatus: String {
@@ -318,8 +321,18 @@ final class SyncSession {
             guard row.isDeleted, case .some(.some(let old)) = before[key], !old.isDeleted else { return nil }
             return (key, old)
         }
-        let deletes = SyncDeleteBrake.deleteUnits(deletedKeys)
-        if !options.confirmDeletes, SyncDeleteBrake.mustAsk(deletes: deletes, liveRows: liveRows, rawDeletes: deletedKeys.count) {
+        // Deletes a person made on purpose come with a note (`DeleteAct`) that covers exactly them:
+        // same device, clock inside the note's range. Only deletes no note covers can stop the run.
+        let notes = working.compactMap { key, row -> DeleteAct.Cover? in
+            key.table == DeleteAct.wire && !row.isDeleted ? DeleteAct.Cover(row.values) : nil
+        } + store.deleteNotes()
+        let unexplained = deletedKeys.filter { key, _ in
+            let clock = working[key]?.clocks[syncDeletedField]
+            return !notes.contains { $0.covers(clock) }
+        }
+        let deletes = SyncDeleteBrake.deleteUnits(unexplained)
+        if !options.confirmDeletes, !unexplained.isEmpty,
+           SyncDeleteBrake.mustAsk(deletes: deletes, liveRows: liveRows, rawDeletes: unexplained.count) {
             try store.takeBackup(reason: "pre-sync-deletes")
             report.status = .needsConfirmation
             report.deletesAwaitingConfirmation = deletes

@@ -155,6 +155,13 @@ enum GroupChangeGuard {
             return group.isOwner(author) ? nil : .notAllowed(.onlyOwner)
         }
 
+        // "I deleted N rows" notes: any active member writes their own, nobody changes another's.
+        if change.table == DeleteAct.wire {
+            let maker = isNewRow ? text(change.values[GroupWire.createdBy]) : localMaker
+            guard maker == author, group.activeMember(author) != nil else { return .makerMismatch }
+            return nil
+        }
+
         guard let kind = GroupWire.kind(forTable: change.table) else {
             return group.isOwner(author) ? nil : .notAllowed(.onlyOwner)
         }

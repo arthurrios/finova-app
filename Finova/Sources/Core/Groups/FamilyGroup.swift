@@ -116,7 +116,7 @@ enum SyncSpace: Hashable {
     static let groupTables: Set<String> = [
         "transactions", "budgets", "budget_allocations", "credit_cards", "credit_card_statements",
         "wallets", "wallet_entries", "currency_budgets", "currency_budget_allocations", "categories",
-        GroupWire.groupsTable, GroupWire.membersTable,
+        GroupWire.groupsTable, GroupWire.membersTable, DeleteAct.wire,
     ]
 
     /// Tables only a group space has. Never in the personal space.

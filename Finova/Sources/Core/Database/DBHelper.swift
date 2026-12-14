@@ -127,8 +127,12 @@ class DBHelper {
             try? migrateImportRowsAddedColumn()
             createImportMatchedRowsTable()
             migrateSplitOfTransactionUuid()
+            if sqlite3_exec(db, DeleteAct.createSQL, nil, nil, nil) != SQLITE_OK {
+                logError("[Sync] Delete notes table not made: \(String(cString: sqlite3_errmsg(db)))")
+            }
             // Last: the steps above may rebuild a table, and a rebuild drops its triggers.
             installSyncFieldClocks()
+            installDeleteActCounting()
             installGroupChangeLog()
             installParentUuidFill()
             rekeyNaturalKeyRowsIfNeeded()
@@ -7181,6 +7185,16 @@ class DBHelper {
     }
 
     /// The local change timeline of group transactions (`GroupChangeLog`). After the clock tables.
+    private func installDeleteActCounting() {
+        for table in SyncFieldClocks.tables {
+            let sql = DeleteAct.countingSQL(for: table, columns: columnNames(of: table.local))
+            guard !sql.isEmpty else { continue }
+            if sqlite3_exec(db, sql, nil, nil, nil) != SQLITE_OK {
+                logError("[Sync] Delete counting for \(table.local) not installed: \(String(cString: sqlite3_errmsg(db)))")
+            }
+        }
+    }
+
     private func installGroupChangeLog() {
         if sqlite3_exec(db, GroupChangeLog.installSQL, nil, nil, nil) != SQLITE_OK {
             logError("[Groups] Change log not installed: \(String(cString: sqlite3_errmsg(db)))")

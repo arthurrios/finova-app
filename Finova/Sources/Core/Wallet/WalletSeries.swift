@@ -213,39 +213,42 @@ extension WalletService {
   /// never made again), this and next months (and the series stops there), or all. Installments:
   /// this one, this and the next ones, or all.
   func deleteSeries(entryUuid: String, scope: RecurringCleanupOption) throws {
-    guard let edited = entry(uuid: entryUuid), let info = edited.series else { throw WalletError.notFound }
-    try requireEntryRight(entryUuid, delete: true)
-    let doomed: [String]
-    switch scope {
-    case .currentSelection:
-      doomed = [edited.uuid]
-    case .futureOnly:
-      doomed = seriesEntries(seriesUuid: info.uuid).filter { row in
-        info.kind == .recurring
-          ? (row.series?.period ?? 0) >= info.period
-          : (row.series?.installmentNumber ?? 0) >= (info.installmentNumber ?? 0)
-      }.map(\.uuid)
-    case .all:
-      doomed = seriesEntries(seriesUuid: info.uuid).map(\.uuid)
-    }
-    let stopAt: Int? = info.kind == .recurring && scope != .currentSelection
-      ? Self.month(scope == .all ? (seriesStart(info.uuid) ?? info.period) : info.period, plus: -1) : nil
-
-    try batchingChanges {
-      try db.inTransaction {
-        for uuid in doomed {
-          guard db.runStatement(
-            "UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending' WHERE uuid = ?;",
-            [nowEpochValue, uuid]) else { throw WalletError.writeFailed }
-        }
-        if let stopAt {
-          guard db.runStatement("""
-            UPDATE WalletEntries SET series_end_period = ?, updated_at = ?, sync_status = 'pending'
-             WHERE series_uuid = ?;
-            """, [stopAt, nowEpochValue, info.uuid]) else { throw WalletError.writeFailed }
-        }
+    // One act for the delete brake: the other devices get a note with the row count (`DeleteAct`).
+    try DeleteAct.run(account: DeleteAct.currentAccount, db: db) {
+      guard let edited = entry(uuid: entryUuid), let info = edited.series else { throw WalletError.notFound }
+      try requireEntryRight(entryUuid, delete: true)
+      let doomed: [String]
+      switch scope {
+      case .currentSelection:
+        doomed = [edited.uuid]
+      case .futureOnly:
+        doomed = seriesEntries(seriesUuid: info.uuid).filter { row in
+          info.kind == .recurring
+            ? (row.series?.period ?? 0) >= info.period
+            : (row.series?.installmentNumber ?? 0) >= (info.installmentNumber ?? 0)
+        }.map(\.uuid)
+      case .all:
+        doomed = seriesEntries(seriesUuid: info.uuid).map(\.uuid)
       }
-      notifyChanged()
+      let stopAt: Int? = info.kind == .recurring && scope != .currentSelection
+        ? Self.month(scope == .all ? (seriesStart(info.uuid) ?? info.period) : info.period, plus: -1) : nil
+
+      try batchingChanges {
+        try db.inTransaction {
+          for uuid in doomed {
+            guard db.runStatement(
+              "UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending' WHERE uuid = ?;",
+              [nowEpochValue, uuid]) else { throw WalletError.writeFailed }
+          }
+          if let stopAt {
+            guard db.runStatement("""
+              UPDATE WalletEntries SET series_end_period = ?, updated_at = ?, sync_status = 'pending'
+               WHERE series_uuid = ?;
+              """, [stopAt, nowEpochValue, info.uuid]) else { throw WalletError.writeFailed }
+          }
+        }
+        notifyChanged()
+      }
     }
   }
 

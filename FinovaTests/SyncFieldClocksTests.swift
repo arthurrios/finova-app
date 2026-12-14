@@ -191,6 +191,7 @@ final class SyncFieldClocksTests: XCTestCase {
             "Categories": "INSERT INTO Categories (uuid, key, name) VALUES ('U-categories', 'custom-x', 'X');",
             "SyncSettings": "INSERT INTO SyncSettings (uuid, user_id, name, value) VALUES ('U-settings', 'u', 'balanceOffset', 5);",
             "FamilyGroups": "INSERT INTO FamilyGroups (uuid, name, currency, owner_uid, shared_group_id) VALUES ('U-groups', 'Casa', 'BRL', 'u', 'U-groups');",
+            "DeleteActs": "INSERT INTO DeleteActs (uuid, user_id, rows, made_ms) VALUES ('U-delete_acts', 'u', 12, 1);",
             "FamilyGroupMembers": "INSERT INTO FamilyGroupMembers (uuid, uid, name, role, shared_group_id) VALUES ('U-group_members', 'u', 'Ana', 'owner', 'G');",
         ]
         for table in SyncFieldClocks.tables where table.local != "Transactions" {

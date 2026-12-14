@@ -805,6 +805,12 @@ final class DatabaseSyncStore: SyncLocalStore {
         return dropped
     }
 
+    func deleteNotes() -> [DeleteAct.Cover] {
+        guard space.includes(table: DeleteAct.wire) else { return [] }
+        let scope = scope(DeleteAct.local)
+        return DeleteAct.covers(scopeSQL: scope.sql, args: scope.args, db: db)
+    }
+
     func takeBackup(reason: String) throws {
         guard backup(reason) else { throw SyncStoreError.writeFailed("backup \(reason)") }
     }

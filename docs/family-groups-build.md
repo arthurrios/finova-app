@@ -168,3 +168,15 @@ of the existing `SyncRow` record type, like every other synced table; `created_b
 that JSON, not a CloudKit field. Nothing to deploy for these two items.
 
 The local `GroupChangeLog` (item 5) is a local SQLite table only: nothing to deploy either.
+
+## Delete notes for the delete brake (2026-12-14, Arthur chose A)
+
+A big delete made on purpose (DeleteAct.run around repository deletes) writes a synced `delete_acts`
+row per space when 10+ rows go: maker device + clock range of the act. A receiving device lets a
+delete through when a note covers its `_deleted` clock (same device, inside the range). Deletes no
+note covers still stop and ask (SyncDeleteBrake). No new CloudKit field: the note rides in the SyncRow
+payload like every row.
+
+**Android: NOT ported.** Android keeps the rows as unknown extras, writes no notes and its brake
+ignores them. So a big delete made on Android still stops iOS devices, and the reverse. Port before
+2.0: table + counting triggers in SyncFieldClocks.kt, the cover check in the Android session.

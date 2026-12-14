@@ -184,7 +184,10 @@ final class TransactionRepository: TransactionRepositoryProtocol {
   /// coming back if the series gets longer again. The row is removed, and the delete trigger still
   /// records `_deleted` for its uuid. Rows CloudKit knows keep the old pendingDelete path.
   func delete(id: Int, leaveTombstone: Bool) throws {
-    try deleteBatch(ids: [id], leaveTombstone: leaveTombstone)
+    // One act for the delete brake: the other devices get a note with the row count (`DeleteAct`).
+    try DeleteAct.run(account: DeleteAct.currentAccount, db: db) {
+      try deleteBatch(ids: [id], leaveTombstone: leaveTombstone)
+    }
   }
 
   /// Deletes several transactions as one unit.
@@ -205,60 +208,63 @@ final class TransactionRepository: TransactionRepositoryProtocol {
   /// BEGIN/COMMIT around them is not currently safe. Losing a delete is far worse than not having
   /// atomicity here, so this stays a plain loop until that interaction is untangled.
   func deleteBatch(ids requested: [Int], leaveTombstone: Bool = true) throws {
-    guard !requested.isEmpty else { return }
-    // Family groups (layer 1): a member without the delete switch for any of these rows deletes
-    // none of them. Checked before the first write.
-    try GroupWriteGate.checkRows(.transactions, ids: requested, delete: true)
-    Self.invalidateCache()
+    // One act for the delete brake: the other devices get a note with the row count (`DeleteAct`).
+    try DeleteAct.run(account: DeleteAct.currentAccount, db: db) {
+      guard !requested.isEmpty else { return }
+      // Family groups (layer 1): a member without the delete switch for any of these rows deletes
+      // none of them. Checked before the first write.
+      try GroupWriteGate.checkRows(.transactions, ids: requested, delete: true)
+      Self.invalidateCache()
 
-    // An income split across wallets takes its parts with it: a part left behind would keep taking
-    // money out of the main balance for an income that no longer exists. A series delete ("this and
-    // future", "all") reaches here with exactly the months it removes, so only their parts go. A
-    // single delete that keeps the parts unlinks them first (`WalletService.releaseSplit`).
-    let ids = requested + splitPartLegIds(ofIncomeIds: requested).filter { !requested.contains($0) }
+      // An income split across wallets takes its parts with it: a part left behind would keep taking
+      // money out of the main balance for an income that no longer exists. A series delete ("this and
+      // future", "all") reaches here with exactly the months it removes, so only their parts go. A
+      // single delete that keeps the parts unlinks them first (`WalletService.releaseSplit`).
+      let ids = requested + splitPartLegIds(ofIncomeIds: requested).filter { !requested.contains($0) }
 
-    // Statement links have to be read before the rows go.
-    let doomed = Set(ids)
-    let affectedStatementIds = Set(
-      fetchAllTransactions()
-        .filter { $0.id.map(doomed.contains) ?? false }
-        .compactMap { $0.statementId }
-    )
+      // Statement links have to be read before the rows go.
+      let doomed = Set(ids)
+      let affectedStatementIds = Set(
+        fetchAllTransactions()
+          .filter { $0.id.map(doomed.contains) ?? false }
+          .compactMap { $0.statementId }
+      )
 
-    // Hoisted out of the loop for the same reason as everything else here, but with sharper teeth:
-    // `removePendingNotificationRequests` makes a synchronous mach round-trip despite its
-    // documentation, so one call per row is one XPC round-trip per row. At a few hundred rows — a
-    // rolled-back CSV import, a long series — that saturates the connection and blocks indefinitely
-    // on any host where the notification daemon is not answering.
-    TransactionNotificationManager.shared.cancelNotifications(for: ids)
+      // Hoisted out of the loop for the same reason as everything else here, but with sharper teeth:
+      // `removePendingNotificationRequests` makes a synchronous mach round-trip despite its
+      // documentation, so one call per row is one XPC round-trip per row. At a few hundred rows — a
+      // rolled-back CSV import, a long series — that saturates the connection and blocks indefinitely
+      // on any host where the notification daemon is not answering.
+      TransactionNotificationManager.shared.cancelNotifications(for: ids)
 
-    // A wallet transfer is two legs; removing the main one from any screen removes the wallet one
-    // too, so neither balance keeps half a transfer.
-    let marks = Array(repeating: "?", count: ids.count).joined(separator: ",")
-    let transferUuids = db.queryRows(
-      "SELECT DISTINCT wallet_transfer_uuid AS t FROM Transactions WHERE id IN (\(marks)) AND wallet_transfer_uuid IS NOT NULL;",
-      ids).compactMap { $0["t"] as? String }
+      // A wallet transfer is two legs; removing the main one from any screen removes the wallet one
+      // too, so neither balance keeps half a transfer.
+      let marks = Array(repeating: "?", count: ids.count).joined(separator: ",")
+      let transferUuids = db.queryRows(
+        "SELECT DISTINCT wallet_transfer_uuid AS t FROM Transactions WHERE id IN (\(marks)) AND wallet_transfer_uuid IS NOT NULL;",
+        ids).compactMap { $0["t"] as? String }
 
-    for id in ids {
-      try deleteRow(id: id, leaveTombstone: leaveTombstone)
+      for id in ids {
+        try deleteRow(id: id, leaveTombstone: leaveTombstone)
+      }
+
+      if !transferUuids.isEmpty {
+        let tMarks = Array(repeating: "?", count: transferUuids.count).joined(separator: ",")
+        db.runStatement("""
+          UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending'
+           WHERE transfer_uuid IN (\(tMarks));
+          """, [Int(Date().timeIntervalSince1970)] + transferUuids)
+        NotificationCenter.default.post(name: .walletDataChanged, object: nil)
+      }
+
+      Self.invalidateCache()
+
+      for stmtId in affectedStatementIds {
+        CreditCardService().recalculateStatementTotal(statementId: stmtId)
+      }
+
+      NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
     }
-
-    if !transferUuids.isEmpty {
-      let tMarks = Array(repeating: "?", count: transferUuids.count).joined(separator: ",")
-      db.runStatement("""
-        UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending'
-         WHERE transfer_uuid IN (\(tMarks));
-        """, [Int(Date().timeIntervalSince1970)] + transferUuids)
-      NotificationCenter.default.post(name: .walletDataChanged, object: nil)
-    }
-
-    Self.invalidateCache()
-
-    for stmtId in affectedStatementIds {
-      CreditCardService().recalculateStatementTotal(statementId: stmtId)
-    }
-
-    NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
   }
 
   /// Main-ledger legs of the split parts of these incomes (parts still linked to them).
@@ -740,74 +746,80 @@ final class TransactionRepository: TransactionRepositoryProtocol {
   }
 
   func deleteTransactionAndRelated(id: Int) throws {
-    try GroupWriteGate.checkRows(.transactions, ids: [id], delete: true)
-    let allTransactions = fetchAllTransactions()
-    guard let transaction = allTransactions.first(where: { $0.id == id }) else {
-      throw TransactionError.transactionNotFound
-    }
+    // One act for the delete brake: the other devices get a note with the row count (`DeleteAct`).
+    try DeleteAct.run(account: DeleteAct.currentAccount, db: db) {
+      try GroupWriteGate.checkRows(.transactions, ids: [id], delete: true)
+      let allTransactions = fetchAllTransactions()
+      guard let transaction = allTransactions.first(where: { $0.id == id }) else {
+        throw TransactionError.transactionNotFound
+      }
 
-    switch transaction.mode {
-    case .recurring:
-      try deleteRecurringTransactionAndInstances(transactionId: id)
-      return
+      switch transaction.mode {
+      case .recurring:
+        try deleteRecurringTransactionAndInstances(transactionId: id)
+        return
 
-    case .installments:
-      let parentId = transaction.parentTransactionId ?? id
-      try deleteInstallmentTransactionAndSiblings(parentId: parentId)
-      return
+      case .installments:
+        let parentId = transaction.parentTransactionId ?? id
+        try deleteInstallmentTransactionAndSiblings(parentId: parentId)
+        return
 
-    case .normal:
-      try delete(id: id)
+      case .normal:
+        try delete(id: id)
+      }
     }
   }
 
   func deleteTransactionWithOption(id: Int, option: RecurringCleanupOption) throws {
-    try GroupWriteGate.checkRows(.transactions, ids: [id], delete: true)
-    let transaction = fetchAllTransactions().first { $0.id == id }
+    // One act for the delete brake: the other devices get a note with the row count (`DeleteAct`).
+    try DeleteAct.run(account: DeleteAct.currentAccount, db: db) {
+      try GroupWriteGate.checkRows(.transactions, ids: [id], delete: true)
+      let transaction = fetchAllTransactions().first { $0.id == id }
 
-    guard let transaction = transaction else {
-      throw TransactionError.transactionNotFound
-    }
-
-    let isRecurringTransaction = transaction.mode == .recurring
-
-    switch option {
-    case .currentSelection:
-      // Deleting only a series' first occurrence: hand the series to the next one first, or
-      // deleting the parent row would end the whole series.
-      if isRecurringTransaction, transaction.isRecurring == true,
-        transaction.parentTransactionId == nil || transaction.parentTransactionId == id
-      {
-        RecurringTransactionManager(transactionRepo: self)
-          .promoteNextOccurrenceBeforeDeletingParent(id)
-      }
-      try delete(id: id)
-      // For a recurring instance, record the deleted month so lazy generation
-      // doesn't immediately recreate it.
-      if isRecurringTransaction {
-        let parentId = transaction.parentTransactionId ?? id
-        // The occurrence SLOT, matching what regeneration checks against.
-        RecurringTransactionManager.trackDeletedInstance(
-          parentId: parentId, monthAnchor: transaction.seriesPeriod)
+      guard let transaction = transaction else {
+        throw TransactionError.transactionNotFound
       }
 
-    case .futureOnly:
-      if isRecurringTransaction {
-        try deleteFutureRecurringInstances(transactionId: id)
-      } else if transaction.mode == .installments {
-        try deleteFutureInstallmentInstances(transactionId: id)
-      } else {
+      let isRecurringTransaction = transaction.mode == .recurring
+
+      switch option {
+      case .currentSelection:
+        // Deleting only a series' first occurrence: hand the series to the next one first, or
+        // deleting the parent row would end the whole series.
+        if isRecurringTransaction, transaction.isRecurring == true,
+          transaction.parentTransactionId == nil || transaction.parentTransactionId == id
+        {
+          RecurringTransactionManager(transactionRepo: self)
+            .promoteNextOccurrenceBeforeDeletingParent(id)
+        }
         try delete(id: id)
-      }
+        // For a recurring instance, record the deleted month so lazy generation
+        // doesn't immediately recreate it.
+        if isRecurringTransaction {
+          let parentId = transaction.parentTransactionId ?? id
+          // The occurrence SLOT, matching what regeneration checks against.
+          RecurringTransactionManager.trackDeletedInstance(
+            parentId: parentId, monthAnchor: transaction.seriesPeriod)
+        }
 
-    case .all:
-      if isRecurringTransaction {
-        try deleteAllRecurringTransactionOccurrences(transactionId: id)
-      } else if transaction.mode == .installments {
-        let parentId = transaction.parentTransactionId ?? id
-        try deleteInstallmentTransactionAndSiblings(parentId: parentId)
-      } else {
-        try delete(id: id)
+      case .futureOnly:
+        if isRecurringTransaction {
+          try deleteFutureRecurringInstances(transactionId: id)
+        } else if transaction.mode == .installments {
+          try deleteFutureInstallmentInstances(transactionId: id)
+        } else {
+          try delete(id: id)
+        }
+
+      case .all:
+        if isRecurringTransaction {
+          try deleteAllRecurringTransactionOccurrences(transactionId: id)
+        } else if transaction.mode == .installments {
+          let parentId = transaction.parentTransactionId ?? id
+          try deleteInstallmentTransactionAndSiblings(parentId: parentId)
+        } else {
+          try delete(id: id)
+        }
       }
     }
   }

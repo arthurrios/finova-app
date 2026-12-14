@@ -224,17 +224,20 @@ extension WalletService {
   /// Removes several transfers (both legs) with one ledger delete: one notification cancel, one
   /// ledger read and one change notice for the lot.
   func deleteTransfers(transferUuids: [String]) throws {
-    guard !transferUuids.isEmpty else { return }
-    let marks = Array(repeating: "?", count: transferUuids.count).joined(separator: ",")
-    let ids = db.queryRows(
-      "SELECT id FROM Transactions WHERE wallet_transfer_uuid IN (\(marks)) AND (is_deleted IS NULL OR is_deleted = 0);",
-      transferUuids).compactMap { $0["id"] as? Int }
-    if !ids.isEmpty { try TransactionRepository(db: db).deleteBatch(ids: ids) }
-    guard db.runStatement("""
-      UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending'
-       WHERE transfer_uuid IN (\(marks)) AND is_deleted = 0;
-      """, [nowEpochValue] + transferUuids) else { throw WalletError.writeFailed }
-    notifyChanged(mainLedger: true)
+    // One act for the delete brake: the other devices get a note with the row count (`DeleteAct`).
+    try DeleteAct.run(account: DeleteAct.currentAccount, db: db) {
+      guard !transferUuids.isEmpty else { return }
+      let marks = Array(repeating: "?", count: transferUuids.count).joined(separator: ",")
+      let ids = db.queryRows(
+        "SELECT id FROM Transactions WHERE wallet_transfer_uuid IN (\(marks)) AND (is_deleted IS NULL OR is_deleted = 0);",
+        transferUuids).compactMap { $0["id"] as? Int }
+      if !ids.isEmpty { try TransactionRepository(db: db).deleteBatch(ids: ids) }
+      guard db.runStatement("""
+        UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending'
+         WHERE transfer_uuid IN (\(marks)) AND is_deleted = 0;
+        """, [nowEpochValue] + transferUuids) else { throw WalletError.writeFailed }
+      notifyChanged(mainLedger: true)
+    }
   }
 
   /// A recurring income split for "this and future" (`futureOnly`) or "all": the edited month keeps
