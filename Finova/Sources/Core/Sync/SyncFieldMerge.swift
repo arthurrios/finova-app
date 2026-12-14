@@ -184,6 +184,29 @@ enum SyncDeleteBrake {
     /// - Parameters:
     ///   - deletes: rows the batch would newly mark deleted (live here, deleted after the merge).
     ///   - liveRows: rows that are live on this device before the batch.
+    /// Deleted rows counted by act: the rows of one series (same parent or series uuid, or the
+    /// series' first row itself) count once; every other row counts once.
+    static func deleteUnits(_ rows: [(SyncRowKey, SyncRowState)]) -> Int {
+        var units = Set<String>()
+        for (key, row) in rows {
+            func text(_ field: String) -> String? {
+                if case .text(let s)? = row.values[field], !s.isEmpty { return s }
+                return nil
+            }
+            let parentField: String? = {
+                switch key.table {
+                case "transactions": return "parent_transaction_uuid"
+                case "budget_allocations": return "parent_allocation_uuid"
+                case "wallet_entries": return "series_uuid"
+                default: return nil
+                }
+            }()
+            let series = parentField.flatMap(text) ?? key.id
+            units.insert(key.table + "|" + series)
+        }
+        return units.count
+    }
+
     static func mustAsk(deletes: Int, liveRows: Int) -> Bool {
         guard deletes > 0 else { return false }
         if deletes > maxDeletesPerBatch { return true }

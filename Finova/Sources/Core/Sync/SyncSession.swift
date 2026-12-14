@@ -311,10 +311,14 @@ final class SyncSession {
 
         // 3. Checks before anything is written.
         let liveRows = store.liveRowCount()
-        let deletes = working.filter { key, row in
-            guard row.isDeleted, case .some(.some(let old)) = before[key] else { return false }
-            return !old.isDeleted
-        }.count
+        // A whole series (the months of a repeating transaction, the installments of a purchase)
+        // counts as ONE delete: deleting a 3-year repeat is one act, not a wipe (2026-12-14, the
+        // iPad stopped on 72 deleted months and never asked).
+        let deletedKeys = working.compactMap { key, row -> (SyncRowKey, SyncRowState)? in
+            guard row.isDeleted, case .some(.some(let old)) = before[key], !old.isDeleted else { return nil }
+            return (key, old)
+        }
+        let deletes = SyncDeleteBrake.deleteUnits(deletedKeys)
         if !options.confirmDeletes, SyncDeleteBrake.mustAsk(deletes: deletes, liveRows: liveRows) {
             try store.takeBackup(reason: "pre-sync-deletes")
             report.status = .needsConfirmation

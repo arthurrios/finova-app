@@ -129,6 +129,26 @@ final class SyncFieldMergeTests: XCTestCase {
         XCTAssertTrue(SyncDeleteBrake.mustAsk(deletes: 51, liveRows: 100_000), "more than 50 rows")
     }
 
+    func testADeletedSeriesCountsAsOneDelete() {
+        func row(_ parent: String?) -> SyncRowState {
+            var values: [String: SyncValue] = ["title": .text("Rent")]
+            if let parent { values["parent_transaction_uuid"] = .text(parent) }
+            return SyncRowState(values: values)
+        }
+        // A 3-year repeat (first row points at itself) and a 12x purchase (parent has no link).
+        var rows = [(SyncRowKey(table: "transactions", id: "head"), row("head"))]
+        rows += (1...72).map { (SyncRowKey(table: "transactions", id: "m\($0)"), row("head")) }
+        rows.append((SyncRowKey(table: "transactions", id: "tv"), row(nil)))
+        rows += (1...12).map { (SyncRowKey(table: "transactions", id: "i\($0)"), row("tv")) }
+        XCTAssertEqual(SyncDeleteBrake.deleteUnits(rows), 2)
+        XCTAssertFalse(SyncDeleteBrake.mustAsk(deletes: SyncDeleteBrake.deleteUnits(rows), liveRows: 2_000))
+
+        // 60 one-time rows still ask.
+        let loose = (1...60).map { (SyncRowKey(table: "transactions", id: "t\($0)"), row(nil)) }
+        XCTAssertEqual(SyncDeleteBrake.deleteUnits(loose), 60)
+        XCTAssertTrue(SyncDeleteBrake.mustAsk(deletes: 60, liveRows: 2_000))
+    }
+
     // MARK: - Devices over a fake cloud
 
     func testC1DifferentFieldsOfflineBothKept() {
