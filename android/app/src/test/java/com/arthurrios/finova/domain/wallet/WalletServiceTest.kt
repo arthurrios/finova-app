@@ -65,8 +65,69 @@ class WalletServiceTest {
 
     // ---- Wallets and balance ----
 
-    @Test fun aWalletInTheMainCurrencyIsRefused() = runBlocking {
-        expectReason(WalletException.Reason.SameCurrencyAsMain) { wallets.createWallet("Reais", "brl", 0) }
+    // ---- Wallets in any currency (2.0, Arthur 2026-12-14) ----
+
+    @Test fun walletsInTheMainCurrencyAndTwoOfOneCurrencyAreAllowed() = runBlocking {
+        val nubank = wallets.createWallet("Nubank", "brl", 10_000)
+        val caixa = wallets.createWallet("Caixa", "BRL", 20_000)
+        wallets.createWallet("Wise", "USD", 0)
+        wallets.createWallet("Higlobe", "USD", 0)
+
+        assertEquals("BRL", nubank.currency)
+        assertEquals(WalletCosts(0, 0, null, 0, "BRL"), nubank.costs)
+        assertEquals(4, wallets.wallets().size)
+        val groups = wallets.balancesByCurrency()
+        assertEquals(listOf("BRL", "USD"), groups.map { it.currency })
+        assertEquals(30_000L, groups.first().totalMinor)
+        assertEquals(listOf(nubank.uuid, caixa.uuid), groups.first().wallets.map { it.uuid })
+    }
+
+    @Test fun sameCurrencyTransferIsOneToOneWithNoConversionCosts() = runBlocking {
+        val w = wallets.createWallet("Nubank", "BRL", 0)
+        addMainIncome(1_000_000, day(0, 1))
+        val before = store.mainBalance()
+        val typed = WalletCosts(spreadMicros = 50_000, feeBps = 100, iofBps = 38, fixedFeeMinor = 0, fixedFeeCurrency = "BRL")
+
+        wallets.transfer(WalletTransferSide.Main, WalletTransferSide.Of(w.uuid), 300_000, 300_000, day(0, 6), 5_000_000, typed)
+
+        assertEquals(before - 300_000, store.mainBalance())
+        assertEquals(300_000L, wallets.balance(w.uuid))
+        val entry = wallets.entries(w.uuid).first()
+        assertEquals(1_000_000L, entry.rateMicros)
+        assertEquals(1_000_000L, entry.marketRateMicros)
+        assertEquals(0L, entry.costs?.spreadMicros)
+        assertEquals(0L, entry.costs?.feeBps)
+        assertNull(entry.costs?.iofBps)
+        assertNull(entry.feeMainMinor)
+        assertNull(entry.iofMainMinor)
+
+        wallets.transfer(WalletTransferSide.Of(w.uuid), WalletTransferSide.Main, 100_000, 100_000, day(0, 9))
+        assertEquals(200_000L, wallets.balance(w.uuid))
+        assertEquals(before - 200_000, store.mainBalance())
+    }
+
+    @Test fun sameCurrencyQuoteTakesOnlyTheFixedFee() {
+        val costs = WalletCosts(spreadMicros = 50_000, feeBps = 100, iofBps = 38, fixedFeeMinor = 850, fixedFeeCurrency = "BRL")
+        for (mainToWallet in listOf(true, false)) {
+            val q = WalletCostMath.quote(100_000, mainToWallet, 5_400_000, costs, "BRL", "BRL")
+            assertEquals(1_000_000L, q.marketRateMicros)
+            assertEquals(1_000_000L, q.providerRateMicros)
+            assertEquals(0L, q.feeMainMinor)
+            assertEquals(0L, q.iofMainMinor)
+            assertEquals(100_000L - 850, q.netReceivedMinor)
+        }
+    }
+
+    @Test fun mainCurrencyWalletsHaveTheirOwnBudget() = runBlocking {
+        val w = wallets.createWallet("Viagem", "BRL", 500_000)
+        wallets.createWallet("Wise", "USD", 0)
+        wallets.addEntry(w.uuid, WalletEntryKind.Expense, 12_000, day(0, 4), "Hotel", "travel")
+        wallets.setBudget("BRL", month(0), 100_000)
+
+        assertEquals(listOf(BudgetKey.mainWallets("BRL"), "USD"), wallets.budgetCurrencies(month(-5)))
+        assertEquals(100_000L, wallets.budgetAmount("BRL", month(0)))
+        assertEquals(12_000L, wallets.usedTotal("BRL", month(0)))
+        assertTrue("spending in an R$ wallet stays out of the main balance", store.main.isEmpty())
     }
 
     @Test fun balanceCountsOpeningEachKindAndSkipsDeletedAndLaterEntries() = runBlocking {

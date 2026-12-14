@@ -103,7 +103,15 @@ class ForeignCurrencyService(
 
     /** The newest saved quote for [currency] → app currency, however old. */
     fun cachedLatest(currency: String): FxQuote? =
-        store.cached(currency, appCurrency, "latest")?.quote?.takeIf { currency != appCurrency }
+        sameCurrencyQuote(currency, today().toString()) ?: store.cached(currency, appCurrency, "latest")?.quote
+
+    /**
+     * 1 = 1 for the app currency itself: a wallet in the main currency (2.0) converts at no rate.
+     * Null for any other currency.
+     */
+    fun sameCurrencyQuote(currency: String, day: String): FxQuote? =
+        if (currency.uppercase() != appCurrency.uppercase()) null
+        else FxQuote(currency, appCurrency, day, com.arthurrios.finova.domain.fx.FxMath.MICROS_PER_UNIT, FxSource.Market)
 
     /** Micros of [cachedLatest], for the repository's new recurring months. */
     fun cachedLatestMicros(currency: String): Long? = cachedLatest(currency)?.rateMicros
@@ -115,7 +123,7 @@ class ForeignCurrencyService(
     suspend fun latest(currency: String, force: Boolean = false): FxQuote? = withContext(Dispatchers.IO) {
         val base = currency
         val quote = appCurrency
-        if (base == quote) return@withContext null
+        if (base == quote) return@withContext sameCurrencyQuote(base, today().toString())
         val saved = store.cached(base, quote, "latest")
         if (!force && saved != null && nowSeconds() - saved.fetchedAt < LATEST_MAX_AGE_SECONDS) return@withContext saved.quote
         try {
@@ -142,11 +150,11 @@ class ForeignCurrencyService(
 
     /** The saved closing rate of [day], or null. Never the network (the Budgets tab's first draw). */
     fun cachedClose(currency: String, day: String): FxQuote? =
-        store.cached(currency, appCurrency, "close:$day")?.quote?.takeIf { currency != appCurrency }
+        sameCurrencyQuote(currency, day) ?: store.cached(currency, appCurrency, "close:$day")?.quote
 
     /** The closing rate of [day], downloaded when not saved yet. Null offline. */
     suspend fun close(currency: String, day: String): FxQuote? =
-        if (currency == appCurrency) null else withContext(Dispatchers.IO) { historical(currency, day) }
+        sameCurrencyQuote(currency, day) ?: withContext(Dispatchers.IO) { historical(currency, day) }
 
     /** The closing rate of [day]. Only past days are saved: today's close keeps moving. */
     private suspend fun historical(currency: String, day: String): FxQuote? {

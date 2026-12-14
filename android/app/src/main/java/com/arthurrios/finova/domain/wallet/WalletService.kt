@@ -54,7 +54,11 @@ class WalletService(
 
     suspend fun hasWallets(): Boolean = wallets().isNotEmpty()
 
-    /** A wallet in the main currency is refused: R$ must never have two balances or two budgets. */
+    /**
+     * Any currency, the main one included (2.0, Arthur 2026-12-14): a wallet in the main currency keeps
+     * money apart by bank or purpose. Its balance stays out of the main balance, and the main-currency
+     * wallets share one budget of their own (currency budgets), never the main budget.
+     */
     suspend fun createWallet(
         name: String,
         currency: String,
@@ -63,8 +67,9 @@ class WalletService(
         costs: WalletCosts? = null,
     ): Wallet {
         val code = currency.uppercase()
-        if (code == mainCurrency.uppercase()) throw WalletException(WalletException.Reason.SameCurrencyAsMain)
-        val (diff, fee) = savedDefaults(code)
+        val same = code == mainCurrency.uppercase()
+        // A wallet in the main currency converts nothing: no spread, fee % or IOF.
+        val (diff, fee) = if (same) 0L to 0L else savedDefaults(code)
         val wallet = Wallet(
             uuid = newUuid(), name = name.trim(), currency = code, openingBalanceMinor = openingBalanceMinor,
             openingDate = date ?: today(), sortOrder = wallets(includeArchived = true).size, isArchived = false,
@@ -255,6 +260,11 @@ class WalletService(
         val walletMinor = if (mainToWallet) receivedMinor else sentMinor
         val rate = FxMath.impliedRateMicros(mainMinor, walletMinor, FxCurrency.digits(wallet.currency), FxCurrency.digits(mainCurrency))
         val transferUuid = newUuid()
+        // A wallet in the main currency: 1 = 1, no spread, fee % or IOF (only a fixed fee can apply).
+        val same = wallet.currency.uppercase() == mainCurrency.uppercase()
+        val marketRateMicros = if (same) FxMath.MICROS_PER_UNIT else marketRateMicros
+        val costs = if (same) costs?.withoutConversionCosts() else costs
+        val breakdown = if (same) null else breakdown
         store.inTransaction {
             store.insertMainRow(
                 Transaction(
@@ -403,8 +413,9 @@ class WalletService(
     suspend fun usedTotal(currency: String, month: YearMonth): Long = usage(currency, month).values.sum()
 
     /**
-     * The wallet currencies the Budgets tab lists, A→Z: every live wallet's currency, plus an archived
-     * wallet's currency that still has a budget, or spending since [since].
+     * The wallet budgets the Budgets tab lists, A→Z, as [BudgetKey]s: every live wallet's currency,
+     * plus an archived wallet's currency that still has a budget, or spending since [since]. Wallets in
+     * the main currency give [BudgetKey.mainWallets]: their budget is apart from the main one.
      */
     suspend fun budgetCurrencies(since: YearMonth): List<String> {
         val codes = wallets().map { it.currency }.toMutableSet()
@@ -413,7 +424,7 @@ class WalletService(
             val hasSpending = currencyEntries(code).any { it.kind == WalletEntryKind.Expense && it.monthAnchor >= since }
             if (hasBudget || hasSpending) codes += code
         }
-        codes -= mainCurrency
+        if (codes.remove(mainCurrency)) codes += BudgetKey.mainWallets(mainCurrency)
         return codes.sorted()
     }
 

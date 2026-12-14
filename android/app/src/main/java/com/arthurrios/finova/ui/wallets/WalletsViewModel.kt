@@ -149,7 +149,8 @@ class WalletsViewModel(
             BalanceGroupUi(
                 group.currency, group.totalMinor,
                 group.wallets.map { it to service.balance(it.uuid, day) },
-                quote?.let { com.arthurrios.finova.ui.fx.FxFormat.rate(it.rateMicros, group.currency, main) },
+                // A wallet in the main currency adds 1 = 1: no rate line.
+                quote?.takeIf { group.currency != main }?.let { com.arthurrios.finova.ui.fx.FxFormat.rate(it.rateMicros, group.currency, main) },
             )
         }
         val total = if (missing) null else mainBalance + groups.sumOf { g ->
@@ -179,7 +180,7 @@ class WalletsViewModel(
         _account.value = WalletAccountUi(
             wallet = wallet,
             balance = balance,
-            approxInMain = fx.cachedLatest(wallet.currency)?.let { FxConversion.convert(balance, wallet.currency, it.rateMicros, service.mainCurrency) },
+            approxInMain = fx.cachedLatest(wallet.currency)?.takeIf { wallet.currency != service.mainCurrency }?.let { FxConversion.convert(balance, wallet.currency, it.rateMicros, service.mainCurrency) },
             entries = service.entries(uuid),
             month = month,
             used = service.usedTotal(wallet.currency, month),

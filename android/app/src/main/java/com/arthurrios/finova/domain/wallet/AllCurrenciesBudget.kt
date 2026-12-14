@@ -13,7 +13,29 @@ import kotlin.math.roundToInt
  * and stacked. Port of AllCurrenciesBudget.swift. It only reads, converts and sums: the past from
  * [BudgetHistory.wholeMonth], the months ahead from [BudgetForecast.figures]. Pure.
  */
-data class CurrencyBudgetHistory(val currency: String, val history: BudgetHistory, val forecast: BudgetForecast)
+data class CurrencyBudgetHistory(
+    val currency: String,
+    val history: BudgetHistory,
+    val forecast: BudgetForecast,
+    /** The Budgets tab key ([BudgetKey]) when it is not the currency: the main-currency wallets. */
+    val key: String? = null,
+) {
+    val id: String get() = key ?: currency
+}
+
+/**
+ * What the Budgets tab keys a budget by: a currency code, or the wallets in the main currency (2.0:
+ * wallets in any currency). Those wallets keep their own budget under the plain currency code, so only
+ * the screen layer needs the second key.
+ */
+object BudgetKey {
+    const val WALLETS_SUFFIX = "+wallets"
+
+    fun mainWallets(mainCurrency: String) = mainCurrency + WALLETS_SUFFIX
+    fun isMainWallets(key: String) = key.endsWith(WALLETS_SUFFIX)
+    /** The currency a key's money is in. */
+    fun currency(key: String) = if (isMainWallets(key)) key.dropLast(WALLETS_SUFFIX.length) else key
+}
 
 /** The rate each currency is converted at, per month. */
 data class RateBook(
@@ -72,12 +94,17 @@ data class AllCurrenciesMonth(
         val usedMain: Long,
         val budgetMain: Long,
         val rate: RateBook.Rate,
+        /** [BudgetKey] when it is not the currency (the main-currency wallets). */
+        val key: String? = null,
     ) {
+        val id: String get() = key ?: currency
         val isConverted: Boolean get() = rate.source != RateBook.Source.SameCurrency
         val percentUsed: Int? get() = if (budgetOriginal > 0) (usedOriginal.toDouble() / budgetOriginal * 100).roundToInt() else null
     }
 
-    data class OwnFigures(val currency: String, val used: Long, val budget: Long)
+    data class OwnFigures(val currency: String, val used: Long, val budget: Long, val key: String? = null) {
+        val id: String get() = key ?: currency
+    }
 
     /** The sum of the rounded segments, so the breakdown always adds up to the bar. */
     val totalUsed: Long get() = segments.sumOf { it.usedMain }
@@ -89,18 +116,19 @@ data class AllCurrenciesMonth(
     val percentUsed: Int? get() = if (hasPlan) (totalUsed.toDouble() / totalBudget * 100).roundToInt() else null
     val isEmpty: Boolean get() = segments.isEmpty() && missing.isEmpty()
 
-    fun segment(currency: String): Segment? = segments.firstOrNull { it.currency == currency }
+    /** By [BudgetKey] (a currency code, or the main-currency wallets). */
+    fun segment(id: String): Segment? = segments.firstOrNull { it.id == id }
 
-    /** A currency's figures in its own money, with or without a rate. Null when it had nothing this month. */
-    fun ownFigures(currency: String): OwnFigures? =
-        segment(currency)?.let { OwnFigures(currency, it.usedOriginal, it.budgetOriginal) }
-            ?: unconverted.firstOrNull { it.currency == currency }
+    /** A key's figures in its own money, with or without a rate. Null when it had nothing this month. */
+    fun ownFigures(id: String): OwnFigures? =
+        segment(id)?.let { OwnFigures(it.currency, it.usedOriginal, it.budgetOriginal, it.key) }
+            ?: unconverted.firstOrNull { it.id == id }
 }
 
 data class AllCurrenciesBudgetSummary(
     val mainCurrency: String,
     val current: YearMonth,
-    /** Main first, then A→Z. */
+    /** [BudgetKey]s: main first, then A→Z (the main-currency wallets right after it). */
     val currencies: List<String>,
     /** Past months then months ahead, oldest first. */
     val months: List<AllCurrenciesMonth>,
@@ -117,7 +145,7 @@ data class AllCurrenciesBudgetSummary(
         val Empty = AllCurrenciesBudgetSummary("", YearMonth.of(2000, 1), emptyList(), emptyList())
 
         fun of(histories: List<CurrencyBudgetHistory>, rates: RateBook, mainCurrency: String): AllCurrenciesBudgetSummary {
-            val ordered = histories.sortedWith(compareBy<CurrencyBudgetHistory> { it.currency != mainCurrency }.thenBy { it.currency })
+            val ordered = histories.sortedWith(compareBy<CurrencyBudgetHistory> { it.id != mainCurrency }.thenBy { it.id })
             val current = rates.current
             // The union of every currency's window, the newest MAXIMUM_WINDOW_MONTHS.
             val past = ordered.flatMap { it.history.months }.toSet().filter { it <= current }.sorted()
@@ -137,21 +165,21 @@ data class AllCurrenciesBudgetSummary(
                     if (figures == null || (figures.first <= 0 && figures.second <= 0)) continue
                     val rate = rates.rate(item.currency, month)
                     if (rate == null) {
-                        missing += item.currency
-                        unconverted += AllCurrenciesMonth.OwnFigures(item.currency, figures.first, figures.second)
+                        missing += item.id
+                        unconverted += AllCurrenciesMonth.OwnFigures(item.currency, figures.first, figures.second, item.key)
                         continue
                     }
                     segments += AllCurrenciesMonth.Segment(
                         item.currency, figures.first, figures.second,
                         convert(figures.first, item.currency, rate, mainCurrency),
-                        convert(figures.second, item.currency, rate, mainCurrency), rate,
+                        convert(figures.second, item.currency, rate, mainCurrency), rate, item.key,
                     )
                 }
                 return AllCurrenciesMonth(month, isForecast, month == current, segments, missing, unconverted)
             }
 
             return AllCurrenciesBudgetSummary(
-                mainCurrency, current, ordered.map { it.currency },
+                mainCurrency, current, ordered.map { it.id },
                 past.map { build(it, false) } + ahead.map { build(it, true) },
             )
         }

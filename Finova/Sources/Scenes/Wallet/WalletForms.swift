@@ -164,11 +164,16 @@ final class WalletCostsEditor: UIStackView {
     }
     set(costs)
 
-    addArrangedSubview(Self.fieldRow(
-      "wallet.costs.spread".localized,
-      "wallet.costs.spreadHint".localized(ForeignCurrencyService.symbol(for: walletCurrency)), spreadInput))
-    addArrangedSubview(Self.fieldRow("wallet.costs.fee".localized, nil, feeInput))
-    addArrangedSubview(Self.fieldRow("wallet.costs.iof".localized, "wallet.costs.iofHint".localized, iofInput))
+    // A wallet in the main currency converts nothing: only the fixed fee (a TED fee, say) shows.
+    let converts = walletCurrency.uppercased() != mainCurrency.uppercased()
+    if converts {
+      addArrangedSubview(Self.fieldRow(
+        "wallet.costs.spread".localized,
+        "wallet.costs.spreadHint".localized(ForeignCurrencyService.symbol(for: walletCurrency)), spreadInput))
+      addArrangedSubview(Self.fieldRow("wallet.costs.fee".localized, nil, feeInput))
+      addArrangedSubview(Self.fieldRow("wallet.costs.iof".localized, "wallet.costs.iofHint".localized, iofInput))
+    }
+    fixedCurrencyButton.isHidden = !converts
     let fixedRow = UIStackView(axis: .horizontal, spacing: Metrics.spacing3, arrangedSubviews: [fixedCurrencyButton, fixedInput])
     fixedRow.distribution = .fillEqually
     addArrangedSubview(UIStackView(axis: .vertical, spacing: Metrics.spacing2, arrangedSubviews: [
@@ -367,14 +372,15 @@ final class WalletEditFormViewController: WalletFormViewController {
         self.openingInput.setCurrency(code)
         self.updateCurrencyButton()
         // The defaults follow the currency (1.7.0 saves them per currency).
-        self.rebuildCosts(.defaults(for: code))
+        self.rebuildCosts(.defaults(for: code, mainCurrency: main))
       }
     }
-    // USD first, then the other common ones, never the main currency.
+    // USD first, then the main currency (a wallet per bank or purpose, 2.0), then the other common ones.
     var common = ForeignCurrencyService.commonCurrencies.filter { $0 != main }
     if let usd = common.firstIndex(of: "USD") { common.insert(common.remove(at: usd), at: 0) }
+    common.insert(main, at: min(1, common.count))
     let rest = ForeignCurrencyService.allCurrencies
-      .filter { $0 != main && !common.contains($0) }.map(action)
+      .filter { !common.contains($0) }.map(action)
     currencyButton.menu = UIMenu(children: [
       UIMenu(options: .displayInline, children: common.map(action)),
       UIMenu(title: "fx.picker.more".localized, children: rest),
@@ -661,11 +667,17 @@ final class TransferFormViewController: WalletFormViewController {
     breakdown.arrangedSubviews.forEach { $0.removeFromSuperview() }
     guard let currency = walletCurrency else { return }
     let main = service.mainCurrency
-    let costs = costsEditor?.costs ?? wallet?.costs ?? .none
+    // Same currency on both sides: no rate lines, only a fixed fee and what arrives.
+    let same = currency.uppercased() == main.uppercased()
+    let costs = same
+      ? (costsEditor?.costs ?? wallet?.costs ?? .none).withoutConversionCosts
+      : costsEditor?.costs ?? wallet?.costs ?? .none
     if let q = quote() {
-      breakdown.addArrangedSubview(WalletViews.keyValue(
-        "wallet.costs.marketRate".localized,
-        ForeignCurrencyService.rateText(rateMicros: q.marketRateMicros, currency: currency, appCurrency: main), bold: false))
+      if !same {
+        breakdown.addArrangedSubview(WalletViews.keyValue(
+          "wallet.costs.marketRate".localized,
+          ForeignCurrencyService.rateText(rateMicros: q.marketRateMicros, currency: currency, appCurrency: main), bold: false))
+      }
       if costs.spreadMicros > 0 {
         breakdown.addArrangedSubview(WalletViews.keyValue(
           "wallet.costs.providerRate".localized,
@@ -693,6 +705,7 @@ final class TransferFormViewController: WalletFormViewController {
     } else {
       breakdown.addArrangedSubview(WalletViews.label("wallet.costs.noRate".localized, Fonts.textXS, Colors.gray500, lines: 0))
     }
+    if same { return }
     let mainMinor = isMainFrom ? sentInput.centsValue : receivedInput.centsValue
     let walletMinor = isMainFrom ? receivedInput.centsValue : sentInput.centsValue
     if let rate = FxMath.impliedRateMicros(

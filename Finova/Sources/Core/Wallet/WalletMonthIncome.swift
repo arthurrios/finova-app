@@ -93,6 +93,11 @@ struct WalletMonthIncome: Equatable {
           main = main.map { $0 + kept }
           continue
         }
+        // A wallet in the main currency: the same money, exact (no rate, no estimate).
+        if wallet.currency == mainCurrency {
+          main = main.map { $0 + e.amountMinor }
+          continue
+        }
         guard let rate = todayRates[wallet.currency], rate > 0 else {
           main = nil
           break

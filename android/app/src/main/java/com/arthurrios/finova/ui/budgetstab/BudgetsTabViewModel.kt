@@ -131,8 +131,10 @@ class BudgetsTabViewModel(
         val since = YearMonth.from(now).minusMonths(BudgetHistory.MINIMUM_WINDOW_MONTHS - 1L)
         val codes = wallets.budgetCurrencies(since)
         histories = listOf(main) + codes.map { code ->
-            val reader = WalletBudgetHistory(code, wallets)
-            CurrencyBudgetHistory(code, reader.history(now), reader.forecast(now))
+            // A key may be the main-currency wallets ("BRL+wallets"): their money is in BRL.
+            val currency = com.arthurrios.finova.domain.wallet.BudgetKey.currency(code)
+            val reader = WalletBudgetHistory(currency, wallets)
+            CurrencyBudgetHistory(currency, reader.history(now), reader.forecast(now), key = code.takeIf { it != currency })
         }
         val items = if (codes.isEmpty()) listOf<BudgetItem>(BudgetItem.Currency(main.currency))
         else listOf(BudgetItem.All, BudgetItem.Currency(main.currency)) + codes.map { BudgetItem.Currency(it) }

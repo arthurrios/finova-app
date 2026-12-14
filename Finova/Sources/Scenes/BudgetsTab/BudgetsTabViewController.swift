@@ -291,7 +291,7 @@ final class BudgetsTabViewController: UIViewController {
             guard let own = month.ownFigures(code) else { return nil }
             return String(
                 format: "budgetsTab.all.ofPlain".localized,
-                AccountSwitcher.whole(own.used, code), AccountSwitcher.whole(own.budget, code))
+                AccountSwitcher.whole(own.used, own.currency), AccountSwitcher.whole(own.budget, own.currency))
         }
     }
 
@@ -302,6 +302,8 @@ final class BudgetsTabViewController: UIViewController {
         switch item {
         case .all: return "budgetsTab.all".localized
         case .currency(let code) where code == mainCurrency: return "wallet.balances.main".localized
+        case .currency(let code) where BudgetKey.isMainWallets(code):
+            return "wallet.balances.currencyGroup".localized(ForeignCurrencyService.symbol(for: BudgetKey.currency(code)))
         case .currency(let code): return currencyName(code)
         }
     }
@@ -310,6 +312,8 @@ final class BudgetsTabViewController: UIViewController {
     static func subtitle(for item: Item, mainCurrency: String) -> String {
         switch item {
         case .all: return "budgetsTab.all".localized
+        case .currency(let code) where BudgetKey.isMainWallets(code):
+            return title(for: item, mainCurrency: mainCurrency)
         case .currency(let code):
             return title(for: item, mainCurrency: mainCurrency) + " · " + ForeignCurrencyService.symbol(for: code)
         }
@@ -345,7 +349,7 @@ final class BudgetsTabViewController: UIViewController {
         if code == mainCurrency {
             flowDelegate?.openMainBudgetSettings()
         } else {
-            WalletNavigator.showBudget(currency: code, from: self)
+            WalletNavigator.showBudget(currency: BudgetKey.currency(code), from: self)
         }
     }
 

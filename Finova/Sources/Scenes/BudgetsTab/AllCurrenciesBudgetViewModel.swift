@@ -109,7 +109,7 @@ final class AllCurrenciesBudgetViewModel: ObservableObject {
         pastMonths.contains { $0.segments.contains { $0.rate.source == .todayForPast } }
     }
 
-    /// The colour of a currency's segment: the main currency magenta, the others from a fixed list.
+    /// The colour of a segment (by `BudgetKey`): the main currency magenta, the others from a fixed list.
     func color(for currency: String) -> UIColor {
         guard currency != summary.mainCurrency else { return Colors.mainMagenta }
         let others = summary.currencies.filter { $0 != summary.mainCurrency }
@@ -173,6 +173,12 @@ final class AllCurrenciesBudgetViewModel: ObservableObject {
     }
 
     static func symbol(_ currency: String) -> String { ForeignCurrencyService.symbol(for: currency) }
+
+    /// A row's name: the currency's symbol, or "Carteiras em R$" for the main-currency wallets.
+    static func label(_ id: String) -> String {
+        BudgetKey.isMainWallets(id)
+            ? "wallet.balances.currencyGroup".localized(symbol(BudgetKey.currency(id))) : symbol(id)
+    }
 
     /// "dezembro", "December": the month alone, as a sentence uses it.
     static func monthName(_ anchor: Int) -> String {

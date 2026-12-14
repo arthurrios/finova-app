@@ -345,7 +345,9 @@ final class BalancesViewController: WalletScreenViewController {
             chevron: true, background: Colors.gray200, action: open(w.uuid)))
         }
       }
-      if let quote = ForeignCurrencyService.shared.cachedLatest(for: group.currency) {
+      if group.currency == service.mainCurrency {
+        // A wallet in the main currency adds 1 = 1: no rate line.
+      } else if let quote = ForeignCurrencyService.shared.cachedLatest(for: group.currency) {
         let line = ForeignCurrencyService.rateText(
           rateMicros: quote.rateMicros, currency: group.currency, appCurrency: service.mainCurrency)
           + " · " + ForeignCurrencyService.sourceText(quote)
@@ -548,7 +550,7 @@ final class WalletViewController: WalletScreenViewController {
     dark.addArrangedSubview(WalletViews.caption("wallet.screen.balance".localized, color: Colors.OnDark.secondary))
     dark.addArrangedSubview(WalletViews.big(WalletText.shown(WalletText.money(balance, wallet.currency)), color: Colors.OnDark.text))
     var note = "wallet.screen.notInMain".localized
-    if let quote = ForeignCurrencyService.shared.cachedLatest(for: wallet.currency) {
+    if wallet.currency != service.mainCurrency, let quote = ForeignCurrencyService.shared.cachedLatest(for: wallet.currency) {
       let approx = FxConversion.convert(
         fxAmount: balance, currency: wallet.currency, rateMicros: quote.rateMicros, appCurrency: service.mainCurrency)
       note = "wallet.screen.approxToday".localized(WalletText.shown(WalletText.main(approx))) + " · " + note

@@ -434,4 +434,49 @@ final class GroupPersonalCopyTests: XCTestCase {
         XCTAssertEqual(count("Wallets", group: nil), 1)
         XCTAssertEqual(count("CurrencyBudgets", group: nil), 1)
     }
+
+    /// A group can have a wallet in reais too (2.0: any currency). Its "R$ wallets" budget is the
+    /// group's own row (shared_group_id), never mixed with the personal R$ wallets budget.
+    func testAGroupRealWalletKeepsItsOwnRealWalletsBudget() throws {
+        let saved = ActiveSpace.shared
+        let suite = "group-brl-wallet-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            ActiveSpace.shared = saved
+            defaults.removePersistentDomain(forName: suite)
+            TransactionRepository.invalidateCache()
+        }
+        let db: DBHelper = self.db
+        let login = me
+        let space = ActiveSpace(db: db, defaults: defaults, account: { login }, isHydrated: { _, _ in true })
+        ActiveSpace.shared = space
+        let wallets = WalletService(db: db, mainCurrency: { "BRL" }, user: { login }, defaults: defaults,
+                                    space: space)
+        _ = try wallets.createWallet(name: "Nubank", currency: "BRL", openingBalanceMinor: 100)
+        try wallets.setBudget(currency: "BRL", month: month, amount: 111)
+
+        XCTAssertTrue(space.switchTo(.group(group)))
+        XCTAssertNil(wallets.budgetAmount(currency: "BRL", month: month), "the personal R$ budget stays out")
+        let trip = try wallets.createWallet(name: "Trip", currency: "BRL", openingBalanceMinor: 0)
+        try wallets.setBudget(currency: "BRL", month: month, amount: 222)
+        _ = try wallets.transfer(from: .main, to: .wallet(trip.uuid), sentMinor: 5_000,
+                                 receivedMinor: 5_000, date: Date())
+        XCTAssertEqual(wallets.wallets().map(\.name), ["Trip"])
+        XCTAssertEqual(wallets.balance(walletUuid: trip.uuid), 5_000, "reais move 1 = 1")
+        XCTAssertEqual(wallets.budgetAmount(currency: "BRL", month: month), 222)
+        XCTAssertEqual(wallets.budgetCurrencies(since: month), [BudgetKey.mainWallets("BRL")])
+        XCTAssertEqual(count("Transactions", group: group), 1, "the reais leave the group's money")
+        XCTAssertEqual(count("Transactions", group: nil), 0)
+        let rows = db.queryRows("""
+            SELECT amount, shared_group_id FROM CurrencyBudgets WHERE currency = 'BRL' AND is_deleted = 0
+             ORDER BY amount;
+            """, [])
+        XCTAssertEqual(rows.compactMap { $0["amount"] as? Int }, [111, 222])
+        XCTAssertNil(rows.first?["shared_group_id"] as? String)
+        XCTAssertEqual(rows.last?["shared_group_id"] as? String, group)
+
+        XCTAssertTrue(space.switchTo(.personal))
+        XCTAssertEqual(wallets.wallets().map(\.name), ["Nubank"])
+        XCTAssertEqual(wallets.budgetAmount(currency: "BRL", month: month), 111)
+    }
 }

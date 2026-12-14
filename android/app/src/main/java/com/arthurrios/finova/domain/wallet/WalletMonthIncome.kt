@@ -107,6 +107,11 @@ data class WalletMonthIncome(
                         main = main?.plus(kept)
                         continue
                     }
+                    // A wallet in the main currency: the same money, exact (no rate, no estimate).
+                    if (wallet.currency == mainCurrency) {
+                        main = main?.plus(e.amountMinor)
+                        continue
+                    }
                     val rate = todayRates[wallet.currency]?.takeIf { it > 0 }
                     if (rate == null) {
                         main = null
