@@ -106,11 +106,17 @@ object FinovaColors {
     object OnDark {
         val Text = TextOnColor
         val Secondary = Color(0xFFA1A2A1)
-        val Tertiary = Color(0xFF8C8E8C)
+        // Tertiary, Magenta and Red: light mode keeps the tones the card had before dark mode
+        // (restored 2026-12-12: dark mode had made light mode lighter by mistake); dark mode uses brighter ones.
+        val Tertiary get() = if (isDark) Color(0xFF8C8E8C) else Color(0xFF676767)
         /** Progress tracks and idle bars on the dark cards. */
         val Track = Color(0xFF494A49)
-        val Magenta = Color(0xFFE37BE5)
-        val Red = BrightRed
+        val Magenta get() = if (isDark) Color(0xFFE37BE5) else Color(0xFFDA4BDD)
+        val Red get() = if (isDark) BrightRed else Color(0xFFD93A4A)
+        /** The donut's "Allocated" caption: Gray500 in light (as before), Secondary in dark. */
+        val Caption get() = if (isDark) Color(0xFFA1A2A1) else Color(0xFF676767)
+        /** The donut's small segment labels: Gray300 in light (as before), Text in dark. */
+        val SoftText get() = if (isDark) Color(0xFFF9FBF9) else Color(0xFFE5E6E5)
         val Green = BrightGreen
         val Amber = BrightAmber
     }
