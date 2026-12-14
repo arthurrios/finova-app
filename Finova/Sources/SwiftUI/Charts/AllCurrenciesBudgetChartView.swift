@@ -181,7 +181,7 @@ struct AllCurrenciesBudgetChartView: View {
         var running = 0
         return month.segments.filter { $0.usedMain > 0 }.map { segment in
             defer { running += segment.usedMain }
-            return Piece(currency: segment.currency, start: running, end: running + segment.usedMain)
+            return Piece(currency: segment.id, start: running, end: running + segment.usedMain)
         }
     }
 

@@ -222,8 +222,8 @@ struct AllCurrenciesBudgetContentView: View {
             ForEach(currencies, id: \.self) { code in
                 HStack(spacing: Metrics.spacing1 + 2) {
                     RoundedRectangle(cornerRadius: 2).fill(Color(viewModel.color(for: code))).frame(width: 10, height: 10)
-                    Text(code == main
-                        ? AllCurrenciesBudgetViewModel.symbol(code)
+                    Text(code == main || BudgetKey.isMainWallets(code)
+                        ? AllCurrenciesBudgetViewModel.label(code)
                         : String(format: "budgetsTab.all.legend.converted".localized,
                                  AllCurrenciesBudgetViewModel.symbol(code), AllCurrenciesBudgetViewModel.symbol(main)))
                 }
@@ -282,7 +282,7 @@ struct AllCurrenciesBudgetContentView: View {
                 EmptyView()
             } content: {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(month.segments, id: \.currency) { segment in
+                    ForEach(month.segments, id: \.id) { segment in
                         currencyRow(segment, month: month)
                         Rectangle().fill(Color(Colors.gray300)).frame(height: 1)
                     }
@@ -300,12 +300,12 @@ struct AllCurrenciesBudgetContentView: View {
     private func currencyRow(_ segment: AllCurrenciesMonth.Segment, month: AllCurrenciesMonth) -> some View {
         SwiftUI.Button {
             Haptics.play(.selection)
-            viewModel.onOpenCurrency?(segment.currency, month.monthAnchor)
+            viewModel.onOpenCurrency?(segment.id, month.monthAnchor)
         } label: {
             VStack(alignment: .leading, spacing: Metrics.spacing1) {
                 HStack(spacing: Metrics.spacing2) {
-                    Circle().fill(Color(viewModel.color(for: segment.currency))).frame(width: 10, height: 10)
-                    Text(AllCurrenciesBudgetViewModel.symbol(segment.currency))
+                    Circle().fill(Color(viewModel.color(for: segment.id))).frame(width: 10, height: 10)
+                    Text(AllCurrenciesBudgetViewModel.label(segment.id))
                         .font(Font(Fonts.textSMBold.font))
                         .foregroundStyle(Color(Colors.gray700))
                     Spacer(minLength: Metrics.spacing2)
@@ -353,7 +353,7 @@ struct AllCurrenciesBudgetContentView: View {
         return GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color(Colors.gray300))
-                Capsule().fill(Color(over ? Colors.mainRed : viewModel.color(for: segment.currency)))
+                Capsule().fill(Color(over ? Colors.mainRed : viewModel.color(for: segment.id)))
                     .frame(width: geometry.size.width * ratio)
             }
         }
@@ -364,7 +364,7 @@ struct AllCurrenciesBudgetContentView: View {
     private func missingRow(_ code: String, month: AllCurrenciesMonth) -> some View {
         HStack(spacing: Metrics.spacing2) {
             Circle().fill(Color(viewModel.color(for: code))).frame(width: 10, height: 10)
-            Text(AllCurrenciesBudgetViewModel.symbol(code))
+            Text(AllCurrenciesBudgetViewModel.label(code))
                 .font(Font(Fonts.textSMBold.font))
                 .foregroundStyle(Color(Colors.gray700))
             Text("budgetsTab.all.noRateRow".localized)

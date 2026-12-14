@@ -230,12 +230,21 @@ final class ForeignCurrencyService {
   // MARK: Cache (synchronous)
 
   func cachedLatest(for currency: String) -> FxQuote? {
-    db.cachedFxRate(base: currency, quote: appCurrency, requested: "latest")?.quote
+    if let same = sameCurrencyQuote(currency, day: FxDay.string(from: now(), calendar: calendar)) { return same }
+    return db.cachedFxRate(base: currency, quote: appCurrency, requested: "latest")?.quote
   }
 
   /// A past day's closing rate, if `historical(for:day:)` already saved it. Never the network.
   func cachedClose(for currency: String, day: String) -> FxQuote? {
-    db.cachedFxRate(base: currency, quote: appCurrency, requested: "close:" + day)?.quote
+    if let same = sameCurrencyQuote(currency, day: day) { return same }
+    return db.cachedFxRate(base: currency, quote: appCurrency, requested: "close:" + day)?.quote
+  }
+
+  /// 1 = 1 for the app currency itself: a wallet in the main currency (2.0) converts at no rate.
+  /// Nil for any other currency.
+  func sameCurrencyQuote(_ currency: String, day: String) -> FxQuote? {
+    guard currency.uppercased() == appCurrency.uppercased() else { return nil }
+    return FxQuote(base: currency, quote: appCurrency, date: day, rateMicros: FxMath.microsPerUnit, source: .market)
   }
 
   // MARK: Network
@@ -246,7 +255,7 @@ final class ForeignCurrencyService {
   @discardableResult
   func latest(for currency: String, force: Bool = false) async -> FxQuote? {
     let base = currency, quote = appCurrency
-    guard base != quote else { return nil }
+    if let same = sameCurrencyQuote(currency, day: FxDay.string(from: now(), calendar: calendar)) { return same }
     if !force, let cached = db.cachedFxRate(base: base, quote: quote, requested: "latest"),
       now().timeIntervalSince1970 - TimeInterval(cached.fetchedAt) < Self.latestMaxAge
     {
@@ -278,6 +287,7 @@ final class ForeignCurrencyService {
   /// answers under the bare day, and those must not be reused now that the market rate rules.
   func historical(for currency: String, day: String) async -> FxQuote? {
     let base = currency, quote = appCurrency
+    if let same = sameCurrencyQuote(currency, day: day) { return same }
     let key = "close:" + day
     if let cached = db.cachedFxRate(base: base, quote: quote, requested: key) {
       return cached.quote

@@ -18,6 +18,25 @@ struct CurrencyBudgetHistory {
     let currency: String
     let history: BudgetHistory
     let forecast: BudgetForecast
+    /// The Budgets tab key (`BudgetKey`) when it is not the currency itself: the wallets in the
+    /// main currency have a budget apart from the main one.
+    var key: String? = nil
+
+    var id: String { key ?? currency }
+}
+
+/// What the Budgets tab keys a budget by: a currency code, or the wallets in the main currency
+/// (2.0: wallets in any currency). Those wallets keep their own budget in CurrencyBudgets under the
+/// plain currency code, so only this screen layer needs the second key.
+enum BudgetKey {
+    static let walletsSuffix = "+wallets"
+
+    static func mainWallets(_ mainCurrency: String) -> String { mainCurrency + walletsSuffix }
+    static func isMainWallets(_ key: String) -> Bool { key.hasSuffix(walletsSuffix) }
+    /// The currency a key's money is in.
+    static func currency(_ key: String) -> String {
+        isMainWallets(key) ? String(key.dropLast(walletsSuffix.count)) : key
+    }
 }
 
 /// The rate each currency is converted at, per month (plan §5, Q1 = B).
@@ -83,7 +102,10 @@ struct AllCurrenciesMonth: Equatable, Identifiable {
         let usedMain: Int
         let budgetMain: Int
         let rate: RateBook.Rate
+        /// `BudgetKey` when it is not the currency (the wallets in the main currency).
+        var key: String? = nil
 
+        var id: String { key ?? currency }
         var isConverted: Bool { rate.source != .sameCurrency }
         var percentUsed: Int? {
             budgetOriginal > 0 ? Int((Double(usedOriginal) / Double(budgetOriginal) * 100).rounded()) : nil
@@ -106,6 +128,9 @@ struct AllCurrenciesMonth: Equatable, Identifiable {
         let currency: String
         let used: Int
         let budget: Int
+        var key: String? = nil
+
+        var id: String { key ?? currency }
     }
 
     var id: Int { monthAnchor }
@@ -122,15 +147,17 @@ struct AllCurrenciesMonth: Equatable, Identifiable {
     }
     var isEmpty: Bool { segments.isEmpty && missing.isEmpty }
 
-    func segment(_ currency: String) -> Segment? { segments.first { $0.currency == currency } }
+    /// By `BudgetKey` (a currency code, or the main-currency wallets).
+    func segment(_ id: String) -> Segment? { segments.first { $0.id == id } }
 
     /// A currency's used and budget in its own money, whether or not it had a rate. Nil when it had
     /// nothing this month.
-    func ownFigures(_ currency: String) -> OwnFigures? {
-        if let segment = segment(currency) {
-            return OwnFigures(currency: currency, used: segment.usedOriginal, budget: segment.budgetOriginal)
+    func ownFigures(_ id: String) -> OwnFigures? {
+        if let segment = segment(id) {
+            return OwnFigures(
+                currency: segment.currency, used: segment.usedOriginal, budget: segment.budgetOriginal, key: segment.key)
         }
-        return unconverted.first { $0.currency == currency }
+        return unconverted.first { $0.id == id }
     }
 }
 
@@ -138,7 +165,7 @@ struct AllCurrenciesBudgetSummary: Equatable {
 
     let mainCurrency: String
     let currentAnchor: Int
-    /// The currencies in order: main first, then A→Z.
+    /// The `BudgetKey`s in order: main first, then A→Z (the main-currency wallets right after it).
     let currencies: [String]
     /// Past months then months ahead, oldest first.
     let months: [AllCurrenciesMonth]
@@ -167,8 +194,8 @@ struct AllCurrenciesBudgetSummary: Equatable {
     ///   - rates: filled before, so this stays pure.
     init(histories: [CurrencyBudgetHistory], rates: RateBook, mainCurrency: String) {
         let ordered = histories.sorted { lhs, rhs in
-            if (lhs.currency == mainCurrency) != (rhs.currency == mainCurrency) { return lhs.currency == mainCurrency }
-            return lhs.currency < rhs.currency
+            if (lhs.id == mainCurrency) != (rhs.id == mainCurrency) { return lhs.id == mainCurrency }
+            return lhs.id < rhs.id
         }
         let current = rates.currentAnchor
 
@@ -191,15 +218,15 @@ struct AllCurrenciesBudgetSummary: Equatable {
                 }
                 guard let figures, figures.used > 0 || figures.budget > 0 else { continue }
                 guard let rate = rates.rate(for: item.currency, month: anchor) else {
-                    missing.append(item.currency)
-                    unconverted.append(.init(currency: item.currency, used: figures.used, budget: figures.budget))
+                    missing.append(item.id)
+                    unconverted.append(.init(currency: item.currency, used: figures.used, budget: figures.budget, key: item.key))
                     continue
                 }
                 segments.append(AllCurrenciesMonth.Segment(
                     currency: item.currency, usedOriginal: figures.used, budgetOriginal: figures.budget,
                     usedMain: Self.convert(figures.used, item.currency, rate, mainCurrency),
                     budgetMain: Self.convert(figures.budget, item.currency, rate, mainCurrency),
-                    rate: rate))
+                    rate: rate, key: item.key))
             }
             return AllCurrenciesMonth(
                 monthAnchor: anchor, isForecast: isForecast, isCurrent: anchor == current,
@@ -207,7 +234,7 @@ struct AllCurrenciesBudgetSummary: Equatable {
         }
 
         self.init(
-            mainCurrency: mainCurrency, currentAnchor: current, currencies: ordered.map(\.currency),
+            mainCurrency: mainCurrency, currentAnchor: current, currencies: ordered.map(\.id),
             months: pastAnchors.map { month($0, isForecast: false) } + aheadAnchors.map { month($0, isForecast: true) })
     }
 

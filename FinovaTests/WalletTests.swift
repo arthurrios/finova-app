@@ -284,10 +284,79 @@ final class WalletTests: XCTestCase {
 
   // MARK: - Wallets and the one balance
 
-  func testAWalletInTheMainCurrencyIsRefused() {
-    XCTAssertThrowsError(try wallets.createWallet(name: "Reais", currency: "brl", openingBalanceMinor: 0)) {
-      XCTAssertEqual($0 as? WalletError, .sameCurrencyAsMain)
+  // MARK: - Wallets in any currency (2.0, Arthur 2026-12-14)
+
+  func testWalletsInTheMainCurrencyAndTwoOfOneCurrencyAreAllowed() throws {
+    let nubank = try wallets.createWallet(name: "Nubank", currency: "brl", openingBalanceMinor: 10_000)
+    let caixa = try wallets.createWallet(name: "Caixa", currency: "BRL", openingBalanceMinor: 20_000)
+    try wallets.createWallet(name: "Wise", currency: "USD", openingBalanceMinor: 0)
+    try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+
+    XCTAssertEqual(nubank.currency, "BRL")
+    XCTAssertEqual(nubank.costs, WalletCosts(spreadMicros: 0, feeBps: 0, iofBps: nil, fixedFeeMinor: 0, fixedFeeCurrency: "BRL"),
+                   "a wallet in the main currency converts nothing: no spread, fee % or IOF")
+    XCTAssertEqual(wallets.wallets().count, 4)
+    let groups = wallets.balancesByCurrency()
+    XCTAssertEqual(groups.map(\.currency), ["BRL", "USD"])
+    XCTAssertEqual(groups.first?.totalMinor, 30_000, "R$ wallets add up together")
+    XCTAssertEqual(groups.first?.wallets.map(\.uuid), [nubank.uuid, caixa.uuid])
+  }
+
+  func testSameCurrencyTransferIsOneToOneWithNoConversionCosts() throws {
+    let w = try wallets.createWallet(name: "Nubank", currency: "BRL", openingBalanceMinor: 0)
+    try addMain(1_000_000, type: "income", on: day(0, 1))
+    let before = mainBalance(db)
+    // Costs typed by mistake (spread, fee, IOF) never apply to the same currency.
+    let typed = WalletCosts(spreadMicros: 50_000, feeBps: 100, iofBps: 38, fixedFeeMinor: 0, fixedFeeCurrency: "BRL")
+
+    try wallets.transfer(
+      from: .main, to: .wallet(w.uuid), sentMinor: 300_000, receivedMinor: 300_000, date: day(0, 6),
+      marketRateMicros: 5_000_000, costs: typed)
+
+    XCTAssertEqual(mainBalance(db), before - 300_000, "the reais left the main balance")
+    XCTAssertEqual(wallets.balance(walletUuid: w.uuid), 300_000, "and sit apart in the wallet")
+    let entry = try XCTUnwrap(wallets.entries(walletUuid: w.uuid).first)
+    XCTAssertEqual(entry.rateMicros, FxMath.microsPerUnit, "1 = 1")
+    XCTAssertEqual(entry.marketRateMicros, FxMath.microsPerUnit)
+    XCTAssertEqual(entry.costs?.spreadMicros, 0)
+    XCTAssertEqual(entry.costs?.feeBps, 0)
+    XCTAssertNil(entry.costs?.iofBps)
+    XCTAssertNil(entry.feeMainMinor)
+    XCTAssertNil(entry.iofMainMinor)
+
+    // Back to the main balance.
+    try wallets.transfer(from: .wallet(w.uuid), to: .main, sentMinor: 100_000, receivedMinor: 100_000, date: day(0, 9))
+    XCTAssertEqual(wallets.balance(walletUuid: w.uuid), 200_000)
+    XCTAssertEqual(mainBalance(db), before - 200_000)
+  }
+
+  func testSameCurrencyQuoteTakesOnlyTheFixedFee() {
+    let costs = WalletCosts(spreadMicros: 50_000, feeBps: 100, iofBps: 38, fixedFeeMinor: 850, fixedFeeCurrency: "BRL")
+    for mainToWallet in [true, false] {
+      let q = WalletCostMath.quote(
+        sentMinor: 100_000, mainToWallet: mainToWallet, marketRateMicros: 5_400_000, costs: costs,
+        walletCurrency: "BRL", mainCurrency: "BRL")
+      XCTAssertEqual(q.marketRateMicros, FxMath.microsPerUnit)
+      XCTAssertEqual(q.providerRateMicros, FxMath.microsPerUnit)
+      XCTAssertEqual(q.feeMainMinor, 0)
+      XCTAssertEqual(q.iofMainMinor, 0)
+      XCTAssertEqual(q.netReceivedMinor, 100_000 - 850, "only the fixed fee (a TED fee) comes off")
     }
+  }
+
+  func testMainCurrencyWalletsHaveTheirOwnBudget() throws {
+    let w = try wallets.createWallet(name: "Viagem", currency: "BRL", openingBalanceMinor: 500_000)
+    try wallets.createWallet(name: "Wise", currency: "USD", openingBalanceMinor: 0)
+    try wallets.addEntry(walletUuid: w.uuid, kind: .expense, amountMinor: 12_000, date: day(0, 4),
+                         title: "Hotel", category: TransactionCategory.miscellaneous.key)
+    try wallets.setBudget(currency: "BRL", month: month(0), amount: 100_000)
+
+    XCTAssertEqual(wallets.budgetCurrencies(since: month(-5)), [BudgetKey.mainWallets("BRL"), "USD"],
+                   "the R$ wallets get their own row, apart from the main budget")
+    XCTAssertEqual(wallets.budgetAmount(currency: "BRL", month: month(0)), 100_000)
+    XCTAssertEqual(wallets.usedTotal(currency: "BRL", month: month(0)), 12_000)
+    XCTAssertEqual(db.fetchSingleInt("SELECT COUNT(*) FROM Budgets;"), 0, "the main budget is not touched")
+    XCTAssertEqual(mainBalance(db), 0, "spending in an R$ wallet stays out of the main balance")
   }
 
   func testBalanceCountsOpeningEachKindAndSkipsDeletedAndLaterEntries() throws {

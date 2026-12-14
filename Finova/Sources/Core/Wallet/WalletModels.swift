@@ -11,7 +11,7 @@ import Foundation
 struct Wallet: Equatable {
   let uuid: String
   var name: String
-  /// ISO 4217, never the main (app) currency.
+  /// ISO 4217. Any currency, the main (app) one included (2.0).
   let currency: String
   /// What the user already held when the wallet was created, in the wallet's minor units.
   var openingBalanceMinor: Int
@@ -126,9 +126,19 @@ struct WalletCosts: Equatable {
 
   static let none = WalletCosts()
 
+  /// The same costs without spread, fee % and IOF (a transfer in one currency converts nothing).
+  var withoutConversionCosts: WalletCosts {
+    WalletCosts(spreadMicros: 0, feeBps: 0, iofBps: nil, fixedFeeMinor: fixedFeeMinor, fixedFeeCurrency: fixedFeeCurrency)
+  }
+
   /// The 1.7.0 defaults saved for this currency (provider difference + fee). IOF stays empty.
-  static func defaults(for currency: String) -> WalletCosts {
-    WalletCosts(
+  /// A wallet in the main currency converts nothing: no spread, fee % or IOF (a fixed fee, like a
+  /// TED fee, can still be typed).
+  static func defaults(for currency: String, mainCurrency: String = AppConfig.currencyCode) -> WalletCosts {
+    if currency.uppercased() == mainCurrency.uppercased() {
+      return WalletCosts(spreadMicros: 0, feeBps: 0, iofBps: nil, fixedFeeMinor: 0, fixedFeeCurrency: currency)
+    }
+    return WalletCosts(
       spreadMicros: AddTransactionModalView.savedProviderDiffMicros(for: currency),
       feeBps: AddTransactionModalView.savedProviderFeeBps(for: currency),
       iofBps: nil, fixedFeeMinor: 0, fixedFeeCurrency: currency)
@@ -158,6 +168,10 @@ enum WalletCostMath {
     sentMinor: Int, mainToWallet: Bool, marketRateMicros: Int, costs: WalletCosts,
     walletCurrency: String, mainCurrency: String
   ) -> WalletCostBreakdown {
+    // Same currency on both sides: 1 = 1, and only a fixed fee can apply.
+    let same = walletCurrency.uppercased() == mainCurrency.uppercased()
+    let marketRateMicros = same ? FxMath.microsPerUnit : marketRateMicros
+    let costs = same ? costs.withoutConversionCosts : costs
     let mainDigits = CurrencyUtils.fractionDigits(for: mainCurrency)
     let walletDigits = CurrencyUtils.fractionDigits(for: walletCurrency)
     let fixedCurrency = costs.fixedFeeCurrency ?? walletCurrency

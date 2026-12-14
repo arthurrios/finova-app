@@ -157,8 +157,9 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
 // MARK: - Which currencies have a budget
 
 extension WalletService {
-    /// The wallet currencies the Budgets tab lists, A→Z: every live wallet's currency, plus an
-    /// archived wallet's currency that still has a budget, or spending since `since` (plan §8).
+    /// The wallet budgets the Budgets tab lists, A→Z, as `BudgetKey`s: every live wallet's currency,
+    /// plus an archived wallet's currency that still has a budget, or spending since `since` (plan §8).
+    /// Wallets in the main currency give `BudgetKey.mainWallets`: their budget is apart from the main one.
     func budgetCurrencies(since: Int) -> [String] {
         var codes = Set(wallets().map(\.currency))
         for code in Set(wallets(includeArchived: true).map(\.currency)).subtracting(codes) {
@@ -166,7 +167,7 @@ extension WalletService {
             let hasSpending = entries(currency: code).contains { $0.kind == .expense && $0.monthAnchor >= since }
             if hasBudget || hasSpending { codes.insert(code) }
         }
-        codes.remove(mainCurrency)
+        if codes.remove(mainCurrency) != nil { codes.insert(BudgetKey.mainWallets(mainCurrency)) }
         return codes.sorted()
     }
 }
@@ -197,24 +198,27 @@ final class AllCurrenciesBudgetLoader {
 
     var mainCurrency: String { wallets.mainCurrency }
 
-    /// Main first, then the wallet currencies A→Z.
+    /// Main first, then the wallet budgets A→Z (`BudgetKey`s).
     func currencies() -> [String] {
         let since = reference().monthAnchor(offsetByMonths: -(BudgetHistory.minimumWindowMonths - 1))
         return [mainCurrency] + wallets.budgetCurrencies(since: since)
     }
 
-    func reader(for currency: String) -> BudgetHistoryReading {
-        currency == mainCurrency ? makeMainReader() : WalletBudgetHistoryService(currency: currency, wallets: wallets)
+    func reader(for key: String) -> BudgetHistoryReading {
+        key == mainCurrency
+            ? makeMainReader() : WalletBudgetHistoryService(currency: BudgetKey.currency(key), wallets: wallets)
     }
 
     func histories() -> [CurrencyBudgetHistory] {
         let now = reference()
         return currencies().map { code in
             let reader = reader(for: code)
+            let currency = BudgetKey.currency(code)
             return CurrencyBudgetHistory(
-                currency: code,
+                currency: currency,
                 history: reader.history(in: .personal, includeWholeMonth: true, asOf: now),
-                forecast: reader.forecast(in: .personal, asOf: now))
+                forecast: reader.forecast(in: .personal, asOf: now),
+                key: code == currency ? nil : code)
         }
     }
 

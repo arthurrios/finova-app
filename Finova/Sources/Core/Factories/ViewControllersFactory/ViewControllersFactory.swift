@@ -282,10 +282,12 @@ final class ViewControllersFactory: ViewControllersFactoryProtocol {
                 ledgerScope: .personal, filter: .wholeMonth, monthAnchor: monthAnchor)
             return BudgetHistoryViewController(viewModel: viewModel, subtitle: "", embedded: true)
         }
-        let service = WalletBudgetHistoryService(currency: currency)
+        // `currency` may be a `BudgetKey` (the wallets in the main currency): read its plain code.
+        let walletCurrency = BudgetKey.currency(currency)
+        let service = WalletBudgetHistoryService(currency: walletCurrency)
         let viewModel = BudgetHistoryViewModel(
             ledgerScope: .personal, filter: .wholeMonth, monthAnchor: monthAnchor, service: service,
-            currencyCode: currency)
+            currencyCode: walletCurrency)
         return BudgetHistoryViewController(
             viewModel: viewModel, subtitle: "", embedded: true,
             openTransaction: { transaction, from in

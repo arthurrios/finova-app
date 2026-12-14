@@ -15,6 +15,7 @@ extension Notification.Name {
 }
 
 enum WalletError: Error, Equatable {
+  /// No longer thrown (2.0 allows a wallet in the main currency). Kept for old callers.
   case sameCurrencyAsMain
   case invalidAmount
   case invalidSides
@@ -117,19 +118,20 @@ final class WalletService {
 
   var hasWallets: Bool { !wallets().isEmpty }
 
-  /// A wallet in the main currency is refused: R$ must never have two balances or two budgets.
+  /// Any currency, the main one included (2.0, Arthur 2026-12-14): a wallet in the main currency
+  /// keeps money apart by bank or purpose. Its balance stays out of the main balance, and the
+  /// main-currency wallets share one budget of their own (CurrencyBudgets), never the main budget.
   @discardableResult
   func createWallet(
     name: String, currency: String, openingBalanceMinor: Int, date: Date? = nil, costs: WalletCosts? = nil
   ) throws -> Wallet {
     let code = currency.uppercased()
-    guard code != mainCurrency.uppercased() else { throw WalletError.sameCurrencyAsMain }
     let wallet = Wallet(
       uuid: UUID().uuidString, name: name.trimmingCharacters(in: .whitespacesAndNewlines),
       currency: code, openingBalanceMinor: openingBalanceMinor,
       openingDate: Int((date ?? now()).timeIntervalSince1970),
       sortOrder: wallets(includeArchived: true).count, isArchived: false,
-      costs: costs ?? .defaults(for: code))
+      costs: costs ?? .defaults(for: code, mainCurrency: mainCurrency))
     let c = wallet.costs
     let ok = db.runStatement("""
       INSERT INTO Wallets (uuid, name, currency, opening_balance_minor, opening_date, sort_order,
@@ -356,6 +358,11 @@ final class WalletService {
       baseDigits: CurrencyUtils.fractionDigits(for: mainCurrency))
     let transferUuid = UUID().uuidString
     let epoch = Int(date.timeIntervalSince1970)
+    // A wallet in the main currency: 1 = 1, no spread, fee % or IOF (only a fixed fee can apply).
+    let same = wallet.currency.uppercased() == mainCurrency.uppercased()
+    let marketRateMicros = same ? FxMath.microsPerUnit : marketRateMicros
+    let costs = same ? costs?.withoutConversionCosts : costs
+    let breakdown = same ? nil : breakdown
 
     try db.inTransaction {
       let leg = TransactionModel(

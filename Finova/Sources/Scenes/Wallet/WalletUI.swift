@@ -529,7 +529,7 @@ final class AccountSwitcher: UIView {
   static func budgetChipTitle(_ item: BudgetItem) -> String {
     switch item {
     case .all: return "budgetsTab.all.short".localized
-    case .currency(let code): return ForeignCurrencyService.symbol(for: code)
+    case .currency(let code): return ForeignCurrencyService.symbol(for: BudgetKey.currency(code))
     }
   }
 
@@ -547,7 +547,7 @@ final class AccountSwitcher: UIView {
       let image: UIImage?
       switch row.item {
       case .all: image = UIImage(systemName: "square.stack")
-      case .currency(let code): image = Self.glyph(code)
+      case .currency(let code): image = Self.glyph(BudgetKey.currency(code))
       }
       return UIAction(
         title: row.title, subtitle: row.subtitle, image: image, state: row.item == selected ? .on : .off
