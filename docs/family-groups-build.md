@@ -160,3 +160,9 @@ Design picked: DERIVED from data every phone already has, nothing stored (`Group
 No new CloudKit field and no new record type. Category rows travel inside the encrypted `payload`
 of the existing `SyncRow` record type, like every other synced table; `created_by_uid` is a key in
 that JSON, not a CloudKit field. Nothing to deploy for these two items.
+
+### Change timeline log (2026-12-14)
+
+Each phone keeps its own local `GroupChangeLog` (old -> new values). It is NOT synced: Arthur chose
+(2026-12-14) that fast edits may show as one step on other phones, to save traffic. First and last
+values are always right.
