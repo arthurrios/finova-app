@@ -62,6 +62,13 @@ final class SyncBackgroundRunnerTests: XCTestCase {
 
     func testPolicyChoosesContinuedOnlyForUserStartedRunsWhereAvailable() {
         XCTAssertEqual(SyncBackgroundPolicy.plan(userStarted: true, continuedAvailable: true), .continued)
+        let byHand: Set<String> = ["sync now"]
+        XCTAssertTrue(SyncBackgroundPolicy.mayContinue(reason: "sync now", userStartedReasons: byHand, appActive: false))
+        XCTAssertTrue(SyncBackgroundPolicy.mayContinue(reason: "local edit", userStartedReasons: byHand, appActive: true))
+        XCTAssertFalse(SyncBackgroundPolicy.mayContinue(reason: "local edit", userStartedReasons: byHand, appActive: false))
+        for reason in ["poll", "push", "background", "launch"] {
+            XCTAssertFalse(SyncBackgroundPolicy.mayContinue(reason: reason, userStartedReasons: byHand, appActive: true), reason)
+        }
         XCTAssertEqual(SyncBackgroundPolicy.plan(userStarted: false, continuedAvailable: true), .short,
                        "automatic runs never ask for a continued task")
         XCTAssertEqual(SyncBackgroundPolicy.plan(userStarted: true, continuedAvailable: false), .short,

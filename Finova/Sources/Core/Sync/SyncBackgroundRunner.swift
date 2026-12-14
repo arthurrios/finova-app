@@ -7,7 +7,10 @@
 //  - A run the user started (first sync, a cloud move, "Sync now", test-panel commands) asks iOS 26+
 //    for a BGContinuedProcessingTask. iOS keeps it running after the app closes and shows its
 //    progress, which comes from SyncActivityHub.
-//  - Every other run (launch, the 30 s check, a push, a local edit, the app going away) and every
+//  - The run after a local edit, when it starts with the app in front, asks for it too (Arthur
+//    chose this 2026-12-14). If the app leaves before the edit's run starts, the run starts at once
+//    (willResignActive) so the request is still made from the front.
+//  - Every other run (launch, the 30 s check, a push, the app going away) and every
 //    run on iOS before 26 holds the short background time (`beginBackgroundTask`, about 30 s). If
 //    the run does not end in that time, a BGProcessingTask (`.sync.resume`) finishes it later,
 //    when iOS chooses (often on charge and Wi-Fi). No promise on timing.
@@ -57,6 +60,15 @@ struct SyncBackgroundOutcome: Equatable {
 enum SyncBackgroundPolicy {
     static func plan(userStarted: Bool, continuedAvailable: Bool) -> SyncBackgroundPlan {
         userStarted && continuedAvailable ? .continued : .short
+    }
+
+    /// Runs that may ask for the continued task: the ones the user started by hand, and the run
+    /// after a local edit while the app is in front (or just leaving it). Arthur chose this
+    /// 2026-12-14. Note: Apple means continued tasks for work the user started; App Review may
+    /// question one after every edit.
+    static func mayContinue(reason: String, userStartedReasons: Set<String>, appActive: Bool) -> Bool {
+        if userStartedReasons.contains(reason) { return true }
+        return reason == "local edit" && appActive
     }
 
     static func followUp(after outcome: SyncBackgroundOutcome) -> SyncBackgroundFollowUp {

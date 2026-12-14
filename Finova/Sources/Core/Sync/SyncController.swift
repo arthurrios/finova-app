@@ -195,6 +195,7 @@ final class SyncController {
         ) { [weak self] _ in
             guard let self else { return }
             self.sessionLock.withLock { self._appIsActive = false }
+            self.startPendingEditRun()
         }
         queue.async { [weak self] in self?.publishHealth() }
     }
@@ -351,11 +352,29 @@ final class SyncController {
     /// going after the app closes, like "Sync now" (Arthur chose this 2026-12-14).
     private var _appIsActive = false
 
-    /// Runs that may keep going after the app closes (iOS 26 continued task): the ones the user
-    /// started by hand, and the run after a local edit when it starts with the app in front.
+    /// Set (sync queue) while the edit's run starts early because the app is leaving.
+    private var leavingWithEdit = false
+    /// The reason of the run waiting in `pendingRun` (sync queue only).
+    private var pendingReason: String?
+
     private func mayContinueInBackground(reason: String) -> Bool {
-        if Self.userStartedReasons.contains(reason) { return true }
-        return reason == "local edit" && sessionLock.withLock { _appIsActive }
+        SyncBackgroundPolicy.mayContinue(reason: reason, userStartedReasons: Self.userStartedReasons,
+                                         appActive: sessionLock.withLock { _appIsActive } || leavingWithEdit)
+    }
+
+    /// The app is leaving the front (home, app switcher, screen lock). An edit's run that is still
+    /// waiting its 1 s starts now, while iOS still counts the app as in front, so it can ask for the
+    /// continued task. Without this, the "background" run takes its place with the short time only.
+    private func startPendingEditRun() {
+        queue.async { [weak self] in
+            guard let self, self.pendingReason == "local edit", let item = self.pendingRun else { return }
+            item.cancel()
+            self.pendingRun = nil
+            self.pendingReason = nil
+            self.leavingWithEdit = true
+            defer { self.leavingWithEdit = false }
+            self.runNow(reason: "local edit")
+        }
     }
 
     /// One signal per burst: a bulk change (an import, a series) stamps hundreds of rows.
@@ -381,8 +400,12 @@ final class SyncController {
             guard let self, self.isEnabled || self.groupsRunAlone else { return }
             guard self.loginGate.allows(reason: reason) else { return }
             self.pendingRun?.cancel()
-            let item = DispatchWorkItem { [weak self] in self?.runNow(reason: reason) }
+            let item = DispatchWorkItem { [weak self] in
+                self?.pendingReason = nil
+                self?.runNow(reason: reason)
+            }
             self.pendingRun = item
+            self.pendingReason = reason
             self.queue.asyncAfter(deadline: .now() + delay, execute: item)
         }
     }
