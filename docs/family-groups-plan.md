@@ -348,6 +348,8 @@ Open choice:
   (no summary). The extension also has about 30 s and little memory to fetch the change from
   CloudKit, open the database through an app group and run `GroupChangeGuard`. About 3 days
   plus Apple's answer.
+- **2026-12-14: B is dropped.** Apple's request form grants filtering only for encrypted messaging,
+  earthquake, education and healthcare alerts; Nituva fits none. Arthur chose not to ask. A stays.
 - **Pick (revised 2026-12-11): A now; ask Apple for the filtering entitlement in parallel; add B
   only if Apple grants it.** A generic visible push ("Casa has changes") was rejected: it can
   not be turned off per group or skip my own changes either.
