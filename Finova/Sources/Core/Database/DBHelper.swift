@@ -130,6 +130,7 @@ class DBHelper {
             // Last: the steps above may rebuild a table, and a rebuild drops its triggers.
             installSyncFieldClocks()
             installGroupChangeLog()
+            installParentUuidFill()
             rekeyNaturalKeyRowsIfNeeded()
             //            print("✅ Database initialized successfully")
         } catch {
@@ -7146,6 +7147,39 @@ class DBHelper {
     /// The triggers are rebuilt only when their SQL changed or one of them is missing. The device id
     /// is written on every launch, so a database restored from a backup or copied from another
     /// phone stamps this install's id, and `applying` goes back to 0 after a crash mid-apply.
+    /// A month of a repeating series or an installment gets its parent's uuid in the same write that
+    /// sets its parent id. It used to be filled up to seconds later, so the first push had no link:
+    /// the other phones saw 37 separate new transactions and made their own months as well
+    /// (duplicates). Not during an inbound apply: the cloud gives the uuid there.
+    static let parentUuidFillSQL = """
+        DROP TRIGGER IF EXISTS trg_tx_parent_uuid_ins;
+        CREATE TRIGGER trg_tx_parent_uuid_ins AFTER INSERT ON Transactions
+        WHEN NEW.parent_transaction_id IS NOT NULL AND NEW.parent_transaction_uuid IS NULL
+             AND IFNULL((SELECT applying FROM SyncClock WHERE id = 1), 0) = 0
+        BEGIN
+            UPDATE Transactions SET parent_transaction_uuid =
+                (SELECT p.uuid FROM Transactions p WHERE p.id = NEW.parent_transaction_id)
+             WHERE id = NEW.id;
+        END;
+        DROP TRIGGER IF EXISTS trg_tx_parent_uuid_upd;
+        CREATE TRIGGER trg_tx_parent_uuid_upd AFTER UPDATE OF parent_transaction_id ON Transactions
+        WHEN NEW.parent_transaction_id IS NOT NULL
+             AND NEW.parent_transaction_id IS NOT OLD.parent_transaction_id
+             AND NEW.parent_transaction_uuid IS OLD.parent_transaction_uuid
+             AND IFNULL((SELECT applying FROM SyncClock WHERE id = 1), 0) = 0
+        BEGIN
+            UPDATE Transactions SET parent_transaction_uuid =
+                (SELECT p.uuid FROM Transactions p WHERE p.id = NEW.parent_transaction_id)
+             WHERE id = NEW.id;
+        END;
+        """
+
+    private func installParentUuidFill() {
+        if sqlite3_exec(db, Self.parentUuidFillSQL, nil, nil, nil) != SQLITE_OK {
+            logError("[Series] Parent uuid fill not installed: \(String(cString: sqlite3_errmsg(db)))")
+        }
+    }
+
     /// The local change timeline of group transactions (`GroupChangeLog`). After the clock tables.
     private func installGroupChangeLog() {
         if sqlite3_exec(db, GroupChangeLog.installSQL, nil, nil, nil) != SQLITE_OK {

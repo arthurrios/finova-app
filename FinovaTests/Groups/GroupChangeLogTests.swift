@@ -95,6 +95,21 @@ final class GroupChangeLogTests: XCTestCase {
         XCTAssertEqual(before, after, "no new clock for the flag")
     }
 
+    func testAMonthGetsItsParentUuidInTheSameWrite() throws {
+        _ = insertGroupRow()
+        let head = try XCTUnwrap(db.queryRows("SELECT id FROM Transactions WHERE uuid = 'row-1';", []).first?["id"] as? Int)
+        XCTAssertTrue(db.runStatement("UPDATE Transactions SET parent_transaction_id = id, is_recurring = 1 WHERE uuid = 'row-1';", []))
+        XCTAssertTrue(db.runStatement("""
+            INSERT INTO Transactions (uuid, title, category, type, amount, date, budget_month_date, user_id,
+                                      shared_group_id, parent_transaction_id)
+            VALUES ('row-2', 'Market', 'market', 'expense', 1000, 1799895600, 1799895600, ?, ?, \(head));
+            """, [me, group]))
+        let rows = db.queryRows("SELECT uuid, parent_transaction_uuid AS p FROM Transactions ORDER BY uuid;", [])
+        XCTAssertEqual(rows.map { $0["p"] as? String }, ["row-1", "row-1"], "the head points at itself, the month at the head")
+        let clock = db.queryRows("SELECT clock FROM SyncFieldState WHERE uuid = 'row-2' AND field = 'parent_transaction_uuid';", []).first?["clock"] as? String
+        XCTAssertNotNil(clock, "the link has a clock, so it travels with the first push")
+    }
+
     func testPersonalRowsAreNotLogged() {
         XCTAssertTrue(db.runStatement("""
             INSERT INTO Transactions (uuid, title, category, type, amount, date, budget_month_date, user_id)

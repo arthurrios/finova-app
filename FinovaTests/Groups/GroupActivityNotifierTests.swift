@@ -388,4 +388,82 @@ final class GroupActivityNotifierTests: XCTestCase {
                                   wasFirstPull: false, before: [month: nil], after: [month: row])
         XCTAssertTrue(GroupActivityNotifier.notices(for: run, group: group).isEmpty)
     }
+
+    // 2026-12-14: a repeating transaction made 37 rows and the iPad listed "added Recurring test" 37 times.
+    private func seriesRun(_ rows: [(String, SyncRowState?, SyncRowState)]) -> GroupRunChanges {
+        var changed: Set<SyncRowKey> = []
+        var makers: [SyncRowKey: String] = [:]
+        var before: [SyncRowKey: SyncRowState?] = [:]
+        var after: [SyncRowKey: SyncRowState] = [:]
+        for (id, old, new) in rows {
+            let key = SyncRowKey(table: "transactions", id: id)
+            changed.insert(key)
+            makers[key] = b.account
+            before[key] = .some(old)
+            after[key] = new
+        }
+        return GroupRunChanges(groupId: g1, account: a.account, changed: changed, makers: makers,
+                               wasFirstPull: false, before: before, after: after)
+    }
+
+    private func seriesGroup() -> FamilyGroup {
+        var group = FamilyGroup(id: g1, name: "Casa", ownerUid: a.account, ownerName: "Ana")
+        group.members.append(GroupMember(uid: b.account, name: "Bruno"))
+        return group
+    }
+
+    private func month(_ i: Int, parent: String?, amount: Int = 15_000, title: String = "Recurring test") -> SyncRowState {
+        var values: [String: SyncValue] = ["title": .text(title), "amount": .int(Int64(amount)), "series_period": .int(Int64(i))]
+        if let parent { values["parent_transaction_uuid"] = .text(parent) }
+        return SyncRowState(values: values)
+    }
+
+    func testANewRepeatingSeriesIsOneLine() {
+        let group = seriesGroup()
+        var head = month(0, parent: "head")
+        head.values["is_recurring"] = .bool(true)
+        let rows = [("head", nil, head)] + (1...36).map { ("m\($0)", nil as SyncRowState?, month($0, parent: "head")) }
+        let notices = GroupActivityNotifier.notices(for: seriesRun(rows), group: group)
+        XCTAssertEqual(notices.count, 1)
+        XCTAssertTrue(notices[0].details.isEmpty, "one change, so no sublist")
+        XCTAssertTrue(notices[0].body.contains("Recurring test"), notices[0].body)
+        XCTAssertEqual(notices[0].body, "groups.activity.recurring.added".localized(
+            "Bruno", "Recurring test", 15_000.currencyString(in: "BRL"), "Casa"))
+    }
+
+    func testMonthsWithoutTheLinkFromAnOlderBuildAreStillOneLine() {
+        let group = seriesGroup()
+        var head = month(0, parent: nil)
+        head.values["is_recurring"] = .bool(true)
+        let rows = [("head", nil, head)] + (1...36).map { ("m\($0)", nil as SyncRowState?, month($0, parent: nil)) }
+        let notices = GroupActivityNotifier.notices(for: seriesRun(rows), group: group)
+        XCTAssertEqual(notices.count, 1)
+        XCTAssertTrue(notices[0].details.isEmpty)
+    }
+
+    func testNewInstallmentsAreOneLineWithTheTotal() {
+        let group = seriesGroup()
+        let parent = SyncRowState(values: ["title": .text("TV - Installment Parent"), "amount": .int(0),
+                                           "has_installments": .bool(true), "original_amount": .int(120_000),
+                                           "total_installments": .int(12)])
+        let rows = [("p", nil, parent)] + (1...12).map { n in
+            ("i\(n)", nil as SyncRowState?, SyncRowState(values: [
+                "title": .text("TV"), "amount": .int(10_000), "parent_transaction_uuid": .text("p"),
+                "installment_number": .int(Int64(n)), "total_installments": .int(12)]))
+        }
+        let notices = GroupActivityNotifier.notices(for: seriesRun(rows), group: group)
+        XCTAssertEqual(notices.count, 1)
+        XCTAssertEqual(notices[0].body, "groups.activity.installments.added".localized(
+            "Bruno", "TV", 120_000.currencyString(in: "BRL"), "12", "Casa"))
+    }
+
+    func testEditingMonthsFromHereOnIsOneLineAndOtherChangesStayApart() {
+        let group = seriesGroup()
+        var rows = (5...12).map { ("m\($0)", Optional(month($0, parent: "head")), month($0, parent: "head", amount: 20_000)) }
+        rows.append(("rent", nil, SyncRowState(values: ["title": .text("Rent"), "amount": .int(100_000)])))
+        let notices = GroupActivityNotifier.notices(for: seriesRun(rows), group: group)
+        XCTAssertEqual(notices.count, 1)
+        XCTAssertEqual(notices[0].details.count, 2, "the series edit and the one-time add")
+        XCTAssertTrue(notices[0].details.contains("groups.activity.recurring.edited".localized("Bruno", "Recurring test", "Casa")))
+    }
 }

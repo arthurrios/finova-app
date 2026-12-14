@@ -37430,6 +37430,108 @@
           }
         }
       }
+    },
+    "groups.activity.recurring.added": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ added %2$@, %3$@ every month, in %4$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ adicionou %2$@, %3$@ todo mês, em %4$@"
+          }
+        }
+      }
+    },
+    "groups.activity.recurring.edited": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ edited the repeating %2$@ in %3$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ editou a recorrência %2$@ em %3$@"
+          }
+        }
+      }
+    },
+    "groups.activity.recurring.deleted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ deleted the repeating %2$@ in %3$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ apagou a recorrência %2$@ em %3$@"
+          }
+        }
+      }
+    },
+    "groups.activity.installments.added": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ added %2$@, %3$@ in %4$@ installments, in %5$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ adicionou %2$@, %3$@ em %4$@ parcelas, em %5$@"
+          }
+        }
+      }
+    },
+    "groups.activity.installments.edited": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ edited the installments of %2$@ in %3$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ editou as parcelas de %2$@ em %3$@"
+          }
+        }
+      }
+    },
+    "groups.activity.installments.deleted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ deleted the installments of %2$@ in %3$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ apagou as parcelas de %2$@ em %3$@"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

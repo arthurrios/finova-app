@@ -130,3 +130,10 @@ This all waits for Drive groups (step 0). Building the relay first gives nothing
 ## 7. Decisions for Arthur
 
 1. When: DECIDED 2026-12-14 by Arthur: build the relay together with Drive groups.
+
+## Decision 2026-12-14: one account on Drive too (Arthur chose A)
+
+The relay also wakes the user's OWN other devices on Drive (one login, no group), with the same
+function: the "group" is the personal space, its members are that login's devices. Without it,
+Drive sync on one account reaches other devices only when the app opens (Android: every 15 min at
+best). Same rate limit and trailing send. Build together with Drive groups.

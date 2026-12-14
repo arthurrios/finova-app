@@ -164,6 +164,65 @@ final class GroupActivityNotifier {
         let sentence: String
     }
 
+    private struct SeriesRow {
+        let kind: Kind
+        let row: SyncRowState
+        let isHead: Bool
+        let orphanTitle: String?
+    }
+
+    /// The series a transaction row belongs to, or nil for a plain one-time transaction.
+    /// A row's own uuid as its parent marks the first row of a repeating series.
+    private static func seriesKey(id: String, row: SyncRowState) -> (key: String, isHead: Bool, orphanTitle: String?)? {
+        let parent = text(row.values["parent_transaction_uuid"])
+        if let parent, parent != id { return (parent, false, nil) }
+        if yes(row.values["is_recurring"]) || yes(row.values["has_installments"]) { return (id, true, nil) }
+        // An installment with no link (older builds pushed the link later). A repeating month with no
+        // link looks like a one-time row; `notices` matches it to its first row by title.
+        if row.values["installment_number"].flatMap(int) != nil {
+            let title = baseTitle(row)
+            return ("orphan:" + title, false, title)
+        }
+        return nil
+    }
+
+    private static func baseTitle(_ row: SyncRowState) -> String {
+        let title = text(row.values["title"]) ?? ""
+        return title.hasSuffix(" - Installment Parent") ? String(title.dropLast(" - Installment Parent".count)) : title
+    }
+
+    /// One sentence for all rows of one series that one person changed in this run.
+    private static func seriesSentence(_ rows: [SeriesRow], maker: String, group: FamilyGroup) -> String? {
+        let head = rows.first(where: \.isHead)
+        // Months or installments added with no first row in the run: the app made them (a new month).
+        if head == nil, rows.allSatisfy({ $0.kind == .added }) { return nil }
+        let kind: Kind = head?.kind ?? (rows.allSatisfy { $0.kind == .deleted } ? .deleted : .edited)
+        let row = (head ?? rows[0]).row
+        let who = name(maker, group)
+        let title = baseTitle(row).isEmpty ? "groups.activity.aTransaction".localized : baseTitle(row)
+        let isInstallments = yes(row.values["has_installments"])
+            || row.values["installment_number"].flatMap(int) != nil
+            || rows.contains { $0.row.values["installment_number"].flatMap(int) != nil }
+        if isInstallments {
+            switch kind {
+            case .added:
+                let total = abs(int(row.values["original_amount"]) ?? int(row.values["amount"]) ?? 0)
+                let count = int(row.values["total_installments"]) ?? rows.filter { !$0.isHead }.count
+                return "groups.activity.installments.added".localized(
+                    who, title, total.currencyString(in: group.currency), String(count), group.name)
+            case .edited: return "groups.activity.installments.edited".localized(who, title, group.name)
+            case .deleted: return "groups.activity.installments.deleted".localized(who, title, group.name)
+            }
+        }
+        switch kind {
+        case .added:
+            let amount = abs(int(row.values["amount"]) ?? 0).currencyString(in: group.currency)
+            return "groups.activity.recurring.added".localized(who, title, amount, group.name)
+        case .edited: return "groups.activity.recurring.edited".localized(who, title, group.name)
+        case .deleted: return "groups.activity.recurring.deleted".localized(who, title, group.name)
+        }
+    }
+
     /// Reads one row on this phone, for a name a notice needs: (table, column, value).
     typealias RowLookup = (_ table: String, _ column: String, _ value: String) -> [String: Any]?
 
@@ -181,8 +240,19 @@ final class GroupActivityNotifier {
                         lookup: RowLookup = { _, _, _ in nil }) -> [GroupActivityNotice] {
         guard !run.wasFirstPull else { return [] }
         let changedIds = Dictionary(grouping: run.changed, by: \.table).mapValues { Set($0.map(\.id)) }
-        var items: [Item] = []
+        var items: [Item?] = []
         var lines: [GroupActivityNotice] = []
+        // A repeating or installment transaction is many rows (one per month or installment). It is
+        // told as ONE change: the rows of one series by one person collect here, in run order.
+        var seriesSlot: [String: Int] = [:]
+        var seriesRows: [String: [SeriesRow]] = [:]
+        // "maker|title" of each first row of a series in this run.
+        let headTitles: Set<String> = Set(run.changed.compactMap { key in
+            guard key.table == "transactions", let maker = run.makers[key],
+                  let row = run.after[key] ?? (run.before[key] ?? nil),
+                  seriesKey(id: key.id, row: row)?.isHead == true else { return nil }
+            return maker + "|" + baseTitle(row)
+        })
 
         for key in run.changed.sorted(by: { ($0.table, $0.id) < ($1.table, $1.id) }) {
             guard let maker = run.makers[key], maker != run.account else { continue }
@@ -198,16 +268,35 @@ final class GroupActivityNotifier {
             }
             guard let kind = kind(before: before, after: after) else { continue }
             let row = after ?? before ?? SyncRowState()
+            if key.table == "transactions", let series = seriesKey(id: key.id, row: row) {
+                let slot = maker + "|" + series.key
+                if seriesSlot[slot] == nil { seriesSlot[slot] = items.count; items.append(nil) }
+                seriesRows[slot, default: []].append(SeriesRow(kind: kind, row: row, isHead: series.isHead,
+                                                               orphanTitle: series.orphanTitle))
+                continue
+            }
+            // A new month added with its series' first row, but without the link (older builds).
+            if key.table == "transactions", kind == .added, headTitles.contains(maker + "|" + baseTitle(row)) { continue }
             if isGenerated(table: key.table, id: key.id, row: row, kind: kind, changedIds: changedIds) { continue }
             guard let sentence = sentence(table: key.table, kind: kind, row: row, before: before, maker: maker,
                                           group: group, lookup: lookup) else { continue }
             items.append(Item(maker: maker, sentence: sentence))
         }
 
+        // Installments with no link to their first row (older builds) are covered by a first row of
+        // the same title in this run.
+        for (slot, index) in seriesSlot {
+            let rows = seriesRows[slot] ?? []
+            let maker = String(slot.split(separator: "|").first ?? "")
+            if let orphan = rows.first?.orphanTitle, headTitles.contains(maker + "|" + orphan) { continue }
+            guard let sentence = seriesSentence(rows, maker: maker, group: group) else { continue }
+            items[index] = Item(maker: maker, sentence: sentence)
+        }
+
         var notices: [GroupActivityNotice] = []
         var order: [String] = []
         var byMaker: [String: [Item]] = [:]
-        for item in items {
+        for case let item? in items {
             if byMaker[item.maker] == nil { order.append(item.maker) }
             byMaker[item.maker, default: []].append(item)
         }
