@@ -154,7 +154,7 @@ enum GroupLocalStore {
                 TransactionNotificationManager.shared.cancelNotifications(for: ids)
                 StatementNotificationManager.shared.rescheduleAllNotifications()
                 for name: Notification.Name in [.transactionDataChanged, .budgetDataChanged,
-                                                .creditCardDataChanged, .allocationDataChanged] {
+                                                .creditCardDataChanged, .allocationDataChanged, .walletDataChanged] {
                     NotificationCenter.default.post(name: name, object: nil)
                 }
             }

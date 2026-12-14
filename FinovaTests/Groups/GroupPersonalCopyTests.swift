@@ -335,6 +335,7 @@ final class GroupPersonalCopyTests: XCTestCase {
         XCTAssertNil(wallets.budgetAmount(currency: "USD", month: month))
         let shared = try wallets.createWallet(name: "Trip", currency: "USD", openingBalanceMinor: 0)
         try wallets.setBudget(currency: "USD", month: month, amount: 222)
+        try wallets.setAllocation(currency: "USD", month: month, categoryKey: "market", amount: 10)
         _ = try wallets.transfer(from: .main, to: .wallet(shared.uuid), sentMinor: 5_000,
                                  receivedMinor: 900, date: Date())
         XCTAssertEqual(wallets.wallets().map(\.name), ["Trip"])
@@ -349,6 +350,10 @@ final class GroupPersonalCopyTests: XCTestCase {
         XCTAssertNotNil(groupStore.row(key))
         XCTAssertNil(personalStore.row(key))
         XCTAssertNil(groupStore.row(SyncRowKey(table: "wallets", id: mine.uuid)))
+        let walletTables: Set = ["wallets", "wallet_entries", "currency_budgets", "currency_budget_allocations"]
+        XCTAssertEqual(Set(groupStore.allRows().keys.map(\.table)).intersection(walletTables), walletTables)
+        let personalKeys = Set(personalStore.allRows().keys)
+        XCTAssertTrue(personalKeys.isDisjoint(with: groupStore.allRows().keys), "no group row is personal")
 
         XCTAssertTrue(space.switchTo(.personal))
         XCTAssertEqual(wallets.wallets().map(\.name), ["Mine"])
@@ -363,5 +368,14 @@ final class GroupPersonalCopyTests: XCTestCase {
         XCTAssertThrowsError(try wallets.createWallet(name: "No", currency: "EUR", openingBalanceMinor: 0))
         XCTAssertThrowsError(try wallets.deleteWallet(uuid: shared.uuid))
         XCTAssertEqual(wallets.wallets().map(\.name), ["Trip"])
+
+        // Leaving or deleting the group takes its wallet rows off this phone, and only those.
+        try GroupLocalStore.removeGroupLocally(groupId: group, account: "uid-ana", db: db,
+                                               backup: { _ in true }, reason: "test")
+        for table in ["Wallets", "WalletEntries", "CurrencyBudgets", "CurrencyBudgetAllocations"] {
+            XCTAssertEqual(count(table, group: group), 0, table)
+        }
+        XCTAssertEqual(count("Wallets", group: nil), 1)
+        XCTAssertEqual(count("CurrencyBudgets", group: nil), 1)
     }
 }

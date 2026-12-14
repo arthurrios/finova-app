@@ -128,6 +128,16 @@ final class GroupChangeGuardTests: XCTestCase {
         XCTAssertTrue(check(change("wallets", ["name": .text("USD")], by: ownerPhone), local: nil).isClean)
     }
 
+    func testWalletMoneyAndBudgetsFollowTheMembersSwitches() {
+        // By default a member adds money moves and budgets, but does not change the owner's.
+        for table in ["wallet_entries", "currency_budgets", "currency_budget_allocations"] {
+            let edit = change(table, ["amount": .int(1)], by: biaPhone)
+            XCTAssertEqual(check(edit, local: localRow(maker: owner)).refused["amount"],
+                           .notAllowed(.noPermission), table)
+            XCTAssertTrue(check(edit, local: localRow(maker: owner), bia: .fullAccess).isClean, table)
+        }
+    }
+
     func testGroupInfoIsOwnerOnly() {
         let info = localRow(maker: nil, extra: [GroupWire.ownerUid: .text(owner)])
         let rename = change(GroupWire.groupsTable, ["name": .text("Nossa casa")], by: biaPhone, id: "G1")
