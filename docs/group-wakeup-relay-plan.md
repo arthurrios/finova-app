@@ -26,20 +26,33 @@ two-account test).
 - iOS: `Firebase/Messaging` pod is in, used by `AppDelegate` for update pushes.
 - Android: Firebase Auth and Remote Config only. **No FCM yet** (`firebase-messaging` must be added).
 - Login is Firebase Auth on both apps: the server already knows each user's uid and email.
-- NOT checked: which Firebase plan the project uses, and whether the functions are deployed.
-  Cloud Functions need the Blaze (pay as you go) plan. Blaze keeps a free monthly amount; a
-  wake-up relay should stay inside it (about 2 million calls a month free). Arthur checks
-  console → Usage and billing.
+- Checked 2026-12-14 with `firebase functions:list --project mybudget-9ac94`: both functions are
+  DEPLOYED (v1, us-central1, nodejs22). Deployed functions need the Blaze plan, so Blaze is on.
+  Blaze keeps a free monthly amount (about 2 million calls); the relay should stay inside it.
+- Auth code read: iOS `SplashViewController`, `SettingsViewModel` (FirebaseAuth); Android
+  `auth/AuthRepository.kt`.
 
 ## 3. How it works
 
+0. Join proof. A Drive group invite link already carries the group key (plan section 4, pick 1).
+   From it each phone derives `joinSecret = HMAC(groupKey, "wake-join")`. The server never sees the
+   group key. When the owner makes the group, the owner's phone calls
+   `createRelayGroup(groupId, sha256(joinSecret))`; the server saves the hash and the owner uid.
+   A joiner calls `joinRelayGroup(groupId, joinSecret)`; the server checks the hash and adds the
+   caller's uid to the members. So nobody needs to learn another member's uid, and the owner's
+   phone may be offline when someone joins.
+   Removed member: the owner's phone calls `removeRelayMember(groupId, uid)` and
+   `rotateJoinSecret(groupId, newHash)` (the group key is rotated anyway when a member is removed).
 1. Each phone gets its FCM push address (token) and registers it: callable function
-   `registerGroupDevice(groupId, token, platform)`.
+   `registerGroupDevice(groupId, token, platform)`. The server refuses it unless the caller's uid
+   is in that group's members.
 2. A phone pushes a change to the group's Drive folder, then calls `groupChanged(groupId)`.
 3. The function checks:
    - the caller is signed in (Firebase Auth, callable functions do this),
    - the caller is a member of that group (see 4),
-   - a rate limit: at most one wake-up per group per 30 seconds; later calls in that window are merged.
+   - a rate limit: at most one wake-up per group per 30 seconds. A call inside the window sets
+     `pending = true` and does not send. At the end of the window a delayed task (Cloud Tasks,
+     30 s) sends ONE more wake-up if `pending` is true. So the last change is never lost.
 4. The function sends a **data-only, high-priority** FCM message to every other member device of
    the group. Body: `{ "type": "group-wake", "g": "<group id>" }`. Nothing else.
 5. The phone wakes, pulls the group from Drive, runs `GroupChangeGuard`, and shows the local
@@ -51,29 +64,35 @@ Drive groups (that is where Android members are).
 
 ## 4. What the server stores (privacy)
 
-Firestore collection `groupDevices/{groupId}/devices/{tokenHash}`:
+Firestore collection `relayGroups/{groupId}`: `ownerUid`, `joinHash`, `members` (uid list),
+`lastSent`, `pending`. Subcollection `devices/{tokenHash}`:
 - `uid` (Firebase user id, already known to the server), `token` (FCM push address),
   `platform`, `updatedAt`.
 - `groupId` is the group's random UUID. No group name, no member names, no amounts, no titles.
 
-Membership check: the server trusts only what the group itself says. The owner's phone writes
-`groupMembers/{groupId}` = list of member uids when members change (only uids, no names).
-Rule: only the group's owner uid may write it; the function reads it with the admin SDK.
-Closed to clients otherwise (`allow read, write: if false` except the owner write).
+Rules: `relayGroups/**` is `allow read, write: if false` for all clients. Only the functions
+write it (admin SDK), after their checks. Members join with the join proof (section 3 step 0).
 
-What the server learns that it does not know today: which uids share a group, and when a group
-changes (not what). No logs are kept: the function does not write `notification_logs` for groups.
+What the server learns that it does not know today: which signed-in accounts share a group, and
+when a group changes (not what). The uid is not anonymous: Firebase Auth links it to the
+account's e-mail (and name, if the login gave one). So the server CAN tell that two real people
+share a group. No logs are kept: the functions do not write `notification_logs` for groups.
 
 Deletes:
-- Leave or removed: the phone (or the owner's phone) deletes its device docs; the owner removes the uid.
-- Group deleted: the owner's phone deletes `groupMembers/{groupId}` and its devices.
-- Account delete: a function on Auth user delete removes all docs with that uid.
+- Leave: `leaveRelayGroup(groupId)` removes the caller's uid and devices.
+- Removed: the owner's call removes that uid and its devices.
+- Group deleted: `deleteRelayGroup(groupId)` (owner only) removes the doc and its devices.
+- Owner leaves or deletes the account: ownership moves to the member who joined first (same rule
+  as the group itself; must match the Drive group plan). If no member is left, the doc is removed.
+- Account delete: a function on Auth user delete removes that uid from every group and its
+  devices, and moves ownership as above.
 - FCM says a token is dead: the function deletes that doc.
 
 Privacy text (website and policy) to add:
-> For group notices, our server keeps a push address for each phone and which groups it is in,
-> so it can wake the other members' phones. It never receives your transactions, amounts,
-> categories or names.
+> For group notices, our server keeps a push address for each of your phones and which groups
+> your account is in, so it can wake the other members' phones. Because you sign in, this is
+> linked to your account. It never receives your transactions, amounts, categories, or the
+> group's name.
 
 The headline stays true: "Your financial data stays on your phone and in your own iCloud or
 Google Drive. It never goes to our servers."
@@ -91,10 +110,12 @@ Google Drive. It never goes to our servers."
 
 ## 6. Work, in order
 
-1. Arthur: confirm the Blaze plan (or turn it on) for `mybudget-9ac94`.
-2. Functions: `registerGroupDevice`, `groupChanged`, `setGroupMembers` (or a rules-guarded write),
-   Auth-delete cleanup; rate limit; Firestore rules; emulator tests for "not a member is refused"
-   and "rate limit merges calls".
+1. Blaze: already on (functions are deployed). Nothing to do.
+2. Functions: `createRelayGroup`, `joinRelayGroup`, `registerGroupDevice`, `groupChanged`,
+   `leaveRelayGroup`, `removeRelayMember`, `rotateJoinSecret`, `deleteRelayGroup`, Auth-delete
+   cleanup with owner move; rate limit with the trailing send; closed Firestore rules. Emulator
+   tests: not a member is refused (register and changed), a wrong join secret is refused, two
+   calls in one window give two wake-ups (the second at the window end), owner delete moves ownership.
 3. Android: add `firebase-messaging`, a `FirebaseMessagingService` that starts the group pull
    (expedited WorkManager job), token register on login and on token refresh.
 4. iOS: reuse the Messaging pod; handle `group-wake` in `didReceiveRemoteNotification` → group pull.
@@ -108,5 +129,4 @@ This all waits for Drive groups (step 0). Building the relay first gives nothing
 
 ## 7. Decisions for Arthur
 
-1. Blaze plan on `mybudget-9ac94`: yes / no. Without it there is no relay.
-2. When: build the relay together with Drive groups (my pick), or after Drive groups ship with polling.
+1. When: build the relay together with Drive groups (my pick), or after Drive groups ship with polling.
