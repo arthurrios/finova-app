@@ -585,16 +585,18 @@ final class TransactionDetailsView: UIView {
     if !history.changes.isEmpty {
       rows.append(groupHistoryToggleRow(count: history.changes.count))
     }
-    let shown = groupHistoryExpanded ? Array(history.changes.prefix(Self.maxHistoryRows)) : []
-    for change in shown {
-      rows.append(WalletViews.row(icon: avatar(change.who),
-                                  title: GroupRowHistoryReader.sentence(change, who: who(change.who)),
-                                  subtitle: when(change.at), amount: nil))
-    }
+    // Oldest to newest under "Added by", like a timeline: the newest changes are kept, and the
+    // older ones are summed up in one line before them. (`changes` comes newest first.)
     if groupHistoryExpanded, history.changes.count > Self.maxHistoryRows {
       rows.append(WalletViews.row(icon: nil,
                                   title: "groups.history.more".localized(history.changes.count - Self.maxHistoryRows),
                                   subtitle: nil, amount: nil))
+    }
+    let shown = groupHistoryExpanded ? Array(history.changes.prefix(Self.maxHistoryRows).reversed()) : []
+    for change in shown {
+      rows.append(WalletViews.row(icon: avatar(change.who),
+                                  title: GroupRowHistoryReader.sentence(change, who: who(change.who)),
+                                  subtitle: when(change.at), amount: nil))
     }
     for (i, row) in rows.enumerated() {
       if i > 0 { groupHistoryCard.addArrangedSubview(WalletViews.divider()) }
