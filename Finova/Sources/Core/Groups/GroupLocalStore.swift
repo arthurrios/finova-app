@@ -18,13 +18,41 @@
 import CloudKit
 import Foundation
 
-/// One group zone this login syncs.
+/// One group zone this login syncs: an iCloud zone, or a Google Drive folder.
 struct GroupZoneTarget: Hashable {
     let groupId: String
-    /// The zone owner's CloudKit user record name; `CKCurrentUserDefaultName` for own zones.
+    /// iCloud: the zone owner's CloudKit user record name; `CKCurrentUserDefaultName` for own zones.
+    /// Google Drive: `drive|<folderId>|<owner>`, where owner is the folder owner's Google permission
+    /// id, or `CKCurrentUserDefaultName` for a folder this login owns (`GroupZoneTarget.drive`).
     let zoneOwner: String
 
-    var ownedHere: Bool { zoneOwner == CKCurrentUserDefaultName }
+    static let drivePrefix = "drive|"
+
+    /// A Drive group: the folder `folderId`, owned by `ownerCloudId` (nil = this login).
+    static func drive(groupId: String, folderId: String, ownerCloudId: String?) -> GroupZoneTarget {
+        GroupZoneTarget(groupId: groupId,
+                        zoneOwner: "\(drivePrefix)\(folderId)|\(ownerCloudId ?? CKCurrentUserDefaultName)")
+    }
+
+    var isDrive: Bool { zoneOwner.hasPrefix(Self.drivePrefix) }
+    var place: SyncPlace { isDrive ? .drive : .icloud }
+
+    private var driveParts: [String] {
+        zoneOwner.dropFirst(Self.drivePrefix.count).split(separator: "|", maxSplits: 1).map(String.init)
+    }
+
+    /// The Drive folder of a Drive group.
+    var driveFolderId: String? { isDrive ? driveParts.first : nil }
+
+    /// Who owns the space, as the cloud names that person (the join proof): the zone owner's
+    /// CloudKit user, or the folder owner's Google permission id. `CKCurrentUserDefaultName` = me.
+    var cloudOwner: String {
+        guard isDrive else { return zoneOwner }
+        let parts = driveParts
+        return parts.count == 2 ? parts[1] : CKCurrentUserDefaultName
+    }
+
+    var ownedHere: Bool { cloudOwner == CKCurrentUserDefaultName }
     var scope: CKDatabase.Scope { ownedHere ? .private : .shared }
     var zoneID: CKRecordZone.ID {
         CKRecordZone.ID(zoneName: SyncSpace.group(groupId).cloudKitZoneName, ownerName: zoneOwner)
@@ -89,7 +117,9 @@ enum GroupLocalStore {
 
     /// The group's first full pull is done on this device (GroupRules' `hydrated`).
     static func isHydrated(groupId: String, account: String, db: DBHelper) -> Bool {
-        GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, backup: { _ in true }).firstPullDone
+        let place = zone(groupId: groupId, account: account, db: db)?.place ?? .icloud
+        return GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, place: place,
+                                         backup: { _ in true }).firstPullDone
     }
 
     // MARK: - Local removal

@@ -265,6 +265,34 @@ final class SyncController {
         }
     }
 
+    /// A push from the wake-up relay (Google Drive can not push): a Drive group or this login's
+    /// personal Drive space changed on another phone. Pull at once, like an iCloud push.
+    func handleRelayWake(_ wake: GroupWake, done: @escaping () -> Void) {
+        notePushEvent("relay wake received")
+        queue.async { [weak self] in
+            defer { DispatchQueue.main.async(execute: done) }
+            guard let self, self.sessionOpen || self.mayRunWithoutScreen, let account = self.syncAccount() else { return }
+            switch wake {
+            case .group:
+                guard self.isEnabled || self.groupsRunAlone else { return }
+                GroupSyncController.shared.runAll(account: account, refreshList: false)
+            case .account:
+                guard self.isEnabled else { return }
+                self.pendingRun?.cancel()
+                self.pendingRun = nil
+                self.runNow(reason: "relay")
+            }
+        }
+    }
+
+    /// The relay's push address for this phone: once, and again when the token, the Drive groups
+    /// or the personal Drive switch change (the relay keeps the last one it sent).
+    private func registerWakeRelay(account: String, personalDrive: Bool) {
+        let groups = GroupSyncController.shared.driveGroupIds(account: account)
+        guard personalDrive || !groups.isEmpty else { return }
+        GroupSyncController.shared.relay.registerDevice(account: personalDrive, groupIds: groups)
+    }
+
     /// Runs at once (no 3 s wait) inside the extra time iOS gives an app that just went to the
     /// background, about 30 s. If that time runs out mid-run, iOS pauses the app; nothing is lost:
     /// unsent changes stay marked and the next run sends them.
@@ -576,10 +604,13 @@ final class SyncController {
                                   pullOnly: modes[place] == .restoreOnly)
             results.append((place, result.status, result.error))
             if let report = result.report { lastReports.append(report) }
+            // Google Drive can not push: the relay wakes this login's other phones.
+            if place == .drive, (result.report?.pushedChanges ?? 0) > 0 { GroupSyncController.shared.relay.accountChanged() }
             if result.status == .accountDeleted { break }
         }
         // Family groups: each group zone syncs as its own space, after the personal pass.
         if !skippedByStop { GroupSyncController.shared.runAll(account: account, shouldStop: { runner.shouldStop }) }
+        registerWakeRelay(account: account, personalDrive: runList.contains(.drive))
         lastReport = lastReports.last
         if let combined = Self.combine(lastReports) { lastReport = combined }
         let failed = results.filter { $0.status != .idle }

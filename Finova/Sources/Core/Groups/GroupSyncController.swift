@@ -62,13 +62,34 @@ final class GroupSyncController {
         #endif
         return CloudKitGroupBackend()
     }()
+    /// Drive groups' Google calls. Nil in the demo (no Google there).
+    static let defaultDriveBackend: DriveGroupBackend? = {
+        #if DEBUG || DEMO
+        if GroupsDemo.isOn { return nil }
+        #endif
+        return DriveGroupRESTBackend()
+    }()
+    static let defaultKeyStore: GroupKeyStore = {
+        #if DEBUG || DEMO
+        if GroupsDemo.isOn { return MemoryGroupKeyStore() }
+        #endif
+        return KeychainGroupKeyStore.shared
+    }()
+    static let defaultRelay: GroupWakeRelaying = {
+        #if DEBUG || DEMO
+        if GroupsDemo.isOn { return NoWakeRelay() }
+        #endif
+        return GroupWakeRelay.shared
+    }()
     static let shared: GroupSyncController = {
         #if DEBUG || DEMO
-        let controller = GroupsDemo.isOn ? GroupSyncController(makeCloud: GroupsDemo.cloud(for:)) : GroupSyncController()
+        let controller = GroupsDemo.isOn ? GroupSyncController(makeCloud: GroupsDemo.cloud(for:))
+            : GroupSyncController(relay: defaultRelay)
         #else
-        let controller = GroupSyncController()
+        let controller = GroupSyncController(relay: defaultRelay)
         #endif
         controller.onChanges = { GroupActivityNotifier.shared.handle($0) }
+        controller.onDriveSent = { controller.relay.groupChanged($0) }
         controller.onGroupRemoved = {
             GroupActivityNotifier.shared.groupGone(groupId: $0, name: $1, ownerUid: $2, account: $3)
         }
@@ -77,9 +98,21 @@ final class GroupSyncController {
 
     private let db: DBHelper
     private let backend: GroupCloudBackend?
+    private let driveBackend: DriveGroupBackend?
+    private let keys: GroupKeyStore
+    let relay: GroupWakeRelaying
+    /// Drive group actions the sync itself needs (folder permissions, adopting listed folders).
+    private lazy var driveService = GroupDriveService(
+        db: db, backend: { [driveBackend] in driveBackend }, keys: keys, relay: relay, backup: backup,
+        runGroup: { [unowned self] in try self.run($0, account: $1) })
     private let makeCloud: (GroupZoneTarget) -> GroupZoneCloud
     private let backup: (String) -> Bool
     private let cloudIdentity: () -> String?
+    /// This login's Google permission id (the `cloud_id` of its member rows in Drive groups).
+    private let driveIdentity: () -> String?
+    private var lastDriveListed = Date.distantPast
+    /// Google gave the family groups permission on this phone (no Google calls otherwise).
+    private let driveConnected: () -> Bool
     /// The group runs, the service and the push path may come from different threads: one at a time.
     private let runLock = NSRecursiveLock()
     private var clouds: [GroupZoneTarget: GroupZoneCloud] = [:]
@@ -93,19 +126,37 @@ final class GroupSyncController {
     /// Called after a JOINED group was removed from this device because its zone is gone (the
     /// owner deleted it, or removed this login): group id, its name, the owner's uid, this login.
     var onGroupRemoved: ((String, String, String, String) -> Void)?
+    /// Called after a run that sent changes to a Drive group (the wake-up relay tells the others).
+    var onDriveSent: ((String) -> Void)?
 
     init(db: DBHelper = .shared, backend: GroupCloudBackend? = GroupSyncController.defaultBackend,
          backup: ((String) -> Bool)? = nil,
          cloudIdentity: (() -> String?)? = nil,
+         driveBackend: DriveGroupBackend? = GroupSyncController.defaultDriveBackend,
+         keys: GroupKeyStore = GroupSyncController.defaultKeyStore,
+         driveIdentity: (() -> String?)? = nil,
+         driveConnected: @escaping () -> Bool = { DriveRESTClient.groupsConnected },
+         relay: GroupWakeRelaying = NoWakeRelay(),
          makeCloud: ((GroupZoneTarget) -> GroupZoneCloud)? = nil) {
         self.db = db
         self.backend = backend
+        self.driveBackend = driveBackend
+        self.keys = keys
+        self.relay = relay
+        self.driveConnected = driveConnected
         self.cloudIdentity = cloudIdentity ?? { try? backend?.currentUserRecordName() }
+        self.driveIdentity = driveIdentity ?? { try? driveBackend?.myPermissionId() }
         self.backup = backup ?? { reason in
             BackupService.shared.createBackup(tag: reason, snapshot: { db.snapshotDatabase(tag: $0) }) != nil
         }
         self.makeCloud = makeCloud ?? { target in
-            CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: db), scope: target.scope, zoneID: target.zoneID)
+            if target.isDrive, let driveBackend {
+                let device = db.syncDeviceId
+                return DriveGroupCloud(target: target, backend: driveBackend, keys: keys, device: device,
+                                       seqStore: UserDefaultsDriveSeqStore(space: DriveGroupCloud.space(groupId: target.groupId),
+                                                                           device: device))
+            }
+            return CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: db), scope: target.scope, zoneID: target.zoneID)
         }
     }
 
@@ -176,6 +227,18 @@ final class GroupSyncController {
     /// joined on another phone of this login, or owned and made there). Gone joined zones go.
     private func targets(account: String, refreshList: Bool) -> [GroupZoneTarget] {
         var known = GroupLocalStore.registeredZones(account: account, db: db)
+        // Drive groups made or joined on another phone of this person (the key comes by iCloud
+        // Keychain). Only adds: a Drive group leaves this phone only when Google says the folder is
+        // gone for this account (`DriveGroupCloud`).
+        if driveBackend != nil, driveConnected(),
+           refreshList || Date().timeIntervalSince(lastDriveListed) > Self.listInterval {
+            do {
+                known += try driveService.adoptListedFolders(account: account)
+                lastDriveListed = Date()
+            } catch {
+                logWarning("[Groups] Could not list Drive group folders: \(error)")
+            }
+        }
         guard let backend, refreshList || Date().timeIntervalSince(lastListed) > Self.listInterval else { return known }
         do {
             let joined = try backend.sharedZoneIDs().compactMap(GroupZoneTarget.init(zoneID:))
@@ -188,7 +251,9 @@ final class GroupSyncController {
             }
             // A joined group this device holds in full, no longer in the shared database: removed
             // from the group, or the group was deleted.
-            for target in known where !target.ownedHere && !listed.contains(target) && isHydrated(groupId: target.groupId, account: account) {
+            // Never a Drive group: iCloud does not list those.
+            for target in known where !target.isDrive && !target.ownedHere && !listed.contains(target)
+                && isHydrated(groupId: target.groupId, account: account) {
                 removeGone(target, account: account)
                 known.removeAll { $0 == target }
             }
@@ -228,14 +293,15 @@ final class GroupSyncController {
         runLock.lock()
         defer { runLock.unlock() }
         let groupId = target.groupId
-        let store = GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, backup: backup)
+        let store = GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, place: target.place, backup: backup)
         let wasHydrated = store.firstPullDone
         let zone = cloud(target)
         zone.beginRun()
         let clock = HybridLogicalClockGenerator(device: db.syncDeviceId)
         if let local = store.currentLocalClock() { clock.observe(local) }
-        let guarded = GroupGuardedCloud(inner: zone, groupId: groupId, me: account, myCloudId: cloudIdentity(),
-                                        zoneOwnerCloudId: target.zoneOwner, store: store, clock: clock,
+        let guarded = GroupGuardedCloud(inner: zone, groupId: groupId, me: account,
+                                        myCloudId: target.isDrive ? driveIdentity() : cloudIdentity(),
+                                        zoneOwnerCloudId: target.cloudOwner, store: store, clock: clock,
                                         loadGroup: { [db] in GroupSpaceStore.load(groupId: groupId, db: db) })
         let session = SyncSession(store: store, cloud: guarded, clock: clock) { [db] changed in
             Self.afterApply(changed, db: db)
@@ -281,7 +347,7 @@ final class GroupSyncController {
         if guarded.needsRepull {
             // Phones became known in this pull: read the zone again so their changes are judged anew.
             db.runStatement("DELETE FROM SyncState WHERE key = ?;",
-                            ["sync_pull_token@\(SyncPlace.icloud.rawValue)\(SyncSpace.group(groupId).stateSuffix):\(account)"])
+                            ["sync_pull_token@\(target.place.rawValue)\(SyncSpace.group(groupId).stateSuffix):\(account)"])
         }
         if restamped || guarded.needsRepull {
             let second = try SyncSession(store: store, cloud: guarded, clock: clock) { [db] changed in
@@ -292,11 +358,18 @@ final class GroupSyncController {
             report.pulledChanges += second.pulledChanges
         }
 
-        if backend != nil, target.ownedHere, report.changed.contains(where: { $0.table == GroupWire.membersTable }) {
-            do { try GroupCloudKitService.shared.applySharePermissions(groupId: groupId, account: account) } catch {
+        if target.ownedHere, report.changed.contains(where: { $0.table == GroupWire.membersTable }) {
+            do {
+                if target.isDrive, let driveBackend {
+                    try driveService.applyFolderPermissions(groupId: groupId, account: account)
+                } else if !target.isDrive, backend != nil {
+                    try GroupCloudKitService.shared.applySharePermissions(groupId: groupId, account: account)
+                }
+            } catch {
                 logWarning("[Groups] Share not updated: \(error)")
             }
         }
+        if target.isDrive, report.pushedChanges > 0 { onDriveSent?(groupId) }
 
         var status = statusByGroup[groupId] ?? GroupSyncStatus()
         status.lastRun = Date()
@@ -321,6 +394,11 @@ final class GroupSyncController {
         }
         logInfo("[Groups] \(groupId.prefix(8)) run: \(report.status.rawValue), pulled \(report.pulledChanges), sent \(report.pushedChanges), refused \(status.refusedFields)")
         return report
+    }
+
+    /// This login's Drive groups on this device (the relay registers a push address for each).
+    func driveGroupIds(account: String) -> [String] {
+        GroupLocalStore.registeredZones(account: account, db: db).filter(\.isDrive).map(\.groupId)
     }
 
     /// The same follow-up jobs as an inbound personal change: caches, screens and reminders.

@@ -53,9 +53,13 @@ final class CreateGroupViewModel {
 
     var name = ""
     var currency: String
+    /// Where the group lives (Arthur's pick 2 A): iCloud (Apple only) or Google Drive (iPhone and Android).
+    var place: SyncPlace = .icloud
 
     private let canOwn: () -> Bool
-    private let create: (String, String) async throws -> FamilyGroup
+    /// Tests: makes the group with no place.
+    private let create: ((String, String) async throws -> FamilyGroup)?
+    private let createIn: (String, String, SyncPlace) async throws -> FamilyGroup
     private let switchTo: (SyncSpace) -> Bool
 
     init(currency: String = AppConfig.currencyCode,
@@ -65,11 +69,12 @@ final class CreateGroupViewModel {
         self.currency = currency
         self.canOwn = canOwn
         self.switchTo = switchTo
-        self.create = create ?? { name, currency in
+        self.create = create
+        createIn = { name, currency, place in
             guard let account = ActiveSpace.shared.currentAccount else { throw GroupServiceError.notSignedIn }
             let ownerName = UserDefaultsManager.getUser()?.name ?? ""
             return try await GroupCloudKitService.shared.createGroup(
-                name: name, currency: currency, account: account, ownerName: ownerName)
+                name: name, currency: currency, account: account, ownerName: ownerName, place: place)
         }
     }
 
@@ -83,7 +88,12 @@ final class CreateGroupViewModel {
     /// Creates the group and makes it the active space.
     func submit() async throws -> FamilyGroup {
         guard canOwnGroups else { throw GroupServiceError.cannotOwnGroups }
-        let group = try await create(trimmedName, currency)
+        let group: FamilyGroup
+        if let create {
+            group = try await create(trimmedName, currency)
+        } else {
+            group = try await createIn(trimmedName, currency, place)
+        }
         _ = await MainActor.run { switchTo(.group(group.id)) }
         return group
     }
