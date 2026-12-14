@@ -129,4 +129,4 @@ This all waits for Drive groups (step 0). Building the relay first gives nothing
 
 ## 7. Decisions for Arthur
 
-1. When: build the relay together with Drive groups (my pick), or after Drive groups ship with polling.
+1. When: DECIDED 2026-12-14 by Arthur: build the relay together with Drive groups.
