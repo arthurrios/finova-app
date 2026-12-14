@@ -53,8 +53,8 @@ export const PLANS_PAGE: Record<'pt' | 'en', Page> = {
     stepsTitle: 'Como assinar',
     stepsLead: 'Você assina dentro do app. O pagamento é feito pela App Store ou pelo Google Play, com a conta que você já usa.',
     steps: [
-      { title: 'Baixe o Nituva', body: 'Na App Store para iPhone e iPad, ou no Google Play para Android.' },
-      { title: 'Abra Ajustes → Nituva Plus', body: 'Ou toque em algo do Plus, como uma segunda carteira ou a sincronização. O app mostra os planos.' },
+      { title: 'Baixe o Nituva', body: 'Na App Store para iPhone e iPad. No Android, o Nituva ainda está em teste fechado no Google Play: entre no teste em nituva.com/pt/android.' },
+      { title: 'Abra Configurações → Nituva Plus', body: 'Ou toque em algo do Plus, como uma segunda carteira ou a sincronização. O app mostra os planos.' },
       { title: 'Escolha o plano', body: 'Plus ou Família. Mensal, anual ou, no Plus, pagamento único.' },
       { title: 'Confirme na loja', body: 'A App Store ou o Google Play cobra e mostra a renovação. Você cancela quando quiser, nos ajustes da loja.' },
     ],
@@ -105,7 +105,7 @@ export const PLANS_PAGE: Record<'pt' | 'en', Page> = {
     stepsTitle: 'How to subscribe',
     stepsLead: 'You subscribe inside the app. You pay through the App Store or Google Play, with the account you already use.',
     steps: [
-      { title: 'Get Nituva', body: 'On the App Store for iPhone and iPad, or on Google Play for Android.' },
+      { title: 'Get Nituva', body: 'On the App Store for iPhone and iPad. On Android, Nituva is still in a closed test on Google Play: join it at nituva.com/en/android.' },
       { title: 'Open Settings → Nituva Plus', body: 'Or tap something in Plus, like a second wallet or sync. The app shows the plans.' },
       { title: 'Pick a plan', body: 'Plus or Family. Monthly, yearly or, for Plus, one payment.' },
       { title: 'Confirm in the store', body: 'The App Store or Google Play charges you and shows the renewal. Cancel at any time in the store settings.' },
