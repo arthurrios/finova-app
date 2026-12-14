@@ -1359,6 +1359,12 @@ final class SyncController {
     }
 
     private func run(command line: String) -> (Bool, String) {
+        // A Drive group invite link pasted into the panel: opens the same Join screen as a tap.
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.contains("join#"), let url = URL(string: trimmed), DriveGroupInvite(url: url) != nil {
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .driveGroupInviteOpened, object: url) }
+            return (true, "invite opened")
+        }
         let parts = URLComponents(string: "x:" + line)
         let name = parts?.path ?? line
         var args: [String: String] = [:]
@@ -1863,4 +1869,9 @@ struct SyncLoginGate {
     }
 
     mutating func close() { isOpen = false }
+}
+
+extension Notification.Name {
+    /// A Drive group invite link given to the app another way (the test panel); `object` is the URL.
+    static let driveGroupInviteOpened = Notification.Name("driveGroupInviteOpened")
 }

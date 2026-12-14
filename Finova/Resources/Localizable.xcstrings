@@ -33290,6 +33290,24 @@
         }
       }
     },
+    "groups.switcher.drive": {
+      "comment": "Family groups: where a group lives, in the switcher and group details",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive"
+          }
+        }
+      }
+    },
     "groups.switcher.icloud": {
       "comment": "Family groups: where a group lives, in the switcher",
       "extractionState": "manual",

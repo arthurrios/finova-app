@@ -41,6 +41,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     if let metadata = connectionOptions.cloudKitShareMetadata {
       acceptGroupInvite(metadata)
     }
+    // A Drive invite link pasted into the Nituva Sync test panel.
+    NotificationCenter.default.addObserver(forName: .driveGroupInviteOpened, object: nil, queue: .main) { [weak self] note in
+      guard let url = note.object as? URL, let invite = DriveGroupInvite(url: url) else { return }
+      self?.acceptDriveGroupInvite(invite)
+    }
     // A Google Drive group invite link that launched the app.
     if let url = connectionOptions.urlContexts.first?.url ?? connectionOptions.userActivities.first?.webpageURL,
        let invite = DriveGroupInvite(url: url) {
