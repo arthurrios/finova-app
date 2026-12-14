@@ -184,6 +184,28 @@ final class GroupActivityNotifierTests: XCTestCase {
         for part in ["Bruno", "Groceries", amount50, "Casa"] { XCTAssertTrue(notice.body.contains(part), part) }
     }
 
+    func testAMembersWalletExpenseTellsTheOthers() throws {
+        try startGroup()
+        XCTAssertTrue(a.db.runStatement("""
+            INSERT INTO Wallets (uuid, name, currency, opening_date, user_id, shared_group_id, created_by_uid)
+            VALUES ('w-trip', 'Viagem', 'USD', 0, ?, ?, ?);
+            """, [a.account, g1, a.account]))
+        try a.sync(g1)
+        try b.sync(g1)
+        a.poster.clear()
+
+        XCTAssertTrue(b.db.runStatement("""
+            INSERT INTO WalletEntries (uuid, wallet_uuid, kind, amount_minor, date, user_id, shared_group_id,
+                                       created_by_uid)
+            VALUES ('e-hotel', 'w-trip', 'expense', 1000, 0, ?, ?, ?);
+            """, [b.account, g1, b.account]))
+        try b.sync(g1)
+        try a.sync(g1)
+
+        XCTAssertEqual(a.poster.posted.map(\.body),
+                       ["groups.activity.wallet.changed".localized("Bruno", "Casa")])
+    }
+
     func testEditAndDeleteAreWordedAsSuch() throws {
         try startGroup()
         let uuid = try b.addTransaction("Groceries", group: g1)
