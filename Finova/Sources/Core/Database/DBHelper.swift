@@ -22,6 +22,8 @@ class DBHelper {
 
     private var db: OpaquePointer?
     private var isInitialized = false
+    /// Why the last open failed (nil when it worked).
+    private(set) var initializationError: Error?
 
     /// Where this instance's SQLite file lives. `nil` means the app's real database.
     /// Only tests pass a value, so they can stand up genuinely independent "devices".
@@ -130,9 +132,9 @@ class DBHelper {
             rekeyNaturalKeyRowsIfNeeded()
             //            print("✅ Database initialized successfully")
         } catch {
-            //            print("⚠️ Database initialization failed: \(error)")
-            // Don't crash the app, just log the error
-            // This allows the app to continue running in test environments
+            // Don't crash the app, but say why: a silent failure here shows an empty app.
+            initializationError = error
+            logError("Database initialization failed: \(error)")
             isInitialized = false
         }
     }
@@ -6966,13 +6968,14 @@ class DBHelper {
                 ck_record_id TEXT, ck_modified_at INTEGER, ck_system_fields BLOB,
                 sync_status TEXT DEFAULT 'pending', rev INTEGER NOT NULL DEFAULT 0, rev_device TEXT
             );
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_user_key
-                ON Categories(IFNULL(user_id, ''), key);
             CREATE INDEX IF NOT EXISTS idx_alloc_category ON BudgetAllocations(category_key);
             """
         if sqlite3_exec(db, sql, nil, nil, nil) != SQLITE_OK {
             throw DBError.prepareFailed(message: String(cString: sqlite3_errmsg(db)))
         }
+        // Never create the old (user, key) unique index again: once a group copy shares a key with a
+        // personal row, that CREATE fails and the whole database stays closed (2026-12-14: A's app
+        // opened empty). The (user, key, space) index below replaces it.
         // Family groups: a custom category is personal (NULL) or one group's copy. The group copy
         // keeps the key (rows point at it), so the key is unique per user AND space: a member's
         // personal row and the group copy of the same category live side by side.
