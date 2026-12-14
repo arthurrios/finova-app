@@ -546,7 +546,8 @@ final class TransactionDetailsView: UIView {
     return button
   }
 
-  /// Shown only for a row of a family group (`GroupRowHistory`).
+  /// Shown only for a row of a family group (`GroupRowHistory`): a vertical timeline. "Added by"
+  /// first, then each change from oldest to newest, with old → new values when the log has them.
   private func configureGroupHistory(with viewModel: TransactionDetailsViewModel) {
     groupHistoryCard.arrangedSubviews.forEach { $0.removeFromSuperview() }
     guard let history = viewModel.groupHistory() else {
@@ -572,37 +573,59 @@ final class TransactionDetailsView: UIView {
     func who(_ person: GroupRowHistory.Person) -> String {
       person.isMe ? "groups.history.you".localized : person.name
     }
+    let currency = viewModel.walletCurrency
 
-    var rows: [UIView] = []
     let added: String
     if let person = history.addedBy {
       added = person.isMe ? "groups.history.addedByYou".localized : "groups.history.addedBy".localized(person.name)
     } else {
       added = "groups.history.addedUnknown".localized
     }
-    rows.append(WalletViews.row(icon: avatar(history.addedBy), title: added,
-                                subtitle: when(history.addedAt), amount: nil))
-    if !history.changes.isEmpty {
-      rows.append(groupHistoryToggleRow(count: history.changes.count))
-    }
-    // Oldest to newest under "Added by", like a timeline: the newest changes are kept, and the
-    // older ones are summed up in one line before them. (`changes` comes newest first.)
-    if groupHistoryExpanded, history.changes.count > Self.maxHistoryRows {
-      rows.append(WalletViews.row(icon: nil,
-                                  title: "groups.history.more".localized(history.changes.count - Self.maxHistoryRows),
-                                  subtitle: nil, amount: nil))
-    }
+    // The amount it was added with: the old value of the first logged amount change, else today's.
+    let addedAmount: String? = {
+      if let first = history.firstValues["amount"] { return first }
+      return viewModel.walletCurrency == nil ? String(viewModel.transaction.amount) : nil
+    }()
+    let addedLines = addedAmount.map { [Self.historyValueLine(label: nil, old: nil,
+                                                              new: Self.historyValue("amount", $0, currency: currency))] } ?? []
+
     let shown = groupHistoryExpanded ? Array(history.changes.prefix(Self.maxHistoryRows).reversed()) : []
-    for change in shown {
-      rows.append(WalletViews.row(icon: avatar(change.who),
-                                  title: GroupRowHistoryReader.sentence(change, who: who(change.who)),
-                                  subtitle: when(change.at), amount: nil))
+    let hiddenOlder = groupHistoryExpanded ? max(0, history.changes.count - Self.maxHistoryRows) : 0
+
+    let timeline = UIStackView(axis: .vertical, spacing: 0)
+    timeline.isLayoutMarginsRelativeArrangement = true
+    timeline.layoutMargins = UIEdgeInsets(top: Metrics.spacing4, left: Metrics.spacing5, bottom: 0, right: Metrics.spacing5)
+    timeline.addArrangedSubview(Self.timelineItem(avatar: avatar(history.addedBy), title: added,
+                                                  subtitle: when(history.addedAt), lines: addedLines,
+                                                  continues: !shown.isEmpty || hiddenOlder > 0))
+    if hiddenOlder > 0 {
+      timeline.addArrangedSubview(Self.timelineItem(avatar: nil, title: "groups.history.more".localized(hiddenOlder),
+                                                    subtitle: nil, lines: [], continues: true, muted: true))
     }
-    for (i, row) in rows.enumerated() {
-      if i > 0 { groupHistoryCard.addArrangedSubview(WalletViews.divider()) }
-      groupHistoryCard.addArrangedSubview(row)
+    for (i, change) in shown.enumerated() {
+      let title: String
+      if change.fields == [syncDeletedField], let value = change.values.first {
+        title = value.new == "1" ? "groups.history.deleted".localized(who(change.who))
+          : GroupRowHistoryReader.sentence(change, who: who(change.who))
+      } else {
+        title = GroupRowHistoryReader.sentence(change, who: who(change.who))
+      }
+      let lines = change.values.filter { $0.field != syncDeletedField }.map { value in
+        Self.historyValueLine(label: Self.historyLabel(value.field),
+                              old: Self.historyValue(value.field, value.old, currency: currency),
+                              new: Self.historyValue(value.field, value.new, currency: currency))
+      }
+      timeline.addArrangedSubview(Self.timelineItem(avatar: avatar(change.who), title: title,
+                                                    subtitle: when(change.at), lines: lines,
+                                                    continues: i < shown.count - 1))
     }
-    if groupHistoryExpanded, !history.changes.isEmpty {
+    groupHistoryCard.addArrangedSubview(timeline)
+
+    if !history.changes.isEmpty {
+      groupHistoryCard.addArrangedSubview(WalletViews.divider())
+      groupHistoryCard.addArrangedSubview(groupHistoryToggleRow(count: history.changes.count))
+    }
+    if groupHistoryExpanded, history.changes.contains(where: { $0.values.isEmpty }) {
       let note = UILabel()
       note.text = "groups.history.lastChangeNote".localized
       note.font = Fonts.textXS.font
@@ -612,6 +635,132 @@ final class TransactionDetailsView: UIView {
       wrap.isLayoutMarginsRelativeArrangement = true
       wrap.layoutMargins = UIEdgeInsets(top: 0, left: Metrics.spacing5, bottom: Metrics.spacing4, right: Metrics.spacing5)
       groupHistoryCard.addArrangedSubview(wrap)
+    }
+  }
+
+  /// One step of the timeline: a 32 pt dot (avatar) with a line down to the next step, and the text.
+  private static func timelineItem(avatar: UIView?, title: String, subtitle: String?, lines: [UIView],
+                                   continues: Bool, muted: Bool = false) -> UIView {
+    let rail = UIView()
+    rail.translatesAutoresizingMaskIntoConstraints = false
+    let dot: UIView = avatar ?? {
+      let small = UIView()
+      small.backgroundColor = Colors.gray300
+      small.layer.cornerRadius = 5
+      return small
+    }()
+    let dotSize: CGFloat = avatar == nil ? 10 : 32
+    dot.translatesAutoresizingMaskIntoConstraints = false
+    let line = UIView()
+    line.backgroundColor = Colors.gray300
+    line.translatesAutoresizingMaskIntoConstraints = false
+    line.isHidden = !continues
+    rail.addSubview(line)
+    rail.addSubview(dot)
+    NSLayoutConstraint.activate([
+      rail.widthAnchor.constraint(equalToConstant: 32),
+      dot.topAnchor.constraint(equalTo: rail.topAnchor, constant: avatar == nil ? 4 : 0),
+      dot.centerXAnchor.constraint(equalTo: rail.centerXAnchor),
+      dot.widthAnchor.constraint(equalToConstant: dotSize),
+      dot.heightAnchor.constraint(equalToConstant: dotSize),
+      line.topAnchor.constraint(equalTo: dot.bottomAnchor, constant: 4),
+      line.bottomAnchor.constraint(equalTo: rail.bottomAnchor),
+      line.centerXAnchor.constraint(equalTo: rail.centerXAnchor),
+      line.widthAnchor.constraint(equalToConstant: 2),
+    ])
+
+    let titleLabel = UILabel()
+    titleLabel.text = title
+    titleLabel.font = muted ? Fonts.textSM.font : Fonts.titleMD.font
+    titleLabel.textColor = muted ? Colors.gray500 : Colors.gray700
+    titleLabel.numberOfLines = 0
+    let content = UIStackView(axis: .vertical, spacing: Metrics.spacing1, arrangedSubviews: [titleLabel])
+    if let subtitle {
+      let sub = UILabel()
+      sub.text = subtitle
+      sub.font = Fonts.textXS.font
+      sub.textColor = Colors.gray500
+      content.addArrangedSubview(sub)
+    }
+    if !lines.isEmpty {
+      let values = UIStackView(axis: .vertical, spacing: Metrics.spacing1, arrangedSubviews: lines)
+      content.addArrangedSubview(values)
+      content.setCustomSpacing(Metrics.spacing2, after: content.arrangedSubviews[content.arrangedSubviews.count - 2])
+    }
+    content.isLayoutMarginsRelativeArrangement = true
+    content.layoutMargins = UIEdgeInsets(top: avatar == nil ? 0 : Metrics.spacing1, left: 0, bottom: Metrics.spacing5, right: 0)
+
+    let row = UIStackView(axis: .horizontal, spacing: Metrics.spacing3, arrangedSubviews: [rail, content])
+    row.alignment = .fill
+    row.isAccessibilityElement = true
+    row.accessibilityLabel = ([title, subtitle] + lines.map { ($0 as? UILabel)?.accessibilityLabel })
+      .compactMap { $0 }.joined(separator: ", ")
+    return row
+  }
+
+  /// "Amount  R$ 10,00 → R$ 12,00": the old value struck through, the new one strong.
+  private static func historyValueLine(label: String?, old: String?, new: String) -> UILabel {
+    let text = NSMutableAttributedString()
+    if let label {
+      text.append(NSAttributedString(string: label + "  ", attributes: [.font: Fonts.textXS.font,
+                                                                      .foregroundColor: Colors.gray500]))
+    }
+    if let old {
+      text.append(NSAttributedString(string: old, attributes: [
+        .font: Fonts.textSM.font, .foregroundColor: Colors.gray500,
+        .strikethroughStyle: NSUnderlineStyle.single.rawValue]))
+      text.append(NSAttributedString(string: "  →  ", attributes: [.font: Fonts.textSM.font,
+                                                                 .foregroundColor: Colors.gray500]))
+    }
+    text.append(NSAttributedString(string: new, attributes: [.font: Fonts.textSMBold.font,
+                                                           .foregroundColor: Colors.gray700]))
+    let labelView = UILabel()
+    labelView.attributedText = text
+    labelView.numberOfLines = 0
+    labelView.accessibilityLabel = [label, old.map { "groups.history.from".localized($0) }, new]
+      .compactMap { $0 }.joined(separator: " ")
+    return labelView
+  }
+
+  private static func historyLabel(_ field: String) -> String {
+    switch field {
+    case "title": return "groups.history.label.title".localized
+    case "amount": return "groups.history.label.amount".localized
+    case "date": return "groups.history.label.date".localized
+    case "category": return "groups.history.label.category".localized
+    case "type": return "groups.history.label.type".localized
+    case "credit_card_uuid": return "groups.history.label.card".localized
+    case "is_recurring": return "groups.history.label.repeat".localized
+    case "has_installments", "total_installments": return "groups.history.label.installments".localized
+    default: return field
+    }
+  }
+
+  /// A stored log value as a person reads it.
+  private static func historyValue(_ field: String, _ value: String?, currency: String?) -> String {
+    guard let value, !value.isEmpty else { return "groups.history.value.none".localized }
+    switch field {
+    case "amount":
+      return Int(value).map { $0.currencyString(in: currency) } ?? value
+    case "date":
+      guard let seconds = Double(value) else { return value }
+      return DateFormatter.localizedString(from: Date(timeIntervalSince1970: seconds), dateStyle: .medium, timeStyle: .none)
+    case "category":
+      return CategoryCatalog.shared.displayName(for: TransactionCategory(key: value))
+    case "type":
+      return value.lowercased() == "income" ? "groups.history.value.income".localized
+        : "groups.history.value.expense".localized
+    case "credit_card_uuid":
+      return (DBHelper.shared.queryRows("SELECT name FROM CreditCards WHERE uuid = ? LIMIT 1;", [value])
+        .first?["name"] as? String) ?? "groups.history.value.aCard".localized
+    case "is_recurring":
+      return value == "1" ? "groups.history.value.repeats".localized : "groups.history.value.oneTime".localized
+    case "has_installments":
+      return value == "1" ? "groups.history.value.installments".localized : "groups.history.value.noInstallments".localized
+    case "total_installments":
+      return "groups.history.value.nInstallments".localized(value)
+    default:
+      return value
     }
   }
 

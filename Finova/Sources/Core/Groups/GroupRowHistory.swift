@@ -15,6 +15,9 @@
 //  cost: only the LAST change of each field shows (an older change to the same field is
 //  overwritten by the newer clock), and no old values. Written down as a known limit.
 //
+//  2026-12-14: for transactions a local log (`GroupChangeLog`) now gives every change with its old
+//  and new values; when it has lines for a row they replace the clock-derived changes.
+//
 //  Pure read. Personal rows have no history here (nil).
 //
 
@@ -30,11 +33,20 @@ struct GroupRowHistory: Equatable {
         let isFormer: Bool
     }
 
+    /// One field of one change, from the local log (`GroupChangeLog`). Stored text values.
+    struct ValueChange: Equatable {
+        let field: String
+        let old: String?
+        let new: String?
+    }
+
     struct Change: Equatable {
         let who: Person
         /// Wire field names, in a fixed order (see `GroupRowHistory.fieldOrder`).
         let fields: [String]
         let at: Date
+        /// Old and new values when the local log has them (empty for a change known only by its clock).
+        var values: [ValueChange] = []
     }
 
     /// The member in `created_by_uid`. Nil for an old row with no maker.
@@ -43,6 +55,9 @@ struct GroupRowHistory: Equatable {
     let addedAt: Date?
     /// Newest first. Only changes after the row was made.
     let changes: [Change]
+    /// The first value the log knows for a field (the old value of its first change), e.g. the
+    /// amount when the row was added. Empty when the log has nothing.
+    var firstValues: [String: String?] = [:]
 
     /// Fields the app keeps by itself: never shown as a change by a person.
     static let bookkeepingFields: Set<String> = [
@@ -53,7 +68,7 @@ struct GroupRowHistory: Equatable {
 
     /// Order fields are listed in inside one change.
     static let fieldOrder = ["title", "name", "amount", "date", "category", "type", "credit_card_uuid",
-                             "is_recurring", "has_installments", syncDeletedField]
+                             "is_recurring", "has_installments", "total_installments", syncDeletedField]
 }
 
 enum GroupRowHistoryReader {
@@ -75,7 +90,61 @@ enum GroupRowHistoryReader {
                   let clock = HybridLogicalClock(text) else { continue }
             clocks[field] = clock
         }
-        return build(createdBy: row["created_by_uid"] as? String, clocks: clocks, group: group, me: me)
+        let history = build(createdBy: row["created_by_uid"] as? String, clocks: clocks, group: group, me: me)
+        guard table == GroupChangeLog.table else { return history }
+        let lines = GroupChangeLog.lines(uuid: uuid, db: db)
+        guard !lines.isEmpty else { return history }
+        return withLog(history, lines: lines, group: group, me: me)
+    }
+
+    /// The log replaces the clock-derived changes: every change, with its values. Lines of one
+    /// person within a few seconds are one change (one save can run more than one UPDATE).
+    static func withLog(_ history: GroupRowHistory, lines: [GroupChangeLog.Line], group: FamilyGroup,
+                        me: String?) -> GroupRowHistory {
+        var phones: [String: GroupMember] = [:]
+        for member in group.members { for device in member.deviceIds { phones[device] = member } }
+        func person(_ line: GroupChangeLog.Line) -> GroupRowHistory.Person {
+            let member = line.whoUid.flatMap { uid in group.members.first { $0.uid == uid } }
+                ?? line.device.flatMap { phones[$0] }
+            guard let member else {
+                return GroupRowHistory.Person(uid: line.whoUid, name: "groups.history.someone".localized,
+                                              isMe: line.whoUid != nil && line.whoUid == me, isFormer: false)
+            }
+            return GroupRowHistory.Person(uid: member.uid, name: name(member), isMe: member.uid == me,
+                                          isFormer: member.isRemoved)
+        }
+        var groups: [(who: GroupRowHistory.Person, start: Int64, last: Int64, values: [GroupRowHistory.ValueChange])] = []
+        for line in lines {
+            let who = person(line)
+            let value = GroupRowHistory.ValueChange(field: line.field, old: line.old, new: line.new)
+            if var current = groups.last, current.who == who, line.atMillis - current.last <= 3_000 {
+                // The same field twice in one change: keep the first old value and the last new one.
+                if let index = current.values.firstIndex(where: { $0.field == line.field }) {
+                    current.values[index] = GroupRowHistory.ValueChange(field: line.field, old: current.values[index].old,
+                                                                        new: line.new)
+                } else {
+                    current.values.append(value)
+                }
+                current.last = line.atMillis
+                groups[groups.count - 1] = current
+            } else {
+                groups.append((who, line.atMillis, line.atMillis, [value]))
+            }
+        }
+        let changes = groups.reversed().compactMap { entry -> GroupRowHistory.Change? in
+            let values = entry.values.filter { $0.old != $0.new }
+            guard !values.isEmpty else { return nil }
+            let fields = ordered(Set(values.map(\.field)))
+            let sorted = fields.compactMap { field in values.first { $0.field == field } }
+            return GroupRowHistory.Change(who: entry.who, fields: fields,
+                                          at: Date(timeIntervalSince1970: TimeInterval(entry.start) / 1000),
+                                          values: sorted)
+        }
+        var first: [String: String?] = [:]
+        for line in lines where first[line.field] == nil { first[line.field] = .some(line.old) }
+        var result = GroupRowHistory(addedBy: history.addedBy, addedAt: history.addedAt, changes: changes)
+        result.firstValues = first
+        return result
     }
 
     /// The pure part: from a row's maker and field clocks.
@@ -141,7 +210,8 @@ enum GroupRowHistoryReader {
             case "category": word = "groups.history.field.category".localized
             case "type", "kind": word = "groups.history.field.type".localized
             case "credit_card_uuid": word = "groups.history.field.card".localized
-            case "is_recurring", "has_installments", "total_installments": word = "groups.history.field.repeat".localized
+            case "is_recurring": word = "groups.history.field.repeat".localized
+            case "has_installments", "total_installments": word = "groups.history.field.installments".localized
             default: word = "groups.history.field.details".localized
             }
             if !words.contains(word) { words.append(word) }

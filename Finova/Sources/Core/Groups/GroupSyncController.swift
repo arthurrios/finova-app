@@ -308,7 +308,7 @@ final class GroupSyncController {
         status.refusedFields = guarded.refusals.values.reduce(0) { $0 + $1.count }
         statusByGroup[groupId] = status
 
-        if !report.changed.isEmpty, let onChanges {
+        if !report.changed.isEmpty {
             var changes = GroupRunChanges(groupId: groupId, account: account, changed: report.changed,
                                           makers: guarded.makers.filter { report.changed.contains($0.key) },
                                           wasFirstPull: !wasHydrated)
@@ -316,7 +316,8 @@ final class GroupSyncController {
                 changes.before = guarded.before.filter { report.changed.contains($0.key) }
                 for key in report.changed { changes.after[key] = store.row(key) }
             }
-            onChanges(changes)
+            GroupChangeLog.record(changes, db: db)
+            onChanges?(changes)
         }
         logInfo("[Groups] \(groupId.prefix(8)) run: \(report.status.rawValue), pulled \(report.pulledChanges), sent \(report.pushedChanges), refused \(status.refusedFields)")
         return report

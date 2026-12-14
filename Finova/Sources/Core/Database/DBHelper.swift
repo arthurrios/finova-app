@@ -129,6 +129,7 @@ class DBHelper {
             migrateSplitOfTransactionUuid()
             // Last: the steps above may rebuild a table, and a rebuild drops its triggers.
             installSyncFieldClocks()
+            installGroupChangeLog()
             rekeyNaturalKeyRowsIfNeeded()
             //            print("✅ Database initialized successfully")
         } catch {
@@ -7141,6 +7142,13 @@ class DBHelper {
     /// The triggers are rebuilt only when their SQL changed or one of them is missing. The device id
     /// is written on every launch, so a database restored from a backup or copied from another
     /// phone stamps this install's id, and `applying` goes back to 0 after a crash mid-apply.
+    /// The local change timeline of group transactions (`GroupChangeLog`). After the clock tables.
+    private func installGroupChangeLog() {
+        if sqlite3_exec(db, GroupChangeLog.installSQL, nil, nil, nil) != SQLITE_OK {
+            logError("[Groups] Change log not installed: \(String(cString: sqlite3_errmsg(db)))")
+        }
+    }
+
     private func installSyncFieldClocks() {
         guard sqlite3_exec(db, SyncFieldClocks.createTablesSQL, nil, nil, nil) == SQLITE_OK else {
             logError("[Sync] Could not create the clock tables: \(String(cString: sqlite3_errmsg(db)))")
