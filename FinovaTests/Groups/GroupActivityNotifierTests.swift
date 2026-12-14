@@ -8,6 +8,7 @@
 //
 
 import CloudKit
+import UserNotifications
 import XCTest
 @testable import Finova
 
@@ -270,6 +271,24 @@ final class GroupActivityNotifierTests: XCTestCase {
         try a.sync(g1)
         XCTAssertEqual(a.poster.posted.count, 1)
         XCTAssertEqual(a.poster.posted.first?.body, "groups.activity.summary".localized("Bruno", "6", "Casa"))
+        let details = a.poster.posted.first?.details ?? []
+        XCTAssertEqual(details.count, 6, "each change is a line under the summary")
+        XCTAssertTrue(details.contains("groups.activity.transaction.added".localized("Bruno", "Item 3", amount50, "Casa")))
+    }
+
+    func testHistoryKeepsTheSummaryWithASublistAndSkipsLineNotices() {
+        let summary = UNMutableNotificationContent()
+        summary.body = "Bruno made 2 changes in Casa"
+        summary.userInfo = [GroupActivityNotifier.detailsKey: ["Bruno added Gas", "Bruno added Pharmacy"]]
+        XCTAssertEqual(NotificationHistoryManager.historyBody(for: summary),
+                       "Bruno made 2 changes in Casa\n• Bruno added Gas\n• Bruno added Pharmacy")
+        let line = UNMutableNotificationContent()
+        line.body = "Bruno added Gas"
+        line.userInfo = [GroupActivityNotifier.detailKey: true]
+        XCTAssertNil(NotificationHistoryManager.historyBody(for: line))
+        let plain = UNMutableNotificationContent()
+        plain.body = "Bill due"
+        XCTAssertEqual(NotificationHistoryManager.historyBody(for: plain), "Bill due")
     }
 
     func testTwoMembersGiveOneNoticeEach() throws {

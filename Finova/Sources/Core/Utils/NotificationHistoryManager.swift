@@ -169,10 +169,21 @@ final class NotificationHistoryManager {
     addNotification(id: id, title: title, body: body, type: type)
   }
 
+  /// A group summary's lines become a sublist under its text; a line notice itself is not kept
+  /// (its summary already lists it).
+  static func historyBody(for content: UNNotificationContent) -> String? {
+    if content.userInfo[GroupActivityNotifier.detailKey] as? Bool == true { return nil }
+    guard let details = content.userInfo[GroupActivityNotifier.detailsKey] as? [String], !details.isEmpty else {
+      return content.body
+    }
+    return ([content.body] + details.map { "• \($0)" }).joined(separator: "\n")
+  }
+
   /// Handles a delivered notification (local or push)
   func handleDeliveredLocalNotification(_ notification: UNNotification) {
     let content = notification.request.content
     let id = notification.request.identifier
+    guard let body = Self.historyBody(for: content) else { return }
 
     // Skip only when the *same content* is already recorded — that is the real duplicate case
     // (`willPresent` and `didReceive` both firing for one delivery).
@@ -182,7 +193,7 @@ final class NotificationHistoryManager {
     // reminders reuse their ID by design, so once one had been recorded, later deliveries carrying a
     // new date or amount never reached the history at all.
     if let existing = history.first(where: { $0.id == id }),
-       existing.title == content.title, existing.body == content.body {
+       existing.title == content.title, existing.body == body {
       return
     }
 
@@ -195,7 +206,7 @@ final class NotificationHistoryManager {
       type = determineNotificationType(fromIdentifier: id)
     }
 
-    addNotification(id: id, title: content.title, body: content.body, type: type)
+    addNotification(id: id, title: content.title, body: body, type: type)
   }
 
   // MARK: - Private Methods
@@ -238,11 +249,12 @@ final class NotificationHistoryManager {
       for notification in notifications {
         let content = notification.request.content
         let id = notification.request.identifier
+        guard let body = Self.historyBody(for: content) else { continue }
 
         // Skip only when the same content is already recorded — see
         // `handleDeliveredLocalNotification` for why the identifier alone is not enough.
         if let existing = self.history.first(where: { $0.id == id }),
-           existing.title == content.title, existing.body == content.body {
+           existing.title == content.title, existing.body == body {
           continue
         }
         // A re-delivery with new content replaces the stale entry rather than sitting beside it.
@@ -260,7 +272,7 @@ final class NotificationHistoryManager {
         let item = NotificationHistoryItem(
           id: id,
           title: content.title,
-          body: content.body,
+          body: body,
           date: notification.date,
           type: type,
           isRead: false

@@ -13,7 +13,10 @@
 //    generated rows (recurring months and installments added from their series, allocation months,
 //    statements made per month), a child whose series row changed in the same run (the series
 //    notice covers it), the group row and member rows other than joins and leaves.
-//  - One change by a person: the full sentence. Several by one person in one run: one summary.
+//  - One change by a person: the full sentence. Several by one person in one run: one summary
+//    with the sentences as details. The lock screen gets the detail notices first and the summary
+//    last, in one thread, so iOS stacks them with the summary on top. The in-app history keeps only
+//    the summary, with the details as a sublist.
 //    Several people: one notice each. Joins and leaves: one line each.
 //  - Own category `GROUP_ACTIVITY`, thread = group id. Never cancels or reschedules the bill
 //    reminders, never asks for notification permission (shows only when already allowed).
@@ -29,6 +32,9 @@ struct GroupActivityNotice: Equatable {
     /// The member the notice is about (the maker, or who joined or left).
     let memberUid: String
     let body: String
+    /// For a summary: one sentence per change. The lock screen shows each one under the summary
+    /// (same thread), and the in-app list shows them as a sublist.
+    var details: [String] = []
 }
 
 /// Shows notices. A fake in tests.
@@ -43,21 +49,41 @@ final class UserNotificationGroupActivityPoster: GroupActivityPosting {
         let center = UNUserNotificationCenter.current()
         center.getNotificationSettings { settings in
             guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+            var requests: [UNNotificationRequest] = []
             for notice in notices {
-                let content = UNMutableNotificationContent()
-                content.body = notice.body
-                content.sound = .default
-                content.categoryIdentifier = GroupActivityNotifier.categoryIdentifier
-                content.threadIdentifier = notice.groupId
-                content.userInfo = [GroupActivityNotifier.groupIdKey: notice.groupId,
-                                    "type": GroupActivityNotifier.categoryIdentifier]
-                let request = UNNotificationRequest(
-                    identifier: "\(GroupActivityNotifier.identifierPrefix)\(notice.groupId).\(UUID().uuidString)",
-                    content: content, trigger: nil)
-                center.add(request) { error in
-                    if let error { logWarning("[Groups] Activity notice not shown: \(error)") }
+                // Details first (silent), the summary last: iOS puts the newest on top of the stack.
+                for sentence in notice.details.prefix(GroupActivityNotifier.maxDetailNotices) {
+                    requests.append(Self.request(groupId: notice.groupId, body: sentence, detail: true, details: []))
                 }
+                requests.append(Self.request(groupId: notice.groupId, body: notice.body, detail: false,
+                                             details: notice.details))
             }
+            Self.add(requests, to: center)
+        }
+    }
+
+    private static func request(groupId: String, body: String, detail: Bool, details: [String]) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.body = body
+        content.sound = detail ? nil : .default
+        content.categoryIdentifier = GroupActivityNotifier.categoryIdentifier
+        content.threadIdentifier = groupId
+        var info: [String: Any] = [GroupActivityNotifier.groupIdKey: groupId,
+                                   "type": GroupActivityNotifier.categoryIdentifier]
+        if detail { info[GroupActivityNotifier.detailKey] = true }
+        if !details.isEmpty { info[GroupActivityNotifier.detailsKey] = details }
+        content.userInfo = info
+        return UNNotificationRequest(
+            identifier: "\(GroupActivityNotifier.identifierPrefix)\(groupId).\(UUID().uuidString)",
+            content: content, trigger: nil)
+    }
+
+    /// One after the other, so the order on the lock screen is the order here.
+    private static func add(_ requests: [UNNotificationRequest], to center: UNUserNotificationCenter) {
+        guard let first = requests.first else { return }
+        center.add(first) { error in
+            if let error { logWarning("[Groups] Activity notice not shown: \(error)") }
+            add(Array(requests.dropFirst()), to: center)
         }
     }
 }
@@ -67,6 +93,12 @@ final class GroupActivityNotifier {
     /// userInfo key of the group id (a tap opens that group).
     static let groupIdKey = "groupId"
     static let identifierPrefix = "group-activity."
+    /// userInfo: this notice is one line under a summary (not kept in the in-app history).
+    static let detailKey = "groupDetail"
+    /// userInfo: the summary's lines, for the in-app sublist.
+    static let detailsKey = "groupDetails"
+    /// At most this many line notices on the lock screen per summary; the in-app sublist has all.
+    static let maxDetailNotices = 10
 
     static let shared = GroupActivityNotifier()
 
@@ -182,7 +214,8 @@ final class GroupActivityNotifier {
             let body = made.count == 1
                 ? made[0].sentence
                 : "groups.activity.summary".localized(name(maker, group), String(made.count), group.name)
-            notices.append(GroupActivityNotice(groupId: run.groupId, memberUid: maker, body: body))
+            notices.append(GroupActivityNotice(groupId: run.groupId, memberUid: maker, body: body,
+                                               details: made.count == 1 ? [] : made.map(\.sentence)))
         }
         return notices + lines
     }

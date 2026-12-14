@@ -511,6 +511,40 @@ final class TransactionDetailsView: UIView {
 
   /// Most changes listed; older ones are summed up in one line.
   private static let maxHistoryRows = 8
+  /// The changes are folded until the user opens them (the list can get long). Per screen.
+  private var groupHistoryExpanded = false
+
+  @objc private func toggleGroupHistory() {
+    groupHistoryExpanded.toggle()
+    guard let viewModel = currentViewModel else { return }
+    configureGroupHistory(with: viewModel)
+    setNeedsLayout()
+  }
+
+  private func groupHistoryToggleRow(count: Int) -> UIView {
+    let button = UIButton(type: .system)
+    var config = UIButton.Configuration.plain()
+    config.title = groupHistoryExpanded
+      ? "groups.history.hideChanges".localized
+      : "groups.history.showChanges".localized(count)
+    config.image = UIImage(systemName: groupHistoryExpanded ? "chevron.up" : "chevron.down")
+    config.imagePlacement = .trailing
+    config.imagePadding = Metrics.spacing2
+    config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+    config.baseForegroundColor = Colors.mainMagenta
+    config.contentInsets = NSDirectionalEdgeInsets(top: Metrics.spacing4, leading: Metrics.spacing5,
+                                                   bottom: Metrics.spacing4, trailing: Metrics.spacing5)
+    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attrs in
+      var attrs = attrs
+      attrs.font = Fonts.textSM.font
+      return attrs
+    }
+    button.configuration = config
+    button.contentHorizontalAlignment = .leading
+    button.accessibilityHint = "groups.history.toggleHint".localized
+    button.addTarget(self, action: #selector(toggleGroupHistory), for: .touchUpInside)
+    return button
+  }
 
   /// Shown only for a row of a family group (`GroupRowHistory`).
   private func configureGroupHistory(with viewModel: TransactionDetailsViewModel) {
@@ -548,12 +582,16 @@ final class TransactionDetailsView: UIView {
     }
     rows.append(WalletViews.row(icon: avatar(history.addedBy), title: added,
                                 subtitle: when(history.addedAt), amount: nil))
-    for change in history.changes.prefix(Self.maxHistoryRows) {
+    if !history.changes.isEmpty {
+      rows.append(groupHistoryToggleRow(count: history.changes.count))
+    }
+    let shown = groupHistoryExpanded ? Array(history.changes.prefix(Self.maxHistoryRows)) : []
+    for change in shown {
       rows.append(WalletViews.row(icon: avatar(change.who),
                                   title: GroupRowHistoryReader.sentence(change, who: who(change.who)),
                                   subtitle: when(change.at), amount: nil))
     }
-    if history.changes.count > Self.maxHistoryRows {
+    if groupHistoryExpanded, history.changes.count > Self.maxHistoryRows {
       rows.append(WalletViews.row(icon: nil,
                                   title: "groups.history.more".localized(history.changes.count - Self.maxHistoryRows),
                                   subtitle: nil, amount: nil))
@@ -562,7 +600,7 @@ final class TransactionDetailsView: UIView {
       if i > 0 { groupHistoryCard.addArrangedSubview(WalletViews.divider()) }
       groupHistoryCard.addArrangedSubview(row)
     }
-    if !history.changes.isEmpty {
+    if groupHistoryExpanded, !history.changes.isEmpty {
       let note = UILabel()
       note.text = "groups.history.lastChangeNote".localized
       note.font = Fonts.textXS.font
