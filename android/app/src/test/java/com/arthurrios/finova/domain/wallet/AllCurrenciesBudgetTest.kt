@@ -43,6 +43,29 @@ class AllCurrenciesBudgetTest {
         assertEquals(listOf("BRL", "EUR", "USD"), s.month(current)!!.segments.map { it.currency })
     }
 
+    @Test fun mainCurrencyWalletsAreTheirOwnSegmentAtOneToOne() {
+        val key = BudgetKey.mainWallets("BRL")
+        val s = AllCurrenciesBudgetSummary.of(
+            listOf(
+                item("USD", history(mapOf(0 to (100_000L to 10_000L)))),
+                CurrencyBudgetHistory("BRL", history(mapOf(0 to (200_000L to 50_000L))), BudgetForecast.Empty, key),
+                item("BRL", history(mapOf(0 to (1_000_000L to 500_000L)))),
+            ),
+            rates, "BRL",
+        )
+        assertEquals(listOf("BRL", key, "USD"), s.currencies)
+        val month = s.month(current)!!
+        val seg = month.segment(key)!!
+        assertEquals("BRL", seg.currency)
+        assertEquals(RateBook.Source.SameCurrency, seg.rate.source)
+        assertEquals(50_000L, seg.usedMain)
+        assertEquals(500_000L, month.segment("BRL")!!.usedMain)
+        assertEquals(500_000L + 50_000 + 50_000, month.totalUsed)
+        assertEquals(200_000L, month.ownFigures(key)!!.budget)
+        assertEquals("BRL", BudgetKey.currency(key))
+        assertEquals("USD", BudgetKey.currency("USD"))
+    }
+
     @Test fun ratesPerMonth() {
         val s = AllCurrenciesBudgetSummary.of(
             listOf(

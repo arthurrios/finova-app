@@ -1353,7 +1353,6 @@
     <string name="wallet_form_opening">Quanto você tem agora?</string>
     <string name="wallet_form_opening_date">Desde</string>
     <string name="wallet_form_opening_hint">A carteira começa com este valor. Ele nunca entra no saldo principal.</string>
-    <string name="wallet_form_same_currency">Seu saldo principal já usa esta moeda. Escolha outra.</string>
     <string name="wallet_form_unarchive">Desarquivar carteira</string>
     <string name="wallet_intro_body1">Uma carteira guarda o dinheiro que você tem em outra moeda, como dólares na Higlobe ou na Wise.</string>
     <string name="wallet_intro_body2">O saldo dela fica separado: seu saldo principal em reais não muda.</string>

@@ -58,7 +58,6 @@ import com.arthurrios.finova.domain.wallet.WalletCosts
 import com.arthurrios.finova.domain.wallet.WalletEditScope
 import com.arthurrios.finova.domain.wallet.WalletEntry
 import com.arthurrios.finova.domain.wallet.WalletEntryKind
-import com.arthurrios.finova.domain.wallet.WalletException
 import com.arthurrios.finova.domain.wallet.WalletSeriesKind
 import com.arthurrios.finova.domain.wallet.WalletService
 import com.arthurrios.finova.domain.wallet.WalletTransferSide
@@ -187,7 +186,10 @@ internal fun WalletCostsEditor(walletCurrency: String, mainCurrency: String, cos
     var iof by remember { mutableStateOf(bpsText(costs.iofBps)) }
     var fixed by remember { mutableLongStateOf(costs.fixedFeeMinor) }
     var fixedCurrency by remember { mutableStateOf(costs.fixedFeeCurrency ?: walletCurrency) }
+    // A wallet in the main currency converts nothing: only the fixed fee (a TED fee, say) shows.
+    val converts = walletCurrency.uppercase() != mainCurrency.uppercase()
     fun emit() {
+        if (!converts) return onChange(WalletCosts(fixedFeeMinor = fixed, fixedFeeCurrency = walletCurrency))
         val s = parseMicros(spread)
         val f = parsePercentBps(fee, 0)
         val i = parsePercentBps(iof, -1)
@@ -196,19 +198,21 @@ internal fun WalletCostsEditor(walletCurrency: String, mainCurrency: String, cos
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.S3)) {
         Text(stringResource(R.string.wallet_costs_title), style = FinovaType.TextSMBold, color = FinovaColors.Gray700)
         Text(stringResource(R.string.wallet_costs_body), style = FinovaType.TextXS, color = FinovaColors.Gray500)
-        FieldLabel(stringResource(R.string.wallet_costs_spread) + " · " + stringResource(R.string.wallet_costs_spread_hint, FxFormat.symbol(walletCurrency))) {
-            FinovaTextField(spread, { spread = it; emit() }, "0" + decimalSeparator() + "05", keyboardType = KeyboardType.Decimal, prefix = FxFormat.symbol(mainCurrency) + " ")
-        }
-        FieldLabel(stringResource(R.string.wallet_costs_fee)) {
-            FinovaTextField(fee, { fee = it; emit() }, "0", keyboardType = KeyboardType.Decimal, suffix = " %")
-        }
-        FieldLabel(stringResource(R.string.wallet_costs_iof) + " · " + stringResource(R.string.wallet_costs_iof_hint)) {
-            FinovaTextField(iof, { iof = it; emit() }, "", keyboardType = KeyboardType.Decimal, suffix = " %")
+        if (converts) {
+            FieldLabel(stringResource(R.string.wallet_costs_spread) + " · " + stringResource(R.string.wallet_costs_spread_hint, FxFormat.symbol(walletCurrency))) {
+                FinovaTextField(spread, { spread = it; emit() }, "0" + decimalSeparator() + "05", keyboardType = KeyboardType.Decimal, prefix = FxFormat.symbol(mainCurrency) + " ")
+            }
+            FieldLabel(stringResource(R.string.wallet_costs_fee)) {
+                FinovaTextField(fee, { fee = it; emit() }, "0", keyboardType = KeyboardType.Decimal, suffix = " %")
+            }
+            FieldLabel(stringResource(R.string.wallet_costs_iof) + " · " + stringResource(R.string.wallet_costs_iof_hint)) {
+                FinovaTextField(iof, { iof = it; emit() }, "", keyboardType = KeyboardType.Decimal, suffix = " %")
+            }
         }
         FieldLabel(stringResource(R.string.wallet_costs_fixed)) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S2)) {
-                CurrencyTextField(fixed, { fixed = it; emit() }, fixedCurrency, modifier = Modifier.weight(1f))
-                CurrencyToggle(listOf(walletCurrency, mainCurrency), fixedCurrency) { fixedCurrency = it; emit() }
+                CurrencyTextField(fixed, { fixed = it; emit() }, if (converts) fixedCurrency else walletCurrency, modifier = Modifier.weight(1f))
+                if (converts) CurrencyToggle(listOf(walletCurrency, mainCurrency), fixedCurrency) { fixedCurrency = it; emit() }
             }
         }
     }
@@ -240,13 +244,15 @@ fun WalletFormSheet(viewModel: WalletsViewModel, wallet: Wallet?, onDismiss: () 
     var currency by remember { mutableStateOf(wallet?.currency ?: FxCurrency.common.firstOrNull { it != main } ?: "USD") }
     var opening by remember { mutableLongStateOf(wallet?.openingBalanceMinor ?: 0L) }
     var openingDate by remember { mutableStateOf(wallet?.openingDate ?: LocalDate.now()) }
-    val defaults = remember(currency) { wallet?.costs ?: WalletCosts.defaults(currency, viewModel.fx.store.providerDiffMicros(currency), viewModel.fx.store.providerFeeBps(currency)) }
+    val defaults = remember(currency) {
+        wallet?.costs ?: if (currency == main) WalletCosts.defaults(currency, 0, 0)
+        else WalletCosts.defaults(currency, viewModel.fx.store.providerDiffMicros(currency), viewModel.fx.store.providerFeeBps(currency))
+    }
     var costs by remember(currency) { mutableStateOf<WalletCosts?>(defaults) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val scope = rememberCoroutineScope()
     val nameMissing = stringResource(R.string.wallet_form_name_missing)
-    val sameCurrency = stringResource(R.string.wallet_form_same_currency)
     val failed = stringResource(R.string.wallet_form_failed)
     val invalidCosts = stringResource(R.string.wallet_costs_invalid)
 
@@ -255,7 +261,7 @@ fun WalletFormSheet(viewModel: WalletsViewModel, wallet: Wallet?, onDismiss: () 
             FinovaTextField(name, { name = it }, stringResource(R.string.wallet_form_name_placeholder))
         }
         FieldLabel(stringResource(R.string.wallet_form_currency)) {
-            if (wallet == null) CurrencyMenu(currency, exclude = main) { currency = it }
+            if (wallet == null) CurrencyMenu(currency, main) { currency = it }
             else Text("${wallet.currency} · ${WalletText.currencyName(wallet.currency)}", style = FinovaType.Input, color = FinovaColors.Gray700)
         }
         FieldLabel(stringResource(R.string.wallet_form_opening)) {
@@ -270,10 +276,9 @@ fun WalletFormSheet(viewModel: WalletsViewModel, wallet: Wallet?, onDismiss: () 
             val c = costs
             when {
                 name.isBlank() -> error = nameMissing
-                currency == main -> error = sameCurrency
                 c == null -> error = invalidCosts
                 wallet == null -> viewModel.write({ val w = createWallet(name, currency, opening, openingDate, c); onCreated(w.uuid) }) { e ->
-                    if (e == null) onDismiss() else error = if ((e as? WalletException)?.reason == WalletException.Reason.SameCurrencyAsMain) sameCurrency else failed
+                    if (e == null) onDismiss() else error = failed
                 }
                 else -> viewModel.write({ updateWallet(wallet.uuid, name, opening, openingDate, c) }) { e -> if (e == null) onDismiss() else error = failed }
             }
@@ -306,7 +311,7 @@ fun WalletFormSheet(viewModel: WalletsViewModel, wallet: Wallet?, onDismiss: () 
 }
 
 @Composable
-internal fun CurrencyMenu(selected: String, exclude: String, onSelect: (String) -> Unit) {
+internal fun CurrencyMenu(selected: String, mainCurrency: String, onSelect: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         FinovaTextField(
@@ -316,7 +321,10 @@ internal fun CurrencyMenu(selected: String, exclude: String, onSelect: (String) 
             onClick = { open = true },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.Gray100) {
-            val codes = FxCurrency.common.filter { it != exclude } + FxCurrency.all.filter { it != exclude && it !in FxCurrency.common }
+            // The common ones first, the main currency second (a wallet per bank or purpose, 2.0).
+            val common = FxCurrency.common.filter { it != mainCurrency }.toMutableList()
+            common.add(minOf(1, common.size), mainCurrency)
+            val codes = common + FxCurrency.all.filter { it !in common }
             codes.forEach { code ->
                 DropdownMenuItem(
                     text = { Text("$code · ${FxFormat.symbol(code)} · ${WalletText.currencyName(code)}", style = FinovaType.TextSM) },
@@ -383,9 +391,11 @@ fun WalletTransferSheet(
         FieldLabel(stringResource(R.string.wallet_transfer_you_send)) { CurrencyTextField(sent, { sent = it }, currencyOf(from)) }
         FieldLabel(stringResource(R.string.wallet_transfer_you_get)) { CurrencyTextField(received, { received = it; receivedEdited = true }, currencyOf(to)) }
         WalletCard(spacing = Spacing.S2) {
-            val c = costs ?: WalletCosts.None
+            // Same currency on both sides: no rate lines, only a fixed fee and what arrives.
+            val same = walletCurrency == main
+            val c = (costs ?: WalletCosts.None).let { if (same) it.withoutConversionCosts() else it }
             if (quote != null && walletCurrency != null) {
-                KeyValue(stringResource(R.string.wallet_costs_market_rate), FxFormat.rate(quote.marketRateMicros, walletCurrency, main))
+                if (!same) KeyValue(stringResource(R.string.wallet_costs_market_rate), FxFormat.rate(quote.marketRateMicros, walletCurrency, main))
                 if (c.spreadMicros > 0) KeyValue(stringResource(R.string.wallet_costs_provider_rate), FxFormat.rate(quote.providerRateMicros, walletCurrency, main))
                 if (c.feeBps > 0) KeyValue(stringResource(R.string.wallet_costs_fee_line, bpsText(c.feeBps)), "−" + WalletText.money(quote.feeMainMinor, main))
                 if ((c.iofBps ?: 0) > 0) KeyValue(stringResource(R.string.wallet_costs_iof_line, bpsText(c.iofBps)), "−" + WalletText.money(quote.iofMainMinor, main))
@@ -395,14 +405,14 @@ fun WalletTransferSheet(
             } else {
                 Text(stringResource(R.string.wallet_costs_no_rate), style = FinovaType.TextXS, color = FinovaColors.Gray500)
             }
-            if (walletCurrency != null) {
+            if (walletCurrency != null && !same) {
                 val mainMinor = if (mainFrom) sent else received
                 val walletMinor = if (mainFrom) received else sent
                 FxMath.impliedRateMicros(mainMinor, walletMinor, FxCurrency.digits(walletCurrency), FxCurrency.digits(main))?.let {
                     KeyValue(stringResource(R.string.wallet_transfer_rate_used), FxFormat.rate(it, walletCurrency, main), bold = true)
                 }
             }
-            Text(stringResource(R.string.wallet_transfer_rate_note), style = FinovaType.TextXS, color = FinovaColors.Gray500)
+            if (!same) Text(stringResource(R.string.wallet_transfer_rate_note), style = FinovaType.TextXS, color = FinovaColors.Gray500)
         }
         if (wallet != null) {
             Text(

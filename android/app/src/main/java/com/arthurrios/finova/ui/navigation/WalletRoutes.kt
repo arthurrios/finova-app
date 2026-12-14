@@ -202,6 +202,8 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
 @Composable
 private fun CurrencyHistory(tab: BudgetsTabViewModel, code: String, navController: NavHostController, appContext: Context) {
     val isMain = code == tab.wallets.mainCurrency
+    // A key may be the main-currency wallets ("BRL+wallets"): read their plain currency.
+    val currency = com.arthurrios.finova.domain.wallet.BudgetKey.currency(code)
     val history: BudgetHistoryViewModel = viewModel(
         key = "history-$code",
         factory = viewModelFactory {
@@ -209,8 +211,8 @@ private fun CurrencyHistory(tab: BudgetsTabViewModel, code: String, navControlle
                 val container = appContext.appContainer
                 BudgetHistoryViewModel(
                     container.financeRepository(), container.allocationRepository(), container.settings, container.currentUid(),
-                    source = if (isMain) null else tab.walletSource(code),
-                    currencyCode = code,
+                    source = if (isMain) null else tab.walletSource(currency),
+                    currencyCode = currency,
                 )
             }
         },
@@ -220,7 +222,7 @@ private fun CurrencyHistory(tab: BudgetsTabViewModel, code: String, navControlle
         onBack = {},
         onOpenTransaction = { id ->
             if (id > 0) navController.navigate(Routes.details(id))
-            else tab.entryUuid(code, id)?.let { navController.navigate(Routes.walletEntry(it)) }
+            else tab.entryUuid(currency, id)?.let { navController.navigate(Routes.walletEntry(it)) }
         },
         embedded = true,
     )

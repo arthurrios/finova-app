@@ -1351,7 +1351,6 @@
     <string name="wallet_form_opening">How much do you have now?</string>
     <string name="wallet_form_opening_date">Since</string>
     <string name="wallet_form_opening_hint">The wallet starts with this amount. It never enters your main balance.</string>
-    <string name="wallet_form_same_currency">Your main balance already uses this currency. Pick another one.</string>
     <string name="wallet_form_unarchive">Unarchive wallet</string>
     <string name="wallet_intro_body1">A wallet keeps money you hold in another currency, like dollars in Higlobe or Wise.</string>
     <string name="wallet_intro_body2">Its balance stays apart: your main balance in reais does not change.</string>

@@ -136,6 +136,9 @@ data class WalletCosts(
     val fixedFeeMinor: Long = 0,
     val fixedFeeCurrency: String? = null,
 ) {
+    /** The same costs without spread, fee % and IOF (a transfer in one currency converts nothing). */
+    fun withoutConversionCosts() = WalletCosts(fixedFeeMinor = fixedFeeMinor, fixedFeeCurrency = fixedFeeCurrency)
+
     companion object {
         val None = WalletCosts()
 
@@ -173,6 +176,10 @@ object WalletCostMath {
         walletCurrency: String,
         mainCurrency: String,
     ): WalletCostBreakdown {
+        // Same currency on both sides: 1 = 1, and only a fixed fee can apply.
+        val same = walletCurrency.uppercase() == mainCurrency.uppercase()
+        val marketRateMicros = if (same) FxMath.MICROS_PER_UNIT else marketRateMicros
+        val costs = if (same) costs.withoutConversionCosts() else costs
         val mainDigits = FxCurrency.digits(mainCurrency)
         val walletDigits = FxCurrency.digits(walletCurrency)
         val fixedCurrency = costs.fixedFeeCurrency ?: walletCurrency
@@ -208,5 +215,6 @@ object WalletCostMath {
 
 /** Errors a wallet write can raise (the iOS `WalletError`). */
 class WalletException(val reason: Reason) : Exception(reason.name) {
+    /** [Reason.SameCurrencyAsMain] is no longer raised (2.0 allows a wallet in the main currency). */
     enum class Reason { SameCurrencyAsMain, InvalidAmount, InvalidSides, NotFound, WriteFailed }
 }
