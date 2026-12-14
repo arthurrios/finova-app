@@ -5,7 +5,9 @@
     "trailingSlash": false,
     "ignore": [
       "firebase.json",
-      "**/.*"
+      "**/.DS_Store",
+      "**/.git/**",
+      "**/.gitignore"
     ],
     "redirects": [
       {
@@ -55,7 +57,40 @@
     "predeploy": [
       "test -s \"$PROJECT_DIR/out/index.html\" || { echo site out folder missing, run npm run build; exit 1; }",
       "test -s \"$PROJECT_DIR/out/clean-pdf/mupdf-wasm.wasm\" || { echo clean-pdf wasm missing, see site-deploy notes; exit 1; }",
-      "echo \"931bc5fd7bda904582289e4f1428d0c89d95a90d2bba0be99a773cdbb446e027  $PROJECT_DIR/out/clean-pdf/mupdf-wasm.wasm\" | shasum -a 256 -c - >/dev/null || { echo clean-pdf wasm is not the expected file; exit 1; }"
+      "echo \"931bc5fd7bda904582289e4f1428d0c89d95a90d2bba0be99a773cdbb446e027  $PROJECT_DIR/out/clean-pdf/mupdf-wasm.wasm\" | shasum -a 256 -c - >/dev/null || { echo clean-pdf wasm is not the expected file; exit 1; }",
+      "test -s \"$PROJECT_DIR/out/.well-known/apple-app-site-association\" || { echo apple-app-site-association missing, /join links would stop opening the app; exit 1; }"
+    ],
+    "headers": [
+      {
+        "source": "/.well-known/apple-app-site-association",
+        "headers": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=3600"
+          }
+        ]
+      },
+      {
+        "source": "/join",
+        "headers": [
+          {
+            "key": "Referrer-Policy",
+            "value": "no-referrer"
+          },
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex, nofollow"
+          },
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=300"
+          }
+        ]
+      }
     ]
   }
 }

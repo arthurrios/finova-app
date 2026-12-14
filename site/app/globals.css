@@ -1451,3 +1451,9 @@ a.fm-item:hover { background: var(--gray100); }
 .fv-gbudget .fv-n { font-size: 14px; color: var(--gray700); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fv-bar { display: block; height: 6px; margin-top: 8px; border-radius: 3px; background: var(--gray200); overflow: hidden; }
 .fv-bar i { display: block; height: 100%; border-radius: 3px; background: var(--magenta); }
+
+/* /join: family-group invite fallback (components/JoinInvite.tsx) */
+.join .join-kicker { color: #fff; opacity: 0.8; margin: 0; }
+.join .h2 { text-wrap: balance; }
+.join .nf-en p + p { margin-top: 8px; }
+.join-private { font-size: 14px; line-height: 20px; color: rgba(255, 255, 255, 0.6); }

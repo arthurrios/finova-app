@@ -1,0 +1,16 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "AVJYPRL2JA.com.arthurrios.FinanceApp",
+          "AVJYPRL2JA.com.arthurrios.FinanceApp.synctest"
+        ],
+        "components": [
+          { "/": "/join", "comment": "Family-group invite. The key is in the # part, which never reaches the server." },
+          { "/": "/join/", "comment": "Same, with a trailing slash." }
+        ]
+      }
+    ]
+  }
+}
