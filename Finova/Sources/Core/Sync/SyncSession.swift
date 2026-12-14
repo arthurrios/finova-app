@@ -319,7 +319,7 @@ final class SyncSession {
             return (key, old)
         }
         let deletes = SyncDeleteBrake.deleteUnits(deletedKeys)
-        if !options.confirmDeletes, SyncDeleteBrake.mustAsk(deletes: deletes, liveRows: liveRows) {
+        if !options.confirmDeletes, SyncDeleteBrake.mustAsk(deletes: deletes, liveRows: liveRows, rawDeletes: deletedKeys.count) {
             try store.takeBackup(reason: "pre-sync-deletes")
             report.status = .needsConfirmation
             report.deletesAwaitingConfirmation = deletes

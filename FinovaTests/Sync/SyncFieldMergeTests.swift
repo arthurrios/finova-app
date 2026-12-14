@@ -143,6 +143,11 @@ final class SyncFieldMergeTests: XCTestCase {
         XCTAssertEqual(SyncDeleteBrake.deleteUnits(rows), 2)
         XCTAssertFalse(SyncDeleteBrake.mustAsk(deletes: SyncDeleteBrake.deleteUnits(rows), liveRows: 2_000))
 
+        // A wipe of whole series still asks: 20 repeats x 72 months of 1,500 rows.
+        XCTAssertFalse(SyncDeleteBrake.mustAsk(deletes: 20, liveRows: 1_500))
+        XCTAssertTrue(SyncDeleteBrake.mustAsk(deletes: 20, liveRows: 1_500, rawDeletes: 1_440))
+        XCTAssertFalse(SyncDeleteBrake.mustAsk(deletes: 1, liveRows: 1_500, rawDeletes: 73), "one repeat deleted")
+
         // 60 one-time rows still ask.
         let loose = (1...60).map { (SyncRowKey(table: "transactions", id: "t\($0)"), row(nil)) }
         XCTAssertEqual(SyncDeleteBrake.deleteUnits(loose), 60)

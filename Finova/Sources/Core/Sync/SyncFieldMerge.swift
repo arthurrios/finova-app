@@ -207,8 +207,14 @@ enum SyncDeleteBrake {
         return units.count
     }
 
-    static func mustAsk(deletes: Int, liveRows: Int) -> Bool {
+    /// A wipe made of whole series (few acts, most rows) still asks: more than this share of all
+    /// rows, counted as rows.
+    static let maxRawDeleteShare = 0.50
+
+    static func mustAsk(deletes: Int, liveRows: Int, rawDeletes: Int? = nil) -> Bool {
         guard deletes > 0 else { return false }
+        if let raw = rawDeletes, raw > maxDeletesPerBatch, liveRows > 0,
+           Double(raw) / Double(liveRows) > maxRawDeleteShare { return true }
         if deletes > maxDeletesPerBatch { return true }
         guard deletes >= minDeletesForShareRule, liveRows > 0 else { return false }
         return Double(deletes) / Double(liveRows) > maxDeleteShare
