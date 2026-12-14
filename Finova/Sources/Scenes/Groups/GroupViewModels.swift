@@ -442,6 +442,7 @@ final class GroupJoinViewModel {
 
     static func message(for error: Error) -> String {
         if let error = error as? GroupServiceError, case .notSignedIn = error { return "groups.join.error.signIn".localized }
+        if error as? DriveGroupError == .folderNotPicked { return "groups.join.error.picker".localized }
         return "groups.join.error.generic".localized
     }
 

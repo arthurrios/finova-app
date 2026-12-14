@@ -34057,6 +34057,24 @@
         }
       }
     },
+    "groups.join.error.picker": {
+      "comment": "Join failed: the member closed the Google Drive picker or picked another folder",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick the group's folder in Google Drive to join the group."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha a pasta do grupo no Google Drive para participar do grupo."
+          }
+        }
+      }
+    },
     "groups.join.error.signIn": {
       "extractionState": "manual",
       "localizations": {

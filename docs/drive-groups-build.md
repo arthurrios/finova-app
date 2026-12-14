@@ -43,8 +43,17 @@ SceneDelegate, Info.plist (`nituva` URL scheme), Localizable (8 keys, en + pt-BR
 
 ## Not done / limits
 
-- The Google Picker step on join is NOT built. With `drive.file`, a member's app sees the shared
-  folder only after the member picks it once. Until then join fails with "can not open the folder".
+- Google Picker on join: BUILT (`DriveFolderPicker.swift`), tested only with a fake Drive. On join,
+  if Google hides the shared folder (404/403), Nituva opens Google's "one pick" page
+  (`accounts.google.com/o/oauth2/v2/auth` + `trigger_onepick=true`, `allow_folder_selection=true`,
+  `file_ids=<folder>`, PKCE, state) in an ASWebAuthenticationSession sheet, redirect
+  `<reversed iOS client id>:/oauth2redirect`. It checks state and `picked_file_ids`, trades the
+  code once (token dropped), then reads the folder again. Closed sheet or wrong pick =
+  `folderNotPicked`, nothing saved (no key, no zone, no relay join).
+  Unknowns only a real test can answer: (a) Google documents one-pick for web/Android, not iOS:
+  the iOS client + reversed-scheme redirect may be refused; fallback = a web client id + a
+  universal-link redirect. (b) The Google Picker API may need to be on in the Cloud project.
+  (c) Does picking the folder give access to files inside it, and to files added later?
 - The 2-account Drive test (does one pick give access to files other members add later?) is not run.
 - Universal link: needs `applinks:nituva.com` + an apple-app-site-association file and a /join page
   on the site (deploy = Arthur's yes). The `nituva://` scheme works now.
