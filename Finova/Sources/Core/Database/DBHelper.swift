@@ -1260,10 +1260,14 @@ class DBHelper {
         // `markAsSynced` refuses to clear `pending` when the row's `updated_at` is newer than the
         // snapshot that was pushed. Editing a recurring series left every occurrence stuck pending and
         // being re-pushed forever.
+        // The yes/no flags keep NULL when the form sends "no" (0) over NULL: the same meaning, and a
+        // write would stamp a field clock, sync it, and show "changed the installments" to the group.
         let updateQuery = """
           UPDATE Transactions SET
             title = ?, category = ?, type = ?, amount = ?, date = ?,
-            budget_month_date = ?, is_recurring = ?, has_installments = ?,
+            budget_month_date = ?,
+            is_recurring = (SELECT CASE WHEN v = 0 AND Transactions.is_recurring IS NULL THEN NULL ELSE v END FROM (SELECT ? AS v)),
+            has_installments = (SELECT CASE WHEN v = 0 AND Transactions.has_installments IS NULL THEN NULL ELSE v END FROM (SELECT ? AS v)),
             total_installments = ?, original_amount = ?,
             credit_card_id = ?, statement_id = ?, is_credit_card_statement = ?,
             business_day_rule = ?, unadjusted_date = ?, series_period = ?,

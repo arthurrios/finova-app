@@ -90,6 +90,14 @@ enum GroupRowHistoryReader {
                   let clock = HybridLogicalClock(text) else { continue }
             clocks[field] = clock
         }
+        // Clock view only: a yes/no flag that is "no" today is left out. Old edit forms wrote 0 over
+        // NULL on every save, which stamped the flag without a real change.
+        if table == GroupChangeLog.table, let flags = db.queryRows(
+            "SELECT IFNULL(is_recurring, 0) AS r, IFNULL(has_installments, 0) AS h FROM \(localTable) WHERE uuid = ? LIMIT 1;",
+            [uuid]).first {
+            if (flags["r"] as? Int) == 0 { clocks["is_recurring"] = nil }
+            if (flags["h"] as? Int) == 0 { clocks["has_installments"] = nil; clocks["total_installments"] = nil }
+        }
         let history = build(createdBy: row["created_by_uid"] as? String, clocks: clocks, group: group, me: me)
         guard table == GroupChangeLog.table else { return history }
         let lines = GroupChangeLog.lines(uuid: uuid, db: db)

@@ -81,6 +81,20 @@ final class GroupChangeLogTests: XCTestCase {
         XCTAssertEqual(lines.first?.atMillis, 1797256441260)
     }
 
+    func testTheEditSaveKeepsNullFlagsSoNoClockIsStamped() throws {
+        let uuid = insertGroupRow()
+        let id = try XCTUnwrap(db.queryRows("SELECT id FROM Transactions WHERE uuid = ?;", [uuid]).first?["id"] as? Int)
+        let before = db.queryRows("SELECT clock FROM SyncFieldState WHERE tbl = 'transactions' AND uuid = ? AND field = 'has_installments';", [uuid]).first?["clock"] as? String
+        try db.updateTransaction(TransactionModel(id: id, title: "Market", category: "market", amount: 1300,
+                                                  type: "expense", dateTimestamp: 1797217200,
+                                                  budgetMonthDate: 1797217200, hasInstallments: false))
+        let row = db.queryRows("SELECT amount, has_installments FROM Transactions WHERE uuid = ?;", [uuid]).first
+        XCTAssertEqual(row?["amount"] as? Int, 1300)
+        XCTAssertNil(row?["has_installments"] as? Int, "NULL stays NULL")
+        let after = db.queryRows("SELECT clock FROM SyncFieldState WHERE tbl = 'transactions' AND uuid = ? AND field = 'has_installments';", [uuid]).first?["clock"] as? String
+        XCTAssertEqual(before, after, "no new clock for the flag")
+    }
+
     func testPersonalRowsAreNotLogged() {
         XCTAssertTrue(db.runStatement("""
             INSERT INTO Transactions (uuid, title, category, type, amount, date, budget_month_date, user_id)
