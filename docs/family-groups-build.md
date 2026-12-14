@@ -182,3 +182,4 @@ account, no groups), DeleteAct.run around FinanceRepository/AllocationRepository
 deletes, and the same brake (series units, raw >50% rule, cover check). JVM tests only: the Room
 triggers and DeleteAct.run are not tested on a device yet. An act counts any local delete made
 while it is open, also one from another screen at the same moment (rare, accepted).
+**Device check 2026-12-14:** iPhone deleted a whole repeating series in Casa; the iPad applied it with no stop (delete note covered it). Edit-started sync also reached the iPad after the app was closed at once.
