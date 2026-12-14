@@ -151,9 +151,17 @@ export function Header({ d, home = '', scrollAt }: { d: Dict; home?: string; scr
           ))}
           <a
             ref={(el) => { links.current[labels.length + 1] = el; }}
-            href={`/${d.lang}/android`}
+            href={`/${d.lang}/plans`}
             data-on={target === labels.length + 1}
             onMouseEnter={() => setHover(labels.length + 1)}
+          >
+            {pt ? 'Planos' : 'Plans'}
+          </a>
+          <a
+            ref={(el) => { links.current[labels.length + 2] = el; }}
+            href={`/${d.lang}/android`}
+            data-on={target === labels.length + 2}
+            onMouseEnter={() => setHover(labels.length + 2)}
           >
             Android
           </a>
@@ -185,6 +193,7 @@ export function Header({ d, home = '', scrollAt }: { d: Dict; home?: string; scr
               <FeatureList d={d} onPick={() => setSheet(false)} />
               <ul className="nav-sheet-links">
                 {labels.map((label, i) => <li key={SECTIONS[i]}><a href={`${home}#${SECTIONS[i]}`} onClick={() => setSheet(false)}>{label}</a></li>)}
+                <li><a href={`/${d.lang}/plans`} onClick={() => setSheet(false)}>{pt ? 'Planos' : 'Plans'}</a></li>
                 <li><a href={`/${d.lang}/android`} onClick={() => setSheet(false)}>{pt ? 'Android: entre no teste' : 'Android: join the test'}</a></li>
               </ul>
             </div>

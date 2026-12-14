@@ -51,8 +51,8 @@ export const ALL_FEATURES: FeatureMeta[] = [
   { slug: 'sync', icon: 'cloud', status: 'plus', ready: true,
     title: { pt: 'Sincronização', en: 'Sync' },
     blurb: { pt: 'Na sua própria nuvem, iPhone e Android', en: 'In your own cloud, iPhone and Android' } },
-  // HIDDEN PREVIEW (Arthur, 2026-12-12): family groups are not in the app yet. Not linked; nituva.com redirects it home.
-  { slug: 'groups', icon: 'users', status: 'family', ready: true, hidden: true,
+  // Shown since 2026-12-14 (Arthur): labelled 'Family plan, in version 2.0' like the other 2.0 pages.
+  { slug: 'groups', icon: 'users', status: 'family', ready: true,
     title: { pt: 'Grupos da família', en: 'Family groups' },
     blurb: { pt: 'Um orçamento da casa, cada um no seu celular', en: 'One budget for the home, each on their own phone' } },
 ];
