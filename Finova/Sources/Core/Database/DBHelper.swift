@@ -6868,8 +6868,6 @@ class DBHelper {
                 amount INTEGER NOT NULL,
                 \(sync)
             );
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_currency_budgets_month
-                ON CurrencyBudgets(currency, month_date) WHERE is_deleted = 0;
             CREATE TABLE IF NOT EXISTS CurrencyBudgetAllocations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 uuid TEXT UNIQUE NOT NULL,
@@ -6923,6 +6921,17 @@ class DBHelper {
                 ON WalletEntries(series_uuid, series_period) WHERE series_uuid IS NOT NULL;
             CREATE INDEX IF NOT EXISTS idx_wallet_entries_statement
                 ON WalletEntries(statement_uuid) WHERE statement_uuid IS NOT NULL;
+            """, nil, nil, nil)
+        // Family groups: a wallet row is personal (NULL) or one group's.
+        for table in ["Wallets", "WalletEntries", "CurrencyBudgets", "CurrencyBudgetAllocations"] {
+            try addColumnIfNotExists(table: table, column: "shared_group_id", definition: "TEXT")
+            try addColumnIfNotExists(table: table, column: "created_by_uid", definition: "TEXT")
+        }
+        // One budget per currency and month in each space.
+        sqlite3_exec(db, """
+            DROP INDEX IF EXISTS idx_currency_budgets_month;
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_currency_budgets_space_month
+                ON CurrencyBudgets(currency, month_date, IFNULL(shared_group_id, '')) WHERE is_deleted = 0;
             """, nil, nil, nil)
         // The main-currency leg of a transfer. Set on that row only; NULL on every other row.
         try addColumnIfNotExists(table: "Transactions", column: "wallet_transfer_uuid", definition: "TEXT")

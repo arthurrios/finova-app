@@ -33362,20 +33362,87 @@
         }
       }
     },
-    "groups.wallets.personalOnly": {
-      "comment": "Family groups: Balances screen inside a group",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wallets are personal. Switch to Personal to see them."
+    "groups.activity.aWallet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "a wallet"
           }
         },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "As carteiras são pessoais. Mude para Pessoal para vê-las."
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "uma carteira"
+          }
+        }
+      }
+    },
+    "groups.activity.wallet.added" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ added the wallet %2$@ to %3$@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ adicionou a carteira %2$@ em %3$@"
+          }
+        }
+      }
+    },
+    "groups.activity.wallet.edited" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ changed the wallet %2$@ in %3$@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ alterou a carteira %2$@ em %3$@"
+          }
+        }
+      }
+    },
+    "groups.activity.wallet.deleted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ deleted the wallet %2$@ from %3$@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ apagou a carteira %2$@ de %3$@"
+          }
+        }
+      }
+    },
+    "groups.activity.wallet.changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ changed a wallet of %2$@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ alterou uma carteira de %2$@"
           }
         }
       }
@@ -33403,7 +33470,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A group is its own space: shared transactions, budgets and cards. Your personal data stays private."
+            "value": "A group is its own space: shared transactions, budgets, cards and wallets. Your personal data stays private."
           }
         },
         "pt-BR": {
@@ -34763,13 +34830,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Everyone in this group will see the copy: transactions, budgets and cards. Your personal data does not change. Later personal changes are not copied."
+            "value": "Everyone in this group will see the copy: transactions, budgets, cards and wallets. Your personal data does not change. Later personal changes are not copied."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Todos no grupo verão a cópia: transações, orçamentos e cartões. Seus dados pessoais não mudam. Mudanças pessoais depois disso não são copiadas."
+            "value": "Todos no grupo verão a cópia: transações, orçamentos, cartões e carteiras. Seus dados pessoais não mudam. Mudanças pessoais depois disso não são copiadas."
           }
         }
       }

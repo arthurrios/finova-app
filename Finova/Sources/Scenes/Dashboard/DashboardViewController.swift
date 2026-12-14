@@ -1524,8 +1524,6 @@ extension DashboardViewController: DashboardViewDelegate {
     /// and the list change (a cross-fade), with a selection haptic.
     /// `walletUuid`: nil = the main balance. An unknown or archived wallet falls back to it.
     func selectAccount(_ walletUuid: String?, animated: Bool) {
-        // Wallets are personal only: a group space always shows its main balance.
-        let walletUuid = ActiveSpace.shared.isGroup ? nil : walletUuid
         let wallet = walletUuid.flatMap { id in WalletService.shared.wallets().first { $0.uuid == id } }
         activeAccount = wallet?.uuid
         contentView.refreshAccountSwitcher(selected: wallet?.uuid)

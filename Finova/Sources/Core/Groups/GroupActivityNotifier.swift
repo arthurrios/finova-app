@@ -151,7 +151,7 @@ final class GroupActivityNotifier {
             }
             guard let kind = kind(before: before, after: after) else { continue }
             let row = after ?? before ?? SyncRowState()
-            if isGenerated(table: key.table, row: row, kind: kind, changedIds: changedIds) { continue }
+            if isGenerated(table: key.table, id: key.id, row: row, kind: kind, changedIds: changedIds) { continue }
             guard let sentence = sentence(table: key.table, kind: kind, row: row, maker: maker, group: group) else { continue }
             items.append(Item(maker: maker, sentence: sentence))
         }
@@ -185,7 +185,7 @@ final class GroupActivityNotifier {
     }
 
     /// Rows the app makes by itself from another row. Their maker did not do anything new.
-    private static func isGenerated(table: String, row: SyncRowState, kind: Kind,
+    private static func isGenerated(table: String, id: String, row: SyncRowState, kind: Kind,
                                     changedIds: [String: Set<String>]) -> Bool {
         switch table {
         case "transactions":
@@ -198,6 +198,12 @@ final class GroupActivityNotifier {
         case "credit_card_statements":
             // Made and removed per month with the card; only a change to one (paid, dates) is news.
             return kind != .edited
+        case "wallet_entries":
+            // A transfer's main side is a transaction, already told. Repeats and installments hang off
+            // their first entry.
+            if text(row.values["transfer_uuid"]) != nil { return true }
+            guard let series = text(row.values["series_uuid"]), series != id else { return false }
+            return kind == .added || changedIds["wallet_entries"]?.contains(series) == true
         default:
             return false
         }
@@ -236,6 +242,17 @@ final class GroupActivityNotifier {
             return "groups.activity.allocation.changed".localized(who, group.name)
         case "credit_card_statements":
             return "groups.activity.statement.changed".localized(who, group.name)
+        case "wallets":
+            let wallet = text(row.values["name"]).flatMap { $0.isEmpty ? nil : $0 } ?? "groups.activity.aWallet".localized
+            let key: String
+            switch kind {
+            case .added: key = "groups.activity.wallet.added"
+            case .edited: key = "groups.activity.wallet.edited"
+            case .deleted: key = "groups.activity.wallet.deleted"
+            }
+            return key.localized(who, wallet, group.name)
+        case "wallet_entries", "currency_budgets", "currency_budget_allocations":
+            return "groups.activity.wallet.changed".localized(who, group.name)
         default:
             return nil
         }

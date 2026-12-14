@@ -134,8 +134,8 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
         let budgets = wallets.budgetRows(currency: currency).filter { $0.amount > 0 }.map(\.month)
         let allocations = wallets.db.queryRows("""
             SELECT DISTINCT month_date FROM CurrencyBudgetAllocations
-             WHERE currency = ? AND allocated_amount > 0 AND is_deleted = 0 AND user_id IS ?;
-            """, [currency, wallets.user]).compactMap { $0["month_date"] as? Int }
+             WHERE currency = ? AND allocated_amount > 0 AND is_deleted = 0 AND \(wallets.inSpace.sql);
+            """, [currency] + wallets.inSpace.args).compactMap { $0["month_date"] as? Int }
         let follows = wallets.followSettings(currency: currency)
         let start = follows.isEnabled && follows.startMonth > 0 ? [follows.startMonth] : []
         return budgets + allocations + start

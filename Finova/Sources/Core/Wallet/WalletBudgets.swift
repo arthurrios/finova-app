@@ -22,6 +22,7 @@ extension WalletService {
 
   private func followKey(_ currency: String, _ field: String) -> String {
     "walletFollowsIncome.\(currency).\(field).\(UIDUserDefaultsManager.shared.currentUserUID ?? "local")"
+      + (groupId.map { ".\($0)" } ?? "")
   }
 
   func followSettings(currency: String) -> FollowSettings {
@@ -54,18 +55,18 @@ extension WalletService {
     }
     return db.queryRows("""
       SELECT amount FROM CurrencyBudgets
-       WHERE currency = ? AND month_date <= ? AND is_deleted = 0 AND user_id IS ?
+       WHERE currency = ? AND month_date <= ? AND is_deleted = 0 AND \(inSpace.sql)
        ORDER BY month_date DESC LIMIT 1;
-      """, [currency, month, user]).first?["amount"] as? Int
+      """, [currency, month] + inSpace.args).first?["amount"] as? Int
   }
 
   /// The months with a budget set, newest first (the Budgets screen's list).
   func budgetRows(currency: String) -> [(month: Int, amount: Int)] {
     db.queryRows("""
       SELECT month_date, amount FROM CurrencyBudgets
-       WHERE currency = ? AND is_deleted = 0 AND user_id IS ?
+       WHERE currency = ? AND is_deleted = 0 AND \(inSpace.sql)
        ORDER BY month_date DESC;
-      """, [currency, user]).compactMap { r in
+      """, [currency] + inSpace.args).compactMap { r in
         guard let month = r["month_date"] as? Int, let amount = r["amount"] as? Int else { return nil }
         return (month, amount)
       }
@@ -73,17 +74,20 @@ extension WalletService {
 
   /// Removes the month's own budget. The month then uses the last amount set before it.
   func deleteBudget(currency: String, month: Int) throws {
+    try requireBudgetRight(currency: currency, month: month, delete: true)
     let ok = db.runStatement("""
       UPDATE CurrencyBudgets SET is_deleted = 1, updated_at = ?, sync_status = 'pending'
-       WHERE currency = ? AND month_date = ? AND is_deleted = 0 AND user_id IS ?;
-      """, [nowEpochValue, currency, month, user])
+       WHERE currency = ? AND month_date = ? AND is_deleted = 0 AND \(inSpace.sql);
+      """, [nowEpochValue, currency, month] + inSpace.args)
     guard ok else { throw WalletError.writeFailed }
     NotificationCenter.default.post(name: .walletDataChanged, object: nil)
   }
 
   /// Sets the budget from `month` on (later months keep it until another amount is set).
   func setBudget(currency: String, month: Int, amount: Int) throws {
-    // Every device derives the same uuid for (account, currency, month). A month deleted before
+    try requireBudgetRight(currency: currency, month: month, delete: false)
+    // Every device derives the same uuid for (account, currency, month) — in a group, for (group,
+    // currency, month), so two members setting one month write one row. A month deleted before
     // keeps that uuid on its tombstone, so setting it again brings the tombstone back (sync plan
     // step 3b) rather than adding a second row with the same uuid.
     // The tombstone is found by its natural key, not by the uuid: a uuid derived before the month
@@ -91,21 +95,23 @@ extension WalletService {
     let revived = db.runStatement("""
       UPDATE CurrencyBudgets SET amount = ?, is_deleted = 0, updated_at = ?, sync_status = 'pending'
        WHERE id = (SELECT id FROM CurrencyBudgets
-                    WHERE currency = ? AND month_date = ? AND user_id IS ? AND is_deleted = 1
+                    WHERE currency = ? AND month_date = ? AND \(inSpace.sql) AND is_deleted = 1
                     ORDER BY id LIMIT 1)
          AND NOT EXISTS (SELECT 1 FROM CurrencyBudgets
-                          WHERE currency = ? AND month_date = ? AND is_deleted = 0);
-      """, [amount, nowEpochValue, currency, month, user, currency, month]) && db.lastChangeCount > 0
+                          WHERE currency = ? AND month_date = ? AND \(inSpace.sql) AND is_deleted = 0);
+      """, [amount, nowEpochValue, currency, month] + inSpace.args + [currency, month] + inSpace.args) && db.lastChangeCount > 0
     if !revived {
-      let derived = DeterministicIdentity.currencyBudget(userId: user ?? "", currency: currency, monthDate: month)
+      let derived = DeterministicIdentity.currencyBudget(
+        userId: groupId.map { "group:\($0)" } ?? user ?? "", currency: currency, monthDate: month)
       // Held by another month: this month keeps a random uuid, so the save still works.
       let uuid = db.uuidIsHeld(derived, in: "CurrencyBudgets") ? UUID().uuidString : derived
       let ok = db.runStatement("""
-        INSERT INTO CurrencyBudgets (uuid, currency, month_date, amount, user_id, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(currency, month_date) WHERE is_deleted = 0
+        INSERT INTO CurrencyBudgets (uuid, currency, month_date, amount, user_id, created_at, updated_at,
+          shared_group_id, created_by_uid)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(currency, month_date, IFNULL(shared_group_id, '')) WHERE is_deleted = 0
         DO UPDATE SET amount = excluded.amount, updated_at = excluded.updated_at, sync_status = 'pending';
-        """, [uuid, currency, month, amount, user, nowEpochValue, nowEpochValue])
+        """, [uuid, currency, month, amount, user, nowEpochValue, nowEpochValue, groupId, user])
       guard ok else { throw WalletError.writeFailed }
     }
     NotificationCenter.default.post(name: .walletDataChanged, object: nil)
@@ -124,9 +130,9 @@ extension WalletService {
   func categoryLines(currency: String, month: Int) -> [CategoryLine] {
     let rows = db.queryRows("""
       SELECT category_key, allocated_amount, month_date, is_recurring FROM CurrencyBudgetAllocations
-       WHERE currency = ? AND month_date <= ? AND is_deleted = 0 AND user_id IS ?
+       WHERE currency = ? AND month_date <= ? AND is_deleted = 0 AND \(inSpace.sql)
        ORDER BY month_date DESC, id DESC;
-      """, [currency, month, user])
+      """, [currency, month] + inSpace.args)
     var allocated: [String: Int] = [:]
     for r in rows {
       guard let key = r["category_key"] as? String, allocated[key] == nil else { continue }
@@ -143,11 +149,14 @@ extension WalletService {
 
   /// Sets a category's allocation from `month` on. Amount 0 removes it from that month on.
   func setAllocation(currency: String, month: Int, categoryKey: String, amount: Int) throws {
+    try requireRight(.create(.budgets), groupId: groupId)
     let ok = db.runStatement("""
       INSERT INTO CurrencyBudgetAllocations
-        (uuid, currency, month_date, category_key, allocated_amount, is_recurring, user_id, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?);
-      """, [UUID().uuidString, currency, month, categoryKey, amount, user, nowEpochValue, nowEpochValue])
+        (uuid, currency, month_date, category_key, allocated_amount, is_recurring, user_id, created_at, updated_at,
+         shared_group_id, created_by_uid)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?);
+      """, [UUID().uuidString, currency, month, categoryKey, amount, user, nowEpochValue, nowEpochValue,
+            groupId, user])
     guard ok else { throw WalletError.writeFailed }
     NotificationCenter.default.post(name: .walletDataChanged, object: nil)
   }
@@ -160,5 +169,21 @@ extension WalletService {
 
   func usedTotal(currency: String, month: Int) -> Int {
     usage(currency: currency, month: month).values.reduce(0, +)
+  }
+
+  /// Changing a month's budget that exists is an edit (or delete) of its maker's row; else a new one.
+  private func requireBudgetRight(currency: String, month: Int, delete: Bool) throws {
+    guard groupId != nil else { return }
+    let row = db.queryRows("""
+      SELECT created_by_uid FROM CurrencyBudgets
+       WHERE currency = ? AND month_date = ? AND is_deleted = 0 AND \(inSpace.sql);
+      """, [currency, month] + inSpace.args).first
+    guard let row else {
+      if !delete { try requireRight(.create(.budgets), groupId: groupId) }
+      return
+    }
+    let createdBy = row["created_by_uid"] as? String
+    try requireRight(delete ? .delete(.budgets, createdBy: createdBy) : .edit(.budgets, createdBy: createdBy),
+                     groupId: groupId)
   }
 }

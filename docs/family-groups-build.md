@@ -28,7 +28,12 @@ Synced in a group: `transactions`, `budgets`, `budget_allocations`, `credit_card
 - `group_members` (local `GroupMembers`): uuid = `GroupWire.memberRowUuid(group, uid)`; fields
   `uid`, `name`, `role`, `permissions`, `publishes`, `device_ids`, `cloud_id`, `is_removed`,
   `joined_at`, `is_deleted`. Local-only: `shared_group_id`, `user_id`.
-Never in a group (personal only in 2.0): wallets, wallet_entries, currency budgets, categories,
+Also synced in a group (Arthur, 2026-12-13): `wallets`, `wallet_entries`, `currency_budgets`,
+`currency_budget_allocations`, each with `shared_group_id` and `created_by_uid`. Only the owner
+makes, edits or deletes a wallet and corrects its balance; entries follow the transactions switch,
+currency budgets the budgets switch. Before release, the wallet record types need `created_by_uid`
+in the CloudKit production schema.
+Never in a group (personal only in 2.0): categories,
 settings. `CreditCardStatements` gets a `shared_group_id` column (migration).
 Wire names must match `GroupWire` in `Finova/Sources/Core/Groups/GroupChangeGuard.swift`.
 

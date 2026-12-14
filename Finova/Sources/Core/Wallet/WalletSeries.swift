@@ -35,6 +35,7 @@ extension WalletService {
   @discardableResult
   func addRecurring(_ draft: SeriesDraft) throws -> [WalletEntry] {
     try validate(draft)
+    try requireRight(.create(.transactions), groupId: owner("Wallets", uuid: draft.walletUuid).groupId)
     let seriesUuid = UUID().uuidString
     let start = draft.pickedDate.monthAnchor
     let rows = SeriesMonths.seriesAnchors(start: start, asOf: nowDate).map { anchor in
@@ -53,6 +54,7 @@ extension WalletService {
   @discardableResult
   func addInstallments(_ draft: SeriesDraft, count: Int) throws -> [WalletEntry] {
     try validate(draft)
+    try requireRight(.create(.transactions), groupId: owner("Wallets", uuid: draft.walletUuid).groupId)
     guard count >= 2 else { throw WalletError.invalidAmount }
     let seriesUuid = UUID().uuidString
     let start = draft.pickedDate.monthAnchor
@@ -81,7 +83,10 @@ extension WalletService {
     // Not on half a ledger: during sync's first download a series may be missing months that are
     // still on their way (LegacySyncState.isFirstDownloadRunning).
     guard !LegacySyncState.isFirstDownloadRunning else { return 0 }
-    let raw = db.queryRows("SELECT * FROM WalletEntries WHERE series_kind = 'recurring';", [])
+    // A group's months are made only once the group is downloaded.
+    if let groupId, (try? requireRight(.generateRows, groupId: groupId)) == nil { return 0 }
+    let raw = db.queryRows(
+      "SELECT * FROM WalletEntries WHERE series_kind = 'recurring' AND \(inSpace.sql);", inSpace.args)
     var groups: [String: [[String: Any]]] = [:]
     for r in raw { if let s = r["series_uuid"] as? String { groups[s, default: []].append(r) } }
 
@@ -115,6 +120,7 @@ extension WalletService {
     title: String?, category: String?, kind: WalletEntryKind, installmentCount: Int? = nil
   ) throws {
     guard let edited = entry(uuid: entryUuid), let info = edited.series else { throw WalletError.notFound }
+    try requireEntryRight(entryUuid, delete: false)
     guard amountMinor > 0 else { throw WalletError.invalidAmount }
     guard kind == .income || kind == .expense else { throw WalletError.invalidSides }
     let live = seriesEntries(seriesUuid: info.uuid)
@@ -208,6 +214,7 @@ extension WalletService {
   /// this one, this and the next ones, or all.
   func deleteSeries(entryUuid: String, scope: RecurringCleanupOption) throws {
     guard let edited = entry(uuid: entryUuid), let info = edited.series else { throw WalletError.notFound }
+    try requireEntryRight(entryUuid, delete: true)
     let doomed: [String]
     switch scope {
     case .currentSelection:

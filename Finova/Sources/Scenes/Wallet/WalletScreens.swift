@@ -326,16 +326,6 @@ final class BalancesViewController: WalletScreenViewController {
       title: "wallet.balances.main".localized,
       subtitle: service.mainCurrency,
       amount: WalletText.shown(WalletText.main(main)), chevron: true, action: open(nil))]
-    // Family groups: wallets are personal only (2.0). A group shows its own balance and says so;
-    // personal wallets never show or count inside a group.
-    if ActiveSpace.shared.isGroup {
-      stack.addArrangedSubview(WalletViews.listCard(
-        title: "wallet.balances.byCurrency".localized, count: nil, rows: rows))
-      stack.addArrangedSubview(WalletViews.card([
-        WalletViews.label("groups.wallets.personalOnly".localized, Fonts.textSM, Colors.gray500, lines: 0),
-      ]))
-      return
-    }
     var rateNote: String?
     var missingRate = false
     for group in service.balancesByCurrency(asOf: asOf) {
@@ -508,6 +498,8 @@ final class BalancesViewController: WalletScreenViewController {
   }
 
   @objc private func newWallet() {
+    // Family groups: only the owner makes the group's wallets.
+    guard GroupLockedAction.ensure(.manageWallets, from: self) else { return }
     // Subscriptions (2.0): Free has a small number of wallets; Plus has no limit.
     let open = WalletService.shared.wallets().count
     guard Entitlements.shared.requirePlus(
@@ -693,7 +685,8 @@ final class WalletViewController: WalletScreenViewController {
   }
 
   @objc private func didTapEdit() {
-    guard let wallet = service.wallet(uuid: walletUuid) else { return }
+    guard let wallet = service.wallet(uuid: walletUuid),
+          GroupLockedAction.ensure(.manageWallets, from: self) else { return }
     WalletNavigator.present(WalletEditFormViewController(wallet: wallet), from: self)
   }
 }
@@ -762,6 +755,8 @@ final class WalletsListViewController: WalletScreenViewController {
   }
 
   @objc private func newWallet() {
+    // Family groups: only the owner makes the group's wallets.
+    guard GroupLockedAction.ensure(.manageWallets, from: self) else { return }
     // Subscriptions (2.0): Free has a small number of wallets; Plus has no limit.
     let open = WalletService.shared.wallets().count
     guard Entitlements.shared.requirePlus(

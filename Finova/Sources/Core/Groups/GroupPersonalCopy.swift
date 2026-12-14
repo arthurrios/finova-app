@@ -7,11 +7,10 @@
 //  personal rows do not change, and later personal edits do not reach the group. Every copy gets a
 //  new uuid, so the sync triggers send it to the group like any new row.
 //
-//  Not copied: wallets and other currencies (a group has none). Money the owner moved to a wallet
-//  still left the main account, so the group shows it the way the personal list does: a split part
-//  stays inside its income (the income is copied as what was left of it), and any other transfer is
-//  a transfer row, not spending. The balance is matched by setting
-//  the group's own adjusted balance, so no made-up income or expense appears.
+//  Wallets come too, with their entries and budgets: the group gets its own wallets in the same
+//  currencies. Transfers, split parts and repeats keep their links, between the copies only, so a
+//  delete in the group never touches a personal row. The main balance is matched by setting the
+//  group's own adjusted balance, so no made-up income or expense appears.
 //
 
 import Foundation
@@ -22,6 +21,7 @@ enum GroupPersonalCopy {
         var budgets = 0
         var allocations = 0
         var cards = 0
+        var wallets = 0
     }
 
     enum Failure: Error {
@@ -39,8 +39,10 @@ enum GroupPersonalCopy {
     static func isAvailable(groupId: String, db: DBHelper = .shared) -> Bool {
         db.queryRows("""
             SELECT 1 AS ok FROM Transactions
-             WHERE shared_group_id = ? AND (is_deleted IS NULL OR is_deleted = 0) LIMIT 1;
-            """, [groupId]).isEmpty
+             WHERE shared_group_id = ? AND (is_deleted IS NULL OR is_deleted = 0)
+             UNION ALL
+            SELECT 1 FROM Wallets WHERE shared_group_id = ? AND is_deleted = 0 LIMIT 1;
+            """, [groupId, groupId]).isEmpty
     }
 
     /// The whole flow: copy, switch to the group, then make the balance match the personal one.
@@ -71,6 +73,7 @@ enum GroupPersonalCopy {
         center.post(name: .budgetDataChanged, object: nil)
         center.post(name: .allocationDataChanged, object: nil)
         center.post(name: .creditCardDataChanged, object: nil)
+        center.post(name: .walletDataChanged, object: nil)
         return summary
     }
 
@@ -89,38 +92,16 @@ enum GroupPersonalCopy {
         let cards = try copy("CreditCards", groupId: groupId, account: account, db: db, includingDeleted: true)
         let statements = try copy("CreditCardStatements", groupId: groupId, account: account, db: db,
                                   includingDeleted: true, requiring: ("credit_card_id", cards))
-        // The main-account side of each wallet transfer, and the income it is a part of, if any.
-        let legs = db.queryRows("""
-            SELECT t.id AS id, t.amount AS main, i.id AS income, e.split_source_minor AS source
-              FROM Transactions t
-              LEFT JOIN WalletEntries e ON e.transfer_uuid = t.wallet_transfer_uuid AND e.is_deleted = 0
-              LEFT JOIN Transactions i ON i.id = e.split_of_tx_id AND i.shared_group_id IS NULL
-                   AND i.user_id = t.user_id AND (i.is_deleted IS NULL OR i.is_deleted = 0)
-             WHERE t.shared_group_id IS NULL AND t.user_id = ? AND t.wallet_transfer_uuid IS NOT NULL
-               AND (t.is_deleted IS NULL OR t.is_deleted = 0);
-            """, [account])
-        let splitLegs = legs.filter { $0["income"] as? Int != nil }
         // Deleted rows come too (still deleted): they tell the series maker not to make them again.
         let transactions = try copy("Transactions", groupId: groupId, account: account, db: db,
-                                    includingDeleted: true,
-                                    excluding: Set(splitLegs.compactMap { $0["id"] as? Int }))
-        // A split part stays inside its income, as the personal list shows it.
-        for leg in splitLegs {
-            guard let income = (leg["income"] as? Int).flatMap({ transactions[$0] }) else { continue }
-            guard db.runStatement("""
-                UPDATE Transactions SET amount = MAX(0, amount - ?), fx_amount = MAX(0, fx_amount - ?)
-                 WHERE rowid = ?;
-                """, [leg["main"] as? Int ?? 0, leg["source"] as? Int ?? 0, income])
-            else { throw Failure.writeFailed("Transactions") }
-        }
-        // Any other transfer keeps the mark that says "not spending", with an id of its own: the
-        // personal one would make a delete in the group also delete the owner's wallet entry.
-        for leg in legs where leg["income"] as? Int == nil {
-            guard let id = (leg["id"] as? Int).flatMap({ transactions[$0] }) else { continue }
-            guard db.runStatement("UPDATE Transactions SET wallet_transfer_uuid = ? WHERE rowid = ?;",
-                                  [UUID().uuidString, id])
-            else { throw Failure.writeFailed("Transactions") }
-        }
+                                    includingDeleted: true)
+        let wallets = try copy("Wallets", groupId: groupId, account: account, db: db, includingDeleted: true)
+        let entries = try copy("WalletEntries", groupId: groupId, account: account, db: db, includingDeleted: true)
+        _ = try copy("CurrencyBudgets", groupId: groupId, account: account, db: db, includingDeleted: true,
+                     skipping: "g.month_date = s.month_date AND g.currency = s.currency")
+        _ = try copy("CurrencyBudgetAllocations", groupId: groupId, account: account, db: db, includingDeleted: true)
+        try relink(transactions: transactions, wallets: wallets, entries: entries, cards: cards,
+                   statements: statements, db: db)
         let budgets = try copy("Budgets", groupId: groupId, account: account, db: db, includingDeleted: true,
                                skipping: "g.month_date = s.month_date")
         let allocations = try copy("BudgetAllocations", groupId: groupId, account: account, db: db,
@@ -161,7 +142,70 @@ enum GroupPersonalCopy {
             }.count
         }
         return Summary(transactions: live("Transactions", transactions), budgets: live("Budgets", budgets),
-                       allocations: live("BudgetAllocations", allocations), cards: live("CreditCards", cards))
+                       allocations: live("BudgetAllocations", allocations), cards: live("CreditCards", cards),
+                       wallets: live("Wallets", wallets))
+    }
+
+    /// The wallet rows name each other by uuid: point every copy at the copies, or at nothing. A
+    /// transfer gets one new id for its two sides, so the copy is its own transfer.
+    private static func relink(transactions: [Int: Int], wallets: [Int: Int], entries: [Int: Int],
+                               cards: [Int: Int], statements: [Int: Int], db: DBHelper) throws {
+        func text(_ table: String, _ column: String, _ rowid: Int) -> String? {
+            db.queryRows("SELECT \(column) AS v FROM \(table) WHERE rowid = ?;", [rowid]).first?["v"] as? String
+        }
+        func uuids(_ table: String, _ copies: [Int: Int]) -> [String: String] {
+            var map: [String: String] = [:]
+            for (old, new) in copies {
+                if let from = text(table, "uuid", old), let to = text(table, "uuid", new) { map[from] = to }
+            }
+            return map
+        }
+        func set(_ table: String, _ column: String, _ value: String?, _ rowid: Int) throws {
+            guard db.runStatement("UPDATE \(table) SET \(column) = ? WHERE rowid = ?;", [value, rowid])
+            else { throw Failure.writeFailed(table) }
+        }
+        let walletIds = uuids("Wallets", wallets)
+        let entryIds = uuids("WalletEntries", entries)
+        let cardIds = uuids("CreditCards", cards)
+        let statementIds = uuids("CreditCardStatements", statements)
+        var transfers: [String: String] = [:]
+        func transfer(_ old: String) -> String {
+            if let new = transfers[old] { return new }
+            let new = UUID().uuidString
+            transfers[old] = new
+            return new
+        }
+        for (old, new) in transactions {
+            if let id = text("Transactions", "wallet_transfer_uuid", old) {
+                try set("Transactions", "wallet_transfer_uuid", transfer(id), new)
+            }
+        }
+        for (old, new) in entries {
+            // A split part belongs to the copy of its income.
+            if let income = db.queryRows("SELECT split_of_tx_id AS v FROM WalletEntries WHERE rowid = ?;", [old])
+                .first?["v"] as? Int {
+                let copy = transactions[income]
+                guard db.runStatement(
+                    "UPDATE WalletEntries SET split_of_tx_id = ?, split_of_tx_uuid = ? WHERE rowid = ?;",
+                    [copy, copy.flatMap { text("Transactions", "uuid", $0) }, new])
+                else { throw Failure.writeFailed("WalletEntries") }
+            }
+            try set("WalletEntries", "wallet_uuid",
+                    text("WalletEntries", "wallet_uuid", old).flatMap { walletIds[$0] } ?? "", new)
+            if let id = text("WalletEntries", "transfer_uuid", old) {
+                try set("WalletEntries", "transfer_uuid", transfer(id), new)
+            }
+            // A series is named after its first entry.
+            if let id = text("WalletEntries", "series_uuid", old) {
+                try set("WalletEntries", "series_uuid", entryIds[id] ?? transfer("series:" + id), new)
+            }
+            if let id = text("WalletEntries", "credit_card_uuid", old) {
+                try set("WalletEntries", "credit_card_uuid", cardIds[id], new)
+            }
+            if let id = text("WalletEntries", "statement_uuid", old) {
+                try set("WalletEntries", "statement_uuid", statementIds[id], new)
+            }
+        }
     }
 
     /// Copies this login's personal rows of one table. Returns old rowid → new rowid (`Budgets` has

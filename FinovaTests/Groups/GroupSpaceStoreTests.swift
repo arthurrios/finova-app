@@ -158,7 +158,7 @@ final class GroupSpaceStoreTests: XCTestCase {
         XCTAssertEqual(s2.row(key(two))?.values[GroupWire.createdBy], .text("someone-else"))
         XCTAssertNil(a.personal.row(key(mine))?.values[GroupWire.createdBy])
         // A personal-only table does not exist in a group space.
-        XCTAssertNil(s1.row(SyncRowKey(table: "wallets", id: "w")))
+        XCTAssertNil(s1.row(SyncRowKey(table: "settings", id: "w")))
     }
 
     // MARK: - Rule 2: inbound group rows

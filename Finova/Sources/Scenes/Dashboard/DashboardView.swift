@@ -851,7 +851,7 @@ final class DashboardView: UIView {
     selectedAccount = selected
     accountSwitcher.refresh(selected: selected)
     // Wallets are personal only: no wallet switcher inside a family group.
-    accountSwitcher.isHidden = accountSwitcher.accountCount < 2 || ActiveSpace.shared.isGroup
+    accountSwitcher.isHidden = accountSwitcher.accountCount < 2
   }
 
   /// A wallet account's card and list, laid exactly over the month carousel (the header, month

@@ -30,19 +30,53 @@ final class WalletService {
   private let userProvider: () -> String?
   let defaults: UserDefaults
   private let now: () -> Date
+  /// The space on screen: personal wallets, or one family group's wallets.
+  let space: ActiveSpace
 
   init(
     db: DBHelper = .shared,
     mainCurrency: @escaping () -> String = { AppConfig.currencyCode },
     user: @escaping () -> String? = { UIDUserDefaultsManager.shared.currentUserUID },
     defaults: UserDefaults = .standard,
-    now: @escaping () -> Date = Date.init
+    now: @escaping () -> Date = Date.init,
+    space: ActiveSpace = .shared
   ) {
     self.db = db
     self.mainCurrencyProvider = mainCurrency
     self.userProvider = user
     self.defaults = defaults
     self.now = now
+    self.space = space
+  }
+
+  // MARK: - Space (personal or one family group)
+
+  var groupId: String? { space.groupId }
+
+  /// The rows of the space on screen: an SQL condition and its values.
+  var inSpace: (sql: String, args: [Any?]) {
+    if let groupId { return ("shared_group_id = ?", [groupId]) }
+    return ("shared_group_id IS NULL AND user_id IS ?", [user])
+  }
+
+  /// The group a row belongs to (nil = personal) and who made it.
+  func owner(_ table: String, uuid: String) -> (groupId: String?, createdBy: String?) {
+    let row = db.queryRows("SELECT shared_group_id, created_by_uid FROM \(table) WHERE uuid = ?;", [uuid]).first
+    return (row?["shared_group_id"] as? String, row?["created_by_uid"] as? String)
+  }
+
+  /// Family groups: the member's rights are checked before anything is written. Personal = allowed.
+  func requireRight(_ action: GroupAction, groupId: String?) throws {
+    guard let groupId else { return }
+    if case .denied(let denial) = GroupWriteGate.decide(action, groupId: groupId, space: space) {
+      throw GroupWriteDenied(action: action, denial: denial, groupId: groupId)
+    }
+  }
+
+  func requireEntryRight(_ uuid: String, delete: Bool) throws {
+    let row = owner("WalletEntries", uuid: uuid)
+    try requireRight(delete ? .delete(.transactions, createdBy: row.createdBy)
+                            : .edit(.transactions, createdBy: row.createdBy), groupId: row.groupId)
   }
 
   var mainCurrency: String { mainCurrencyProvider() }
@@ -105,9 +139,9 @@ final class WalletService {
   func wallets(includeArchived: Bool = false) -> [Wallet] {
     db.queryRows("""
       SELECT * FROM Wallets
-       WHERE is_deleted = 0 AND user_id IS ? \(includeArchived ? "" : "AND is_archived = 0")
+       WHERE is_deleted = 0 AND \(inSpace.sql) \(includeArchived ? "" : "AND is_archived = 0")
        ORDER BY sort_order, created_at, id;
-      """, [user]).compactMap(Self.wallet(from:))
+      """, inSpace.args).compactMap(Self.wallet(from:))
   }
 
   func wallet(uuid: String) -> Wallet? {
@@ -130,15 +164,16 @@ final class WalletService {
       openingDate: Int((date ?? now()).timeIntervalSince1970),
       sortOrder: wallets(includeArchived: true).count, isArchived: false,
       costs: costs ?? .defaults(for: code))
+    try requireRight(.manageWallets, groupId: groupId)
     let c = wallet.costs
     let ok = db.runStatement("""
       INSERT INTO Wallets (uuid, name, currency, opening_balance_minor, opening_date, sort_order,
                            is_archived, user_id, created_at, updated_at, cost_spread_micros, cost_fee_bps,
-                           cost_iof_bps, cost_fixed_fee_minor, cost_fixed_fee_currency)
-      VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?);
+                           cost_iof_bps, cost_fixed_fee_minor, cost_fixed_fee_currency, shared_group_id, created_by_uid)
+      VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
       """, [wallet.uuid, wallet.name, wallet.currency, wallet.openingBalanceMinor, wallet.openingDate,
             wallet.sortOrder, user, nowEpoch, nowEpoch, c.spreadMicros, c.feeBps, c.iofBps,
-            c.fixedFeeMinor, c.fixedFeeCurrency ?? code])
+            c.fixedFeeMinor, c.fixedFeeCurrency ?? code, groupId, user])
     guard ok else { throw WalletError.writeFailed }
     changed()
     return wallet
@@ -148,6 +183,7 @@ final class WalletService {
     uuid: String, name: String, openingBalanceMinor: Int, openingDate: Date? = nil, costs: WalletCosts? = nil
   ) throws {
     guard let current = wallet(uuid: uuid) else { throw WalletError.notFound }
+    try requireRight(.manageWallets, groupId: owner("Wallets", uuid: uuid).groupId)
     let c = costs ?? current.costs
     let ok = db.runStatement("""
       UPDATE Wallets SET name = ?, opening_balance_minor = ?, opening_date = ?, cost_spread_micros = ?,
@@ -165,6 +201,7 @@ final class WalletService {
   /// Deletes a wallet, its entries and every transfer it took part in (both legs: the reais of a
   /// transfer go back to the main balance as if it never happened). Soft delete, like the rest.
   func deleteWallet(uuid: String) throws {
+    try requireRight(.manageWallets, groupId: owner("Wallets", uuid: uuid).groupId)
     let transfers = Set(entries(walletUuid: uuid).compactMap(\.transferUuid))
     for t in transfers { try deleteTransfer(transferUuid: t) }
     guard db.runStatement("""
@@ -199,6 +236,7 @@ final class WalletService {
     rule: BusinessDayRule? = nil
   ) throws {
     guard let e = entry(uuid: uuid), e.transferUuid == nil else { throw WalletError.invalidSides }
+    try requireEntryRight(uuid, delete: false)
     guard e.kind == .adjustment ? amountMinor != 0 : amountMinor > 0 else { throw WalletError.invalidAmount }
     let newKind = kind ?? e.kind
     guard newKind == e.kind || ([e.kind, newKind].allSatisfy { $0 == .income || $0 == .expense }) else {
@@ -222,6 +260,7 @@ final class WalletService {
   }
 
   func setArchived(uuid: String, _ archived: Bool) throws {
+    try requireRight(.manageWallets, groupId: owner("Wallets", uuid: uuid).groupId)
     guard db.runStatement(
       "UPDATE Wallets SET is_archived = ?, updated_at = ?, sync_status = 'pending' WHERE uuid = ?;",
       [archived, nowEpoch, uuid]) else { throw WalletError.writeFailed }
@@ -304,6 +343,8 @@ final class WalletService {
     guard kind == .income || kind == .expense || kind == .adjustment else { throw WalletError.invalidSides }
     guard kind == .adjustment ? amountMinor != 0 : amountMinor > 0 else { throw WalletError.invalidAmount }
     guard wallet(uuid: walletUuid) != nil else { throw WalletError.notFound }
+    try requireRight(kind == .adjustment ? .manageWallets : .create(.transactions),
+                     groupId: owner("Wallets", uuid: walletUuid).groupId)
     let entry = WalletEntry(
       uuid: UUID().uuidString, walletUuid: walletUuid, kind: kind, amountMinor: amountMinor,
       date: Int(date.timeIntervalSince1970), title: title, category: category, transferUuid: nil,
@@ -319,6 +360,7 @@ final class WalletService {
   func deleteEntry(uuid: String) throws {
     guard let row = db.queryRows("SELECT * FROM WalletEntries WHERE uuid = ?;", [uuid]).first,
           let entry = Self.entry(from: row) else { throw WalletError.notFound }
+    try requireEntryRight(uuid, delete: true)
     if let transfer = entry.transferUuid { return try deleteTransfer(transferUuid: transfer) }
     guard db.runStatement(
       "UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending' WHERE uuid = ?;",
@@ -347,6 +389,10 @@ final class WalletService {
     default: throw WalletError.invalidSides
     }
     guard let wallet = wallet(uuid: walletUuid) else { throw WalletError.notFound }
+    let walletGroup = owner("Wallets", uuid: walletUuid).groupId
+    // A group wallet moves the group's money, so its group must be the space on screen.
+    guard walletGroup == nil || walletGroup == groupId else { throw WalletError.notFound }
+    try requireRight(.create(.transactions), groupId: walletGroup)
 
     let mainMinor = mainToWallet ? sentMinor : receivedMinor
     let walletMinor = mainToWallet ? receivedMinor : sentMinor
@@ -357,8 +403,8 @@ final class WalletService {
     let transferUuid = UUID().uuidString
     let epoch = Int(date.timeIntervalSince1970)
 
-    // Wallets are personal only: the main-ledger leg is personal even if a group is on screen.
-    try ActiveSpace.shared.performInPersonalSpace { try db.inTransaction {
+    // The main-ledger leg lands in the wallet's space: a personal wallet never writes into a group.
+    let write = { [self] in try db.inTransaction {
       let leg = TransactionModel(
         title: (mainToWallet ? "wallet.transfer.toTitle" : "wallet.transfer.fromTitle").localized(wallet.name),
         category: TransactionCategory.transfer.key, amount: mainMinor,
@@ -385,6 +431,7 @@ final class WalletService {
         else { throw WalletError.writeFailed }
       }
     } }
+    if walletGroup == nil { try space.performInPersonalSpace(write) } else { try write() }
     changed(mainLedger: true)
     return transferUuid
   }
@@ -393,6 +440,9 @@ final class WalletService {
   /// leg and reconciles notifications. Not wrapped in `inTransaction`: `deleteBatch` must not run
   /// inside one (see its comment).
   func deleteTransfer(transferUuid: String) throws {
+    for row in db.queryRows("SELECT uuid FROM WalletEntries WHERE transfer_uuid = ? AND is_deleted = 0;", [transferUuid]) {
+      if let uuid = row["uuid"] as? String { try requireEntryRight(uuid, delete: true) }
+    }
     let ids = db.queryRows(
       "SELECT id FROM Transactions WHERE wallet_transfer_uuid = ? AND (is_deleted IS NULL OR is_deleted = 0);",
       [transferUuid]).compactMap { $0["id"] as? Int }
@@ -458,15 +508,16 @@ final class WalletService {
         market_rate_micros, cost_spread_micros, cost_fee_bps, cost_iof_bps, cost_fixed_fee_minor,
         cost_fixed_fee_currency, fee_main_minor, iof_main_minor,
         series_uuid, series_kind, series_period, installment_number, total_installments, original_amount_minor,
-        business_day_rule, unadjusted_date, credit_card_uuid, statement_uuid, series_end_period)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        business_day_rule, unadjusted_date, credit_card_uuid, statement_uuid, series_end_period, created_by_uid, shared_group_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+        (SELECT shared_group_id FROM Wallets WHERE uuid = ?));
       """, [e.uuid, e.walletUuid, e.kind.rawValue, e.amountMinor, e.date, e.title, e.category,
             e.transferUuid, e.rateMicros, e.counterCurrency, e.counterAmountMinor, user, nowEpoch, nowEpoch,
             e.marketRateMicros, e.costs?.spreadMicros, e.costs?.feeBps, e.costs?.iofBps,
             e.costs?.fixedFeeMinor, e.costs?.fixedFeeCurrency, e.feeMainMinor, e.iofMainMinor,
             e.series?.uuid, e.series?.kind.rawValue, e.series?.period, e.series?.installmentNumber,
             e.series?.totalInstallments, e.series?.originalAmountMinor,
-            e.businessDayRule?.rawValue, e.unadjustedDate, e.creditCardUuid, e.statementUuid, e.series?.endPeriod])
+            e.businessDayRule?.rawValue, e.unadjustedDate, e.creditCardUuid, e.statementUuid, e.series?.endPeriod, user, e.walletUuid])
   }
 
   static func wallet(from r: [String: Any]) -> Wallet? {

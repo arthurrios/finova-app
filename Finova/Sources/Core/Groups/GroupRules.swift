@@ -32,6 +32,8 @@ enum GroupAction: Equatable {
     case removeMember(uid: String)
     case rename
     case deleteGroup
+    /// Creating, renaming, archiving or deleting a group wallet, and correcting its balance.
+    case manageWallets
     case leave
     /// Transparent Mode of one member. Only that member may change it.
     case setPublishesPersonalLedger(memberUid: String)
@@ -98,6 +100,10 @@ enum GroupRules {
             if group.isOwner(uid) { return .denied(isOwner ? .ownerCanNotLeave : .cannotRemoveOwner) }
             if uid == me { return .denied(.noPermission) }  // leaving is `.leave`
             return isOwner || can.canRemoveMembers ? .allowed : .denied(.noPermission)
+
+        case .manageWallets:
+            guard hydrated else { return .denied(.notHydrated) }
+            return isOwner ? .allowed : .denied(.onlyOwner)
 
         case .rename, .deleteGroup:
             return isOwner ? .allowed : .denied(.onlyOwner)

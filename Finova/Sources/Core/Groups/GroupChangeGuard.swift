@@ -62,7 +62,7 @@ enum GroupWire {
     /// it: only the owner may change it.
     static func kind(forTable table: String) -> GroupDataKind? {
         switch table {
-        case "transactions", "categories": return .transactions
+        case "transactions", "wallet_entries", "categories": return .transactions
         case "budgets", "budget_allocations", "currency_budgets", "currency_budget_allocations": return .budgets
         case "credit_cards", "credit_card_statements": return .cards
         default: return nil

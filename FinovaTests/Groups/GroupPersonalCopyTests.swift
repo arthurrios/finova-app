@@ -268,9 +268,21 @@ final class GroupPersonalCopyTests: XCTestCase {
         let rows = db.queryRows("""
             SELECT type, amount, fx_amount FROM Transactions WHERE shared_group_id = ? ORDER BY amount;
             """, [group])
-        XCTAssertEqual(rows.compactMap { $0["amount"] as? Int }, [1_000, 100_000, 1_680_000],
-                       "the split part is inside the salary, not a second row")
-        XCTAssertEqual(rows.last?["fx_amount"] as? Int, 300_000, "US$ 5.000 less the US$ 2.000 sent")
+        XCTAssertEqual(rows.compactMap { $0["amount"] as? Int }, [1_000, 100_000, 1_120_000, 2_800_000],
+                       "every row, as the personal account has it")
+
+        // The group has its own dollar wallet with the same money, and its own links.
+        let inGroup = db.queryRows("SELECT uuid FROM Wallets WHERE shared_group_id = ?;", [group])
+        XCTAssertEqual(inGroup.count, 1)
+        let groupWallet = try XCTUnwrap(inGroup.first?["uuid"] as? String)
+        XCTAssertNotEqual(groupWallet, usd.uuid)
+        XCTAssertEqual(wallets.balance(walletUuid: groupWallet), walletBalance)
+        let crossed = db.queryRows("""
+            SELECT 1 AS x FROM WalletEntries e JOIN Transactions t
+                ON t.wallet_transfer_uuid = e.transfer_uuid OR t.id = e.split_of_tx_id
+             WHERE IFNULL(e.shared_group_id, '') != IFNULL(t.shared_group_id, '');
+            """, [])
+        XCTAssertTrue(crossed.isEmpty, "no copy points at a personal row, and no personal row at a copy")
 
         func figures(_ scope: LedgerScope) -> (balance: Int, used: Int) {
             TransactionRepository.invalidateCache()
@@ -296,5 +308,60 @@ final class GroupPersonalCopyTests: XCTestCase {
             .first?["id"] as? Int)
         try groupRepo.delete(id: copy)
         XCTAssertEqual(wallets.balance(walletUuid: usd.uuid), walletBalance)
+        XCTAssertEqual(wallets.balance(walletUuid: groupWallet), walletBalance - 18_000)
+    }
+
+    /// Wallets made in a group stay in it; the personal ones stay out. Only the owner makes wallets.
+    func testAGroupHasItsOwnWalletsAndOnlyTheOwnerMakesThem() throws {
+        let saved = ActiveSpace.shared
+        let suite = "group-wallet-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            ActiveSpace.shared = saved
+            defaults.removePersistentDomain(forName: suite)
+            TransactionRepository.invalidateCache()
+        }
+        let db: DBHelper = self.db
+        var login = me
+        let space = ActiveSpace(db: db, defaults: defaults, account: { login }, isHydrated: { _, _ in true })
+        ActiveSpace.shared = space
+        let wallets = WalletService(db: db, mainCurrency: { "BRL" }, user: { login }, defaults: defaults,
+                                    space: space)
+        let mine = try wallets.createWallet(name: "Mine", currency: "USD", openingBalanceMinor: 100)
+        try wallets.setBudget(currency: "USD", month: month, amount: 111)
+
+        XCTAssertTrue(space.switchTo(.group(group)))
+        XCTAssertTrue(wallets.wallets().isEmpty)
+        XCTAssertNil(wallets.budgetAmount(currency: "USD", month: month))
+        let shared = try wallets.createWallet(name: "Trip", currency: "USD", openingBalanceMinor: 0)
+        try wallets.setBudget(currency: "USD", month: month, amount: 222)
+        _ = try wallets.transfer(from: .main, to: .wallet(shared.uuid), sentMinor: 5_000,
+                                 receivedMinor: 900, date: Date())
+        XCTAssertEqual(wallets.wallets().map(\.name), ["Trip"])
+        XCTAssertEqual(wallets.budgetAmount(currency: "USD", month: month), 222)
+        XCTAssertEqual(count("Transactions", group: group), 1, "the reais leave the group's money")
+        XCTAssertEqual(count("Transactions", group: nil), 0)
+        XCTAssertEqual(count("WalletEntries", group: group), 1)
+        // What sync sends: the group's wallet rows go to the group, never to the personal space.
+        let groupStore = GroupSpaceStore.syncStore(db: db, account: me, groupId: group, backup: { _ in true })
+        let personalStore = DatabaseSyncStore(db: db, account: me, backup: { _ in true })
+        let key = SyncRowKey(table: "wallets", id: shared.uuid)
+        XCTAssertNotNil(groupStore.row(key))
+        XCTAssertNil(personalStore.row(key))
+        XCTAssertNil(groupStore.row(SyncRowKey(table: "wallets", id: mine.uuid)))
+
+        XCTAssertTrue(space.switchTo(.personal))
+        XCTAssertEqual(wallets.wallets().map(\.name), ["Mine"])
+        XCTAssertEqual(wallets.budgetAmount(currency: "USD", month: month), 111)
+
+        // A member: no new wallet, no delete of the group's one.
+        var casa = try XCTUnwrap(GroupSpaceStore.load(groupId: group, db: db))
+        casa.members.append(GroupMember(uid: "uid-ana", name: "Ana"))
+        XCTAssertTrue(GroupSpaceStore.save(casa, db: db, account: me))
+        login = "uid-ana"
+        XCTAssertTrue(space.switchTo(.group(group)))
+        XCTAssertThrowsError(try wallets.createWallet(name: "No", currency: "EUR", openingBalanceMinor: 0))
+        XCTAssertThrowsError(try wallets.deleteWallet(uuid: shared.uuid))
+        XCTAssertEqual(wallets.wallets().map(\.name), ["Trip"])
     }
 }

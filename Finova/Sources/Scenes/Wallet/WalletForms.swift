@@ -117,6 +117,12 @@ class WalletFormViewController: UIViewController {
     Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
   }
 
+  /// A refused write in a group says who did not give access; anything else is the plain error.
+  func showFailure(_ error: Error) {
+    if let denied = error as? GroupWriteDenied { return GroupLockedAction.showDenied(denied, from: self) }
+    showError("wallet.form.failed".localized)
+  }
+
   func showError(_ message: String) {
     let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
     alert.addAction(UIAlertAction(title: "OK", style: .default))
@@ -389,7 +395,7 @@ final class WalletEditFormViewController: WalletFormViewController {
         try self.service.deleteWallet(uuid: wallet.uuid)
         self.dismiss(animated: true)
       } catch {
-        self.showError("wallet.form.failed".localized)
+        self.showFailure(error)
       }
     })
     present(alert, animated: true)
@@ -417,7 +423,7 @@ final class WalletEditFormViewController: WalletFormViewController {
     } catch WalletError.sameCurrencyAsMain {
       showError("wallet.form.sameCurrency".localized)
     } catch {
-      showError("wallet.form.failed".localized)
+      showFailure(error)
     }
   }
 }
@@ -719,7 +725,7 @@ final class TransferFormViewController: WalletFormViewController {
       dismiss(animated: true)
     } catch {
       logError("[Wallet] transfer failed: \(error)")
-      showError("wallet.form.failed".localized)
+      showFailure(error)
     }
   }
 }
@@ -797,7 +803,7 @@ final class WalletEntryFormViewController: WalletFormViewController {
           title: title?.isEmpty == false ? title : nil, category: category ?? editingEntry.category)
         dismiss(animated: true)
       } catch {
-        showError("wallet.form.failed".localized)
+        showFailure(error)
       }
       return
     }
@@ -818,7 +824,7 @@ final class WalletEntryFormViewController: WalletFormViewController {
         rateMicros: rate, counterAmountMinor: counter)
       dismiss(animated: true)
     } catch {
-      showError("wallet.form.failed".localized)
+      showFailure(error)
     }
   }
 }
