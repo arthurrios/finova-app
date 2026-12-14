@@ -94,6 +94,8 @@ enum GroupsUI {
 /// Initials in a magenta circle (greyed for a former member).
 final class GroupAvatarView: UIView {
     private let label = UILabel()
+    /// A real profile picture, when this phone has one (only this login's own, for now).
+    private let imageView = UIImageView()
     private let size: CGFloat
 
     init(size: CGFloat = 36) {
@@ -106,12 +108,27 @@ final class GroupAvatarView: UIView {
         label.textAlignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
+        imageView.contentMode = .scaleAspectFill
+        imageView.isHidden = true
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(imageView)
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: size),
             heightAnchor.constraint(equalToConstant: size),
             label.centerXAnchor.constraint(equalTo: centerXAnchor),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            imageView.topAnchor.constraint(equalTo: topAnchor),
+            imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            imageView.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+    }
+
+    /// A picture instead of initials. Nil goes back to the initials.
+    func setImage(_ image: UIImage?) {
+        imageView.image = image
+        imageView.isHidden = image == nil
+        label.isHidden = image != nil
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

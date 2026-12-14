@@ -22,6 +22,7 @@ enum GroupPersonalCopy {
         var allocations = 0
         var cards = 0
         var wallets = 0
+        var categories = 0
     }
 
     enum Failure: Error {
@@ -106,6 +107,8 @@ enum GroupPersonalCopy {
                                skipping: "g.month_date = s.month_date")
         let allocations = try copy("BudgetAllocations", groupId: groupId, account: account, db: db,
                                    includingDeleted: true, skipping: "g.month_date = s.month_date AND g.category_key = s.category_key")
+        // The custom categories the copies use come too, as the group's own (personal rows stay).
+        let categories = try GroupCategoryCopies.ensure(groupId: groupId, account: account, db: db)
 
         let maps: [String: [Int: Int]] = [
             "CreditCards": cards, "CreditCardStatements": statements,
@@ -143,7 +146,7 @@ enum GroupPersonalCopy {
         }
         return Summary(transactions: live("Transactions", transactions), budgets: live("Budgets", budgets),
                        allocations: live("BudgetAllocations", allocations), cards: live("CreditCards", cards),
-                       wallets: live("Wallets", wallets))
+                       wallets: live("Wallets", wallets), categories: categories)
     }
 
     /// The wallet rows name each other by uuid: point every copy at the copies, or at nothing. A

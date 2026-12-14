@@ -266,6 +266,18 @@ final class GroupSyncController {
             me.deviceIds.insert(db.syncDeviceId)
             restamped = GroupSpaceStore.saveMember(me, groupId: groupId, db: db, account: account) || restamped
         }
+        // Group rows that point at this login's personal custom categories get a group copy, so
+        // every member sees the name. Only after the first full pull (the copy uuid is fixed).
+        if store.firstPullDone {
+            do {
+                if try GroupCategoryCopies.ensure(groupId: groupId, account: account, db: db) > 0 {
+                    restamped = true
+                    Self.afterApply([SyncRowKey(table: "categories", id: "")], db: db)
+                }
+            } catch {
+                logWarning("[Groups] Category copies not added: \(error)")
+            }
+        }
         if guarded.needsRepull {
             // Phones became known in this pull: read the zone again so their changes are judged anew.
             db.runStatement("DELETE FROM SyncState WHERE key = ?;",
@@ -320,6 +332,11 @@ final class GroupSyncController {
         }
         let tables = Set(changed.map(\.table))
         DispatchQueue.main.async {
+            if tables.contains("categories") {
+                // The group's categories changed: names and pickers read them again.
+                CategoryCatalog.shared.reload()
+                NotificationCenter.default.post(name: .categoriesDidChange, object: nil)
+            }
             let repo = TransactionRepository(db: db)
             for id in ids { repo.reconcileNotifications(forLocalId: id) }
             if !txUuids.isEmpty { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }

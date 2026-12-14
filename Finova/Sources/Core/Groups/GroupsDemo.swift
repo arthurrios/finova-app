@@ -47,7 +47,7 @@ enum GroupsDemo {
     static let viagemId = "demo-viagem"
     static let familiaId = "demo-familia"
 
-    private static let seedVersion = 2
+    private static let seedVersion = 4
     private static func seedKey(_ account: String) -> String { "groupsDemo.seedVersion:\(account)" }
     private static let queue = DispatchQueue(label: "com.finova.groups-demo", qos: .userInitiated)
 
@@ -215,6 +215,48 @@ enum GroupsDemo {
                 """, [person.uid, person.uid, casaId] + titles)
         }
         TransactionRepository.invalidateCache()
+        try GroupSyncController.shared.run(target, account: account)
+        try seedCasaHistory(target: target, account: account)
+    }
+
+    /// Ana adds a vet bill on her phone with a category of her own ("Pets", made in the group),
+    /// Pedro fixes the amount the next day, and Ana renames it today. This phone pulls it all
+    /// through the real guarded sync: the details show who added it and who changed what.
+    private static func seedCasaHistory(target: GroupZoneTarget, account: String) throws {
+        let phone = try ScratchPhone(person: ana)
+        defer { phone.remove() }
+        let petsKey = "custom_demo-pets"
+        phone.db.runStatement("""
+            INSERT INTO Categories (key, uuid, is_builtin, name, name_language, icon_asset, color_index, sort_order,
+                                    user_id, shared_group_id, created_by_uid)
+            VALUES (?, 'demo-pets-casa', 0, 'Pets', ?, 'lucide_iconDog', 4, 90, ?, ?, ?);
+            """, [petsKey, isPortuguese ? "pt-BR" : "en", ana.uid, casaId, ana.uid])
+        let made = Date().addingTimeInterval(-2 * 86_400)
+        phone.addTransaction(groupId: casaId, title: text("Vet", "Veterinário"), category: TransactionCategory(key: petsKey),
+                             amount: minor(180), date: made)
+        guard let vet = phone.db.queryRows("SELECT uuid FROM Transactions WHERE category = ?;", [petsKey])
+            .first?["uuid"] as? String else { throw SyncStoreError.writeFailed("demo vet") }
+        func at(_ date: Date, _ person: Person) -> HybridLogicalClock {
+            HybridLogicalClock(millis: Int64(date.timeIntervalSince1970 * 1000), counter: 0, device: person.device)
+        }
+        // Made two days ago (the scratch phone stamps "now").
+        let added = phone.dirtyChanges(groupId: casaId).map { change in
+            SyncChange(table: change.table, id: change.id, values: change.values,
+                       clocks: change.clocks.mapValues { _ in at(made, ana) }, schema: change.schema)
+        }
+        let zone = backend.zone(target.zoneID)
+        zone.push(added, saver: ana.cloudId)
+        // This phone pulls after each step, as a real phone would: a change to a row it has not
+        // seen yet would be judged as a new row made by the wrong person.
+        try GroupSyncController.shared.run(target, account: account)
+        let fixed = Date().addingTimeInterval(-86_400)
+        zone.push([SyncChange(table: "transactions", id: vet, values: ["amount": .int(Int64(minor(214.5)))],
+                              clocks: ["amount": at(fixed, pedro)], schema: 1)], saver: pedro.cloudId)
+        try GroupSyncController.shared.run(target, account: account)
+        let renamed = Date().addingTimeInterval(-2 * 3_600)
+        zone.push([SyncChange(table: "transactions", id: vet,
+                              values: ["title": .text(text("Vet + vaccine", "Veterinário + vacina"))],
+                              clocks: ["title": at(renamed, ana)], schema: 1)], saver: ana.cloudId)
         try GroupSyncController.shared.run(target, account: account)
     }
 

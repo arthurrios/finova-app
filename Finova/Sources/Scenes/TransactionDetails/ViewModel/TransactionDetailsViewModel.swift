@@ -91,6 +91,22 @@ final class TransactionDetailsViewModel {
     }
   }
 
+  // MARK: - Family groups
+
+  /// Who added this row and who changed what since. Nil for a personal row.
+  func groupHistory(db: DBHelper = .shared) -> GroupRowHistory? {
+    let me = UIDUserDefaultsManager.shared.currentUserUID
+    if walletCurrency != nil {
+      guard let entry = walletEntry else { return nil }
+      return GroupRowHistoryReader.load(table: "wallet_entries", localTable: "WalletEntries", uuid: entry.uuid,
+                                        me: me, db: db)
+    }
+    guard let id = transaction.id,
+          let uuid = db.queryRows("SELECT uuid FROM Transactions WHERE id = ?;", [id]).first?["uuid"] as? String
+    else { return nil }
+    return GroupRowHistoryReader.load(table: "transactions", localTable: "Transactions", uuid: uuid, me: me, db: db)
+  }
+
   func getFormattedAmount() -> String {
     return transaction.amount.currencyString(in: walletCurrency)
   }
