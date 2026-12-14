@@ -91,7 +91,8 @@ final class GroupsListViewController: UITableViewController {
             content.textProperties.font = Fonts.textSMBold.font
             content.textProperties.color = Colors.gray700
             let role = group.isOwner(account ?? "") ? "groups.role.owner".localized : "groups.role.member".localized
-            content.secondaryText = SpaceSwitcherViewController.subtitle(memberCount: group.activeMembers.count) + " · " + role
+            content.secondaryText = SpaceSwitcherViewController.subtitle(memberCount: group.activeMembers.count,
+                                                                           place: GroupText.placeLabel(groupId: group.id)) + " · " + role
             content.secondaryTextProperties.font = Fonts.textXS.font
             content.secondaryTextProperties.color = Colors.gray500
             content.image = UIImage(systemName: "person.3.fill")

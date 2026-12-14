@@ -57,17 +57,18 @@ final class SpaceSwitcherViewController: UITableViewController {
         guard let account else { return rows }
         for group in GroupSpaceStore.allGroups(db: db) where group.activeMember(account) != nil {
             rows.append(Row(space: .group(group.id), title: group.name,
-                            subtitle: subtitle(memberCount: group.activeMembers.count, groupId: group.id)))
+                            subtitle: subtitle(memberCount: group.activeMembers.count,
+                                              place: GroupText.placeLabel(groupId: group.id, account: account, db: db))))
         }
         return rows
     }
 
     /// "3 members · iCloud" or "3 members · Google Drive".
-    static func subtitle(memberCount: Int, groupId: String? = nil) -> String {
+    static func subtitle(memberCount: Int, place: String?) -> String {
         let members = memberCount == 1
             ? "groups.switcher.members.one".localized
             : String(format: "groups.switcher.members.other".localized, memberCount)
-        return members + " · " + (groupId.map { GroupText.placeLabel(groupId: $0) } ?? "groups.switcher.icloud".localized)
+        return place.map { members + " · " + $0 } ?? members
     }
 
     /// The name the Dashboard title shows for the active space.

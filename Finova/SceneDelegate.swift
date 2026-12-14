@@ -12,6 +12,7 @@ import UIKit
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
   var window: UIWindow?
+  private var pastedInviteObserver: NSObjectProtocol?
   var flowController: AppFlowController?
 
   func scene(
@@ -41,10 +42,15 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     if let metadata = connectionOptions.cloudKitShareMetadata {
       acceptGroupInvite(metadata)
     }
-    // A Drive invite link pasted into the Nituva Sync test panel.
-    NotificationCenter.default.addObserver(forName: .driveGroupInviteOpened, object: nil, queue: .main) { [weak self] note in
-      guard let url = note.object as? URL, let invite = DriveGroupInvite(url: url) else { return }
-      self?.acceptDriveGroupInvite(invite)
+    // A Drive invite link pasted into the Nituva Sync test panel. One observer per scene, removed
+    // when the scene goes, so one link opens one Join screen.
+    if let pastedInviteObserver { NotificationCenter.default.removeObserver(pastedInviteObserver) }
+    pastedInviteObserver = NotificationCenter.default.addObserver(
+      forName: .driveGroupInviteOpened, object: nil, queue: .main
+    ) { [weak self] note in
+      guard let self, self.window?.windowScene?.activationState == .foregroundActive,
+            let url = note.object as? URL, let invite = DriveGroupInvite(url: url) else { return }
+      self.acceptDriveGroupInvite(invite)
     }
     // A Google Drive group invite link that launched the app.
     if let url = connectionOptions.urlContexts.first?.url ?? connectionOptions.userActivities.first?.webpageURL,
@@ -121,6 +127,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   }
 
   func sceneDidDisconnect(_ scene: UIScene) {
+    if let pastedInviteObserver { NotificationCenter.default.removeObserver(pastedInviteObserver) }
+    pastedInviteObserver = nil
     // Called as the scene is being released by the system.
     // This occurs shortly after the scene enters the background, or when its session is discarded.
     // Release any resources associated with this scene that can be re-created the next time the scene connects.

@@ -29,14 +29,15 @@ enum GroupText {
         }
     }
 
-    /// A member's display name. Deleted accounts carry the "Former member" key as their name.
     /// "iCloud" or "Google Drive": where this group lives, from this login's zone of it.
-    static func placeLabel(groupId: String, db: DBHelper = .shared) -> String {
-        let place = ActiveSpace.shared.currentAccount
-            .flatMap { GroupLocalStore.zone(groupId: groupId, account: $0, db: db)?.place } ?? .icloud
-        return place == .drive ? "groups.switcher.drive".localized : "groups.switcher.icloud".localized
+    /// Nil when this device has no zone for it yet: no guess is shown.
+    static func placeLabel(groupId: String, account: String? = ActiveSpace.shared.currentAccount,
+                           db: DBHelper = .shared) -> String? {
+        guard let account, let zone = GroupLocalStore.zone(groupId: groupId, account: account, db: db) else { return nil }
+        return zone.place == .drive ? "groups.switcher.drive".localized : "groups.switcher.icloud".localized
     }
 
+    /// A member's display name. Deleted accounts carry the "Former member" key as their name.
     static func displayName(_ member: GroupMember) -> String {
         if member.name == GroupMember.formerMemberKey || member.name.isEmpty { return "groups.member.former".localized }
         return member.name
@@ -153,7 +154,8 @@ final class GroupDetailsViewModel {
     var subtitle: String {
         guard let group else { return "" }
         let owner = isOwner ? "groups.details.you".localized : GroupText.ownerName(of: group)
-        return "groups.details.subtitle".localized(owner, group.currency) + " · " + GroupText.placeLabel(groupId: group.id)
+        let base = "groups.details.subtitle".localized(owner, group.currency)
+        return GroupText.placeLabel(groupId: group.id).map { base + " · " + $0 } ?? base
     }
 
     /// Active members (owner first, then by join date), then former members, greyed.

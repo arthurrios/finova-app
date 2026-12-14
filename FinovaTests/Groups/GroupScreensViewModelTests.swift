@@ -415,4 +415,18 @@ private final class ScreensFakeBackend: GroupCloudBackend {
     func ownGroupZoneIDs() throws -> [CKRecordZone.ID] { [] }
     func ensureSharedSubscription() throws {}
     var container: CKContainer { fatalError("not used") }
+
+}
+
+extension GroupScreensViewModelTests {
+    /// 2026-12-14: a Drive group said "iCloud" (the label was fixed text).
+    func testThePlaceLabelFollowsTheGroupZone() {
+        let db = DBHelper(path: FileManager.default.temporaryDirectory.appendingPathComponent("place-\(UUID().uuidString).sqlite"), syncDeviceId: "0000abcd")
+        GroupLocalStore.registerZone(.drive(groupId: "G-DRIVE", folderId: "F1", ownerCloudId: nil), account: "acct", db: db)
+        GroupLocalStore.registerZone(GroupZoneTarget(groupId: "G-ICLOUD", zoneOwner: "__defaultOwner__"), account: "acct", db: db)
+        XCTAssertEqual(GroupText.placeLabel(groupId: "G-DRIVE", account: "acct", db: db), "groups.switcher.drive".localized)
+        XCTAssertEqual(GroupText.placeLabel(groupId: "G-ICLOUD", account: "acct", db: db), "groups.switcher.icloud".localized)
+        XCTAssertNil(GroupText.placeLabel(groupId: "G-NONE", account: "acct", db: db), "no zone: no guess")
+        XCTAssertFalse(SpaceSwitcherViewController.subtitle(memberCount: 2, place: nil).contains("·"))
+    }
 }
