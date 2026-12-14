@@ -23,9 +23,11 @@ import java.time.ZoneOffset
  *
  * Months need no zone: an iOS anchor is midnight on the 1st in some zone between UTC−12 and UTC+14,
  * so 14 hours later it is inside its own month in UTC (iOS `DeterministicIdentity.monthKey`).
- * Days do need one: an iOS date is a full time stamp. Android reads it in the phone's zone and
- * writes local noon (the same day in every zone less than 12 hours away). Known risk of plan A: two phones in different zones can show a row made late in
- * the evening on different days.
+ * Days do need one: an iOS date is a full time stamp. Android reads it in the phone's zone, as an
+ * iPhone in that zone would. A day made on Android is sent as local noon. A date or month that came
+ * from another device and was not changed here is sent back exactly as it came (`RoomSyncStore`,
+ * `SyncWireOriginals`), so Android never moves the iPhone's date. What stays: two phones in
+ * different zones can SHOW a late-evening row on different days, the same as two iPhones today.
  */
 object WireValues {
     enum class Kind { DAY, MONTH, MILLIS, BOOL, LINK, PLAIN }
