@@ -62,7 +62,9 @@ export function JoinInvite() {
   const [state, setState] = useState<State>({ kind: 'wait' });
 
   useEffect(() => {
-    const l = navigator.language?.toLowerCase().startsWith('pt') ? 'pt' : 'en';
+    // One language for the whole page: ?lang=pt|en if given, else the browser's language.
+    const asked = new URLSearchParams(window.location.search).get('lang');
+    const l = asked === 'pt' || asked === 'en' ? asked : navigator.language?.toLowerCase().startsWith('pt') ? 'pt' : 'en';
     setLang(l);
     document.documentElement.lang = l === 'pt' ? 'pt-BR' : 'en';
     const update = () => setState(read(window.location.hash));
@@ -77,6 +79,7 @@ export function JoinInvite() {
 
   return (
     <main className="nf join">
+      {state.kind !== 'wait' && <title>{lang === 'pt' ? 'Convite para um grupo · Nituva' : 'Group invite · Nituva'}</title>}
       <MeshGradient {...NIGHT} speed={0.5} />
       <div className="wrap nf-inner" style={{ visibility: state.kind === 'wait' ? 'hidden' : 'visible' }}>
         <a className="wordmark nf-logo" href={`/${lang}`} aria-label="Nituva" rel="noreferrer"><Logo tile /></a>
