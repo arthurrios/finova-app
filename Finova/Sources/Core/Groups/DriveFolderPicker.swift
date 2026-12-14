@@ -80,7 +80,7 @@ struct DrivePickerRequest: Equatable {
             URLQueryItem(name: "client_id", value: clientId),
             URLQueryItem(name: "redirect_uri", value: redirectURI),
             URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "scope", value: DriveRESTClient.groupScope),
+            URLQueryItem(name: "scope", value: "https://www.googleapis.com/auth/drive.file"), // the Picker takes only this
             URLQueryItem(name: "prompt", value: "consent"),
             URLQueryItem(name: "trigger_onepick", value: "true"),
             URLQueryItem(name: "allow_folder_selection", value: "true"),

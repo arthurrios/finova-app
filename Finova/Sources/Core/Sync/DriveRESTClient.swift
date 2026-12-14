@@ -21,7 +21,10 @@ enum DriveLocation: Equatable {
 final class DriveRESTClient: DriveAPI, @unchecked Sendable {
     static let scope = "https://www.googleapis.com/auth/drive.appdata"
     /// Family groups on Drive: only files and folders this app made or the user picked.
-    static let groupScope = "https://www.googleapis.com/auth/drive.file"
+    /// Full Drive (Arthur chose A, 2026-12-14). With `drive.file` a member saw only the files its
+    /// own login made in the shared folder, never the owner's, so a join never finished. Google
+    /// calls this scope "restricted": a public release needs Google's yearly security review.
+    static let groupScope = "https://www.googleapis.com/auth/drive"
     let location: DriveLocation
     /// The whole wait for "slow down" answers in one sync run.
     static let defaultWaitBudget: TimeInterval = 300
