@@ -484,7 +484,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
   },
 
   // HIDDEN PREVIEW (Arthur, 2026-12-12). Family groups are not in the app yet: iPhone/iPad (iCloud) first,
-  // Android (Google Drive) later. Facts from docs/family-groups-plan.md and Arthur's picks of 2026-12-10/11.
+  // Android later; iPhone groups work on iCloud or Google Drive. Facts from docs/family-groups-plan.md and Arthur's picks of 2026-12-10/11.
   groups: {
     pt: {
       kicker: 'Grupos da família',
@@ -512,7 +512,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
           'Só quem cria o grupo paga. Quem entra não paga nada',
           'Você escolhe o acesso de cada pessoa: Só ver, Membro padrão ou Acesso total',
           'Seus lançamentos pessoais só entram no grupo se você quiser',
-          'Primeiro no iPhone e no iPad, pelo iCloud. Android depois, pelo Google Drive',
+          'Primeiro no iPhone e no iPad, pelo iCloud ou pelo Google Drive. Android depois',
         ],
       },
       closing: 'allocations',
@@ -543,7 +543,7 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
           'Only the person who makes the group pays. People who join pay nothing',
           'You choose each person’s access: View only, Member default or Full access',
           'Your personal entries go into the group only if you want',
-          'First on iPhone and iPad, through iCloud. Android later, through Google Drive',
+          'First on iPhone and iPad, through iCloud or Google Drive. Android later',
         ],
       },
       closing: 'allocations',
