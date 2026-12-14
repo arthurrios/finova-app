@@ -75,6 +75,7 @@ private final class SyncTestPanelViewController: UIViewController, UITextFieldDe
     private let summaryLabel = UILabel()
     private let resultLabel = UILabel()
     private let commandField = UITextField()
+    private let scroll = UIScrollView()
 
     private let quickCommands = ["enable", "sync-now", "report", "dump", "cloud-dump", "confirm-deletes",
                                  "pause", "resume", "disable", "seed-demo", "wipe-local",
@@ -105,6 +106,14 @@ private final class SyncTestPanelViewController: UIViewController, UITextFieldDe
         commandField.returnKeyType = .go
         commandField.delegate = self
         commandField.accessibilityIdentifier = "syncTestCommand"
+        // A bar above the keyboard with a button that closes the keyboard.
+        let bar = UIToolbar()
+        bar.items = [UIBarButtonItem(systemItem: .flexibleSpace),
+                     UIBarButtonItem(title: "Hide keyboard", primaryAction: UIAction { [weak self] _ in
+                         self?.view.endEditing(true)
+                     })]
+        bar.sizeToFit()
+        commandField.inputAccessoryView = bar
 
         let grid = UIStackView()
         grid.axis = .vertical
@@ -136,14 +145,17 @@ private final class SyncTestPanelViewController: UIViewController, UITextFieldDe
         stack.axis = .vertical
         stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
-        let scroll = UIScrollView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.keyboardDismissMode = .interactive
+        // A tap on the panel outside the field also closes the keyboard.
+        let tap = UITapGestureRecognizer(target: self, action: #selector(hideKeyboard))
+        tap.cancelsTouchesInView = false
+        scroll.addGestureRecognizer(tap)
         view.addSubview(scroll)
         scroll.addSubview(stack)
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 16),
@@ -170,11 +182,22 @@ private final class SyncTestPanelViewController: UIViewController, UITextFieldDe
         SyncController.shared.perform(command: command) { [weak self] ok, message in
             self?.resultLabel.text = "\(command): \(ok ? "OK" : "FAILED") — \(message)"
             self?.refresh()
+            self?.showResult()
         }
     }
 
     private func refresh() {
         SyncController.shared.summary { [weak self] text in self?.summaryLabel.text = text }
+    }
+
+    /// Scrolls so the result is in view (above the keyboard when it is open).
+    private func showResult() {
+        view.layoutIfNeeded()
+        scroll.scrollRectToVisible(resultLabel.convert(resultLabel.bounds, to: scroll), animated: true)
+    }
+
+    @objc private func hideKeyboard() {
+        view.endEditing(true)
     }
 
     @objc private func close() {
