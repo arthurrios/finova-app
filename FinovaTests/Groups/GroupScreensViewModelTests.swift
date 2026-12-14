@@ -429,4 +429,11 @@ extension GroupScreensViewModelTests {
         XCTAssertNil(GroupText.placeLabel(groupId: "G-NONE", account: "acct", db: db), "no zone: no guess")
         XCTAssertFalse(SpaceSwitcherViewController.subtitle(memberCount: 2, place: nil).contains("·"))
     }
+
+    /// 2026-12-14: a Drive group delete without Drive access said "Check iCloud".
+    func testDriveErrorsNameGoogleDriveNotICloud() {
+        XCTAssertEqual(GroupsUI.message(for: DriveSyncError.notConnected), "groups.error.driveAccess".localized)
+        XCTAssertEqual(GroupsUI.message(for: DriveSyncError.http(500, "x")), "groups.error.drive".localized)
+        XCTAssertFalse("groups.error.drive".localized.contains("iCloud"))
+    }
 }

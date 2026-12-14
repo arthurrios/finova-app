@@ -470,6 +470,19 @@ final class GroupDetailsViewController: UITableViewController {
     }
 
     private func run(_ work: @escaping (GroupDetailsViewModel) async throws -> Void) {
+        // A Drive group needs Nituva's Drive access on this device first (asked again after the
+        // access changed to full Drive, 2026-12-14).
+        if GroupLocalStore.zone(groupId: viewModel.groupId, account: viewModel.account, db: .shared)?.isDrive == true,
+           !DriveRESTClient.groupsConnected {
+            DriveRESTClient.connectGroups(presenting: self) { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .success: self.run(work)
+                case .failure(let error): GroupsUI.showError(error, from: self)
+                }
+            }
+            return
+        }
         busy = true
         let spinner = UIActivityIndicatorView(style: .medium)
         spinner.startAnimating()

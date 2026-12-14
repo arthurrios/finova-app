@@ -34722,6 +34722,42 @@
         }
       }
     },
+    "groups.error.drive": {
+      "comment": "Family groups: a Google Drive group action failed",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not finish. Check your connection and Google Drive, then try again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível concluir. Verifique sua conexão e o Google Drive e tente de novo."
+          }
+        }
+      }
+    },
+    "groups.error.driveAccess": {
+      "comment": "Family groups: Google Drive access missing or a box left unchecked",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva needs access to your Google Drive for this group. Try again and check every box on Google's screen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Nituva precisa de acesso ao seu Google Drive para este grupo. Tente de novo e marque todas as opções na tela do Google."
+          }
+        }
+      }
+    },
     "groups.error.generic": {
       "extractionState": "manual",
       "localizations": {

@@ -48,6 +48,10 @@ enum GroupsUI {
     /// A readable sentence for a failed group action.
     static func message(for error: Error) -> String {
         if let denied = error as? GroupWriteDenied { return denied.localizedDescription }
+        if let drive = error as? DriveSyncError {
+            if case .notConnected = drive { return "groups.error.driveAccess".localized }
+            return "groups.error.drive".localized
+        }
         guard let error = error as? GroupServiceError else { return "groups.error.generic".localized }
         switch error {
         case .notAllowed(let denial): return GroupLockedAction.message(for: denial, action: .rename, group: nil)
@@ -60,7 +64,7 @@ enum GroupsUI {
 
     static func showError(_ error: Error, from presenter: UIViewController) {
         logError("[Groups] Screen action failed: \(error)")
-        #if DEBUG
+        #if DEBUG || SYNCTEST
         // Test builds keep the last screen error where a test can copy it off the phone.
         if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
             .appendingPathComponent("sync-debug") {
