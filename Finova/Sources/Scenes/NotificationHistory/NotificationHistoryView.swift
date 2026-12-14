@@ -440,7 +440,8 @@ final class NotificationHistoryCell: UITableViewCell {
     ).size
 
     // Show expand button only if text would be truncated (wider than available space)
-    let wouldBeTruncated = textSize.width > availableWidth
+    // A body with more lines (a group summary with its sublist) is always cut at one line.
+    let wouldBeTruncated = textSize.width > availableWidth || currentBodyText.contains("\n")
     expandButton.isHidden = !wouldBeTruncated && !isExpanded
   }
 

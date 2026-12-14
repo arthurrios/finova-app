@@ -66,6 +66,8 @@ final class UserNotificationGroupActivityPoster: GroupActivityPosting {
         let content = UNMutableNotificationContent()
         content.body = body
         content.sound = detail ? nil : .default
+        // A line under a summary goes quietly into the stack: no banner, no screen wake.
+        if detail { content.interruptionLevel = .passive }
         content.categoryIdentifier = GroupActivityNotifier.categoryIdentifier
         content.threadIdentifier = groupId
         var info: [String: Any] = [GroupActivityNotifier.groupIdKey: groupId,
