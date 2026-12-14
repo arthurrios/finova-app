@@ -20,6 +20,12 @@
 	<array>
 		<string>iCloud.com.arthurrios.FinanceApp.sync</string>
 	</array>
+	<!-- iOS 26 share sheets invite with one-time links; changing that share (View only, remove a
+	     member) needs this, or CloudKit answers "Invalid Arguments" (seen 2026-12-14). -->
+	<key>com.apple.developer.icloud-extended-share-access</key>
+	<array>
+		<string>InProcessOneTimeLinks</string>
+	</array>
 	<key>com.apple.developer.icloud-services</key>
 	<array>
 		<string>CloudKit</string>
