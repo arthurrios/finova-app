@@ -203,6 +203,23 @@ final class SyncFieldClocksTests: XCTestCase {
         }
     }
 
+    /// 2026-12-14: every local change starts a sync, whatever wrote it; an inbound apply never does.
+    func testALocalEditSignalsAndAnInboundApplyDoesNot() {
+        var signals = 0
+        DBHelper.onLocalEdit = { helper in if helper === self.db { signals += 1 } }
+        defer { DBHelper.onLocalEdit = nil }
+        insertTransaction(uuid: "TX-SIG")
+        XCTAssertGreaterThan(signals, 0, "a local insert signals")
+        signals = 0
+        db.runStatement("UPDATE Transactions SET title = 'edited' WHERE uuid = 'TX-SIG';", [])
+        XCTAssertGreaterThan(signals, 0, "a local edit signals")
+        signals = 0
+        setApplying(true)
+        db.runStatement("UPDATE Transactions SET title = 'from the cloud' WHERE uuid = 'TX-SIG';", [])
+        setApplying(false)
+        XCTAssertEqual(signals, 0, "an inbound apply does not")
+    }
+
     func testReopenRestampsDeviceAndClearsApplyingAndKeepsTriggers() {
         insertTransaction(uuid: "TX-9")
         setApplying(true)

@@ -223,11 +223,16 @@ final class SyncController {
         poll.resume()
         pollTimer = poll
 
+        // Any local change (a stamped clock, from any screen or service) starts a run soon.
+        DBHelper.onLocalEdit = { [weak self] helper in
+            guard helper === DBHelper.shared else { return }
+            self?.noteLocalEdit()
+        }
         for name: Notification.Name in [.transactionDataChanged, .budgetDataChanged, .creditCardDataChanged,
                      .walletDataChanged, .allocationDataChanged] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
                 guard let self, Date() > self.applyingUntil else { return }
-                self.requestSync(reason: "local edit", delay: 3)
+                self.requestSync(reason: "local edit", delay: 1)
             }
         }
         // Back in front: SceneDelegate.sceneDidBecomeActive asks for a run.
@@ -333,6 +338,24 @@ final class SyncController {
         queue.async { [weak self] in self?.loginGate.close() }
     }
 
+    /// One signal per burst: a bulk change (an import, a series) stamps hundreds of rows.
+    private let localEditLock = NSLock()
+    private var lastLocalEditSignal = Date.distantPast
+    /// Thread key set while a run works: a run's own local writes never start another run.
+    private static let runThreadKey = "nituva.sync.running"
+
+    /// A local edit stamped a clock (DBHelper's hook, any thread). Starts a run about 1 s later.
+    private func noteLocalEdit() {
+        if Thread.current.threadDictionary[Self.runThreadKey] != nil { return }
+        let now = Date()
+        let send = localEditLock.withLock { () -> Bool in
+            guard now.timeIntervalSince(lastLocalEditSignal) > 0.3 else { return false }
+            lastLocalEditSignal = now
+            return true
+        }
+        if send { requestSync(reason: "local edit", delay: 1) }
+    }
+
     func requestSync(reason: String, delay: TimeInterval = 1) {
         queue.async { [weak self] in
             guard let self, self.isEnabled || self.groupsRunAlone else { return }
@@ -430,6 +453,8 @@ final class SyncController {
     private func runNow(reason: String) -> SyncBackgroundOutcome {
         let title = "Nituva sync · " + places.map(\.displayName).joined(separator: " + ")
         return backgroundRunner.protect(title: title, userStarted: Self.userStartedReasons.contains(reason)) {
+            Thread.current.threadDictionary[Self.runThreadKey] = true
+            defer { Thread.current.threadDictionary[Self.runThreadKey] = nil }
             lastOutcome = SyncBackgroundOutcome()
             runOnce(reason: reason)
             return lastOutcome

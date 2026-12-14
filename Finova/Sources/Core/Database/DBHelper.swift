@@ -163,6 +163,23 @@ class DBHelper {
         // Both are safe on an existing database file.
         sqlite3_exec(db, "PRAGMA journal_mode=WAL;", nil, nil, nil)
         sqlite3_exec(db, "PRAGMA synchronous=NORMAL;", nil, nil, nil)
+        watchLocalEdits()
+    }
+
+    // MARK: - Local edits start a sync
+
+    /// Called (on the writing thread, inside SQLite) after a local edit stamped a sync clock.
+    /// Must be cheap and must not touch the database. Set by `SyncController.start`.
+    static var onLocalEdit: ((DBHelper) -> Void)?
+
+    /// The local-edit triggers bump `SyncLocalEdit` (`SyncFieldClocks.localEditSQL`); this hook sees it.
+    private func watchLocalEdits() {
+        guard let db else { return }
+        sqlite3_update_hook(db, { context, _, _, table, _ in
+            guard let context, let table, strcmp(table, "SyncLocalEdit") == 0 else { return }
+            let helper = Unmanaged<DBHelper>.fromOpaque(context).takeUnretainedValue()
+            DBHelper.onLocalEdit?(helper)
+        }, Unmanaged.passUnretained(self).toOpaque())
     }
 
     /// Runs `work` inside a single SQLite transaction so a batch of inserts/updates commits once

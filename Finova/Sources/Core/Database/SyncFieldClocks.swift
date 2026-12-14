@@ -139,6 +139,8 @@ enum SyncFieldClocks {
             key TEXT PRIMARY KEY NOT NULL,
             value TEXT
         );
+        CREATE TABLE IF NOT EXISTS SyncLocalEdit (id INTEGER PRIMARY KEY CHECK (id = 1), n INTEGER NOT NULL DEFAULT 0);
+        INSERT OR IGNORE INTO SyncLocalEdit (id) VALUES (1);
         CREATE TABLE IF NOT EXISTS SyncSettings (
             uuid TEXT PRIMARY KEY NOT NULL,
             user_id TEXT NOT NULL,
@@ -164,6 +166,13 @@ enum SyncFieldClocks {
                            ELSE counter + 1 END
          WHERE id = 1;
         """
+
+    /// Every local stamp also bumps this one-row table. `DBHelper` watches it (sqlite3_update_hook)
+    /// and starts a sync a moment later, whatever screen or service made the change (2026-12-14:
+    /// edits waited for the 30 s check, because many write paths post no change notification).
+    /// Inbound applies (`applying = 1`) never fire these triggers, so they never start a run.
+    static let localEditTable = "SyncLocalEdit"
+    static let localEditSQL = "UPDATE SyncLocalEdit SET n = n + 1 WHERE id = 1;"
 
     static let clockSQL =
         "(SELECT printf('%016d-%04x-%s', last_ms, counter, device) FROM SyncClock WHERE id = 1)"
@@ -220,12 +229,14 @@ enum SyncFieldClocks {
             WHEN \(notApplying) AND NEW.uuid IS NOT NULL
             BEGIN
             \(tickSQL)
+            \(localEditSQL)
             \(stampSQL(table: table.wire, uuid: "NEW.uuid", field: allFieldsMarker))
             END;
             CREATE TRIGGER \(names[1]) AFTER UPDATE OF uuid ON \(table.local)
             WHEN \(notApplying) AND NEW.uuid IS NOT NULL AND OLD.uuid IS NOT NEW.uuid
             BEGIN
             \(tickSQL)
+            \(localEditSQL)
             \(stampSQL(table: table.wire, uuid: "NEW.uuid", field: allFieldsMarker))
             \(oldIdentitySQL(for: table))
             END;
@@ -233,12 +244,14 @@ enum SyncFieldClocks {
             WHEN \(notApplying) AND NEW.uuid IS NOT NULL AND OLD.uuid IS NEW.uuid AND (\(anyChanged))
             BEGIN
             \(tickSQL)
+            \(localEditSQL)
             \(perField)
             END;
             CREATE TRIGGER \(names[3]) AFTER DELETE ON \(table.local)
             WHEN \(notApplying) AND OLD.uuid IS NOT NULL
             BEGIN
             \(tickSQL)
+            \(localEditSQL)
             \(stampSQL(table: table.wire, uuid: "OLD.uuid", field: deletedField))
             END;
             """
