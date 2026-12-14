@@ -31,6 +31,42 @@ protocol GroupCloudBackend: AnyObject {
     /// A silent push when anything in the shared database changes (members' devices).
     func ensureSharedSubscription() throws
     var container: CKContainer { get }
+    /// Owner: adds an iCloud user (by their record name in the sync container) to the zone-wide
+    /// share of an owned group zone, read-only or read-write. Moving a Drive group to iCloud.
+    func addShareParticipant(userRecordName: String, readOnly: Bool, zoneID: CKRecordZone.ID) throws
+    /// A participant: accepts the share behind an iCloud share URL. Fails until the owner added
+    /// this user (`isNotAParticipantYet`). Returns the group zone the share opens.
+    func acceptShare(url: URL) throws -> CKRecordZone.ID
+    /// Owner: the URL of the zone-wide share of an owned group zone, made if missing (no one is
+    /// added to it).
+    func groupShareURL(zoneID: CKRecordZone.ID, title: String) throws -> URL
+}
+
+extension GroupCloudBackend {
+    func addShareParticipant(userRecordName: String, readOnly: Bool, zoneID: CKRecordZone.ID) throws {
+        throw GroupServiceError.noShare
+    }
+
+    func acceptShare(url: URL) throws -> CKRecordZone.ID { throw GroupServiceError.noShare }
+
+    func groupShareURL(zoneID: CKRecordZone.ID, title: String) throws -> URL {
+        let share = try fetchShare(zoneID: zoneID, scope: .private) ?? {
+            let share = CKShare(recordZoneID: zoneID)
+            share[CKShare.SystemFieldKey.title] = title
+            share.publicPermission = .none
+            return share
+        }()
+        if let url = share.url { return url }
+        guard let url = try saveShare(share, scope: .private).url else { throw GroupServiceError.noShare }
+        return url
+    }
+}
+
+extension CKError {
+    /// The share is not open to this user yet (the owner's phone has not added them).
+    var isNotAParticipantYet: Bool {
+        [.participantMayNeedVerification, .permissionFailure, .unknownItem, .notAuthenticated].contains(code)
+    }
 }
 
 enum GroupCloudWait {
@@ -120,6 +156,29 @@ final class CloudKitGroupBackend: GroupCloudBackend, @unchecked Sendable {
     func accept(_ metadata: CKShare.Metadata) throws {
         let container = self.container
         _ = try GroupCloudWait.run { try await container.accept(metadata) }
+    }
+
+    func addShareParticipant(userRecordName: String, readOnly: Bool, zoneID: CKRecordZone.ID) throws {
+        guard let share = try fetchShare(zoneID: zoneID, scope: .private) else { throw GroupServiceError.noShare }
+        let container = self.container
+        let id = CKRecord.ID(recordName: userRecordName)
+        let participant = try GroupCloudWait.run { try await container.shareParticipant(forUserRecordID: id) }
+        let permission: CKShare.ParticipantPermission = readOnly ? .readOnly : .readWrite
+        if let existing = share.participants.first(where: { $0.userIdentity.userRecordID?.recordName == userRecordName }) {
+            guard existing.permission != permission else { return }
+            existing.permission = permission
+        } else {
+            participant.permission = permission
+            share.addParticipant(participant)
+        }
+        try saveShare(share, scope: .private)
+    }
+
+    func acceptShare(url: URL) throws -> CKRecordZone.ID {
+        let container = self.container
+        let metadata = try GroupCloudWait.run { try await container.shareMetadata(for: url) }
+        try accept(metadata)
+        return metadata.share.recordID.zoneID
     }
 
     func sharedZoneIDs() throws -> [CKRecordZone.ID] {

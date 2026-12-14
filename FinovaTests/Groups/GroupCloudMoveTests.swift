@@ -177,6 +177,51 @@ private final class MoveRelay: GroupWakeRelaying {
     func registerDevice(account: Bool, groups: [RelayGroupProof]) {}
 }
 
+// MARK: - Fake iCloud accounts (zones, the share, its participants)
+
+private final class MoveICloudWorld {
+    var zoneOwners: [String: String] = [:]          // zone name -> owner's iCloud user
+    var participants: [String: [String: Bool]] = [:] // zone name -> iCloud user -> read-only
+    static func url(_ zoneName: String) -> URL { URL(string: "https://www.icloud.com/share/\(zoneName)")! }
+}
+
+private final class MoveICloudBackend: GroupCloudBackend {
+    let world: MoveICloudWorld
+    let me: String
+    init(_ world: MoveICloudWorld, me: String) { self.world = world; self.me = me }
+
+    func currentUserRecordName() throws -> String { me }
+    func createZone(_ zoneID: CKRecordZone.ID) throws { world.zoneOwners[zoneID.zoneName] = me }
+    func deleteZone(_ zoneID: CKRecordZone.ID) throws { XCTFail("a move never deletes a zone") }
+    func fetchShare(zoneID: CKRecordZone.ID, scope: CKDatabase.Scope) throws -> CKShare? { nil }
+    func saveShare(_ share: CKShare, scope: CKDatabase.Scope) throws -> CKShare { share }
+    func leaveShare(zoneID: CKRecordZone.ID) throws {}
+    func accept(_ metadata: CKShare.Metadata) throws {}
+    func sharedZoneIDs() throws -> [CKRecordZone.ID] {
+        world.zoneOwners.filter { $0.value != me && world.participants[$0.key]?[me] != nil }
+            .map { CKRecordZone.ID(zoneName: $0.key, ownerName: $0.value) }
+    }
+    func ownGroupZoneIDs() throws -> [CKRecordZone.ID] {
+        world.zoneOwners.filter { $0.value == me }.map { CKRecordZone.ID(zoneName: $0.key, ownerName: CKCurrentUserDefaultName) }
+    }
+    func ensureSharedSubscription() throws {}
+    var container: CKContainer { fatalError("not used in tests") }
+
+    func addShareParticipant(userRecordName: String, readOnly: Bool, zoneID: CKRecordZone.ID) throws {
+        world.participants[zoneID.zoneName, default: [:]][userRecordName] = readOnly
+    }
+
+    func acceptShare(url: URL) throws -> CKRecordZone.ID {
+        let zone = url.lastPathComponent
+        guard let owner = world.zoneOwners[zone], world.participants[zone]?[me] != nil else {
+            throw CKError(.participantMayNeedVerification)
+        }
+        return CKRecordZone.ID(zoneName: zone, ownerName: owner)
+    }
+
+    func groupShareURL(zoneID: CKRecordZone.ID, title: String) throws -> URL { MoveICloudWorld.url(zoneID.zoneName) }
+}
+
 // MARK: - Tests
 
 final class GroupCloudMoveTests: XCTestCase {
@@ -190,10 +235,11 @@ final class GroupCloudMoveTests: XCTestCase {
         let iCloud: MoveICloudZone
         let keys = MemoryGroupKeyStore()
         let relay = MoveRelay()
+        let icloudBackend: MoveICloudBackend?
         var backups: [String] = []
         private var seqStores: [String: MemoryDriveSeqStore] = [:]
         lazy var controller = GroupSyncController(
-            db: db, backend: nil, backup: { [unowned self] in self.backups.append($0); return true },
+            db: db, backend: icloudBackend, backup: { [unowned self] in self.backups.append($0); return true },
             cloudIdentity: { [iCloudId] in iCloudId }, driveBackend: google, keys: keys,
             driveIdentity: { [google] in google.me }, driveConnected: { true }, relay: relay,
             makeCloud: { [unowned self] target in
@@ -207,8 +253,13 @@ final class GroupCloudMoveTests: XCTestCase {
                                              backup: { [unowned self] in self.backups.append($0); return true },
                                              runGroup: { [unowned self] in try self.controller.run($0, account: $1) },
                                              pickFolder: nil)
+        lazy var icloudService = GroupCloudKitService(
+            db: db, backend: icloudBackend!, backup: { [unowned self] in self.backups.append($0); return true },
+            runGroup: { [unowned self] in try self.controller.run($0, account: $1) }, drive: { [unowned self] in self.service })
 
-        init(device: String, account: String, iCloudId: String, google: MoveDriveUser, iCloud: MoveICloudZone) {
+        init(device: String, account: String, iCloudId: String, google: MoveDriveUser, iCloud: MoveICloudZone,
+             world: MoveICloudWorld? = nil) {
+            icloudBackend = world.map { MoveICloudBackend($0, me: iCloudId) }
             self.account = account
             deviceId = device
             self.iCloudId = iCloudId
@@ -315,12 +366,12 @@ final class GroupCloudMoveTests: XCTestCase {
         // 2. Bruno's phone sees the move through iCloud.
         bruno.syncAll()
         XCTAssertNotNil(GroupMoveStore.movedTo(groupId: Self.groupId, db: bruno.db))
-        XCTAssertEqual(GroupMoveStore.memberStep(groupId: Self.groupId, account: bruno.account, db: bruno.db), .connectGoogle)
+        XCTAssertEqual(GroupMoveStore.memberStep(groupId: Self.groupId, account: bruno.account, db: bruno.db), .connect(.drive))
         XCTAssertEqual(GroupMoveStore.memberStep(groupId: Self.groupId, account: ana.account, db: ana.db), .none)
 
         // 3. Bruno asks with his Google email; the folder is not shared yet.
         try bruno.service.requestDriveAccess(groupId: Self.groupId, account: bruno.account, email: "bruno@gmail.com")
-        XCTAssertEqual(GroupMoveStore.memberStep(groupId: Self.groupId, account: bruno.account, db: bruno.db), .waitingForOwner)
+        XCTAssertEqual(GroupMoveStore.memberStep(groupId: Self.groupId, account: bruno.account, db: bruno.db), .waitingForOwner(.drive))
         XCTAssertEqual(bruno.zone?.isDrive, false)
 
         // 4. Ana's phone shares the folder and sets Bruno's Google account.
@@ -332,7 +383,7 @@ final class GroupCloudMoveTests: XCTestCase {
         bruno.syncAll()
         XCTAssertEqual(bruno.zone?.isDrive, true)
         XCTAssertEqual(bruno.title(groceries), "Groceries", "nothing lost on the way")
-        XCTAssertTrue(GroupMoveStore.member(bruno.account, groupId: Self.groupId, db: bruno.db)?.isOnDrive ?? false)
+        XCTAssertTrue(GroupMoveStore.member(bruno.account, groupId: Self.groupId, db: bruno.db)?.isMoved ?? false)
 
         // Bruno (Drive) and Carla (still iCloud) see each other's new rows through Ana's phone.
         let rent = try bruno.add("Rent")
@@ -376,7 +427,7 @@ final class GroupCloudMoveTests: XCTestCase {
         XCTAssertTrue(GroupSpaceStore.save(group, db: fresh.db, account: fresh.account, zoneOwner: CKCurrentUserDefaultName))
         GroupLocalStore.registerZone(GroupZoneTarget(groupId: Self.groupId, zoneOwner: CKCurrentUserDefaultName),
                                      account: fresh.account, db: fresh.db)
-        XCTAssertEqual(GroupRules.decide(.moveToDrive, me: ana.account, in: group, hydrated: false),
+        XCTAssertEqual(GroupRules.decide(.moveCloud, me: ana.account, in: group, hydrated: false),
                        .denied(.notHydrated))
     }
 
@@ -416,5 +467,135 @@ final class GroupCloudMoveTests: XCTestCase {
         XCTAssertEqual(GroupLocalStore.zone(groupId: Self.groupId, account: bruno.account, db: bruno.db), drive)
         GroupLocalStore.endMoveBridge(groupId: Self.groupId, account: bruno.account, db: bruno.db)
         XCTAssertTrue(GroupLocalStore.moveBridges(account: bruno.account, db: bruno.db).isEmpty)
+    }
+
+    // MARK: - Google Drive → iCloud
+
+    /// Ana owns "Casa" on Google Drive with Bruno and Carla (every phone an iPhone), one transaction.
+    @discardableResult
+    private func driveCasa(world: MoveICloudWorld) throws -> String {
+        for (index, (name, phone)) in [("ana", ana!), ("bruno", bruno!), ("carla", carla!)].enumerated() {
+            let fresh = Phone(device: phone.deviceId, account: phone.account, iCloudId: "_\(name)",
+                              google: phone.google, iCloud: iCloud, world: world)
+            phone.remove()
+            switch index { case 0: ana = fresh; case 1: bruno = fresh; default: carla = fresh }
+        }
+        let folder = try ana.google.createFolder(name: "Nituva – Casa", groupId: Self.groupId)
+        let chain = GroupKeyChain(key: GroupDriveCrypto.newKey())
+        var group = FamilyGroup(id: Self.groupId, name: "Casa", ownerUid: ana.account, ownerName: "Ana",
+                                createdAt: Date(timeIntervalSince1970: 1_790_000_000))
+        group.members[0].deviceIds = [ana.deviceId]
+        group.members[0].cloudId = "g-ana"
+        for (phone, name, google) in [(bruno!, "Bruno", "g-bruno"), (carla!, "Carla", "g-carla")] {
+            group.members.append(GroupMember(uid: phone.account, name: name, joinedAt: Date(timeIntervalSince1970: 1_790_000_100),
+                                             deviceIds: [phone.deviceId], cloudId: google))
+            drive.folders[folder]?.access[google] = "writer"
+        }
+        for phone in [ana!, bruno!, carla!] { phone.keys.save(chain, groupId: Self.groupId) }
+        let owned = GroupZoneTarget.drive(groupId: Self.groupId, folderId: folder, ownerCloudId: nil)
+        XCTAssertTrue(GroupSpaceStore.save(group, db: ana.db, account: ana.account, zoneOwner: owned.zoneOwner))
+        GroupLocalStore.registerZone(owned, account: ana.account, db: ana.db)
+        let groceries = try ana.add("Groceries")
+        ana.syncAll()
+        for phone in [bruno!, carla!] {
+            GroupLocalStore.registerZone(.drive(groupId: Self.groupId, folderId: folder, ownerCloudId: "g-ana"),
+                                         account: phone.account, db: phone.db)
+            phone.syncAll()
+            XCTAssertEqual(phone.title(groceries), "Groceries")
+        }
+        return groceries
+    }
+
+    func testOwnerMovesADriveGroupToICloudAndMembersFollow() throws {
+        let world = MoveICloudWorld()
+        let groceries = try driveCasa(world: world)
+
+        // 1. Ana moves the group to iCloud.
+        try ana.icloudService.moveToICloud(groupId: Self.groupId, account: ana.account)
+        XCTAssertEqual(ana.zone?.isDrive, false)
+        XCTAssertEqual(ana.zone?.ownedHere, true)
+        XCTAssertTrue(ana.backups.contains("pre-group-move"))
+        XCTAssertEqual(GroupLocalStore.moveBridges(account: ana.account, db: ana.db).map(\.isDrive), [true])
+        XCTAssertNotNil(drive.folders.values.first, "the Drive folder stays")
+        XCTAssertEqual(GroupSpaceStore.load(groupId: Self.groupId, db: ana.db)?.activeMember(ana.account)?.cloudId, "_ana")
+
+        // 2. Bruno's phone sees the move through Drive.
+        bruno.syncAll()
+        XCTAssertEqual(GroupMoveStore.memberStep(groupId: Self.groupId, account: bruno.account, db: bruno.db), .connect(.icloud))
+
+        // 3. Bruno taps "Join on iCloud": not open to him yet.
+        try bruno.icloudService.requestICloudAccess(groupId: Self.groupId, account: bruno.account)
+        XCTAssertEqual(GroupMoveStore.memberStep(groupId: Self.groupId, account: bruno.account, db: bruno.db), .waitingForOwner(.icloud))
+        XCTAssertEqual(bruno.zone?.isDrive, true)
+
+        // 4. Ana's phone adds him to the iCloud share and sets his iCloud user.
+        ana.syncAll()
+        let zoneName = SyncSpace.group(Self.groupId).cloudKitZoneName
+        XCTAssertEqual(world.participants[zoneName]?["_bruno"], false, "read-write")
+        XCTAssertEqual(GroupSpaceStore.load(groupId: Self.groupId, db: ana.db)?.activeMember(bruno.account)?.cloudId, "_bruno")
+
+        // 5. Bruno's phone joins iCloud.
+        bruno.syncAll()
+        XCTAssertEqual(bruno.zone?.isDrive, false)
+        XCTAssertEqual(bruno.zone?.zoneOwner, "_ana")
+        XCTAssertEqual(bruno.title(groceries), "Groceries", "nothing lost on the way")
+        XCTAssertTrue(GroupMoveStore.member(bruno.account, groupId: Self.groupId, db: bruno.db)?.isMoved ?? false)
+
+        // Bruno (iCloud) and Carla (still Drive) see each other's new rows through Ana's phone.
+        let rent = try bruno.add("Rent")
+        bruno.syncAll()
+        let water = try carla.add("Water")
+        carla.syncAll()
+        ana.syncAll()
+        ana.syncAll()
+        bruno.syncAll()
+        carla.syncAll()
+        XCTAssertEqual(bruno.title(water), "Water", "Drive member's row reached the iCloud member")
+        XCTAssertEqual(carla.title(rent), "Rent", "iCloud member's row reached the Drive member")
+        XCTAssertEqual(GroupLocalStore.moveBridges(account: ana.account, db: ana.db).count, 1, "Carla has not moved")
+
+        // 6. Carla moves too; the bridge ends. Nothing is deleted on Drive.
+        try carla.icloudService.requestICloudAccess(groupId: Self.groupId, account: carla.account)
+        ana.syncAll()
+        carla.syncAll()
+        XCTAssertEqual(carla.zone?.isDrive, false)
+        ana.syncAll()
+        XCTAssertTrue(GroupLocalStore.moveBridges(account: ana.account, db: ana.db).isEmpty)
+        XCTAssertFalse(drive.files.isEmpty, "the Drive copy stays")
+        XCTAssertEqual(ana.groupTitles(), ["Groceries", "Rent", "Water"])
+        XCTAssertEqual(bruno.groupTitles(), ana.groupTitles())
+        XCTAssertEqual(carla.groupTitles(), ana.groupTitles())
+    }
+
+    func testAViewOnlyMemberJoinsICloudReadOnlyAndOnlyTheOwnerMoves() throws {
+        let world = MoveICloudWorld()
+        try driveCasa(world: world)
+        XCTAssertThrowsError(try bruno.icloudService.moveToICloud(groupId: Self.groupId, account: bruno.account))
+        XCTAssertTrue(world.zoneOwners.isEmpty)
+
+        var carlaRow = try XCTUnwrap(GroupSpaceStore.load(groupId: Self.groupId, db: ana.db)?.activeMember(carla.account))
+        carlaRow.permissions = .viewOnly
+        XCTAssertTrue(GroupSpaceStore.saveMember(carlaRow, groupId: Self.groupId, db: ana.db, account: ana.account))
+        ana.syncAll()
+        carla.syncAll()
+        try ana.icloudService.moveToICloud(groupId: Self.groupId, account: ana.account)
+        carla.syncAll()
+        try carla.icloudService.requestICloudAccess(groupId: Self.groupId, account: carla.account)
+        ana.syncAll()
+        XCTAssertEqual(world.participants[SyncSpace.group(Self.groupId).cloudKitZoneName]?["_carla"], true, "read-only")
+    }
+
+    func testAGroupThatMovesBackNeverCountsTheOldAnswers() throws {
+        try iCloudCasa()
+        try ana.service.moveToDrive(groupId: Self.groupId, account: ana.account)
+        bruno.syncAll()
+        try bruno.service.requestDriveAccess(groupId: Self.groupId, account: bruno.account, email: "bruno@gmail.com")
+        XCTAssertNotNil(GroupMoveStore.member(bruno.account, groupId: Self.groupId, db: bruno.db)?.moveAccount)
+        // A new move (a new place): the old answers are not answers to it.
+        XCTAssertTrue(GroupMoveStore.setMovedTo(.icloud(MoveICloudWorld.url("Group-x")), groupId: Self.groupId, db: bruno.db))
+        let state = GroupMoveStore.member(bruno.account, groupId: Self.groupId, db: bruno.db)
+        XCTAssertNil(state?.moveAccount)
+        XCTAssertEqual(state?.isMoved, false)
+        XCTAssertFalse(GroupMoveStore.everyoneMoved(groupId: Self.groupId, db: bruno.db))
     }
 }

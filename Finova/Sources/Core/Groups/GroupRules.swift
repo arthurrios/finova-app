@@ -32,8 +32,8 @@ enum GroupAction: Equatable {
     case removeMember(uid: String)
     case rename
     case deleteGroup
-    /// The owner moves the group from iCloud to Google Drive (`GroupCloudMove`).
-    case moveToDrive
+    /// The owner moves the group to the other cloud (iCloud or Google Drive) (`GroupCloudMove`).
+    case moveCloud
     /// Creating, renaming, archiving or deleting a group wallet, and correcting its balance.
     case manageWallets
     case leave
@@ -110,7 +110,7 @@ enum GroupRules {
         case .rename, .deleteGroup:
             return isOwner ? .allowed : .denied(.onlyOwner)
 
-        case .moveToDrive:
+        case .moveCloud:
             guard isOwner else { return .denied(.onlyOwner) }
             return hydrated ? .allowed : .denied(.notHydrated)
 

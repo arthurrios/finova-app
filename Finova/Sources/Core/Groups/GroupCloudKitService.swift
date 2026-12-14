@@ -85,10 +85,10 @@ final class GroupCloudKitService {
     static let shared = GroupCloudKitService()
 
     let backend: GroupCloudBackend
-    private let db: DBHelper
-    private let backup: (String) -> Bool
+    let db: DBHelper
+    let backup: (String) -> Bool
     /// One sync run of one group (pull, then send). `GroupSyncController` in the app.
-    private let runGroup: (GroupZoneTarget, String) throws -> SyncRunReport
+    let runGroup: (GroupZoneTarget, String) throws -> SyncRunReport
     private let defaults: UserDefaults
     /// Drive groups go to `GroupDriveService` (same rules, Google Drive instead of iCloud).
     private let drive: () -> GroupDriveService
@@ -114,26 +114,26 @@ final class GroupCloudKitService {
 
     // MARK: - Helpers
 
-    private func target(_ groupId: String, account: String) throws -> GroupZoneTarget {
+    func target(_ groupId: String, account: String) throws -> GroupZoneTarget {
         guard let target = GroupLocalStore.zone(groupId: groupId, account: account, db: db) else {
             throw GroupServiceError.unknownGroup
         }
         return target
     }
 
-    private func group(_ groupId: String) throws -> FamilyGroup {
+    func group(_ groupId: String) throws -> FamilyGroup {
         guard let group = GroupSpaceStore.load(groupId: groupId, db: db) else { throw GroupServiceError.unknownGroup }
         return group
     }
 
-    private func decide(_ action: GroupAction, account: String, group: FamilyGroup) throws {
+    func decide(_ action: GroupAction, account: String, group: FamilyGroup) throws {
         let hydrated = GroupLocalStore.isHydrated(groupId: group.id, account: account, db: db)
         if case .denied(let denial) = GroupRules.decide(action, me: account, in: group, hydrated: hydrated) {
             throw GroupServiceError.notAllowed(denial)
         }
     }
 
-    private func changed() {
+    func changed() {
         DispatchQueue.main.async { NotificationCenter.default.post(name: .familyGroupsChanged, object: nil) }
     }
 

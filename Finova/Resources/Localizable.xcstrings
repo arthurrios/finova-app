@@ -36824,6 +36824,150 @@
         }
       }
     },
+    "groups.moveICloud.row": {
+      "comment": "Group details row: owner moves a Google Drive group to iCloud",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move to iCloud"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover para o iCloud"
+          }
+        }
+      }
+    },
+    "groups.moveICloud.footer": {
+      "comment": "Group details footer under Move to iCloud",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva copies the group to your iCloud. The Google Drive copy stays. Every member needs an iPhone or iPad: each gets a notice and joins once."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Nituva copia o grupo para o seu iCloud. A cópia no Google Drive continua. Todos os membros precisam de iPhone ou iPad: cada um recebe um aviso e entra uma vez."
+          }
+        }
+      }
+    },
+    "groups.moveICloud.confirmTitle": {
+      "comment": "Alert title before moving a group to iCloud",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move this group to iCloud?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover este grupo para o iCloud?"
+          }
+        }
+      }
+    },
+    "groups.moveICloud.confirmMessage": {
+      "comment": "Alert message before moving a group to iCloud",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva copies the group into your iCloud. Nothing is deleted from Google Drive. Until every member moves, your phone keeps both in step. Members on Android can not use iCloud."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Nituva copia o grupo para o seu iCloud. Nada é apagado do Google Drive. Até todos os membros mudarem, seu celular mantém os dois iguais. Membros com Android não podem usar o iCloud."
+          }
+        }
+      }
+    },
+    "groups.moveICloud.connect": {
+      "comment": "Group details row: member joins the group on iCloud after the owner moved it",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join on iCloud to keep syncing"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entre pelo iCloud para continuar sincronizando"
+          }
+        }
+      }
+    },
+    "groups.moveICloud.progress": {
+      "comment": "Group details row on the owner's phone while members move to iCloud. 1: members moved, 2: all members",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moving to iCloud: %1$lld of %2$lld members"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Movendo para o iCloud: %1$lld de %2$lld membros"
+          }
+        }
+      }
+    },
+    "groups.moveICloud.waiting": {
+      "comment": "Group details row: member waits for the owner's phone to add them in iCloud",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for the owner's phone to add you in iCloud"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando o celular do dono adicionar você no iCloud"
+          }
+        }
+      }
+    },
+    "groups.moveICloud.notice": {
+      "comment": "Notification to a member: the owner moved the group to iCloud. %@ = group name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ moved to iCloud. Open the group to keep syncing."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ foi para o iCloud. Abra o grupo para continuar sincronizando."
+          }
+        }
+      }
+    },
     "groups.merge.row": {
       "comment": "Group details row: copy the group rows into the personal account",
       "extractionState": "manual",

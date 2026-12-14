@@ -2,26 +2,38 @@
 //  GroupCloudMove.swift
 //  Finova
 //
-//  Moving a family group from iCloud to Google Drive (Arthur 2026-12-14, members move by a notice
-//  in the app, pick "A"). Nothing is deleted anywhere: the iCloud copy stays as it is.
+//  Moving a family group to the other cloud: iCloud → Google Drive, or Google Drive → iCloud
+//  (Arthur 2026-12-14: members move by a notice in the app, pick "A"; the way back, pick "A" too).
+//  Nothing is deleted anywhere: the old copy stays as it is.
 //
-//  1. The owner taps "Move to Google Drive". Backup, a last iCloud sync, then a new Drive folder and
-//     group key. The group row gets the Drive invite (`moved_to`) and is sent; only then the owner's
-//     member row gets the owner's Google account (`cloud_id`): the guard allows the owner to change a
-//     cloud identity only in a group that moved.
-//  2. The owner's phone now syncs the group with Drive, and keeps the old iCloud zone in step too
+//  1. The owner taps "Move to Google Drive" (or "Move to iCloud"). Backup, a last sync, then the new
+//     place: a Drive folder and group key, or an iCloud zone and its share. The group row gets the
+//     new place (`moved_to`: the Drive invite, or the iCloud share URL) and is sent; only then the
+//     owner's member row gets the owner's account in the new cloud (`cloud_id`): the guard allows the
+//     owner to change a cloud identity only in a group that moved.
+//  2. The owner's phone now syncs the group with the new place, and keeps the old one in step too
 //     (a "bridge", `group_moved_from:` in SyncState): a member who has not moved yet still sees and
-//     sends changes through iCloud, and the owner's phone carries them across. Each field goes to
-//     each cloud by its own sent marks (`SyncSent`), so the first Drive sync copies every row.
-//  3. A member sees a notice. They connect Google; their phone writes their Google email on their
-//     own member row (`drive_email`) and sends it by iCloud.
-//  4. The owner's phone shares the Drive folder with that email (writer, or reader for View only)
-//     and sets the member's `cloud_id` to the Google permission id that Drive gives back.
-//  5. The member's phone sees the folder, joins it from the invite (full pull first), says
-//     `is_on_drive`, and syncs with Drive only.
-//  6. When every active member is on Drive, the owner's phone stops the bridge.
+//     sends changes through the old place, and the owner's phone carries them across. Each field
+//     goes to each cloud by its own sent marks (`SyncSent`), so the first sync copies every row.
+//  3. A member sees a notice. They connect Google (Drive), or tap "Join on iCloud"; their phone
+//     writes their account in the new cloud on their own member row (`move_account`: the Google
+//     email, or their iCloud user) and sends it through the old place.
+//  4. The owner's phone opens the new place to that account (Drive: share the folder, writer or
+//     reader for View only; iCloud: add them to the share, read-write or read-only) and sets the
+//     member's `cloud_id` to their id there.
+//  5. The member's phone sees it is open, joins (full pull first), notes `moved_for`, and syncs
+//     with the new place only.
+//  6. When every active member moved, the owner's phone stops the bridge.
+//
+//  `move_account` and `moved_for` name the move they belong to (`moveTag`, from `moved_to`), so a
+//  group that moves back later never counts an old answer.
+//
+//  iCloud is Apple only: a member on Android can not follow a move to iCloud (Android has no family
+//  groups yet, 2026-12-14).
 //
 
+import CloudKit
+import CryptoKit
 import Foundation
 import UserNotifications
 
@@ -33,7 +45,7 @@ extension GroupLocalStore {
         "group_move_shared:\(account):\(groupId):\(uid)"
     }
 
-    /// The owner's old iCloud zone of a group that moved to Drive, kept in step until all moved.
+    /// The owner's old place of a group that moved, kept in step until all moved.
     static func registerMoveBridge(_ target: GroupZoneTarget, account: String, db: DBHelper) {
         db.runStatement("INSERT OR REPLACE INTO SyncState (key, value) VALUES (?, ?);",
                         [bridgeKey(account: account, groupId: target.groupId), target.zoneOwner])
@@ -54,7 +66,7 @@ extension GroupLocalStore {
         db.runStatement("DELETE FROM SyncState WHERE substr(key, 1, ?) = ?;", [prefix.count, prefix])
     }
 
-    /// The owner shared the Drive folder with this member's Google email (the email it was shared with).
+    /// The owner opened the new place to this member's account (the account it was opened to).
     static func sharedForMove(groupId: String, uid: String, account: String, db: DBHelper) -> String? {
         db.queryRows("SELECT value FROM SyncState WHERE key = ?;",
                      [sharedKey(account: account, groupId: groupId, uid: uid)]).first?["value"] as? String
@@ -66,36 +78,95 @@ extension GroupLocalStore {
     }
 }
 
+/// Where a group moves to: the value of `moved_to`.
+enum GroupMoveDestination: Equatable {
+    case drive(DriveGroupInvite)
+    /// The group zone's iCloud share URL.
+    case icloud(URL)
+
+    init?(text: String) {
+        guard !text.isEmpty, let url = URL(string: text) else { return nil }
+        if let invite = DriveGroupInvite(url: url) {
+            self = .drive(invite)
+        } else if url.host?.hasSuffix("icloud.com") == true {
+            self = .icloud(url)
+        } else {
+            return nil
+        }
+    }
+
+    var text: String {
+        switch self {
+        case .drive(let invite): return invite.url.absoluteString
+        case .icloud(let url): return url.absoluteString
+        }
+    }
+
+    var place: SyncPlace {
+        switch self {
+        case .drive: return .drive
+        case .icloud: return .icloud
+        }
+    }
+}
+
 /// The move fields of the group's own rows.
 enum GroupMoveStore {
     struct MemberState: Equatable {
         let uid: String
-        let driveEmail: String?
-        let isOnDrive: Bool
+        /// The member's account in the new cloud, for THIS move (nil: not asked yet).
+        let moveAccount: String?
+        /// The member's phone syncs with the new place, for THIS move.
+        let isMoved: Bool
         let isRemoved: Bool
     }
 
-    /// The Drive invite the owner put on the group row: the group moved (or is moving) to Drive.
+    private static func movedToText(groupId: String, db: DBHelper) -> String? {
+        (db.queryRows("SELECT moved_to FROM FamilyGroups WHERE uuid = ? AND is_deleted = 0;",
+                      [groupId]).first?["moved_to"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// Where the owner moved (or is moving) the group, if anywhere.
+    static func destination(groupId: String, db: DBHelper) -> GroupMoveDestination? {
+        movedToText(groupId: groupId, db: db).flatMap(GroupMoveDestination.init(text:))
+    }
+
+    /// The Drive invite of a group that moved (or is moving) to Drive.
     static func movedTo(groupId: String, db: DBHelper) -> DriveGroupInvite? {
-        guard let text = db.queryRows("SELECT moved_to FROM FamilyGroups WHERE uuid = ? AND is_deleted = 0;",
-                                      [groupId]).first?["moved_to"] as? String,
-              let url = URL(string: text) else { return nil }
-        return DriveGroupInvite(url: url)
+        if case .drive(let invite)? = destination(groupId: groupId, db: db) { return invite }
+        return nil
+    }
+
+    /// Names one move: a short hash of `moved_to` (a new folder or a new share each time).
+    static func moveTag(groupId: String, db: DBHelper) -> String? {
+        movedToText(groupId: groupId, db: db).map { text in
+            SHA256.hash(data: Data(text.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
+        }
+    }
+
+    @discardableResult
+    static func setMovedTo(_ destination: GroupMoveDestination, groupId: String, db: DBHelper) -> Bool {
+        db.runStatement("UPDATE FamilyGroups SET moved_to = ? WHERE uuid = ?;", [destination.text, groupId])
     }
 
     @discardableResult
     static func setMovedTo(_ invite: DriveGroupInvite, groupId: String, db: DBHelper) -> Bool {
-        db.runStatement("UPDATE FamilyGroups SET moved_to = ? WHERE uuid = ?;", [invite.url.absoluteString, groupId])
+        setMovedTo(.drive(invite), groupId: groupId, db: db)
     }
 
     static func members(groupId: String, db: DBHelper) -> [MemberState] {
-        db.queryRows("""
-            SELECT uid, drive_email, is_on_drive, is_removed FROM FamilyGroupMembers
+        let tag = moveTag(groupId: groupId, db: db)
+        return db.queryRows("""
+            SELECT uid, move_account, moved_for, is_removed FROM FamilyGroupMembers
              WHERE shared_group_id = ? AND is_deleted = 0;
             """, [groupId]).compactMap { row in
             guard let uid = row["uid"] as? String else { return nil }
-            let email = (row["drive_email"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            return MemberState(uid: uid, driveEmail: email, isOnDrive: (row["is_on_drive"] as? Int ?? 0) != 0,
+            var account: String?
+            if let tag, let raw = row["move_account"] as? String, raw.hasPrefix(tag + "|") {
+                account = String(raw.dropFirst(tag.count + 1))
+            }
+            let moved = tag != nil && (row["moved_for"] as? String) == tag
+            return MemberState(uid: uid, moveAccount: account.flatMap { $0.isEmpty ? nil : $0 }, isMoved: moved,
                                isRemoved: (row["is_removed"] as? Int ?? 0) != 0)
         }
     }
@@ -109,47 +180,52 @@ enum GroupMoveStore {
                         [value, GroupWire.memberRowUuid(groupId: groupId, uid: uid)])
     }
 
+    /// The member's own answer: their account in the new cloud, for the current move.
     @discardableResult
-    static func setDriveEmail(_ email: String, uid: String, groupId: String, db: DBHelper) -> Bool {
-        update("drive_email", email, uid: uid, groupId: groupId, db: db)
+    static func setMoveAccount(_ moveAccount: String, uid: String, groupId: String, db: DBHelper) -> Bool {
+        guard let tag = moveTag(groupId: groupId, db: db) else { return false }
+        return update("move_account", "\(tag)|\(moveAccount)", uid: uid, groupId: groupId, db: db)
     }
 
     @discardableResult
-    static func setOnDrive(uid: String, groupId: String, db: DBHelper) -> Bool {
-        update("is_on_drive", 1, uid: uid, groupId: groupId, db: db)
+    static func setMoved(uid: String, groupId: String, db: DBHelper) -> Bool {
+        guard let tag = moveTag(groupId: groupId, db: db) else { return false }
+        return update("moved_for", tag, uid: uid, groupId: groupId, db: db)
     }
 
-    /// Owner only (`GroupChangeGuard` lets only the owner change it): the member's Google account.
+    /// Owner only (`GroupChangeGuard` lets only the owner change it, in a moved group): the member's
+    /// account in the new cloud.
     @discardableResult
     static func setCloudId(_ cloudId: String, uid: String, groupId: String, db: DBHelper) -> Bool {
         update("cloud_id", cloudId, uid: uid, groupId: groupId, db: db)
     }
 
-    /// Every active member's phone syncs with Drive: the bridge can stop.
-    static func everyoneOnDrive(groupId: String, db: DBHelper) -> Bool {
+    /// Every active member's phone syncs with the new place: the bridge can stop.
+    static func everyoneMoved(groupId: String, db: DBHelper) -> Bool {
         let active = members(groupId: groupId, db: db).filter { !$0.isRemoved }
-        return !active.isEmpty && active.allSatisfy(\.isOnDrive)
+        return !active.isEmpty && active.allSatisfy(\.isMoved)
     }
 
     /// What this login's screen shows for a group that moved.
     enum MemberStep: Equatable {
-        /// Not moved, or this login is the owner, or already on Drive.
+        /// Not moved, or this login is the owner, or already moved.
         case none
-        /// The member must connect Google (the notice).
-        case connectGoogle
-        /// Asked: waiting for the owner's phone to share the folder.
-        case waitingForOwner
+        /// The member must answer (connect Google, or join on iCloud): the notice.
+        case connect(SyncPlace)
+        /// Answered: waiting for the owner's phone to open the new place.
+        case waitingForOwner(SyncPlace)
     }
 
     static func memberStep(groupId: String, account: String, db: DBHelper) -> MemberStep {
-        guard movedTo(groupId: groupId, db: db) != nil,
-              let zone = GroupLocalStore.zone(groupId: groupId, account: account, db: db), !zone.isDrive,
-              !zone.ownedHere, let me = member(account, groupId: groupId, db: db), !me.isRemoved else { return .none }
-        return me.driveEmail == nil ? .connectGoogle : .waitingForOwner
+        guard let destination = destination(groupId: groupId, db: db),
+              let zone = GroupLocalStore.zone(groupId: groupId, account: account, db: db),
+              zone.place != destination.place, !zone.ownedHere,
+              let me = member(account, groupId: groupId, db: db), !me.isRemoved else { return .none }
+        return me.moveAccount == nil ? .connect(destination.place) : .waitingForOwner(destination.place)
     }
 }
 
-// MARK: - The service steps
+// MARK: - iCloud → Google Drive
 
 extension GroupDriveService {
     /// Step 1, the owner: copy the iCloud group to a new Drive folder and tell the members.
@@ -161,7 +237,7 @@ extension GroupDriveService {
         guard !icloud.isDrive else { return }  // already moved on this phone
         guard icloud.ownedHere else { throw GroupServiceError.notAllowed(.onlyOwner) }
         let group = try group(groupId)
-        try decide(.moveToDrive, account: account, group: group)
+        try decide(.moveCloud, account: account, group: group)
         let backend = try backend()
         guard backup("pre-group-move") else { throw GroupServiceError.backupFailed }
 
@@ -185,9 +261,9 @@ extension GroupDriveService {
             throw SyncStoreError.writeFailed("moved_to \(groupId)")
         }
         _ = try runGroup(icloud, account)
-        // The owner's row: the Google account (the Drive join proof), and "on Drive".
+        // The owner's row: the Google account (the Drive join proof), and "moved".
         GroupMoveStore.setCloudId(cloudId, uid: account, groupId: groupId, db: db)
-        GroupMoveStore.setOnDrive(uid: account, groupId: groupId, db: db)
+        GroupMoveStore.setMoved(uid: account, groupId: groupId, db: db)
         _ = try runGroup(icloud, account)
 
         let drive = GroupZoneTarget.drive(groupId: groupId, folderId: invite.folderId, ownerCloudId: nil)
@@ -207,8 +283,8 @@ extension GroupDriveService {
     func requestDriveAccess(groupId: String, account: String, email: String) throws {
         guard let icloud = GroupLocalStore.zone(groupId: groupId, account: account, db: db), !icloud.isDrive,
               GroupMoveStore.movedTo(groupId: groupId, db: db) != nil else { throw GroupServiceError.unknownGroup }
-        guard GroupMoveStore.setDriveEmail(email, uid: account, groupId: groupId, db: db) else {
-            throw SyncStoreError.writeFailed("drive_email")
+        guard GroupMoveStore.setMoveAccount(email, uid: account, groupId: groupId, db: db) else {
+            throw SyncStoreError.writeFailed("move_account")
         }
         _ = try runGroup(icloud, account)
         _ = try? finishMemberMove(groupId: groupId, account: account)  // the owner may have shared already
@@ -219,14 +295,15 @@ extension GroupDriveService {
     /// many were shared now.
     @discardableResult
     func shareWithMovingMembers(groupId: String, account: String) throws -> Int {
-        guard let drive = GroupLocalStore.zone(groupId: groupId, account: account, db: db), drive.isDrive,
+        guard GroupMoveStore.movedTo(groupId: groupId, db: db) != nil,
+              let drive = GroupLocalStore.zone(groupId: groupId, account: account, db: db), drive.isDrive,
               drive.ownedHere, let folder = drive.driveFolderId else { return 0 }
         let group = try group(groupId)
         guard group.isOwner(account) else { return 0 }
         let backend = try backend()
         var shared = 0
         for member in GroupMoveStore.members(groupId: groupId, db: db) where member.uid != account && !member.isRemoved {
-            guard let email = member.driveEmail,
+            guard let email = member.moveAccount,
                   GroupLocalStore.sharedForMove(groupId: groupId, uid: member.uid, account: account, db: db) != email,
                   let model = group.activeMember(member.uid) else { continue }
             let role: DriveShareRole = GroupCloudKitService.isViewOnly(model) ? .reader : .writer
@@ -242,7 +319,7 @@ extension GroupDriveService {
     /// False while the folder is not shared yet. Never shows the Google Picker.
     @discardableResult
     func finishMemberMove(groupId: String, account: String) throws -> Bool {
-        guard GroupMoveStore.memberStep(groupId: groupId, account: account, db: db) == .waitingForOwner,
+        guard GroupMoveStore.memberStep(groupId: groupId, account: account, db: db) == .waitingForOwner(.drive),
               let invite = GroupMoveStore.movedTo(groupId: groupId, db: db) else { return false }
         let backend = try backend()
         do {
@@ -252,11 +329,118 @@ extension GroupDriveService {
         }
         let name = GroupSpaceStore.load(groupId: groupId, db: db)?.activeMember(account)?.name ?? ""
         _ = try join(invite, account: account, memberName: name, allowPicker: false)
-        GroupMoveStore.setOnDrive(uid: account, groupId: groupId, db: db)
+        GroupMoveStore.setMoved(uid: account, groupId: groupId, db: db)
         if let drive = GroupLocalStore.zone(groupId: groupId, account: account, db: db), drive.isDrive {
-            do { _ = try runGroup(drive, account) } catch { logWarning("[Groups] On-Drive note waits: \(error)") }
+            do { _ = try runGroup(drive, account) } catch { logWarning("[Groups] Moved note waits: \(error)") }
         }
         logInfo("[Groups] \(groupId.prefix(8)) this phone now syncs the group with Google Drive")
+        changed()
+        return true
+    }
+}
+
+// MARK: - Google Drive → iCloud
+
+extension GroupCloudKitService {
+    /// Step 1, the owner: copy the Drive group to a new iCloud zone and tell the members.
+    /// Safe to tap again: a group that already shows the move only syncs again.
+    func moveToICloud(groupId: String, account: String) throws {
+        let drive = try target(groupId, account: account)
+        guard drive.isDrive else { return }  // already moved on this phone
+        guard drive.ownedHere else { throw GroupServiceError.notAllowed(.onlyOwner) }
+        let group = try group(groupId)
+        try decide(.moveCloud, account: account, group: group)
+        guard GroupOwnershipGate.canOwnGroup() else { throw GroupServiceError.cannotOwnGroups }
+        guard backup("pre-group-move") else { throw GroupServiceError.backupFailed }
+
+        _ = try runGroup(drive, account)  // the newest copy, before anything changes
+        let cloudId = try backend.currentUserRecordName()
+        let icloud = GroupZoneTarget(groupId: groupId, zoneOwner: CKCurrentUserDefaultName)
+        let url: URL
+        if case .icloud(let started)? = GroupMoveStore.destination(groupId: groupId, db: db) {
+            url = started  // an earlier try stopped after the zone was made
+        } else {
+            try backend.createZone(icloud.zoneID)
+            url = try backend.groupShareURL(zoneID: icloud.zoneID, title: group.name)
+        }
+        // First the move itself, so every phone knows of it before any cloud identity changes.
+        guard GroupMoveStore.setMovedTo(.icloud(url), groupId: groupId, db: db) else {
+            throw SyncStoreError.writeFailed("moved_to \(groupId)")
+        }
+        _ = try runGroup(drive, account)
+        // The owner's row: the iCloud user (the iCloud join proof), and "moved".
+        GroupMoveStore.setCloudId(cloudId, uid: account, groupId: groupId, db: db)
+        GroupMoveStore.setMoved(uid: account, groupId: groupId, db: db)
+        _ = try runGroup(drive, account)
+
+        GroupLocalStore.registerMoveBridge(drive, account: account, db: db)
+        GroupLocalStore.registerZone(icloud, account: account, db: db)
+        do {
+            _ = try runGroup(icloud, account)  // the copy; a failure only waits for the next sync
+        } catch {
+            logWarning("[Groups] First iCloud copy of \(groupId.prefix(8)) waits: \(error)")
+        }
+        logInfo("[Groups] \(groupId.prefix(8)) moved to iCloud; Google Drive kept in step until all members move")
+        changed()
+    }
+
+    /// Step 3, a member: "Join on iCloud". Writes this iCloud user on the own member row.
+    func requestICloudAccess(groupId: String, account: String) throws {
+        let drive = try target(groupId, account: account)
+        guard drive.isDrive, case .icloud? = GroupMoveStore.destination(groupId: groupId, db: db) else {
+            throw GroupServiceError.unknownGroup
+        }
+        let me = try backend.currentUserRecordName()
+        guard GroupMoveStore.setMoveAccount(me, uid: account, groupId: groupId, db: db) else {
+            throw SyncStoreError.writeFailed("move_account")
+        }
+        _ = try runGroup(drive, account)
+        _ = try? finishMemberMoveToICloud(groupId: groupId, account: account)  // the owner may have added us
+        changed()
+    }
+
+    /// Step 4, the owner's phone on each sync: add members who asked to the iCloud share. Returns how
+    /// many were added now.
+    @discardableResult
+    func shareICloudWithMovingMembers(groupId: String, account: String) throws -> Int {
+        guard case .icloud? = GroupMoveStore.destination(groupId: groupId, db: db),
+              let icloud = GroupLocalStore.zone(groupId: groupId, account: account, db: db), !icloud.isDrive,
+              icloud.ownedHere else { return 0 }
+        let group = try group(groupId)
+        guard group.isOwner(account) else { return 0 }
+        var shared = 0
+        for member in GroupMoveStore.members(groupId: groupId, db: db) where member.uid != account && !member.isRemoved {
+            guard let user = member.moveAccount,
+                  GroupLocalStore.sharedForMove(groupId: groupId, uid: member.uid, account: account, db: db) != user,
+                  let model = group.activeMember(member.uid) else { continue }
+            try backend.addShareParticipant(userRecordName: user, readOnly: Self.isViewOnly(model), zoneID: icloud.zoneID)
+            GroupMoveStore.setCloudId(user, uid: member.uid, groupId: groupId, db: db)
+            GroupLocalStore.noteSharedForMove(groupId: groupId, uid: member.uid, email: user, account: account, db: db)
+            shared += 1
+        }
+        return shared
+    }
+
+    /// Step 5, a member's phone on each sync: accept the iCloud share once the owner added this
+    /// user, then join (full pull first). False while the share is not open to us yet.
+    @discardableResult
+    func finishMemberMoveToICloud(groupId: String, account: String) throws -> Bool {
+        guard GroupMoveStore.memberStep(groupId: groupId, account: account, db: db) == .waitingForOwner(.icloud),
+              case .icloud(let url)? = GroupMoveStore.destination(groupId: groupId, db: db) else { return false }
+        let zoneID: CKRecordZone.ID
+        do {
+            zoneID = try backend.acceptShare(url: url)
+        } catch let error as CKError where error.isNotAParticipantYet {
+            return false
+        }
+        guard let icloud = GroupZoneTarget(zoneID: zoneID), icloud.groupId == groupId else {
+            throw GroupServiceError.notAGroupShare
+        }
+        let name = GroupSpaceStore.load(groupId: groupId, db: db)?.activeMember(account)?.name ?? ""
+        _ = try completeJoin(icloud, account: account, memberName: name)
+        GroupMoveStore.setMoved(uid: account, groupId: groupId, db: db)
+        do { _ = try runGroup(icloud, account) } catch { logWarning("[Groups] Moved note waits: \(error)") }
+        logInfo("[Groups] \(groupId.prefix(8)) this phone now syncs the group with iCloud")
         changed()
         return true
     }
@@ -265,16 +449,17 @@ extension GroupDriveService {
 // MARK: - The member's notice
 
 enum GroupMoveNotice {
-    private static func shownKey(_ groupId: String) -> String { "groups.moveNotice.shown.\(groupId)" }
+    private static func shownKey(_ groupId: String, tag: String) -> String { "groups.moveNotice.shown.\(groupId).\(tag)" }
 
-    /// Once per group: "<group> moved to Google Drive. Open the group to keep syncing."
+    /// Once per move: "<group> moved to Google Drive (iCloud). Open the group to keep syncing."
     static func showIfNeeded(groupId: String, account: String, db: DBHelper, defaults: UserDefaults = .standard) {
-        guard GroupMoveStore.memberStep(groupId: groupId, account: account, db: db) == .connectGoogle,
-              !defaults.bool(forKey: shownKey(groupId)),
+        guard case .connect(let place) = GroupMoveStore.memberStep(groupId: groupId, account: account, db: db),
+              let tag = GroupMoveStore.moveTag(groupId: groupId, db: db),
+              !defaults.bool(forKey: shownKey(groupId, tag: tag)),
               let group = GroupSpaceStore.load(groupId: groupId, db: db) else { return }
-        defaults.set(true, forKey: shownKey(groupId))
+        defaults.set(true, forKey: shownKey(groupId, tag: tag))
         let content = UNMutableNotificationContent()
-        content.body = "groups.move.notice".localized(group.name)
+        content.body = (place == .icloud ? "groups.moveICloud.notice" : "groups.move.notice").localized(group.name)
         content.sound = .default
         content.categoryIdentifier = GroupActivityNotifier.categoryIdentifier
         content.threadIdentifier = groupId

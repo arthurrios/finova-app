@@ -265,7 +265,7 @@ final class GroupChangeGuardTests: XCTestCase {
     /// the owner marks the move.
     func testMoveToDriveFieldsFollowTheGuard() {
         var moved = group(bia: .memberDefault)
-        moved.movedToDrive = true
+        moved.hasMoved = true
         func checkMoved(_ change: SyncChange, local: SyncRowState?) -> GroupChangeVerdict {
             GroupChangeGuard.check(change, local: local, group: moved, saverCloudId: nil)
         }
@@ -275,14 +275,14 @@ final class GroupChangeGuardTests: XCTestCase {
         let memberRecloud = change(GroupWire.membersTable, [GroupWire.cloudId: .text("g-x")], by: biaPhone, id: "M-bia")
         XCTAssertEqual(checkMoved(memberRecloud, local: biaRow()).refused[GroupWire.cloudId], .fixedField)
 
-        let ask = change(GroupWire.membersTable, [GroupWire.driveEmail: .text("bia@gmail.com"),
-                                                  GroupWire.isOnDrive: .bool(true)], by: biaPhone, id: "M-bia")
+        let ask = change(GroupWire.membersTable, [GroupWire.moveAccount: .text("bia@gmail.com"),
+                                                  GroupWire.movedFor: .text("m1")], by: biaPhone, id: "M-bia")
         XCTAssertTrue(checkMoved(ask, local: biaRow()).isClean, "own row")
-        let forBia = change(GroupWire.membersTable, [GroupWire.driveEmail: .text("dani@gmail.com"),
-                                                     GroupWire.isOnDrive: .bool(true)], by: daniPhone, id: "M-bia")
+        let forBia = change(GroupWire.membersTable, [GroupWire.moveAccount: .text("dani@gmail.com"),
+                                                     GroupWire.movedFor: .text("m1")], by: daniPhone, id: "M-bia")
         let refused = checkMoved(forBia, local: biaRow()).refused
-        XCTAssertEqual(refused[GroupWire.driveEmail], .notAllowed(.onlyOwner))
-        XCTAssertEqual(refused[GroupWire.isOnDrive], .notAllowed(.onlyOwner))
+        XCTAssertEqual(refused[GroupWire.moveAccount], .notAllowed(.onlyOwner))
+        XCTAssertEqual(refused[GroupWire.movedFor], .notAllowed(.onlyOwner))
 
         let groupRow = localRow(maker: nil, extra: ["name": .text("Casa")])
         let memberMoves = change(GroupWire.groupsTable, [GroupWire.movedTo: .text("https://nituva.com/join#d1.x")],

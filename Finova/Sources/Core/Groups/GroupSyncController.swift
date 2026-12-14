@@ -105,6 +105,13 @@ final class GroupSyncController {
     private lazy var driveService = GroupDriveService(
         db: db, backend: { [driveBackend] in driveBackend }, keys: keys, relay: relay, backup: backup,
         runGroup: { [unowned self] in try self.run($0, account: $1) })
+    /// iCloud group actions the sync itself needs (share permissions, the move to iCloud). Nil with no
+    /// iCloud backend (tests of Drive alone).
+    private lazy var icloudService: GroupCloudKitService? = backend.map { [unowned self] backend in
+        GroupCloudKitService(db: db, backend: backend, backup: backup,
+                             runGroup: { [unowned self] in try self.run($0, account: $1) },
+                             drive: { [unowned self] in self.driveService })
+    }
     private let makeCloud: (GroupZoneTarget) -> GroupZoneCloud
     private let backup: (String) -> Bool
     private let cloudIdentity: () -> String?
@@ -226,44 +233,60 @@ final class GroupSyncController {
                 statusByGroup[target.groupId, default: GroupSyncStatus()].lastRun = Date()
                 statusByGroup[target.groupId, default: GroupSyncStatus()].lastError = "\(error)"
             }
-            if !target.isDrive, !target.ownedHere { memberMoveStep(target, account: account) }
+            if !target.ownedHere { memberMoveStep(target, account: account) }
         }
         // After the Drive runs: a member's "on Drive" note may have just come in.
         for bridge in GroupLocalStore.moveBridges(account: account, db: db)
-        where GroupMoveStore.everyoneOnDrive(groupId: bridge.groupId, db: db) {
+        where GroupMoveStore.everyoneMoved(groupId: bridge.groupId, db: db) {
             GroupLocalStore.endMoveBridge(groupId: bridge.groupId, account: account, db: db)
-            logInfo("[Groups] \(bridge.groupId.prefix(8)) every member syncs with Google Drive: iCloud bridge ends")
+            logInfo("[Groups] \(bridge.groupId.prefix(8)) every member moved: the bridge to the old place ends")
         }
         return reports
     }
 
-    /// The owner's phone: keep the old iCloud zone in step, share the Drive folder with members who
-    /// asked. `runAll` stops it once every member syncs with Drive. Never deletes the iCloud copy.
+    /// The owner's phone: keep the old place in step, open the new place to members who asked.
+    /// `runAll` stops it once every member moved. Never deletes the old copy.
     private func runMoveBridge(_ bridge: GroupZoneTarget, account: String) {
         let groupId = bridge.groupId
         do {
+            if bridge.isDrive, driveBackend == nil || !driveConnected() { return }
             _ = try run(bridge, account: account, bridge: true)
-            if driveBackend != nil, driveConnected() {
-                try driveService.shareWithMovingMembers(groupId: groupId, account: account)
+            switch GroupMoveStore.destination(groupId: groupId, db: db) {
+            case .drive?:
+                if driveBackend != nil, driveConnected() {
+                    try driveService.shareWithMovingMembers(groupId: groupId, account: account)
+                }
+            case .icloud?:
+                try icloudService?.shareICloudWithMovingMembers(groupId: groupId, account: account)
+            case nil:
+                break
             }
         } catch {
-            logWarning("[Groups] \(groupId.prefix(8)) iCloud bridge waits: \(error)")
+            logWarning("[Groups] \(groupId.prefix(8)) bridge to the old place waits: \(error)")
         }
     }
 
-    /// A member's phone, for an iCloud group the owner moved to Drive: the notice, then the join
-    /// once the owner shared the folder.
+    /// A member's phone, for a group the owner moved to the other cloud: the notice, then the join
+    /// once the owner opened the new place to this login.
     private func memberMoveStep(_ target: GroupZoneTarget, account: String) {
         if db === DBHelper.shared { GroupMoveNotice.showIfNeeded(groupId: target.groupId, account: account, db: db) }
-        guard GroupMoveStore.memberStep(groupId: target.groupId, account: account, db: db) == .waitingForOwner,
-              driveBackend != nil, driveConnected() else { return }
         do {
-            if try driveService.finishMemberMove(groupId: target.groupId, account: account) {
+            var joined = false
+            switch GroupMoveStore.memberStep(groupId: target.groupId, account: account, db: db) {
+            case .waitingForOwner(.drive):
+                guard driveBackend != nil, driveConnected() else { return }
+                joined = try driveService.finishMemberMove(groupId: target.groupId, account: account)
+            case .waitingForOwner(.icloud):
+                joined = try icloudService?.finishMemberMoveToICloud(groupId: target.groupId, account: account) ?? false
+            default:
+                return
+            }
+            if joined {
                 clouds[target] = nil
                 statusByGroup[target.groupId] = nil
             }
         } catch {
-            logWarning("[Groups] \(target.groupId.prefix(8)) move to Drive waits: \(error)")
+            logWarning("[Groups] \(target.groupId.prefix(8)) move to the other cloud waits: \(error)")
         }
     }
 
@@ -414,8 +437,8 @@ final class GroupSyncController {
             do {
                 if target.isDrive, let driveBackend {
                     try driveService.applyFolderPermissions(groupId: groupId, account: account)
-                } else if !target.isDrive, backend != nil {
-                    try GroupCloudKitService.shared.applySharePermissions(groupId: groupId, account: account)
+                } else if !target.isDrive, let icloudService {
+                    try icloudService.applySharePermissions(groupId: groupId, account: account)
                 }
             } catch {
                 logWarning("[Groups] Share not updated: \(error)")

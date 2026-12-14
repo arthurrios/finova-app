@@ -36,7 +36,7 @@ enum GroupSpaceStore {
             ownerName: members.first { $0.uid == ownerUid }?.name ?? "",
             currency: row["currency"] as? String ?? "BRL",
             createdAt: date(row["created_at"]))
-        group.movedToDrive = !((row["moved_to"] as? String) ?? "").isEmpty
+        group.hasMoved = !((row["moved_to"] as? String) ?? "").isEmpty
         // No member row of the owner yet (still downloading): keep the one the model makes.
         if !members.isEmpty { group.members = members }
         return group

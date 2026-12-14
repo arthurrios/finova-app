@@ -7071,8 +7071,8 @@ class DBHelper {
         // the group row; each member asks for access with their Google email and says when their
         // phone syncs with Drive. All travel in the group space only.
         try addColumnIfNotExists(table: "FamilyGroups", column: "moved_to", definition: "TEXT")
-        try addColumnIfNotExists(table: "FamilyGroupMembers", column: "drive_email", definition: "TEXT")
-        try addColumnIfNotExists(table: "FamilyGroupMembers", column: "is_on_drive", definition: "INTEGER NOT NULL DEFAULT 0")
+        try addColumnIfNotExists(table: "FamilyGroupMembers", column: "move_account", definition: "TEXT")
+        try addColumnIfNotExists(table: "FamilyGroupMembers", column: "moved_for", definition: "TEXT")
     }
 
     /// A build without the column kept a synced `balance_offset` aside in `SyncExtraFields`. Move it

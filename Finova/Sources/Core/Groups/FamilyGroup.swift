@@ -63,7 +63,7 @@ struct FamilyGroup: Equatable {
     let createdAt: Date
     /// The owner moved the group to Google Drive (`moved_to` on the group row, `GroupCloudMove`).
     /// Only then may the owner change a member's cloud identity (`GroupChangeGuard`).
-    var movedToDrive = false
+    var hasMoved = false
 
     init(id: String = UUID().uuidString, name: String, ownerUid: String, ownerName: String,
          currency: String = "BRL", createdAt: Date = Date()) {

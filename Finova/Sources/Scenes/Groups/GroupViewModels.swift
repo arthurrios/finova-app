@@ -244,17 +244,19 @@ final class GroupDetailsViewModel {
         try await GroupCloudKitService.shared.deleteGroup(groupId: groupId, account: account)
     }
 
-    // MARK: Move to Google Drive (`GroupCloudMove`)
+    // MARK: Move to the other cloud (`GroupCloudMove`)
 
     enum CloudRow: Equatable {
-        /// The owner of an iCloud group may move it.
+        /// The owner of an iCloud group may move it to Google Drive.
         case moveToDrive
-        /// The owner's phone is carrying changes across until every member moved.
-        case moving(onDrive: Int, total: Int)
-        /// A member must connect Google to keep syncing.
-        case connectGoogle
-        /// A member asked; the owner's phone has not shared the folder yet.
-        case waitingForOwner
+        /// The owner of a Google Drive group may move it to iCloud (every member on iPhone or iPad).
+        case moveToICloud
+        /// The owner's phone is carrying changes across until every member moved to `place`.
+        case moving(place: SyncPlace, moved: Int, total: Int)
+        /// A member must answer to keep syncing: connect Google (Drive) or join on iCloud.
+        case connect(SyncPlace)
+        /// A member answered; the owner's phone has not opened the new place yet.
+        case waitingForOwner(SyncPlace)
     }
 
     /// The one cloud row the screen shows, if any.
@@ -262,22 +264,23 @@ final class GroupDetailsViewModel {
         guard let group, group.activeMember(account) != nil,
               let zone = GroupLocalStore.zone(groupId: groupId, account: account, db: db) else { return nil }
         if isOwner {
-            if zone.isDrive {
-                guard GroupLocalStore.moveBridges(account: account, db: db).contains(where: { $0.groupId == groupId })
-                else { return nil }
+            if GroupLocalStore.moveBridges(account: account, db: db).contains(where: { $0.groupId == groupId }),
+               let destination = GroupMoveStore.destination(groupId: groupId, db: db) {
                 let active = GroupMoveStore.members(groupId: groupId, db: db).filter { !$0.isRemoved }
-                return .moving(onDrive: active.filter(\.isOnDrive).count, total: active.count)
+                return .moving(place: destination.place, moved: active.filter(\.isMoved).count, total: active.count)
             }
-            return SyncPlace.driveGroupsAvailable && zone.ownedHere ? .moveToDrive : nil
+            guard zone.ownedHere else { return nil }
+            if zone.isDrive { return .moveToICloud }
+            return SyncPlace.driveGroupsAvailable ? .moveToDrive : nil
         }
         switch GroupMoveStore.memberStep(groupId: groupId, account: account, db: db) {
         case .none: return nil
-        case .connectGoogle: return .connectGoogle
-        case .waitingForOwner: return .waitingForOwner
+        case .connect(let place): return .connect(place)
+        case .waitingForOwner(let place): return .waitingForOwner(place)
         }
     }
 
-    var moveDecision: GroupDecision { decision(.moveToDrive) }
+    var moveDecision: GroupDecision { decision(.moveCloud) }
 
     private func offMain(_ work: @escaping () throws -> Void) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -288,6 +291,16 @@ final class GroupDetailsViewModel {
     func moveToDrive() async throws {
         let (groupId, account) = (groupId, account)
         try await offMain { try GroupDriveService.shared.moveToDrive(groupId: groupId, account: account) }
+    }
+
+    func moveToICloud() async throws {
+        let (groupId, account) = (groupId, account)
+        try await offMain { try GroupCloudKitService.shared.moveToICloud(groupId: groupId, account: account) }
+    }
+
+    func requestICloudAccess() async throws {
+        let (groupId, account) = (groupId, account)
+        try await offMain { try GroupCloudKitService.shared.requestICloudAccess(groupId: groupId, account: account) }
     }
 
     func requestDriveAccess(email: String) async throws {

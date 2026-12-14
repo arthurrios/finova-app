@@ -147,7 +147,12 @@ final class GroupDetailsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch Section(rawValue: section)! {
         case .settings: return "groups.transparent.footer".localized
-        case .cloud: return viewModel.cloudRow == .moveToDrive ? "groups.move.footer".localized : nil
+        case .cloud:
+            switch viewModel.cloudRow {
+            case .moveToDrive?: return "groups.move.footer".localized
+            case .moveToICloud?: return "groups.moveICloud.footer".localized
+            default: return nil
+            }
         case .danger:
             return viewModel.isOwner ? "groups.delete.footer".localized : "groups.leave.footer".localized
         case .demo: return showsDemo ? "groups.demo.footer".localized : nil
@@ -207,10 +212,19 @@ final class GroupDetailsViewController: UITableViewController {
             case .moveToDrive?:
                 return actionCell(indexPath, title: "groups.move.row".localized, image: "arrow.right.doc.on.clipboard",
                                   locked: !viewModel.moveDecision.isAllowed)
-            case .connectGoogle?:
+            case .moveToICloud?:
+                return actionCell(indexPath, title: "groups.moveICloud.row".localized, image: "icloud",
+                                  locked: !viewModel.moveDecision.isAllowed)
+            case .connect(.icloud)?:
+                return actionCell(indexPath, title: "groups.moveICloud.connect".localized, image: "icloud", locked: false)
+            case .connect?:
                 return actionCell(indexPath, title: "groups.move.connect".localized, image: "link.badge.plus", locked: false)
-            case .moving(let onDrive, let total)?:
-                return infoCell(indexPath, text: "groups.move.progress".localized(onDrive, total), image: "arrow.triangle.2.circlepath")
+            case .moving(.icloud, let moved, let total)?:
+                return infoCell(indexPath, text: "groups.moveICloud.progress".localized(moved, total), image: "arrow.triangle.2.circlepath")
+            case .moving(_, let moved, let total)?:
+                return infoCell(indexPath, text: "groups.move.progress".localized(moved, total), image: "arrow.triangle.2.circlepath")
+            case .waitingForOwner(.icloud)?:
+                return infoCell(indexPath, text: "groups.moveICloud.waiting".localized, image: "hourglass")
             case .waitingForOwner?, nil:
                 return infoCell(indexPath, text: "groups.move.waiting".localized, image: "hourglass")
             }
@@ -294,7 +308,9 @@ final class GroupDetailsViewController: UITableViewController {
         case .cloud:
             switch viewModel.cloudRow {
             case .moveToDrive?: confirmMoveToDrive()
-            case .connectGoogle?: connectGoogleForMove()
+            case .moveToICloud?: confirmMoveToICloud()
+            case .connect(.icloud)?: run { try await $0.requestICloudAccess() }
+            case .connect?: connectGoogleForMove()
             default: break
             }
         case .demo:
@@ -308,11 +324,11 @@ final class GroupDetailsViewController: UITableViewController {
         }
     }
 
-    // MARK: - Move to Google Drive (`GroupCloudMove`)
+    // MARK: - Move to the other cloud (`GroupCloudMove`)
 
     private func confirmMoveToDrive() {
         if case .denied(let denial) = viewModel.moveDecision {
-            GroupsUI.showDenied(denial, action: .moveToDrive, group: viewModel.group, from: self)
+            GroupsUI.showDenied(denial, action: .moveCloud, group: viewModel.group, from: self)
             return
         }
         let alert = UIAlertController(title: "groups.move.confirmTitle".localized,
@@ -320,6 +336,20 @@ final class GroupDetailsViewController: UITableViewController {
         alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
         alert.addAction(UIAlertAction(title: "groups.move.confirmButton".localized, style: .default) { [weak self] _ in
             self?.withGoogle { _ in self?.run { try await $0.moveToDrive() } }
+        })
+        present(alert, animated: true)
+    }
+
+    private func confirmMoveToICloud() {
+        if case .denied(let denial) = viewModel.moveDecision {
+            GroupsUI.showDenied(denial, action: .moveCloud, group: viewModel.group, from: self)
+            return
+        }
+        let alert = UIAlertController(title: "groups.moveICloud.confirmTitle".localized,
+                                      message: "groups.moveICloud.confirmMessage".localized, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: "groups.move.confirmButton".localized, style: .default) { [weak self] _ in
+            self?.run { try await $0.moveToICloud() }
         })
         present(alert, animated: true)
     }
