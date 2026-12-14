@@ -253,7 +253,15 @@ struct DriveGroupInvite: Equatable {
         return Self.prefix + json.base64URL
     }
 
-    var url: URL { URL(string: "https://nituva.com/join#\(fragment)")! }
+    /// The Nituva Sync test app shares the `nituva://` link: the https link needs the
+    /// apple-app-site-association file on nituva.com, which is not deployed yet (2026-12-14).
+    var url: URL {
+        #if SYNCTEST
+        return URL(string: "nituva://join#\(fragment)")!
+        #else
+        return URL(string: "https://nituva.com/join#\(fragment)")!
+        #endif
+    }
 
     init(groupId: String, folderId: String, ownerCloudId: String, epoch: Int, key: Data,
          groupName: String, ownerName: String) {
