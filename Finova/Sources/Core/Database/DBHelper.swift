@@ -6973,6 +6973,21 @@ class DBHelper {
         if sqlite3_exec(db, sql, nil, nil, nil) != SQLITE_OK {
             throw DBError.prepareFailed(message: String(cString: sqlite3_errmsg(db)))
         }
+        // Family groups: a custom category is personal (NULL) or one group's copy. The group copy
+        // keeps the key (rows point at it), so the key is unique per user AND space: a member's
+        // personal row and the group copy of the same category live side by side.
+        try addColumnIfNotExists(table: "Categories", column: "shared_group_id", definition: "TEXT")
+        try addColumnIfNotExists(table: "Categories", column: "created_by_uid", definition: "TEXT")
+        let spaceIndex = """
+            DROP INDEX IF EXISTS idx_categories_user_key;
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_user_space_key
+                ON Categories(IFNULL(user_id, ''), key, IFNULL(shared_group_id, ''));
+            CREATE INDEX IF NOT EXISTS idx_categories_group ON Categories(shared_group_id)
+                WHERE shared_group_id IS NOT NULL;
+            """
+        if sqlite3_exec(db, spaceIndex, nil, nil, nil) != SQLITE_OK {
+            throw DBError.prepareFailed(message: String(cString: sqlite3_errmsg(db)))
+        }
     }
 
     /// Family groups (2.0, docs/family-groups-build.md). One row per group and one per member, synced

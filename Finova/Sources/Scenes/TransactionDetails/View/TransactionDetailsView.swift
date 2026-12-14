@@ -494,6 +494,87 @@ final class TransactionDetailsView: UIView {
     return stack
   }()
 
+  // MARK: - Family group: who added it, who changed what
+
+  private let groupHistoryHeaderView = CardHeader(headerTitle: "groups.history.header".localized)
+  private lazy var groupHistoryCard: UIStackView = {
+    let stack = UIStackView(axis: .vertical, spacing: 0)
+    stack.backgroundColor = Colors.gray100
+    stack.layer.borderWidth = 1
+    stack.dynamicBorderColor = Colors.gray300
+    stack.layer.cornerRadius = CornerRadius.extraLarge
+    stack.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+    stack.clipsToBounds = true
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    return stack
+  }()
+
+  /// Most changes listed; older ones are summed up in one line.
+  private static let maxHistoryRows = 8
+
+  /// Shown only for a row of a family group (`GroupRowHistory`).
+  private func configureGroupHistory(with viewModel: TransactionDetailsViewModel) {
+    groupHistoryCard.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    guard let history = viewModel.groupHistory() else {
+      groupHistoryHeaderView.isHidden = true
+      groupHistoryCard.isHidden = true
+      return
+    }
+    groupHistoryHeaderView.isHidden = false
+    groupHistoryCard.isHidden = false
+    let myPhoto = ProfileImageManager.shared.loadProfileImage()
+    func avatar(_ person: GroupRowHistory.Person?) -> UIView {
+      let view = GroupAvatarView(size: 32)
+      let name = person?.name ?? "groups.member.former".localized
+      view.configure(initials: person.map { $0.uid == nil ? "?" : GroupText.initials($0.name) } ?? "–",
+                     muted: person == nil || person?.isFormer == true || person?.uid == nil)
+      if person?.isMe == true { view.setImage(myPhoto) }
+      view.accessibilityLabel = name
+      return view
+    }
+    func when(_ date: Date?) -> String? {
+      date.map { DateFormatter.localizedString(from: $0, dateStyle: .medium, timeStyle: .short) }
+    }
+    func who(_ person: GroupRowHistory.Person) -> String {
+      person.isMe ? "groups.history.you".localized : person.name
+    }
+
+    var rows: [UIView] = []
+    let added: String
+    if let person = history.addedBy {
+      added = person.isMe ? "groups.history.addedByYou".localized : "groups.history.addedBy".localized(person.name)
+    } else {
+      added = "groups.history.addedUnknown".localized
+    }
+    rows.append(WalletViews.row(icon: avatar(history.addedBy), title: added,
+                                subtitle: when(history.addedAt), amount: nil))
+    for change in history.changes.prefix(Self.maxHistoryRows) {
+      rows.append(WalletViews.row(icon: avatar(change.who),
+                                  title: GroupRowHistoryReader.sentence(change, who: who(change.who)),
+                                  subtitle: when(change.at), amount: nil))
+    }
+    if history.changes.count > Self.maxHistoryRows {
+      rows.append(WalletViews.row(icon: nil,
+                                  title: "groups.history.more".localized(history.changes.count - Self.maxHistoryRows),
+                                  subtitle: nil, amount: nil))
+    }
+    for (i, row) in rows.enumerated() {
+      if i > 0 { groupHistoryCard.addArrangedSubview(WalletViews.divider()) }
+      groupHistoryCard.addArrangedSubview(row)
+    }
+    if !history.changes.isEmpty {
+      let note = UILabel()
+      note.text = "groups.history.lastChangeNote".localized
+      note.font = Fonts.textXS.font
+      note.textColor = Colors.gray500
+      note.numberOfLines = 0
+      let wrap = UIStackView(axis: .vertical, spacing: 0, arrangedSubviews: [note])
+      wrap.isLayoutMarginsRelativeArrangement = true
+      wrap.layoutMargins = UIEdgeInsets(top: 0, left: Metrics.spacing5, bottom: Metrics.spacing4, right: Metrics.spacing5)
+      groupHistoryCard.addArrangedSubview(wrap)
+    }
+  }
+
   /// "Dividido": one line per part (wallet, amount → what arrived, rate, fee) and what stayed here.
   private func configureSplit(for transaction: Transaction) {
     let service = WalletService.shared
@@ -666,6 +747,12 @@ final class TransactionDetailsView: UIView {
     // Optional sections below the details card, in display order. The stack collapses whichever are
     // hidden, so `configure` only has to set `isHidden`.
     contentView.addSubview(tailStackView)
+
+    groupHistoryHeaderView.isHidden = true
+    groupHistoryCard.isHidden = true
+    tailStackView.addArrangedSubview(groupHistoryHeaderView)
+    tailStackView.addArrangedSubview(groupHistoryCard)
+    tailStackView.setCustomSpacing(0, after: groupHistoryHeaderView)
 
     moveToStatementContainer.addSubview(moveToStatementIcon)
     moveToStatementContainer.addSubview(moveToStatementLabel)
@@ -1113,6 +1200,7 @@ final class TransactionDetailsView: UIView {
     defer { setNeedsLayout() }
     currentViewModel = viewModel
     configureWalletActions(for: viewModel.transaction, walletMode: viewModel.walletCurrency != nil)
+    configureGroupHistory(with: viewModel)
     if visibilityObservation == nil {
       visibilityObservation = ValueVisibilityStore.shared.observe { [weak self] _ in
         guard let self, let viewModel = self.currentViewModel else { return }

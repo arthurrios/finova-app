@@ -162,6 +162,8 @@ final class CategoriesListViewController: UITableViewController {
             })
             alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
             present(alert, animated: true)
+        } catch CategoryError.groupDenied(let denied) {
+            GroupLockedAction.showDenied(denied, from: self)
         } catch {
             let alert = UIAlertController(title: "categories.error.save".localized, message: nil, preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "alert.ok".localized, style: .default))

@@ -31,6 +31,11 @@ struct CategoryEntry: Equatable {
     var sortOrder: Int
     var isHidden: Bool
     var isDeleted: Bool
+    /// Family groups: the group this row is a copy for, nil for a personal row. Only custom
+    /// categories have group rows (built-ins are on every phone already).
+    var groupId: String? = nil
+    /// Family groups: the member who made the group row.
+    var createdBy: String? = nil
 
     var builtIn: BuiltInCategory? { category.builtIn }
     var isBuiltIn: Bool { category.isBuiltIn }
@@ -45,26 +50,39 @@ enum CategoryError: Error, Equatable {
     case cannotHide
     case cannotDelete
     case writeFailed
+    /// A family group's rules do not allow this here (`GroupRules`). Nothing was written.
+    case groupDenied(GroupWriteDenied)
 }
 
-/// Reads and writes the `Categories` table for the current user.
+/// Reads and writes the `Categories` table for the current user, in the active space.
+///
+/// Personal space: this user's rows with no group. A family group: this user's built-ins (how the
+/// user sees the defaults) plus the GROUP's custom categories, whoever made them. A member's own
+/// personal custom categories are not offered in a group; a group row that uses one gets a group
+/// copy (`GroupCategoryCopies`), so every member sees its name.
 final class CategoryRepository {
 
     let db: DBHelper
     private let userProvider: () -> String?
+    private let groupProvider: () -> String?
     private let now: () -> Date
 
+    /// `group` nil = the active space (`ActiveSpace`) on the app's database, personal on any other.
     init(
         db: DBHelper = .shared,
         user: @escaping () -> String? = { UIDUserDefaultsManager.shared.currentUserUID },
+        group: (() -> String?)? = nil,
         now: @escaping () -> Date = Date.init
     ) {
         self.db = db
         self.userProvider = user
+        self.groupProvider = group ?? (db === DBHelper.shared ? { ActiveSpace.shared.groupId } : { nil })
         self.now = now
     }
 
     var user: String? { userProvider() }
+    /// The family group the catalog reads, nil for personal.
+    var groupId: String? { groupProvider() }
     private var nowEpoch: Int { Int(now().timeIntervalSince1970) }
 
     /// Seeds the 27 defaults for this user. `INSERT OR IGNORE` on (user, key): a row that already
@@ -94,9 +112,31 @@ final class CategoryRepository {
     }
 
     func entries() -> [CategoryEntry] {
+        entries(groupId: groupId)
+    }
+
+    func entries(groupId: String?) -> [CategoryEntry] {
+        guard let groupId else {
+            return db.queryRows("""
+                SELECT * FROM Categories WHERE user_id IS ? AND shared_group_id IS NULL ORDER BY sort_order, id;
+                """, [user]).compactMap(Self.entry(from:))
+        }
+        // The group's own categories come after the defaults, in the order they were made.
+        return db.queryRows("""
+            SELECT * FROM Categories
+             WHERE (user_id IS ? AND shared_group_id IS NULL AND is_builtin = 1)
+                OR (shared_group_id = ? AND is_builtin = 0)
+             ORDER BY is_builtin DESC, CASE WHEN is_builtin = 1 THEN sort_order ELSE 0 END, created_at, id;
+            """, [user, groupId]).compactMap(Self.entry(from:))
+    }
+
+    /// The row a stored key names when the active space has none: a group copy or another space
+    /// of this phone. Read only, for names and looks (a row of another space is never written).
+    func anyEntry(forKey key: String) -> CategoryEntry? {
         db.queryRows("""
-            SELECT * FROM Categories WHERE user_id IS ? ORDER BY sort_order, id;
-            """, [user]).compactMap(Self.entry(from:))
+            SELECT * FROM Categories WHERE key = ? AND is_deleted = 0
+             ORDER BY CASE WHEN user_id IS ? AND shared_group_id IS NULL THEN 0 ELSE 1 END, id LIMIT 1;
+            """, [key, user]).first.flatMap(Self.entry(from:))
     }
 
     static func entry(from row: [String: Any]) -> CategoryEntry? {
@@ -110,37 +150,50 @@ final class CategoryRepository {
             colorIndex: row["color_index"] as? Int,
             sortOrder: row["sort_order"] as? Int ?? 0,
             isHidden: (row["is_hidden"] as? Int ?? 0) != 0,
-            isDeleted: (row["is_deleted"] as? Int ?? 0) != 0)
+            isDeleted: (row["is_deleted"] as? Int ?? 0) != 0,
+            groupId: row["shared_group_id"] as? String,
+            createdBy: row["created_by_uid"] as? String)
     }
 
+    /// A new custom category: personal, or a group row (`entry.groupId`) made by this user.
     @discardableResult
     func insert(_ entry: CategoryEntry) -> Bool {
         db.runStatement("""
             INSERT INTO Categories (key, uuid, is_builtin, name, name_language, icon_asset, color_index,
-                                    sort_order, is_hidden, user_id, created_at, updated_at)
-            VALUES (?, ?, 0, ?, ?, ?, ?, ?, 0, ?, ?, ?);
+                                    sort_order, is_hidden, user_id, created_at, updated_at,
+                                    shared_group_id, created_by_uid)
+            VALUES (?, ?, 0, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?);
             """, [entry.category.key, entry.uuid, entry.customName, entry.nameLanguage, entry.iconAsset,
-                  entry.colorIndex, entry.sortOrder, user, nowEpoch, nowEpoch])
+                  entry.colorIndex, entry.sortOrder, user, nowEpoch, nowEpoch,
+                  entry.groupId, entry.groupId == nil ? nil : user])
     }
 
-    /// Writes the editable fields of one row and marks it for sync.
+    /// Writes the editable fields of one row and marks it for sync. A personal row is found by key
+    /// (never a group copy of it); a group row by uuid inside its group.
     @discardableResult
     func update(_ entry: CategoryEntry) -> Bool {
-        db.runStatement("""
+        let fields: [Any?] = [entry.customName, entry.nameLanguage, entry.iconAsset, entry.colorIndex,
+                              entry.sortOrder, entry.isHidden, entry.isDeleted, nowEpoch]
+        let set = """
             UPDATE Categories
                SET name = ?, name_language = ?, icon_asset = ?, color_index = ?, sort_order = ?,
                    is_hidden = ?, is_deleted = ?, updated_at = ?, sync_status = 'pending', rev = rev + 1
-             WHERE key = ? AND user_id IS ?;
-            """, [entry.customName, entry.nameLanguage, entry.iconAsset, entry.colorIndex, entry.sortOrder,
-                  entry.isHidden, entry.isDeleted, nowEpoch, entry.category.key, user])
+            """
+        if let groupId = entry.groupId {
+            return db.runStatement(set + " WHERE uuid = ? AND shared_group_id = ?;", fields + [entry.uuid, groupId])
+        }
+        return db.runStatement(set + " WHERE key = ? AND user_id IS ? AND shared_group_id IS NULL;",
+                               fields + [entry.category.key, user])
     }
 
     /// Data fix only: writes the name's language and nothing else. Not marked for sync and no new
-    /// `updated_at`: the language is a local guess, not a user edit.
+    /// `updated_at`: the language is a local guess, not a user edit. Personal rows only: a group
+    /// row belongs to the group, and a local guess must not travel there.
     @discardableResult
     func setNameLanguage(_ language: String?, for category: TransactionCategory) -> Bool {
         db.runStatement("""
-            UPDATE Categories SET name_language = ? WHERE key = ? AND user_id IS ? AND name IS NOT NULL;
+            UPDATE Categories SET name_language = ?
+             WHERE key = ? AND user_id IS ? AND shared_group_id IS NULL AND name IS NOT NULL;
             """, [language, category.key, user])
     }
 
@@ -148,6 +201,18 @@ final class CategoryRepository {
     /// other users do not count, and neither do soft-deleted rows.
     func usageCount(of category: TransactionCategory) -> Int {
         let key = category.key
+        if let groupId {
+            // In a group: the group's rows, every member's.
+            let queries = [
+                "SELECT COUNT(*) AS n FROM Transactions WHERE category = ? AND shared_group_id = ? AND (is_deleted IS NULL OR is_deleted = 0);",
+                "SELECT COUNT(*) AS n FROM BudgetAllocations WHERE category_key = ? AND shared_group_id = ? AND (is_deleted IS NULL OR is_deleted = 0);",
+                "SELECT COUNT(*) AS n FROM WalletEntries WHERE category = ? AND shared_group_id = ? AND is_deleted = 0;",
+                "SELECT COUNT(*) AS n FROM CurrencyBudgetAllocations WHERE category_key = ? AND shared_group_id = ? AND is_deleted = 0;",
+            ]
+            return queries.reduce(0) { total, sql in
+                total + (db.queryRows(sql, [key, groupId]).first?["n"] as? Int ?? 1)
+            }
+        }
         let queries = [
             "SELECT COUNT(*) AS n FROM Transactions WHERE category = ? AND user_id IS ? AND (is_deleted IS NULL OR is_deleted = 0);",
             "SELECT COUNT(*) AS n FROM BudgetAllocations WHERE category_key = ? AND user_id IS ? AND (is_deleted IS NULL OR is_deleted = 0);",
@@ -177,9 +242,12 @@ final class CategoryCatalog {
 
     private let repository: CategoryRepository
     private let lock = NSLock()
-    private var loadedUser: String??
+    /// User and space the lists were read for ("user|group").
+    private var loadedKey: String?
     private var ordered: [CategoryEntry] = []
     private var byKey: [String: CategoryEntry] = [:]
+    /// Keys the active space has no row for, read from any space of this phone (nil = none).
+    private var elsewhere: [String: CategoryEntry?] = [:]
 
     /// Turns a typed name into the name shown in the phone's language (machine translation or the
     /// user's own fix). Set by `CategoryNameTranslation.install()` at launch; identity until then,
@@ -196,10 +264,12 @@ final class CategoryCatalog {
 
     // MARK: - Loading
 
+    private var currentKey: String { "\(repository.user ?? "-")|\(repository.groupId ?? "-")" }
+
     private func loadIfNeeded() {
-        let user = repository.user
+        let key = currentKey
         lock.lock()
-        let fresh = loadedUser == .some(user)
+        let fresh = loadedKey == key
         lock.unlock()
         if !fresh { reload() }
     }
@@ -207,7 +277,7 @@ final class CategoryCatalog {
     /// Re-reads the table. Seeds the defaults first, so a new user (or a database the seed has
     /// not reached yet) always has the 27.
     func reload() {
-        let user = repository.user
+        let key = currentKey
         repository.ensureBuiltIns()
         var rows = repository.entries()
         if rows.isEmpty {
@@ -221,7 +291,8 @@ final class CategoryCatalog {
         lock.lock()
         ordered = rows
         byKey = Dictionary(rows.map { ($0.category.key, $0) }, uniquingKeysWith: { first, _ in first })
-        loadedUser = .some(user)
+        elsewhere = [:]
+        loadedKey = key
         lock.unlock()
         afterReload?(self)
     }
@@ -250,14 +321,31 @@ final class CategoryCatalog {
         }.map(\.category)
     }
 
+    /// The row of the ACTIVE space (what writes change). Nil when the space has none.
     func entry(for category: TransactionCategory) -> CategoryEntry? {
         loadIfNeeded()
         lock.lock(); defer { lock.unlock() }
         return byKey[category.key]
     }
 
+    /// How a stored key looks: the active space's row, else the same key from another space of
+    /// this phone (a group copy, a published row). A group row never shows "unknown" while any
+    /// copy of its category is on the phone.
+    func lookEntry(for category: TransactionCategory) -> CategoryEntry? {
+        if let own = entry(for: category), !own.isDeleted { return own }
+        guard !category.isBuiltIn else { return entry(for: category) }
+        lock.lock()
+        if let cached = elsewhere[category.key] { lock.unlock(); return cached }
+        lock.unlock()
+        let found = repository.anyEntry(forKey: category.key)
+        lock.lock()
+        elsewhere[category.key] = .some(found)
+        lock.unlock()
+        return found ?? entry(for: category)
+    }
+
     func displayName(for category: TransactionCategory) -> String {
-        guard let entry = entry(for: category), !entry.isDeleted else {
+        guard let entry = lookEntry(for: category), !entry.isDeleted else {
             return category.builtIn?.localizedName ?? "categories.unknown".localized
         }
         if let typed = entry.customName, !typed.isEmpty {
@@ -273,19 +361,19 @@ final class CategoryCatalog {
     }
 
     func iconName(for category: TransactionCategory) -> String {
-        if let asset = entry(for: category)?.iconAsset, UIImage(named: asset) != nil { return asset }
+        if let asset = lookEntry(for: category)?.iconAsset, UIImage(named: asset) != nil { return asset }
         return category.builtIn?.defaultIconName ?? "lucide_iconDollar"
     }
 
     func color(for category: TransactionCategory) -> UIColor {
-        guard let index = entry(for: category)?.colorIndex,
+        guard let index = lookEntry(for: category)?.colorIndex,
               AllocationTagPalette.entries.indices.contains(index) else { return Colors.iconAccent }
         return AllocationTagPalette.entries[index].icon
     }
 
     /// True when the user picked a colour for this category.
     func hasCustomColor(_ category: TransactionCategory) -> Bool {
-        entry(for: category)?.colorIndex != nil
+        lookEntry(for: category)?.colorIndex != nil
     }
 
     // MARK: - Validation
@@ -358,6 +446,9 @@ final class CategoryCatalog {
     func create(name raw: String, iconAsset: String?, colorIndex: Int?,
                 language: String? = nil) throws -> TransactionCategory {
         let name = try validateName(raw).get()
+        // In a family group the new category is the group's: every member sees it.
+        let groupId = repository.groupId
+        if let groupId { try requireGroup(.create(.transactions), groupId: groupId) }
         let language = language ?? Self.detectNameLanguage(name)
         let customCount = allEntries.filter { !$0.isBuiltIn }.count
         guard customCount < Self.maxCustomCategories else { throw CategoryError.limitReached }
@@ -366,7 +457,8 @@ final class CategoryCatalog {
         let nextOrder = (allEntries.map(\.sortOrder).max() ?? -1) + 1
         let entry = CategoryEntry(category: category, uuid: uuid, customName: name, nameLanguage: language,
                                   iconAsset: iconAsset, colorIndex: colorIndex, sortOrder: nextOrder,
-                                  isHidden: false, isDeleted: false)
+                                  isHidden: false, isDeleted: false, groupId: groupId,
+                                  createdBy: groupId == nil ? nil : repository.user)
         guard repository.insert(entry) else { throw CategoryError.writeFailed }
         didChange()
         return category
@@ -401,6 +493,7 @@ final class CategoryCatalog {
     func update(_ category: TransactionCategory, name raw: String?, iconAsset: String?, colorIndex: Int?,
                 language: String? = nil) throws {
         guard var entry = entry(for: category), !entry.isDeleted else { throw CategoryError.writeFailed }
+        try requireGroupEdit(entry, delete: false)
         if let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let name = try validateName(raw, editing: category).get()
             if let builtIn = entry.builtIn, Self.fold(name) == Self.fold(builtIn.localizedName) {
@@ -424,6 +517,7 @@ final class CategoryCatalog {
     func setHidden(_ category: TransactionCategory, _ hidden: Bool) throws {
         guard var entry = entry(for: category) else { throw CategoryError.writeFailed }
         if hidden && Self.neverHidden.contains(category) { throw CategoryError.cannotHide }
+        try requireGroupEdit(entry, delete: false)
         entry.isHidden = hidden
         try write(entry)
     }
@@ -434,7 +528,8 @@ final class CategoryCatalog {
         let current = allEntries
         var changed = false
         for (index, category) in categories.enumerated() {
-            guard var entry = current.first(where: { $0.category == category }),
+            // A group's own categories keep the order they were made in (one order for every member).
+            guard var entry = current.first(where: { $0.category == category }), entry.groupId == nil,
                   entry.sortOrder != index else { continue }
             entry.sortOrder = index
             guard repository.update(entry) else { throw CategoryError.writeFailed }
@@ -451,12 +546,32 @@ final class CategoryCatalog {
     /// Soft delete only, and its tag link is removed.
     func delete(_ category: TransactionCategory) throws {
         guard var entry = entry(for: category), !entry.isBuiltIn else { throw CategoryError.cannotDelete }
+        try requireGroupEdit(entry, delete: true)
         let used = usageCount(of: category)
         guard used == 0 else { throw CategoryError.inUse(count: used) }
         entry.isDeleted = true
         try write(entry)
+        // A group copy shares its key with the maker's personal row: the personal tag link and
+        // translations stay.
+        guard entry.groupId == nil else { return }
         AllocationTagService.shared.unassign(categoryKey: category.key)
         CategoryNameTranslation.forget(category)
+    }
+
+    // MARK: - Family groups
+
+    /// A group's rules for a change to one of its categories (`GroupRules`, the transactions
+    /// switches). Built-ins and personal rows are this user's own: always allowed.
+    private func requireGroupEdit(_ entry: CategoryEntry, delete: Bool) throws {
+        guard let groupId = entry.groupId else { return }
+        try requireGroup(delete ? .delete(.transactions, createdBy: entry.createdBy)
+                                : .edit(.transactions, createdBy: entry.createdBy), groupId: groupId)
+    }
+
+    private func requireGroup(_ action: GroupAction, groupId: String) throws {
+        if case .denied(let denial) = GroupWriteGate.decide(action, groupId: groupId) {
+            throw CategoryError.groupDenied(GroupWriteDenied(action: action, denial: denial, groupId: groupId))
+        }
     }
 
     private func write(_ entry: CategoryEntry) throws {

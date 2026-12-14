@@ -376,6 +376,8 @@ final class CategoryEditViewController: UIViewController, UITextFieldDelegate {
             }
             Haptics.play(.saved)
             close()
+        } catch CategoryError.groupDenied(let denied) {
+            GroupLockedAction.showDenied(denied, from: self)
         } catch CategoryError.limitReached {
             errorLabel.text = "categories.error.limit".localized
             errorLabel.isHidden = false

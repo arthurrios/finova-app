@@ -111,10 +111,11 @@ enum SyncSpace: Hashable {
     }
 
     /// Synced tables of a group space (docs/family-groups-build.md "Tables in a group space").
-    /// A group has its own wallets (Arthur, 2026-12-13). Categories and settings stay personal.
+    /// A group has its own wallets (Arthur, 2026-12-13) and its own custom categories (copies with
+    /// the same key, `GroupCategoryCopies`). Settings stay personal.
     static let groupTables: Set<String> = [
         "transactions", "budgets", "budget_allocations", "credit_cards", "credit_card_statements",
-        "wallets", "wallet_entries", "currency_budgets", "currency_budget_allocations",
+        "wallets", "wallet_entries", "currency_budgets", "currency_budget_allocations", "categories",
         GroupWire.groupsTable, GroupWire.membersTable,
     ]
 
