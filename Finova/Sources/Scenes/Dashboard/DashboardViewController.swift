@@ -1594,21 +1594,14 @@ extension DashboardViewController: DashboardViewDelegate {
         // Check for update toast on pull-to-refresh
         checkForUpdateToastOnForeground()
         
-        // Pull to refresh also syncs (personal space and every group) when sync is on. The spinner
-        // stays until the run ends, 20 s at most; the screen reloads when new data came in.
-        guard SyncController.shared.isEnabled else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { dashboardView.endRefreshing() }
-            return
+        // The pull goes back up at once: the sync toast shows the sync, so the spinner and the gap
+        // under the month bar never stay on screen (Arthur, 2026-12-14). Pull to refresh also syncs
+        // (personal space and every group) when sync is on; the screen reloads when the run ends.
+        dashboardView.endRefreshing()
+        guard SyncController.shared.isEnabled else { return }
+        SyncController.shared.syncNow { [weak self] _, _ in
+            DispatchQueue.main.async { self?.refreshDashboardData() }
         }
-        var ended = false
-        let end = { [weak self] in
-            guard !ended else { return }
-            ended = true
-            self?.refreshDashboardData()
-            dashboardView.endRefreshing()
-        }
-        SyncController.shared.syncNow { _, _ in end() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { end() }
     }
 }
 
