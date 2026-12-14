@@ -303,9 +303,9 @@ final class SyncController {
     /// The relay's push address for this phone: once, and again when the token, the Drive groups
     /// or the personal Drive switch change (the relay keeps the last one it sent).
     private func registerWakeRelay(account: String, personalDrive: Bool) {
-        let groups = GroupSyncController.shared.driveGroupIds(account: account)
+        let groups = GroupSyncController.shared.driveRelayGroups(account: account)
         guard personalDrive || !groups.isEmpty else { return }
-        GroupSyncController.shared.relay.registerDevice(account: personalDrive, groupIds: groups)
+        GroupSyncController.shared.relay.registerDevice(account: personalDrive, groups: groups)
     }
 
     /// Runs at once (no 3 s wait) inside the extra time iOS gives an app that just went to the

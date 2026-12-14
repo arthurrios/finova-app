@@ -401,6 +401,17 @@ final class GroupSyncController {
         GroupLocalStore.registeredZones(account: account, db: db).filter(\.isDrive).map(\.groupId)
     }
 
+    /// What the relay needs to put this phone on each Drive group's list again. A group with no
+    /// key or no group row on this phone yet is left out (the next pass adds it).
+    func driveRelayGroups(account: String) -> [RelayGroupProof] {
+        driveGroupIds(account: account).compactMap { id in
+            guard let key = keys.load(groupId: id)?.currentKey,
+                  let group = GroupSpaceStore.load(groupId: id, db: db) else { return nil }
+            return RelayGroupProof(groupId: id, isOwner: group.isOwner(account),
+                                   joinSecret: GroupDriveCrypto.joinSecret(groupKey: key))
+        }
+    }
+
     /// The same follow-up jobs as an inbound personal change: caches, screens and reminders.
     private static func afterApply(_ changed: Set<SyncRowKey>, db: DBHelper) {
         TransactionRepository.invalidateCache()

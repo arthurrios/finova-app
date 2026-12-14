@@ -175,7 +175,7 @@ private final class SpyRelay: GroupWakeRelaying {
     func deleteGroup(_ groupId: String) { calls.append("delete \(groupId)") }
     func groupChanged(_ groupId: String) { calls.append("changed \(groupId)") }
     func accountChanged() { calls.append("account") }
-    func registerDevice(account: Bool, groupIds: [String]) {}
+    func registerDevice(account: Bool, groups: [RelayGroupProof]) {}
 }
 
 /// An iCloud that lists no group zone (a Drive group must survive that).

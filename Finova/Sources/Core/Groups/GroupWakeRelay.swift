@@ -32,8 +32,19 @@ protocol GroupWakeRelaying: AnyObject {
     func groupChanged(_ groupId: String)
     /// This phone sent changes to the personal Drive space: wake this login's other phones.
     func accountChanged()
-    /// This phone's push address for the personal space and for each Drive group it holds.
-    func registerDevice(account: Bool, groupIds: [String])
+    /// This phone's push address for the personal space and for each Drive group it holds. For each
+    /// group it first proves the membership again (create for the owner, join for a member), so a
+    /// group made while the relay was down still gets on the relay.
+    func registerDevice(account: Bool, groups: [RelayGroupProof])
+}
+
+/// What a phone sends to put itself on a Drive group's relay list.
+struct RelayGroupProof: Equatable {
+    let groupId: String
+    /// This login owns the group: it sends `createRelayGroup`, else `joinRelayGroup`.
+    let isOwner: Bool
+    /// `GroupDriveCrypto.joinSecret(groupKey:)` of the group's current key.
+    let joinSecret: String
 }
 
 /// A push from the relay, read from `didReceiveRemoteNotification`.
@@ -85,17 +96,38 @@ final class GroupWakeRelay: GroupWakeRelaying {
         withToken { token in self.call("accountChanged", ["token": token ?? ""]) }
     }
 
-    func registerDevice(account: Bool, groupIds: [String]) {
+    func registerDevice(account: Bool, groups: [RelayGroupProof]) {
         withToken { token in
             guard let token, !token.isEmpty else { return }
             // Only when something changed: the token, the groups, or the personal Drive switch.
-            let stamp = "\(token)|\(account)|\(groupIds.sorted().joined(separator: ","))"
+            let ids = groups.map { "\($0.groupId):\($0.isOwner ? "o" : "m")" }.sorted()
+            let stamp = "\(token)|\(account)|\(ids.joined(separator: ","))"
             guard self.defaults.string(forKey: Self.registeredKey) != stamp else { return }
-            if account { self.call("registerAccountDevice", ["token": token, "platform": "ios"]) }
-            for id in groupIds {
-                self.call("registerGroupDevice", ["groupId": id, "token": token, "platform": "ios"])
+            let all = DispatchGroup()
+            let lock = NSLock()
+            var allOK = true
+            func done(_ ok: Bool) { lock.withLock { allOK = allOK && ok }; all.leave() }
+            if account {
+                all.enter()
+                self.call("registerAccountDevice", ["token": token, "platform": "ios"], done: done)
             }
-            self.defaults.set(stamp, forKey: Self.registeredKey)
+            for group in groups {
+                all.enter()
+                // Create and join are safe to send again: the server keeps the members it has.
+                let proof: (String, [String: Any]) = group.isOwner
+                    ? ("createRelayGroup", ["groupId": group.groupId,
+                                            "joinHash": GroupDriveCrypto.joinHash(secret: group.joinSecret)])
+                    : ("joinRelayGroup", ["groupId": group.groupId, "joinSecret": group.joinSecret])
+                self.call(proof.0, proof.1) { ok in
+                    guard ok else { return done(false) }
+                    self.call("registerGroupDevice",
+                              ["groupId": group.groupId, "token": token, "platform": "ios"], done: done)
+                }
+            }
+            // The stamp only after every call got a 200: a failed call is sent again next time.
+            all.notify(queue: self.queue) {
+                if lock.withLock({ allOK }) { self.defaults.set(stamp, forKey: Self.registeredKey) }
+            }
         }
     }
 
@@ -114,12 +146,14 @@ final class GroupWakeRelay: GroupWakeRelaying {
         return URL(string: "https://\(Self.region)-\(project).cloudfunctions.net/\(name)")
     }
 
-    private func call(_ name: String, _ data: [String: Any], thenRegister: Bool = false) {
+    private func call(_ name: String, _ data: [String: Any], thenRegister: Bool = false,
+                      done: ((Bool) -> Void)? = nil) {
         queue.async {
-            guard let user = Auth.auth().currentUser, let url = self.endpoint(name) else { return }
+            guard let user = Auth.auth().currentUser, let url = self.endpoint(name) else { done?(false); return }
             user.getIDToken { idToken, error in
                 guard let idToken, error == nil else {
                     logWarning("[Relay] \(name): no sign-in token")
+                    done?(false)
                     return
                 }
                 var request = URLRequest(url: url)
@@ -130,9 +164,14 @@ final class GroupWakeRelay: GroupWakeRelaying {
                 request.httpBody = try? JSONSerialization.data(withJSONObject: ["data": data])
                 self.session.dataTask(with: request) { _, response, error in
                     let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-                    if let error { logWarning("[Relay] \(name) failed: \(error.localizedDescription)"); return }
-                    if code != 200 { logWarning("[Relay] \(name) answered \(code)"); return }
+                    if let error {
+                        logWarning("[Relay] \(name) failed: \(error.localizedDescription)")
+                        done?(false)
+                        return
+                    }
+                    if code != 200 { logWarning("[Relay] \(name) answered \(code)"); done?(false); return }
                     if thenRegister { self.queue.async { self.tokenChanged() } }
+                    done?(true)
                 }.resume()
             }
         }
@@ -149,5 +188,5 @@ final class NoWakeRelay: GroupWakeRelaying {
     func deleteGroup(_ groupId: String) {}
     func groupChanged(_ groupId: String) {}
     func accountChanged() {}
-    func registerDevice(account: Bool, groupIds: [String]) {}
+    func registerDevice(account: Bool, groups: [RelayGroupProof]) {}
 }
