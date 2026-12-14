@@ -185,7 +185,16 @@ final class SyncController {
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil
         ) { [weak self] _ in
             guard let self else { return }
-            self.sessionLock.withLock { if !self._sessionOpen { self._screenShownWithoutSession = true } }
+            self.sessionLock.withLock {
+                if !self._sessionOpen { self._screenShownWithoutSession = true }
+                self._appIsActive = true
+            }
+        }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.sessionLock.withLock { self._appIsActive = false }
         }
         queue.async { [weak self] in self?.publishHealth() }
     }
@@ -338,6 +347,17 @@ final class SyncController {
         queue.async { [weak self] in self?.loginGate.close() }
     }
 
+    /// The app is in front (sessionLock). An edit's run started while it is may ask iOS 26 to keep
+    /// going after the app closes, like "Sync now" (Arthur chose this 2026-12-14).
+    private var _appIsActive = false
+
+    /// Runs that may keep going after the app closes (iOS 26 continued task): the ones the user
+    /// started by hand, and the run after a local edit when it starts with the app in front.
+    private func mayContinueInBackground(reason: String) -> Bool {
+        if Self.userStartedReasons.contains(reason) { return true }
+        return reason == "local edit" && sessionLock.withLock { _appIsActive }
+    }
+
     /// One signal per burst: a bulk change (an import, a series) stamps hundreds of rows.
     private let localEditLock = NSLock()
     private var lastLocalEditSignal = Date.distantPast
@@ -452,7 +472,7 @@ final class SyncController {
     @discardableResult
     private func runNow(reason: String) -> SyncBackgroundOutcome {
         let title = "Nituva sync · " + places.map(\.displayName).joined(separator: " + ")
-        return backgroundRunner.protect(title: title, userStarted: Self.userStartedReasons.contains(reason)) {
+        return backgroundRunner.protect(title: title, userStarted: mayContinueInBackground(reason: reason)) {
             Thread.current.threadDictionary[Self.runThreadKey] = true
             defer { Thread.current.threadDictionary[Self.runThreadKey] = nil }
             lastOutcome = SyncBackgroundOutcome()
