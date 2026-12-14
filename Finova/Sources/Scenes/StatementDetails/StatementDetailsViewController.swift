@@ -71,6 +71,11 @@ extension StatementDetailsViewController: StatementDetailsViewDelegate {
     }
 
     func didRequestDeleteTransaction(_ transaction: Transaction, completion: @escaping (Bool) -> Void) {
+        // Family groups: a refused delete says why, before any question.
+        guard GroupLockedAction.ensure(.transactions, id: transaction.id, delete: true, from: self) else {
+            completion(false)
+            return
+        }
         pendingDeleteCompletion = completion
         let transactionType = viewModel.getTransactionType(for: transaction)
 

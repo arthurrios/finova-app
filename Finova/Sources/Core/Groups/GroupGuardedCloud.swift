@@ -165,16 +165,21 @@ final class GroupGuardedCloud: SyncCloud {
 
             // Keep the working copy and the group model up to date for the changes after this one.
             var row = local ?? SyncRowState()
+            var newClocks: [HybridLogicalClock] = []
             for (field, value) in ok.values {
                 guard let fieldClock = ok.clocks[field] else { continue }
                 if let mine = row.clocks[field], mine >= fieldClock { continue }
                 row.values[field] = value
                 row.clocks[field] = fieldClock
+                newClocks.append(fieldClock)
             }
             working[key] = row
             if var known = group {
                 let owners = GroupChangeGuard.deviceOwners(known)
-                if let newest = ok.clocks.values.max(), let maker = owners[newest.device] { makers[key] = maker }
+                // The maker is who wrote the fields that are new on this phone. The record also
+                // carries this phone's own later fields (two people edited one row), and those must
+                // not hide the other person's change (test row 22, 2026-12-14).
+                if let newest = newClocks.max(), let maker = owners[newest.device] { makers[key] = maker }
                 Self.apply(row, table: change.table, id: change.id, to: &known)
                 group = known
                 // A member (or a new phone of theirs) changed a device list: the owner vouches for it.

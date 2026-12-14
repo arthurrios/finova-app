@@ -9,6 +9,8 @@ import Foundation
 import UIKit
 
 final class AddTransactionModalViewController: UIViewController {
+  /// Keeps the add-card screen's delegate alive while it is open over this form.
+  private var addCardFlow: InlineAddCardFlow?
   let viewModel: AddTransactionModalViewModel
   let contentView: AddTransactionModalView
   weak var flowDelegate: AddTransactionModalFlowDelegate?
@@ -608,10 +610,33 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
     present(alert, animated: true)
   }
 
+  /// The new card opens over this form, and the form keeps what was typed (Arthur, 2026-12-14).
+  /// After the save the form lists the new card and picks it.
   func didTapCreateCreditCard() {
-    dismissModal()
-    flowDelegate?.didTapCreateCreditCard()
+    view.endEditing(true)
+    let known = Set(currentCardIds())
+    let flow = InlineAddCardFlow()
+    let addCard = ViewControllersFactory().makeAddCreditCardViewController(flowDelegate: flow, cardToEdit: nil)
+    let nav = UINavigationController(rootViewController: addCard)
+    nav.modalPresentationStyle = .fullScreen
+    flow.host = nav
+    flow.onSaved = { [weak self] in
+      guard let self else { return }
+      self.loadCreditCards()
+      let cards = self.currentCards()
+      if let new = cards.first(where: { !known.contains($0.id ?? -1) }) { self.contentView.selectNewCard(new) }
+    }
+    addCardFlow = flow
+    present(nav, animated: true)
   }
+
+
+  private func currentCards() -> [CreditCard] {
+    guard let uid = AuthenticationManager.shared.currentUser?.uid else { return [] }
+    return CreditCardRepository().fetchAllCards(userId: uid)
+  }
+
+  private func currentCardIds() -> [Int] { currentCards().compactMap(\.id) }
 
   func closeModal() {
     dismissModal()
@@ -678,5 +703,19 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
     }
     keyboardHideWorkItem = workItem
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: workItem)
+  }
+}
+
+/// The add-card screen opened from the transaction form: it closes back onto the form.
+private final class InlineAddCardFlow: AddCreditCardFlowDelegate {
+  weak var host: UIViewController?
+  var onSaved: (() -> Void)?
+
+  func dismissAddCreditCard() { host?.dismiss(animated: true) }
+
+  func didSaveCreditCard() {
+    CoachMarkCenter.shared.post(.creditCardSaved)
+    let saved = onSaved
+    host?.dismiss(animated: true) { saved?() }
   }
 }

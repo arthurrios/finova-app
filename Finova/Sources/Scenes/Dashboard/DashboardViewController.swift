@@ -2222,7 +2222,12 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
 
         cell.onDelete = { [weak self] completion in
             guard let self = self else { return }
-            
+            // Family groups: a refused delete says why, before any question.
+            guard GroupLockedAction.ensure(.transactions, id: tx.id, delete: true, from: self) else {
+                completion(false)
+                return
+            }
+
             let transactionType = self.viewModel.getTransactionType(id: tx.id!)
             
             if transactionType == .simple {

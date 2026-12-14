@@ -32822,42 +32822,6 @@
         }
       }
     },
-    "groups.activity.allocation.changed": {
-      "comment": "Group activity notice: a member changed a category budget. 1 member, 2 group",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ changed a category budget in %2$@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ alterou um orçamento de categoria em %2$@"
-          }
-        }
-      }
-    },
-    "groups.activity.statement.changed": {
-      "comment": "Group activity notice: a member changed a card statement (paid, dates). 1 member, 2 group",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ updated a card statement in %2$@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ atualizou uma fatura em %2$@"
-          }
-        }
-      }
-    },
     "groups.activity.summary": {
       "comment": "Group activity notice: one member made several changes in one sync. 1 member, 2 number of changes (always 2 or more), 3 group",
       "extractionState": "manual",
@@ -33362,87 +33326,70 @@
         }
       }
     },
-    "groups.activity.aWallet" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "a wallet"
+    "groups.activity.aWallet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "a wallet"
           }
         },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "uma carteira"
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "uma carteira"
           }
         }
       }
     },
-    "groups.activity.wallet.added" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ added the wallet %2$@ to %3$@"
+    "groups.activity.wallet.added": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ added the wallet %2$@ to %3$@"
           }
         },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ adicionou a carteira %2$@ em %3$@"
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ adicionou a carteira %2$@ em %3$@"
           }
         }
       }
     },
-    "groups.activity.wallet.edited" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ changed the wallet %2$@ in %3$@"
+    "groups.activity.wallet.edited": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ changed the wallet %2$@ in %3$@"
           }
         },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ alterou a carteira %2$@ em %3$@"
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ alterou a carteira %2$@ em %3$@"
           }
         }
       }
     },
-    "groups.activity.wallet.deleted" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ deleted the wallet %2$@ from %3$@"
+    "groups.activity.wallet.deleted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ deleted the wallet %2$@ from %3$@"
           }
         },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ apagou a carteira %2$@ de %3$@"
-          }
-        }
-      }
-    },
-    "groups.activity.wallet.changed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ changed a wallet of %2$@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ alterou uma carteira de %2$@"
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ apagou a carteira %2$@ de %3$@"
           }
         }
       }
@@ -36387,6 +36334,240 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pausada. A sincronização precisa do Nituva Plus."
+          }
+        }
+      }
+    },
+    "groups.activity.aCategory": {
+      "comment": "Group activity notice: a category with no name on this phone",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "a category"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "uma categoria"
+          }
+        }
+      }
+    },
+    "groups.activity.aCorrection": {
+      "comment": "Group activity notice: a wallet balance correction",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "a balance correction"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "um ajuste de saldo"
+          }
+        }
+      }
+    },
+    "groups.activity.allocation.deleted": {
+      "comment": "Group activity notice: a member removed a category budget. 1 member, 2 category, 3 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ removed the %2$@ category budget in %3$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ removeu o orçamento da categoria %2$@ em %3$@"
+          }
+        }
+      }
+    },
+    "groups.activity.allocation.set": {
+      "comment": "Group activity notice: a member set a category budget. 1 member, 2 category, 3 amount, 4 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ set the %2$@ category budget to %3$@ in %4$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ definiu o orçamento da categoria %2$@ para %3$@ em %4$@"
+          }
+        }
+      }
+    },
+    "groups.activity.anExpense": {
+      "comment": "Group activity notice: a wallet expense with no title",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "an expense"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "uma despesa"
+          }
+        }
+      }
+    },
+    "groups.activity.anIncome": {
+      "comment": "Group activity notice: a wallet income with no title",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "an income"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "uma receita"
+          }
+        }
+      }
+    },
+    "groups.activity.currencyBudget.deleted": {
+      "comment": "Group activity notice: a member removed a wallet currency budget. 1 member, 2 currency code, 3 month and year, 4 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ removed the %2$@ budget for %3$@ in %4$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ removeu o orçamento em %2$@ de %3$@ em %4$@"
+          }
+        }
+      }
+    },
+    "groups.activity.currencyBudget.set": {
+      "comment": "Group activity notice: a member set a wallet currency budget. 1 member, 2 currency code, 3 month and year, 4 amount, 5 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ set the %2$@ budget for %3$@ to %4$@ in %5$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ definiu o orçamento em %2$@ de %3$@ para %4$@ em %5$@"
+          }
+        }
+      }
+    },
+    "groups.activity.entry.added": {
+      "comment": "Group activity notice: a member added a wallet entry. 1 member, 2 title, 3 amount, 4 wallet, 5 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ added %2$@, %3$@ to the wallet %4$@ in %5$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ adicionou %2$@, %3$@ na carteira %4$@ em %5$@"
+          }
+        }
+      }
+    },
+    "groups.activity.entry.deleted": {
+      "comment": "Group activity notice: a member deleted a wallet entry. 1 member, 2 title, 3 amount, 4 wallet, 5 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ deleted %2$@, %3$@ from the wallet %4$@ in %5$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ apagou %2$@, %3$@ da carteira %4$@ em %5$@"
+          }
+        }
+      }
+    },
+    "groups.activity.entry.edited": {
+      "comment": "Group activity notice: a member edited a wallet entry. 1 member, 2 title, 3 amount, 4 wallet, 5 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ edited %2$@, %3$@ in the wallet %4$@ in %5$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ editou %2$@, %3$@ na carteira %4$@ em %5$@"
+          }
+        }
+      }
+    },
+    "groups.activity.statement.edited": {
+      "comment": "Group activity notice: a member changed a card statement (dates). 1 member, 2 card, 3 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ updated the %2$@ statement in %3$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ atualizou a fatura do %2$@ em %3$@"
+          }
+        }
+      }
+    },
+    "groups.activity.statement.paid": {
+      "comment": "Group activity notice: a member paid a card statement. 1 member, 2 card, 3 group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ paid the %2$@ statement in %3$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ pagou a fatura do %2$@ em %3$@"
           }
         }
       }

@@ -50,7 +50,7 @@ Wire names must match `GroupWire` in `Finova/Sources/Core/Groups/GroupChangeGuar
    so `SyncSession` is not changed). Refused fields are dropped; on the owner's phones the local
    value is re-marked dirty so it is sent back (`ownerRestores`).
 6. `GroupRules` (layer 1) is checked by every group write path and by the screens (lock + reason).
-7. View only = read-only CKShare participant (layer 3).
+7. View only stays a read-write CKShare participant (2026-12-14): read-only broke the save and would stop the member writing their own member row. The guard and the write gate enforce it.
 8. Personal data is never copied into a group, except Transparent Mode (a copy, opt-in, OFF).
 9. Owning a group is gated by `GroupOwnershipGate.canOwnGroup()` (stub returns true until
    `Entitlements.shared.canOwnGroup` from branch claude/subscriptions-acf4d3 merges).

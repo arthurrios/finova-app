@@ -1783,6 +1783,19 @@ final class AddTransactionModalView: UIView {
     }
   }
 
+  /// A card was just made from this form: list it and pick it, keeping everything typed.
+  func selectNewCard(_ card: CreditCard) {
+    guard let index = availableCards.firstIndex(where: { $0.id == card.id }), let cardId = card.id else { return }
+    cashDebitOption.setSelected(false)
+    creditCardOption.setSelected(true)
+    cardSelectorContainer.isHidden = false
+    cardSelectorContainer.alpha = 1
+    cardPickerInput.selectPickerValue(at: index)
+    selectedCard = card
+    selectedPaymentMethod = .creditCard(cardId: cardId)
+    updateStatementInfoBanner()
+  }
+
   // MARK: - Payment Method Logic
 
   private func selectPaymentMethod(_ method: PaymentMethod) {

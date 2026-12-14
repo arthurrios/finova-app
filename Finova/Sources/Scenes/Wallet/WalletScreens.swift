@@ -1622,6 +1622,12 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   }
 
   private func confirmDelete(_ e: WalletEntry, completion: @escaping (Bool) -> Void) {
+    // Family groups: a refused delete says why, before any question.
+    do { try service.requireEntryRight(e.uuid, delete: true) } catch {
+      if let host { GroupsUI.showError(error, from: host) }
+      completion(false)
+      return
+    }
     // A part of a split income: removing it takes this wallet out of the split.
     if e.splitOfTransactionId != nil {
       let alert = UIAlertController(

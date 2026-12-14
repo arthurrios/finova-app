@@ -5,8 +5,7 @@
 //  One member's switches (plan section 9), owner only: three preset chips (View only, Member
 //  default, Full access), then the 15 data switches (3 kinds x create, edit own, edit everyone's,
 //  delete own, delete everyone's), invite and remove members, and "Remove member". Saving calls
-//  `GroupCloudKitService.updatePermissions`, which also updates the iCloud share (View only =
-//  read-only participant).
+//  `GroupCloudKitService.updatePermissions`.
 //
 
 import UIKit

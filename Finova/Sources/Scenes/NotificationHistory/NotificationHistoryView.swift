@@ -365,7 +365,10 @@ final class NotificationHistoryCell: UITableViewCell {
       unreadBadge.centerXAnchor.constraint(equalTo: iconContainerView.centerXAnchor),
       unreadBadge.widthAnchor.constraint(equalToConstant: 8),
       unreadBadge.heightAnchor.constraint(equalToConstant: 8),
-      unreadBadge.bottomAnchor.constraint(lessThanOrEqualTo: iconContainerView.bottomAnchor),
+      unreadBadge.bottomAnchor.constraint(equalTo: iconContainerView.bottomAnchor),
+      // A one-line notice (family groups) is shorter than the icon and its dot: the card grows
+      // so the dot stays inside it.
+      iconContainerView.bottomAnchor.constraint(lessThanOrEqualTo: containerView.bottomAnchor, constant: -Metrics.spacing3),
 
       titleLabel.topAnchor.constraint(equalTo: containerView.topAnchor, constant: Metrics.spacing3),
       titleLabel.leadingAnchor.constraint(equalTo: iconContainerView.trailingAnchor, constant: Metrics.spacing3),

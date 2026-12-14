@@ -203,7 +203,29 @@ final class GroupActivityNotifierTests: XCTestCase {
         try a.sync(g1)
 
         XCTAssertEqual(a.poster.posted.map(\.body),
-                       ["groups.activity.wallet.changed".localized("Bruno", "Casa")])
+                       ["groups.activity.entry.added".localized(
+                           "Bruno", "groups.activity.anExpense".localized, 1000.currencyString(in: "USD"), "Viagem", "Casa")])
+    }
+
+    /// Test row 22: A changes the amount, B then changes the title of the same row. B's own later
+    /// title is in the record B pulls; it must not hide A's change.
+    func testBothEditOneRowAndEachIsTold() throws {
+        try startGroup()
+        let uuid = try b.addTransaction("Groceries", group: g1)
+        try b.sync(g1)
+        try a.sync(g1)
+        a.poster.clear()
+        b.poster.clear()
+
+        XCTAssertTrue(a.db.runStatement("UPDATE Transactions SET amount = 7000 WHERE uuid = ?;", [uuid]))
+        Thread.sleep(forTimeInterval: 0.01)
+        XCTAssertTrue(b.db.runStatement("UPDATE Transactions SET title = 'Market' WHERE uuid = ?;", [uuid]))
+        try b.sync(g1)
+        try a.sync(g1)
+        try b.sync(g1)
+
+        XCTAssertEqual(a.poster.posted.map(\.memberUid), [b.account], "A hears of B's title")
+        XCTAssertEqual(b.poster.posted.map(\.memberUid), [a.account], "B hears of A's amount")
     }
 
     func testEditAndDeleteAreWordedAsSuch() throws {

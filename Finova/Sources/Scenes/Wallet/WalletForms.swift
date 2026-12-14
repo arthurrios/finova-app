@@ -443,7 +443,7 @@ final class TransferFormViewController: WalletFormViewController {
   private var costsEditor: WalletCostsEditor?
   private let costsToggle = UIButton(type: .system)
   private lazy var dateField = dateInput()
-  /// Once the user types the received amount, it is never overwritten by the suggestion.
+  /// Once the user types the received amount, the suggestion leaves it, until they type the sent amount.
   private var receivedEdited = false
   private var prefillSent: Int?
   /// Editing an existing transfer: both legs are replaced on save.
@@ -503,7 +503,7 @@ final class TransferFormViewController: WalletFormViewController {
     fromBox.widthAnchor.constraint(equalTo: toBox.widthAnchor).isActive = true
     stack.addArrangedSubview(sides)
 
-    sentInput.textField.addTarget(self, action: #selector(sentChanged), for: .editingChanged)
+    sentInput.textField.addTarget(self, action: #selector(sentTyped), for: .editingChanged)
     receivedInput.textField.addTarget(self, action: #selector(receivedChanged), for: .editingChanged)
     sentInput.addDoneButtonToolbar()
     receivedInput.addDoneButtonToolbar()
@@ -624,6 +624,13 @@ final class TransferFormViewController: WalletFormViewController {
     sentInput.setCentsValue(received)
     receivedInput.setCentsValue(sent)
     updateBreakdown()
+  }
+
+  /// The user typed the sent amount: the received amount follows it again, even after a manual
+  /// change (Arthur, 2026-12-14). Typing the received amount after that keeps it.
+  @objc private func sentTyped() {
+    receivedEdited = false
+    sentChanged()
   }
 
   @objc private func sentChanged() {

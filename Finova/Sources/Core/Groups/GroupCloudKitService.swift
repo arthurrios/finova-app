@@ -133,12 +133,6 @@ final class GroupCloudKitService {
         DispatchQueue.main.async { NotificationCenter.default.post(name: .familyGroupsChanged, object: nil) }
     }
 
-    /// View only (no switch on) is enforced by iCloud too: a read-only participant (layer 3).
-    static func isViewOnly(_ member: GroupMember) -> Bool {
-        var permissions = member.permissions
-        permissions.publishesPersonalLedger = false
-        return permissions == .viewOnly
-    }
 
     // MARK: - Create
 
@@ -189,8 +183,11 @@ final class GroupCloudKitService {
     /// The container the share lives in (for `UICloudSharingController`).
     var container: CKContainer { backend.container }
 
-    /// Owner only: makes the share match the member rows. View only members are read-only
-    /// participants (layer 3), everyone else read-write; removed members leave the share.
+    /// Owner only: makes the share match the member rows. Every member is a read-write
+    /// participant, View only too: a member must still write their own member row (phones, leave,
+    /// notices), and a read-only participant can not. A read-only participant also made the save
+    /// fail on Arthur's phone (2026-12-14). The switches are enforced on every phone by
+    /// `GroupChangeGuard` (inbound) and `GroupWriteGate` (local). Removed members leave the share.
     /// Participants with no member row yet (invited, not joined) are left as they are.
     func applySharePermissions(groupId: String, account: String) throws {
         let target = try target(groupId, account: account)
@@ -208,7 +205,7 @@ final class GroupCloudKitService {
                 edited = true
                 continue
             }
-            let wanted: CKShare.ParticipantPermission = Self.isViewOnly(member) ? .readOnly : .readWrite
+            let wanted: CKShare.ParticipantPermission = .readWrite
             if participant.permission != wanted {
                 participant.permission = wanted
                 edited = true
@@ -217,7 +214,7 @@ final class GroupCloudKitService {
         if edited { try backend.saveShare(share, scope: .private) }
     }
 
-    /// Owner only: a member's switches (section 9). View only also becomes read-only in iCloud.
+    /// Owner only: a member's switches (section 9).
     func updatePermissions(groupId: String, memberUid: String, permissions: GroupPermissions,
                            account: String) throws {
         let group = try group(groupId)
