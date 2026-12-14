@@ -17,10 +17,8 @@ private final class SpyHapticEngine: HapticEngine {
 private final class SpyAddFlow: AddTransactionModalFlowDelegate {
     var added = 0
     var updated = 0
-    var cards = 0
     func didAddTransaction() { added += 1 }
     func didUpdateTransaction() { updated += 1 }
-    func didTapCreateCreditCard() { cards += 1 }
 }
 
 final class MicroInteractionsTests: XCTestCase {
@@ -186,9 +184,7 @@ final class MicroInteractionsTests: XCTestCase {
         sheet.flowDelegate?.didUpdateTransaction()
         XCTAssertEqual(flow.updated, 1)
 
-        sheet.flowDelegate?.didTapCreateCreditCard()
-        XCTAssertEqual(flow.cards, 1)
-        XCTAssertEqual(spy.played.count, 2, "opening the card form is not a save")
+        XCTAssertEqual(spy.played.count, 2)
     }
 
     func testInstallingTwiceWrapsOnce() {

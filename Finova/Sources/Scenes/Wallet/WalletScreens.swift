@@ -130,7 +130,6 @@ final class WalletTransactionFlow: TransactionDetailsFlowDelegate, AddTransactio
   func didCancelInstallmentPurchase(refundId: Int) {}
   func didAddTransaction() {}
   func didUpdateTransaction() {}
-  func didTapCreateCreditCard() {}
 
   private func pop() {
     guard let screen, let nav = screen.navigationController else { return }

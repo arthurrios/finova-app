@@ -30,10 +30,6 @@ final class SaveFeedbackFlowDelegate: AddTransactionModalFlowDelegate {
         wrapped?.didUpdateTransaction()
     }
 
-    func didTapCreateCreditCard() {
-        wrapped?.didTapCreateCreditCard()
-    }
-
     private static var retainKey: UInt8 = 0
 
     /// Wraps `viewController.flowDelegate`. The sheet holds its delegate weakly, so the wrapper is

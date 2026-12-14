@@ -60,6 +60,15 @@ enum GroupsUI {
 
     static func showError(_ error: Error, from presenter: UIViewController) {
         logError("[Groups] Screen action failed: \(error)")
+        #if DEBUG
+        // Test builds keep the last screen error where a test can copy it off the phone.
+        if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("sync-debug") {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? "\(Date()) \(String(reflecting: error))\n".write(
+                to: dir.appendingPathComponent("groups-error.txt"), atomically: true, encoding: .utf8)
+        }
+        #endif
         let alert = UIAlertController(title: "groups.error.title".localized, message: message(for: error),
                                       preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default))

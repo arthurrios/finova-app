@@ -672,13 +672,6 @@ extension AppFlowController: AddTransactionModalFlowDelegate {
             }
         }
     }
-
-    func didTapCreateCreditCard() {
-        navigationController?.dismiss(animated: true) {
-            let viewController = self.viewControllersFactory.makeAddCreditCardViewController(flowDelegate: self, cardToEdit: nil)
-            self.navigationController?.pushViewController(viewController, animated: true)
-        }
-    }
 }
 
 extension AppFlowController: TransactionDetailsFlowDelegate {
