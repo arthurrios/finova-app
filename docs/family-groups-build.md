@@ -123,22 +123,28 @@ Design:
 
 ## Who added and change history (item 5, 2026-12-14)
 
-Transaction details (and wallet entries) of a group row show "In the group": who added it (avatar
-with initials; your own profile picture for you) and when, then the changes, newest first: "Pedro
-changed the amount · 13 Dec 2026, 10:12".
+Transaction details (and wallet entries) of a group row show "In the group" as a vertical timeline,
+folded behind "Show changes (n)": who added it (avatar with initials; your own profile picture for
+you), when, and the first amount; then each change from oldest to newest.
 
-Design picked: DERIVED from data every phone already has, nothing stored (`GroupRowHistory`).
-- Each field has a clock `<ms>-<counter>-<device>`. One edit stamps all its fields with one clock,
-  so fields with the same clock are one change. Device id → member through the member rows (removed
-  members too, shown as former members; a phone of no member = "Someone").
-- Added = `created_by_uid` and the oldest clock (the `*` clock on the maker's phone; elsewhere every
-  field arrives with the making clock).
-- App bookkeeping fields (`budget_month_date`, statement links, ...) are never listed.
-- Why: no new table, no new cloud data, nothing to keep in step, every phone shows the same thing.
-- Known limit: only the LAST change of each field shows (an older change of the same field is
-  overwritten by the newer clock), and old values are not shown. The screen says so in one line.
-  A full log would need a synced table of change rows (more cloud data, guard rules for it); not
-  built.
+Two sources (2026-12-14):
+1. **Local log `GroupChangeLog`** (transactions only), with old -> new values. Each phone writes it:
+   an SQLite trigger for edits made on that phone, and the before/after of each group sync run for
+   the other members' edits. Yes/no flags count NULL as 0. When a row has log lines, they are the
+   timeline.
+2. **Clock view `GroupRowHistory`** (fallback: no log lines, or a wallet entry). Each field has a clock
+   `<ms>-<counter>-<device>`; fields with one clock are one change; device id -> member through the
+   member rows. Only the LAST change of each field, no values (the screen says so in one line).
+   Yes/no flags that are "no" today are left out (old edit forms wrote 0 over NULL on every save).
+
+App bookkeeping fields (`budget_month_date`, statement links, ...) are never listed.
+
+**The log is NOT synced** (Arthur, 2026-12-14: saves traffic). So phones can differ:
+- A phone that syncs after two fast edits gets one step (first old value -> last new value).
+- A phone that joins the group later, or that first pulled the row after it was edited, has no
+  log lines for those edits: it shows the clock view, and its "Added" amount is today's amount,
+  not the first one.
+- Only changes made after this build are in any log.
 
 ## Guard fix: a new row and another member's edit in one pull (2026-12-14)
 
@@ -161,8 +167,4 @@ No new CloudKit field and no new record type. Category rows travel inside the en
 of the existing `SyncRow` record type, like every other synced table; `created_by_uid` is a key in
 that JSON, not a CloudKit field. Nothing to deploy for these two items.
 
-### Change timeline log (2026-12-14)
-
-Each phone keeps its own local `GroupChangeLog` (old -> new values). It is NOT synced: Arthur chose
-(2026-12-14) that fast edits may show as one step on other phones, to save traffic. First and last
-values are always right.
+The local `GroupChangeLog` (item 5) is a local SQLite table only: nothing to deploy either.
