@@ -47,7 +47,7 @@ enum GroupsDemo {
     static let viagemId = "demo-viagem"
     static let familiaId = "demo-familia"
 
-    private static let seedVersion = 3
+    private static let seedVersion = 4
     private static func seedKey(_ account: String) -> String { "groupsDemo.seedVersion:\(account)" }
     private static let queue = DispatchQueue(label: "com.finova.groups-demo", qos: .userInitiated)
 
@@ -246,9 +246,13 @@ enum GroupsDemo {
         }
         let zone = backend.zone(target.zoneID)
         zone.push(added, saver: ana.cloudId)
+        // This phone pulls after each step, as a real phone would: a change to a row it has not
+        // seen yet would be judged as a new row made by the wrong person.
+        try GroupSyncController.shared.run(target, account: account)
         let fixed = Date().addingTimeInterval(-86_400)
         zone.push([SyncChange(table: "transactions", id: vet, values: ["amount": .int(Int64(minor(214.5)))],
                               clocks: ["amount": at(fixed, pedro)], schema: 1)], saver: pedro.cloudId)
+        try GroupSyncController.shared.run(target, account: account)
         let renamed = Date().addingTimeInterval(-2 * 3_600)
         zone.push([SyncChange(table: "transactions", id: vet,
                               values: ["title": .text(text("Vet + vaccine", "Veterinário + vacina"))],
