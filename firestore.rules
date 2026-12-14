@@ -11,5 +11,20 @@ service cloud.firestore {
     match /notification_logs/{document} {
       allow read, write: if false;
     }
+
+    // Group wake-up relay (docs/group-wakeup-relay-plan.md): push addresses and group membership.
+    // Closed to every app. Only the Cloud Functions write it (admin SDK), after their checks.
+    match /relayGroups/{groupId}/{document=**} {
+      allow read, write: if false;
+    }
+    match /relayGroups/{groupId} {
+      allow read, write: if false;
+    }
+    match /relayAccounts/{uid}/{document=**} {
+      allow read, write: if false;
+    }
+    match /relayAccounts/{uid} {
+      allow read, write: if false;
+    }
   }
 }

@@ -41,6 +41,46 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     if let metadata = connectionOptions.cloudKitShareMetadata {
       acceptGroupInvite(metadata)
     }
+    // A Google Drive group invite link that launched the app.
+    if let url = connectionOptions.urlContexts.first?.url ?? connectionOptions.userActivities.first?.webpageURL,
+       let invite = DriveGroupInvite(url: url) {
+      acceptDriveGroupInvite(invite)
+    }
+  }
+
+  /// A Drive group invite (https://nituva.com/join#d1… or nituva://join#d1…). Signed in: the same
+  /// "Join Casa?" screen as iCloud; Join connects Google Drive for groups if needed, then joins
+  /// (full pull first). Signed out: nothing happens; the link works again after sign-in.
+  private func acceptDriveGroupInvite(_ invite: DriveGroupInvite) {
+    guard let account = UIDUserDefaultsManager.shared.currentUserUID, let flowController else {
+      logInfo("[Groups] Drive invite ignored: no login signed in")
+      return
+    }
+    let memberName = UserDefaultsManager.getUser()?.name ?? ""
+    let shown = GroupInvite(groupName: invite.groupName, ownerName: invite.ownerName,
+                            target: .drive(groupId: invite.groupId, folderId: invite.folderId, ownerCloudId: invite.ownerCloudId),
+                            accept: nil)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+      let present = {
+        flowController.presentGroupJoin(invite: shown) {
+          try GroupDriveService.shared.join(invite, account: account, memberName: memberName)
+        }
+      }
+      guard !DriveRESTClient.groupsConnected, let top = self?.window?.rootViewController else { present(); return }
+      var presenter = top
+      while let next = presenter.presentedViewController { presenter = next }
+      DriveRESTClient.connectGroups(presenting: presenter) { result in
+        if case .failure(let error) = result { logWarning("[Groups] Google Drive for groups not connected: \(error)"); return }
+        present()
+      }
+    }
+  }
+
+  /// A universal link (https://nituva.com/join#…) while the app runs.
+  func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+    if let url = userActivity.webpageURL, let invite = DriveGroupInvite(url: url) {
+      acceptDriveGroupInvite(invite)
+    }
   }
 
   /// A family group invite (iCloud share link) was tapped while the app runs.
@@ -68,6 +108,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
   func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
     guard let url = URLContexts.first?.url else { return }
+    if let invite = DriveGroupInvite(url: url) {
+      acceptDriveGroupInvite(invite)
+      return
+    }
     GIDSignIn.sharedInstance.handle(url)
   }
 

@@ -28,6 +28,16 @@ struct DriveFile: Codable, Equatable {
     let name: String
     let appProperties: [String: String]?
     var createdTime: String? = nil
+    /// Who owns the file, as Google stamps it (only asked for in a family group's folder). A
+    /// changed app can not fake it: it is the group's join proof (`SyncChange.savedBy`).
+    var owners: [DriveFileOwner]? = nil
+
+    /// The owner's Google permission id, when Drive gave it.
+    var ownerId: String? { owners?.first?.permissionId }
+}
+
+struct DriveFileOwner: Codable, Equatable {
+    let permissionId: String?
 }
 
 /// The few Drive calls sync needs. The app uses `DriveRESTClient`; tests use a fake folder.
@@ -341,7 +351,14 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
                 // second one, and the next page would skip it.
                 let sameNumberAsLast = applied[entry.device] == entry.seq
                 if !changes.isEmpty, changes.count >= limit, !sameNumberAsLast { waiting = true; break read }
-                changes += try Self.decodeLines(data, name: entry.file.name)
+                // The file owner is who saved these changes (family groups: the join proof).
+                // Personal sync ignores it.
+                let owner = entry.file.ownerId
+                changes += try Self.decodeLines(data, name: entry.file.name).map { change in
+                    var stamped = change
+                    stamped.savedBy = owner
+                    return stamped
+                }
                 applied[entry.device] = entry.seq
                 start += 1
             }

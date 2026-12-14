@@ -219,6 +219,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
       SyncController.shared.handlePush(userInfo: userInfo) { completionHandler(.newData) }
       return
     }
+    // Google Drive groups and Drive sync: the wake-up relay (data only, no finance data).
+    if let wake = GroupWake(userInfo: userInfo) {
+      SyncController.shared.handleRelayWake(wake) { completionHandler(.newData) }
+      return
+    }
     completionHandler(.noData)
   }
 
@@ -234,6 +239,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
 
   func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
     guard let fcmToken = fcmToken else { return }
+    GroupWakeRelay.shared.tokenChanged()
     print("📱 FCM registration token: \(fcmToken)")
 
     // Note: Topic subscription is now done in didRegisterForRemoteNotificationsWithDeviceToken

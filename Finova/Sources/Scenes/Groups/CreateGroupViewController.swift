@@ -21,6 +21,8 @@ final class CreateGroupViewController: UIViewController {
     private let nameField = UITextField()
     private let copySwitch = UISwitch()
     private let currencyButton = UIButton(type: .system)
+    private let placeButton = UIButton(type: .system)
+    private let footnote = UILabel()
     private let gateLabel = UILabel()
     private let createButton = Button(label: "budgetGroups.create.button".localized)
 
@@ -99,6 +101,15 @@ final class CreateGroupViewController: UIViewController {
         currencyButton.showsMenuAsPrimaryAction = true
         currencyButton.menu = currencyMenu()
 
+        placeButton.configuration = config
+        placeButton.contentHorizontalAlignment = .fill
+        placeButton.backgroundColor = GroupsUI.cardRow
+        placeButton.layer.cornerRadius = CornerRadius.large
+        placeButton.layer.borderWidth = 1
+        placeButton.dynamicBorderColor = Colors.gray300
+        placeButton.showsMenuAsPrimaryAction = true
+        placeButton.menu = placeMenu()
+
         gateLabel.text = "groups.create.gate".localized
         gateLabel.font = Fonts.textSM.font
         gateLabel.textColor = Colors.warningAmber
@@ -108,7 +119,7 @@ final class CreateGroupViewController: UIViewController {
 
         let nameCaption = GroupsUI.headerLabel("groupDetails.name.label".localized)
         let currencyCaption = GroupsUI.headerLabel("groupDetails.currency.title".localized)
-        let footnote = UILabel()
+        let placeCaption = GroupsUI.headerLabel("groups.create.place.title".localized)
         footnote.text = "groups.create.footnote".localized
         footnote.font = Fonts.textXS.font
         footnote.textColor = Colors.gray500
@@ -133,7 +144,8 @@ final class CreateGroupViewController: UIViewController {
         let iconRow = UIView()
         iconRow.addSubview(iconView)
         let stack = UIStackView(arrangedSubviews: [iconRow, titleLabel, messageLabel, nameCaption, nameField,
-                                                   currencyCaption, currencyButton, copyRow, copyNote,
+                                                   currencyCaption, currencyButton, placeCaption, placeButton,
+                                                   copyRow, copyNote,
                                                    footnote, gateLabel, createButton])
         stack.axis = .vertical
         stack.alignment = .fill
@@ -142,6 +154,7 @@ final class CreateGroupViewController: UIViewController {
         stack.setCustomSpacing(Metrics.spacing5, after: messageLabel)
         stack.setCustomSpacing(Metrics.spacing4, after: nameField)
         stack.setCustomSpacing(Metrics.spacing5, after: currencyButton)
+        stack.setCustomSpacing(Metrics.spacing5, after: placeButton)
         stack.setCustomSpacing(Metrics.spacing4, after: copyNote)
         stack.setCustomSpacing(Metrics.spacing5, after: footnote)
         stack.setCustomSpacing(Metrics.spacing4, after: gateLabel)
@@ -169,7 +182,22 @@ final class CreateGroupViewController: UIViewController {
             iconView.leadingAnchor.constraint(equalTo: iconRow.leadingAnchor),
             nameField.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
             currencyButton.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
+            placeButton.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
         ])
+    }
+
+    private static func placeTitle(_ place: SyncPlace) -> String {
+        place == .drive ? "groups.create.place.drive".localized : "groups.create.place.icloud".localized
+    }
+
+    private func placeMenu() -> UIMenu {
+        UIMenu(children: [SyncPlace.icloud, .drive].map { place in
+            UIAction(title: Self.placeTitle(place), state: place == viewModel.place ? .on : .off) { [weak self] _ in
+                self?.viewModel.place = place
+                self?.placeButton.menu = self?.placeMenu()
+                self?.update()
+            }
+        })
     }
 
     private func currencyMenu() -> UIMenu {
@@ -195,6 +223,17 @@ final class CreateGroupViewController: UIViewController {
         config.baseForegroundColor = Colors.gray500
         currencyButton.configuration = config
 
+        var placeConfig = placeButton.configuration ?? .plain()
+        var placeText = AttributedString(Self.placeTitle(viewModel.place))
+        placeText.font = Fonts.input.font
+        placeText.foregroundColor = Colors.gray700
+        placeConfig.attributedTitle = placeText
+        placeConfig.image = config.image
+        placeConfig.imagePlacement = .trailing
+        placeConfig.baseForegroundColor = Colors.gray500
+        placeButton.configuration = placeConfig
+        footnote.text = viewModel.place == .drive ? "groups.create.footnote.drive".localized : "groups.create.footnote".localized
+
         gateLabel.isHidden = viewModel.canOwnGroups
         nameField.isEnabled = viewModel.canOwnGroups
         createButton.variant = viewModel.isValid ? .base : .outlinedDisabled
@@ -202,6 +241,16 @@ final class CreateGroupViewController: UIViewController {
 
     private func create() {
         guard viewModel.isValid else { return }
+        // A Drive group needs the "files Nituva makes" permission (drive.file) first.
+        if viewModel.place == .drive, !DriveRESTClient.groupsConnected {
+            DriveRESTClient.connectGroups(presenting: self) { [weak self] result in
+                switch result {
+                case .success: self?.create()
+                case .failure(let error): if let self { GroupsUI.showError(error, from: self) }
+                }
+            }
+            return
+        }
         createButton.startLoading()
         nameField.resignFirstResponder()
         Task { @MainActor in

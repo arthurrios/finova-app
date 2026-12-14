@@ -357,6 +357,10 @@ final class GroupDetailsViewController: UITableViewController {
             return
         }
         #endif
+        if GroupLocalStore.zone(groupId: viewModel.groupId, account: viewModel.account, db: .shared)?.isDrive == true {
+            inviteOnDrive()
+            return
+        }
         busy = true
         Task { @MainActor in
             defer { busy = false }
@@ -371,6 +375,39 @@ final class GroupDetailsViewController: UITableViewController {
                 GroupsUI.showError(error, from: self)
             }
         }
+    }
+
+    /// Drive group: the member's Google e-mail gets folder access, then the share sheet sends the
+    /// private link (it holds the group key, so it goes only to that person).
+    private func inviteOnDrive() {
+        let alert = UIAlertController(title: "groups.invite.drive.title".localized,
+                                      message: "groups.invite.drive.message".localized, preferredStyle: .alert)
+        alert.addTextField { field in
+            field.placeholder = "groups.invite.drive.placeholder".localized
+            field.keyboardType = .emailAddress
+            field.textContentType = .emailAddress
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+        }
+        alert.addAction(UIAlertAction(title: "common.cancel".localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: "groups.invite.drive.next".localized, style: .default) { [weak self, weak alert] _ in
+            guard let self else { return }
+            let email = alert?.textFields?.first?.text ?? ""
+            self.busy = true
+            Task { @MainActor in
+                defer { self.busy = false }
+                do {
+                    let invite = try await GroupDriveService.shared.invite(groupId: self.viewModel.groupId, email: email,
+                                                                           account: self.viewModel.account)
+                    let sheet = UIActivityViewController(activityItems: [invite.url], applicationActivities: nil)
+                    sheet.popoverPresentationController?.sourceView = self.view
+                    self.present(sheet, animated: true)
+                } catch {
+                    GroupsUI.showError(error, from: self)
+                }
+            }
+        })
+        present(alert, animated: true)
     }
 
     // MARK: - Rename, leave, delete

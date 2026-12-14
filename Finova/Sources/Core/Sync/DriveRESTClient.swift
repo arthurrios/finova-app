@@ -10,8 +10,19 @@ import Foundation
 import GoogleSignIn
 import UIKit
 
+/// Where a `DriveRESTClient` reads and writes its files.
+enum DriveLocation: Equatable {
+    /// The hidden app data folder (personal sync, scope `drive.appdata`).
+    case appData
+    /// A normal Drive folder that the app made or the user picked (family groups, scope `drive.file`).
+    case folder(String)
+}
+
 final class DriveRESTClient: DriveAPI, @unchecked Sendable {
     static let scope = "https://www.googleapis.com/auth/drive.appdata"
+    /// Family groups on Drive: only files and folders this app made or the user picked.
+    static let groupScope = "https://www.googleapis.com/auth/drive.file"
+    let location: DriveLocation
     /// The whole wait for "slow down" answers in one sync run.
     static let defaultWaitBudget: TimeInterval = 300
     /// Shorter with two clouds: a long wait is left for later and the other cloud goes on.
@@ -31,9 +42,12 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
     private let tokenLock = NSLock()
     private var shouldKeepWaiting: () -> Bool = { true }
 
-    init(session: URLSession = .shared) {
+    init(session: URLSession = .shared, location: DriveLocation = .appData) {
         self.session = session
+        self.location = location
     }
+
+    private var neededScope: String { location == .appData ? Self.scope : Self.groupScope }
 
     func beginRun(shouldKeepWaiting: @escaping () -> Bool) {
         lock.withLock { waited = 0; pausedUntil = .distantPast; self.shouldKeepWaiting = shouldKeepWaiting }
@@ -43,7 +57,12 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
 
     /// A Google account is signed in on this device and gave the Drive app folder permission.
     var isConnected: Bool {
-        GIDSignIn.sharedInstance.currentUser?.grantedScopes?.contains(Self.scope) == true
+        GIDSignIn.sharedInstance.currentUser?.grantedScopes?.contains(neededScope) == true
+    }
+
+    /// A Google account is signed in and gave the family groups permission (`drive.file`).
+    static var groupsConnected: Bool {
+        GIDSignIn.sharedInstance.currentUser?.grantedScopes?.contains(groupScope) == true
     }
 
     /// The connected Google account's email, for the test panel and the sync settings.
@@ -61,6 +80,17 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
     /// Asks the user for the Drive app folder permission (adds it to a Google account already signed
     /// in, or signs one in). Main thread.
     static func connect(presenting: UIViewController, completion: @escaping (Result<String, Error>) -> Void) {
+        connect(scope: scope, presenting: presenting, completion: completion)
+    }
+
+    /// Asks for the family groups permission (`drive.file`): folders the app makes, and folders the
+    /// user picks (a group someone shared). Main thread.
+    static func connectGroups(presenting: UIViewController, completion: @escaping (Result<String, Error>) -> Void) {
+        connect(scope: groupScope, presenting: presenting, completion: completion)
+    }
+
+    private static func connect(scope: String, presenting: UIViewController,
+                                completion: @escaping (Result<String, Error>) -> Void) {
         let finish: (GIDSignInResult?, Error?) -> Void = { result, error in
             if let error { completion(.failure(error)); return }
             guard let user = result?.user, user.grantedScopes?.contains(scope) == true else {
@@ -78,7 +108,7 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
         }
     }
 
-    private func accessToken() throws -> String {
+    func accessToken() throws -> String {
         guard let user = GIDSignIn.sharedInstance.currentUser, isConnected else { throw DriveSyncError.notConnected }
         if Thread.isMainThread { throw CloudKitSyncError.onMainThread }
         tokenLock.lock()
@@ -99,7 +129,7 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
 
     // MARK: - Calls
 
-    private func send(_ make: (String) throws -> URLRequest) throws -> Data {
+    func send(_ make: (String) throws -> URLRequest) throws -> Data {
         while true {
             try waitForSharedPause()
             let request = try make(accessToken())
@@ -145,23 +175,38 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
         }
     }
 
-    private static func quote(_ text: String) -> String {
+    private var parent: String {
+        switch location {
+        case .appData: return "appDataFolder"
+        case .folder(let id): return id
+        }
+    }
+
+    private var parentClause: String {
+        switch location {
+        case .appData: return ""
+        case .folder(let id): return " and '\(Self.quote(id))' in parents"
+        }
+    }
+
+    static func quote(_ text: String) -> String {
         text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
     }
 
     func list(properties: [String: String]) throws -> [DriveFile] {
         let query = properties.sorted { $0.key < $1.key }
             .map { "appProperties has { key='\(Self.quote($0.key))' and value='\(Self.quote($0.value))' }" }
-            .joined(separator: " and ") + " and trashed = false"
+            .joined(separator: " and ") + " and trashed = false" + parentClause
+        let ownerField = location == .appData ? "" : ",owners(permissionId)"
         var files: [DriveFile] = []
         var pageToken: String?
         repeat {
             var parts = URLComponents(string: "https://www.googleapis.com/drive/v3/files")!
             parts.queryItems = [
-                URLQueryItem(name: "spaces", value: "appDataFolder"),
+                URLQueryItem(name: "spaces", value: location == .appData ? "appDataFolder" : "drive"),
                 URLQueryItem(name: "q", value: query),
                 URLQueryItem(name: "pageSize", value: "1000"),
-                URLQueryItem(name: "fields", value: "nextPageToken,files(id,name,appProperties,createdTime)"),
+                URLQueryItem(name: "fields", value: "nextPageToken,files(id,name,appProperties,createdTime\(ownerField))"),
             ] + (pageToken.map { [URLQueryItem(name: "pageToken", value: $0)] } ?? [])
             let url = parts.url!
             let data = try send { token in
@@ -187,9 +232,10 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
     }
 
     func create(name: String, properties: [String: String], data: Data) throws -> DriveFile {
-        let url = URL(string: "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,appProperties")!
+        let ownerField = location == .appData ? "" : ",owners(permissionId)"
+        let url = URL(string: "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,appProperties\(ownerField)")!
         let boundary = "nituva-\(UUID().uuidString)"
-        let metadata: [String: Any] = ["name": name, "parents": ["appDataFolder"], "appProperties": properties]
+        let metadata: [String: Any] = ["name": name, "parents": [parent], "appProperties": properties]
         var body = Data()
         body.append(Data("--\(boundary)\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".utf8))
         body.append(try JSONSerialization.data(withJSONObject: metadata))

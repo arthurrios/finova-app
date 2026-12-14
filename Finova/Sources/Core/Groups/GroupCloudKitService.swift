@@ -90,14 +90,18 @@ final class GroupCloudKitService {
     /// One sync run of one group (pull, then send). `GroupSyncController` in the app.
     private let runGroup: (GroupZoneTarget, String) throws -> SyncRunReport
     private let defaults: UserDefaults
+    /// Drive groups go to `GroupDriveService` (same rules, Google Drive instead of iCloud).
+    private let drive: () -> GroupDriveService
     private let lock = NSLock()
     private var pendingShare: CKShare.Metadata?
 
     init(db: DBHelper = .shared, backend: GroupCloudBackend = GroupSyncController.defaultBackend,
          backup: ((String) -> Bool)? = nil,
          runGroup: ((GroupZoneTarget, String) throws -> SyncRunReport)? = nil,
-         defaults: UserDefaults = .standard) {
+         defaults: UserDefaults = .standard,
+         drive: (() -> GroupDriveService)? = nil) {
         self.db = db
+        self.drive = drive ?? { .shared }
         self.backend = backend
         self.defaults = defaults
         self.backup = backup ?? { reason in
@@ -144,8 +148,14 @@ final class GroupCloudKitService {
 
     /// Makes a group owned by this login: its zone, the groups row, the owner's member row (this
     /// device's id, `cloud_id` = this iCloud user) and a zone-wide share for invites.
+    /// `place`: where the owner keeps the group (Arthur's pick 2 A): iCloud (Apple only) or Google
+    /// Drive (iPhone and Android).
     @discardableResult
-    func createGroup(name: String, currency: String, account: String, ownerName: String) throws -> FamilyGroup {
+    func createGroup(name: String, currency: String, account: String, ownerName: String,
+                     place: SyncPlace = .icloud) throws -> FamilyGroup {
+        if place == .drive {
+            return try drive().createGroup(name: name, currency: currency, account: account, ownerName: ownerName)
+        }
         guard GroupOwnershipGate.canOwnGroup() else { throw GroupServiceError.cannotOwnGroups }
         let cloudId = try backend.currentUserRecordName()
         var group = FamilyGroup(name: name, ownerUid: account, ownerName: ownerName, currency: currency)
@@ -176,6 +186,7 @@ final class GroupCloudKitService {
     /// made if it is missing; a member reads the one the owner made.
     func share(groupId: String, account: String) throws -> CKShare {
         let target = try target(groupId, account: account)
+        guard !target.isDrive else { throw GroupServiceError.noShare }  // Drive: `GroupDriveService.invite`
         let group = try group(groupId)
         try decide(.invite, account: account, group: group)
         if let share = try backend.fetchShare(zoneID: target.zoneID, scope: target.scope) { return share }
@@ -194,6 +205,7 @@ final class GroupCloudKitService {
     /// Participants with no member row yet (invited, not joined) are left as they are.
     func applySharePermissions(groupId: String, account: String) throws {
         let target = try target(groupId, account: account)
+        if target.isDrive { return try drive().applyFolderPermissions(groupId: groupId, account: account) }
         let group = try group(groupId)
         guard group.isOwner(account), target.ownedHere else { throw GroupServiceError.notAllowed(.onlyOwner) }
         guard let share = try backend.fetchShare(zoneID: target.zoneID, scope: .private) else {
@@ -255,6 +267,7 @@ final class GroupCloudKitService {
     /// Nothing in the cloud is deleted.
     func leave(groupId: String, account: String) throws {
         let target = try target(groupId, account: account)
+        if target.isDrive { return try drive().leave(groupId: groupId, account: account) }
         let group = try group(groupId)
         try decide(.leave, account: account, group: group)
         guard backup("pre-group-leave") else { throw GroupServiceError.backupFailed }
@@ -273,6 +286,7 @@ final class GroupCloudKitService {
     /// zone go and remove the group locally (`GroupSyncController`).
     func deleteGroup(groupId: String, account: String) throws {
         let target = try target(groupId, account: account)
+        if target.isDrive { return try drive().deleteGroup(groupId: groupId, account: account) }
         let group = try group(groupId)
         try decide(.deleteGroup, account: account, group: group)
         guard target.ownedHere else { throw GroupServiceError.notAllowed(.onlyOwner) }
@@ -386,14 +400,25 @@ final class GroupCloudKitService {
         pending.set(account, [])
         let known = GroupLocalStore.registeredZones(account: account, db: db)
         var found: [GroupZoneTarget] = []
-        if listCloud || !known.isEmpty {
+        // iCloud is listed only when this login uses it: a Drive-only person may have no iCloud.
+        let knownICloud = known.contains { !$0.isDrive }
+        if listCloud || knownICloud {
             do { found = try listGroupZones().filter { !known.contains($0) } } catch {
-                if !known.isEmpty { throw error }
+                if knownICloud { throw error }
                 logWarning("[Groups] Account delete: could not list group zones: \(error)")
             }
         }
         guard !(known + found).isEmpty else { return }
-        let cloudUser = try backend.currentUserRecordName()
+        var iCloudUser: String?
+        var googleUser: String?
+        func cloudUser(_ target: GroupZoneTarget) throws -> String {
+            if target.isDrive {
+                if googleUser == nil { googleUser = try drive().cloudUser() }
+                return googleUser ?? ""
+            }
+            if iCloudUser == nil { iCloudUser = try backend.currentUserRecordName() }
+            return iCloudUser ?? ""
+        }
         var exits: [GroupExit] = []
         for target in known + found {
             let isKnown = known.contains(target)
@@ -408,7 +433,7 @@ final class GroupCloudKitService {
                 && (isKnown || group?.activeMember(account) != nil)
             if owns || joined {
                 exits.append(GroupExit(groupId: target.groupId, zoneOwner: target.zoneOwner,
-                                       deletes: owns && target.ownedHere, cloudUser: cloudUser))
+                                       deletes: owns && target.ownedHere, cloudUser: try cloudUser(target)))
             } else if !isKnown {
                 // Only undoes the pull above. A group this phone already held stays as it is,
                 // since the account delete can still be refused.
@@ -440,6 +465,7 @@ final class GroupCloudKitService {
     }
 
     private func finish(_ exit: GroupExit, account: String) throws {
+        if exit.target.isDrive { return try drive().finish(exit, account: account) }
         guard try backend.currentUserRecordName() == exit.cloudUser else { throw GroupServiceError.otherICloudAccount }
         let target = exit.target
         // False on a retry after this phone's data was cleared: the zone ID is all that is needed.
@@ -490,8 +516,9 @@ extension GroupCloudKitService {
         }
     }
 
-    func createGroup(name: String, currency: String, account: String, ownerName: String) async throws -> FamilyGroup {
-        try await offMain { try self.createGroup(name: name, currency: currency, account: account, ownerName: ownerName) }
+    func createGroup(name: String, currency: String, account: String, ownerName: String,
+                     place: SyncPlace = .icloud) async throws -> FamilyGroup {
+        try await offMain { try self.createGroup(name: name, currency: currency, account: account, ownerName: ownerName, place: place) }
     }
 
     func share(groupId: String, account: String) async throws -> CKShare {
