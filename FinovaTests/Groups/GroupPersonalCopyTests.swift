@@ -71,6 +71,55 @@ final class GroupPersonalCopyTests: XCTestCase {
         XCTAssertNotEqual(copies.first?["uuid"] as? String, "p-part")
     }
 
+    /// Copy back (merge): a copied row updates its personal row, a new group row is added with its
+    /// links pointed at personal, a row deleted in the group stays in personal, the group keeps all.
+    func testMergeBackUpdatesCopiedRowsAddsNewOnesAndDeletesNothing() throws {
+        let head = insertTx("head", uuid: "p-head")
+        _ = insertTx("part", uuid: "p-part", parent: head)
+        _ = insertTx("gone", uuid: "p-gone")
+        _ = try GroupPersonalCopy.copyRows(groupId: group, account: me, db: db)
+
+        // In the group: edit the head, delete "gone", add a new child of the head.
+        XCTAssertTrue(db.runStatement("""
+            UPDATE Transactions SET title = 'head edited', amount = 2500 WHERE shared_group_id = ? AND title = 'head';
+            """, [group]))
+        XCTAssertTrue(db.runStatement(
+            "UPDATE Transactions SET is_deleted = 1 WHERE shared_group_id = ? AND title = 'gone';", [group]))
+        let groupHead = db.queryRows("SELECT id, uuid FROM Transactions WHERE shared_group_id = ? AND title = 'head edited';",
+                                     [group]).first
+        XCTAssertTrue(db.runStatement("""
+            INSERT INTO Transactions (uuid, title, category, type, amount, date, budget_month_date, user_id,
+                                      shared_group_id, created_by_uid, parent_transaction_id, parent_transaction_uuid)
+            VALUES ('g-new', 'new child', 'market', 'expense', 700, ?, ?, ?, ?, 'uid-other', ?, ?);
+            """, [Int(Date().timeIntervalSince1970), month, me, group, groupHead?["id"], groupHead?["uuid"]]))
+        let groupCount = count("Transactions", group: group)
+
+        let summary = try GroupPersonalMerge.mergeRows(groupId: group, account: me, db: db)
+
+        XCTAssertEqual(summary.updated, 2, "head and part came from personal")
+        XCTAssertEqual(summary.added, 1)
+        let personal = db.queryRows("""
+            SELECT title, amount, uuid, parent_transaction_id AS p, parent_transaction_uuid AS pu,
+                   (is_deleted IS NULL OR is_deleted = 0) AS alive
+              FROM Transactions WHERE shared_group_id IS NULL ORDER BY title;
+            """, [])
+        let byTitle = Dictionary(uniqueKeysWithValues: personal.map { ($0["title"] as? String ?? "", $0) })
+        XCTAssertEqual(byTitle["head edited"]?["uuid"] as? String, "p-head", "the personal row is updated in place")
+        XCTAssertEqual(byTitle["head edited"]?["amount"] as? Int, 2500)
+        XCTAssertEqual(byTitle["gone"]?["alive"] as? Int, 1, "a group delete never deletes in personal")
+        XCTAssertEqual(byTitle["new child"]?["p"] as? Int, head, "the new row points at the personal head")
+        XCTAssertEqual(byTitle["new child"]?["pu"] as? String, "p-head")
+        XCTAssertNotEqual(byTitle["new child"]?["uuid"] as? String, "g-new")
+        XCTAssertEqual(personal.count, 4)
+        XCTAssertEqual(count("Transactions", group: group), groupCount, "the group does not change")
+
+        // Without links (an older copy, or a removed group): rows are added, never matched.
+        GroupPersonalMerge.forgetLinks(groupId: group, db: db)
+        let again = try GroupPersonalMerge.mergeRows(groupId: group, account: me, db: db)
+        XCTAssertEqual(again.updated, 0)
+        XCTAssertEqual(again.added, 3)
+    }
+
     /// The sync engine sends a row when the triggers stamped it in SyncFieldState.
     func testEveryCopyIsStampedForSync() throws {
         _ = insertTx("one", uuid: "p-one")

@@ -254,6 +254,12 @@ enum GroupPersonalCopy {
                                            [overrides[0].1]).first?["r"] as? Int
             else { throw Failure.writeFailed(table) }
             map[oldId] = newId
+            // Which personal row each copy came from: the merge back updates that row.
+            if let personalUuid = db.queryRows("SELECT uuid FROM \(table) WHERE rowid = ?;", [oldId]).first?["uuid"] as? String,
+               let groupUuid = overrides[0].1 as? String {
+                try GroupPersonalMerge.link(groupId: groupId, table: table, groupUuid: groupUuid,
+                                            personalUuid: personalUuid, db: db)
+            }
         }
         return map
     }

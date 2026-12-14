@@ -36571,6 +36571,168 @@
           }
         }
       }
+    },
+    "groups.merge.row": {
+      "comment": "Group details row: copy the group rows into the personal account",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy group data to my personal account"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar dados do grupo para minha conta pessoal"
+          }
+        }
+      }
+    },
+    "groups.merge.confirmTitle": {
+      "comment": "Alert title before copying group data to personal",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy to your personal account?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar para sua conta pessoal?"
+          }
+        }
+      }
+    },
+    "groups.merge.confirmMessage": {
+      "comment": "Alert message before copying group data to personal",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A backup is made first. Rows that came from your personal account are updated. New rows are added. Nothing in your personal account is deleted, and the group does not change."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes, o app faz um backup. As linhas que vieram da sua conta pessoal são atualizadas. As novas são adicionadas. Nada da sua conta pessoal é apagado, e o grupo não muda."
+          }
+        }
+      }
+    },
+    "groups.merge.confirm": {
+      "comment": "Button: copy group data to personal",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar"
+          }
+        }
+      }
+    },
+    "groups.merge.done": {
+      "comment": "After the copy to personal. 1 rows updated, 2 rows added",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$ld updated, %2$ld added. You are now in your personal account."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$ld atualizadas, %2$ld adicionadas. Agora você está na sua conta pessoal."
+          }
+        }
+      }
+    },
+    "groups.merge.beforeTitle": {
+      "comment": "Alert before deleting or leaving a group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy to your personal account first?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar para sua conta pessoal antes?"
+          }
+        }
+      }
+    },
+    "groups.merge.beforeMessage": {
+      "comment": "Alert before deleting or leaving a group",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your personal account then has the latest data of this group. Nothing in it is deleted."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assim sua conta pessoal fica com os dados mais recentes deste grupo. Nada nela é apagado."
+          }
+        }
+      }
+    },
+    "groups.merge.beforeCopy": {
+      "comment": "Button: copy to personal, then delete or leave",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy, then continue"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar e continuar"
+          }
+        }
+      }
+    },
+    "groups.merge.beforeSkip": {
+      "comment": "Button: delete or leave without copying",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Do not copy"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não copiar"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

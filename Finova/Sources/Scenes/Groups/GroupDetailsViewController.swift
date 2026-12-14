@@ -14,7 +14,12 @@ import UIKit
 final class GroupDetailsViewController: UITableViewController {
 
     private enum Section: Int, CaseIterable { case members, settings, demo, danger }
-    private enum SettingsRow: Int, CaseIterable { case notify, transparent, copyPersonal }
+    private enum SettingsRow: Int, CaseIterable { case notify, transparent, copyPersonal, mergePersonal }
+
+    /// The rows shown: the starting copy only while the group can take it.
+    private var settingsRows: [SettingsRow] {
+        [.notify, .transparent] + (viewModel.canCopyPersonal ? [.copyPersonal] : []) + [.mergePersonal]
+    }
 
     private let viewModel: GroupDetailsViewModel
     private let makePermissions: (String) -> UIViewController
@@ -122,7 +127,7 @@ final class GroupDetailsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch Section(rawValue: section)! {
         case .members: return viewModel.memberRows.count + 1
-        case .settings: return viewModel.canCopyPersonal ? SettingsRow.allCases.count : SettingsRow.allCases.count - 1
+        case .settings: return settingsRows.count
         case .demo: return showsDemo ? demoRows.count : 0
         case .danger: return 1
         }
@@ -171,11 +176,15 @@ final class GroupDetailsViewController: UITableViewController {
             return actionCell(indexPath, title: "groups.details.invite".localized, image: "person.badge.plus",
                               locked: !viewModel.inviteDecision.isAllowed)
         case .settings:
-            if SettingsRow(rawValue: indexPath.row) == .copyPersonal {
+            let settingsRow = settingsRows[indexPath.row]
+            if settingsRow == .copyPersonal {
                 return actionCell(indexPath, title: "groups.copy.row".localized, image: "doc.on.doc", locked: false)
             }
+            if settingsRow == .mergePersonal {
+                return actionCell(indexPath, title: "groups.merge.row".localized, image: "arrow.down.doc", locked: false)
+            }
             let cell = tableView.dequeueReusableCell(withIdentifier: "switch", for: indexPath) as! GroupSwitchCell
-            switch SettingsRow(rawValue: indexPath.row)! {
+            switch settingsRow {
             case .notify:
                 cell.configure(title: "groups.notify.title".localized, detail: "groups.notify.detail".localized,
                                isOn: viewModel.notifyEnabled, image: "bell.badge")
@@ -186,7 +195,7 @@ final class GroupDetailsViewController: UITableViewController {
                                detail: available ? "groups.transparent.detail".localized : "groups.transparent.soon".localized,
                                isOn: viewModel.transparentModeOn, enabled: available, image: "eye")
                 cell.onChange = nil
-            case .copyPersonal:
+            case .copyPersonal, .mergePersonal:
                 break
             }
             return cell
@@ -241,9 +250,12 @@ final class GroupDetailsViewController: UITableViewController {
                 invite()
             }
         case .settings:
-            if SettingsRow(rawValue: indexPath.row) == .copyPersonal {
+            let settingsRow = settingsRows[indexPath.row]
+            if settingsRow == .copyPersonal {
                 confirmCopyPersonal()
-            } else if SettingsRow(rawValue: indexPath.row) == .transparent, !GroupDetailsViewModel.transparentModeAvailable {
+            } else if settingsRow == .mergePersonal {
+                confirmMerge()
+            } else if settingsRow == .transparent, !GroupDetailsViewModel.transparentModeAvailable {
                 let alert = UIAlertController(title: "groups.transparent.title".localized,
                                               message: "groups.transparent.soonMessage".localized, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "OK", style: .default))
@@ -252,7 +264,11 @@ final class GroupDetailsViewController: UITableViewController {
         case .demo:
             demoRows[indexPath.row].run()
         case .danger:
-            viewModel.isOwner ? confirmDelete() : confirmLeave()
+            // Before the group goes: offer to bring its data into personal (Arthur, 2026-12-14).
+            askMergeFirst { [weak self] in
+                guard let self else { return }
+                self.viewModel.isOwner ? self.confirmDelete() : self.confirmLeave()
+            }
         }
     }
 
@@ -278,6 +294,47 @@ final class GroupDetailsViewController: UITableViewController {
                     title: nil, message: String(format: "groups.copy.done".localized, summary.transactions),
                     preferredStyle: .alert)
                 done.addAction(UIAlertAction(title: "OK", style: .default))
+                present(done, animated: true)
+            } catch {
+                GroupsUI.showError(error, from: self)
+            }
+        }
+    }
+
+    // MARK: - Copy back to personal
+
+    private func confirmMerge() {
+        let alert = UIAlertController(title: "groups.merge.confirmTitle".localized,
+                                      message: "groups.merge.confirmMessage".localized, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: "groups.merge.confirm".localized, style: .default) { [weak self] _ in
+            self?.merge(then: nil)
+        })
+        present(alert, animated: true)
+    }
+
+    /// Delete or leave: first the choice to copy the group's data into personal.
+    private func askMergeFirst(then next: @escaping () -> Void) {
+        let alert = UIAlertController(title: "groups.merge.beforeTitle".localized,
+                                      message: "groups.merge.beforeMessage".localized, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "groups.merge.beforeCopy".localized, style: .default) { [weak self] _ in
+            self?.merge(then: next)
+        })
+        alert.addAction(UIAlertAction(title: "groups.merge.beforeSkip".localized, style: .default) { _ in next() })
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func merge(then next: (() -> Void)?) {
+        Task { @MainActor in
+            do {
+                let summary = try GroupPersonalMerge.run(groupId: viewModel.groupId, account: viewModel.account)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                tableView.reloadData()
+                let done = UIAlertController(
+                    title: nil, message: "groups.merge.done".localized(summary.updated, summary.added),
+                    preferredStyle: .alert)
+                done.addAction(UIAlertAction(title: "OK", style: .default) { _ in next?() })
                 present(done, animated: true)
             } catch {
                 GroupsUI.showError(error, from: self)

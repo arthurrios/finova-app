@@ -160,6 +160,7 @@ enum GroupLocalStore {
             }
         }
         logWarning("[Groups] Removed group \(groupId.prefix(8)) from this device (\(reason)): \(removed.count) rows, backup taken")
+        GroupPersonalMerge.forgetLinks(groupId: groupId, db: db)
         return removed
     }
 
