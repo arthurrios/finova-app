@@ -47,6 +47,8 @@ interface SyncLocalStore {
     fun takeBackup(reason: String)
     /** After a local restore to all devices: every field gets a new clock and is sent; the next pull starts over. */
     fun restampAll(newClock: () -> HybridLogicalClock)
+    /** The delete notes this device already holds (`DeleteActCover`). */
+    fun deleteNotes(): List<DeleteActCover> = emptyList()
 }
 
 enum class SyncRunStatus(val wire: String) {
@@ -184,8 +186,23 @@ class SyncSession(
 
         // 3. Checks before anything is written.
         val liveRows = store.liveRowCount()
-        val deletes = working.count { (key, row) -> row.isDeleted && before[key]?.isDeleted == false }
-        if (!options.confirmDeletes && SyncDeleteBrake.mustAsk(deletes, liveRows)) {
+        val deletedKeys = working.mapNotNull { (key, row) ->
+            val old = before[key]
+            if (row.isDeleted && old != null && !old.isDeleted) key to old else null
+        }
+        // Deletes a person made on purpose come with a note that covers exactly them (same device,
+        // clock inside the note's range). Only deletes no note covers can stop the run.
+        val notes = working.mapNotNull { (key, row) ->
+            if (key.table == DeleteActCover.WIRE && !row.isDeleted) DeleteActCover.of(row.values) else null
+        } + store.deleteNotes()
+        val unexplained = deletedKeys.filter { (key, _) ->
+            val clock = working[key]?.clocks?.get(SYNC_DELETED_FIELD)
+            notes.none { it.covers(clock) }
+        }
+        val deletes = SyncDeleteBrake.deleteUnits(unexplained)
+        if (!options.confirmDeletes && unexplained.isNotEmpty() &&
+            SyncDeleteBrake.mustAsk(deletes, liveRows, rawDeletes = unexplained.size)
+        ) {
             store.takeBackup("pre-sync-deletes")
             report.status = SyncRunStatus.NeedsConfirmation
             report.deletesAwaitingConfirmation = deletes

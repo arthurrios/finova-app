@@ -98,7 +98,10 @@ class WalletService(
      * Deletes a wallet, its entries and every transfer it took part in (both legs: the reais of a
      * transfer go back to the main balance as if it never happened). Soft delete, like the rest.
      */
-    suspend fun deleteWallet(uuid: String) {
+    suspend fun deleteWallet(uuid: String): Unit = store.deleteAct { deleteWalletActed(uuid) }
+
+    // One delete act (`DeleteAct`): a big delete sends a note that lets it through the other devices' brake.
+    private suspend fun deleteWalletActed(uuid: String) {
         val current = wallet(uuid) ?: throw WalletException(WalletException.Reason.NotFound)
         store.inTransaction {
             val transfers = entries(uuid).mapNotNull { it.transferUuid }.toSet()
@@ -212,7 +215,10 @@ class WalletService(
     }
 
     /** Deletes an entry; a transfer leg deletes the whole transfer (both sides). */
-    suspend fun deleteEntry(uuid: String) {
+    suspend fun deleteEntry(uuid: String): Unit = store.deleteAct { deleteEntryActed(uuid) }
+
+    // One delete act (`DeleteAct`): a big delete sends a note that lets it through the other devices' brake.
+    private suspend fun deleteEntryActed(uuid: String) {
         val entry = store.entries().firstOrNull { it.uuid == uuid } ?: throw WalletException(WalletException.Reason.NotFound)
         entry.transferUuid?.let { return deleteTransfer(it) }
         store.upsertEntries(listOf(entry.copy(isDeleted = true)))
@@ -284,13 +290,19 @@ class WalletService(
     }
 
     /** Removes both legs. */
-    suspend fun deleteTransfer(transferUuid: String) {
+    suspend fun deleteTransfer(transferUuid: String): Unit = store.deleteAct { deleteTransferActed(transferUuid) }
+
+    // One delete act (`DeleteAct`): a big delete sends a note that lets it through the other devices' brake.
+    private suspend fun deleteTransferActed(transferUuid: String) {
         store.inTransaction { deleteTransfersNow(setOf(transferUuid)) }
         changed()
     }
 
     /** Removes several transfers (both legs) at once. */
-    suspend fun deleteTransfers(transferUuids: Collection<String>) {
+    suspend fun deleteTransfers(transferUuids: Collection<String>): Unit = store.deleteAct { deleteTransfersActed(transferUuids) }
+
+    // One delete act (`DeleteAct`): a big delete sends a note that lets it through the other devices' brake.
+    private suspend fun deleteTransfersActed(transferUuids: Collection<String>) {
         if (transferUuids.isEmpty()) return
         store.inTransaction { deleteTransfersNow(transferUuids.toSet()) }
         changed()
@@ -561,7 +573,10 @@ class WalletService(
      * never made again), this and next months (and the series stops there), or all. Installments:
      * this one, this and the next ones, or all.
      */
-    suspend fun deleteSeries(entryUuid: String, scope: SeriesDeleteOption) {
+    suspend fun deleteSeries(entryUuid: String, scope: SeriesDeleteOption): Unit = store.deleteAct { deleteSeriesActed(entryUuid, scope) }
+
+    // One delete act (`DeleteAct`): a big delete sends a note that lets it through the other devices' brake.
+    private suspend fun deleteSeriesActed(entryUuid: String, scope: SeriesDeleteOption) {
         val edited = entry(entryUuid) ?: throw WalletException(WalletException.Reason.NotFound)
         val info = edited.series ?: throw WalletException(WalletException.Reason.NotFound)
         val all = store.entries().filter { it.series?.uuid == info.uuid }

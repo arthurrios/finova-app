@@ -33,6 +33,7 @@ class RoomWalletStore(
     private val uid: () -> String,
 ) : WalletStore {
     override suspend fun <T> inTransaction(block: suspend () -> T): T = database().withTransaction { block() }
+    override suspend fun <T> deleteAct(block: suspend () -> T): T = com.arthurrios.finova.data.db.DeleteAct.run(database()) { block() }
 
     override suspend fun wallets() = database().wallets().wallets().map { it.toDomain() }
     override suspend fun upsertWallet(wallet: Wallet) = database().wallets().upsertWallet(wallet.toEntity())

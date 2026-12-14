@@ -43,6 +43,9 @@ interface WalletStore {
     /** All or nothing: a failure inside [block] writes none of it. */
     suspend fun <T> inTransaction(block: suspend () -> T): T
 
+    /** One delete act (`DeleteAct` on Android's database): a big delete sends a delete note. */
+    suspend fun <T> deleteAct(block: suspend () -> T): T = block()
+
     suspend fun wallets(): List<Wallet>
     suspend fun upsertWallet(wallet: Wallet)
 

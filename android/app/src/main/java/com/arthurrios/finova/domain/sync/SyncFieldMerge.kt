@@ -125,12 +125,64 @@ object SyncDeleteBrake {
     /** The share rule starts at this many deletes, so deleting 1 of 4 rows does not ask. */
     const val MIN_DELETES_FOR_SHARE_RULE = 10
 
-    /** True when an inbound batch would delete so many live rows that sync must stop, back up, and ask. */
-    fun mustAsk(deletes: kotlin.Int, liveRows: kotlin.Int): Boolean {
+    /** A wipe made of whole series (few acts, most rows) still asks: more than this share of all rows, counted as rows. */
+    const val MAX_RAW_DELETE_SHARE = 0.50
+
+    /**
+     * True when an inbound batch would delete so many live rows that sync must stop, back up, and ask.
+     * `deletes` counts acts (`deleteUnits`), `rawDeletes` counts rows. Same rules as iOS.
+     */
+    fun mustAsk(deletes: kotlin.Int, liveRows: kotlin.Int, rawDeletes: kotlin.Int? = null): Boolean {
         if (deletes <= 0) return false
+        if (rawDeletes != null && rawDeletes > MAX_DELETES_PER_BATCH && liveRows > 0 &&
+            rawDeletes.toDouble() / liveRows > MAX_RAW_DELETE_SHARE
+        ) return true
         if (deletes > MAX_DELETES_PER_BATCH) return true
         if (deletes < MIN_DELETES_FOR_SHARE_RULE || liveRows <= 0) return false
         return deletes.toDouble() / liveRows > MAX_DELETE_SHARE
+    }
+}
+
+/**
+ * Deleted rows counted by act: the rows of one series (same parent or series uuid) count once; every
+ * other row counts once. iOS `SyncDeleteBrake.deleteUnits`: deleting a 3-year repeat is one act.
+ */
+fun SyncDeleteBrake.deleteUnits(rows: List<Pair<SyncRowKey, SyncRowState>>): kotlin.Int =
+    rows.map { (key, row) ->
+        val parentField = when (key.table) {
+            "transactions" -> "parent_transaction_uuid"
+            "budget_allocations" -> "parent_allocation_uuid"
+            "wallet_entries" -> "series_uuid"
+            else -> null
+        }
+        val series = parentField?.let { (row.values[it] as? SyncValue.Text)?.value?.takeIf(String::isNotEmpty) } ?: key.id
+        key.table + "|" + series
+    }.toSet().size
+
+/**
+ * One delete note's reach (iOS `DeleteAct.Cover`): a person deleted many rows on purpose, and the
+ * note covers exactly those deletes: stamped by `device` with a clock in (first, last]. A later bug
+ * or wipe has later clocks, so no note covers it and the brake still stops it.
+ */
+data class DeleteActCover(val device: String, val first: String, val last: String) {
+    fun covers(clock: HybridLogicalClock?): Boolean {
+        if (clock == null || clock.device != device) return false
+        val text = clock.toString()
+        return text > first && text <= last
+    }
+
+    companion object {
+        /** Wire name of the notes table (iOS `DeleteAct.wire`). */
+        const val WIRE = "delete_acts"
+
+        fun of(device: String?, first: String?, last: String?): DeleteActCover? =
+            if (device.isNullOrEmpty() || first == null || last == null || first >= last) null
+            else DeleteActCover(device, first, last)
+
+        fun of(values: Map<String, SyncValue>): DeleteActCover? {
+            fun text(key: String) = (values[key] as? SyncValue.Text)?.value
+            return of(text("device"), text("first_clock"), text("last_clock"))
+        }
     }
 }
 

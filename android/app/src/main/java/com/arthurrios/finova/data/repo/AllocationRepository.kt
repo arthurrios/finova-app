@@ -1,6 +1,7 @@
 package com.arthurrios.finova.data.repo
 
 import androidx.room.withTransaction
+import com.arthurrios.finova.data.db.DeleteAct
 import com.arthurrios.finova.data.db.BudgetAllocationEntity
 import com.arthurrios.finova.data.db.FinovaDatabase
 import com.arthurrios.finova.domain.allocation.AllocationEditScope
@@ -59,11 +60,17 @@ class AllocationRepository(private val db: FinovaDatabase) {
     }
 
     /** Removes the given allocations one by one, as "Overwrite Future Allocations" does. */
-    suspend fun deleteEach(ids: List<Long>) = db.withTransaction {
+    suspend fun deleteEach(ids: List<Long>): Unit = DeleteAct.run(db) { deleteEachActed(ids) }
+
+    // One delete act (`DeleteAct`): a big delete sends a note that lets it through the other devices' brake.
+    private suspend fun deleteEachActed(ids: List<Long>): Unit = db.withTransaction {
         ids.forEach { delete(it, AllocationEditScope.ThisOnly) }
     }
 
-    suspend fun delete(id: Long, scope: AllocationEditScope) = db.withTransaction {
+    suspend fun delete(id: Long, scope: AllocationEditScope): Unit = DeleteAct.run(db) { deleteActed(id, scope) }
+
+    // One delete act (`DeleteAct`): a big delete sends a note that lets it through the other devices' brake.
+    private suspend fun deleteActed(id: Long, scope: AllocationEditScope): Unit = db.withTransaction {
         val plan = Allocations.deletePlan(dao.getAll().map { it.toModel() }, id, scope)
         if (plan.remove.isNotEmpty()) dao.delete(plan.remove.toList())
         if (plan.tombstone.isNotEmpty()) dao.tombstone(plan.tombstone.toList())

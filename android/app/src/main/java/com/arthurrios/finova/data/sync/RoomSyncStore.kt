@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.arthurrios.finova.data.db.FinovaDatabase
+import com.arthurrios.finova.data.db.DeleteAct
 import com.arthurrios.finova.data.db.SyncFieldClocks
 import com.arthurrios.finova.domain.sync.HybridLogicalClock
 import com.arthurrios.finova.domain.sync.HybridLogicalClockGenerator
@@ -226,7 +227,9 @@ class RoomSyncStore(
     private fun idOf(localTable: String, uuid: String): Long? =
         db.query("SELECT id FROM $localTable WHERE uuid = ? LIMIT 1", arrayOf(uuid)).use { if (it.moveToFirst()) it.getLong(0) else null }
 
-    override fun liveRowCount(): Int = SyncFieldClocks.tables.sumOf { table ->
+    override fun deleteNotes() = DeleteAct.covers(db)
+
+    override fun liveRowCount(): Int = SyncFieldClocks.tables.filter { it.wire != DeleteAct.WIRE }.sumOf { table ->
         db.query("SELECT COUNT(*) FROM ${table.local} WHERE is_deleted = 0 AND uuid IS NOT NULL").use { if (it.moveToFirst()) it.getInt(0) else 0 }
     }
 

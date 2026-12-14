@@ -113,6 +113,11 @@ object SyncFieldClocks {
         // One row per synced setting (docs/sync-wire-format.md "settings", iOS `SyncedSettings`).
         // Not a Room table: `SyncedSettings` copies the rows to `user_settings`, where the app reads them.
         Table(SETTINGS, SETTINGS_TABLE, mapOf("value" to "value", "is_deleted" to DELETED_FIELD)),
+        // Delete notes (iOS `DeleteAct`): not a Room table either, see `DeleteAct`.
+        Table(
+            DeleteAct.WIRE, DeleteAct.LOCAL,
+            same("rows", "made_ms", "device", "first_clock", "last_clock") + mapOf("is_deleted" to DELETED_FIELD),
+        ),
     )
 
     /** The wire table of the synced settings, and its local table. */
@@ -257,16 +262,21 @@ object SyncFieldClocks {
      * triggers when their SQL changed or one is missing. Runs on every open, after any migration.
      */
     fun install(db: SupportSQLiteDatabase, deviceId: String) {
-        createTables.forEach(db::execSQL)
+        (createTables + DeleteAct.createTables).forEach(db::execSQL)
         db.execSQL("UPDATE SyncClock SET device = ?, applying = 0 WHERE id = 1", arrayOf(deviceId))
 
-        val statements = tables.flatMap { table -> triggers(table, columnNames(db, table.local)) }
+        val statements = tables.flatMap { table ->
+            val columns = columnNames(db, table.local)
+            triggers(table, columns) + DeleteAct.triggers(table, columns)
+        }
         val hash = stableHash(statements.joinToString("\n"))
         val stored = db.query("SELECT value FROM SyncState WHERE key = 'clock_triggers_hash'").use { if (it.moveToFirst()) it.getString(0) else null }
         val present = db.query("SELECT name FROM sqlite_master WHERE type = 'trigger'").use { c ->
             buildSet { while (c.moveToNext()) add(c.getString(0)) }
         }
-        val wanted = tables.flatMap(::triggerNames)
+        val wanted = tables.flatMap { table ->
+            triggerNames(table) + DeleteAct.triggerNames(table).takeIf { "is_deleted" in columnNames(db, table.local) }.orEmpty()
+        }
         if (stored == hash && present.containsAll(wanted)) return
 
         db.beginTransaction()

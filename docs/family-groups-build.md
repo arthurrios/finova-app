@@ -177,6 +177,8 @@ delete through when a note covers its `_deleted` clock (same device, inside the 
 note covers still stop and ask (SyncDeleteBrake). No new CloudKit field: the note rides in the SyncRow
 payload like every row.
 
-**Android: NOT ported.** Android keeps the rows as unknown extras, writes no notes and its brake
-ignores them. So a big delete made on Android still stops iOS devices, and the reverse. Port before
-2.0: table + counting triggers in SyncFieldClocks.kt, the cover check in the Android session.
+**Android: ported 2026-12-14.** Same notes table, counting triggers (one count: one database per
+account, no groups), DeleteAct.run around FinanceRepository/AllocationRepository/WalletService
+deletes, and the same brake (series units, raw >50% rule, cover check). JVM tests only: the Room
+triggers and DeleteAct.run are not tested on a device yet. An act counts any local delete made
+while it is open, also one from another screen at the same moment (rare, accepted).

@@ -1,6 +1,7 @@
 package com.arthurrios.finova.data.repo
 
 import androidx.room.withTransaction
+import com.arthurrios.finova.data.db.DeleteAct
 import com.arthurrios.finova.data.db.FinovaDatabase
 import com.arthurrios.finova.data.db.RecurringExclusionEntity
 import com.arthurrios.finova.data.db.StatementEntity
@@ -102,7 +103,10 @@ class FinanceRepository(
      * Removes rows a statement import created, for an undo. Plain rows (what an import writes) go in
      * one statement; a row the user since put on a card or into a series takes the full delete path.
      */
-    suspend fun deleteImported(ids: List<Long>) {
+    suspend fun deleteImported(ids: List<Long>): Unit = DeleteAct.run(db) { deleteImportedActed(ids) }
+
+    // One delete act (`DeleteAct`): a big delete sends a note that lets it through the other devices' brake.
+    private suspend fun deleteImportedActed(ids: List<Long>) {
         if (ids.isEmpty()) return
         val wanted = ids.toSet()
         val rows = db.transactions().getAll().map { it.toDomain() }.filter { it.id in wanted }
@@ -261,7 +265,10 @@ class FinanceRepository(
     }
 
     /** Deletes a row, or part of its series, as [option] says. */
-    suspend fun delete(transactionId: Long, option: SeriesDeleteOption) = db.withTransaction {
+    suspend fun delete(transactionId: Long, option: SeriesDeleteOption): Unit = DeleteAct.run(db) { deleteActed(transactionId, option) }
+
+    // One delete act (`DeleteAct`): a big delete sends a note that lets it through the other devices' brake.
+    private suspend fun deleteActed(transactionId: Long, option: SeriesDeleteOption): Unit = db.withTransaction {
         val rows = db.transactions().getAll().map { it.toDomain() }
         val target = rows.firstOrNull { it.id == transactionId } ?: return@withTransaction
         val series = SeriesRules.deletion(target, option, rows)
