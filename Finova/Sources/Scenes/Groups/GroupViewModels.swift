@@ -56,6 +56,19 @@ enum GroupText {
 
 // MARK: - Create
 
+extension SyncPlace {
+    /// Drive groups need full Google Drive access, a "restricted" scope: until Google verifies
+    /// Nituva, users would see "Google hasn't verified this app" and Google stops at 100 users.
+    /// So only test builds offer them (Arthur 2026-12-14). Turn on when Google approves.
+    static var driveGroupsAvailable: Bool {
+        #if DEBUG || SYNCTEST
+        return true
+        #else
+        return false
+        #endif
+    }
+}
+
 final class CreateGroupViewModel {
     static let maxNameLength = 40
 

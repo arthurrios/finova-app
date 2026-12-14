@@ -150,6 +150,9 @@ final class CreateGroupViewController: UIViewController {
         stack.axis = .vertical
         stack.alignment = .fill
         stack.spacing = Metrics.spacing2
+        // Drive groups wait for Google's app verification: only test builds offer them.
+        placeCaption.isHidden = !SyncPlace.driveGroupsAvailable
+        placeButton.isHidden = !SyncPlace.driveGroupsAvailable
         stack.setCustomSpacing(Metrics.spacing4, after: iconRow)
         stack.setCustomSpacing(Metrics.spacing5, after: messageLabel)
         stack.setCustomSpacing(Metrics.spacing4, after: nameField)

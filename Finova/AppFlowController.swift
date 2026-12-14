@@ -302,10 +302,18 @@ extension AppFlowController: DashboardFlowDelegate, SettingsFlowDelegate, Profil
 
     /// An invite was opened (iCloud share link): "Join Casa? Ana invited you" before anything is
     /// accepted. Over whatever is on screen.
-    func presentGroupJoin(invite: GroupInvite, join: @escaping () throws -> Void) {
-        let viewController = viewControllersFactory.makeGroupJoinViewController(invite: invite, join: join)
+    /// Waits while a screen is still closing (Google's sign-in sheet right after Continue):
+    /// presenting on it then does nothing, and the Join screen never showed (2026-12-14).
+    func presentGroupJoin(invite: GroupInvite, join: @escaping () throws -> Void, tries: Int = 0) {
         var top: UIViewController? = navigationController
         while let presented = top?.presentedViewController { top = presented }
+        if let top, tries < 20, top.isBeingDismissed || top.isBeingPresented || top.transitionCoordinator != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                self?.presentGroupJoin(invite: invite, join: join, tries: tries + 1)
+            }
+            return
+        }
+        let viewController = viewControllersFactory.makeGroupJoinViewController(invite: invite, join: join)
         top?.present(viewController, animated: true)
     }
 

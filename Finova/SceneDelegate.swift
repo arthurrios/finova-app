@@ -63,6 +63,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   /// "Join Casa?" screen as iCloud; Join connects Google Drive for groups if needed, then joins
   /// (full pull first). Signed out: nothing happens; the link works again after sign-in.
   private func acceptDriveGroupInvite(_ invite: DriveGroupInvite) {
+    guard SyncPlace.driveGroupsAvailable else {
+      logInfo("[Groups] Drive invite ignored: Drive groups are off in this build")
+      return
+    }
     guard let account = UIDUserDefaultsManager.shared.currentUserUID, let flowController else {
       logInfo("[Groups] Drive invite ignored: no login signed in")
       return
@@ -81,7 +85,13 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       var presenter = top
       while let next = presenter.presentedViewController { presenter = next }
       DriveRESTClient.connectGroups(presenting: presenter) { result in
-        if case .failure(let error) = result { logWarning("[Groups] Google Drive for groups not connected: \(error)"); return }
+        if case .failure(let error) = result {
+          logWarning("[Groups] Google Drive for groups not connected: \(error)")
+          var top: UIViewController = presenter
+          while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+          GroupsUI.showError(error, from: top)
+          return
+        }
         present()
       }
     }
