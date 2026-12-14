@@ -490,7 +490,8 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       kicker: 'Grupos da família',
       title: 'Um orçamento da casa, cada um no seu celular',
       problem: 'Numa casa, o dinheiro é de todos, mas cada um anota num lugar. No fim do mês ninguém sabe quanto já foi gasto.',
-      heroVisual: 'group-members',
+      heroShot: 'group-members',
+      heroAlt: 'Tela Detalhes do grupo: o grupo Casa, com Jack como dono, Ana como Membro padrão, Pedro com Acesso total e Bia em Só ver',
       story: {
         title: 'Como vai ser',
         body: [
@@ -500,15 +501,16 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'O plano',
       steps: [
-        { visual: 'drawn', drawn: 'group-budget', title: 'Um orçamento para a casa', body: 'Mercado, contas e lazer num só lugar. Cada pessoa lança o que gastou, e todos veem quanto ainda cabe no mês.' },
-        { visual: 'drawn', drawn: 'group-activity', title: 'Todo mundo fica sabendo', body: 'Quando alguém lança, muda ou apaga algo no grupo, as outras pessoas recebem um aviso.' },
+        { visual: 'shot', shot: 'group-budget', alt: 'Tela inicial no grupo Casa: orçamento de dezembro com R$ 3.992,72 usados e as alocações do grupo, como Compras', title: 'Um orçamento para a casa', body: 'Mercado, contas e lazer num só lugar. Cada pessoa lança o que gastou, e todos veem quanto ainda cabe no mês.' },
+        { visual: 'shot', shot: 'group-activity', alt: 'Tela Notificações: Ana adicionou Mercado, Pedro pagou a fatura do Cartão da casa e Bia entrou em Casa', title: 'Todo mundo fica sabendo', body: 'Quando alguém lança, muda ou apaga algo no grupo, as outras pessoas recebem um aviso.' },
+        { visual: 'shot', shot: 'group-history', alt: 'Detalhes de um lançamento do grupo: adicionado por Ana, Pedro mudou o valor de R$ 180,00 para R$ 214,50 e Ana mudou o nome', title: 'Veja quem mudou o quê', body: 'Cada lançamento do grupo mostra quem adicionou e cada mudança depois, com o valor de antes e o de agora.' },
       ],
       extras: {
         title: 'O que já está decidido',
         items: [
           'Faz parte do plano Família: você e mais 5 pessoas',
           'Só quem cria o grupo paga. Quem entra não paga nada',
-          'Você escolhe o acesso de cada pessoa: Só ver, Membro ou Acesso total',
+          'Você escolhe o acesso de cada pessoa: Só ver, Membro padrão ou Acesso total',
           'Seus lançamentos pessoais só entram no grupo se você quiser',
           'Primeiro no iPhone e no iPad, pelo iCloud. Android depois, pelo Google Drive',
         ],
@@ -519,7 +521,8 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       kicker: 'Family groups',
       title: 'One budget for the home, each on their own phone',
       problem: 'At home the money belongs to everyone, but each person writes it down somewhere else. At the end of the month nobody knows how much is gone.',
-      heroVisual: 'group-members',
+      heroShot: 'group-members',
+      heroAlt: 'Group Details screen: the Home group, with Jack as owner, Sam as Member default, Alex with Full access and Mia as View only',
       story: {
         title: 'How it will work',
         body: [
@@ -529,15 +532,16 @@ export const MORE_PAGES: Record<string, Record<L, FeaturePage>> = {
       },
       stepsTitle: 'The plan',
       steps: [
-        { visual: 'drawn', drawn: 'group-budget', title: 'One budget for the home', body: 'Groceries, bills and fun in one place. Each person adds what they spent, and everyone sees how much still fits in the month.' },
-        { visual: 'drawn', drawn: 'group-activity', title: 'Everyone stays in the loop', body: 'When someone adds, changes or deletes something in the group, the others get a notice.' },
+        { visual: 'shot', shot: 'group-budget', alt: 'Home screen in the Home group: the December budget with $3,992.72 used and the group allocations, such as Groceries', title: 'One budget for the home', body: 'Groceries, bills and fun in one place. Each person adds what they spent, and everyone sees how much still fits in the month.' },
+        { visual: 'shot', shot: 'group-activity', alt: 'Notifications screen: Sam added Groceries, Alex paid the Home card statement and Mia joined Home', title: 'Everyone stays in the loop', body: 'When someone adds, changes or deletes something in the group, the others get a notice.' },
+        { visual: 'shot', shot: 'group-history', alt: 'Details of a group entry: added by Sam, Alex changed the amount from $180.00 to $214.50 and Sam changed the name', title: 'See who changed what', body: 'Each group entry shows who added it and every change after, with the old value and the new one.' },
       ],
       extras: {
         title: 'What is already decided',
         items: [
           'Part of the Family plan: you and 5 more people',
           'Only the person who makes the group pays. People who join pay nothing',
-          'You choose each person’s access: View only, Member or Full access',
+          'You choose each person’s access: View only, Member default or Full access',
           'Your personal entries go into the group only if you want',
           'First on iPhone and iPad, through iCloud. Android later, through Google Drive',
         ],
