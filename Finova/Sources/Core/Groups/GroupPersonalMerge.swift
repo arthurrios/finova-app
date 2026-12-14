@@ -176,6 +176,8 @@ enum GroupPersonalMerge {
                   let personalRow = db.queryRows("SELECT rowid AS r FROM \(table) WHERE uuid = ?;", [newUuid])
                     .first?["r"] as? Int
             else { throw Failure.writeFailed(table) }
+            // A second merge updates this row instead of adding it again.
+            try link(groupId: groupId, table: table, groupUuid: groupUuid, personalUuid: newUuid, db: db)
             moved.all[groupRow] = personalRow
             moved.added[groupRow] = personalRow
         }

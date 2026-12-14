@@ -113,6 +113,13 @@ final class GroupPersonalCopyTests: XCTestCase {
         XCTAssertEqual(personal.count, 4)
         XCTAssertEqual(count("Transactions", group: group), groupCount, "the group does not change")
 
+        // A second merge (from the (i) screen, then again before a delete) adds nothing.
+        let personalCount = count("Transactions", group: nil)
+        let second = try GroupPersonalMerge.mergeRows(groupId: group, account: me, db: db)
+        XCTAssertEqual(second.added, 0)
+        XCTAssertEqual(second.updated, 3)
+        XCTAssertEqual(count("Transactions", group: nil), personalCount)
+
         // Without links (an older copy, or a removed group): rows are added, never matched.
         GroupPersonalMerge.forgetLinks(groupId: group, db: db)
         let again = try GroupPersonalMerge.mergeRows(groupId: group, account: me, db: db)
