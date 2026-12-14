@@ -68,6 +68,38 @@ final class GroupChangeGuardTests: XCTestCase {
         XCTAssertEqual(verdict.refused["title"], .makerMismatch)
     }
 
+    /// A phone that was offline pulls one merged record: Bia's new row plus Dani's later edit.
+    func testMergedNewRowKeepsAnotherMembersAllowedEdit() {
+        let merged = SyncChange(table: "transactions", id: "T1",
+                                values: ["title": .text("Bread"), "amount": .int(1200), GroupWire.createdBy: .text(bia)],
+                                clocks: ["title": clock(biaPhone), GroupWire.createdBy: clock(biaPhone),
+                                         "amount": clock(ownerPhone)], schema: 1)
+        let verdict = check(merged, local: nil)
+        XCTAssertTrue(verdict.isClean)
+        XCTAssertEqual(verdict.accepted?.values["amount"], .int(1200))
+    }
+
+    func testMergedNewRowRefusesAnEditTheEditorMayNotMake() {
+        // Dani has the member default: she may not edit Bia's row. Only her field is refused.
+        let merged = SyncChange(table: "transactions", id: "T1",
+                                values: ["title": .text("Bread"), "amount": .int(1200), GroupWire.createdBy: .text(bia)],
+                                clocks: ["title": clock(biaPhone), GroupWire.createdBy: clock(biaPhone),
+                                         "amount": clock(daniPhone)], schema: 1)
+        let verdict = check(merged, local: nil)
+        XCTAssertEqual(verdict.refused, ["amount": .notAllowed(.noPermission)])
+        XCTAssertEqual(verdict.accepted?.values["title"], .text("Bread"))
+    }
+
+    func testMergedNewRowWithAForgedMakerIsRefusedWhole() {
+        // The maker field names Bia but is signed by Dani's phone: nothing is kept.
+        let forged = SyncChange(table: "transactions", id: "T1",
+                                values: ["title": .text("Bread"), GroupWire.createdBy: .text(bia)],
+                                clocks: ["title": clock(ownerPhone), GroupWire.createdBy: clock(daniPhone)], schema: 1)
+        let verdict = check(forged, local: nil)
+        XCTAssertNil(verdict.accepted)
+        XCTAssertEqual(verdict.refused["title"], .makerMismatch)
+    }
+
     func testMakerNeverChanges() {
         let move = change("transactions", [GroupWire.createdBy: .text(bia)], by: ownerPhone)
         XCTAssertEqual(check(move, local: localRow(maker: owner)).refused[GroupWire.createdBy], .makerMismatch)

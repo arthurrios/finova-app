@@ -140,6 +140,21 @@ Design picked: DERIVED from data every phone already has, nothing stored (`Group
   A full log would need a synced table of change rows (more cloud data, guard rules for it); not
   built.
 
+## Guard fix: a new row and another member's edit in one pull (2026-12-14)
+
+- Bug (old, since ac2d4e49): CloudKit keeps one merged record per row. A phone that was offline, or a
+  phone that joins later, can get A's new row and B's later edit in one pull. The guard judged B's
+  field as "a new row made by the wrong person" and refused it. The row then missed a needed field
+  and the phone skipped the whole row. Found while seeding the demo.
+- Fix: on a new row, a field signed by someone other than the maker is judged as that person's edit
+  of the maker's row, if the maker field is signed by the maker's own phone. If the maker field is
+  refused, the whole row is refused (as before).
+- Tests: GroupChangeGuardTests (3 merged-row tests), GroupCategoriesTests
+  `testAPhoneThatPullsANewRowAndAnotherMembersEditAtOnceKeepsBoth` (3 phones). They fail on the old guard.
+- Limit still open: if B was NOT allowed to edit and changed a needed field (amount), the late phone
+  still cannot keep the row: the cloud has only B's value. The owner's phone puts the allowed value
+  back, so the late phone should get the row on its next pull after that (not tested yet).
+
 ## CloudKit production schema (items 5 and 7.2)
 
 No new CloudKit field and no new record type. Category rows travel inside the encrypted `payload`

@@ -355,6 +355,35 @@ final class GroupCategoriesTests: XCTestCase {
         XCTAssertEqual(a.controller.status(groupId: g1)?.refusedFields, 0)
     }
 
+    // MARK: - One merged record
+
+    /// CloudKit keeps one merged record per row. Cadu's phone pulls for the first time and gets
+    /// Ana's new row and Bruno's later edit in one record: the row lands, with Bruno's amount.
+    func testAPhoneThatPullsANewRowAndAnotherMembersEditAtOnceKeepsBoth() throws {
+        let zone = StampedZone()
+        makeGroup(bPermissions: .fullAccess)
+        let c = Phone(id: "0000000c", account: "acct-c-\(UUID().uuidString)", cloudId: "_cadu")
+        defer { c.remove() }
+        XCTAssertTrue(GroupSpaceStore.saveMember(GroupMember(uid: c.account, name: "Cadu", joinedAt: Date(timeIntervalSince1970: 1_790_000_200),
+                                               deviceIds: [c.deviceId], cloudId: c.cloudId),
+                                   groupId: g1, db: a.db, account: a.account))
+        a.reach(g1, zone, owner: nil)
+        try a.sync(g1)
+        b.reach(g1, zone, owner: "_ana")
+        try b.sync(g1)
+        let vet = a.addGroupTransaction("Vet", category: "healthcare", group: g1)
+        try a.sync(g1)
+        try b.sync(g1)
+        XCTAssertTrue(b.db.runStatement("UPDATE Transactions SET amount = 9900 WHERE uuid = ?;", [vet]))
+        try b.sync(g1)
+
+        c.reach(g1, zone, owner: "_ana")
+        try c.sync(g1)
+        XCTAssertEqual(c.scalar("SELECT amount FROM Transactions WHERE uuid = ?;", [vet]) as? Int, 9900)
+        XCTAssertEqual(c.scalar("SELECT created_by_uid FROM Transactions WHERE uuid = ?;", [vet]) as? String, a.account)
+        XCTAssertEqual(c.controller.status(groupId: g1)?.refusedFields, 0)
+    }
+
     // MARK: - Start from my personal data, leaving
 
     func testStartFromMyPersonalDataBringsTheCustomCategoriesItUses() throws {

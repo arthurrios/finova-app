@@ -120,9 +120,13 @@ enum GroupChangeGuard {
                     continue
                 }
                 if let refusal = checkDataField(field, change: change, local: local, isNewRow: isNewRow,
-                                                author: author, group: group) {
+                                                author: author, group: group, owners: owners) {
                     refused[field] = refusal
                 }
+            }
+            // A new row stands or falls with its maker field: without it no field is kept.
+            if isNewRow, let makerRefusal = refused[GroupWire.createdBy] {
+                for field in newer where refused[field] == nil { refused[field] = makerRefusal }
             }
         }
         return verdict(change, refused: refused)
@@ -137,7 +141,8 @@ enum GroupChangeGuard {
     // MARK: - Data rows
 
     private static func checkDataField(_ field: String, change: SyncChange, local: SyncRowState?,
-                                       isNewRow: Bool, author: String, group: FamilyGroup) -> GroupChangeRefusal? {
+                                       isNewRow: Bool, author: String, group: FamilyGroup,
+                                       owners: [String: String]) -> GroupChangeRefusal? {
         let localMaker = text(local?.values[GroupWire.createdBy])
 
         if change.table == GroupWire.groupsTable {
@@ -162,8 +167,17 @@ enum GroupChangeGuard {
         let action: GroupAction
         if isNewRow {
             // The whole new row stands or falls with its maker field.
-            guard text(change.values[GroupWire.createdBy]) == author else { return .makerMismatch }
-            action = .create(kind)
+            guard let maker = text(change.values[GroupWire.createdBy]) else { return .makerMismatch }
+            if maker == author {
+                action = .create(kind)
+            } else {
+                // CloudKit keeps one merged record per row. A phone that was offline can get the
+                // maker's new row and another member's later edit in one pull. That field is the other
+                // member's edit of the maker's row, if the maker field is signed by the maker.
+                guard let makerDevice = change.clocks[GroupWire.createdBy]?.device, owners[makerDevice] == maker
+                else { return .makerMismatch }
+                action = field == syncDeletedField ? .delete(kind, createdBy: maker) : .edit(kind, createdBy: maker)
+            }
         } else if field == syncDeletedField {
             // Delete and bring back both need the delete switch.
             action = .delete(kind, createdBy: localMaker)
