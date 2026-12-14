@@ -164,3 +164,102 @@ exports.sendVersionNotification = functions.https.onRequest(async (req, res) => 
     });
   }
 });
+
+// ---------------------------------------------------------------------------------------------
+// Group wake-up relay (docs/group-wakeup-relay-plan.md). Google Drive can not push to phones:
+// after a phone sends changes to a Drive group (or to its personal Drive space) it calls
+// `groupChanged` / `accountChanged`, and we send a data-only push to the other phones. The rules
+// are in relay.js (tested with fakes in test/relay.test.js); this part only wires Firebase.
+// Nothing here writes notification_logs: no logs are kept for groups.
+// ---------------------------------------------------------------------------------------------
+
+const {getFunctions} = require("firebase-admin/functions");
+const {makeRelay, RelayError} = require("./relay");
+const {firestoreStore} = require("./relayStore");
+
+const TRAILING_QUEUE = "relayTrailingSend";
+
+/**
+ * Data-only, high priority. iOS: a silent push (content-available, priority 5). No text at all.
+ * @param {Array<string>} tokens FCM push addresses
+ * @param {object} data the wake-up ({type, g})
+ * @return {Promise<Array<string>>} tokens FCM says are dead
+ */
+async function sendWake(tokens, data) {
+  const dead = [];
+  for (let i = 0; i < tokens.length; i += 500) {
+    const chunk = tokens.slice(i, i + 500);
+    const response = await admin.messaging().sendEachForMulticast({
+      tokens: chunk,
+      data,
+      android: {priority: "high"},
+      apns: {
+        headers: {"apns-priority": "5", "apns-push-type": "background"},
+        payload: {aps: {"content-available": 1}},
+      },
+    });
+    response.responses.forEach((r, index) => {
+      const code = r.error && r.error.code;
+      if (code === "messaging/registration-token-not-registered" || code === "messaging/invalid-registration-token") {
+        dead.push(chunk[index]);
+      }
+    });
+  }
+  return dead;
+}
+
+let relayInstance = null;
+
+/** @return {object} the relay, made on first use */
+function relay() {
+  if (!relayInstance) {
+    relayInstance = makeRelay({
+      store: firestoreStore(admin.firestore()),
+      send: sendWake,
+      enqueue: (payload, delaySeconds) =>
+        getFunctions().taskQueue(TRAILING_QUEUE).enqueue(payload, {scheduleDelaySeconds: delaySeconds}),
+    });
+  }
+  return relayInstance;
+}
+
+/**
+ * A callable function for one relay action: signed in, errors as HTTPS codes.
+ * @param {string} name the relay action
+ * @return {object} the Cloud Function
+ */
+function callable(name) {
+  return functions.https.onCall(async (data, context) => {
+    const uid = context.auth ? context.auth.uid : undefined;
+    try {
+      return await relay()[name](uid, data || {});
+    } catch (error) {
+      if (error instanceof RelayError) throw new functions.https.HttpsError(error.code, error.message);
+      console.error(`relay ${name} failed`, error.message);
+      throw new functions.https.HttpsError("internal", "relay failed");
+    }
+  });
+}
+
+exports.createRelayGroup = callable("createRelayGroup");
+exports.joinRelayGroup = callable("joinRelayGroup");
+exports.registerGroupDevice = callable("registerGroupDevice");
+exports.registerAccountDevice = callable("registerAccountDevice");
+exports.groupChanged = callable("groupChanged");
+exports.accountChanged = callable("accountChanged");
+exports.leaveRelayGroup = callable("leaveRelayGroup");
+exports.removeRelayMember = callable("removeRelayMember");
+exports.rotateJoinSecret = callable("rotateJoinSecret");
+exports.deleteRelayGroup = callable("deleteRelayGroup");
+
+/** The window-end task: one more wake-up if a change came in the window. */
+exports.relayTrailingSend = functions.tasks
+  .taskQueue({retryConfig: {maxAttempts: 3, minBackoffSeconds: 5}, rateLimits: {maxConcurrentDispatches: 20}})
+  .onDispatch(async (data) => {
+    await relay().trailingSend(data);
+  });
+
+/** Account deleted: out of every relay group (ownership moves), devices gone. */
+exports.relayAccountDeleted = functions.auth.user().onDelete(async (user) => {
+  await relay().accountDeleted(user.uid);
+});
