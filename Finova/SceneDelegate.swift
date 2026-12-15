@@ -64,7 +64,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   /// (full pull first). Signed out: nothing happens; the link works again after sign-in.
   private func acceptDriveGroupInvite(_ invite: DriveGroupInvite) {
     guard SyncPlace.driveGroupsAvailable else {
-      logInfo("[Groups] Drive invite ignored: Drive groups are off in this build")
+      logInfo("[Groups] Drive invite not opened: Drive groups are off")
+      // A cold start lands here before the first screen is up: wait for it.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+        self?.topViewController()?.present(GroupsUI.driveGroupsUnavailableAlert(), animated: true)
+      }
       return
     }
     guard let account = UIDUserDefaultsManager.shared.currentUserUID, let flowController else {

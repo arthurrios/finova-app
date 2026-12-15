@@ -59,14 +59,12 @@ enum GroupText {
 extension SyncPlace {
     /// Drive groups need full Google Drive access, a "restricted" scope: until Google verifies
     /// Nituva, users would see "Google hasn't verified this app" and Google stops at 100 users.
-    /// So only test builds offer them (Arthur 2026-12-14). Turn on when Google approves.
-    static var driveGroupsAvailable: Bool {
-        #if DEBUG || SYNCTEST
-        return true
-        #else
-        return false
-        #endif
-    }
+    /// Arthur 2026-12-15: Family is iPhone-only in 2.0, so Drive groups are hidden in EVERY build
+    /// (test builds too). The ONE switch: set to true when Google approves. Nothing else changes:
+    /// Create group then offers Google Drive again, and Drive invite links join again.
+    static let driveGroupsEnabled = false
+
+    static var driveGroupsAvailable: Bool { driveGroupsEnabled }
 }
 
 final class CreateGroupViewModel {

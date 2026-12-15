@@ -38017,6 +38017,42 @@
         }
       }
     },
+    "groups.invite.drive.unavailable.message": {
+      "comment": "Family groups on Google Drive, while they are off",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Groups on Google Drive are not available yet. This invite cannot be opened."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grupos no Google Drive ainda não estão disponíveis. Este convite não pode ser aberto."
+          }
+        }
+      }
+    },
+    "groups.invite.drive.unavailable.title": {
+      "comment": "Family groups on Google Drive, while they are off",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not available yet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não disponível"
+          }
+        }
+      }
+    },
     "groups.invite.drive.title": {
       "comment": "Family groups on Google Drive",
       "extractionState": "manual",

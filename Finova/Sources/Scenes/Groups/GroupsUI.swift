@@ -45,6 +45,15 @@ enum GroupsUI {
         presenter.present(alert, animated: true)
     }
 
+    /// Shown for a Google Drive group invite while Drive groups are off: a plain note, no join.
+    static func driveGroupsUnavailableAlert() -> UIAlertController {
+        let alert = UIAlertController(title: "groups.invite.drive.unavailable.title".localized,
+                                      message: "groups.invite.drive.unavailable.message".localized,
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        return alert
+    }
+
     /// Google's sign-in sheet closed with Cancel (kGIDSignInErrorCodeCanceled).
     static func isGoogleSignInCancel(_ error: Error) -> Bool {
         let nsError = error as NSError
