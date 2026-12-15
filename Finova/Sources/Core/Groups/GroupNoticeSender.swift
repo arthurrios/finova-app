@@ -95,9 +95,7 @@ final class GroupNoticeSender: GroupNoticeSending {
                 continue
             }
             call("groupNotice", ["groupId": groupId, "joinSecret": joinSecret, "box": box,
-                                 "tokens": Array(tokens.prefix(40))]) { ok in
-                if ok { logInfo("[Notices] \(groupId.prefix(8)): sent to \(min(tokens.count, 40)) phone(s)") }
-            }
+                                 "tokens": Array(tokens.prefix(40))]) { _ in }
         }
     }
 
@@ -127,7 +125,7 @@ final class GroupNoticeSender: GroupNoticeSending {
             guard FirebaseApp.app() != nil, let url = self.endpoint(name) else { done(false); return }
             AppCheck.appCheck().token(forcingRefresh: false) { token, error in
                 guard let token, error == nil else {
-                    logWarning("[Notices] \(name): no App Check token")
+                    Logger.publicNote("[Notices]", "\(name) no App Check token \((error as NSError?)?.code ?? 0)")
                     done(false)
                     return
                 }
@@ -137,14 +135,10 @@ final class GroupNoticeSender: GroupNoticeSending {
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.setValue(token.token, forHTTPHeaderField: "X-Firebase-AppCheck")
                 request.httpBody = try? JSONSerialization.data(withJSONObject: ["data": data])
-                self.session.dataTask(with: request) { _, response, error in
+                self.session.dataTask(with: request) { body, response, error in
                     let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-                    if error != nil || code != 200 {
-                        logWarning("[Notices] \(name) answered \(code)")
-                        done(false)
-                        return
-                    }
-                    done(true)
+                    Logger.publicNote("[Notices]", GroupNoticeReport.line(call: name, status: code, body: body))
+                    done(error == nil && code == 200)
                 }.resume()
             }
         }
@@ -190,5 +184,32 @@ final class NituvaAppCheckFactory: NSObject, AppCheckProviderFactory {
         #else
         return AppAttestProvider(app: app)
         #endif
+    }
+}
+
+/// The public log line of one notice call: the call name, the HTTP status (0 = no answer), and for
+/// groupNotice how many phones Apple or Google accepted and each refusal code with its count.
+/// Only names, numbers and codes of a short known shape: never a token, id or the box.
+enum GroupNoticeReport {
+    static func line(call: String, status: Int, body: Data?) -> String {
+        var text = "\(safe(call)) answered \(status)"
+        guard let body,
+              let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let result = json["result"] as? [String: Any] else { return text }
+        if let sent = result["sent"] as? Int { text += " delivered \(sent)" }
+        if let failed = result["failed"] as? [String: Any] {
+            for code in failed.keys.sorted() {
+                text += " \(safe(code)) \((failed[code] as? Int) ?? 0)"
+            }
+        }
+        if let dead = result["dead"] as? [Any], !dead.isEmpty { text += " gone \(dead.count)" }
+        return text
+    }
+
+    /// Codes like "messaging/third-party-auth-error"; anything else is "other".
+    static func safe(_ code: String) -> String {
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789/_-")
+        guard (1...64).contains(code.count), code.unicodeScalars.allSatisfy(allowed.contains) else { return "other" }
+        return code
     }
 }

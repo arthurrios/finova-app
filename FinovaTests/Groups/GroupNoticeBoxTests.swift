@@ -78,3 +78,22 @@ final class GroupNoticeSharedTests: XCTestCase {
         GroupNoticeShared.recordShown(id: "n", rows: ["a|b"], file: nil)
     }
 }
+
+final class GroupNoticeReportTests: XCTestCase {
+    func testTheLogLineHasCountsAndCodesButNoToken() {
+        let token = "fcmTokenOfPhoneB:APA91bXYZ"
+        let body = Data("""
+        {"result":{"sent":1,"failed":{"messaging/third-party-auth-error":2,"\(token)":1},"dead":[3]}}
+        """.utf8)
+        let line = GroupNoticeReport.line(call: "groupNotice", status: 200, body: body)
+        XCTAssertEqual(line, "groupNotice answered 200 delivered 1 messaging/third-party-auth-error 2 other 1 gone 1")
+        XCTAssertFalse(line.contains(token))
+    }
+
+    func testNoAnswerOrAnErrorBodyGivesOnlyTheStatus() {
+        XCTAssertEqual(GroupNoticeReport.line(call: "groupNotice", status: 0, body: nil), "groupNotice answered 0")
+        let error = Data(#"{"error":{"status":"PERMISSION_DENIED","message":"wrong proof"}}"#.utf8)
+        XCTAssertEqual(GroupNoticeReport.line(call: "registerNoticeGroup", status: 403, body: error),
+                       "registerNoticeGroup answered 403")
+    }
+}

@@ -265,18 +265,11 @@ const {noticeStore} = require("./noticeStore");
  * Sends one visible alert to each address.
  * @param {Array<string>} tokens FCM push addresses
  * @param {object} message the alert fields (notice.alertMessage)
- * @return {Promise<Array<number>>} indexes of the addresses FCM says are gone
+ * @return {Promise<Array<?string>>} per address: null when delivered, else FCM's error code
  */
 async function sendNotice(tokens, message) {
   const response = await admin.messaging().sendEachForMulticast({tokens, ...message});
-  const dead = [];
-  response.responses.forEach((r, index) => {
-    const code = r.error && r.error.code;
-    if (code === "messaging/registration-token-not-registered" || code === "messaging/invalid-registration-token") {
-      dead.push(index);
-    }
-  });
-  return dead;
+  return response.responses.map((r) => (r.success ? null : (r.error && r.error.code) || "unknown"));
 }
 
 let noticesInstance = null;

@@ -123,10 +123,23 @@ function alertMessage(box, nowMs) {
   };
 }
 
+/** FCM codes that mean the push address is gone for good. */
+const DEAD_CODES = new Set(["messaging/registration-token-not-registered", "messaging/invalid-registration-token"]);
+
+/**
+ * A send error code as it may leave the server: a short known shape, else "other". So no token or
+ * message text can ride in the answer or a log.
+ * @param {*} code the error code from FCM
+ * @return {string} e.g. "messaging/third-party-auth-error"
+ */
+function failureName(code) {
+  return typeof code === "string" && /^[a-z0-9/_-]{1,64}$/.test(code) ? code : "other";
+}
+
 /**
  * Makes the notice relay with its dependencies.
- * @param {object} deps store ({get, create, update, remove, countInWindow}), send(tokens, message) -> dead
- *   token indexes, now()
+ * @param {object} deps store ({get, create, update, remove, countInWindow}), send(tokens, message) -> per
+ *   token null (delivered) or an FCM error code, now()
  * @return {object} the notice actions
  */
 function makeNotices(deps) {
@@ -202,7 +215,8 @@ function makeNotices(deps) {
     /**
      * A member's phone sent a change: alert the other members' phones.
      * @param {object} data {groupId, joinSecret, box, tokens}
-     * @return {Promise<object>} {sent, dead: indexes into `tokens` that FCM says are gone}
+     * @return {Promise<object>} {sent: delivered count, failed: {error code: count}, dead: indexes into
+     *   `tokens` that FCM says are gone}. Codes and counts only: never a token or the box.
      */
     async groupNotice(data) {
       const groupId = checkGroupId(data.groupId);
@@ -219,13 +233,29 @@ function makeNotices(deps) {
         return {state: {windowStart, windowCount: count}, allowed: count <= MAX_PER_WINDOW};
       });
       if (!allowed) throw new RelayError("resource-exhausted", "too many notices");
-      const deadIndexes = await send(tokens, alertMessage(box, at)) || [];
+      const codes = await send(tokens, alertMessage(box, at)) || [];
       const original = data.tokens;
-      const dead = deadIndexes.map((i) => original.indexOf(tokens[i])).filter((i) => i >= 0);
-      return {sent: tokens.length, dead};
+      const failed = {};
+      const dead = [];
+      let sent = 0;
+      tokens.forEach((token, i) => {
+        const code = codes[i];
+        if (!code) {
+          sent += 1;
+          return;
+        }
+        const name = failureName(code);
+        failed[name] = (failed[name] || 0) + 1;
+        if (DEAD_CODES.has(code)) {
+          const index = original.indexOf(token);
+          if (index >= 0) dead.push(index);
+        }
+      });
+      return {sent, failed, dead};
     },
   };
 }
 
-module.exports = {makeNotices, alertMessage, BOX_LENGTH, MAX_TOKENS, MAX_PER_WINDOW, WINDOW_MS, EXPIRY_SECONDS,
+module.exports = {makeNotices, alertMessage, failureName,
+  BOX_LENGTH, MAX_TOKENS, MAX_PER_WINDOW, WINDOW_MS, EXPIRY_SECONDS,
   ALERT_LOC_KEY};

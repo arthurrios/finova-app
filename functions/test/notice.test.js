@@ -9,7 +9,9 @@ const assert = require("node:assert");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const {makeNotices, BOX_LENGTH, MAX_TOKENS, MAX_PER_WINDOW, WINDOW_MS, EXPIRY_SECONDS} = require("../notice");
+const {
+  makeNotices, failureName, BOX_LENGTH, MAX_TOKENS, MAX_PER_WINDOW, WINDOW_MS, EXPIRY_SECONDS,
+} = require("../notice");
 const {sha256, joinSecretFor} = require("../relay");
 
 /** @return {object} an in-memory store with the shape notice.js expects */
@@ -46,16 +48,17 @@ async function setup() {
   const sent = [];
   let clock = 1800000000000;
   const dead = new Set();
+  const failing = new Map();
   const notices = makeNotices({
     store,
     now: () => clock,
     send: async (tokens, message) => {
       sent.push({tokens, message});
-      return tokens.map((t, i) => (dead.has(t) ? i : -1)).filter((i) => i >= 0);
+      return tokens.map((t) => (dead.has(t) ? "messaging/registration-token-not-registered" : failing.get(t) || null));
     },
   });
   await notices.registerNoticeGroup({groupId: "G1", joinHash: sha256(joinSecret), ownerHash: sha256(ownerSecret)});
-  return {notices, store, sent, dead, tick: (ms) => {
+  return {notices, store, sent, dead, failing, tick: (ms) => {
     clock += ms;
   }};
 }
@@ -67,7 +70,7 @@ test("the box is one fixed size", () => {
 test("a member with the group secret sends a visible, short-lived alert with the box", async () => {
   const {notices, sent} = await setup();
   const result = await notices.groupNotice({groupId: "G1", joinSecret, box, tokens: [tokenA, tokenB]});
-  assert.deepStrictEqual(result, {sent: 2, dead: []});
+  assert.deepStrictEqual(result, {sent: 2, failed: {}, dead: []});
   assert.deepStrictEqual(sent[0].tokens, [tokenA, tokenB]);
   const apns = sent[0].message.apns;
   assert.strictEqual(apns.headers["apns-push-type"], "alert");
@@ -113,7 +116,7 @@ test("dead addresses come back as indexes into the list the phone sent", async (
   const {notices, dead} = await setup();
   dead.add(tokenB);
   const result = await notices.groupNotice({groupId: "G1", joinSecret, box, tokens: [tokenA, tokenB, tokenB]});
-  assert.deepStrictEqual(result, {sent: 2, dead: [1]});
+  assert.deepStrictEqual(result, {sent: 1, failed: {"messaging/registration-token-not-registered": 1}, dead: [1]});
 });
 
 test("a group sends at most a set number of notices per window", async () => {
@@ -168,4 +171,24 @@ test("the notice code never logs and never reads the caller's identity", () => {
   for (const line of logs) {
     assert.ok(!/data|box|token|secret/i.test(line.replace(/notice \$\{name\} failed/, "")), `log is safe: ${line}`);
   }
+});
+
+test("refused alerts come back as codes with counts, never a token", async () => {
+  const {notices, failing} = await setup();
+  const tokenC = "token-of-phone-C-000000000000";
+  failing.set(tokenA, "messaging/third-party-auth-error");
+  failing.set(tokenB, "messaging/third-party-auth-error");
+  failing.set(tokenC, `bad ${tokenC} text`);
+  const result = await notices.groupNotice({groupId: "G1", joinSecret, box, tokens: [tokenA, tokenB, tokenC]});
+  assert.deepStrictEqual(result, {sent: 0, failed: {"messaging/third-party-auth-error": 2, "other": 1}, dead: []});
+  const text = JSON.stringify(result);
+  for (const t of [tokenA, tokenB, tokenC]) assert.ok(!text.includes(t), "no token in the answer");
+  assert.ok(!text.includes(box), "no box in the answer");
+});
+
+test("only short known code shapes leave the server", () => {
+  assert.strictEqual(failureName("messaging/internal-error"), "messaging/internal-error");
+  assert.strictEqual(failureName("Token abc:DEF is bad"), "other");
+  assert.strictEqual(failureName(undefined), "other");
+  assert.strictEqual(failureName("x".repeat(65)), "other");
 });

@@ -54,6 +54,12 @@ class Logger {
     system.error("\(context, privacy: .public) \(codes, privacy: .public)")
   }
 
+  /// Public in the system log, in every build: a fixed context and a detail made only of names,
+  /// numbers and error codes (the caller builds it; never ids, tokens, text or amounts).
+  static func publicNote(_ context: String, _ detail: String) {
+    system.warning("\(context, privacy: .public) \(detail, privacy: .public)")
+  }
+
   func log(
     _ message: String, level: LogLevel = .info, file: String = #file, function: String = #function,
     line: Int = #line
