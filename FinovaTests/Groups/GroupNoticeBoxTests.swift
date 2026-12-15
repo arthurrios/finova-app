@@ -99,21 +99,96 @@ final class GroupNoticeReportTests: XCTestCase {
 }
 
 final class GroupNoticePendingDeletesTests: XCTestCase {
-    func testAPendingDeleteStaysUntilTheServerSaysGone() {
-        let suite = "pending-deletes-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let pending = GroupNoticePendingDeletes(defaults: defaults)
-        pending.add("G1")
-        pending.add("G1")
-        pending.add("G2")
-        XCTAssertEqual(pending.ids, ["G1", "G2"], "once each")
-        for status in [0, 403, 429, 500] {
-            XCTAssertFalse(GroupNoticePendingDeletes.isFinished(status: status), "\(status): try again later")
+    private final class Secrets: OwnerSecrets {
+        var saved: [String: String] = [:]
+        func secret(groupId: String) -> String? { saved[groupId] }
+        func existing(groupId: String) -> String? { saved[groupId] }
+        func remove(groupId: String) { saved[groupId] = nil }
+    }
+
+    private final class Server {
+        var calls: [String] = []
+        var held: [(Bool, Int) -> Void] = []
+        var status = 200
+        var hold = false
+        func call(_ name: String, _ data: [String: Any], _ done: @escaping (Bool, Int) -> Void) {
+            calls.append(name)
+            if hold { held.append(done) } else { done(status == 200, status) }
         }
-        XCTAssertTrue(GroupNoticePendingDeletes.isFinished(status: 200))
-        XCTAssertTrue(GroupNoticePendingDeletes.isFinished(status: 404), "already gone")
-        pending.remove("G1")
-        XCTAssertEqual(pending.ids, ["G2"])
+    }
+
+    private var defaults: UserDefaults!
+    private var suite = ""
+    private let secrets = Secrets()
+    private let server = Server()
+    private lazy var sender = GroupNoticeSender(defaults: defaults, ownerSecrets: secrets,
+                                                transport: { [server] in server.call($0, $1, $2) })
+    private var pending: GroupNoticePendingDeletes { GroupNoticePendingDeletes(defaults: defaults) }
+
+    override func setUp() {
+        suite = "pending-deletes-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)!
+        secrets.saved["G1"] = String(repeating: "a", count: 64)
+    }
+
+    override func tearDown() { defaults.removePersistentDomain(forName: suite) }
+
+    private func settle() {
+        sender.waitForQueue()
+        sender.waitForQueue()
+    }
+
+    func testAFailedDeleteKeepsTheEntryAndTheSecret() {
+        for status in [0, 403, 404, 429, 500] {
+            server.status = status
+            sender.deleteOwner(groupId: "G1")
+            settle()
+            XCTAssertEqual(pending.ids, ["G1"], "\(status): try again later")
+            XCTAssertNotNil(secrets.saved["G1"])
+        }
+    }
+
+    func testTheServersOkEndsItAndDropsTheSecret() {
+        server.status = 500
+        sender.deleteOwner(groupId: "G1")
+        settle()
+        server.status = 200
+        sender.retryPendingDeletes()
+        settle()
+        XCTAssertEqual(server.calls, ["deleteNoticeGroup", "deleteNoticeGroup"])
+        XCTAssertEqual(pending.ids, [])
+        XCTAssertNil(secrets.saved["G1"])
+    }
+
+    func testNoSecondCallWhileOneIsOnItsWay() {
+        server.hold = true
+        sender.deleteOwner(groupId: "G1")
+        settle()
+        sender.retryPendingDeletes()
+        settle()
+        XCTAssertEqual(server.calls.count, 1)
+        server.held.first?(true, 200)
+        settle()
+        XCTAssertEqual(pending.ids, [])
+    }
+
+    func testNoSecretMeansNothingToDelete() {
+        pending.add("G2")
+        sender.retryPendingDeletes()
+        settle()
+        XCTAssertEqual(server.calls, [])
+        XCTAssertEqual(pending.ids, [])
+    }
+
+    func testItGivesUpAfterTheLastTry() {
+        server.status = 403
+        sender.deleteOwner(groupId: "G1")
+        settle()
+        for _ in 0..<GroupNoticePendingDeletes.maxAttempts {
+            sender.retryPendingDeletes()
+            settle()
+        }
+        XCTAssertEqual(server.calls.count, GroupNoticePendingDeletes.maxAttempts)
+        XCTAssertEqual(pending.ids, [], "a lasting refusal does not call forever")
     }
 }

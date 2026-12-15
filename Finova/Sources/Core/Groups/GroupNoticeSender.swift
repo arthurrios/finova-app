@@ -56,8 +56,25 @@ struct GroupNoticePendingDeletes {
         defaults.set(ids.filter { $0 != groupId }, forKey: Self.key)
     }
 
-    /// The server deleted it (200) or never had it (404): done. Anything else: try again later.
-    static func isFinished(status: Int) -> Bool { status == 200 || status == 404 }
+    /// Tries per group before giving up (each app open and group run is one try). A lasting
+    /// refusal (a 403 owner secret mismatch, a missing function) must not call forever.
+    static let maxAttempts = 30
+
+    /// Only the server's 200 ends it (it also answers 200 when the group is already gone). A 404
+    /// means a wrong address or a function not deployed, never "gone".
+    static func isFinished(status: Int) -> Bool { status == 200 }
+
+    /// Counts one try; false when the group used up its tries (then it leaves the list).
+    func countAttempt(_ groupId: String) -> Bool {
+        let key = "\(Self.key).tries.\(groupId)"
+        let tries = defaults.integer(forKey: key) + 1
+        defaults.set(tries, forKey: key)
+        return tries <= Self.maxAttempts
+    }
+
+    func clearAttempts(_ groupId: String) {
+        defaults.removeObject(forKey: "\(Self.key).tries.\(groupId)")
+    }
 }
 
 enum GroupNoticeOutgoing {
@@ -107,11 +124,17 @@ final class GroupNoticeSender: GroupNoticeSending {
     private let queue = DispatchQueue(label: "nituva.group-notices", qos: .utility)
     private let session: URLSession
     private let defaults: UserDefaults
-    private let ownerSecrets = OwnerSecretStore()
+    private let ownerSecrets: OwnerSecrets
+    /// The HTTPS call (tests replace it): name, data, done(ok, HTTP status; 0 = no answer).
+    private let transport: ((String, [String: Any], @escaping (Bool, Int) -> Void) -> Void)?
 
-    init(session: URLSession = .shared, defaults: UserDefaults = .standard) {
+    init(session: URLSession = .shared, defaults: UserDefaults = .standard,
+         ownerSecrets: OwnerSecrets = OwnerSecretStore(),
+         transport: ((String, [String: Any], @escaping (Bool, Int) -> Void) -> Void)? = nil) {
         self.session = session
         self.defaults = defaults
+        self.ownerSecrets = ownerSecrets
+        self.transport = transport
     }
 
     func send(groupId: String, notices: [GroupActivityNotice], rows: Set<SyncRowKey>, noticeKey: Data, tokens: [String]) {
@@ -162,6 +185,14 @@ final class GroupNoticeSender: GroupNoticeSending {
     private func tryDelete(_ groupId: String) {
         guard let ownerSecret = ownerSecrets.existing(groupId: groupId) else {
             pending.remove(groupId)
+            pending.clearAttempts(groupId)
+            return
+        }
+        guard pending.countAttempt(groupId) else {
+            // The secret stays: the entry holds only two hashes and a counter.
+            Logger.publicNote("[Notices]", "deleteNoticeGroup gave up after \(GroupNoticePendingDeletes.maxAttempts) tries")
+            pending.remove(groupId)
+            pending.clearAttempts(groupId)
             return
         }
         deleting.insert(groupId)
@@ -170,11 +201,15 @@ final class GroupNoticeSender: GroupNoticeSending {
                 self.deleting.remove(groupId)
                 guard GroupNoticePendingDeletes.isFinished(status: status) else { return }
                 self.pending.remove(groupId)
+                self.pending.clearAttempts(groupId)
                 self.defaults.removeObject(forKey: "groups.notice.registered.\(groupId)")
                 self.ownerSecrets.remove(groupId: groupId)
             }
         }
     }
+
+    /// Tests: waits for the work queued so far.
+    func waitForQueue() { queue.sync {} }
 
     // MARK: - Calls
 
@@ -186,6 +221,7 @@ final class GroupNoticeSender: GroupNoticeSending {
     /// A callable function over HTTPS with the App Check token and NO sign-in token.
     /// `done(ok, HTTP status)`: status 0 when there was no answer.
     private func call(_ name: String, _ data: [String: Any], done: @escaping (Bool, Int) -> Void) {
+        if let transport { return transport(name, data, done) }
         queue.async {
             guard FirebaseApp.app() != nil, let url = self.endpoint(name) else { done(false, 0); return }
             AppCheck.appCheck().token(forcingRefresh: false) { token, error in
@@ -211,7 +247,13 @@ final class GroupNoticeSender: GroupNoticeSending {
 }
 
 /// The owner's random secret per group, in this login's iCloud Keychain (its other phones get it).
-final class OwnerSecretStore {
+protocol OwnerSecrets {
+    func secret(groupId: String) -> String?
+    func existing(groupId: String) -> String?
+    func remove(groupId: String)
+}
+
+final class OwnerSecretStore: OwnerSecrets {
     private let service = "com.arthurrios.finova.noticeowner"
 
     /// The secret (64 hex), made on first use.
