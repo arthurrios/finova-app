@@ -106,34 +106,48 @@ final class GroupNoticePendingDeletesTests: XCTestCase {
         func remove(groupId: String) { saved[groupId] = nil }
     }
 
+    /// Stands for the synced keychain: it outlives a sender (sign-out, reinstall, another phone).
+    private final class Pending: GroupNoticePendingStore {
+        var items: [String: GroupNoticePendingDelete] = [:]
+        func all() -> [String: GroupNoticePendingDelete] { items }
+        func save(_ entry: GroupNoticePendingDelete, groupId: String) { items[groupId] = entry }
+        func remove(groupId: String) { items[groupId] = nil }
+    }
+
     private final class Server {
-        var calls: [String] = []
+        var calls: [[String: String]] = []
         var held: [(Bool, Int) -> Void] = []
         var status = 200
         var hold = false
         func call(_ name: String, _ data: [String: Any], _ done: @escaping (Bool, Int) -> Void) {
-            calls.append(name)
+            XCTAssertEqual(name, "deleteNoticeGroup")
+            calls.append(data.compactMapValues { $0 as? String })
             if hold { held.append(done) } else { done(status == 200, status) }
         }
     }
 
     private var defaults: UserDefaults!
     private var suite = ""
-    private let secrets = Secrets()
+    private var secrets = Secrets()
+    private let pending = Pending()
     private let server = Server()
-    private lazy var sender = GroupNoticeSender(defaults: defaults, ownerSecrets: secrets,
-                                                transport: { [server] in server.call($0, $1, $2) })
-    private var pending: GroupNoticePendingDeletes { GroupNoticePendingDeletes(defaults: defaults) }
+    private let secret = String(repeating: "a", count: 64)
+    private lazy var sender = makeSender()
+
+    private func makeSender() -> GroupNoticeSender {
+        GroupNoticeSender(defaults: defaults, ownerSecrets: secrets, pending: pending,
+                          transport: { [server] in server.call($0, $1, $2) })
+    }
 
     override func setUp() {
         suite = "pending-deletes-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suite)!
-        secrets.saved["G1"] = String(repeating: "a", count: 64)
+        secrets.saved["G1"] = secret
     }
 
     override func tearDown() { defaults.removePersistentDomain(forName: suite) }
 
-    private func settle() {
+    private func settle(_ sender: GroupNoticeSender) {
         sender.waitForQueue()
         sender.waitForQueue()
     }
@@ -142,53 +156,72 @@ final class GroupNoticePendingDeletesTests: XCTestCase {
         for status in [0, 403, 404, 429, 500] {
             server.status = status
             sender.deleteOwner(groupId: "G1")
-            settle()
-            XCTAssertEqual(pending.ids, ["G1"], "\(status): try again later")
+            settle(sender)
+            XCTAssertEqual(pending.items["G1"]?.secret, secret, "\(status): try again later")
             XCTAssertNotNil(secrets.saved["G1"])
         }
+        XCTAssertEqual(pending.items["G1"]?.tries, 5)
     }
 
     func testTheServersOkEndsItAndDropsTheSecret() {
         server.status = 500
         sender.deleteOwner(groupId: "G1")
-        settle()
+        settle(sender)
         server.status = 200
         sender.retryPendingDeletes()
-        settle()
-        XCTAssertEqual(server.calls, ["deleteNoticeGroup", "deleteNoticeGroup"])
-        XCTAssertEqual(pending.ids, [])
+        settle(sender)
+        XCTAssertEqual(server.calls.count, 2)
+        XCTAssertEqual(server.calls.last, ["groupId": "G1", "ownerSecret": secret])
+        XCTAssertTrue(pending.items.isEmpty)
         XCTAssertNil(secrets.saved["G1"])
+    }
+
+    func testAccountDeletedOfflineThenTheAppOpensSignedOutAndTheRetryRuns() {
+        server.status = 0  // offline
+        sender.deleteOwner(groupId: "G1")
+        settle(sender)
+        XCTAssertNotNil(pending.items["G1"])
+
+        // Account gone, app reinstalled or signed out: no defaults, no owner secret store, no groups.
+        defaults.removePersistentDomain(forName: suite)
+        secrets = Secrets()
+        let relaunched = makeSender()
+        server.status = 200
+        relaunched.retryPendingDeletes()  // what AppDelegate does at launch, before any sign-in
+        settle(relaunched)
+
+        XCTAssertEqual(server.calls.last, ["groupId": "G1", "ownerSecret": secret], "the keychain entry carries the secret")
+        XCTAssertTrue(pending.items.isEmpty)
     }
 
     func testNoSecondCallWhileOneIsOnItsWay() {
         server.hold = true
         sender.deleteOwner(groupId: "G1")
-        settle()
+        settle(sender)
         sender.retryPendingDeletes()
-        settle()
+        settle(sender)
         XCTAssertEqual(server.calls.count, 1)
         server.held.first?(true, 200)
-        settle()
-        XCTAssertEqual(pending.ids, [])
+        settle(sender)
+        XCTAssertTrue(pending.items.isEmpty)
     }
 
-    func testNoSecretMeansNothingToDelete() {
-        pending.add("G2")
-        sender.retryPendingDeletes()
-        settle()
-        XCTAssertEqual(server.calls, [])
-        XCTAssertEqual(pending.ids, [])
+    func testAGroupThisLoginNeverPutOnTheRelayHasNothingToDelete() {
+        sender.deleteOwner(groupId: "G2")
+        settle(sender)
+        XCTAssertTrue(server.calls.isEmpty)
+        XCTAssertTrue(pending.items.isEmpty)
     }
 
     func testItGivesUpAfterTheLastTry() {
         server.status = 403
         sender.deleteOwner(groupId: "G1")
-        settle()
+        settle(sender)
         for _ in 0..<GroupNoticePendingDeletes.maxAttempts {
             sender.retryPendingDeletes()
-            settle()
+            settle(sender)
         }
         XCTAssertEqual(server.calls.count, GroupNoticePendingDeletes.maxAttempts)
-        XCTAssertEqual(pending.ids, [], "a lasting refusal does not call forever")
+        XCTAssertTrue(pending.items.isEmpty, "a lasting refusal does not call forever")
     }
 }

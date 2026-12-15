@@ -40,22 +40,21 @@ final class NoGroupNoticeSender: GroupNoticeSending {
     func retryPendingDeletes() {}
 }
 
-/// Group ids whose relay entry still has to go (the owner secret stays in the keychain until then).
-struct GroupNoticePendingDeletes {
-    static let key = "groups.notice.pendingDeletes"
-    let defaults: UserDefaults
+/// One deleted group whose relay entry still has to go: the owner secret it needs and the tries so far.
+struct GroupNoticePendingDelete: Codable, Equatable {
+    var secret: String
+    var tries: Int
+}
 
-    var ids: [String] { defaults.stringArray(forKey: Self.key) ?? [] }
+/// Where pending relay deletes wait. The app: this login's iCloud Keychain (`KeychainPendingDeletes`),
+/// so they survive sign-out, account delete and reinstall, and the login's other phones help.
+protocol GroupNoticePendingStore: AnyObject {
+    func all() -> [String: GroupNoticePendingDelete]
+    func save(_ entry: GroupNoticePendingDelete, groupId: String)
+    func remove(groupId: String)
+}
 
-    func add(_ groupId: String) {
-        guard !ids.contains(groupId) else { return }
-        defaults.set(ids + [groupId], forKey: Self.key)
-    }
-
-    func remove(_ groupId: String) {
-        defaults.set(ids.filter { $0 != groupId }, forKey: Self.key)
-    }
-
+enum GroupNoticePendingDeletes {
     /// Tries per group before giving up (each app open and group run is one try). A lasting
     /// refusal (a 403 owner secret mismatch, a missing function) must not call forever.
     static let maxAttempts = 30
@@ -63,17 +62,48 @@ struct GroupNoticePendingDeletes {
     /// Only the server's 200 ends it (it also answers 200 when the group is already gone). A 404
     /// means a wrong address or a function not deployed, never "gone".
     static func isFinished(status: Int) -> Bool { status == 200 }
+}
 
-    /// Counts one try; false when the group used up its tries (then it leaves the list).
-    func countAttempt(_ groupId: String) -> Bool {
-        let key = "\(Self.key).tries.\(groupId)"
-        let tries = defaults.integer(forKey: key) + 1
-        defaults.set(tries, forKey: key)
-        return tries <= Self.maxAttempts
+final class KeychainPendingDeletes: GroupNoticePendingStore {
+    private let service = "com.arthurrios.finova.noticepending"
+
+    private var base: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+         kSecAttrSynchronizable as String: kCFBooleanTrue as Any]
     }
 
-    func clearAttempts(_ groupId: String) {
-        defaults.removeObject(forKey: "\(Self.key).tries.\(groupId)")
+    func all() -> [String: GroupNoticePendingDelete] {
+        var query = base
+        query[kSecReturnAttributes as String] = true
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        var items: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &items) == errSecSuccess,
+              let list = items as? [[String: Any]] else { return [:] }
+        var found: [String: GroupNoticePendingDelete] = [:]
+        for item in list {
+            guard let groupId = item[kSecAttrAccount as String] as? String, let data = item[kSecValueData as String] as? Data,
+                  let entry = try? JSONDecoder().decode(GroupNoticePendingDelete.self, from: data) else { continue }
+            found[groupId] = entry
+        }
+        return found
+    }
+
+    func save(_ entry: GroupNoticePendingDelete, groupId: String) {
+        guard let data = try? JSONEncoder().encode(entry) else { return }
+        var query = base
+        query[kSecAttrAccount as String] = groupId
+        if SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecItemNotFound {
+            query[kSecValueData as String] = data
+            query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            SecItemAdd(query as CFDictionary, nil)
+        }
+    }
+
+    func remove(groupId: String) {
+        var query = base
+        query[kSecAttrAccount as String] = groupId
+        SecItemDelete(query as CFDictionary)
     }
 }
 
@@ -125,15 +155,18 @@ final class GroupNoticeSender: GroupNoticeSending {
     private let session: URLSession
     private let defaults: UserDefaults
     private let ownerSecrets: OwnerSecrets
+    private let pending: GroupNoticePendingStore
     /// The HTTPS call (tests replace it): name, data, done(ok, HTTP status; 0 = no answer).
     private let transport: ((String, [String: Any], @escaping (Bool, Int) -> Void) -> Void)?
 
     init(session: URLSession = .shared, defaults: UserDefaults = .standard,
          ownerSecrets: OwnerSecrets = OwnerSecretStore(),
+         pending: GroupNoticePendingStore = KeychainPendingDeletes(),
          transport: ((String, [String: Any], @escaping (Bool, Int) -> Void) -> Void)? = nil) {
         self.session = session
         self.defaults = defaults
         self.ownerSecrets = ownerSecrets
+        self.pending = pending
         self.transport = transport
     }
 
@@ -165,43 +198,41 @@ final class GroupNoticeSender: GroupNoticeSending {
 
     func deleteOwner(groupId: String) {
         queue.async {
-            guard self.ownerSecrets.existing(groupId: groupId) != nil else { return }
-            self.pending.add(groupId)
+            guard let secret = self.ownerSecrets.existing(groupId: groupId) else { return }
+            if self.pending.all()[groupId] == nil {
+                self.pending.save(GroupNoticePendingDelete(secret: secret, tries: 0), groupId: groupId)
+            }
             self.tryDelete(groupId)
         }
     }
 
+    /// Needs no sign-in and no group (App Check only): runs at app launch too.
     func retryPendingDeletes() {
         queue.async {
-            for groupId in self.pending.ids where !self.deleting.contains(groupId) { self.tryDelete(groupId) }
+            for groupId in self.pending.all().keys.sorted() where !self.deleting.contains(groupId) { self.tryDelete(groupId) }
         }
     }
 
-    private var pending: GroupNoticePendingDeletes { GroupNoticePendingDeletes(defaults: defaults) }
     /// Deletes in flight (touched on `queue` only).
     private var deleting = Set<String>()
 
     /// On `queue`.
     private func tryDelete(_ groupId: String) {
-        guard let ownerSecret = ownerSecrets.existing(groupId: groupId) else {
-            pending.remove(groupId)
-            pending.clearAttempts(groupId)
-            return
-        }
-        guard pending.countAttempt(groupId) else {
-            // The secret stays: the entry holds only two hashes and a counter.
+        guard var entry = pending.all()[groupId] else { return }
+        entry.tries += 1
+        guard entry.tries <= GroupNoticePendingDeletes.maxAttempts else {
+            // The owner secret stays in its own keychain item: the relay entry holds only two hashes and a counter.
             Logger.publicNote("[Notices]", "deleteNoticeGroup gave up after \(GroupNoticePendingDeletes.maxAttempts) tries")
-            pending.remove(groupId)
-            pending.clearAttempts(groupId)
+            pending.remove(groupId: groupId)
             return
         }
+        pending.save(entry, groupId: groupId)
         deleting.insert(groupId)
-        call("deleteNoticeGroup", ["groupId": groupId, "ownerSecret": ownerSecret]) { _, status in
+        call("deleteNoticeGroup", ["groupId": groupId, "ownerSecret": entry.secret]) { _, status in
             self.queue.async {
                 self.deleting.remove(groupId)
                 guard GroupNoticePendingDeletes.isFinished(status: status) else { return }
-                self.pending.remove(groupId)
-                self.pending.clearAttempts(groupId)
+                self.pending.remove(groupId: groupId)
                 self.defaults.removeObject(forKey: "groups.notice.registered.\(groupId)")
                 self.ownerSecrets.remove(groupId: groupId)
             }
