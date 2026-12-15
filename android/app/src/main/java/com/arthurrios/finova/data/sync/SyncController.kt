@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.room.InvalidationTracker
 import com.arthurrios.finova.AppContainer
 import com.arthurrios.finova.data.db.SyncDeviceId
+import com.arthurrios.finova.data.db.DeleteAct
 import com.arthurrios.finova.data.db.SyncFieldClocks
 import com.arthurrios.finova.domain.sync.DriveFileCache
 import com.arthurrios.finova.domain.sync.DriveSeqStore
@@ -140,8 +141,11 @@ class SyncController(private val context: Context, private val container: AppCon
         if (!auth.isConnected) return
         if (watched?.first != account) {
             val db = container.databases.forUser(account)
-            // The settings table is not a Room table: an Adjust balance shows up as `user_settings`.
-            val watchedTables = SyncFieldClocks.tables.filter { it.wire != SyncFieldClocks.SETTINGS }.map { it.local } + "user_settings"
+            // Only Room tables: Room throws (and the app crashes) for any other name. The settings table
+            // is not one (an Adjust balance shows up as `user_settings`), nor are the delete notes.
+            val watchedTables = SyncFieldClocks.tables
+                .filter { it.wire != SyncFieldClocks.SETTINGS && it.wire != DeleteAct.WIRE }
+                .map { it.local } + "user_settings"
             val observer = object : InvalidationTracker.Observer(watchedTables.toTypedArray()) {
                 override fun onInvalidated(tables: Set<String>) {
                     // A run writes these tables too; its own writes are not an edit to send.
@@ -180,7 +184,7 @@ class SyncController(private val context: Context, private val container: AppCon
                     },
                 )
                 val device = SyncDeviceId.current(context)
-                val api = DriveRestClient(token = auth::accessToken, shouldKeepWaiting = { !shouldStop() })
+                val api = DriveRestClient(token = auth::accessToken, shouldKeepWaiting = { !shouldStop() }, onRejected = auth::rejected)
                 val cloud = DriveSyncCloud(api, account, device, DriveDiskCache(context.cacheDir, account), PrefsSeqStore(seqPrefs, account, device))
                 // Sync is part of Nituva Plus. Without it, Drive downloads once (restore) and then
                 // pauses: no sync call to Drive (only the small plus-record read below), nothing deleted
@@ -279,7 +283,7 @@ class SyncController(private val context: Context, private val container: AppCon
     fun fileSummary(): String {
         val account = syncAccount() ?: return "this login does not sync"
         val device = SyncDeviceId.current(context)
-        val cloud = DriveSyncCloud(DriveRestClient(auth::accessToken), account, device)
+        val cloud = DriveSyncCloud(DriveRestClient(auth::accessToken, onRejected = auth::rejected), account, device)
         val store = RoomSyncStore(container.databases.forUser(account), account)
         return cloud.fileSummary() + "\nnot sent here: ${store.dirtyFieldCount()} fields, read position ${store.pullToken ?: "none"}"
     }
@@ -330,7 +334,7 @@ class SyncController(private val context: Context, private val container: AppCon
         _status.update { Status() }
         DriveAccountEraser.deleteOwnedGroupSpaces(null, uid)
         val outcome = DriveAccountEraser.erase(
-            api = DriveRestClient(token = auth::accessToken),
+            api = DriveRestClient(token = auth::accessToken, onRejected = auth::rejected),
             space = uid,
             connected = auth.isConnected,
             used = used,

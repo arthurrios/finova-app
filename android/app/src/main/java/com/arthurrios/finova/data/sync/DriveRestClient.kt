@@ -19,6 +19,8 @@ import java.util.UUID
 class DriveRestClient(
     private val token: () -> String,
     private val shouldKeepWaiting: () -> Boolean = { true },
+    /** Drive refused this key (401): the token source must throw it away before it gives a new one. */
+    private val onRejected: (String) -> Unit = {},
 ) : DriveApi {
     private val lock = Object()
     private var waitedMillis = 0L
@@ -43,6 +45,7 @@ class DriveRestClient(
             // An expired token: one fresh try.
             if (response.code == 401 && !refreshed) {
                 refreshed = true
+                cachedToken?.let(onRejected)
                 currentToken(fresh = true)
                 continue
             }

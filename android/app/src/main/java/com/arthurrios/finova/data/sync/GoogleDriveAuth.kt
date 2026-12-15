@@ -3,6 +3,8 @@ package com.arthurrios.finova.data.sync
 import android.app.Activity
 import android.content.Context
 import android.content.IntentSender
+import android.util.Log
+import com.google.android.gms.auth.GoogleAuthUtil
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
@@ -57,8 +59,28 @@ class GoogleDriveAuth(private val context: Context) {
         return email
     }
 
+    /** The last key handed out: Disconnect throws it away so Google can not hand it out again. */
+    @Volatile private var lastToken: String? = null
+
     fun disconnect() {
         prefs.edit().clear().apply()
+        lastToken?.let { token -> lastToken = null; Thread { forget(token) }.start() }
+    }
+
+    /**
+     * Drive refused [token] (401). Google Play services keeps handing out a cached key until the app
+     * throws it away, even after the user took the permission back in their Google Account. Throw it
+     * away, so the next [accessToken] asks Google again (and gets "show the sheet" when the permission
+     * is gone). Blocking: off the main thread.
+     */
+    fun rejected(token: String) {
+        if (lastToken == token) lastToken = null
+        forget(token)
+    }
+
+    private fun forget(token: String) {
+        runCatching { GoogleAuthUtil.clearToken(context, token) }
+            .onFailure { Log.w("NituvaSync", "Could not clear the Drive key: ${it.javaClass.simpleName}") }
     }
 
     /**
@@ -68,8 +90,12 @@ class GoogleDriveAuth(private val context: Context) {
     fun accessToken(): String {
         if (!isConnected) throw DriveNotConnected()
         val result = Tasks.await(Identity.getAuthorizationClient(context).authorize(request()))
-        if (result.hasResolution()) throw DriveNotConnected()
-        return result.accessToken ?: throw DriveNotConnected()
+        if (result.hasResolution()) {
+            // The permission was taken back: show "not connected", so Connect brings Google's sheet.
+            prefs.edit().putBoolean(KEY_CONNECTED, false).apply()
+            throw DriveNotConnected()
+        }
+        return (result.accessToken ?: throw DriveNotConnected()).also { lastToken = it }
     }
 
     class DriveNotConnected : Exception("Google Drive is not connected on this device")
