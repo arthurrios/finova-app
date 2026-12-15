@@ -47,6 +47,16 @@ final class SplashViewController: UIViewController {
   private var shouldSeedDemoData: Bool { seedDemoData }
   #endif
 
+  /// A saved uid with no Firebase user: wait this long for Firebase to restore the session (a
+  /// prewarmed launch or a keychain not yet readable can show nil for a moment) before login.
+  private let authRestoreTimeout: TimeInterval = 2.5
+  private var authRestoreWaitDone = false
+  private var authRestoreHandle: AuthStateDidChangeListenerHandle?
+  #if DEBUG
+  /// `SPLASH_LATE_AUTH=1`: the first check sees no Firebase user, to test the wait by hand.
+  private var simulateLateAuth = ProcessInfo.processInfo.environment["SPLASH_LATE_AUTH"] == "1"
+  #endif
+
   init(contentView: SplashView, flowDelegate: SplashFlowDelegate) {
     self.contentView = contentView
     self.flowDelegate = flowDelegate
@@ -84,7 +94,20 @@ final class SplashViewController: UIViewController {
     }
     #endif
 
-    if let firebaseUser = AuthenticationManager.shared.currentUser {
+    var restoredUser = AuthenticationManager.shared.currentUser
+    #if DEBUG
+    if simulateLateAuth {
+      simulateLateAuth = false
+      restoredUser = nil
+    }
+    #endif
+
+    if restoredUser == nil, UIDUserDefaultsManager.shared.currentUserUID != nil, !authRestoreWaitDone {
+      waitForAuthRestore()
+      return
+    }
+
+    if let firebaseUser = restoredUser {
       UIDUserDefaultsManager.shared.currentUserUID = firebaseUser.uid
       DBHelper.shared.backfillUserIds(uid: firebaseUser.uid)
 
@@ -195,6 +218,7 @@ final class SplashViewController: UIViewController {
       // This device had a Firebase login and lost it (Logout clears the saved uid, so this is not a
       // logout). Do not open home from the old local profile: sync and Plus need the Firebase user and
       // would fail with no message. The data stays; signing in with the same login shows it again.
+      // Reached only after `waitForAuthRestore` gave Firebase its chance to restore the session.
       logWarning("Firebase session lost; sending to login")
       animateLogoUp()
     } else {
@@ -210,6 +234,27 @@ final class SplashViewController: UIViewController {
         animateLogoUp()
       }
     }
+  }
+
+  /// Waits for the first Firebase auth callback that has a user, or the timeout, then decides again.
+  private func waitForAuthRestore() {
+    var finished = false
+    let finish: () -> Void = { [weak self] in
+      guard let self, !finished else { return }
+      finished = true
+      if let handle = self.authRestoreHandle {
+        Auth.auth().removeStateDidChangeListener(handle)
+        self.authRestoreHandle = nil
+      }
+      self.authRestoreWaitDone = true
+      self.decideNavigationFlow()
+    }
+    // The listener fires at once with the current state; only a callback with a user ends the wait.
+    authRestoreHandle = Auth.auth().addStateDidChangeListener { _, user in
+      guard user != nil else { return }
+      DispatchQueue.main.async(execute: finish)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + authRestoreTimeout, execute: finish)
   }
 
   private func setup() {
