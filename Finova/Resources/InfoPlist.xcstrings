@@ -1,20 +1,20 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "NSUserTrackingUsageDescription" : {
-      "comment" : "Ads (1.7.0): App Tracking Transparency prompt",
+    "CFBundleName" : {
+      "comment" : "App name iOS shows in system prompts, e.g. the Google sign-in prompt",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nituva shows a few ads to stay free. Allowing tracking makes them more relevant to you. Your financial data is never shared."
+            "value" : "Nituva"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Nituva mostra alguns anúncios para continuar gratuito. Permitir o rastreamento deixa os anúncios mais relevantes para você. Seus dados financeiros nunca são compartilhados."
+            "value" : "Nituva"
           }
         }
       }
@@ -33,6 +33,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Precisamos de sua permissão para usar FaceID para autenticação"
+          }
+        }
+      }
+    },
+    "NSUserTrackingUsageDescription" : {
+      "comment" : "Ads (1.7.0): App Tracking Transparency prompt",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nituva shows a few ads to stay free. Allowing tracking makes them more relevant to you. Your financial data is never shared."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Nituva mostra alguns anúncios para continuar gratuito. Permitir o rastreamento deixa os anúncios mais relevantes para você. Seus dados financeiros nunca são compartilhados."
           }
         }
       }
