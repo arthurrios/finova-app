@@ -222,6 +222,7 @@ final class GroupSyncController {
                 shouldStop: () -> Bool = { false }) -> [String: SyncRunReport] {
         runLock.lock()
         defer { runLock.unlock() }
+        noticeSender.retryPendingDeletes()
         if let user = UserDefaultsManager.getUser()?.name, db === DBHelper.shared {
             GroupCloudKitService.shared.acceptPendingShare(account: account, memberName: user)
         }

@@ -26,14 +26,38 @@ protocol GroupNoticeSending: AnyObject {
     /// Owner's phone: the group's relay entry for this key (sent once per key; a new key replaces
     /// the old join proof).
     func registerOwner(groupId: String, noticeKey: Data)
-    /// Owner's phone: the group was deleted, so its relay entry goes.
+    /// Owner's phone: the group was deleted, so its relay entry goes. Kept as pending until the
+    /// server says it is gone (`retryPendingDeletes`).
     func deleteOwner(groupId: String)
+    /// Tries the pending relay deletes again (app open, group runs).
+    func retryPendingDeletes()
 }
 
 final class NoGroupNoticeSender: GroupNoticeSending {
     func send(groupId: String, notices: [GroupActivityNotice], rows: Set<SyncRowKey>, noticeKey: Data, tokens: [String]) {}
     func registerOwner(groupId: String, noticeKey: Data) {}
     func deleteOwner(groupId: String) {}
+    func retryPendingDeletes() {}
+}
+
+/// Group ids whose relay entry still has to go (the owner secret stays in the keychain until then).
+struct GroupNoticePendingDeletes {
+    static let key = "groups.notice.pendingDeletes"
+    let defaults: UserDefaults
+
+    var ids: [String] { defaults.stringArray(forKey: Self.key) ?? [] }
+
+    func add(_ groupId: String) {
+        guard !ids.contains(groupId) else { return }
+        defaults.set(ids + [groupId], forKey: Self.key)
+    }
+
+    func remove(_ groupId: String) {
+        defaults.set(ids.filter { $0 != groupId }, forKey: Self.key)
+    }
+
+    /// The server deleted it (200) or never had it (404): done. Anything else: try again later.
+    static func isFinished(status: Int) -> Bool { status == 200 || status == 404 }
 }
 
 enum GroupNoticeOutgoing {
@@ -99,7 +123,7 @@ final class GroupNoticeSender: GroupNoticeSending {
                 continue
             }
             call("groupNotice", ["groupId": groupId, "joinSecret": joinSecret, "box": box,
-                                 "tokens": Array(tokens.prefix(40))]) { _ in }
+                                 "tokens": Array(tokens.prefix(40))]) { _, _ in }
         }
     }
 
@@ -110,7 +134,7 @@ final class GroupNoticeSender: GroupNoticeSending {
             guard self.defaults.string(forKey: stampKey) != joinHash,
                   let ownerSecret = self.ownerSecrets.secret(groupId: groupId) else { return }
             self.call("registerNoticeGroup", ["groupId": groupId, "joinHash": joinHash,
-                                              "ownerHash": GroupNoticeBox.sha256Hex(ownerSecret)]) { ok in
+                                              "ownerHash": GroupNoticeBox.sha256Hex(ownerSecret)]) { ok, _ in
                 if ok { self.defaults.set(joinHash, forKey: stampKey) }
             }
         }
@@ -118,10 +142,36 @@ final class GroupNoticeSender: GroupNoticeSending {
 
     func deleteOwner(groupId: String) {
         queue.async {
-            let stampKey = "groups.notice.registered.\(groupId)"
-            guard let ownerSecret = self.ownerSecrets.existing(groupId: groupId) else { return }
-            self.call("deleteNoticeGroup", ["groupId": groupId, "ownerSecret": ownerSecret]) { ok in
-                if ok { self.defaults.removeObject(forKey: stampKey) }
+            guard self.ownerSecrets.existing(groupId: groupId) != nil else { return }
+            self.pending.add(groupId)
+            self.tryDelete(groupId)
+        }
+    }
+
+    func retryPendingDeletes() {
+        queue.async {
+            for groupId in self.pending.ids where !self.deleting.contains(groupId) { self.tryDelete(groupId) }
+        }
+    }
+
+    private var pending: GroupNoticePendingDeletes { GroupNoticePendingDeletes(defaults: defaults) }
+    /// Deletes in flight (touched on `queue` only).
+    private var deleting = Set<String>()
+
+    /// On `queue`.
+    private func tryDelete(_ groupId: String) {
+        guard let ownerSecret = ownerSecrets.existing(groupId: groupId) else {
+            pending.remove(groupId)
+            return
+        }
+        deleting.insert(groupId)
+        call("deleteNoticeGroup", ["groupId": groupId, "ownerSecret": ownerSecret]) { _, status in
+            self.queue.async {
+                self.deleting.remove(groupId)
+                guard GroupNoticePendingDeletes.isFinished(status: status) else { return }
+                self.pending.remove(groupId)
+                self.defaults.removeObject(forKey: "groups.notice.registered.\(groupId)")
+                self.ownerSecrets.remove(groupId: groupId)
             }
         }
     }
@@ -134,13 +184,14 @@ final class GroupNoticeSender: GroupNoticeSending {
     }
 
     /// A callable function over HTTPS with the App Check token and NO sign-in token.
-    private func call(_ name: String, _ data: [String: Any], done: @escaping (Bool) -> Void) {
+    /// `done(ok, HTTP status)`: status 0 when there was no answer.
+    private func call(_ name: String, _ data: [String: Any], done: @escaping (Bool, Int) -> Void) {
         queue.async {
-            guard FirebaseApp.app() != nil, let url = self.endpoint(name) else { done(false); return }
+            guard FirebaseApp.app() != nil, let url = self.endpoint(name) else { done(false, 0); return }
             AppCheck.appCheck().token(forcingRefresh: false) { token, error in
                 guard let token, error == nil else {
                     Logger.publicNote("[Notices]", "\(name) no App Check token \((error as NSError?)?.code ?? 0)")
-                    done(false)
+                    done(false, 0)
                     return
                 }
                 var request = URLRequest(url: url)
@@ -152,7 +203,7 @@ final class GroupNoticeSender: GroupNoticeSending {
                 self.session.dataTask(with: request) { body, response, error in
                     let code = (response as? HTTPURLResponse)?.statusCode ?? 0
                     Logger.publicNote("[Notices]", GroupNoticeReport.line(call: name, status: code, body: body))
-                    done(error == nil && code == 200)
+                    done(error == nil && code == 200, error == nil ? code : 0)
                 }.resume()
             }
         }
@@ -175,6 +226,13 @@ final class OwnerSecretStore {
         let status = SecItemAdd(add as CFDictionary, nil)
         if status == errSecDuplicateItem { return load(groupId) }
         return status == errSecSuccess ? made : nil
+    }
+
+    func remove(groupId: String) {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrService as String: service, kSecAttrAccount as String: groupId,
+                                    kSecAttrSynchronizable as String: kCFBooleanTrue as Any]
+        SecItemDelete(query as CFDictionary)
     }
 
     /// The secret if this login made one (a group never put on the relay has none).

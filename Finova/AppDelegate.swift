@@ -133,6 +133,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
       AppCheck.setAppCheckProviderFactory(NituvaAppCheckFactory())
       FirebaseApp.configure()
       logInfo("Firebase configured successfully")
+      // A deleted group's notice relay entry that did not go yet (offline at delete time).
+      GroupSyncController.defaultNoticeSender.retryPendingDeletes()
 
       // Verify Firebase is working
       if let app = FirebaseApp.app() {

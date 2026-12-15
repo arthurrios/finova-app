@@ -97,3 +97,23 @@ final class GroupNoticeReportTests: XCTestCase {
                        "registerNoticeGroup answered 403")
     }
 }
+
+final class GroupNoticePendingDeletesTests: XCTestCase {
+    func testAPendingDeleteStaysUntilTheServerSaysGone() {
+        let suite = "pending-deletes-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let pending = GroupNoticePendingDeletes(defaults: defaults)
+        pending.add("G1")
+        pending.add("G1")
+        pending.add("G2")
+        XCTAssertEqual(pending.ids, ["G1", "G2"], "once each")
+        for status in [0, 403, 429, 500] {
+            XCTAssertFalse(GroupNoticePendingDeletes.isFinished(status: status), "\(status): try again later")
+        }
+        XCTAssertTrue(GroupNoticePendingDeletes.isFinished(status: 200))
+        XCTAssertTrue(GroupNoticePendingDeletes.isFinished(status: 404), "already gone")
+        pending.remove("G1")
+        XCTAssertEqual(pending.ids, ["G2"])
+    }
+}

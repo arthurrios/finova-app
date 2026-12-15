@@ -164,6 +164,7 @@ private final class SpyNotices: GroupNoticeSending {
     func send(groupId: String, notices: [GroupActivityNotice], rows: Set<SyncRowKey>, noticeKey: Data, tokens: [String]) {}
     func registerOwner(groupId: String, noticeKey: Data) {}
     func deleteOwner(groupId: String) { deleted.append(groupId) }
+    func retryPendingDeletes() {}
 }
 
 private final class SpyRelay: GroupWakeRelaying {

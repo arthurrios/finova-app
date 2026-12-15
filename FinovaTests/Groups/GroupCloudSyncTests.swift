@@ -163,6 +163,7 @@ final class GroupCloudSyncTests: XCTestCase {
             registeredKeys.append(noticeKey)
         }
         func deleteOwner(groupId: String) { deleted.append(groupId) }
+        func retryPendingDeletes() {}
     }
 
     private var a: Device!
