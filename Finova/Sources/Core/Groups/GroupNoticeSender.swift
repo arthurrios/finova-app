@@ -180,11 +180,12 @@ final class OwnerSecretStore {
     }
 }
 
-/// App Attest on a real phone; the debug provider on the simulator (its token is registered in the
-/// Firebase console by hand).
+/// App Attest on a real phone. The debug provider on the simulator and in the Nituva Sync test app
+/// (it uses the main app's Firebase plist, so App Attest from its bundle id would be refused); its
+/// token is added in the Firebase console by hand (the test panel copies it).
 final class NituvaAppCheckFactory: NSObject, AppCheckProviderFactory {
     func createProvider(with app: FirebaseApp) -> AppCheckProvider? {
-        #if targetEnvironment(simulator)
+        #if targetEnvironment(simulator) || SYNCTEST
         return AppCheckDebugProvider(app: app)
         #else
         return AppAttestProvider(app: app)
