@@ -736,6 +736,20 @@ final class GroupCloudSyncTests: XCTestCase {
         XCTAssertEqual(a.noticeSpy.registeredKeys.last, new)
     }
 
+    func testAKeyFirstSeenAfterARemovalIsReplacedOnce() throws {
+        _ = try sharedGroup()
+        try a.sync(g1)
+        let old = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: a.db))
+        // As on a phone that updates to this build after Bruno was already removed.
+        a.db.runStatement("UPDATE FamilyGroupMembers SET is_removed = 1 WHERE uuid = ?;",
+                          [GroupWire.memberRowUuid(groupId: g1, uid: b.account)])
+        a.db.runStatement("DELETE FROM SyncState WHERE key = ?;", ["notice_members:\(g1)"])
+        XCTAssertTrue(GroupNoticeData.rotateIfMemberLeft(groupId: g1, db: a.db))
+        let new = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: a.db))
+        XCTAssertNotEqual(new, old)
+        XCTAssertFalse(GroupNoticeData.rotateIfMemberLeft(groupId: g1, db: a.db), "only once")
+    }
+
     func testDeletingTheGroupRemovesItFromTheNoticeRelay() throws {
         _ = try sharedGroup()
         try service(a, FakeGroupBackend("_ana"), exitDefaults()).deleteGroup(groupId: g1, account: a.account)

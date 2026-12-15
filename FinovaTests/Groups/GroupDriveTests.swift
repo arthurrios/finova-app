@@ -538,6 +538,8 @@ final class GroupDriveTests: XCTestCase {
     func testLeaveGivesUpAccessAndRemovesOnlyThisPhonesCopy() throws {
         let (group, groceries) = try casaWithMembers([bruno])
         let folder = try XCTUnwrap(GroupLocalStore.zone(groupId: group.id, account: ana.account, db: ana.db)?.driveFolderId)
+        try ana.sync(group.id)
+        let oldNoticeKey = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: group.id, db: ana.db))
         try bruno.service.leave(groupId: group.id, account: bruno.account)
         XCTAssertNil(drive.role("g-bruno", folder))
         XCTAssertEqual(bruno.groupRows(group.id), 0)
@@ -545,6 +547,8 @@ final class GroupDriveTests: XCTestCase {
         try ana.sync(group.id)
         XCTAssertEqual(ana.title(groceries), "Groceries")
         XCTAssertEqual(GroupSpaceStore.load(groupId: group.id, db: ana.db)?.members.first { $0.uid == bruno.account }?.isRemoved, true)
+        XCTAssertNotEqual(GroupNoticeData.noticeKey(groupId: group.id, db: ana.db), oldNoticeKey,
+                          "the owner's phone makes a new notice key after Bruno left")
     }
 
     func testDeleteTrashesTheFolderAndMembersRemoveTheirCopy() throws {

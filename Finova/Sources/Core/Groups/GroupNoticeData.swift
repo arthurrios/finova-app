@@ -64,7 +64,12 @@ enum GroupNoticeData {
         let tag = GroupNoticeBox.sha256Hex(key.base64EncodedString())
         var rotated = false
         var record = KeyMembers(key: tag, uids: active.sorted())
-        if let saved, saved.key == tag, !Set(saved.uids).isSubset(of: active) {
+        // First sight of this key on this phone (a new phone, or an update to this build): any member
+        // who already left may hold it, so a new key is made once.
+        let leftBefore = saved == nil && !db.queryRows("""
+            SELECT 1 FROM FamilyGroupMembers WHERE shared_group_id = ? AND (is_removed = 1 OR is_deleted = 1) LIMIT 1;
+            """, [groupId]).isEmpty
+        if leftBefore || (saved.map { $0.key == tag && !Set($0.uids).isSubset(of: active) } ?? false) {
             let fresh = random()
             if fresh.count == 32, db.runStatement("UPDATE FamilyGroups SET notice_key = ? WHERE uuid = ?;",
                                                    [fresh.base64EncodedString(), groupId]) {
