@@ -264,20 +264,23 @@ final class SyncController {
         requestSync(reason: "launch", delay: 2)
     }
 
-    /// A silent iCloud push: another device changed the data. Pull at once. iOS also wakes a
-    /// suspended app for this and gives it about 30 s; `done` tells iOS the run ended.
+    /// An iCloud push: another device changed the data. Pull at once. iOS also wakes a suspended
+    /// app for this and gives it about 30 s: `done` goes when the run ends, or after
+    /// `PushCompletion.deadline` if the run is still going (it waits behind another run, or a
+    /// cloud call is slow). Not answering in time made iOS end the app.
     func handlePush(userInfo: [AnyHashable: Any] = [:], done: @escaping () -> Void) {
         notePushEvent("iCloud push received")
+        let completion = Self.startPushCompletion(done, what: "iCloud push")
         queue.async { [weak self] in
-            defer { DispatchQueue.main.async(execute: done) }
+            defer { DispatchQueue.main.async { completion.finish() } }
             guard let self else { return }
             self.inPushRun = true
             defer { self.inPushRun = false }
             guard self.isEnabled || self.groupsRunAlone else { return }
-            // A group this login joined changed (shared database): only the groups run.
+            // A family group changed (a joined group, or an owned group zone): only the groups run.
             if GroupSyncController.isGroupPush(userInfo), self.sessionOpen || self.mayRunWithoutScreen,
                let account = self.syncAccount() {
-                GroupSyncController.shared.runAll(account: account, refreshList: true)
+                self.runGroupsForPush(account: account, refreshList: true, completion: completion)
                 return
             }
             self.pendingRun?.cancel()
@@ -290,8 +293,9 @@ final class SyncController {
     /// personal Drive space changed on another phone. Pull at once, like an iCloud push.
     func handleRelayWake(_ wake: GroupWake, done: @escaping () -> Void) {
         notePushEvent("relay wake received")
+        let completion = Self.startPushCompletion(done, what: "relay wake")
         queue.async { [weak self] in
-            defer { DispatchQueue.main.async(execute: done) }
+            defer { DispatchQueue.main.async { completion.finish() } }
             guard let self else { return }
             self.inPushRun = true
             defer { self.inPushRun = false }
@@ -299,13 +303,37 @@ final class SyncController {
             switch wake {
             case .group:
                 guard self.isEnabled || self.groupsRunAlone else { return }
-                GroupSyncController.shared.runAll(account: account, refreshList: false)
+                self.runGroupsForPush(account: account, refreshList: false, completion: completion)
             case .account:
                 guard self.isEnabled else { return }
                 self.pendingRun?.cancel()
                 self.pendingRun = nil
                 self.runNow(reason: "relay")
             }
+        }
+    }
+
+    /// The push completion, with its deadline already set on the main queue.
+    private static func startPushCompletion(_ done: @escaping () -> Void, what: String) -> PushCompletion {
+        let completion = PushCompletion(done)
+        DispatchQueue.main.asyncAfter(deadline: .now() + PushCompletion.deadline) {
+            if completion.finish() {
+                logWarning("[SyncRun] \(what): \(Int(PushCompletion.deadline)) s passed, iOS told the run ended; it stops at its next group")
+            }
+        }
+        return completion
+    }
+
+    /// The groups of a push, with background time of their own (a short task, and its expiry
+    /// stops the run), and a stop once the push deadline passed. Groups not reached go to the
+    /// resume task.
+    private func runGroupsForPush(account: String, refreshList: Bool, completion: PushCompletion) {
+        let runner = backgroundRunner
+        runner.protect(title: "Nituva groups", userStarted: false) {
+            GroupSyncController.shared.runAll(account: account, refreshList: refreshList,
+                                              shouldStop: { runner.shouldStop || completion.isFinished })
+            let stopped = runner.shouldStop || completion.isFinished
+            return SyncBackgroundOutcome(stoppedEarly: stopped, failed: false, workLeft: stopped)
         }
     }
 
