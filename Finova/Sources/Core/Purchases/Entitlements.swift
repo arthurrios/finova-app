@@ -121,6 +121,11 @@ final class Entitlements {
     var isFounder: Bool { state.isFounder }
     /// The plan comes from the gift list (shown as "Gift" in Settings).
     var planFromGift: Bool { state.planFromGift }
+    /// The gift list turns Google Drive family groups on for this person (`driveGroups: true`).
+    var giftAllowsDriveGroups: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return GiftList.allowsDriveGroups(gift, now: Date())
+    }
     var hasPlus: Bool { EntitlementPolicy.hasPlus(state) }
     var hidesAds: Bool { EntitlementPolicy.hidesAds(state) }
     /// The sync hook: ongoing cloud sync may run. Restoring an old cloud copy is never gated.
@@ -281,10 +286,12 @@ final class Entitlements {
         let uid = user.uid
         guard let projectID = FirebaseApp.app()?.options.projectID else { return }
         let email = user.email
+        let remembered = storedGift(uid: uid)
         user.getIDToken { [weak self] token, _ in
             guard let token else { return } // no token (offline): keep the remembered gift
             Task {
-                let result = await GiftList.fetch(projectID: projectID, email: email, uid: uid, idToken: token)
+                let result = await GiftList.fetch(projectID: projectID, email: email, uid: uid, idToken: token,
+                                                  remembered: remembered)
                 await MainActor.run { self?.applyGift(result, uid: uid) }
             }
         }

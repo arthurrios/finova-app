@@ -64,7 +64,14 @@ extension SyncPlace {
     /// Create group then offers Google Drive again, and Drive invite links join again.
     static let driveGroupsEnabled = false
 
-    static var driveGroupsAvailable: Bool { driveGroupsEnabled }
+    /// On for everyone (`driveGroupsEnabled`), or for the people Arthur picks: `driveGroups: true`
+    /// in their gift list doc (docs/gift-list.md). Creating a Drive group still needs the Family
+    /// lock; joining needs only this.
+    static var driveGroupsAvailable: Bool {
+        driveGroupsAvailable(enabled: driveGroupsEnabled, giftAllows: Entitlements.shared.giftAllowsDriveGroups)
+    }
+
+    static func driveGroupsAvailable(enabled: Bool, giftAllows: Bool) -> Bool { enabled || giftAllows }
 }
 
 final class CreateGroupViewModel {

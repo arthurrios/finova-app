@@ -113,4 +113,102 @@ final class GiftListTests: XCTestCase {
         let revoked = EntitlementPolicy.State(tier: EntitlementPolicy.combine(store: .free, gift: nil).tier, now: now)
         XCTAssertFalse(EntitlementPolicy.hasPlus(revoked))
     }
+
+    // MARK: driveGroups (Google Drive family groups for picked people)
+
+    private func drive(until: Date? = nil, checked: Date? = nil) -> DriveGroupsGift {
+        DriveGroupsGift(until: until, checkedAt: checked ?? now)
+    }
+
+    func testDriveGroupsWithNoTierGivesNoPlan() {
+        let gift = GiftList.parse(doc(#""driveGroups":{"booleanValue":true}"#), checkedAt: now)
+        XCTAssertEqual(gift, Gift(tier: nil, until: nil, checkedAt: now, driveGroups: drive()))
+        XCTAssertNil(EntitlementPolicy.giftTier(gift, now: now), "No tier = no free plan")
+        XCTAssertTrue(GiftList.allowsDriveGroups(gift, now: now))
+    }
+
+    func testDriveGroupsWithATier() {
+        let gift = GiftList.parse(doc(#""tier":{"stringValue":"family"},"driveGroups":{"booleanValue":true}"#), checkedAt: now)
+        XCTAssertEqual(gift?.tier, .familyOwner)
+        XCTAssertTrue(GiftList.allowsDriveGroups(gift, now: now))
+    }
+
+    func testNoOrFalseDriveGroupsIsOff() {
+        let plus = GiftList.parse(doc(#""tier":{"stringValue":"plus"}"#), checkedAt: now)
+        XCTAssertFalse(GiftList.allowsDriveGroups(plus, now: now))
+        let off = GiftList.parse(doc(#""tier":{"stringValue":"plus"},"driveGroups":{"booleanValue":false}"#), checkedAt: now)
+        XCTAssertFalse(GiftList.allowsDriveGroups(off, now: now))
+        XCTAssertNil(GiftList.parse(doc(#""driveGroups":{"booleanValue":false}"#), checkedAt: now))
+        XCTAssertNil(GiftList.parse(doc(#""driveGroups":{"stringValue":"true"}"#), checkedAt: now), "Only a real boolean")
+        XCTAssertFalse(GiftList.allowsDriveGroups(nil, now: now))
+    }
+
+    func testDriveGroupsEndsLikeTheGift() {
+        let parsed = GiftList.parse(doc(#""driveGroups":{"booleanValue":true},"until":{"timestampValue":"2026-12-17T12:00:00Z"}"#), checkedAt: now)
+        XCTAssertTrue(GiftList.allowsDriveGroups(parsed, now: now))
+        XCTAssertFalse(GiftList.allowsDriveGroups(parsed, now: now.addingTimeInterval(2 * day)), "until passed")
+        let forever = Gift(tier: nil, until: nil, checkedAt: now, driveGroups: drive())
+        XCTAssertTrue(GiftList.allowsDriveGroups(forever, now: now.addingTimeInterval(13 * day)))
+        XCTAssertFalse(GiftList.allowsDriveGroups(forever, now: now.addingTimeInterval(15 * day)), "offline max 14 days")
+        // Removed doc: the app forgets the gift, so Drive groups go off.
+        XCTAssertEqual(GiftList.interpret(status: 404, data: Data(), now: now), .none)
+    }
+
+    func testMergeKeepsDriveGroupsFromEitherDoc() {
+        let plus = GiftFetchResult.gift(Gift(tier: .plus, until: nil, checkedAt: now))
+        let driveOnly = GiftFetchResult.gift(Gift(tier: nil, until: nil, checkedAt: now, driveGroups: drive()))
+        let both = GiftFetchResult.gift(Gift(tier: .plus, until: nil, checkedAt: now, driveGroups: drive()))
+        XCTAssertEqual(GiftList.merge([plus, driveOnly]), both)
+        XCTAssertEqual(GiftList.merge([driveOnly, plus]), both)
+        XCTAssertEqual(GiftList.merge([driveOnly, .none]), driveOnly)
+        XCTAssertEqual(GiftList.merge([plus, .none]), plus)
+    }
+
+    /// Each part keeps its own doc's end, in both orders.
+    func testMergeKeepsEachEndDate() throws {
+        let soon = now.addingTimeInterval(4 * day)
+        // A: plan with no end + Drive groups until soon → Drive groups stop at soon, plan goes on.
+        let planForever = GiftFetchResult.gift(Gift(tier: .plus, until: nil, checkedAt: now))
+        let driveSoon = GiftFetchResult.gift(Gift(tier: nil, until: soon, checkedAt: now, driveGroups: drive(until: soon)))
+        for results in [[planForever, driveSoon], [driveSoon, planForever]] {
+            guard case .gift(let a) = GiftList.merge(results) else { return XCTFail("gift") }
+            XCTAssertNil(a.until)
+            XCTAssertFalse(GiftList.allowsDriveGroups(a, now: soon.addingTimeInterval(1)), "Arthur's end date counts")
+            XCTAssertEqual(EntitlementPolicy.giftTier(a, now: soon.addingTimeInterval(1)), .plus)
+        }
+        // B: plan until soon + Drive groups with no end → Drive groups go on after the plan ends.
+        let planSoon = GiftFetchResult.gift(Gift(tier: .plus, until: soon, checkedAt: now))
+        let driveForever = GiftFetchResult.gift(Gift(tier: nil, until: nil, checkedAt: now, driveGroups: drive()))
+        for results in [[planSoon, driveForever], [driveForever, planSoon]] {
+            guard case .gift(let b) = GiftList.merge(results) else { return XCTFail("gift") }
+            XCTAssertTrue(GiftList.allowsDriveGroups(b, now: soon.addingTimeInterval(day)))
+            XCTAssertNil(EntitlementPolicy.giftTier(b, now: soon.addingTimeInterval(1)))
+        }
+    }
+
+    /// One doc fails (network): the remembered Drive groups stay; the 14 days count from the last
+    /// real answer.
+    func testAFailedDocKeepsTheRememberedDriveGroups() {
+        let earlier = now.addingTimeInterval(-3 * day)
+        let remembered = Gift(tier: .plus, until: nil, checkedAt: earlier, driveGroups: drive(checked: earlier))
+        let plus = GiftFetchResult.gift(Gift(tier: .plus, until: nil, checkedAt: now))
+        guard case .gift(let kept) = GiftList.merge([plus, .failed], remembered: remembered) else { return XCTFail("gift") }
+        XCTAssertEqual(kept.driveGroups, drive(checked: earlier))
+        XCTAssertTrue(GiftList.allowsDriveGroups(kept, now: now))
+        XCTAssertFalse(GiftList.allowsDriveGroups(kept, now: earlier.addingTimeInterval(15 * day)))
+        // Both docs answered with no driveGroups: it is off (removed by Arthur).
+        guard case .gift(let off) = GiftList.merge([plus, .none], remembered: remembered) else { return XCTFail("gift") }
+        XCTAssertNil(off.driveGroups)
+        // Everything failed: keep the whole remembered gift.
+        XCTAssertEqual(GiftList.merge([.failed, .failed], remembered: remembered), .failed)
+    }
+
+    func testAnOldSavedGiftStillReads() throws {
+        // Saved before `driveGroups` existed.
+        let old = Data(#"{"tier":"plus","checkedAt":0}"#.utf8)
+        let gift = try JSONDecoder().decode(Gift.self, from: old)
+        XCTAssertEqual(gift.tier, .plus)
+        XCTAssertNil(gift.driveGroups)
+        XCTAssertFalse(GiftList.allowsDriveGroups(gift, now: now))
+    }
 }

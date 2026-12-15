@@ -13,6 +13,10 @@ store. Code: iOS `Finova/Sources/Core/Purchases/GiftList.swift`, Android
   - `tier` (string): `plus` or `family`. On Android, `family` gives Plus (Family is iPhone only).
   - `until` (timestamp, optional): the gift ends at this moment. No field = no end.
   - `note` (string, optional): for Arthur only. The app never reads it.
+  - `driveGroups` (boolean, optional, iPhone only): `true` = this person sees Google Drive family
+    groups, which are hidden for everyone else. See "Google Drive groups for testers" below.
+- A doc needs `tier`, `driveGroups: true`, or both. A doc with only `driveGroups: true` gives NO
+  plan: only the Drive groups switch.
 - The app reads the doc at launch, at sign-in and when it comes back to the screen.
 - A gift works like a paid plan: no ads, all Plus features. A Family gift on iPhone may own a group.
 - A person who also buys keeps the higher plan. Settings shows "Gift" ("Presente") when the gift is
@@ -64,6 +68,44 @@ Open the document, add or edit the `until` timestamp, Save.
 
 Open the document, click the three dots > Delete document. The gift ends when their app next
 checks (start or return to the app, online). Offline phones lose it after 14 days at most.
+
+## Google Drive groups for testers
+
+Google Drive family groups are hidden for everyone (one switch in the app,
+`SyncPlace.driveGroupsEnabled = false`, until Google verifies Nituva). Arthur can turn them on for
+one person with the gift list:
+
+1. Open (or add) the person's doc in `gifts`, as in "Add a person".
+2. Add field `driveGroups`, type **boolean**, value `true`. Save.
+3. The person reopens Nituva (or leaves it and comes back).
+
+What the person then sees (iPhone):
+
+- Create group offers "Google Drive" next to iCloud, and the group details show "Move to Google Drive".
+- A Google Drive invite link opens the Join screen (without the field: "Not available yet").
+
+Rules:
+
+- Creating a Drive group still needs Family: bought, or `tier: family` in the doc. So an OWNER needs
+  `tier` = `family` AND `driveGroups` = `true`.
+- Joining is free, but EVERY person who joins needs `driveGroups: true` in their own doc too.
+- `until`, removing the doc and the 14 days offline work the same as for a plan. Set
+  `driveGroups` to `false` (or delete the field) to turn it off at the next check.
+- With two docs (email and Account ID), the plan and Drive groups each keep the `until` of the doc
+  they come from. A network error on one doc does not turn Drive groups off.
+- First launch: the app reads the doc a moment after it starts. A Drive invite link that opens the
+  app before that check shows "Not available yet". Then open the link again.
+- Android has no family group screens: the field does nothing there.
+
+### How to guide a tester
+
+- Google has not verified Nituva yet. When the person connects Google Drive, Google shows
+  "Google hasn't verified this app". Tell them: tap **Advanced**, then **Go to Nituva (unsafe)**,
+  then allow Google Drive access. It is safe: the warning only means the review is not done.
+- While Nituva is unverified, Google lets at most **100 new users** give it this access, in total
+  for the app's whole life. Keep the tester list small.
+- Each person connects with the Google account they will use for the group. The owner invites the
+  member by that same Google email.
 
 ## App Review
 

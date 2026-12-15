@@ -16,6 +16,25 @@ final class DriveGroupsSwitchTests: XCTestCase {
         XCTAssertFalse(SyncPlace.driveGroupsAvailable)
     }
 
+    func testAGiftTurnsDriveGroupsOnForThatPersonOnly() {
+        XCTAssertFalse(SyncPlace.driveGroupsAvailable(enabled: false, giftAllows: false), "Everyone else")
+        XCTAssertTrue(SyncPlace.driveGroupsAvailable(enabled: false, giftAllows: true), "A picked person")
+        XCTAssertTrue(SyncPlace.driveGroupsAvailable(enabled: true, giftAllows: false), "On for all later")
+    }
+
+    func testDriveGroupsDoNotSkipTheFamilyLock() async {
+        let vm = CreateGroupViewModel(currency: "BRL", canOwn: { false }, switchTo: { _ in true })
+        vm.place = .drive
+        vm.name = "Casa"
+        XCTAssertFalse(vm.isValid)
+        do {
+            _ = try await vm.submit()
+            XCTFail("No Family plan: no group")
+        } catch {
+            XCTAssertEqual(error as? GroupServiceError, .cannotOwnGroups)
+        }
+    }
+
     func testCreateGroupStartsOnICloud() {
         let vm = CreateGroupViewModel(currency: "BRL", canOwn: { true }, switchTo: { _ in true })
         XCTAssertEqual(vm.place, .icloud)
