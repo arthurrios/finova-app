@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.update
 
 /**
  * Subscriptions (2.0): the ONE place every screen asks "may the user do this?". Joins Play Billing,
- * the Founder rule, Remote Config and the sync-space "plus until" date, and hands them to
+ * the gift list, the Founder rule, Remote Config and the sync-space "plus until" date, and hands them to
  * [EntitlementPolicy]. Mirrors iOS `Entitlements.swift`.
  *
  * Gates: [hasPlus], [hidesAds], [canSync], [canOwnGroup], [canUseAllCurrencyBudgets],
@@ -36,6 +36,8 @@ class Entitlements(
     private val reloadAccount: (onDone: () -> Unit) -> Unit = {},
     /** [AndroidPlans.FAMILY_OFFERED]; a parameter only so tests can turn it on. */
     private val familyOffered: Boolean = com.arthurrios.finova.domain.purchases.AndroidPlans.FAMILY_OFFERED,
+    /** Reads the signed-in person's gift doc ([GiftList.fetch]). null = nobody signed in to ask for. */
+    private val fetchGift: suspend () -> GiftFetchResult? = { null },
 ) {
     /** The uid already reloaded once for a missing creation date. Set before the first state. */
     private var reloadedForFounder: String? = null
@@ -65,6 +67,8 @@ class Entitlements(
 
     val tier: PlanTier? get() = _state.value.tier
     val isFounder: Boolean get() = _state.value.isFounder
+    /** The plan comes from the gift list (shown as "Gift" in Settings). */
+    val planFromGift: Boolean get() = _state.value.planFromGift
     val hasPlus: Boolean get() = EntitlementPolicy.hasPlus(now())
     val hidesAds: Boolean get() = EntitlementPolicy.hidesAds(now())
     /** The sync hook: ongoing cloud sync may run. Restoring an old cloud copy is never gated. */
@@ -112,8 +116,10 @@ class Entitlements(
     val syncSpacePlusUntilToWrite: Long?
         get() {
             val s = _state.value
+            // The store tier only: a gift is never written, so removing it reaches every device.
+            val paid = EntitlementPolicy.effectiveTier(storeTier?.tier, cache, clock())
             return EntitlementPolicy.syncSpacePlusUntilToWrite(
-                tier = if (s.paywallEnabled) s.tier else null,
+                tier = if (s.paywallEnabled) paid else null,
                 storeExpiryMillis = (storeTier ?: cache)?.expiresAtMillis,
                 isFounder = s.isFounder,
                 nowMillis = clock(),
@@ -138,6 +144,26 @@ class Entitlements(
         storeTier = tier
         cache = tier
         store.putString(KEY_CACHE, encodeCache(tier))
+        publish()
+    }
+
+    // ---- Gift list (docs/gift-list.md) -----------------------------------------------------------
+
+    private fun storedGift(uid: String?): Gift? = uid?.let { store.getString(KEY_GIFT_PREFIX + it) }?.let(GiftList::decode)
+
+    /**
+     * Reads the gift doc again. Call at start, after sign-in and in onResume. A missing doc removes
+     * the gift at once; no answer keeps the remembered one ([EntitlementPolicy.GIFT_OFFLINE_DAYS]).
+     */
+    suspend fun refreshGift() {
+        val uid = currentUid() ?: return
+        val result = fetchGift() ?: return
+        if (currentUid() != uid) return // the login changed while the request ran
+        when (result) {
+            is GiftFetchResult.Found -> store.putString(KEY_GIFT_PREFIX + uid, GiftList.encode(result.gift))
+            GiftFetchResult.None -> store.remove(KEY_GIFT_PREFIX + uid)
+            GiftFetchResult.Failed -> return
+        }
         publish()
     }
 
@@ -183,8 +209,13 @@ class Entitlements(
     private fun computeState(): EntitlementPolicy.State {
         val r = remote
         val uid = currentUid()
+        val now = clock()
+        val gift = storedGift(uid)
+        val giftTier = gift?.let { EntitlementPolicy.giftTier(it.tier, it.untilMillis, it.checkedAtMillis, now) }
+        val (tier, fromGift) = EntitlementPolicy.combine(EntitlementPolicy.effectiveTier(storeTier?.tier, cache, now), giftTier)
         return EntitlementPolicy.State(
-            tier = EntitlementPolicy.effectiveTier(storeTier?.tier, cache, clock()),
+            tier = tier,
+            planFromGift = fromGift,
             isFounder = founderNow(),
             paywallEnabled = r.paywallEnabled ?: true,
             syncSpacePlusUntilMillis = store.getLong("syncSpaceUntil.${uid ?: "none"}"),
@@ -208,6 +239,7 @@ class Entitlements(
         private const val KEY_CACHE = "tier.cache"
         private const val KEY_FOUNDERS = "founder.uids"
         private const val KEY_CREATED_PREFIX = "founder.created."
+        private const val KEY_GIFT_PREFIX = "gift."
 
         // Remote Config keys (same names on iOS).
         const val KEY_PAYWALL_ENABLED = "paywall_enabled"

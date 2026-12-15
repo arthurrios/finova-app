@@ -3,7 +3,7 @@
 //  Finova
 //
 //  Subscriptions (2.0): the ONE place every screen asks "may the user do this?". It joins the
-//  App Store (StoreKit 2), the Founder rule, Remote Config and the sync-space "plus until" date,
+//  App Store (StoreKit 2), the gift list, the Founder rule, Remote Config and the sync-space "plus until" date,
 //  and hands them to `EntitlementPolicy`. See docs/subscription-plan.md.
 //
 //  Gates (call these, never read StoreKit directly):
@@ -44,6 +44,8 @@ final class Entitlements {
     private var founderUids = ""
     private var founder = false
     private var syncSpaceUntil: Date?
+    /// The gift-list entry remembered for the current login (docs/gift-list.md).
+    private var gift: Gift?
 
     private let service = StoreKitPurchaseService()
     private let keychain = EntitlementKeychain()
@@ -75,8 +77,12 @@ final class Entitlements {
         if FirebaseApp.app() != nil {
             authHandle = Auth.auth().addStateDidChangeListener { [weak self] _, _ in
                 self?.reloadAccountState()
+                self?.refreshGift()
             }
         }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.refreshGift() }
         reloadAccountState()
         refreshStore()
         fetchRemote()
@@ -97,18 +103,24 @@ final class Entitlements {
         #if DEBUG
         let founder = founderForTests ?? self.founder
         #endif
+        let now = Date()
+        let paid = EntitlementPolicy.effectiveTier(store: storeTier?.tier, cache: cache, now: now)
+        let plan = EntitlementPolicy.combine(store: paid, gift: EntitlementPolicy.giftTier(gift, now: now))
         return EntitlementPolicy.State(
-            tier: EntitlementPolicy.effectiveTier(store: storeTier?.tier, cache: cache, now: Date()),
+            tier: plan.tier,
             isFounder: founder,
             paywallEnabled: paywallEnabled,
             syncSpacePlusUntil: syncSpaceUntil,
+            planFromGift: plan.fromGift,
             limits: limits,
-            now: Date())
+            now: now)
     }
 
     /// nil = not known yet.
     var tier: PlanTier? { state.tier }
     var isFounder: Bool { state.isFounder }
+    /// The plan comes from the gift list (shown as "Gift" in Settings).
+    var planFromGift: Bool { state.planFromGift }
     var hasPlus: Bool { EntitlementPolicy.hasPlus(state) }
     var hidesAds: Bool { EntitlementPolicy.hidesAds(state) }
     /// The sync hook: ongoing cloud sync may run. Restoring an old cloud copy is never gated.
@@ -171,9 +183,13 @@ final class Entitlements {
     /// login's other devices (Android included) may sync. nil = nothing to write.
     var syncSpacePlusUntilToWrite: Date? {
         let s = state
-        lock.lock(); let expiry = storeTier?.expiresAt ?? cache?.expiresAt; lock.unlock()
+        lock.lock()
+        let expiry = storeTier?.expiresAt ?? cache?.expiresAt
+        // The store tier only: a gift is never written, so removing it reaches every device.
+        let paid = EntitlementPolicy.effectiveTier(store: storeTier?.tier, cache: cache, now: Date())
+        lock.unlock()
         return EntitlementPolicy.syncSpacePlusUntilToWrite(
-            tier: s.paywallEnabled ? s.tier : nil, storeExpiry: expiry, isFounder: s.isFounder, now: Date())
+            tier: s.paywallEnabled ? paid : nil, storeExpiry: expiry, isFounder: s.isFounder, now: Date())
     }
 
     /// The sync engine calls this with the latest valid "plus until" date read from the sync space
@@ -249,14 +265,59 @@ final class Entitlements {
         recomputeFounder()
     }
 
+    // MARK: Gift list (docs/gift-list.md)
+
+    private func giftKey(_ uid: String) -> String { "plus.gift.\(uid)" }
+
+    private func storedGift(uid: String?) -> Gift? {
+        guard let uid, let data = defaults.data(forKey: giftKey(uid)) else { return nil }
+        return try? JSONDecoder().decode(Gift.self, from: data)
+    }
+
+    /// Reads the signed-in person's gift doc. A missing doc removes the gift at once; no answer keeps
+    /// the remembered one (trusted for `EntitlementPolicy.giftOfflineDays`).
+    func refreshGift() {
+        guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser else { return }
+        let uid = user.uid
+        guard let projectID = FirebaseApp.app()?.options.projectID else { return }
+        let email = user.email
+        user.getIDToken { [weak self] token, _ in
+            guard let token else { return } // no token (offline): keep the remembered gift
+            Task {
+                let result = await GiftList.fetch(projectID: projectID, email: email, uid: uid, idToken: token)
+                await MainActor.run { self?.applyGift(result, uid: uid) }
+            }
+        }
+    }
+
+    private func applyGift(_ result: GiftFetchResult, uid: String) {
+        // The login changed while the request ran: drop the answer.
+        guard currentUID() == uid else { return }
+        switch result {
+        case .gift(let gift):
+            if let data = try? JSONEncoder().encode(gift) { defaults.set(data, forKey: giftKey(uid)) }
+            update { $0.gift = gift }
+        case .none:
+            defaults.removeObject(forKey: giftKey(uid))
+            update { $0.gift = nil }
+        case .failed:
+            break
+        }
+    }
+
     // MARK: Founders
 
     private static let cacheAccount = "tier.cache"
 
     private func reloadAccountState() {
-        let key = "plus.syncSpaceUntil.\(currentUID() ?? "none")"
+        let uid = currentUID()
+        let key = "plus.syncSpaceUntil.\(uid ?? "none")"
         let until = defaults.object(forKey: key) as? Date
-        update { $0.syncSpaceUntil = until }
+        let gift = storedGift(uid: uid)
+        update {
+            $0.syncSpaceUntil = until
+            $0.gift = gift
+        }
         recomputeFounder()
     }
 
@@ -291,6 +352,7 @@ final class Entitlements {
         var founderUids: String
         var founder: Bool
         var syncSpaceUntil: Date?
+        var gift: Gift?
     }
 
     /// Changes the state under the lock and posts `didChange` when anything moved.
@@ -299,15 +361,15 @@ final class Entitlements {
         var m = Mutable(
             storeTier: storeTier, cache: cache, paywallEnabled: paywallEnabled, familyOfferEnabled: familyOfferEnabled,
             limits: limits, remoteCutoff: remoteCutoff, founderUids: founderUids, founder: founder,
-            syncSpaceUntil: syncSpaceUntil)
-        let before = (storeTier, cache, paywallEnabled, familyOfferEnabled, limits, remoteCutoff, founderUids, founder, syncSpaceUntil)
+            syncSpaceUntil: syncSpaceUntil, gift: gift)
+        let before = (storeTier, cache, paywallEnabled, familyOfferEnabled, limits, remoteCutoff, founderUids, founder, syncSpaceUntil, gift)
         change(&m)
         storeTier = m.storeTier; cache = m.cache; paywallEnabled = m.paywallEnabled
         familyOfferEnabled = m.familyOfferEnabled; limits = m.limits; remoteCutoff = m.remoteCutoff
-        founderUids = m.founderUids; founder = m.founder; syncSpaceUntil = m.syncSpaceUntil
+        founderUids = m.founderUids; founder = m.founder; syncSpaceUntil = m.syncSpaceUntil; gift = m.gift
         let changed = before.0 != storeTier || before.1 != cache || before.2 != paywallEnabled
             || before.3 != familyOfferEnabled || before.4 != limits || before.5 != remoteCutoff
-            || before.6 != founderUids || before.7 != founder || before.8 != syncSpaceUntil
+            || before.6 != founderUids || before.7 != founder || before.8 != syncSpaceUntil || before.9 != gift
         lock.unlock()
         guard changed else { return }
         DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: self) }

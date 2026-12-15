@@ -20,12 +20,15 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Settings
@@ -127,7 +130,7 @@ fun ProfileScreen(
             SettingRow(
                 Icons.Outlined.AutoAwesome,
                 stringResource(R.string.settings_plus_title),
-                value = com.arthurrios.finova.ui.paywall.planStatusText(plusPlan.tier, plusPlan.isFounder).ifEmpty { null },
+                value = com.arthurrios.finova.ui.paywall.planStatusText(plusPlan.tier, plusPlan.isFounder, plusPlan.planFromGift).ifEmpty { null },
                 iconTint = FinovaColors.IconAccent,
                 onClick = { plus.showPaywall(com.arthurrios.finova.domain.purchases.PaidFeature.SETTINGS) },
             )
@@ -141,6 +144,26 @@ fun ProfileScreen(
             SectionHeader(stringResource(R.string.profile_section_general))
             SettingRow(Icons.Outlined.Settings, stringResource(R.string.profile_settings), onClick = onSettings)
             SectionHeader(stringResource(R.string.profile_section_account))
+            // Gift list (docs/gift-list.md): the exact keys a relative sends Arthur. Tap copies.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val firebaseUser = remember {
+                if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) null
+                else com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+            }
+            val copiedText = stringResource(R.string.profile_copied)
+            fun copy(label: String, text: String) {
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+                android.widget.Toast.makeText(context, copiedText, android.widget.Toast.LENGTH_SHORT).show()
+            }
+            firebaseUser?.email?.let { email ->
+                val label = stringResource(R.string.profile_signin_email)
+                SettingRow(Icons.Outlined.AlternateEmail, label, value = email) { copy(label, email) }
+            }
+            firebaseUser?.uid?.let { uid ->
+                val label = stringResource(R.string.profile_account_id)
+                SettingRow(Icons.Outlined.Badge, label, value = uid) { copy(label, uid) }
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -209,7 +232,8 @@ fun SettingRow(icon: ImageVector, label: String, value: String? = null, modifier
         Spacer(Modifier.width(Spacing.S3))
         Text(label, style = FinovaType.TitleSM, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
         if (value != null) {
-            Text(value, style = FinovaType.TextSM, color = FinovaColors.Gray500)
+            Text(value, style = FinovaType.TextSM, color = FinovaColors.Gray500, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
             Spacer(Modifier.width(Spacing.S2))
         }
         Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = FinovaColors.Gray400, modifier = Modifier.size(12.dp))

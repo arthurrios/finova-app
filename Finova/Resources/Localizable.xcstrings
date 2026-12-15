@@ -16465,6 +16465,60 @@
         }
       }
     },
+    "profile.account.copied": {
+      "comment": "Profile > Account: the keys a person sends Arthur for the gift list (tap copies)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiado"
+          }
+        }
+      }
+    },
+    "profile.account.id": {
+      "comment": "Profile > Account: the keys a person sends Arthur for the gift list (tap copies)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account ID"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID da conta"
+          }
+        }
+      }
+    },
+    "profile.account.signinEmail": {
+      "comment": "Profile > Account: the keys a person sends Arthur for the gift list (tap copies)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign-in email"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E-mail de acesso"
+          }
+        }
+      }
+    },
     "profile.logout.title": {
       "extractionState": "manual",
       "localizations": {
@@ -35770,6 +35824,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fundador"
+          }
+        }
+      }
+    },
+    "settings.plus.status.gift": {
+      "comment": "Subscriptions (2.0): the plan came from Arthur's gift list",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gift"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Presente"
           }
         }
       }

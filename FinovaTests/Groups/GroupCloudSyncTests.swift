@@ -148,12 +148,15 @@ final class GroupCloudSyncTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        // These tests are about the group services, not the plan: let this device own groups.
+        GroupOwnershipGate.ownerForTests = true
         TransactionRepository.invalidateCache()
         a = Device(id: "0000000a", account: "acct-a-\(UUID().uuidString)", cloudId: "_ana")
         b = Device(id: "0000000b", account: "acct-b-\(UUID().uuidString)", cloudId: "_bruno")
     }
 
     override func tearDown() {
+        GroupOwnershipGate.ownerForTests = nil
         TransactionRepository.invalidateCache()
         a.remove()
         b.remove()

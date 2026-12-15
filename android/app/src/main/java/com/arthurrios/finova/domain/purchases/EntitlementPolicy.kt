@@ -141,6 +141,8 @@ object EntitlementPolicy {
         val syncSpacePlusUntilMillis: Long? = null,
         val limits: FreeLimits = FreeLimits(),
         val nowMillis: Long = System.currentTimeMillis(),
+        /** true = [tier] comes from the gift list (the gift is higher than what the store gives). */
+        val planFromGift: Boolean = false,
     )
 
     /** Plus features on this device. Unknown counts as yes: never block or show ads before we know. */
@@ -171,6 +173,27 @@ object EntitlementPolicy {
         val noEnd = com.arthurrios.finova.domain.sync.SyncPlusRecord.NO_END
         if (tier != null && tier.hasPlusFeatures) return storeExpiryMillis ?: noEnd
         return if (isFounder) noEnd else null
+    }
+
+    // ---- Gift list (docs/gift-list.md) -----------------------------------------------------------
+
+    /** Days a gift read from Firestore is still trusted with no new answer (offline). */
+    const val GIFT_OFFLINE_DAYS = 14
+
+    /** The tier a remembered gift gives now, or null (none, ended, or not checked for too long). */
+    fun giftTier(tier: PlanTier?, untilMillis: Long?, checkedAtMillis: Long, nowMillis: Long): PlanTier? {
+        tier ?: return null
+        if (untilMillis != null && nowMillis >= untilMillis) return null
+        if (nowMillis >= checkedAtMillis + GIFT_OFFLINE_DAYS * DAY) return null
+        return tier
+    }
+
+    /** The store tier and the gift together: the higher one wins. second = the gift is higher. */
+    fun combine(store: PlanTier?, gift: PlanTier?): Pair<PlanTier?, Boolean> {
+        gift ?: return store to false
+        store ?: return gift to true
+        val best = PlanTier.best(store, gift)
+        return if (best == gift && gift != store) gift to true else store to false
     }
 
     // ---- Founders (plan section 4c) --------------------------------------------------------------

@@ -314,6 +314,8 @@ final class ProfileView: UIView {
 
         // Account section
         contentStackView.addArrangedSubview(accountHeaderView)
+        // Gift list (docs/gift-list.md): the exact keys a person sends Arthur. Tap copies.
+        CopyableAccountRow.rowsForCurrentUser().forEach { contentStackView.addArrangedSubview($0) }
         setupLogoutContainer()
         contentStackView.addArrangedSubview(logoutContainer)
 

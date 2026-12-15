@@ -12,6 +12,7 @@ import com.arthurrios.finova.data.repo.CardRepository
 import com.arthurrios.finova.data.repo.FinanceRepository
 import com.arthurrios.finova.security.Biometrics
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 /** The app's shared objects, built once. Plays the role of the iOS singletons (`.shared`). */
 class AppContainer(private val context: Context) {
@@ -142,6 +143,18 @@ class AppContainer(private val context: Context) {
                 else com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
                 user?.reload()?.addOnCompleteListener { done() }
             },
+            fetchGift = fetchGift@{
+                if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) return@fetchGift null
+                val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: return@fetchGift null
+                val projectId = com.google.firebase.FirebaseApp.getInstance().options.projectId
+                    ?: return@fetchGift com.arthurrios.finova.data.purchases.GiftFetchResult.Failed
+                val token = runCatching {
+                    user.getIdToken(false).await().token
+                }.getOrNull() ?: return@fetchGift com.arthurrios.finova.data.purchases.GiftFetchResult.Failed
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.arthurrios.finova.data.purchases.GiftList.fetch(projectId, user.email, user.uid, token, System.currentTimeMillis())
+                }
+            },
         )
     }
 
@@ -150,13 +163,17 @@ class AppContainer(private val context: Context) {
     /** Reads Play purchases again (start, onResume, after a purchase flow). */
     fun refreshEntitlements() {
         entitlementScope.launch { runCatching { entitlements.refreshStore() } }
+        entitlementScope.launch { runCatching { entitlements.refreshGift() } }
     }
 
     /** Once at launch: purchases, Remote Config, and the account listener for the Founder flag. */
     fun startEntitlements() {
         refreshEntitlements()
         if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) return
-        com.google.firebase.auth.FirebaseAuth.getInstance().addAuthStateListener { entitlements.accountChanged() }
+        com.google.firebase.auth.FirebaseAuth.getInstance().addAuthStateListener {
+            entitlements.accountChanged()
+            entitlementScope.launch { runCatching { entitlements.refreshGift() } }
+        }
         val config = com.google.firebase.remoteconfig.FirebaseRemoteConfig.getInstance()
         fun read() = entitlements.applyRemote(com.arthurrios.finova.data.purchases.EntitlementsRemote.read(config))
         read() // last activated values: work offline after one fetch
