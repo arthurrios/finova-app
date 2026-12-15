@@ -34641,6 +34641,14 @@
         }
       }
     },
+    "groups.push.alert.body": {
+      "comment": "Generic text of an encrypted group alert; the notice extension replaces it with the details.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Someone updated your family group." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Alguém atualizou seu grupo familiar." } }
+      }
+    },
     "groups.role.owner": {
       "extractionState": "manual",
       "localizations": {

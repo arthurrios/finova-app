@@ -49,6 +49,9 @@
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
 	</dict>
+	<!-- This build's App Group, shared with the notice extension (GroupNoticeShared). Empty in Demo. -->
+	<key>NituvaAppGroup</key>
+	<string>$(NITUVA_APP_GROUP)</string>
 	<key>CKSharingSupported</key>
 	<true/>
 	<key>UIBackgroundModes</key>
