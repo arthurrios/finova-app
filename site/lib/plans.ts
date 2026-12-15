@@ -92,12 +92,12 @@ export const PLANS_PAGE: Record<'pt' | 'en', Page> = {
         items: ['Entries, installments, cards and statements', 'Budgets and the default categories', 'Repeating bills and reminders', 'With ads'],
       },
       {
-        id: 'plus', name: 'Nituva Plus', tagline: 'For people who want it all', price: '$24.99/year', priceNote: 'or $2.99/month',
-        extra: '7 days free on the yearly plan. Or pay once: $59.99 for good.',
+        id: 'plus', name: 'Nituva Plus', tagline: 'For people who want it all', price: '$39.99/year', priceNote: 'or $4.99/month',
+        extra: '7 days free on the yearly plan. Or pay once: $79.99 for good.',
         items: ['Everything in Free', 'No ads', 'Wallets in other currencies', 'Your own categories', 'Card and bank statement import from PDF, many files at once', 'Budgets in every currency', 'Sync between iPhone, iPad and Android, in your own cloud'],
       },
       {
-        id: 'family', name: 'Family', tagline: 'For the whole home', price: '$39.99/year', priceNote: 'or $4.99/month',
+        id: 'family', name: 'Family', tagline: 'For the whole home', price: '$59.99/year', priceNote: 'or $7.99/month',
         extra: '7 days free on the yearly plan. Up to 6 people: you and 5 more. Groups start on iPhone and iPad; Android later.',
         items: ['Nituva Plus for each person in the group', 'Shared budgets and entries', 'Everyone sees what the others do in the group', 'Only the buyer pays. People who join pay nothing'],
       },
