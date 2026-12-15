@@ -88,6 +88,22 @@ final class DriveReconnectTests: XCTestCase {
         wait(for: [failed], timeout: 5)
     }
 
+    /// Cancel on Google's sheet during Join goes back to the invite, with no error text.
+    func testClosingGoogleSheetOnJoinGoesBackToTheInvite() {
+        let invite = GroupInvite(groupName: "Casa", ownerName: "Ana",
+                                 target: .drive(groupId: "g1", folderId: "f1", ownerCloudId: "o1"), accept: nil)
+        let vm = GroupJoinViewModel(invite: invite, join: { throw NSError(domain: "com.google.GIDSignIn", code: -5) },
+                                    countRows: { 0 })
+        let back = expectation(description: "back to invite")
+        vm.onChange = { state in
+            if case .failed = state { XCTFail("Cancel is not a failure") }
+            if state == .invited { back.fulfill() }
+        }
+        vm.accept()
+        wait(for: [back], timeout: 5)
+        XCTAssertFalse(vm.isBusy)
+    }
+
     /// 2026-12-15 hand test: Cancel on Google's sheet said "Check your connection and iCloud".
     func testClosingGoogleSheetIsNotAnICloudError() {
         let cancel = NSError(domain: "com.google.GIDSignIn", code: -5)

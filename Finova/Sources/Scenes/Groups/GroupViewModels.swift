@@ -522,6 +522,9 @@ final class GroupJoinViewModel {
                     let groupId = invite.target.groupId
                     _ = switchTo(.group(groupId))
                     state = .joined(groupId: groupId)
+                case .failure(let error) where GroupsUI.isGoogleSignInCancel(error):
+                    // The user closed Google's sheet: back to the invite, so Join can be tapped again.
+                    state = .invited
                 case .failure(let error):
                     state = .failed(GroupJoinViewModel.message(for: error, isDrive: invite.target.isDrive))
                 }
