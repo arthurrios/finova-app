@@ -108,6 +108,8 @@ final class SplashViewController: UIViewController {
     }
 
     if let firebaseUser = restoredUser {
+      // The uid this install saved before this start (Logout clears it). `LaunchRoute`.
+      let savedUID = UIDUserDefaultsManager.shared.currentUserUID
       UIDUserDefaultsManager.shared.currentUserUID = firebaseUser.uid
       DBHelper.shared.backfillUserIds(uid: firebaseUser.uid)
 
@@ -197,19 +199,17 @@ final class SplashViewController: UIViewController {
         }
       }
 
-      // For existing users, proceed with Face ID check using global biometric setting
-      // For new users, they should go to login first
+      // Face ID on: Face ID. Face ID off: home for a login this install already knew (iOS may end
+      // the paused app at any time; a start is not a logout). A new login: the login screen.
       if let user = localUser {
-        if user.isUserSaved && UserDefaultsManager.getBiometricEnabled() {
-          // Existing user with biometric enabled - authenticate with Face ID
-          if FaceIDManager.shared.isFaceIDAvailable {
-            authenticateWithFaceID()
-          } else {
-            flowDelegate?.navigateDirectlyToDashboard()
-          }
-        } else {
-          // New user or user without biometric enabled - go to login
-          animateLogoUp()
+        let route = LaunchRoute.coldStart(
+          savedUID: savedUID, firebaseUID: firebaseUser.uid, hasSettingsOnThisInstall: existingSettings != nil,
+          isUserSaved: user.isUserSaved, biometricEnabled: UserDefaultsManager.getBiometricEnabled(),
+          faceIDAvailable: FaceIDManager.shared.isFaceIDAvailable)
+        switch route {
+        case .faceID: authenticateWithFaceID()
+        case .home: flowDelegate?.navigateDirectlyToDashboard()
+        case .login: animateLogoUp()
         }
       } else {
         animateLogoUp()
@@ -257,6 +257,10 @@ final class SplashViewController: UIViewController {
     DispatchQueue.main.asyncAfter(deadline: .now() + authRestoreTimeout, execute: finish)
   }
 
+  /// False under a home that a new scene opened at once (`AppFlowController.resumeHomeFlow`): the
+  /// launch was decided already, so this splash stays still if it ever shows.
+  var decidesLaunch = true
+
   private func setup() {
     self.view.backgroundColor = Colors.gray100
     self.view.addSubview(contentView)
@@ -264,6 +268,10 @@ final class SplashViewController: UIViewController {
 
     buildHierarchy()
 
+    guard decidesLaunch else {
+      contentView.logoImageView.alpha = 1
+      return
+    }
     startAnimation()
   }
 
