@@ -62,3 +62,13 @@ final class LaunchRouteTests: XCTestCase {
         XCTAssertFalse(AppFlowController.homeShownInProcess, "after the login, a new scene starts from the splash")
     }
 }
+
+final class ProcessAgeTests: XCTestCase {
+    func testTheProcessAgeIsTheKernelStartNotTheFirstUse() {
+        let age = ProcessAge.seconds()
+        XCTAssertGreaterThanOrEqual(age, 0)
+        XCTAssertLessThan(ProcessAge.startedAt, Date().addingTimeInterval(1))
+        XCTAssertEqual(ProcessAge.seconds(now: ProcessAge.startedAt.addingTimeInterval(90)), 90)
+        XCTAssertTrue(ProcessAge.summary.hasPrefix("pid \(getpid()), up "))
+    }
+}

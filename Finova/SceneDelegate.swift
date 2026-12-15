@@ -34,6 +34,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       firebaseUID: AuthenticationManager.shared.currentUser?.uid,
       savedUID: UIDUserDefaultsManager.shared.currentUserUID,
       biometricEnabled: UserDefaultsManager.getBiometricEnabled())
+    // Release keeps warnings in the phone's log (Console.app): a few seconds up = iOS started the app
+    // again; minutes = a new scene in the same process.
+    logWarning("[Scene] connect: \(ProcessAge.summary), home shown before: \(AppFlowController.homeShownInProcess), opens \(resumesHome ? "home" : "splash")")
     let rootViewController = resumesHome ? flow.resumeHomeFlow() : flow.startFlow()
 
     window.rootViewController = rootViewController
@@ -165,6 +168,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   }
 
   func sceneDidDisconnect(_ scene: UIScene) {
+    logWarning("[Scene] disconnect: \(ProcessAge.summary); the process stays, a new scene may connect later")
     if let pastedInviteObserver { NotificationCenter.default.removeObserver(pastedInviteObserver) }
     pastedInviteObserver = nil
     // Called as the scene is being released by the system.
