@@ -121,6 +121,14 @@ object SyncFieldClocks {
     )
 
     /** The wire table of the synced settings, and its local table. */
+    /**
+     * The Room tables an edit can land in, for Room's change watcher. Room throws (the app crashed on
+     * every foreground) for a name it does not know: the settings rows and the delete notes are plain
+     * tables, not Room ones. An Adjust balance shows up as `user_settings`.
+     */
+    val watchedRoomTables: List<String>
+        get() = tables.filter { it.wire != SETTINGS && it.wire != DeleteAct.WIRE }.map { it.local } + "user_settings"
+
     const val SETTINGS = "settings"
     const val SETTINGS_TABLE = "SyncSettings"
 

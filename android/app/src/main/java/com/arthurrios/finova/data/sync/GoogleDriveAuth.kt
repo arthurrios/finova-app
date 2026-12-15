@@ -63,8 +63,16 @@ class GoogleDriveAuth(private val context: Context) {
     @Volatile private var lastToken: String? = null
 
     fun disconnect() {
+        val wasConnected = isConnected
         prefs.edit().clear().apply()
-        lastToken?.let { token -> lastToken = null; Thread { forget(token) }.start() }
+        val known = lastToken
+        lastToken = null
+        if (known == null && !wasConnected) return
+        // After a fresh start the app holds no key yet: ask Google for the one it keeps, then drop it.
+        Thread {
+            val token = known ?: runCatching { Tasks.await(Identity.getAuthorizationClient(context).authorize(request())).accessToken }.getOrNull()
+            token?.let(::forget)
+        }.start()
     }
 
     /**
