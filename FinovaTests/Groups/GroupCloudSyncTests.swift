@@ -56,10 +56,18 @@ private final class FakeGroupBackend: GroupCloudBackend {
     var deletedZones: [CKRecordZone.ID] = []
     var left: [CKRecordZone.ID] = []
     var savedShares = 0
+    /// No network: every call fails.
+    var offline = false
     init(_ name: String) { userRecordName = name }
-    func currentUserRecordName() throws -> String { userRecordName }
+    func currentUserRecordName() throws -> String {
+        if offline { throw URLError(.notConnectedToInternet) }
+        return userRecordName
+    }
     func createZone(_ zoneID: CKRecordZone.ID) throws { created.append(zoneID) }
-    func deleteZone(_ zoneID: CKRecordZone.ID) throws { deletedZones.append(zoneID) }
+    func deleteZone(_ zoneID: CKRecordZone.ID) throws {
+        if offline { throw URLError(.notConnectedToInternet) }
+        deletedZones.append(zoneID)
+    }
     func fetchShare(zoneID: CKRecordZone.ID, scope: CKDatabase.Scope) throws -> CKShare? { nil }
     func saveShare(_ share: CKShare, scope: CKDatabase.Scope) throws -> CKShare { savedShares += 1; return share }
     func leaveShare(zoneID: CKRecordZone.ID) throws { left.append(zoneID) }
@@ -749,6 +757,20 @@ final class GroupCloudSyncTests: XCTestCase {
         let new = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: a.db))
         XCTAssertNotEqual(new, old)
         XCTAssertFalse(GroupNoticeData.rotateIfMemberLeft(groupId: g1, db: a.db), "only once")
+    }
+
+    func testAnOwnerAccountDeleteOfflineStillQueuesTheNoticeRelayDelete() throws {
+        _ = try sharedGroup()
+        let backend = FakeGroupBackend("_ana")
+        let defaults = exitDefaults()
+        let owner = service(a, backend, defaults)
+        try owner.prepareForAccountDeletion(account: a.account)
+        XCTAssertEqual(a.noticeSpy.deleted, [], "nothing before the account is gone")
+
+        backend.offline = true
+        XCTAssertNotNil(owner.finishAccountDeletion(account: a.account), "the zone could not go")
+        XCTAssertEqual(a.noticeSpy.deleted, [g1], "the relay delete is queued (synced keychain) before any cloud step")
+        XCTAssertEqual(backend.deletedZones, [])
     }
 
     func testDeletingTheGroupRemovesItFromTheNoticeRelay() throws {

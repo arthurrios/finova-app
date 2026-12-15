@@ -295,6 +295,9 @@ final class GroupDriveService {
     /// After the account is gone: an owned Drive group is trashed; a joined one is left (member row
     /// marked "Former member", Transparent copies tombstoned, folder access given up).
     func finish(_ exit: GroupExit, account: String) throws {
+        // First, before any cloud step can fail (offline): the notice relay delete waits in the
+        // synced keychain until it is done (`GroupNoticeSender`).
+        if exit.deletes { notices.deleteOwner(groupId: exit.groupId) }
         let backend = try backend()
         guard try backend.myPermissionId() == exit.cloudUser else { throw GroupServiceError.otherICloudAccount }
         let target = exit.target
@@ -302,7 +305,6 @@ final class GroupDriveService {
         if exit.deletes {
             if let folder = target.driveFolderId { try backend.trashFolder(folder) }
             relay.deleteGroup(exit.groupId)
-            notices.deleteOwner(groupId: exit.groupId)
         } else {
             if held, GroupSpaceStore.load(groupId: exit.groupId, db: db) != nil {
                 _ = try runGroup(target, account)

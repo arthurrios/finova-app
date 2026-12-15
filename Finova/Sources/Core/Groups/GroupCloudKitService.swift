@@ -471,13 +471,15 @@ final class GroupCloudKitService {
 
     private func finish(_ exit: GroupExit, account: String) throws {
         if exit.target.isDrive { return try drive().finish(exit, account: account) }
+        // First, before any cloud step can fail (offline): the notice relay delete waits in the
+        // synced keychain until it is done (`GroupNoticeSender`).
+        if exit.deletes { notices.deleteOwner(groupId: exit.groupId) }
         guard try backend.currentUserRecordName() == exit.cloudUser else { throw GroupServiceError.otherICloudAccount }
         let target = exit.target
         // False on a retry after this phone's data was cleared: the zone ID is all that is needed.
         let held = GroupLocalStore.zone(groupId: exit.groupId, account: account, db: db) != nil
         if exit.deletes {
             try backend.deleteZone(target.zoneID)
-            notices.deleteOwner(groupId: exit.groupId)
         } else {
             if held, GroupSpaceStore.load(groupId: exit.groupId, db: db) != nil {
                 _ = try runGroup(target, account)

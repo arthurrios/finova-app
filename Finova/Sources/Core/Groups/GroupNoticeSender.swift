@@ -55,7 +55,7 @@ protocol GroupNoticePendingStore: AnyObject {
 }
 
 enum GroupNoticePendingDeletes {
-    /// Tries per group before giving up (each app open and group run is one try). A lasting
+    /// Server answers per group before giving up (no answer, offline, does not count). A lasting
     /// refusal (a 403 owner secret mismatch, a missing function) must not call forever.
     static let maxAttempts = 30
 
@@ -218,20 +218,24 @@ final class GroupNoticeSender: GroupNoticeSending {
 
     /// On `queue`.
     private func tryDelete(_ groupId: String) {
-        guard var entry = pending.all()[groupId] else { return }
-        entry.tries += 1
-        guard entry.tries <= GroupNoticePendingDeletes.maxAttempts else {
-            // The owner secret stays in its own keychain item: the relay entry holds only two hashes and a counter.
-            Logger.publicNote("[Notices]", "deleteNoticeGroup gave up after \(GroupNoticePendingDeletes.maxAttempts) tries")
-            pending.remove(groupId: groupId)
-            return
-        }
-        pending.save(entry, groupId: groupId)
+        guard let entry = pending.all()[groupId] else { return }
         deleting.insert(groupId)
         call("deleteNoticeGroup", ["groupId": groupId, "ownerSecret": entry.secret]) { _, status in
             self.queue.async {
                 self.deleting.remove(groupId)
-                guard GroupNoticePendingDeletes.isFinished(status: status) else { return }
+                guard GroupNoticePendingDeletes.isFinished(status: status) else {
+                    // Offline (no answer) does not use up a try; a refusal does.
+                    guard status != 0, var counted = self.pending.all()[groupId] else { return }
+                    counted.tries += 1
+                    if counted.tries >= GroupNoticePendingDeletes.maxAttempts {
+                        // The owner secret stays in its own item: the relay entry holds only two hashes and a counter.
+                        Logger.publicNote("[Notices]", "deleteNoticeGroup gave up after \(counted.tries) refusals")
+                        self.pending.remove(groupId: groupId)
+                    } else {
+                        self.pending.save(counted, groupId: groupId)
+                    }
+                    return
+                }
                 self.pending.remove(groupId: groupId)
                 self.defaults.removeObject(forKey: "groups.notice.registered.\(groupId)")
                 self.ownerSecrets.remove(groupId: groupId)

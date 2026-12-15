@@ -160,7 +160,7 @@ final class GroupNoticePendingDeletesTests: XCTestCase {
             XCTAssertEqual(pending.items["G1"]?.secret, secret, "\(status): try again later")
             XCTAssertNotNil(secrets.saved["G1"])
         }
-        XCTAssertEqual(pending.items["G1"]?.tries, 5)
+        XCTAssertEqual(pending.items["G1"]?.tries, 4, "no answer (offline) does not use up a try")
     }
 
     func testTheServersOkEndsItAndDropsTheSecret() {
@@ -194,6 +194,16 @@ final class GroupNoticePendingDeletesTests: XCTestCase {
         XCTAssertTrue(pending.items.isEmpty)
     }
 
+    func testOfflineLaunchesNeverUseUpTheTries() {
+        server.status = 0
+        sender.deleteOwner(groupId: "G1")
+        for _ in 0..<(GroupNoticePendingDeletes.maxAttempts + 5) {
+            sender.retryPendingDeletes()
+            settle(sender)
+        }
+        XCTAssertEqual(pending.items["G1"]?.tries, 0)
+    }
+
     func testNoSecondCallWhileOneIsOnItsWay() {
         server.hold = true
         sender.deleteOwner(groupId: "G1")
@@ -221,7 +231,7 @@ final class GroupNoticePendingDeletesTests: XCTestCase {
             sender.retryPendingDeletes()
             settle(sender)
         }
-        XCTAssertEqual(server.calls.count, GroupNoticePendingDeletes.maxAttempts)
+        XCTAssertEqual(server.calls.count, GroupNoticePendingDeletes.maxAttempts, "stops after the last refusal")
         XCTAssertTrue(pending.items.isEmpty, "a lasting refusal does not call forever")
     }
 }
