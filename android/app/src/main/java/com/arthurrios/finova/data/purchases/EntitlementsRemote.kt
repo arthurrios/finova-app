@@ -14,9 +14,6 @@ object EntitlementsRemote {
             founderCutoff = remote(Entitlements.KEY_FOUNDER_CUTOFF)?.asString(),
             founderUids = remote(Entitlements.KEY_FOUNDER_UIDS)?.asString(),
             familyOfferEnabled = remote(Entitlements.KEY_FAMILY_OFFER)?.let { runCatching { it.asBoolean() }.getOrNull() },
-            freeExtraWallets = remote(Entitlements.KEY_FREE_WALLETS)?.let { runCatching { it.asLong().toInt() }.getOrNull() },
-            freeCustomCategories = remote(Entitlements.KEY_FREE_CATEGORIES)?.let { runCatching { it.asLong().toInt() }.getOrNull() },
-            freePdfImportsPerMonth = remote(Entitlements.KEY_FREE_PDF_IMPORTS)?.let { runCatching { it.asLong().toInt() }.getOrNull() },
         )
     }
 }

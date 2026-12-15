@@ -73,21 +73,24 @@ class EntitlementsTest {
     @Test fun freeLimitsAndPaywallRequest() {
         val e = make()
         runBlocking { e.refreshStore() }
-        assertTrue(e.canCreateWallet(0))
-        assertFalse(e.requirePlus(PaidFeature.EXTRA_WALLET, e.canCreateWallet(1)))
+        assertFalse(e.canCreateWallet(0))
+        assertFalse(e.canCreateCategory(0))
+        assertFalse(e.canStartPdfImport())
+        assertFalse(e.requirePlus(PaidFeature.EXTRA_WALLET, e.canCreateWallet(0)))
         assertEquals(PaidFeature.EXTRA_WALLET, e.paywallRequest.value)
         e.paywallClosed()
         assertNull(e.paywallRequest.value)
     }
 
-    @Test fun pdfImportCountsPerMonth() {
+    @Test fun remoteConfigCannotOpenAFreeCount() {
+        // The old free_* keys are not read any more: Free stays at 0 whatever Remote Config holds.
         val e = make()
         runBlocking { e.refreshStore() }
-        assertTrue(e.canStartPdfImport())
+        e.applyRemote(Entitlements.Remote(paywallEnabled = true))
+        assertEquals(com.arthurrios.finova.domain.purchases.FreeLimits(0, 0, 0), e.freeLimits)
+        assertFalse(e.canStartPdfImport())
         e.recordPdfImport()
         assertFalse(e.canStartPdfImport())
-        now += 40 * day
-        assertTrue(e.canStartPdfImport())
     }
 
     @Test fun founderIsStoredForGood() {
@@ -99,6 +102,80 @@ class EntitlementsTest {
         assertTrue(make(store = store, created = null).isFounder)
         // Another login on the same phone is not.
         assertFalse(make(store = store, created = null, uid = "u2").isFounder)
+    }
+
+    // ---- Migrated 1.7 Founders (coordinator 2026-12-15: a Founder resolved to Free) ----
+
+    private val install17 = EntitlementPolicy.KNOWN_FOUNDER_MILLIS - 90 * day
+
+    @Test fun creationDateArrivesLateOnAFirstLaunchFromA17Install() {
+        val store = MapStore()
+        var created: Long? = null
+        val reloads = mutableListOf<() -> Unit>()
+        val e = Entitlements(FakeGateway(), store, { "u1" }, { created }, clock = { now },
+            installMillis = { install17 }, reloadAccount = { reloads += it })
+        assertTrue("a 1.7 install must not show Free while the date loads", e.isFounder)
+        assertEquals("asks Firebase for the date once", 1, reloads.size)
+        assertNull("the install date alone is never stored", store.getString("founder.uids"))
+        created = install17
+        reloads.single().invoke()
+        assertTrue(e.isFounder)
+        assertEquals("u1", store.getString("founder.uids"))
+    }
+
+    @Test fun creationDateMissingOnALaterLaunchUsesTheRememberedDate() {
+        // Made after the known date, no Remote Config cutoff: Founder for each launch only, not stored.
+        val store = MapStore()
+        val lateFounder = EntitlementPolicy.KNOWN_FOUNDER_MILLIS + day
+        now = lateFounder + day
+        assertTrue(make(store = store, created = lateFounder).isFounder)
+        assertNull(store.getString("founder.uids"))
+        // Next launch: Firebase has no date yet.
+        assertTrue(make(store = store, created = null).isFounder)
+    }
+
+    @Test fun storedFounderEntryMissingStillResolvesFromTheAccountDate() {
+        val store = MapStore()
+        make(store = store, created = install17)
+        store.remove("founder.uids")
+        assertTrue(make(store = store, created = install17).isFounder)
+        assertEquals("u1", store.getString("founder.uids"))
+    }
+
+    @Test fun newUserWithNoDateYetIsNotAFounder() {
+        val e = Entitlements(FakeGateway(), MapStore(), { "u1" }, { null }, clock = { now },
+            installMillis = { newAccount })
+        assertFalse(e.isFounder)
+    }
+
+    // ---- Family on Android (Arthur 2026-12-15: iPhone only; Android 2.0 sells Plus only) ----
+
+    @Test fun familyIsOffOnAndroidAndRemoteConfigCannotTurnItOn() {
+        assertFalse(com.arthurrios.finova.domain.purchases.AndroidPlans.FAMILY_OFFERED)
+        val e = make()
+        runBlocking { e.refreshStore() }
+        e.applyRemote(Entitlements.Remote(familyOfferEnabled = true))
+        assertFalse(e.showsFamilyOffer)
+    }
+
+    @Test fun aFamilyRequestOpensNoPaywallOnAndroid() {
+        val e = make()
+        runBlocking { e.refreshStore() }
+        assertFalse(e.requirePlus(PaidFeature.FAMILY_GROUP, e.canOwnGroup))
+        e.showPaywall(PaidFeature.FAMILY_GROUP)
+        assertNull("no Family upsell on Android", e.paywallRequest.value)
+        // Plus features still open the Plus paywall.
+        assertFalse(e.requirePlus(PaidFeature.CLOUD_SYNC, e.canSync))
+        assertEquals(PaidFeature.CLOUD_SYNC, e.paywallRequest.value)
+    }
+
+    @Test fun theSwitchBringsFamilyBack() {
+        val e = Entitlements(FakeGateway(), MapStore(), { "u1" }, { newAccount }, clock = { now }, familyOffered = true)
+        runBlocking { e.refreshStore() }
+        e.applyRemote(Entitlements.Remote(familyOfferEnabled = true))
+        assertTrue(e.showsFamilyOffer)
+        e.requirePlus(PaidFeature.FAMILY_GROUP, e.canOwnGroup)
+        assertEquals(PaidFeature.FAMILY_GROUP, e.paywallRequest.value)
     }
 
     @Test fun remoteCutoffAndKillSwitch() {

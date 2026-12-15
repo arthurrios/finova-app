@@ -36,11 +36,15 @@ enum class PaidFeature(val source: String) {
     SETTINGS("settings"),
 }
 
-/** The free amounts. Remote Config can change them (`free_*` keys); these are the in-app defaults. */
+/**
+ * What Free may make of the Plus features. All 0: extra wallets, own categories and PDF import are
+ * Plus only (Arthur, 2026-12-15); Free stays like 1.7, with ads. Nothing changes these at run time
+ * (the old `free_*` Remote Config keys are not read). Data made while on Plus stays usable.
+ */
 data class FreeLimits(
-    val extraWallets: Int = 1,
-    val customCategories: Int = 5,
-    val pdfImportsPerMonth: Int = 1,
+    val extraWallets: Int = 0,
+    val customCategories: Int = 0,
+    val pdfImportsPerMonth: Int = 0,
 )
 
 /** One Play purchase, as the gateway read it. */
@@ -56,6 +60,16 @@ data class StorePurchase(
 
 /** The last tier the store gave. [expiresAtMillis] null = no end (lifetime). */
 data class CachedTier(val tier: PlanTier, val expiresAtMillis: Long?)
+
+/**
+ * THE switch for Family on Android. Off in 2.0 (Arthur, 2026-12-15: Family on iPhone only, Android
+ * 2.0 sells Plus only). Off: no Family product on the paywall, no Family upsell, and Remote Config
+ * `family_offer_enabled` cannot turn it on. The Play product `nituva_family` stays active.
+ * To bring Family back, set this to true (the paywall then still needs a Family tab: never built).
+ */
+object AndroidPlans {
+    const val FAMILY_OFFERED = false
+}
 
 object PlayProducts {
     const val PLUS = "nituva_plus"

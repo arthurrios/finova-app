@@ -245,11 +245,10 @@ final class PaywallViewController: UIViewController {
     }
 
     private func reasonText() -> String {
-        let limits = Entitlements.shared.freeLimits
         switch feature {
-        case .extraWallet: return "paywall.reason.wallet".localized(limits.extraWallets)
-        case .pdfImport: return "paywall.reason.pdf".localized(limits.pdfImportsPerMonth)
-        case .customCategory: return "paywall.reason.categories".localized(limits.customCategories)
+        case .extraWallet: return "paywall.reason.wallet".localized
+        case .pdfImport: return "paywall.reason.pdf".localized
+        case .customCategory: return "paywall.reason.categories".localized
         case .allCurrencyBudgets: return "paywall.reason.budgets".localized
         case .cloudSync: return "paywall.reason.sync".localized
         case .familyGroup: return "paywall.reason.family".localized

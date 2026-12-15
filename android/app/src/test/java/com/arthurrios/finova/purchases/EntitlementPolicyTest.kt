@@ -66,11 +66,13 @@ class EntitlementPolicyTest {
 
     // ---- Gates
 
-    @Test fun freeLimits() {
+    @Test fun freeHasNoExtraWalletsOwnCategoriesOrPdfImport() {
+        // Plus only (Arthur, 2026-12-15): Free stays like 1.7.
+        assertEquals(FreeLimits(0, 0, 0), FreeLimits())
         val s = state(PlanTier.FREE)
-        assertTrue(EntitlementPolicy.canCreateWallet(s, 0)); assertFalse(EntitlementPolicy.canCreateWallet(s, 1))
-        assertTrue(EntitlementPolicy.canCreateCategory(s, 4)); assertFalse(EntitlementPolicy.canCreateCategory(s, 5))
-        assertTrue(EntitlementPolicy.canStartPdfImport(s, 0)); assertFalse(EntitlementPolicy.canStartPdfImport(s, 1))
+        assertFalse(EntitlementPolicy.canCreateWallet(s, 0))
+        assertFalse(EntitlementPolicy.canCreateCategory(s, 0))
+        assertFalse(EntitlementPolicy.canStartPdfImport(s, 0))
         assertFalse(EntitlementPolicy.canUseAllCurrencyBudgets(s))
         assertFalse(EntitlementPolicy.canSync(s))
         assertFalse(EntitlementPolicy.hidesAds(s))

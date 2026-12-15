@@ -30,16 +30,22 @@ class Entitlements(
     private val licenseKey: String = "",
     private val clock: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
+    /** When the app was first installed (`firstInstallTime`). Used only while no creation date is known. */
+    private val installMillis: () -> Long? = { null },
+    /** Asks Firebase for the account again (to get its creation date), then calls back. */
+    private val reloadAccount: (onDone: () -> Unit) -> Unit = {},
+    /** [AndroidPlans.FAMILY_OFFERED]; a parameter only so tests can turn it on. */
+    private val familyOffered: Boolean = com.arthurrios.finova.domain.purchases.AndroidPlans.FAMILY_OFFERED,
 ) {
+    /** The uid already reloaded once for a missing creation date. Set before the first state. */
+    private var reloadedForFounder: String? = null
+
     /** Values Remote Config sends. A field left null keeps the in-app default. */
     data class Remote(
         val paywallEnabled: Boolean? = null,
         val founderCutoff: String? = null,
         val founderUids: String? = null,
         val familyOfferEnabled: Boolean? = null,
-        val freeExtraWallets: Int? = null,
-        val freeCustomCategories: Int? = null,
-        val freePdfImportsPerMonth: Int? = null,
     )
 
     private var storeTier: CachedTier? = null
@@ -67,8 +73,8 @@ class Entitlements(
     val canOwnGroup: Boolean get() = EntitlementPolicy.canOwnGroup(now())
     val canUseAllCurrencyBudgets: Boolean get() = EntitlementPolicy.canUseAllCurrencyBudgets(now())
     val freeLimits: FreeLimits get() = _state.value.limits
-    /** Family on the paywall: off on Android in 2.0 (Decision 10), Remote Config can turn it on later. */
-    val showsFamilyOffer: Boolean get() = remote.familyOfferEnabled ?: false
+    /** Family on the paywall. Needs the code switch ([AndroidPlans.FAMILY_OFFERED], off in 2.0) AND Remote Config. */
+    val showsFamilyOffer: Boolean get() = familyOffered && (remote.familyOfferEnabled ?: false)
 
     fun canCreateWallet(existing: Int) = EntitlementPolicy.canCreateWallet(now(), existing)
     fun canCreateCategory(existing: Int) = EntitlementPolicy.canCreateCategory(now(), existing)
@@ -77,11 +83,14 @@ class Entitlements(
     /** Asks the app root for the paywall when [allowed] is false. Returns true when the caller may go on. */
     fun requirePlus(feature: PaidFeature, allowed: Boolean = hasPlus): Boolean {
         if (allowed) return true
+        // Family is not sold on Android: no paywall (buying Plus would not let anyone own a group).
+        if (feature == PaidFeature.FAMILY_GROUP && !familyOffered) return false
         showPaywall(feature)
         return false
     }
 
     fun showPaywall(feature: PaidFeature) {
+        if (feature == PaidFeature.FAMILY_GROUP && !familyOffered) return
         log("paywall_shown source=${feature.source}")
         _paywallRequest.value = feature
     }
@@ -146,10 +155,24 @@ class Entitlements(
         val uid = currentUid() ?: return false
         val stored = store.getString(KEY_FOUNDERS).orEmpty().split(',').filter { it.isNotEmpty() }.toMutableSet()
         if (uid in stored) return true
-        val decision = EntitlementPolicy.founder(
-            accountCreatedMillis(), uid, remote.founderUids.orEmpty(),
-            remote.founderCutoff?.let(EntitlementPolicy::parseCutoff),
-        )
+        // Firebase can give the user before its creation date: remember the date once seen.
+        val createdKey = KEY_CREATED_PREFIX + uid
+        val fresh = accountCreatedMillis()
+        if (fresh != null && store.getLong(createdKey) != fresh) store.putLong(createdKey, fresh)
+        val created = fresh ?: store.getLong(createdKey)
+        val cutoff = remote.founderCutoff?.let(EntitlementPolicy::parseCutoff)
+        var decision = EntitlementPolicy.founder(created, uid, remote.founderUids.orEmpty(), cutoff)
+        if (created == null) {
+            // An install from before 2.0 counts for this launch only (never stored) while the date loads.
+            val install = installMillis()
+            if (!decision.isFounder && install != null && EntitlementPolicy.founder(install, null, "", cutoff).isFounder) {
+                decision = EntitlementPolicy.FounderDecision(isFounder = true, permanent = false)
+            }
+            if (reloadedForFounder != uid) {
+                reloadedForFounder = uid
+                reloadAccount { publish() }
+            }
+        }
         if (decision.permanent) {
             stored += uid
             store.putString(KEY_FOUNDERS, stored.sorted().joinToString(","))
@@ -158,7 +181,6 @@ class Entitlements(
     }
 
     private fun computeState(): EntitlementPolicy.State {
-        val defaults = FreeLimits()
         val r = remote
         val uid = currentUid()
         return EntitlementPolicy.State(
@@ -166,11 +188,7 @@ class Entitlements(
             isFounder = founderNow(),
             paywallEnabled = r.paywallEnabled ?: true,
             syncSpacePlusUntilMillis = store.getLong("syncSpaceUntil.${uid ?: "none"}"),
-            limits = FreeLimits(
-                extraWallets = r.freeExtraWallets ?: defaults.extraWallets,
-                customCategories = r.freeCustomCategories ?: defaults.customCategories,
-                pdfImportsPerMonth = r.freePdfImportsPerMonth ?: defaults.pdfImportsPerMonth,
-            ),
+            limits = FreeLimits(),
             nowMillis = clock(),
         )
     }
@@ -189,15 +207,13 @@ class Entitlements(
         const val TAG = "Entitlements"
         private const val KEY_CACHE = "tier.cache"
         private const val KEY_FOUNDERS = "founder.uids"
+        private const val KEY_CREATED_PREFIX = "founder.created."
 
         // Remote Config keys (same names on iOS).
         const val KEY_PAYWALL_ENABLED = "paywall_enabled"
         const val KEY_FOUNDER_CUTOFF = "founder_cutoff"
         const val KEY_FOUNDER_UIDS = "founder_uids"
         const val KEY_FAMILY_OFFER = "family_offer_enabled"
-        const val KEY_FREE_WALLETS = "free_extra_wallets"
-        const val KEY_FREE_CATEGORIES = "free_custom_categories"
-        const val KEY_FREE_PDF_IMPORTS = "free_pdf_imports_per_month"
     }
 }
 

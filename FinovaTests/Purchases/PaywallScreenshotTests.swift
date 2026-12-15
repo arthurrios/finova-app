@@ -24,8 +24,11 @@ final class PaywallScreenshotTests: XCTestCase {
         }
         folder = URL(fileURLWithPath: path)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Nituva", withExtension: "storekit"))
+        // pt: a copy of the local store with the Brazil prices (R$), so the shot matches the store.
+        let file = Locale.current.language.languageCode?.identifier == "pt" ? "Nituva-BR" : "Nituva"
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: file, withExtension: "storekit"))
         session = try SKTestSession(contentsOf: url)
+        Entitlements.shared.founderForTests = false
         session.resetToDefaultState()
         session.clearTransactions()
         session.disableDialogs = true
@@ -42,6 +45,8 @@ final class PaywallScreenshotTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        Entitlements.shared.familyOfferForTests = nil
+        Entitlements.shared.founderForTests = nil
         window?.rootViewController?.dismiss(animated: false)
         window?.isHidden = true
         window = nil
@@ -66,6 +71,15 @@ final class PaywallScreenshotTests: XCTestCase {
         PaywallViewController.present(for: .extraWallet, from: try XCTUnwrap(window.rootViewController))
         try await Task.sleep(nanoseconds: 4_000_000_000)
         try save("paywall")
+    }
+
+    func testFamilyPaywallShot() async throws {
+        Entitlements.shared.familyOfferForTests = true
+        let products = try await Entitlements.shared.loadProducts()
+        XCTAssertFalse(products.isEmpty, "the local store gave no products")
+        PaywallViewController.present(for: .familyGroup, from: try XCTUnwrap(window.rootViewController))
+        try await Task.sleep(nanoseconds: 4_000_000_000)
+        try save("paywall-family")
     }
 
     func testFounderSheetShot() async throws {

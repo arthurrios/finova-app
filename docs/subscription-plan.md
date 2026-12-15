@@ -91,23 +91,27 @@ product names (localized per storefront) and in app strings. "Nituva Plus" is th
 | Everything in 1.7 (1a above) | ✅ | ✅ | ✅ |
 | Ads | yes (current 2 native slots) | **none** | none |
 | Main BRL account | ✅ | ✅ | ✅ |
-| Extra wallets (USD etc.) | 1 extra wallet | unlimited | unlimited |
+| Extra wallets (USD etc.) | — (main BRL account only) | unlimited | unlimited |
 | FX income (1.7 feature) | ✅ | ✅ | ✅ |
-| Custom categories | up to 5 own categories (defaults always free) | unlimited | unlimited |
-| PDF statement import | 1 import per month (try it) | unlimited, many files at once | unlimited |
+| Custom categories | — (built-in categories only, always free) | unlimited | unlimited |
+| PDF statement import | — | unlimited, many files at once | unlimited |
 | Budgets tab | ✅ main currency | ✅ + all-currencies view | ✅ |
 | Cloud sync (2.0) | — (local only; restore from an old cloud copy always works, see 5f) | ✅ one person, own devices, iPhone ⇄ Android | ✅ |
 | Family group / shared budget | — (can join a group as a member, see 2b) | — (same) | ✅ owner + up to 5 members |
 
 Why these lines:
+- **Update 2026-12-15 (Arthur):** extra wallets, own categories and PDF import are **Plus only**.
+  Free gets none of them and stays exactly like 1.7, with ads. This replaces the old Free counts
+  (1 extra wallet, 5 own categories, 1 PDF import a month). The apps no longer read the Remote Config keys
+  `free_extra_wallets`, `free_custom_categories`, `free_pdf_imports_per_month`, so they cannot
+  open a free count (none is set in the live template either).
 - **Ads → off in Plus.** This is the clearest value, and `docs/ads-plan.md` already says
   "No 'remove ads' purchase yet (could come with Pro later)". The ad-free switch already exists
   (`AdsManager` + `ads_disabled_uids`). Plus just becomes one more reason to skip ads.
-- **Wallets:** a second currency is for a smaller group (people paid in USD). Giving one extra
-  wallet free lets them see the value. Unlimited is Plus.
-- **PDF import:** big time saver, and costly to keep working (bank layouts change). One free
-  import a month shows the value. Never block undo of an import already done.
-- **Custom categories:** defaults stay free. A small free number keeps Free usable.
+- **Wallets:** a second currency is for a smaller group (people paid in USD). Plus only.
+- **PDF import:** big time saver, and costly to keep working (bank layouts change). Plus only.
+  Never block undo of an import already done.
+- **Custom categories:** the built-in categories stay free. Own categories are Plus only.
 - **Cloud sync (in 2.0, Plus):** it costs Arthur nothing in servers (iCloud/Drive are the user's
   storage), but it is the feature people pay for in every competitor. It is in Plus, not Family,
   so one person can back up their own data (Arthur's pick). Founders get it too. Keep a manual
@@ -222,12 +226,15 @@ What this says:
 
 | Product | BRL | USD | Notes |
 |---|---|---|---|
-| Plus monthly | R$ 9,90 | US$ 2.99 | below Mobills/Organizze monthly |
-| Plus yearly | R$ 79,90 | US$ 24.99 | the one to push. Both stores require the billed amount (R$ 79,90/ano) to be the biggest price; "≈ R$ 6,66/mês" may only appear smaller [13][29] |
-| Plus lifetime (non-consumable) | R$ 199,90 | US$ 59.99 | for people who hate subscriptions; excludes Family |
-| Family monthly | R$ 14,90 | US$ 4.99 | up to 6 people |
-| Family yearly | R$ 119,90 (7-day trial) | US$ 39.99 | the one to push; 1.5× Plus yearly, = R$ 20/person/yr at 6 |
+| Plus monthly | R$ 9,90 | US$ 4.99 | below Mobills/Organizze monthly |
+| Plus yearly | R$ 79,90 | US$ 39.99 | the one to push. Both stores require the billed amount (R$ 79,90/ano) to be the biggest price; "≈ R$ 6,66/mês" may only appear smaller [13][29] |
+| Plus lifetime (non-consumable) | R$ 199,90 | US$ 79.99 | for people who hate subscriptions; excludes Family |
+| Family monthly | R$ 14,90 | US$ 7.99 | up to 6 people |
+| Family yearly | R$ 119,90 (7-day trial) | US$ 59.99 | the one to push; 1.5× Plus yearly, = R$ 20/person/yr at 6 |
 | Family lifetime | none | none | a lifetime group would have no end and no ongoing revenue; keep Family a subscription |
+
+USD prices raised 2026-12-15 (Arthur confirmed): Plus US$ 4.99 / 39.99 / 79.99 lifetime, Family
+US$ 7.99 / 59.99 (were 2.99 / 24.99 / 59.99 and 4.99 / 39.99). Brazil prices did not change.
 
 Why these Family prices: 1.5× Plus is the usual step for family plans; at 3+ people it is
 cheaper than Plus each. Still far below Organizze's cheapest plan per person [3]. UNVERIFIED that
@@ -293,6 +300,15 @@ reconsider B.
 Rule: **Founder = Firebase creation date < cutoff, OR (iOS) originalPurchaseDate < cutoff, OR
 UID in `founder_uids`.** Store the result in the Keychain (iOS) / encrypted prefs (Android) once
 true, so it never flips back.
+
+Never resolve a Founder to Free by accident (fix 2026-12-15, after a test login showed Free):
+- The app remembers each account's creation date once Firebase gives it. If Firebase later gives
+  the user without the date, the remembered date counts, and the app reloads the account once.
+- While no date is known at all, an install from before 2.0 (iOS: Documents folder date;
+  Android: `firstInstallTime`) counts as Founder for that launch only. It is never stored.
+- iOS keeps the Founder flags in the Keychain and a second copy in UserDefaults, and writes a lost
+  copy back. If Firebase has not loaded its user yet (a background launch before first unlock),
+  iOS uses the uid the app saved at sign-in.
 
 Risk: a determined user can patch the app to unlock. Accept it. With no server, every on-device
 unlock can be patched. The money at risk is small, and the store receipts still protect real
@@ -386,9 +402,9 @@ Function could link purchases to the Firebase UID. Out of scope now.)
 
 ### 5f. When a subscription lapses (never lock data)
 - All data stays. Read, edit, delete and export always work.
-- Wallets beyond the free count: still visible and editable; adding a new one is blocked.
-- Custom categories beyond 5: keep working on old and new transactions; creating more is blocked.
-- PDF import: past imports stay; undo still works; new imports fall to the free count.
+- Extra wallets made on Plus: still visible and editable; adding a new one is blocked.
+- Own categories made on Plus: keep working on old and new transactions; creating more is blocked.
+- PDF import: past imports stay; undo still works; a new import shows the paywall.
 - Cloud sync: stops sending and receiving; local data stays; a banner says sync is paused and
   how to turn it back on. Never delete the cloud copy on lapse (see `sync-safety-invariants`).
 - **Restore is never paywalled:** a lapsed or Free user on a new phone can still do a one-time
@@ -417,9 +433,9 @@ Function could link purchases to the Firebase UID. Out of scope now.)
 
 ### A/B test or not
 No A/B test at launch. The user base is too small for a significant result. Instead:
-- Put prices and limits in Remote Config only where the stores allow (limits like "free PDF
-  imports per month" and "free categories" can be Remote Config; prices cannot — they live in the
-  stores).
+- Put prices and limits in Remote Config only where the stores allow (the free counts for PDF
+  imports, categories and wallets are fixed at 0 in the app; prices cannot — they live in
+  the stores).
 - Revisit after 60 days with the numbers below.
 
 ### What to measure (Firebase Analytics events, no personal data)
@@ -474,7 +490,7 @@ Full research, fees, tax, link-out rules by country, entitlement tools and priva
 2. Existing users: **Founders get Plus forever** (cutoff = 2.0 release date). Before launch,
    still check active users per version and AdMob revenue (section 4b).
 3. Paywall version: **2.0**.
-4. Lifetime purchase: **offered** (R$ 199,90 / US$ 59.99).
+4. Lifetime purchase: **offered** (R$ 199,90 / US$ 79.99).
 5. Cloud sync: **in Plus, ships in 2.0** (scope change 2026-12-10).
 6. Android 2.0 has the same features and the same gates as iOS.
 7. Plus on one platform unlocks sync on the other (5d, A): "plus until <date>" record in the
@@ -484,7 +500,7 @@ Full research, fees, tax, link-out rules by country, entitlement tools and priva
 9. Apple Family Sharing (2b, A): off for Plus and Plus lifetime, on for Family.
 10. If Android groups slip (2b, A): Family ships on iPhone only in 2.0; Android shows no Family
     product (`nituva_family` created in Play Console but not offered).
-11. Family prices: R$ 14,90/mês, R$ 119,90/ano with a 7-day trial on yearly; US$ 4.99 / US$ 39.99;
+11. Family prices: R$ 14,90/mês, R$ 119,90/ano with a 7-day trial on yearly; US$ 7.99 / US$ 59.99 (raised 2026-12-15);
     no lifetime.
 
 12. Web payments (section 7, A): App Store and Google Play only in 2.0. Revisit at about 300

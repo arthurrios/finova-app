@@ -84,14 +84,13 @@ final class EntitlementPolicyTests: XCTestCase {
 
     // MARK: Gates
 
-    func testFreeLimits() {
+    func testFreeHasNoExtraWalletsOwnCategoriesOrPDFImport() {
+        // Plus only (Arthur, 2026-12-15): Free stays like 1.7.
+        XCTAssertEqual(FreeLimits(), FreeLimits(extraWallets: 0, customCategories: 0, pdfImportsPerMonth: 0))
         let free = state(.free)
-        XCTAssertTrue(EntitlementPolicy.canCreateWallet(free, existing: 0))
-        XCTAssertFalse(EntitlementPolicy.canCreateWallet(free, existing: 1))
-        XCTAssertTrue(EntitlementPolicy.canCreateCategory(free, existing: 4))
-        XCTAssertFalse(EntitlementPolicy.canCreateCategory(free, existing: 5))
-        XCTAssertTrue(EntitlementPolicy.canStartPDFImport(free, importsThisMonth: 0))
-        XCTAssertFalse(EntitlementPolicy.canStartPDFImport(free, importsThisMonth: 1))
+        XCTAssertFalse(EntitlementPolicy.canCreateWallet(free, existing: 0))
+        XCTAssertFalse(EntitlementPolicy.canCreateCategory(free, existing: 0))
+        XCTAssertFalse(EntitlementPolicy.canStartPDFImport(free, importsThisMonth: 0))
         XCTAssertFalse(EntitlementPolicy.canUseAllCurrencyBudgets(free))
         XCTAssertFalse(EntitlementPolicy.canSync(free))
         XCTAssertFalse(EntitlementPolicy.hidesAds(free))
@@ -149,7 +148,7 @@ final class EntitlementPolicyTests: XCTestCase {
         // The record opens sync only, not the other Plus features.
         let s = state(.free, syncUntil: now.addingTimeInterval(day))
         XCTAssertFalse(EntitlementPolicy.hidesAds(s))
-        XCTAssertFalse(EntitlementPolicy.canCreateWallet(s, existing: 1))
+        XCTAssertFalse(EntitlementPolicy.canCreateWallet(s, existing: 0))
     }
 
     func testSyncSpaceDateToWrite() {

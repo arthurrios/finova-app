@@ -1468,9 +1468,9 @@
     <!-- Subscriptions (2.0): paywall, Settings row, Founder note. Same text as iOS. -->
     <string name="paywall_title_plus">Nituva Plus</string>
     <string name="paywall_close">Close</string>
-    <string name="paywall_reason_wallet">The free plan has %1$d extra wallet. Nituva Plus has no limit.</string>
-    <string name="paywall_reason_pdf">The free plan has %1$d PDF import each month. Nituva Plus has no limit.</string>
-    <string name="paywall_reason_categories">The free plan has %1$d custom categories. Nituva Plus has no limit.</string>
+    <string name="paywall_reason_wallet">Wallets in other currencies are part of Nituva Plus.</string>
+    <string name="paywall_reason_pdf">PDF statement import is part of Nituva Plus.</string>
+    <string name="paywall_reason_categories">Your own categories are part of Nituva Plus. The built-in categories stay free.</string>
     <string name="paywall_reason_budgets">See the budgets of all your currencies together with Nituva Plus.</string>
     <string name="paywall_reason_sync">Keep your data in sync on all your devices with Nituva Plus. Your data stays in your own iCloud or Google Drive.</string>
     <string name="paywall_reason_family">Share budgets with up to 5 people with Nituva Family.</string>
@@ -1486,6 +1486,7 @@
     <string name="paywall_option_monthly">Monthly</string>
     <string name="paywall_option_lifetime">Lifetime</string>
     <string name="paywall_option_lifetime_detail">Pay once. Does not include Family.</string>
+    <string name="paywall_option_lifetime_detail_plus_only">Pay once.</string>
     <string name="paywall_price_year">%1$s per year</string>
     <string name="paywall_price_month">%1$s per month</string>
     <string name="paywall_price_once">%1$s once</string>

@@ -14,10 +14,10 @@ Prices and decisions: `docs/subscription-plan.md`.
 
    | Product ID | Reference name | Duration | Level | Price (BRL / USD) | Family Sharing |
    |---|---|---|---|---|---|
-   | `com.arthurrios.FinanceApp.family.yearly` | Family Yearly | 1 year | 1 | R$ 119,90 / US$ 39.99 | **ON** |
-   | `com.arthurrios.FinanceApp.family.monthly` | Family Monthly | 1 month | 1 | R$ 14,90 / US$ 4.99 | **ON** |
-   | `com.arthurrios.FinanceApp.plus.yearly` | Plus Yearly | 1 year | 2 | R$ 79,90 / US$ 24.99 | OFF |
-   | `com.arthurrios.FinanceApp.plus.monthly` | Plus Monthly | 1 month | 2 | R$ 9,90 / US$ 2.99 | OFF |
+   | `com.arthurrios.FinanceApp.family.yearly` | Family Yearly | 1 year | 1 | R$ 119,90 / US$ 59.99 | **ON** |
+   | `com.arthurrios.FinanceApp.family.monthly` | Family Monthly | 1 month | 1 | R$ 14,90 / US$ 7.99 | **ON** |
+   | `com.arthurrios.FinanceApp.plus.yearly` | Plus Yearly | 1 year | 2 | R$ 79,90 / US$ 39.99 | OFF |
+   | `com.arthurrios.FinanceApp.plus.monthly` | Plus Monthly | 1 month | 2 | R$ 9,90 / US$ 4.99 | OFF |
 
    - Level 1 = Family (higher), level 2 = Plus. Both Family items on level 1, both Plus on level 2.
    - Family Sharing can never be turned off once on. Turn it on **only** for the two Family items.
@@ -25,7 +25,7 @@ Prices and decisions: `docs/subscription-plan.md`.
      Family: en "Nituva Family", pt-BR "Nituva Família".
 5. Introductory offer: **7-day free trial** on `plus.yearly` and `family.yearly` only (new subscribers).
 6. In-App Purchases → create 1 **Non-Consumable**:
-   - `com.arthurrios.FinanceApp.plus.lifetime`, "Nituva Plus Lifetime", R$ 199,90 / US$ 59.99,
+   - `com.arthurrios.FinanceApp.plus.lifetime`, "Nituva Plus Lifetime", R$ 199,90 / US$ 79.99,
      Family Sharing **OFF**.
 7. Each product needs a review screenshot (the paywall) and a description, then "Submit with the
    next app version" (attach them to the 2.0 build in the version page → In-App Purchases and
@@ -44,15 +44,15 @@ Prices and decisions: `docs/subscription-plan.md`.
 1. Payments profile active; enrol in the **15% service fee** program (needed for the lifetime
    one-time product to be 15%).
 2. Monetize → Products → **Subscriptions** → create `nituva_plus` ("Nituva Plus"):
-   - Base plan `monthly`: auto-renewing, 1 month, R$ 9,90 / US$ 2.99.
-   - Base plan `yearly`: auto-renewing, 1 year, R$ 79,90 / US$ 24.99.
+   - Base plan `monthly`: auto-renewing, 1 month, R$ 9,90 / US$ 4.99.
+   - Base plan `yearly`: auto-renewing, 1 year, R$ 79,90 / US$ 39.99.
    - Offer on `yearly`: id `yearly-trial`, eligibility "New customer acquisition — never had this
      subscription", phase "Free trial 7 days". Keep "one free trial per app" on.
 3. Create subscription `nituva_family` ("Nituva Família") with base plans `monthly` R$ 14,90 /
-   US$ 4.99 and `yearly` R$ 119,90 / US$ 39.99 (+ 7-day trial offer). **Do not** activate it for
+   US$ 7.99 and `yearly` R$ 119,90 / US$ 59.99 (+ 7-day trial offer). **Do not** activate it for
    2.0 (Decision 10: Family is iPhone-only in 2.0). The app does not show it.
 4. Monetize → Products → **In-app products** → `nituva_plus_lifetime` ("Nituva Plus Lifetime"),
-   R$ 199,90 / US$ 59.99, active.
+   R$ 199,90 / US$ 79.99, active.
 5. Monetize → Monetization setup → **Licensing**: copy the base64 public key. Put it in
    `~/.gradle/gradle.properties` on the release machine as `nituvaPlayLicenseKey=MIIB...`
    (not in git). Without it the app skips the purchase signature check.
@@ -67,9 +67,9 @@ Prices and decisions: `docs/subscription-plan.md`.
 | `paywall_enabled` | Boolean | `true` | `false` = kill switch: everybody gets Plus (use if purchases break) |
 | `founder_uids` | String | empty | comma list of UIDs that are Founders by hand (support cases) |
 | `family_offer_enabled` | Boolean | `false` | shows the Family tab on the iOS paywall. Turn on only when family groups ship |
-| `free_extra_wallets` | Number | `1` | free wallets |
-| `free_custom_categories` | Number | `5` | free own categories |
-| `free_pdf_imports_per_month` | Number | `1` | free PDF imports a month |
+| `free_extra_wallets` | Number | not used: the app does not read it (removed 2026-12-15) | free extra wallets. Plus only since 2026-12-15 |
+| `free_custom_categories` | Number | not used: the app does not read it (removed 2026-12-15) | free own categories. Plus only since 2026-12-15 |
+| `free_pdf_imports_per_month` | Number | not used: the app does not read it (removed 2026-12-15) | free PDF imports a month. Plus only since 2026-12-15 |
 
 ## D. Launch-day checklist
 

@@ -57,7 +57,7 @@ final class CategoriesListViewController: UITableViewController {
     }
 
     private func addTapped() {
-        // Subscriptions (2.0): Free has a few own categories (defaults never count); Plus has no limit.
+        // Subscriptions (2.0): own categories are Plus only (built-in ones are always free).
         guard Entitlements.shared.requirePlusForNewCategory(from: self) else { return }
         let editor = CategoryEditViewController(mode: .create)
         navigationController?.pushViewController(editor, animated: true)

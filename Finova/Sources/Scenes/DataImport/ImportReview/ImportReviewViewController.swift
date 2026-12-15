@@ -194,7 +194,7 @@ final class ImportReviewViewController: UIViewController {
 extension ImportReviewViewController: ImportReviewViewDelegate {
 
     func didTapApply() {
-        // Subscriptions (2.0): a Free user who picked several files gets the free count only.
+        // Subscriptions (2.0): PDF import is Plus only.
         guard Entitlements.shared.requirePlus(
             .pdfImport, allowed: Entitlements.shared.canStartPDFImport(), from: self) else { return }
         let resolved = viewModel.plan.resolve(with: viewModel.overrides)

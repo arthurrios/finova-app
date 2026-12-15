@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import com.arthurrios.finova.data.purchases.PaywallOption
-import com.arthurrios.finova.domain.purchases.FreeLimits
 import com.arthurrios.finova.domain.purchases.PaidFeature
 import com.arthurrios.finova.domain.purchases.PlayProducts
 import com.arthurrios.finova.ui.paywall.FounderNoteDialog
@@ -40,7 +39,6 @@ class ScreenshotActivity : ComponentActivity() {
                             isFounder = false,
                             alreadyPlus = false,
                             hasPaidPlan = false,
-                            limits = FreeLimits(),
                             options = options,
                             selected = options.first(),
                             busy = false,

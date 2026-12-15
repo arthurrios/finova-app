@@ -1470,9 +1470,9 @@
     <!-- Subscriptions (2.0): paywall, Settings row, Founder note. Same text as iOS. -->
     <string name="paywall_title_plus">Nituva Plus</string>
     <string name="paywall_close">Fechar</string>
-    <string name="paywall_reason_wallet">O plano grátis tem %1$d carteira extra. O Nituva Plus não tem limite.</string>
-    <string name="paywall_reason_pdf">O plano grátis tem %1$d importação de PDF por mês. O Nituva Plus não tem limite.</string>
-    <string name="paywall_reason_categories">O plano grátis tem %1$d categorias próprias. O Nituva Plus não tem limite.</string>
+    <string name="paywall_reason_wallet">Carteiras em outras moedas fazem parte do Nituva Plus.</string>
+    <string name="paywall_reason_pdf">A importação de faturas em PDF faz parte do Nituva Plus.</string>
+    <string name="paywall_reason_categories">Categorias próprias fazem parte do Nituva Plus. As categorias padrão continuam grátis.</string>
     <string name="paywall_reason_budgets">Veja os orçamentos de todas as suas moedas juntos com o Nituva Plus.</string>
     <string name="paywall_reason_sync">Mantenha seus dados sincronizados em todos os seus aparelhos com o Nituva Plus. Seus dados ficam no seu próprio iCloud ou Google Drive.</string>
     <string name="paywall_reason_family">Compartilhe orçamentos com até 5 pessoas com o Nituva Família.</string>
@@ -1488,6 +1488,7 @@
     <string name="paywall_option_monthly">Mensal</string>
     <string name="paywall_option_lifetime">Vitalício</string>
     <string name="paywall_option_lifetime_detail">Pague uma vez. Não inclui o Família.</string>
+    <string name="paywall_option_lifetime_detail_plus_only">Pague uma vez.</string>
     <string name="paywall_price_year">%1$s por ano</string>
     <string name="paywall_price_month">%1$s por mês</string>
     <string name="paywall_price_once">%1$s uma vez</string>
