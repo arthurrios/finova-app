@@ -88,6 +88,16 @@ final class DriveReconnectTests: XCTestCase {
         wait(for: [failed], timeout: 5)
     }
 
+    /// 2026-12-15 hand test: Cancel on Google's sheet said "Check your connection and iCloud".
+    func testClosingGoogleSheetIsNotAnICloudError() {
+        let cancel = NSError(domain: "com.google.GIDSignIn", code: -5)
+        XCTAssertTrue(GroupsUI.isGoogleSignInCancel(cancel))
+        XCTAssertFalse(GroupsUI.isGoogleSignInCancel(NSError(domain: "com.google.GIDSignIn", code: -1)))
+        XCTAssertFalse(GroupsUI.isGoogleSignInCancel(DriveSyncError.notConnected))
+        XCTAssertEqual(GroupsUI.message(for: NSError(domain: "com.google.GIDSignIn", code: -1)),
+                       "groups.error.driveAccess".localized)
+    }
+
     func testAnOwnerActionRefusedByGoogleSaysDriveAccess() {
         XCTAssertEqual(GroupsUI.message(for: DriveSyncError.http(401, "")), "groups.error.driveAccess".localized)
         XCTAssertFalse("groups.join.error.drive".localized.contains("iCloud"))

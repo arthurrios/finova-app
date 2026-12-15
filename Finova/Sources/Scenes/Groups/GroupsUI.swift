@@ -45,9 +45,17 @@ enum GroupsUI {
         presenter.present(alert, animated: true)
     }
 
+    /// Google's sign-in sheet closed with Cancel (kGIDSignInErrorCodeCanceled).
+    static func isGoogleSignInCancel(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        return nsError.domain == "com.google.GIDSignIn" && nsError.code == -5
+    }
+
     /// A readable sentence for a failed group action.
     static func message(for error: Error) -> String {
         if let denied = error as? GroupWriteDenied { return denied.localizedDescription }
+        // Any other Google sign-in failure is about Google Drive, never iCloud.
+        if (error as NSError).domain == "com.google.GIDSignIn" { return "groups.error.driveAccess".localized }
         if let drive = error as? DriveSyncError {
             if DriveRESTClient.needsReconnect(drive) { return "groups.error.driveAccess".localized }
             return "groups.error.drive".localized
@@ -63,6 +71,8 @@ enum GroupsUI {
     }
 
     static func showError(_ error: Error, from presenter: UIViewController) {
+        // The user closed Google's sheet: their choice, not a failure (it said "check iCloud").
+        if isGoogleSignInCancel(error) { return }
         logError("[Groups] Screen action failed: \(error)")
         Logger.errorCode("[Groups] Screen action failed:", error)
         #if DEBUG || SYNCTEST
