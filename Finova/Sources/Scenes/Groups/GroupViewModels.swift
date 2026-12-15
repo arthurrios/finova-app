@@ -492,12 +492,13 @@ final class GroupJoinViewModel {
     }
 
     /// The three privacy lines (plan section 3): personal stays private, Transparent Mode starts
-    /// off, the group lives in the owner's iCloud.
+    /// off, the group lives in the owner's iCloud or Google Drive.
     var privacyLines: [String] {
         let owner = invite.ownerName.isEmpty ? "groups.denied.theOwner".localized : invite.ownerName
+        let cloudLine = invite.target.isDrive ? "groups.join.privacy.drive" : "groups.join.privacy.icloud"
         return ["groups.join.privacy.personal".localized,
                 "groups.join.privacy.transparent".localized,
-                "groups.join.privacy.icloud".localized(owner)]
+                cloudLine.localized(owner)]
     }
 
     var isBusy: Bool { if case .joining = state { return true } else { return false } }

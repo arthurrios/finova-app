@@ -339,6 +339,15 @@ final class GroupScreensViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state, .invited)
     }
 
+    /// A Google Drive group must not say the data lives in iCloud (seen on the join screen, 2026-12-15).
+    func testJoinPrivacyLineNamesGoogleDriveForADriveGroup() {
+        let drive = GroupInvite(groupName: "Casa", ownerName: "Ana",
+                                target: .drive(groupId: "g1", folderId: "f1", ownerCloudId: "o1"), accept: nil)
+        let vm = GroupJoinViewModel(invite: drive, join: {})
+        XCTAssertEqual(vm.privacyLines[2], "groups.join.privacy.drive".localized("Ana"))
+        XCTAssertNotEqual(vm.privacyLines[2], "groups.join.privacy.icloud".localized("Ana"))
+    }
+
     func testJoinRunsThePullThenSwitchesToTheGroup() {
         var switched: SyncSpace?
         let gate = DispatchSemaphore(value: 0)

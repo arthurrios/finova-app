@@ -33956,6 +33956,23 @@
         }
       }
     },
+    "groups.join.privacy.drive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The group's data lives in %@'s Google Drive."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os dados do grupo ficam no Google Drive de %@."
+          }
+        }
+      }
+    },
     "groups.join.privacy.icloud": {
       "extractionState": "manual",
       "localizations": {
