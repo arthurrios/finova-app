@@ -6,6 +6,7 @@
 //
 
 import Firebase
+import FirebaseAppCheck
 import FirebaseMessaging
 import GoogleSignIn
 import UIKit
@@ -127,6 +128,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
 
     if FileManager.default.fileExists(atPath: path) {
       logInfo("Configuring Firebase...")
+      // App Check (before configure): proves calls to our functions come from this app. The
+      // encrypted group notices use it instead of a sign-in token (`GroupNoticeSender`).
+      AppCheck.setAppCheckProviderFactory(NituvaAppCheckFactory())
       FirebaseApp.configure()
       logInfo("Firebase configured successfully")
 

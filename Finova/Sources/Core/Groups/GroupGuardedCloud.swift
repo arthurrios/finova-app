@@ -54,6 +54,8 @@ final class GroupGuardedCloud: SyncCloud {
     /// Something was refused because its phone was not known yet, and new phones became known in
     /// the same pull. The caller re-reads the zone from the start so those changes are judged again.
     private(set) var needsRepull = false
+    /// Everything this phone sent in this controller run (encrypted notices, `GroupNoticeOutgoing`).
+    private(set) var sent: [SyncChange] = []
 
     init(inner: SyncCloud, groupId: String, me: String, myCloudId: String?, zoneOwnerCloudId: String?,
          store: SyncLocalStore, clock: HybridLogicalClockGenerator? = nil,
@@ -75,6 +77,7 @@ final class GroupGuardedCloud: SyncCloud {
 
     func push(_ changes: [SyncChange], from device: String) throws {
         try inner.push(changes, from: device)
+        sent.append(contentsOf: changes)
     }
 
     func pull(after token: String?, limit: Int) throws -> SyncPullPage {

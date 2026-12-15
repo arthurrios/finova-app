@@ -90,10 +90,12 @@ final class GroupCloudSyncTests: XCTestCase {
                 cloudIdentity: { [cloudId] in cloudId },
                 makeCloud: { [unowned self] target in StampedZoneView(self.zones[target.groupId]!, saver: self.cloudId) })
             controller.pushToken = { [unowned self] in self.pushToken }
+            controller.noticeSender = noticeSpy
             return controller
         }()
         /// This phone's push address for group runs (nil: none).
         var pushToken: String?
+        let noticeSpy = NoticeSpy()
 
         init(id: String, account: String, cloudId: String) {
             self.account = account
@@ -145,6 +147,16 @@ final class GroupCloudSyncTests: XCTestCase {
         func remove() {
             for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path.path + suffix) }
         }
+    }
+
+    final class NoticeSpy: GroupNoticeSending {
+        struct Sent { let groupId: String; let notices: [GroupActivityNotice]; let rows: Set<SyncRowKey>; let tokens: [String] }
+        var sent: [Sent] = []
+        var registered: [String] = []
+        func send(groupId: String, notices: [GroupActivityNotice], rows: Set<SyncRowKey>, noticeKey: Data, tokens: [String]) {
+            sent.append(Sent(groupId: groupId, notices: notices, rows: rows, tokens: tokens))
+        }
+        func registerOwner(groupId: String, noticeKey: Data) { registered.append(groupId) }
     }
 
     private var a: Device!
@@ -637,6 +649,53 @@ final class GroupCloudSyncTests: XCTestCase {
         XCTAssertEqual(GroupNoticeData.noticeKey(groupId: g1, db: b.db), key)
         XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: a.account, db: a.db), ["token-of-bruno-phone-0000"])
         XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: b.account, db: b.db), ["token-of-ana-phone-000000"])
+    }
+
+    func testAChangeAlertsTheOtherMembersPhonesOnlyWithTheSentence() throws {
+        a.pushToken = "token-of-ana-phone-000000"
+        b.pushToken = "token-of-bruno-phone-0000"
+        _ = try sharedGroup()
+        try b.sync(g1)
+        try a.sync(g1)
+        try b.sync(g1)
+        XCTAssertEqual(a.noticeSpy.registered.last, g1, "the owner keeps the group on the relay")
+        XCTAssertTrue(b.noticeSpy.registered.isEmpty, "a member never registers")
+        b.noticeSpy.sent.removeAll()
+
+        let id = try b.addTransaction("Pharmacy", group: g1, maker: b.account)
+        try b.sync(g1)
+
+        let sent = try XCTUnwrap(b.noticeSpy.sent.last)
+        XCTAssertEqual(sent.tokens, ["token-of-ana-phone-000000"], "never the maker's own phone")
+        XCTAssertTrue(sent.rows.contains(key(id)))
+        let body = try XCTUnwrap(sent.notices.first?.body)
+        XCTAssertTrue(body.contains("Pharmacy"), body)
+        XCTAssertTrue(body.contains("Bruno"), body)
+    }
+
+    func testNoNoticeWithoutTheKeyOrOtherPhones() throws {
+        _ = try sharedGroup()
+        b.noticeSpy.sent.removeAll()
+        _ = try b.addTransaction("Pharmacy", group: g1, maker: b.account)
+        try b.sync(g1)
+        XCTAssertTrue(b.noticeSpy.sent.isEmpty, "Ana's phone gave no push address")
+    }
+
+    func testTheOutgoingRunTellsAddedEditedAndDeletedApart() {
+        let key = SyncRowKey(table: "transactions", id: "t1")
+        let row = SyncRowState(values: ["title": .text("Rent"), "amount": .int(100)])
+        func kind(_ fields: [String], _ state: SyncRowState) -> GroupActivityNotifier.Kind? {
+            let change = SyncChange(table: "transactions", id: "t1",
+                                    values: Dictionary(uniqueKeysWithValues: fields.map { ($0, state.values[$0] ?? .null) }),
+                                    clocks: [:], schema: 1)
+            let run = GroupNoticeOutgoing.run(groupId: "G", sent: [change], me: "me") { _ in state }
+            return GroupActivityNotifier.kind(before: run.before[key] ?? nil, after: run.after[key])
+        }
+        XCTAssertEqual(kind(["title", "amount"], row), .added)
+        XCTAssertEqual(kind(["amount"], row), .edited)
+        var deleted = row
+        deleted.values[syncDeletedField] = .bool(true)
+        XCTAssertEqual(kind([syncDeletedField], deleted), .deleted)
     }
 
     func testAPhoneThatLeftTheMemberRowLosesItsAddress() throws {

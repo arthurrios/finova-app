@@ -1,0 +1,193 @@
+//
+//  GroupNoticeSender.swift
+//  Finova
+//
+//  The maker's side of end-to-end encrypted group notices ("bank style", functions/notice.js).
+//  After this phone sends changes to a family group, it writes the notice text itself (the same
+//  sentences the other phones would write), seals it in a `GroupNoticeBox`, and asks our function
+//  to alert the OTHER members' phones. Their Notification Service Extension opens the box.
+//
+//  - Never this login's phones: only the other members' push addresses go in the call.
+//  - No sign-in token: App Check proves the call comes from this app; our server sees no uid.
+//  - Owner's phone: puts the group on the relay once (join proof hash + owner proof hash). The owner
+//    secret is random and stays in this login's iCloud Keychain.
+//  - Fire and forget on its own queue: a failure only means the others get the notice at their next
+//    pull (their own local notice), as before.
+//
+
+import CryptoKit
+import FirebaseAppCheck
+import FirebaseCore
+import Foundation
+
+protocol GroupNoticeSending: AnyObject {
+    /// This login sent `rows` to the group; `notices` are the sentences about them.
+    func send(groupId: String, notices: [GroupActivityNotice], rows: Set<SyncRowKey>, noticeKey: Data, tokens: [String])
+    /// Owner's phone: the group's relay entry for this key (sent once per key).
+    func registerOwner(groupId: String, noticeKey: Data)
+}
+
+final class NoGroupNoticeSender: GroupNoticeSending {
+    func send(groupId: String, notices: [GroupActivityNotice], rows: Set<SyncRowKey>, noticeKey: Data, tokens: [String]) {}
+    func registerOwner(groupId: String, noticeKey: Data) {}
+}
+
+enum GroupNoticeOutgoing {
+    /// The run as the other phones will see it: each sent row with its state now, and before it the
+    /// same row without the fields this run sent (empty = a new row). The maker is this login, and
+    /// `account` is empty so the notifier does not skip "my own" changes.
+    static func run(groupId: String, sent: [SyncChange], me: String,
+                    row: (SyncRowKey) -> SyncRowState?) -> GroupRunChanges {
+        var keys = Set<SyncRowKey>()
+        var fields: [SyncRowKey: Set<String>] = [:]
+        for change in sent {
+            let key = SyncRowKey(table: change.table, id: change.id)
+            keys.insert(key)
+            fields[key, default: []].formUnion(change.values.keys)
+        }
+        var run = GroupRunChanges(groupId: groupId, account: "", changed: keys,
+                                  makers: Dictionary(uniqueKeysWithValues: keys.map { ($0, me) }), wasFirstPull: false)
+        for key in keys {
+            guard let after = row(key) else { continue }
+            run.after[key] = after
+            var before = after
+            for field in fields[key] ?? [] {
+                before.values.removeValue(forKey: field)
+                before.clocks.removeValue(forKey: field)
+            }
+            let previous: SyncRowState? = before.values.isEmpty ? nil : before
+            run.before[key] = .some(previous)
+        }
+        return run
+    }
+
+    /// One box content per notice. The row keys ride on the first one: the receiving app skips its
+    /// own notice for them.
+    static func contents(groupId: String, notices: [GroupActivityNotice], rows: Set<SyncRowKey>,
+                         makeId: () -> String = { UUID().uuidString }) -> [GroupNoticeContent] {
+        let rowKeys = rows.map { "\($0.table)|\($0.id)" }.sorted()
+        return notices.enumerated().map { index, notice in
+            GroupNoticeContent(g: groupId, id: makeId(), b: notice.body, d: notice.details,
+                               r: index == 0 ? rowKeys : [])
+        }
+    }
+}
+
+final class GroupNoticeSender: GroupNoticeSending {
+    static let shared = GroupNoticeSender()
+
+    private let queue = DispatchQueue(label: "nituva.group-notices", qos: .utility)
+    private let session: URLSession
+    private let defaults: UserDefaults
+    private let ownerSecrets = OwnerSecretStore()
+
+    init(session: URLSession = .shared, defaults: UserDefaults = .standard) {
+        self.session = session
+        self.defaults = defaults
+    }
+
+    func send(groupId: String, notices: [GroupActivityNotice], rows: Set<SyncRowKey>, noticeKey: Data, tokens: [String]) {
+        guard !notices.isEmpty, !tokens.isEmpty else { return }
+        let joinSecret = GroupNoticeBox.joinSecret(noticeKey: noticeKey)
+        for content in GroupNoticeOutgoing.contents(groupId: groupId, notices: notices, rows: rows) {
+            guard let box = try? GroupNoticeBox.seal(content, noticeKey: noticeKey) else {
+                logWarning("[Notices] Box not sealed")
+                continue
+            }
+            call("groupNotice", ["groupId": groupId, "joinSecret": joinSecret, "box": box,
+                                 "tokens": Array(tokens.prefix(40))]) { ok in
+                if ok { logInfo("[Notices] \(groupId.prefix(8)): sent to \(min(tokens.count, 40)) phone(s)") }
+            }
+        }
+    }
+
+    func registerOwner(groupId: String, noticeKey: Data) {
+        queue.async {
+            let joinHash = GroupNoticeBox.sha256Hex(GroupNoticeBox.joinSecret(noticeKey: noticeKey))
+            let stampKey = "groups.notice.registered.\(groupId)"
+            guard self.defaults.string(forKey: stampKey) != joinHash,
+                  let ownerSecret = self.ownerSecrets.secret(groupId: groupId) else { return }
+            self.call("registerNoticeGroup", ["groupId": groupId, "joinHash": joinHash,
+                                              "ownerHash": GroupNoticeBox.sha256Hex(ownerSecret)]) { ok in
+                if ok { self.defaults.set(joinHash, forKey: stampKey) }
+            }
+        }
+    }
+
+    // MARK: - Calls
+
+    private func endpoint(_ name: String) -> URL? {
+        guard let project = FirebaseApp.app()?.options.projectID else { return nil }
+        return URL(string: "https://\(GroupWakeRelay.region)-\(project).cloudfunctions.net/\(name)")
+    }
+
+    /// A callable function over HTTPS with the App Check token and NO sign-in token.
+    private func call(_ name: String, _ data: [String: Any], done: @escaping (Bool) -> Void) {
+        queue.async {
+            guard FirebaseApp.app() != nil, let url = self.endpoint(name) else { done(false); return }
+            AppCheck.appCheck().token(forcingRefresh: false) { token, error in
+                guard let token, error == nil else {
+                    logWarning("[Notices] \(name): no App Check token")
+                    done(false)
+                    return
+                }
+                var request = URLRequest(url: url)
+                request.httpMethod = "POST"
+                request.timeoutInterval = 20
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.setValue(token.token, forHTTPHeaderField: "X-Firebase-AppCheck")
+                request.httpBody = try? JSONSerialization.data(withJSONObject: ["data": data])
+                self.session.dataTask(with: request) { _, response, error in
+                    let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    if error != nil || code != 200 {
+                        logWarning("[Notices] \(name) answered \(code)")
+                        done(false)
+                        return
+                    }
+                    done(true)
+                }.resume()
+            }
+        }
+    }
+}
+
+/// The owner's random secret per group, in this login's iCloud Keychain (its other phones get it).
+final class OwnerSecretStore {
+    private let service = "com.arthurrios.finova.noticeowner"
+
+    /// The secret (64 hex), made on first use.
+    func secret(groupId: String) -> String? {
+        if let saved = load(groupId) { return saved }
+        let made = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }.map { String(format: "%02x", $0) }.joined()
+        let add: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                  kSecAttrService as String: service, kSecAttrAccount as String: groupId,
+                                  kSecAttrSynchronizable as String: kCFBooleanTrue as Any,
+                                  kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+                                  kSecValueData as String: Data(made.utf8)]
+        let status = SecItemAdd(add as CFDictionary, nil)
+        if status == errSecDuplicateItem { return load(groupId) }
+        return status == errSecSuccess ? made : nil
+    }
+
+    private func load(_ groupId: String) -> String? {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrService as String: service, kSecAttrAccount as String: groupId,
+                                    kSecAttrSynchronizable as String: kCFBooleanTrue as Any,
+                                    kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}
+
+/// App Attest on a real phone; the debug provider on the simulator (its token is registered in the
+/// Firebase console by hand).
+final class NituvaAppCheckFactory: NSObject, AppCheckProviderFactory {
+    func createProvider(with app: FirebaseApp) -> AppCheckProvider? {
+        #if targetEnvironment(simulator)
+        return AppCheckDebugProvider(app: app)
+        #else
+        return AppAttestProvider(app: app)
+        #endif
+    }
+}
