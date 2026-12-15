@@ -92,6 +92,8 @@ final class GroupCloudKitService {
     private let defaults: UserDefaults
     /// Drive groups go to `GroupDriveService` (same rules, Google Drive instead of iCloud).
     private let drive: () -> GroupDriveService
+    /// The relay of encrypted group notices: a deleted group's entry goes.
+    let notices: GroupNoticeSending
     private let lock = NSLock()
     private var pendingShare: CKShare.Metadata?
 
@@ -99,8 +101,10 @@ final class GroupCloudKitService {
          backup: ((String) -> Bool)? = nil,
          runGroup: ((GroupZoneTarget, String) throws -> SyncRunReport)? = nil,
          defaults: UserDefaults = .standard,
-         drive: (() -> GroupDriveService)? = nil) {
+         drive: (() -> GroupDriveService)? = nil,
+         notices: GroupNoticeSending = GroupSyncController.defaultNoticeSender) {
         self.db = db
+        self.notices = notices
         self.drive = drive ?? { .shared }
         self.backend = backend
         self.defaults = defaults
@@ -292,6 +296,7 @@ final class GroupCloudKitService {
         guard target.ownedHere else { throw GroupServiceError.notAllowed(.onlyOwner) }
         guard backup("pre-group-delete") else { throw GroupServiceError.backupFailed }
         try backend.deleteZone(target.zoneID)
+        notices.deleteOwner(groupId: groupId)
         try GroupLocalStore.removeGroupLocally(groupId: groupId, account: account, db: db,
                                                backup: { _ in true }, reason: "delete")
         changed()
@@ -472,6 +477,7 @@ final class GroupCloudKitService {
         let held = GroupLocalStore.zone(groupId: exit.groupId, account: account, db: db) != nil
         if exit.deletes {
             try backend.deleteZone(target.zoneID)
+            notices.deleteOwner(groupId: exit.groupId)
         } else {
             if held, GroupSpaceStore.load(groupId: exit.groupId, db: db) != nil {
                 _ = try runGroup(target, account)

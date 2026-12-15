@@ -81,6 +81,13 @@ final class GroupSyncController {
         #endif
         return GroupWakeRelay.shared
     }()
+    /// The relay of encrypted group notices (none in the groups demo).
+    static let defaultNoticeSender: GroupNoticeSending = {
+        #if DEBUG || DEMO
+        if GroupsDemo.isOn { return NoGroupNoticeSender() }
+        #endif
+        return GroupNoticeSender.shared
+    }()
     static let shared: GroupSyncController = {
         #if DEBUG || DEMO
         let controller = GroupsDemo.isOn ? GroupSyncController(makeCloud: GroupsDemo.cloud(for:))
@@ -89,11 +96,7 @@ final class GroupSyncController {
         let controller = GroupSyncController(relay: defaultRelay)
         #endif
         controller.onChanges = { GroupActivityNotifier.shared.handle($0) }
-        #if DEBUG || DEMO
-        if !GroupsDemo.isOn { controller.noticeSender = GroupNoticeSender.shared }
-        #else
-        controller.noticeSender = GroupNoticeSender.shared
-        #endif
+        controller.noticeSender = defaultNoticeSender
         controller.onDriveSent = { controller.relay.groupChanged($0) }
         controller.onGroupRemoved = {
             GroupActivityNotifier.shared.groupGone(groupId: $0, name: $1, ownerUid: $2, account: $3)
@@ -421,6 +424,8 @@ final class GroupSyncController {
         // its push address on its own member row (`GroupNoticeData`). Not on the iCloud bridge.
         if store.firstPullDone, !bridge {
             if target.ownedHere, GroupNoticeData.ensureNoticeKey(groupId: groupId, db: db) { restamped = true }
+            // A member left or was removed: a new key, so their copy of the old one stops working.
+            if target.ownedHere, GroupNoticeData.rotateIfMemberLeft(groupId: groupId, db: db) { restamped = true }
             if let token = pushToken(), GroupNoticeData.setMyToken(token, groupId: groupId, uid: account,
                                                                    deviceId: db.syncDeviceId, db: db) {
                 restamped = true

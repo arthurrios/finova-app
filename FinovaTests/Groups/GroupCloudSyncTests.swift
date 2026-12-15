@@ -153,10 +153,16 @@ final class GroupCloudSyncTests: XCTestCase {
         struct Sent { let groupId: String; let notices: [GroupActivityNotice]; let rows: Set<SyncRowKey>; let tokens: [String] }
         var sent: [Sent] = []
         var registered: [String] = []
+        var registeredKeys: [Data] = []
+        var deleted: [String] = []
         func send(groupId: String, notices: [GroupActivityNotice], rows: Set<SyncRowKey>, noticeKey: Data, tokens: [String]) {
             sent.append(Sent(groupId: groupId, notices: notices, rows: rows, tokens: tokens))
         }
-        func registerOwner(groupId: String, noticeKey: Data) { registered.append(groupId) }
+        func registerOwner(groupId: String, noticeKey: Data) {
+            registered.append(groupId)
+            registeredKeys.append(noticeKey)
+        }
+        func deleteOwner(groupId: String) { deleted.append(groupId) }
     }
 
     private var a: Device!
@@ -576,7 +582,7 @@ final class GroupCloudSyncTests: XCTestCase {
     private func service(_ device: Device, _ backend: FakeGroupBackend, _ defaults: UserDefaults) -> GroupCloudKitService {
         GroupCloudKitService(db: device.db, backend: backend, backup: { _ in true },
                              runGroup: { [unowned device] in try device.controller.run($0, account: $1) },
-                             defaults: defaults)
+                             defaults: defaults, notices: device.noticeSpy)
     }
 
     /// A owns g1 and B has joined it; both phones hold it in full.
@@ -696,6 +702,44 @@ final class GroupCloudSyncTests: XCTestCase {
         var deleted = row
         deleted.values[syncDeletedField] = .bool(true)
         XCTAssertEqual(kind([syncDeletedField], deleted), .deleted)
+    }
+
+    func testRemovingAMemberMakesANewNoticeKeyForTheOthersAndTheRelay() throws {
+        _ = try sharedGroup()
+        try a.sync(g1)
+        try b.sync(g1)
+        let old = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: a.db))
+        try a.sync(g1)
+        XCTAssertEqual(GroupNoticeData.noticeKey(groupId: g1, db: a.db), old, "no new key without a change of members")
+
+        try service(a, FakeGroupBackend("_ana"), exitDefaults())
+            .removeMember(groupId: g1, memberUid: b.account, account: a.account)
+
+        let new = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: a.db))
+        XCTAssertNotEqual(new, old, "Bruno's copy of the old key stops working")
+        XCTAssertEqual(a.noticeSpy.registeredKeys.last, new, "the relay gets the new join proof")
+        try a.sync(g1)
+        XCTAssertEqual(GroupNoticeData.noticeKey(groupId: g1, db: a.db), new, "one new key, not one per run")
+    }
+
+    func testAMemberWhoLeavesByThemselfGetsANewKeyMadeByTheOwner() throws {
+        _ = try sharedGroup()
+        try a.sync(g1)
+        try b.sync(g1)
+        let old = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: a.db))
+
+        try service(b, FakeGroupBackend("_bruno"), exitDefaults()).leave(groupId: g1, account: b.account)
+        try a.sync(g1)
+
+        let new = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: a.db))
+        XCTAssertNotEqual(new, old)
+        XCTAssertEqual(a.noticeSpy.registeredKeys.last, new)
+    }
+
+    func testDeletingTheGroupRemovesItFromTheNoticeRelay() throws {
+        _ = try sharedGroup()
+        try service(a, FakeGroupBackend("_ana"), exitDefaults()).deleteGroup(groupId: g1, account: a.account)
+        XCTAssertEqual(a.noticeSpy.deleted, [g1])
     }
 
     func testAPhoneThatLeftTheMemberRowLosesItsAddress() throws {

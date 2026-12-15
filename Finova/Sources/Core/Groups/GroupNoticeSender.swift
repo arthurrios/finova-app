@@ -23,13 +23,17 @@ import Foundation
 protocol GroupNoticeSending: AnyObject {
     /// This login sent `rows` to the group; `notices` are the sentences about them.
     func send(groupId: String, notices: [GroupActivityNotice], rows: Set<SyncRowKey>, noticeKey: Data, tokens: [String])
-    /// Owner's phone: the group's relay entry for this key (sent once per key).
+    /// Owner's phone: the group's relay entry for this key (sent once per key; a new key replaces
+    /// the old join proof).
     func registerOwner(groupId: String, noticeKey: Data)
+    /// Owner's phone: the group was deleted, so its relay entry goes.
+    func deleteOwner(groupId: String)
 }
 
 final class NoGroupNoticeSender: GroupNoticeSending {
     func send(groupId: String, notices: [GroupActivityNotice], rows: Set<SyncRowKey>, noticeKey: Data, tokens: [String]) {}
     func registerOwner(groupId: String, noticeKey: Data) {}
+    func deleteOwner(groupId: String) {}
 }
 
 enum GroupNoticeOutgoing {
@@ -112,6 +116,16 @@ final class GroupNoticeSender: GroupNoticeSending {
         }
     }
 
+    func deleteOwner(groupId: String) {
+        queue.async {
+            let stampKey = "groups.notice.registered.\(groupId)"
+            guard let ownerSecret = self.ownerSecrets.existing(groupId: groupId) else { return }
+            self.call("deleteNoticeGroup", ["groupId": groupId, "ownerSecret": ownerSecret]) { ok in
+                if ok { self.defaults.removeObject(forKey: stampKey) }
+            }
+        }
+    }
+
     // MARK: - Calls
 
     private func endpoint(_ name: String) -> URL? {
@@ -162,6 +176,9 @@ final class OwnerSecretStore {
         if status == errSecDuplicateItem { return load(groupId) }
         return status == errSecSuccess ? made : nil
     }
+
+    /// The secret if this login made one (a group never put on the relay has none).
+    func existing(groupId: String) -> String? { load(groupId) }
 
     private func load(_ groupId: String) -> String? {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,

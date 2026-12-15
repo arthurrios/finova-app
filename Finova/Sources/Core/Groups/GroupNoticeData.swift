@@ -37,6 +37,55 @@ enum GroupNoticeData {
                                [key.base64EncodedString(), groupId]) && db.lastChangeCount > 0
     }
 
+    // MARK: - New key when someone leaves
+
+    private static func membersStateKey(_ groupId: String) -> String { "notice_members:\(groupId)" }
+
+    /// The uids of the group's active members (removed and deleted rows are out).
+    static func activeMemberUids(groupId: String, db: DBHelper) -> Set<String> {
+        Set(db.queryRows("""
+            SELECT uid FROM FamilyGroupMembers WHERE shared_group_id = ? AND is_deleted = 0 AND is_removed = 0;
+            """, [groupId]).compactMap { $0["uid"] as? String })
+    }
+
+    /// Owner's phone: when a member who could read the current notice key is no longer active
+    /// (removed by the owner, or left by themself), makes a new key. The relay then gets the new
+    /// join proof (`GroupNoticeSending.registerOwner`), so the old key's proof stops working there.
+    /// This phone remembers, in the database, which members were active with which key. True when
+    /// the key changed now.
+    @discardableResult
+    static func rotateIfMemberLeft(groupId: String, db: DBHelper,
+                                   random: () -> Data = { SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }) -> Bool {
+        guard let key = noticeKey(groupId: groupId, db: db) else { return false }
+        let active = activeMemberUids(groupId: groupId, db: db)
+        let stateKey = membersStateKey(groupId)
+        let saved = (db.queryRows("SELECT value FROM SyncState WHERE key = ?;", [stateKey]).first?["value"] as? String)
+            .flatMap { try? JSONDecoder().decode(KeyMembers.self, from: Data($0.utf8)) }
+        let tag = GroupNoticeBox.sha256Hex(key.base64EncodedString())
+        var rotated = false
+        var record = KeyMembers(key: tag, uids: active.sorted())
+        if let saved, saved.key == tag, !Set(saved.uids).isSubset(of: active) {
+            let fresh = random()
+            if fresh.count == 32, db.runStatement("UPDATE FamilyGroups SET notice_key = ? WHERE uuid = ?;",
+                                                   [fresh.base64EncodedString(), groupId]) {
+                record = KeyMembers(key: GroupNoticeBox.sha256Hex(fresh.base64EncodedString()), uids: active.sorted())
+                rotated = true
+                logInfo("[Notices] \(groupId.prefix(8)): new notice key, a member left")
+            }
+        }
+        // A key that changed elsewhere (this login's other phone) or new members: remember as is.
+        if record != saved, let json = try? JSONEncoder().encode(record), let text = String(data: json, encoding: .utf8) {
+            db.runStatement("INSERT OR REPLACE INTO SyncState (key, value) VALUES (?, ?);", [stateKey, text])
+        }
+        return rotated
+    }
+
+    private struct KeyMembers: Codable, Equatable {
+        /// SHA-256 of the key (base64), never the key.
+        let key: String
+        let uids: [String]
+    }
+
     // MARK: - Push addresses
 
     private static let pushTokenKey = "groups.notice.pushToken"
