@@ -142,7 +142,6 @@ private fun PaywallDialog(feature: PaidFeature, onClose: () -> Unit) {
     LaunchedEffect(plan.tier) { if (startedFree && plan.tier?.hasPlusFeatures == true) onClose() }
 
     val alreadyPlus = plan.isFounder || plan.tier?.hasPlusFeatures == true
-    val limits = entitlements.freeLimits
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         PaywallContent(
@@ -150,7 +149,6 @@ private fun PaywallDialog(feature: PaidFeature, onClose: () -> Unit) {
             isFounder = plan.isFounder,
             alreadyPlus = alreadyPlus,
             hasPaidPlan = plan.tier?.hasPlusFeatures == true,
-            limits = limits,
             options = options,
             selected = selected,
             busy = busy,
@@ -183,7 +181,6 @@ internal fun PaywallContent(
     isFounder: Boolean,
     alreadyPlus: Boolean,
     hasPaidPlan: Boolean,
-    limits: com.arthurrios.finova.domain.purchases.FreeLimits,
     options: List<PaywallOption>?,
     selected: PaywallOption?,
     busy: Boolean,
@@ -207,7 +204,7 @@ internal fun PaywallContent(
                 .padding(top = Spacing.S10),
         ) {
             Text(stringResource(R.string.paywall_title_plus), style = FinovaType.TitleLG, color = FinovaColors.Gray700, modifier = Modifier.semantics { heading() })
-            reasonText(feature, limits)?.let { Text(it, style = FinovaType.TextSM, color = FinovaColors.Gray600) }
+            reasonText(feature)?.let { Text(it, style = FinovaType.TextSM, color = FinovaColors.Gray600) }
             when {
                 isFounder -> Text(stringResource(R.string.paywall_status_founder), style = FinovaType.TextSMBold, color = FinovaColors.AccentText)
                 alreadyPlus -> Text(stringResource(R.string.paywall_status_plus), style = FinovaType.TextSMBold, color = FinovaColors.AccentText)
@@ -253,10 +250,10 @@ internal fun PaywallContent(
 }
 
 @Composable
-private fun reasonText(feature: PaidFeature, limits: com.arthurrios.finova.domain.purchases.FreeLimits): String? = when (feature) {
-    PaidFeature.EXTRA_WALLET -> stringResource(R.string.paywall_reason_wallet, limits.extraWallets)
-    PaidFeature.PDF_IMPORT -> stringResource(R.string.paywall_reason_pdf, limits.pdfImportsPerMonth)
-    PaidFeature.CUSTOM_CATEGORY -> stringResource(R.string.paywall_reason_categories, limits.customCategories)
+private fun reasonText(feature: PaidFeature): String? = when (feature) {
+    PaidFeature.EXTRA_WALLET -> stringResource(R.string.paywall_reason_wallet)
+    PaidFeature.PDF_IMPORT -> stringResource(R.string.paywall_reason_pdf)
+    PaidFeature.CUSTOM_CATEGORY -> stringResource(R.string.paywall_reason_categories)
     PaidFeature.ALL_CURRENCY_BUDGETS -> stringResource(R.string.paywall_reason_budgets)
     PaidFeature.CLOUD_SYNC -> stringResource(R.string.paywall_reason_sync)
     PaidFeature.FAMILY_GROUP -> stringResource(R.string.paywall_reason_family)

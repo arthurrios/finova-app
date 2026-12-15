@@ -91,23 +91,27 @@ product names (localized per storefront) and in app strings. "Nituva Plus" is th
 | Everything in 1.7 (1a above) | ✅ | ✅ | ✅ |
 | Ads | yes (current 2 native slots) | **none** | none |
 | Main BRL account | ✅ | ✅ | ✅ |
-| Extra wallets (USD etc.) | 1 extra wallet | unlimited | unlimited |
+| Extra wallets (USD etc.) | — (main BRL account only) | unlimited | unlimited |
 | FX income (1.7 feature) | ✅ | ✅ | ✅ |
-| Custom categories | up to 5 own categories (defaults always free) | unlimited | unlimited |
-| PDF statement import | 1 import per month (try it) | unlimited, many files at once | unlimited |
+| Custom categories | — (built-in categories only, always free) | unlimited | unlimited |
+| PDF statement import | — | unlimited, many files at once | unlimited |
 | Budgets tab | ✅ main currency | ✅ + all-currencies view | ✅ |
 | Cloud sync (2.0) | — (local only; restore from an old cloud copy always works, see 5f) | ✅ one person, own devices, iPhone ⇄ Android | ✅ |
 | Family group / shared budget | — (can join a group as a member, see 2b) | — (same) | ✅ owner + up to 5 members |
 
 Why these lines:
+- **Update 2026-12-15 (Arthur):** extra wallets, own categories and PDF import are **Plus only**.
+  Free gets none of them and stays exactly like 1.7, with ads. This replaces the old Free counts
+  (1 extra wallet, 5 own categories, 1 PDF import a month). The Remote Config keys
+  `free_extra_wallets`, `free_custom_categories`, `free_pdf_imports_per_month` stay as an unused
+  knob (in-app default 0; none is set in the live template).
 - **Ads → off in Plus.** This is the clearest value, and `docs/ads-plan.md` already says
   "No 'remove ads' purchase yet (could come with Pro later)". The ad-free switch already exists
   (`AdsManager` + `ads_disabled_uids`). Plus just becomes one more reason to skip ads.
-- **Wallets:** a second currency is for a smaller group (people paid in USD). Giving one extra
-  wallet free lets them see the value. Unlimited is Plus.
-- **PDF import:** big time saver, and costly to keep working (bank layouts change). One free
-  import a month shows the value. Never block undo of an import already done.
-- **Custom categories:** defaults stay free. A small free number keeps Free usable.
+- **Wallets:** a second currency is for a smaller group (people paid in USD). Plus only.
+- **PDF import:** big time saver, and costly to keep working (bank layouts change). Plus only.
+  Never block undo of an import already done.
+- **Custom categories:** the built-in categories stay free. Own categories are Plus only.
 - **Cloud sync (in 2.0, Plus):** it costs Arthur nothing in servers (iCloud/Drive are the user's
   storage), but it is the feature people pay for in every competitor. It is in Plus, not Family,
   so one person can back up their own data (Arthur's pick). Founders get it too. Keep a manual
@@ -395,9 +399,9 @@ Function could link purchases to the Firebase UID. Out of scope now.)
 
 ### 5f. When a subscription lapses (never lock data)
 - All data stays. Read, edit, delete and export always work.
-- Wallets beyond the free count: still visible and editable; adding a new one is blocked.
-- Custom categories beyond 5: keep working on old and new transactions; creating more is blocked.
-- PDF import: past imports stay; undo still works; new imports fall to the free count.
+- Extra wallets made on Plus: still visible and editable; adding a new one is blocked.
+- Own categories made on Plus: keep working on old and new transactions; creating more is blocked.
+- PDF import: past imports stay; undo still works; a new import shows the paywall.
 - Cloud sync: stops sending and receiving; local data stays; a banner says sync is paused and
   how to turn it back on. Never delete the cloud copy on lapse (see `sync-safety-invariants`).
 - **Restore is never paywalled:** a lapsed or Free user on a new phone can still do a one-time
@@ -426,9 +430,9 @@ Function could link purchases to the Firebase UID. Out of scope now.)
 
 ### A/B test or not
 No A/B test at launch. The user base is too small for a significant result. Instead:
-- Put prices and limits in Remote Config only where the stores allow (limits like "free PDF
-  imports per month" and "free categories" can be Remote Config; prices cannot — they live in the
-  stores).
+- Put prices and limits in Remote Config only where the stores allow (the free counts for PDF
+  imports, categories and wallets can be Remote Config, default 0; prices cannot — they live in
+  the stores).
 - Revisit after 60 days with the numbers below.
 
 ### What to measure (Firebase Analytics events, no personal data)

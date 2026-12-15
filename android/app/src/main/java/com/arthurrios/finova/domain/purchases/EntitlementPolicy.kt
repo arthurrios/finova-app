@@ -37,10 +37,15 @@ enum class PaidFeature(val source: String) {
 }
 
 /** The free amounts. Remote Config can change them (`free_*` keys); these are the in-app defaults. */
+/**
+ * What Free may make of the Plus features. All 0: extra wallets, own categories and PDF import are
+ * Plus only (Arthur, 2026-12-15); Free stays like 1.7, with ads. Remote Config can still open a
+ * small free count later. Data made while on Plus always stays usable.
+ */
 data class FreeLimits(
-    val extraWallets: Int = 1,
-    val customCategories: Int = 5,
-    val pdfImportsPerMonth: Int = 1,
+    val extraWallets: Int = 0,
+    val customCategories: Int = 0,
+    val pdfImportsPerMonth: Int = 0,
 )
 
 /** One Play purchase, as the gateway read it. */

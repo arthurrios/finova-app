@@ -35458,13 +35458,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The free plan has %d custom categories. Nituva Plus has no limit."
+            "value": "Your own categories are part of Nituva Plus. The built-in categories stay free."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O plano grátis tem %d categorias próprias. O Nituva Plus não tem limite."
+            "value": "Categorias próprias fazem parte do Nituva Plus. As categorias padrão continuam grátis."
           }
         }
       }
@@ -35494,13 +35494,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The free plan has %d PDF import each month. Nituva Plus has no limit."
+            "value": "PDF statement import is part of Nituva Plus."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O plano grátis tem %d importação de PDF por mês. O Nituva Plus não tem limite."
+            "value": "A importação de faturas em PDF faz parte do Nituva Plus."
           }
         }
       }
@@ -35530,13 +35530,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The free plan has %d extra wallet. Nituva Plus has no limit."
+            "value": "Wallets in other currencies are part of Nituva Plus."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O plano grátis tem %d carteira extra. O Nituva Plus não tem limite."
+            "value": "Carteiras em outras moedas fazem parte do Nituva Plus."
           }
         }
       }

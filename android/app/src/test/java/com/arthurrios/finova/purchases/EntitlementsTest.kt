@@ -73,16 +73,22 @@ class EntitlementsTest {
     @Test fun freeLimitsAndPaywallRequest() {
         val e = make()
         runBlocking { e.refreshStore() }
-        assertTrue(e.canCreateWallet(0))
-        assertFalse(e.requirePlus(PaidFeature.EXTRA_WALLET, e.canCreateWallet(1)))
+        assertFalse(e.canCreateWallet(0))
+        assertFalse(e.canCreateCategory(0))
+        assertFalse(e.canStartPdfImport())
+        assertFalse(e.requirePlus(PaidFeature.EXTRA_WALLET, e.canCreateWallet(0)))
         assertEquals(PaidFeature.EXTRA_WALLET, e.paywallRequest.value)
         e.paywallClosed()
         assertNull(e.paywallRequest.value)
     }
 
-    @Test fun pdfImportCountsPerMonth() {
+    @Test fun aRemoteFreeCountStillWorksAndPdfImportCountsPerMonth() {
+        // The knob stays: Remote Config may open a small free count later. Nothing sets it today.
         val e = make()
         runBlocking { e.refreshStore() }
+        assertFalse(e.canStartPdfImport())
+        e.applyRemote(Entitlements.Remote(freePdfImportsPerMonth = 1, freeExtraWallets = 1))
+        assertTrue(e.canCreateWallet(0)); assertFalse(e.canCreateWallet(1))
         assertTrue(e.canStartPdfImport())
         e.recordPdfImport()
         assertFalse(e.canStartPdfImport())

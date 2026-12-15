@@ -46,10 +46,13 @@ enum PaidFeature: String, CaseIterable {
 }
 
 /// The free amounts. Remote Config can change them (`free_*` keys); these are the in-app defaults.
+/// What Free may make of the Plus features. All 0: extra wallets, own categories and PDF import are
+/// Plus only (Arthur, 2026-12-15); Free stays like 1.7, with ads. Remote Config can still open a
+/// small free count later. Data made while on Plus always stays usable.
 struct FreeLimits: Equatable {
-    var extraWallets = 1
-    var customCategories = 5
-    var pdfImportsPerMonth = 1
+    var extraWallets = 0
+    var customCategories = 0
+    var pdfImportsPerMonth = 0
 }
 
 /// One store entitlement, already verified. Built from a StoreKit `Transaction` (or a test double).
