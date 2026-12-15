@@ -7,6 +7,7 @@
 
 import Foundation
 import os
+import CloudKit
 
 /// Centralized logging system for performance optimization
 enum LogLevel: Int, CaseIterable {
@@ -41,6 +42,18 @@ class Logger {
     #endif
   }
 
+  /// Public in the system log: only the error's domain and code (for a CKError also its partial
+  /// errors' codes), never its text. Enough to tell "cloudkit.share not in Production" (code 15,
+  /// serverRejectedRequest) from an iCloud account problem (code 9, notAuthenticated).
+  static func errorCode(_ context: String, _ error: Error) {
+    let ns = error as NSError
+    var codes = "\(ns.domain)/\(ns.code)"
+    if let partial = ns.userInfo[CKPartialErrorsByItemIDKey] as? [AnyHashable: Error] {
+      codes += " partial " + Set(partial.values.map { "\(($0 as NSError).code)" }).sorted().joined(separator: ",")
+    }
+    system.error("\(context, privacy: .public) \(codes, privacy: .public)")
+  }
+
   func log(
     _ message: String, level: LogLevel = .info, file: String = #file, function: String = #function,
     line: Int = #line
@@ -54,14 +67,16 @@ class Logger {
       print(logMessage)
     #else
       // Release: print() goes nowhere on a phone, so warnings and errors also go to the unified log
-      // (Console.app, filter "Nituva"). Errors are public so a generic alert can be read there;
-      // warnings stay private (shown as <private> without a logging profile).
+      // (Console.app, filter "Nituva"). Only the place in the code is public; the message can hold
+      // record names, ids or row values, so it stays private (<private> without a logging profile).
+      // `Logger.errorCode` adds a public error domain and code where an alert needs one.
       if level.rawValue >= LogLevel.warning.rawValue {
         print(logMessage)
+        let place = "\(fileName):\(line) \(function)"
         if level == .error {
-          Self.system.error("\(logMessage, privacy: .public)")
+          Self.system.error("\(place, privacy: .public): \(message, privacy: .private)")
         } else {
-          Self.system.warning("\(logMessage, privacy: .private)")
+          Self.system.warning("\(place, privacy: .public): \(message, privacy: .private)")
         }
       }
     #endif

@@ -64,6 +64,7 @@ enum GroupsUI {
 
     static func showError(_ error: Error, from presenter: UIViewController) {
         logError("[Groups] Screen action failed: \(error)")
+        Logger.errorCode("[Groups] Screen action failed:", error)
         #if DEBUG || SYNCTEST
         // Test builds keep the last screen error where a test can copy it off the phone.
         if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
