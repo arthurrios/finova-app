@@ -173,8 +173,6 @@ final class NotificationHistoryManager {
   /// (its summary already lists it).
   static func historyBody(for content: UNNotificationContent) -> String? {
     if content.userInfo[GroupActivityNotifier.detailKey] as? Bool == true { return nil }
-    // The generic CloudKit group alert: the app's detailed notice is the one kept.
-    if GroupPushAlert.isGroupAlert(userInfo: content.userInfo) { return nil }
     guard let details = content.userInfo[GroupActivityNotifier.detailsKey] as? [String], !details.isEmpty else {
       return content.body
     }

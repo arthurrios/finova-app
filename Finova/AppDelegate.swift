@@ -303,12 +303,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-    // The generic CloudKit group alert while the app is open: the app pulls at once and shows
-    // its own detailed notice, so this one stays hidden.
-    if GroupPushAlert.isGroupAlert(userInfo: notification.request.content.userInfo) {
-      completionHandler([])
-      return
-    }
     // Track notification in history
     NotificationHistoryManager.shared.handleDeliveredLocalNotification(notification)
 
@@ -334,15 +328,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     let notificationId = notification.request.identifier
     NotificationHistoryManager.shared.markAsRead(id: notificationId)
 
-    // A family group notice (the app's own, or the generic CloudKit alert): open that group,
-    // pull the groups at once, and show "Syncing…" until the pull ends.
-    if GroupPushAlert.isGroupTap(userInfo: userInfo) {
+    // A family group activity notice: open that group (switch the active space to it), pull the
+    // groups at once, and show "Syncing…" until the pull ends.
+    if let groupId = userInfo[GroupActivityNotifier.groupIdKey] as? String {
       DispatchQueue.main.async {
-        let account = ActiveSpace.shared.currentAccount
-        let memberGroups = SpaceSwitcherViewController.rows(account: account).compactMap(\.space.groupId)
-        if let groupId = GroupPushAlert.groupToOpen(userInfo: userInfo, memberGroups: memberGroups) {
-          ActiveSpace.shared.switchTo(.group(groupId))
-        }
+        ActiveSpace.shared.switchTo(.group(groupId))
         SyncController.shared.syncGroupsFromAlertTap()
       }
       completionHandler()

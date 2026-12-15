@@ -34641,24 +34641,6 @@
         }
       }
     },
-    "groups.push.alert.body": {
-      "comment": "Generic push alert (CloudKit) when someone changed a family group. No names or amounts: it goes through Apple as it is.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Someone updated your family group."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alguém atualizou seu grupo familiar."
-          }
-        }
-      }
-    },
     "groups.role.owner": {
       "extractionState": "manual",
       "localizations": {

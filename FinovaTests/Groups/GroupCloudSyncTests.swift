@@ -9,7 +9,6 @@
 //
 
 import CloudKit
-import UserNotifications
 import XCTest
 @testable import Finova
 
@@ -67,10 +66,7 @@ private final class FakeGroupBackend: GroupCloudBackend {
     func accept(_ metadata: CKShare.Metadata) throws {}
     func sharedZoneIDs() throws -> [CKRecordZone.ID] { shared }
     func ownGroupZoneIDs() throws -> [CKRecordZone.ID] { owned }
-    func ensureSharedSubscription() throws { sharedSubscriptionCalls += 1 }
-    var sharedSubscriptionCalls = 0
-    var ownerSubscriptionZones: [[CKRecordZone.ID]] = []
-    func ensureOwnedZoneSubscriptions(_ zoneIDs: [CKRecordZone.ID]) throws { ownerSubscriptionZones.append(zoneIDs) }
+    func ensureSharedSubscription() throws {}
     var container: CKContainer { fatalError("not used in tests") }
 }
 
@@ -533,59 +529,9 @@ final class GroupCloudSyncTests: XCTestCase {
 
     func testSharedDatabasePushIsRecognized() {
         XCTAssertFalse(GroupSyncController.isSharedDatabasePush([:]))
-        XCTAssertFalse(GroupSyncController.isGroupPush([:]))
-        XCTAssertFalse(GroupSyncController.isGroupPush(["aps": ["content-available": 1]]))
     }
 
-    // MARK: - Visible group push (GroupPushAlert)
-
-    func testTheOwnerSavesOneAlertSubscriptionPerOwnedICloudZoneOnly() throws {
-        let z1 = StampedZone()
-        let z2 = StampedZone()
-        _ = makeGroup(g1)
-        _ = makeGroup(g2)
-        a.reach(g1, z1, owner: nil)
-        a.reach(g2, z2, owner: "_bia")
-        let backend = FakeGroupBackend("_ana")
-        backend.owned = [CKRecordZone.ID(zoneName: "Group-\(g1)", ownerName: CKCurrentUserDefaultName)]
-        backend.shared = [CKRecordZone.ID(zoneName: "Group-\(g2)", ownerName: "_bia")]
-        let controller = GroupSyncController(
-            db: a.db, backend: backend, backup: { _ in true }, cloudIdentity: { "_ana" }, driveBackend: nil,
-            makeCloud: { [unowned self] target in StampedZoneView(self.a.zones[target.groupId]!, saver: "_ana") })
-        controller.runAll(account: a.account)
-
-        XCTAssertEqual(backend.sharedSubscriptionCalls, 1)
-        XCTAssertEqual(backend.ownerSubscriptionZones.flatMap { $0 }.map(\.zoneName), ["Group-\(g1)"],
-                       "only the zone this login owns; the joined one is covered by the shared database push")
-    }
-
-    func testOwnedICloudZonesSkipJoinedAndDriveGroups() {
-        let own = GroupZoneTarget(groupId: g1, zoneOwner: CKCurrentUserDefaultName)
-        let joined = GroupZoneTarget(groupId: g2, zoneOwner: "_bia")
-        let drive = GroupZoneTarget.drive(groupId: "g3", folderId: "f", ownerCloudId: nil)
-        XCTAssertEqual(GroupSyncController.ownedICloudZones([own, joined, drive]), [own.zoneID])
-    }
-
-    func testTheGroupAlertIsGenericAndStillWakesTheApp() {
-        let info = GroupPushAlert.notificationInfo()
-        XCTAssertEqual(info.alertLocalizationKey, "groups.push.alert.body")
-        XCTAssertNil(info.alertBody, "no names, titles or amounts go through Apple")
-        XCTAssertNil(info.titleLocalizationKey)
-        XCTAssertEqual(info.soundName, "default")
-        XCTAssertTrue(info.shouldSendContentAvailable)
-        XCTAssertNotEqual(GroupPushAlert.memberSubscriptionId, GroupPushAlert.legacyMemberSubscriptionId,
-                          "a new id, so phones with the old silent subscription save the alert one")
-        let text = NSLocalizedString(GroupPushAlert.bodyKey, comment: "")
-        XCTAssertNotEqual(text, GroupPushAlert.bodyKey, "the key has a text in the app")
-    }
-
-    func testATappedNoticeOpensItsGroup() {
-        let own = ["groupId": "G1"]
-        XCTAssertTrue(GroupPushAlert.isGroupTap(userInfo: own))
-        XCTAssertEqual(GroupPushAlert.groupToOpen(userInfo: own, memberGroups: ["G1", "G2"]), "G1")
-        XCTAssertFalse(GroupPushAlert.isGroupTap(userInfo: ["transactionId": 4]), "a bill reminder is not a group tap")
-        XCTAssertNil(GroupPushAlert.groupToOpen(userInfo: ["transactionId": 4], memberGroups: ["G1"]))
-    }
+    // MARK: - Tapping a group notice
 
     func testTheTapPillSaysSyncedUnlessAGroupFailedInThatPull() {
         let start = Date()
@@ -596,19 +542,6 @@ final class GroupCloudSyncTests: XCTestCase {
                        "an old error from an earlier pull does not count")
         XCTAssertEqual(SyncController.groupTapToast(statuses: ["a": ok, "c": failedNow], since: start), .failed)
         XCTAssertEqual(SyncController.groupTapToast(statuses: [:], since: start), .synced)
-    }
-
-    func testOnlyGroupSubscriptionsCountAsGroupAlerts() {
-        XCTAssertTrue(GroupPushAlert.isGroupSubscription(GroupPushAlert.memberSubscriptionId))
-        XCTAssertTrue(GroupPushAlert.isGroupSubscription(GroupPushAlert.legacyMemberSubscriptionId))
-        XCTAssertTrue(GroupPushAlert.isGroupSubscription(GroupPushAlert.ownerSubscriptionId(zoneName: "Group-x")))
-        XCTAssertFalse(GroupPushAlert.isGroupSubscription("nituva-private-changes"))
-        XCTAssertFalse(GroupPushAlert.isGroupSubscription(nil))
-        XCTAssertFalse(GroupPushAlert.isGroupAlert(userInfo: ["groupId": "g1"]), "the app's own notice is not removed")
-        let content = UNMutableNotificationContent()
-        content.body = "Ana added Groceries"
-        content.userInfo = ["groupId": "g1"]
-        XCTAssertEqual(NotificationHistoryManager.historyBody(for: content), "Ana added Groceries")
     }
 
     // MARK: - Account delete

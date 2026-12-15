@@ -28,11 +28,8 @@ protocol GroupCloudBackend: AnyObject {
     func sharedZoneIDs() throws -> [CKRecordZone.ID]
     /// `Group-*` zones in the private database (groups this user owns).
     func ownGroupZoneIDs() throws -> [CKRecordZone.ID]
-    /// A push (alert + content-available) when anything in the shared database changes (members'
-    /// devices). `GroupPushAlert`.
+    /// A silent push when anything in the shared database changes (members' devices).
     func ensureSharedSubscription() throws
-    /// Owner: the same push for each owned group zone in the private database. `GroupPushAlert`.
-    func ensureOwnedZoneSubscriptions(_ zoneIDs: [CKRecordZone.ID]) throws
     var container: CKContainer { get }
     /// Owner: adds an iCloud user (by their record name in the sync container) to the zone-wide
     /// share of an owned group zone, read-only or read-write. Moving a Drive group to iCloud.
@@ -46,8 +43,6 @@ protocol GroupCloudBackend: AnyObject {
 }
 
 extension GroupCloudBackend {
-    func ensureOwnedZoneSubscriptions(_ zoneIDs: [CKRecordZone.ID]) throws {}
-
     func addShareParticipant(userRecordName: String, readOnly: Bool, zoneID: CKRecordZone.ID) throws {
         throw GroupServiceError.noShare
     }
@@ -111,13 +106,12 @@ enum GroupCloudWait {
 }
 
 final class CloudKitGroupBackend: GroupCloudBackend, @unchecked Sendable {
+    static let sharedSubscriptionId = "nituva-group-changes"
     /// Made on first use: creating a container is not free, and most launches never touch groups.
     lazy var container = CKContainer(identifier: SyncCloudRecordFormat.containerId)
     private let lock = NSLock()
     private var cachedUserRecordName: String?
     private var subscribed = false
-    /// Owned group zones whose zone subscription was saved in this process.
-    private var subscribedZones: Set<String> = []
 
     private func database(_ scope: CKDatabase.Scope) -> CKDatabase {
         scope == .shared ? container.sharedCloudDatabase : container.privateCloudDatabase
@@ -219,37 +213,12 @@ final class CloudKitGroupBackend: GroupCloudBackend, @unchecked Sendable {
 
     func ensureSharedSubscription() throws {
         guard !lock.withLock({ subscribed }) else { return }
-        let subscription = CKDatabaseSubscription(subscriptionID: GroupPushAlert.memberSubscriptionId)
-        subscription.notificationInfo = GroupPushAlert.notificationInfo()
+        let subscription = CKDatabaseSubscription(subscriptionID: Self.sharedSubscriptionId)
+        let info = CKSubscription.NotificationInfo()
+        info.shouldSendContentAvailable = true
+        subscription.notificationInfo = info
         let db = container.sharedCloudDatabase
-        // The old silent one goes in the same call; "not there" for it is fine.
-        let result = try GroupCloudWait.run {
-            try await db.modifySubscriptions(saving: [subscription],
-                                             deleting: [GroupPushAlert.legacyMemberSubscriptionId])
-        }
-        if case .failure(let error)? = result.saveResults[GroupPushAlert.memberSubscriptionId] { throw error }
+        _ = try GroupCloudWait.run { try await db.modifySubscriptions(saving: [subscription], deleting: []) }
         lock.withLock { subscribed = true }
-    }
-
-    func ensureOwnedZoneSubscriptions(_ zoneIDs: [CKRecordZone.ID]) throws {
-        let missing = lock.withLock { zoneIDs.filter { !subscribedZones.contains($0.zoneName) } }
-        guard !missing.isEmpty else { return }
-        let subscriptions = missing.map { zoneID -> CKRecordZoneSubscription in
-            let subscription = CKRecordZoneSubscription(
-                zoneID: zoneID, subscriptionID: GroupPushAlert.ownerSubscriptionId(zoneName: zoneID.zoneName))
-            subscription.notificationInfo = GroupPushAlert.notificationInfo()
-            return subscription
-        }
-        let db = container.privateCloudDatabase
-        let result = try GroupCloudWait.run { try await db.modifySubscriptions(saving: subscriptions, deleting: []) }
-        var firstError: Error?
-        for zoneID in missing {
-            switch result.saveResults[GroupPushAlert.ownerSubscriptionId(zoneName: zoneID.zoneName)] {
-            case .success?: lock.withLock { _ = subscribedZones.insert(zoneID.zoneName) }
-            case .failure(let error)?: firstError = firstError ?? error
-            case nil: break
-            }
-        }
-        if let firstError { throw firstError }
     }
 }

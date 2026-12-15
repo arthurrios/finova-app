@@ -283,8 +283,8 @@ final class SyncController {
             self.inPushRun = true
             defer { self.inPushRun = false }
             guard self.isEnabled || self.groupsRunAlone else { return }
-            // A family group changed (a joined group, or an owned group zone): only the groups run.
-            if GroupSyncController.isGroupPush(userInfo), self.sessionOpen || self.mayRunWithoutScreen,
+            // A group this login joined changed (shared database): only the groups run.
+            if GroupSyncController.isSharedDatabasePush(userInfo), self.sessionOpen || self.mayRunWithoutScreen,
                let account = self.syncAccount() {
                 self.runGroupsForPush(account: account, refreshList: true, completion: completion)
                 return
