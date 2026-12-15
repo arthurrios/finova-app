@@ -97,6 +97,7 @@ final class GroupSyncController {
         controller.onDriveSent = { controller.relay.groupChanged($0) }
         controller.onGroupRemoved = {
             GroupActivityNotifier.shared.groupGone(groupId: $0, name: $1, ownerUid: $2, account: $3)
+            GroupNoticeShared.removeKey(groupId: $0)
         }
         return controller
     }()
@@ -512,6 +513,8 @@ final class GroupSyncController {
     private func sendNotices(groupId: String, account: String, target: GroupZoneTarget,
                              guarded: GroupGuardedCloud, store: SyncLocalStore) {
         guard let key = GroupNoticeData.noticeKey(groupId: groupId, db: db) else { return }
+        // The extension opens boxes with it (this build's App Group keychain; none in Demo or tests).
+        if db === DBHelper.shared { GroupNoticeShared.saveKey(key, groupId: groupId) }
         if target.ownedHere { noticeSender.registerOwner(groupId: groupId, noticeKey: key) }
         guard !guarded.sent.isEmpty, let group = GroupSpaceStore.load(groupId: groupId, db: db) else { return }
         let mine = GroupNoticeData.myTokens(groupId: groupId, me: account, db: db)

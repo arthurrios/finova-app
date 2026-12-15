@@ -61,7 +61,10 @@ final class GroupActivityNotifierTests: XCTestCase {
         let defaults: UserDefaults
         let suiteName: String
         var zone: ActivityZone?
-        lazy var notifier = GroupActivityNotifier(db: db, poster: poster, defaults: defaults)
+        /// Rows the encrypted notice extension already showed on this phone.
+        var shownRows: Set<String> = []
+        lazy var notifier = GroupActivityNotifier(db: db, poster: poster, defaults: defaults,
+                                                  shownRows: { [unowned self] in self.shownRows })
         lazy var controller: GroupSyncController = {
             let controller = GroupSyncController(
                 db: db, backend: nil, backup: { _ in true }, cloudIdentity: { [cloudId] in cloudId },
@@ -183,6 +186,30 @@ final class GroupActivityNotifierTests: XCTestCase {
         XCTAssertEqual(notice.body, "groups.activity.transaction.added".localized("Bruno", "Groceries", amount50, "Casa"))
         XCTAssertFalse(notice.body.contains("groups.activity"), "the key resolves to text")
         for part in ["Bruno", "Groceries", amount50, "Casa"] { XCTAssertTrue(notice.body.contains(part), part) }
+    }
+
+    func testRowsTheEncryptedNoticeShowedGiveNoSecondNotice() throws {
+        try startGroup()
+        let shown = try b.addTransaction("Groceries", group: g1)
+        let other = try b.addTransaction("Pharmacy", group: g1)
+        try b.sync(g1)
+        a.shownRows = ["transactions|\(shown)"]
+        try a.sync(g1)
+
+        XCTAssertEqual(a.poster.posted.count, 1)
+        let notice = try XCTUnwrap(a.poster.posted.first)
+        XCTAssertTrue(notice.body.contains("Pharmacy"), notice.body)
+        XCTAssertFalse(notice.body.contains("Groceries"), "already shown by the extension")
+        XCTAssertEqual(notice.rows, ["transactions|\(other)"], "the extension can remove this one later")
+    }
+
+    func testAllRowsShownGivesNoNotice() throws {
+        try startGroup()
+        let shown = try b.addTransaction("Groceries", group: g1)
+        try b.sync(g1)
+        a.shownRows = ["transactions|\(shown)"]
+        try a.sync(g1)
+        XCTAssertTrue(a.poster.posted.isEmpty)
     }
 
     func testAMembersWalletExpenseTellsTheOthers() throws {

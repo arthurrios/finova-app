@@ -56,3 +56,25 @@ final class GroupNoticeBoxTests: XCTestCase {
         XCTAssertThrowsError(try GroupNoticeBox.open("abc", noticeKey: key))
     }
 }
+
+final class GroupNoticeSharedTests: XCTestCase {
+    func testShownNoticesAreKeptForThreeDaysAndCapped() {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("notices-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        GroupNoticeShared.recordShown(id: "n1", rows: ["transactions|a"], file: file, now: now)
+        GroupNoticeShared.recordShown(id: "n2", rows: ["transactions|b", "wallets|c"], file: file, now: now)
+        XCTAssertEqual(GroupNoticeShared.shownRows(file: file, now: now), ["transactions|a", "transactions|b", "wallets|c"])
+        XCTAssertEqual(GroupNoticeShared.shownRows(file: file, now: now.addingTimeInterval(GroupNoticeShared.shownMemory)), [],
+                       "forgotten after three days")
+        for i in 0..<(GroupNoticeShared.shownLimit + 5) {
+            GroupNoticeShared.recordShown(id: "x\(i)", rows: ["r|\(i)"], file: file, now: now)
+        }
+        XCTAssertEqual(GroupNoticeShared.shown(file: file, now: now).count, GroupNoticeShared.shownLimit)
+    }
+
+    func testNoFileMeansNothingShown() {
+        XCTAssertEqual(GroupNoticeShared.shownRows(file: nil), [])
+        GroupNoticeShared.recordShown(id: "n", rows: ["a|b"], file: nil)
+    }
+}

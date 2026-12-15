@@ -35,6 +35,9 @@ struct GroupActivityNotice: Equatable {
     /// For a summary: one sentence per change. The lock screen shows each one under the summary
     /// (same thread), and the in-app list shows them as a sublist.
     var details: [String] = []
+    /// Row keys ("table|id") the notice is about. The encrypted notice extension removes this
+    /// notice when it shows the maker's own notice for the same rows (no duplicate).
+    var rows: [String] = []
 }
 
 /// Shows notices. A fake in tests.
@@ -56,13 +59,14 @@ final class UserNotificationGroupActivityPoster: GroupActivityPosting {
                     requests.append(Self.request(groupId: notice.groupId, body: sentence, detail: true, details: []))
                 }
                 requests.append(Self.request(groupId: notice.groupId, body: notice.body, detail: false,
-                                             details: notice.details))
+                                             details: notice.details, rows: notice.rows))
             }
             Self.add(requests, to: center)
         }
     }
 
-    private static func request(groupId: String, body: String, detail: Bool, details: [String]) -> UNNotificationRequest {
+    private static func request(groupId: String, body: String, detail: Bool, details: [String],
+                                rows: [String] = []) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.body = body
         content.sound = detail ? nil : .default
@@ -74,6 +78,7 @@ final class UserNotificationGroupActivityPoster: GroupActivityPosting {
                                    "type": GroupActivityNotifier.categoryIdentifier]
         if detail { info[GroupActivityNotifier.detailKey] = true }
         if !details.isEmpty { info[GroupActivityNotifier.detailsKey] = details }
+        if !rows.isEmpty { info[GroupActivityNotifier.rowsKey] = rows }
         content.userInfo = info
         return UNNotificationRequest(
             identifier: "\(GroupActivityNotifier.identifierPrefix)\(groupId).\(UUID().uuidString)",
@@ -99,6 +104,8 @@ final class GroupActivityNotifier {
     static let detailKey = "groupDetail"
     /// userInfo: the summary's lines, for the in-app sublist.
     static let detailsKey = "groupDetails"
+    /// userInfo: the row keys of a notice (`GroupActivityNotice.rows`).
+    static let rowsKey = "groupRows"
     /// At most this many line notices on the lock screen per summary; the in-app sublist has all.
     static let maxDetailNotices = 10
 
@@ -107,12 +114,16 @@ final class GroupActivityNotifier {
     private let db: DBHelper
     private let poster: GroupActivityPosting
     private let defaults: UserDefaults
+    /// Row keys the encrypted notice extension already showed (`GroupNoticeShared`).
+    private let shownRows: () -> Set<String>
 
     init(db: DBHelper = .shared, poster: GroupActivityPosting = UserNotificationGroupActivityPoster(),
-         defaults: UserDefaults = .standard) {
+         defaults: UserDefaults = .standard,
+         shownRows: @escaping () -> Set<String> = { GroupNoticeShared.shownRows(file: GroupNoticeShared.defaultFile) }) {
         self.db = db
         self.poster = poster
         self.defaults = defaults
+        self.shownRows = shownRows
     }
 
     // MARK: - Switch (per group, per login, local only)
@@ -140,10 +151,26 @@ final class GroupActivityNotifier {
         guard !run.wasFirstPull, !run.changed.isEmpty,
               Self.isEnabled(groupId: run.groupId, account: run.account, defaults: defaults),
               let group = GroupSpaceStore.load(groupId: run.groupId, db: db) else { return }
-        let notices = Self.notices(for: run, group: group, lookup: Self.lookup(db))
+        let run = Self.withoutShown(run, shown: shownRows())
+        guard !run.changed.isEmpty else { return }
+        var notices = Self.notices(for: run, group: group, lookup: Self.lookup(db))
         guard !notices.isEmpty else { return }
+        let rows = run.changed.map { "\($0.table)|\($0.id)" }.sorted()
+        for index in notices.indices { notices[index].rows = rows }
         logInfo("[Groups] \(run.groupId.prefix(8)): \(notices.count) activity notice(s)")
         poster.post(notices)
+    }
+
+    /// The run without the rows the maker's encrypted notice already showed on this phone.
+    static func withoutShown(_ run: GroupRunChanges, shown: Set<String>) -> GroupRunChanges {
+        guard !shown.isEmpty else { return run }
+        let keep = run.changed.filter { !shown.contains("\($0.table)|\($0.id)") }
+        guard keep.count != run.changed.count else { return run }
+        var trimmed = GroupRunChanges(groupId: run.groupId, account: run.account, changed: keep,
+                                      makers: run.makers.filter { keep.contains($0.key) }, wasFirstPull: run.wasFirstPull)
+        trimmed.before = run.before.filter { keep.contains($0.key) }
+        trimmed.after = run.after.filter { keep.contains($0.key) }
+        return trimmed
     }
 
     /// The group left this phone: the owner deleted it (also with their account) or removed this
