@@ -1,0 +1,58 @@
+//
+//  GroupNoticeBoxTests.swift
+//  FinovaTests
+//
+
+import CryptoKit
+@testable import Finova
+import XCTest
+
+final class GroupNoticeBoxTests: XCTestCase {
+    private let key = Data((0..<32).map { UInt8($0) })
+
+    func testABoxOpensWithItsKeyOnly() throws {
+        let content = GroupNoticeContent(g: "G1", id: "n1", b: "Ana added Groceries, R$ 50,00 in Casa",
+                                         d: [], r: ["transactions|t1"])
+        let box = try GroupNoticeBox.seal(content, noticeKey: key)
+        XCTAssertEqual(try GroupNoticeBox.open(box, noticeKey: key), content)
+        let other = Data(repeating: 9, count: 32)
+        XCTAssertThrowsError(try GroupNoticeBox.open(box, noticeKey: other))
+    }
+
+    func testEveryBoxHasTheSameLengthAsTheServerExpects() throws {
+        let short = try GroupNoticeBox.seal(GroupNoticeContent(g: "G", id: "1", b: "x"), noticeKey: key)
+        let long = try GroupNoticeBox.seal(GroupNoticeContent(g: "G", id: "1", b: String(repeating: "y", count: 900),
+                                                              d: Array(repeating: "line", count: 50)), noticeKey: key)
+        XCTAssertEqual(short.count, 2088, "functions/notice.js BOX_LENGTH")
+        XCTAssertEqual(long.count, 2088)
+        XCTAssertNotEqual(short, try GroupNoticeBox.seal(GroupNoticeContent(g: "G", id: "1", b: "x"), noticeKey: key),
+                          "a new nonce each time")
+    }
+
+    func testTooMuchTextDropsLinesFirstThenCutsTheBody() throws {
+        let lines = (1...80).map { "Ana added item number \($0), R$ 1.000,00 in Casa" }
+        let content = GroupNoticeContent(g: "G1", id: "n1", b: "Ana changed 80 items in Casa", d: lines)
+        let opened = try GroupNoticeBox.open(GroupNoticeBox.seal(content, noticeKey: key), noticeKey: key)
+        XCTAssertEqual(opened.b, content.b, "the summary stays whole")
+        XCTAssertLessThan(opened.d.count, 80)
+        XCTAssertEqual(opened.d, Array(lines.prefix(opened.d.count)), "the first lines stay, in order")
+
+        let huge = GroupNoticeContent(g: "G1", id: "n1", b: String(repeating: "é", count: 3000))
+        let cut = try GroupNoticeBox.open(GroupNoticeBox.seal(huge, noticeKey: key), noticeKey: key)
+        XCTAssertFalse(cut.b.isEmpty)
+        XCTAssertLessThan(cut.b.count, 3000)
+    }
+
+    func testTheJoinSecretMatchesTheServer() {
+        // functions/relay.js joinSecretFor: HMAC-SHA256(key, "wake-join") as lowercase hex.
+        let expected = Data(HMAC<SHA256>.authenticationCode(for: Data("wake-join".utf8), using: SymmetricKey(data: key)))
+            .map { String(format: "%02x", $0) }.joined()
+        XCTAssertEqual(GroupNoticeBox.joinSecret(noticeKey: key), expected)
+        XCTAssertEqual(GroupNoticeBox.sha256Hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    }
+
+    func testAWrongSizeKeyOrABoxOfAnotherLengthIsRefused() {
+        XCTAssertThrowsError(try GroupNoticeBox.seal(GroupNoticeContent(g: "G", id: "1", b: "x"), noticeKey: Data(count: 16)))
+        XCTAssertThrowsError(try GroupNoticeBox.open("abc", noticeKey: key))
+    }
+}
