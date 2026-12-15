@@ -199,6 +199,20 @@ function makeRelay(deps) {
     await store.putGroup(groupId, {...group, members, ownerUid});
   }
 
+  /**
+   * Deletes a group: its other members' phones get one last wake-up (they pull, find the folder
+   * gone and remove their copy), then the doc and every device entry go.
+   * @param {string} groupId group
+   * @param {string} byUid the owner who deletes it; that owner's phones are not woken
+   * @return {Promise<number>} phones woken
+   */
+  async function removeGroup(groupId, byUid) {
+    const devices = (await store.listGroupDevices(groupId)).filter((d) => d.uid !== byUid);
+    const woken = await sendTo(devices, {type: "group-wake", g: groupId}, () => Promise.resolve());
+    await store.deleteGroup(groupId);
+    return woken;
+  }
+
   return {
     /**
      * Owner's phone, when the Drive group is made.
@@ -354,7 +368,7 @@ function makeRelay(deps) {
       const groupId = checkId(data.groupId, "groupId");
       const group = await memberGroup(groupId, uid);
       if (group.ownerUid !== uid) throw new RelayError("permission-denied", "owner only");
-      await store.deleteGroup(groupId);
+      await removeGroup(groupId, uid);
       return {ok: true};
     },
 
@@ -378,12 +392,19 @@ function makeRelay(deps) {
     },
 
     /**
-     * Firebase Auth account deleted: out of every group (ownership moves), devices gone.
-     * @param {string} uid the caller's Firebase uid
-     * @return {Promise<object>} the answer
+     * Firebase Auth account deleted. Arthur's rule (2026-12-11), the same as iCloud groups: a group
+     * this uid OWNS is deleted (members are woken, then every entry goes). In a group it only
+     * joined, the uid and its devices leave. Its own-account devices go.
+     * @param {string} uid the deleted Firebase uid
+     * @return {Promise<void>}
      */
     async accountDeleted(uid) {
-      for (const groupId of await store.groupsOfUid(uid)) await dropMember(groupId, uid);
+      for (const groupId of await store.groupsOfUid(uid)) {
+        const group = await store.getGroup(groupId);
+        if (!group) continue;
+        if (group.ownerUid === uid) await removeGroup(groupId, uid);
+        else await dropMember(groupId, uid);
+      }
       await store.deleteAccount(uid);
     },
   };

@@ -309,7 +309,7 @@ exports.relayTrailingSend = functions.tasks
     await relay().trailingSend(data);
   });
 
-/** Account deleted: out of every relay group (ownership moves), devices gone. */
+/** Account deleted: groups it owns are deleted (members woken); groups it joined lose it. */
 exports.relayAccountDeleted = functions.auth.user().onDelete(async (user) => {
   await relay().accountDeleted(user.uid);
 });

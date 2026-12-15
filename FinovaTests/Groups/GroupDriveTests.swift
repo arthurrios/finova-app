@@ -545,6 +545,24 @@ final class GroupDriveTests: XCTestCase {
         XCTAssertTrue(ana.relay.calls.contains("delete \(group.id)"))
     }
 
+    func testOwnersAccountDeleteRemovesSharingTrashesTheFolderAndDeletesTheRelayGroup() throws {
+        // Arthur's rule (2026-12-11): the owner's account delete deletes the group, as on iCloud.
+        let (group, _) = try casaWithMembers([bruno, carla])
+        let target = try XCTUnwrap(GroupLocalStore.zone(groupId: group.id, account: ana.account, db: ana.db))
+        let folder = try XCTUnwrap(target.driveFolderId)
+        let exit = GroupExit(groupId: group.id, zoneOwner: target.zoneOwner, deletes: true, cloudUser: "g-ana")
+
+        try ana.service.finish(exit, account: ana.account)
+
+        XCTAssertEqual(drive.folders[folder]?.trashed, true)
+        XCTAssertEqual(drive.folders[folder]?.access, ["g-ana": "owner"], "members' sharing removed first")
+        XCTAssertTrue(ana.relay.calls.contains("delete \(group.id)"))
+        XCTAssertNil(GroupLocalStore.zone(groupId: group.id, account: ana.account, db: ana.db))
+        XCTAssertNil(ana.keys.load(groupId: group.id))
+        try bruno.sync(group.id)
+        XCTAssertEqual(bruno.groupRows(group.id), 0, "a member's phone removes its copy")
+    }
+
     func testASecondPhoneOfTheOwnerFindsTheGroupWithTheSyncedKey() throws {
         let (group, groceries) = try casaWithMembers([])
         // Ana's iPad: same Google account, the key came by iCloud Keychain.

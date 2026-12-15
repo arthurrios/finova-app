@@ -209,15 +209,31 @@ test("owner removes a member; only the owner may; rotate changes the join proof"
   assert.deepStrictEqual((await t.store.getGroup("g1")).members, ["A", "D"]);
 });
 
-test("account delete: ownership moves, devices go, last member deletes the doc", async () => {
+test("owner's account delete deletes the group: members woken once, every entry gone", async () => {
   const t = setup();
   await groupWithMembers(t);
   await t.relay.createRelayGroup("A", {groupId: "solo", joinHash: HASH});
   await t.relay.registerAccountDevice("A", {token: tok("a1")});
   await t.relay.accountDeleted("A");
-  assert.strictEqual((await t.store.getGroup("g1")).ownerUid, "B");
+  assert.strictEqual(await t.store.getGroup("g1"), null, "never handed to a member (Arthur's rule 2026-12-11)");
+  assert.deepStrictEqual(await t.store.listGroupDevices("g1"), []);
   assert.strictEqual(await t.store.getGroup("solo"), null);
   assert.deepStrictEqual(await t.store.listAccountDevices("A"), []);
+  assert.deepStrictEqual(t.sent, [{tokens: [tok("b1")], data: {type: "group-wake", g: "g1"}}],
+    "only the member's phone, so it pulls and finds the folder gone");
+  assert.deepStrictEqual(await t.relay.trailingSend({kind: "group", id: "g1"}), {sent: 0});
+  assert.strictEqual(t.store.groups.has("g1"), false, "the task does not bring the doc back");
+});
+
+test("member's account delete: the group stays with its owner; the member and its phones go", async () => {
+  const t = setup();
+  await groupWithMembers(t);
+  await t.relay.accountDeleted("B");
+  const group = await t.store.getGroup("g1");
+  assert.strictEqual(group.ownerUid, "A");
+  assert.deepStrictEqual(group.members, ["A"]);
+  assert.deepStrictEqual((await t.store.listGroupDevices("g1")).map((d) => d.uid).sort(), ["A", "A"]);
+  assert.deepStrictEqual(t.sent, []);
 });
 
 test("only the owner deletes the group", async () => {
@@ -226,6 +242,7 @@ test("only the owner deletes the group", async () => {
   await assert.rejects(t.relay.deleteRelayGroup("B", {groupId: "g1"}), {code: "permission-denied"});
   await t.relay.deleteRelayGroup("A", {groupId: "g1"});
   assert.strictEqual(await t.store.getGroup("g1"), null);
+  assert.deepStrictEqual(t.sent, [{tokens: [tok("b1")], data: {type: "group-wake", g: "g1"}}], "members woken");
   assert.deepStrictEqual(await t.relay.trailingSend({kind: "group", id: "g1"}), {sent: 0});
   assert.strictEqual(t.store.groups.has("g1"), false, "the task does not bring the doc back");
 });

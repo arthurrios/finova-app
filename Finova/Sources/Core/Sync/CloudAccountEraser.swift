@@ -171,9 +171,11 @@ enum DeletedAccountGuard {
 
 enum OwnedGroupSpaces {
     /// Arthur's rule (2026-12-11). When the OWNER deletes the account, the app warns first and then
-    /// deletes each iCloud group zone it owns (the CKShare goes with it, so members lose access).
+    /// deletes each group it owns: an iCloud zone (the CKShare goes with it) or a Drive folder
+    /// (members' sharing removed, folder trashed, the wake server's entry deleted). The wake server
+    /// does the same on its side when the Firebase account goes (relayAccountDeleted).
     /// A MEMBER's account delete deletes nothing of the group: the member's rows stay, shown as
-    /// "Former member", and the share is left. Groups are iCloud only; there are no Drive groups.
+    /// "Former member", and the share is left.
     /// The plan is made before the account delete (`prepareForAccountDeletion`). Returns nil when
     /// nothing is left to do.
     static func deleteOwnedGroupSpaces(account: String, defaults: UserDefaults = .standard,

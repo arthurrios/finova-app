@@ -295,7 +295,18 @@ final class GroupDriveService {
         let target = exit.target
         let held = GroupLocalStore.zone(groupId: exit.groupId, account: account, db: db) != nil
         if exit.deletes {
-            if let folder = target.driveFolderId { try backend.trashFolder(folder) }
+            // Arthur's rule (2026-12-11): the owner's account delete deletes the group. Sharing
+            // goes first, so members lose access even while the folder sits in the owner's trash.
+            // A share that will not go does not stop the delete: the trashed folder is enough.
+            if let folder = target.driveFolderId {
+                for permission in (try? backend.permissions(folderId: folder)) ?? []
+                where permission.role != "owner" && permission.id != exit.cloudUser {
+                    do { try backend.removePermission(folderId: folder, permissionId: permission.id) } catch {
+                        logWarning("[Groups] Account delete: a member's access to the Drive folder not removed: \(error)")
+                    }
+                }
+                try backend.trashFolder(folder)
+            }
             relay.deleteGroup(exit.groupId)
         } else {
             if held, GroupSpaceStore.load(groupId: exit.groupId, db: db) != nil {
