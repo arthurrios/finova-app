@@ -34075,6 +34075,23 @@
         }
       }
     },
+    "groups.join.error.drive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not join the group. Check your connection and Google Drive, then open the invite again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível entrar no grupo. Confira a conexão e o Google Drive e abra o convite de novo."
+          }
+        }
+      }
+    },
     "groups.join.error.generic": {
       "extractionState": "manual",
       "localizations": {
@@ -37996,6 +38013,42 @@
           "stringUnit": {
             "state": "translated",
             "value": "O grupo fica no seu Google Drive. Depois você convida pessoas pelo e-mail do Google e um link privado."
+          }
+        }
+      }
+    },
+    "groups.invite.drive.unavailable.message": {
+      "comment": "Family groups on Google Drive, while they are off",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Groups on Google Drive are not available yet. This invite cannot be opened."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grupos no Google Drive ainda não estão disponíveis. Este convite não pode ser aberto."
+          }
+        }
+      }
+    },
+    "groups.invite.drive.unavailable.title": {
+      "comment": "Family groups on Google Drive, while they are off",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not available yet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não disponível"
           }
         }
       }

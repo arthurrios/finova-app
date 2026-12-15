@@ -153,6 +153,9 @@ final class GroupJoinViewController: UIViewController {
     private func render(_ state: GroupJoinViewModel.State) {
         switch state {
         case .invited:
+            // Also the state after Cancel on Google's sheet: stop what .joining started.
+            stopProgress()
+            joinButton.stopLoading()
             progressStack.isHidden = true
             joinButton.isHidden = false
             laterButton.isHidden = false

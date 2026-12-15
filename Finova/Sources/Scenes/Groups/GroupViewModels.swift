@@ -59,14 +59,12 @@ enum GroupText {
 extension SyncPlace {
     /// Drive groups need full Google Drive access, a "restricted" scope: until Google verifies
     /// Nituva, users would see "Google hasn't verified this app" and Google stops at 100 users.
-    /// So only test builds offer them (Arthur 2026-12-14). Turn on when Google approves.
-    static var driveGroupsAvailable: Bool {
-        #if DEBUG || SYNCTEST
-        return true
-        #else
-        return false
-        #endif
-    }
+    /// Arthur 2026-12-15: Family is iPhone-only in 2.0, so Drive groups are hidden in EVERY build
+    /// (test builds too). The ONE switch: set to true when Google approves. Nothing else changes:
+    /// Create group then offers Google Drive again, and Drive invite links join again.
+    static let driveGroupsEnabled = false
+
+    static var driveGroupsAvailable: Bool { driveGroupsEnabled }
 }
 
 final class CreateGroupViewModel {
@@ -522,16 +520,23 @@ final class GroupJoinViewModel {
                     let groupId = invite.target.groupId
                     _ = switchTo(.group(groupId))
                     state = .joined(groupId: groupId)
+                case .failure(let error) where GroupsUI.isGoogleSignInCancel(error):
+                    // The user closed Google's sheet: back to the invite, so Join can be tapped again.
+                    state = .invited
                 case .failure(let error):
-                    state = .failed(GroupJoinViewModel.message(for: error))
+                    state = .failed(GroupJoinViewModel.message(for: error, isDrive: invite.target.isDrive))
                 }
             }
         }
     }
 
-    static func message(for error: Error) -> String {
+    /// A Drive group's message never names iCloud (2026-12-15: a member whose Google access was
+    /// taken back was told to check iCloud).
+    static func message(for error: Error, isDrive: Bool = false) -> String {
         if let error = error as? GroupServiceError, case .notSignedIn = error { return "groups.join.error.signIn".localized }
-        return "groups.join.error.generic".localized
+        guard isDrive else { return "groups.join.error.generic".localized }
+        if DriveRESTClient.needsReconnect(error) { return "groups.error.driveAccess".localized }
+        return "groups.join.error.drive".localized
     }
 
     private func startPolling() {
