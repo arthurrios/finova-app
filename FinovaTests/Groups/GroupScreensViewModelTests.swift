@@ -334,7 +334,9 @@ final class GroupScreensViewModelTests: XCTestCase {
         let vm = GroupJoinViewModel(invite: invite(), join: {})
         XCTAssertEqual(vm.title, "groups.join.title".localized("Casa"))
         XCTAssertEqual(vm.subtitle, "groups.join.subtitle".localized("Ana"))
-        XCTAssertEqual(vm.privacyLines.count, 3)
+        XCTAssertEqual(vm.privacyLines.count, 4)
+        XCTAssertEqual(vm.privacyLines[3], "groups.privacy.syncAndAlerts".localized,
+                       "the lawyer's sync + alerts line is on the join screen")
         XCTAssertEqual(vm.privacyLines[2], "groups.join.privacy.icloud".localized("Ana"))
         XCTAssertEqual(vm.state, .invited)
     }

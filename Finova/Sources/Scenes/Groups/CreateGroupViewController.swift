@@ -141,11 +141,18 @@ final class CreateGroupViewController: UIViewController {
         copyNote.textColor = Colors.gray500
         copyNote.numberOfLines = 0
 
+        // Lawyer-approved line (2026-12-15): how group data and alerts travel. Word for word.
+        let privacyNote = UILabel()
+        privacyNote.text = "groups.privacy.syncAndAlerts".localized
+        privacyNote.font = Fonts.textXS.font
+        privacyNote.textColor = Colors.gray500
+        privacyNote.numberOfLines = 0
+
         let iconRow = UIView()
         iconRow.addSubview(iconView)
         let stack = UIStackView(arrangedSubviews: [iconRow, titleLabel, messageLabel, nameCaption, nameField,
                                                    currencyCaption, currencyButton, placeCaption, placeButton,
-                                                   copyRow, copyNote,
+                                                   copyRow, copyNote, privacyNote,
                                                    footnote, gateLabel, createButton])
         stack.axis = .vertical
         stack.alignment = .fill
@@ -159,6 +166,7 @@ final class CreateGroupViewController: UIViewController {
         stack.setCustomSpacing(Metrics.spacing5, after: currencyButton)
         stack.setCustomSpacing(Metrics.spacing5, after: placeButton)
         stack.setCustomSpacing(Metrics.spacing4, after: copyNote)
+        stack.setCustomSpacing(Metrics.spacing4, after: privacyNote)
         stack.setCustomSpacing(Metrics.spacing5, after: footnote)
         stack.setCustomSpacing(Metrics.spacing4, after: gateLabel)
         stack.translatesAutoresizingMaskIntoConstraints = false

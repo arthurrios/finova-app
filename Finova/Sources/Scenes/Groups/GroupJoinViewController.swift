@@ -63,7 +63,7 @@ final class GroupJoinViewController: UIViewController {
 
         privacyStack.axis = .vertical
         privacyStack.spacing = Metrics.spacing4
-        let icons = ["lock.fill", "eye.slash", "icloud"]
+        let icons = ["lock.fill", "eye.slash", "icloud", "bell.badge"]
         for (index, line) in viewModel.privacyLines.enumerated() {
             privacyStack.addArrangedSubview(privacyRow(icon: icons[index % icons.count], text: line))
         }

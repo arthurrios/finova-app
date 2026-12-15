@@ -34080,6 +34080,24 @@
         }
       }
     },
+    "groups.privacy.syncAndAlerts": {
+      "comment": "Lawyer-approved (pt-BR, word for word; do not edit). Shown on the create and join group screens. The English text waits for the lawyer.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In a family group, data syncs through the group's iCloud or Google Drive (even with your personal sync turned off), and alerts pass encrypted through Nituva's server, which cannot read them and does not store them."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em um grupo familiar, os dados sincronizam pelo iCloud ou Google Drive do grupo (mesmo com sua sincronização pessoal desligada), e os alertas passam criptografados pelo servidor do Nituva — que não consegue lê-los nem os armazena."
+          }
+        }
+      }
+    },
     "groups.join.button": {
       "extractionState": "manual",
       "localizations": {
