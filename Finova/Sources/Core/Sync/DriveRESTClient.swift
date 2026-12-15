@@ -178,14 +178,39 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
             }
             completion(.success(user.profile?.email ?? "?"))
         }
-        if let user = GIDSignIn.sharedInstance.currentUser {
-            if user.grantedScopes?.contains(scope) == true {
-                completion(.success(user.profile?.email ?? "?")); return
+        let askGoogle = {
+            if let user = GIDSignIn.sharedInstance.currentUser {
+                user.addScopes([scope], presenting: presenting, completion: finish)
+            } else {
+                GIDSignIn.sharedInstance.signIn(withPresenting: presenting, hint: nil, additionalScopes: [scope], completion: finish)
             }
-            user.addScopes([scope], presenting: presenting, completion: finish)
-        } else {
-            GIDSignIn.sharedInstance.signIn(withPresenting: presenting, hint: nil, additionalScopes: [scope], completion: finish)
         }
+        if let user = GIDSignIn.sharedInstance.currentUser, user.grantedScopes?.contains(scope) == true {
+            completion(.success(user.profile?.email ?? "?")); return
+        }
+        guard scope == groupScope else { askGoogle(); return }
+        // Full Drive access: Nituva's own words first, so the user knows what Google will ask
+        // for and why (Google API Services User Data Policy, limited use).
+        var top = presenting
+        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        top.present(groupConsentAlert(onContinue: askGoogle,
+                                      onCancel: { completion(.failure(googleSheetCancelled)) }), animated: true)
+    }
+
+    /// "Not now" on the consent alert counts as Cancel on Google's sheet (kGIDSignInErrorCodeCanceled):
+    /// every caller already treats that as the user's choice, with no error shown.
+    static let googleSheetCancelled = NSError(domain: "com.google.GIDSignIn", code: -5)
+
+    /// Shown before Google's sheet asks for full Drive access (`drive`), for Drive groups only.
+    /// Personal sync (`drive.appdata`) does not show it.
+    static func groupConsentAlert(onContinue: @escaping () -> Void, onCancel: @escaping () -> Void) -> UIAlertController {
+        let alert = UIAlertController(title: "groups.driveConsent.title".localized,
+                                      message: "groups.driveConsent.message".localized, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "groups.driveConsent.notNow".localized, style: .cancel) { _ in onCancel() })
+        let go = UIAlertAction(title: "groups.driveConsent.continue".localized, style: .default) { _ in onContinue() }
+        alert.addAction(go)
+        alert.preferredAction = go
+        return alert
     }
 
     func accessToken() throws -> String {

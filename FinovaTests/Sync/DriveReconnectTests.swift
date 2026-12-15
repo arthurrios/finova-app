@@ -118,4 +118,38 @@ final class DriveReconnectTests: XCTestCase {
         XCTAssertEqual(GroupsUI.message(for: DriveSyncError.http(401, "")), "groups.error.driveAccess".localized)
         XCTAssertFalse("groups.join.error.drive".localized.contains("iCloud"))
     }
+
+    // MARK: - Consent before full Drive access (lawyer: the text must match the `drive` scope)
+
+    func testFullDriveConsentNamesTheScopeItsPurposeAndItsLimits() {
+        let alert = DriveRESTClient.groupConsentAlert(onContinue: {}, onCancel: {})
+        let title = alert.title ?? ""
+        let message = alert.message ?? ""
+        XCTAssertNotEqual(title, "groups.driveConsent.title", "the key must have a text")
+        XCTAssertNotEqual(message, "groups.driveConsent.message")
+        XCTAssertEqual(DriveRESTClient.groupScope, "https://www.googleapis.com/auth/drive",
+                       "the text names full Drive access: change it if the scope changes")
+        XCTAssertEqual(alert.actions.count, 2)
+        XCTAssertEqual(alert.actions.first?.style, .cancel)
+        XCTAssertEqual(alert.preferredAction?.title, "groups.driveConsent.continue".localized)
+    }
+
+    func testNotNowOnTheConsentCountsAsCancelOnGooglesSheet() {
+        XCTAssertTrue(GroupsUI.isGoogleSignInCancel(DriveRESTClient.googleSheetCancelled),
+                      "no error alert after Not now, like Cancel on Google's sheet")
+    }
+
+    func testBothLanguagesSayWholeDriveWhyGroupOnlyAndWhereDataStays() throws {
+        let bundle = Bundle(for: DriveRESTClient.self)
+        for (language, words) in [("en", ["whole Google Drive", "all the files", "share it with the people you invite",
+                                           "only for the group's files", "does not read your other files", "stays in Google Drive"]),
+                                  ("pt-BR", ["todo o seu Google Drive", "todos os arquivos", "compartilhá-la com as pessoas",
+                                              "só para os arquivos do grupo", "não lê seus outros arquivos", "ficam no Google Drive"])] {
+            let path = try XCTUnwrap(bundle.path(forResource: language, ofType: "lproj"), language)
+            let strings = try XCTUnwrap(Bundle(path: path))
+            let text = strings.localizedString(forKey: "groups.driveConsent.title", value: nil, table: nil)
+                + " " + strings.localizedString(forKey: "groups.driveConsent.message", value: nil, table: nil)
+            for word in words { XCTAssertTrue(text.contains(word), "\(language) misses: \(word)") }
+        }
+    }
 }

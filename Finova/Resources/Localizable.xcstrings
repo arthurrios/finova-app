@@ -34889,6 +34889,78 @@
         }
       }
     },
+    "groups.driveConsent.continue": {
+      "comment": "Drive group consent alert: button that opens Google's permission screen",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar"
+          }
+        }
+      }
+    },
+    "groups.driveConsent.message": {
+      "comment": "Drive group consent alert body. Must match the full Drive scope Google asks for (User Data Policy, limited use)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google's next screen asks to let Nituva see, edit, create and delete all the files in your Google Drive.\n\nWhy: to create the group's folder and share it with the people you invite, or to open a group folder shared with you.\n\nNituva uses this access only for the group's files. It does not read your other files. The group's data stays in Google Drive, not on Nituva's servers."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A próxima tela do Google pede para o Nituva ver, editar, criar e excluir todos os arquivos do seu Google Drive.\n\nPor quê: para criar a pasta do grupo e compartilhá-la com as pessoas que você convidar, ou para abrir a pasta de um grupo compartilhado com você.\n\nO Nituva usa esse acesso só para os arquivos do grupo. Ele não lê seus outros arquivos. Os dados do grupo ficam no Google Drive, não nos servidores do Nituva."
+          }
+        }
+      }
+    },
+    "groups.driveConsent.notNow": {
+      "comment": "Drive group consent alert: button that closes it without asking Google",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not now"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agora não"
+          }
+        }
+      }
+    },
+    "groups.driveConsent.title": {
+      "comment": "Drive group consent alert title, shown before Google asks for full Drive access",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva will ask for access to your whole Google Drive"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Nituva vai pedir acesso a todo o seu Google Drive"
+          }
+        }
+      }
+    },
     "groups.error.backup": {
       "extractionState": "manual",
       "localizations": {
