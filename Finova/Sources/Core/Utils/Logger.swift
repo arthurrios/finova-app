@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import os
 
 /// Centralized logging system for performance optimization
 enum LogLevel: Int, CaseIterable {
@@ -28,6 +29,7 @@ class Logger {
   static let shared = Logger()
 
   private let currentLogLevel: LogLevel
+  private static let system = os.Logger(subsystem: Bundle.main.bundleIdentifier ?? "Nituva", category: "Nituva")
 
   private init() {
     #if DEBUG
@@ -51,9 +53,16 @@ class Logger {
     #if DEBUG
       print(logMessage)
     #else
-      // In production, only log warnings and errors
+      // Release: print() goes nowhere on a phone, so warnings and errors also go to the unified log
+      // (Console.app, filter "Nituva"). Errors are public so a generic alert can be read there;
+      // warnings stay private (shown as <private> without a logging profile).
       if level.rawValue >= LogLevel.warning.rawValue {
         print(logMessage)
+        if level == .error {
+          Self.system.error("\(logMessage, privacy: .public)")
+        } else {
+          Self.system.warning("\(logMessage, privacy: .private)")
+        }
       }
     #endif
   }
