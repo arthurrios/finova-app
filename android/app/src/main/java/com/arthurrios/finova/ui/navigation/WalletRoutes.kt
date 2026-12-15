@@ -84,7 +84,7 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
             onOpenMain = { selectTab(FinovaTab.Home) },
             onOpenWallet = { navController.navigate(Routes.wallet(it)) },
             onNewWallet = {
-                // Subscriptions (2.0): Free has a small number of wallets; Plus has no limit.
+                // Subscriptions (2.0): extra wallets are Plus only.
                 val entitlements = appContext.appContainer.entitlements
                 scope.launch {
                     val open = appContext.appContainer.wallets.wallets(false).size

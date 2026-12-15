@@ -105,13 +105,29 @@ class AppContainer(private val context: Context) {
     }
 
     /** Subscriptions (2.0): the one "may the user do this?" for every screen. See docs/subscription-plan.md. */
+    /** PLUS-UID-FALLBACK is logged once per launch. */
+    @Volatile private var loggedUidFallback = false
+
     val entitlements: com.arthurrios.finova.data.purchases.Entitlements by lazy {
         com.arthurrios.finova.data.purchases.Entitlements(
             gateway = billing,
             store = com.arthurrios.finova.data.purchases.SharedPrefsStore(
                 context.getSharedPreferences("nituva_entitlements", Context.MODE_PRIVATE),
             ),
-            currentUid = { authRepository.currentUser()?.firebaseUid },
+            currentUid = {
+                val uid = authRepository.currentUser()?.firebaseUid
+                // Same check as iOS PLUS-UID-FALLBACK: the app has a saved user but Firebase has none.
+                // Logged once per launch; the uid itself is never logged.
+                if (uid != null && !loggedUidFallback &&
+                    com.google.firebase.FirebaseApp.getApps(context).isNotEmpty() &&
+                    com.google.firebase.auth.FirebaseAuth.getInstance().currentUser == null
+                ) {
+                    loggedUidFallback = true
+                    android.util.Log.w(com.arthurrios.finova.data.purchases.Entitlements.TAG,
+                        "PLUS-UID-FALLBACK: Firebase has no current user; using the saved app user")
+                }
+                uid
+            },
             accountCreatedMillis = {
                 if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) null
                 else com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.metadata?.creationTimestamp

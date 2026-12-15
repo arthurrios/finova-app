@@ -31,9 +31,6 @@ final class Entitlements {
     static let keyFounderCutoff = "founder_cutoff"
     static let keyFounderUids = "founder_uids"
     static let keyFamilyOffer = "family_offer_enabled"
-    static let keyFreeWallets = "free_extra_wallets"
-    static let keyFreeCategories = "free_custom_categories"
-    static let keyFreePDFImports = "free_pdf_imports_per_month"
 
     // MARK: State (guarded by `lock`)
 
@@ -53,6 +50,7 @@ final class Entitlements {
     /// The Founder flags live in the Keychain and, as a second copy, in the app's settings.
     private let founderResolver = FounderResolver(stores: [KeychainFounderStore(), DefaultsFounderStore()])
     private var reloadedForFounder: String?
+    private var loggedUIDFallback = false
     private let defaults = UserDefaults.standard
     private var started = false
     private var authHandle: AuthStateDidChangeListenerHandle?
@@ -229,16 +227,11 @@ final class Entitlements {
             let value = config.configValue(forKey: key)
             return value.source == .remote ? value : nil
         }
-        let defaultsLimits = FreeLimits()
         update {
             $0.paywallEnabled = remote(Self.keyPaywallEnabled)?.boolValue ?? true
             $0.familyOfferEnabled = remote(Self.keyFamilyOffer)?.boolValue ?? false
             $0.founderUids = remote(Self.keyFounderUids)?.stringValue ?? ""
             $0.remoteCutoff = remote(Self.keyFounderCutoff).flatMap { EntitlementPolicy.parseCutoff($0.stringValue) }
-            $0.limits = FreeLimits(
-                extraWallets: remote(Self.keyFreeWallets)?.numberValue.intValue ?? defaultsLimits.extraWallets,
-                customCategories: remote(Self.keyFreeCategories)?.numberValue.intValue ?? defaultsLimits.customCategories,
-                pdfImportsPerMonth: remote(Self.keyFreePDFImports)?.numberValue.intValue ?? defaultsLimits.pdfImportsPerMonth)
         }
         recomputeFounder()
     }
@@ -311,7 +304,15 @@ final class Entitlements {
     /// yet (for example a launch in the background before the first unlock).
     private func currentUID() -> String? {
         guard FirebaseApp.app() != nil else { return nil }
-        return Auth.auth().currentUser?.uid ?? UIDUserDefaultsManager.shared.currentUserUID
+        if let uid = Auth.auth().currentUser?.uid { return uid }
+        guard let saved = UIDUserDefaultsManager.shared.currentUserUID else { return nil }
+        // Keep the login bug visible: once per launch, private text (only the code place is public).
+        lock.lock()
+        let first = !loggedUIDFallback
+        loggedUIDFallback = true
+        lock.unlock()
+        if first { logWarning("[Plus] PLUS-UID-FALLBACK: Firebase has no current user; using the uid saved at sign-in") }
+        return saved
     }
 
     /// The Documents folder is made at install, so its date is the first install on this phone.

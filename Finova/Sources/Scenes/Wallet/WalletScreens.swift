@@ -501,7 +501,7 @@ final class BalancesViewController: WalletScreenViewController {
   @objc private func newWallet() {
     // Family groups: only the owner makes the group's wallets.
     guard GroupLockedAction.ensure(.manageWallets, from: self) else { return }
-    // Subscriptions (2.0): Free has a small number of wallets; Plus has no limit.
+    // Subscriptions (2.0): extra wallets are Plus only.
     let open = WalletService.shared.wallets().count
     guard Entitlements.shared.requirePlus(
       .extraWallet, allowed: Entitlements.shared.canCreateWallet(existing: open), from: self) else { return }
@@ -758,7 +758,7 @@ final class WalletsListViewController: WalletScreenViewController {
   @objc private func newWallet() {
     // Family groups: only the owner makes the group's wallets.
     guard GroupLockedAction.ensure(.manageWallets, from: self) else { return }
-    // Subscriptions (2.0): Free has a small number of wallets; Plus has no limit.
+    // Subscriptions (2.0): extra wallets are Plus only.
     let open = WalletService.shared.wallets().count
     guard Entitlements.shared.requirePlus(
       .extraWallet, allowed: Entitlements.shared.canCreateWallet(existing: open), from: self) else { return }

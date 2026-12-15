@@ -44,9 +44,6 @@ class Entitlements(
         val founderCutoff: String? = null,
         val founderUids: String? = null,
         val familyOfferEnabled: Boolean? = null,
-        val freeExtraWallets: Int? = null,
-        val freeCustomCategories: Int? = null,
-        val freePdfImportsPerMonth: Int? = null,
     )
 
     private var storeTier: CachedTier? = null
@@ -179,7 +176,6 @@ class Entitlements(
     }
 
     private fun computeState(): EntitlementPolicy.State {
-        val defaults = FreeLimits()
         val r = remote
         val uid = currentUid()
         return EntitlementPolicy.State(
@@ -187,11 +183,7 @@ class Entitlements(
             isFounder = founderNow(),
             paywallEnabled = r.paywallEnabled ?: true,
             syncSpacePlusUntilMillis = store.getLong("syncSpaceUntil.${uid ?: "none"}"),
-            limits = FreeLimits(
-                extraWallets = r.freeExtraWallets ?: defaults.extraWallets,
-                customCategories = r.freeCustomCategories ?: defaults.customCategories,
-                pdfImportsPerMonth = r.freePdfImportsPerMonth ?: defaults.pdfImportsPerMonth,
-            ),
+            limits = FreeLimits(),
             nowMillis = clock(),
         )
     }
@@ -217,9 +209,6 @@ class Entitlements(
         const val KEY_FOUNDER_CUTOFF = "founder_cutoff"
         const val KEY_FOUNDER_UIDS = "founder_uids"
         const val KEY_FAMILY_OFFER = "family_offer_enabled"
-        const val KEY_FREE_WALLETS = "free_extra_wallets"
-        const val KEY_FREE_CATEGORIES = "free_custom_categories"
-        const val KEY_FREE_PDF_IMPORTS = "free_pdf_imports_per_month"
     }
 }
 

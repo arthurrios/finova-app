@@ -67,9 +67,9 @@ Prices and decisions: `docs/subscription-plan.md`.
 | `paywall_enabled` | Boolean | `true` | `false` = kill switch: everybody gets Plus (use if purchases break) |
 | `founder_uids` | String | empty | comma list of UIDs that are Founders by hand (support cases) |
 | `family_offer_enabled` | Boolean | `false` | shows the Family tab on the iOS paywall. Turn on only when family groups ship |
-| `free_extra_wallets` | Number | **do not create** (app default `0`) | free extra wallets. Plus only since 2026-12-15 |
-| `free_custom_categories` | Number | **do not create** (app default `0`) | free own categories. Plus only since 2026-12-15 |
-| `free_pdf_imports_per_month` | Number | **do not create** (app default `0`) | free PDF imports a month. Plus only since 2026-12-15 |
+| `free_extra_wallets` | Number | not used: the app does not read it (removed 2026-12-15) | free extra wallets. Plus only since 2026-12-15 |
+| `free_custom_categories` | Number | not used: the app does not read it (removed 2026-12-15) | free own categories. Plus only since 2026-12-15 |
+| `free_pdf_imports_per_month` | Number | not used: the app does not read it (removed 2026-12-15) | free PDF imports a month. Plus only since 2026-12-15 |
 
 ## D. Launch-day checklist
 

@@ -193,7 +193,7 @@ fun ImportHistoryScreen(viewModel: ImportViewModel, onBack: () -> Unit, onStep: 
             FinovaButton(
                 text = stringResource(R.string.import_history_pick_file),
                 onClick = {
-                    // Subscriptions (2.0): Free has a few PDF imports a month; Plus has no limit.
+                    // Subscriptions (2.0): PDF import is Plus only. Undo is never gated.
                     val entitlements = context.appContainer.entitlements
                     if (entitlements.requirePlus(PaidFeature.PDF_IMPORT, entitlements.canStartPdfImport())) picker.launch(PickerTypes)
                 },

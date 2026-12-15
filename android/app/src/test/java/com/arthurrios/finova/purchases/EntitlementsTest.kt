@@ -82,18 +82,15 @@ class EntitlementsTest {
         assertNull(e.paywallRequest.value)
     }
 
-    @Test fun aRemoteFreeCountStillWorksAndPdfImportCountsPerMonth() {
-        // The knob stays: Remote Config may open a small free count later. Nothing sets it today.
+    @Test fun remoteConfigCannotOpenAFreeCount() {
+        // The old free_* keys are not read any more: Free stays at 0 whatever Remote Config holds.
         val e = make()
         runBlocking { e.refreshStore() }
+        e.applyRemote(Entitlements.Remote(paywallEnabled = true))
+        assertEquals(com.arthurrios.finova.domain.purchases.FreeLimits(0, 0, 0), e.freeLimits)
         assertFalse(e.canStartPdfImport())
-        e.applyRemote(Entitlements.Remote(freePdfImportsPerMonth = 1, freeExtraWallets = 1))
-        assertTrue(e.canCreateWallet(0)); assertFalse(e.canCreateWallet(1))
-        assertTrue(e.canStartPdfImport())
         e.recordPdfImport()
         assertFalse(e.canStartPdfImport())
-        now += 40 * day
-        assertTrue(e.canStartPdfImport())
     }
 
     @Test fun founderIsStoredForGood() {

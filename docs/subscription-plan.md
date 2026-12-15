@@ -102,9 +102,9 @@ product names (localized per storefront) and in app strings. "Nituva Plus" is th
 Why these lines:
 - **Update 2026-12-15 (Arthur):** extra wallets, own categories and PDF import are **Plus only**.
   Free gets none of them and stays exactly like 1.7, with ads. This replaces the old Free counts
-  (1 extra wallet, 5 own categories, 1 PDF import a month). The Remote Config keys
-  `free_extra_wallets`, `free_custom_categories`, `free_pdf_imports_per_month` stay as an unused
-  knob (in-app default 0; none is set in the live template).
+  (1 extra wallet, 5 own categories, 1 PDF import a month). The apps no longer read the Remote Config keys
+  `free_extra_wallets`, `free_custom_categories`, `free_pdf_imports_per_month`, so they cannot
+  open a free count (none is set in the live template either).
 - **Ads → off in Plus.** This is the clearest value, and `docs/ads-plan.md` already says
   "No 'remove ads' purchase yet (could come with Pro later)". The ad-free switch already exists
   (`AdsManager` + `ads_disabled_uids`). Plus just becomes one more reason to skip ads.
@@ -434,7 +434,7 @@ Function could link purchases to the Firebase UID. Out of scope now.)
 ### A/B test or not
 No A/B test at launch. The user base is too small for a significant result. Instead:
 - Put prices and limits in Remote Config only where the stores allow (the free counts for PDF
-  imports, categories and wallets can be Remote Config, default 0; prices cannot — they live in
+  imports, categories and wallets are fixed at 0 in the app; prices cannot — they live in
   the stores).
 - Revisit after 60 days with the numbers below.
 

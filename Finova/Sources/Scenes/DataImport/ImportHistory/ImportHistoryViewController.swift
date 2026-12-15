@@ -141,7 +141,7 @@ final class ImportHistoryViewController: UIViewController {
 extension ImportHistoryViewController: ImportHistoryViewDelegate {
 
     func didTapImportFile() {
-        // Subscriptions (2.0): Free has a few PDF imports a month; Plus has no limit.
+        // Subscriptions (2.0): PDF import is Plus only. Undo is never gated.
         guard Entitlements.shared.requirePlus(
             .pdfImport, allowed: Entitlements.shared.canStartPDFImport(), from: self) else { return }
         documentImporter.present(from: self) { [weak self] result in
