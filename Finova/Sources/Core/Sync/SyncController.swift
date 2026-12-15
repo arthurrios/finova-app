@@ -269,7 +269,7 @@ final class SyncController {
             defer { DispatchQueue.main.async(execute: done) }
             guard let self, self.isEnabled || self.groupsRunAlone else { return }
             // A group this login joined changed (shared database): only the groups run.
-            if GroupSyncController.isSharedDatabasePush(userInfo), self.sessionOpen || self.mayRunWithoutScreen,
+            if GroupSyncController.isGroupPush(userInfo), self.sessionOpen || self.mayRunWithoutScreen,
                let account = self.syncAccount() {
                 GroupSyncController.shared.runAll(account: account, refreshList: true)
                 return

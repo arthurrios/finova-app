@@ -303,6 +303,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
+    // The generic CloudKit group alert while the app is open: the app pulls at once and shows
+    // its own detailed notice, so this one stays hidden.
+    if GroupPushAlert.isGroupAlert(userInfo: notification.request.content.userInfo) {
+      completionHandler([])
+      return
+    }
     // Track notification in history
     NotificationHistoryManager.shared.handleDeliveredLocalNotification(notification)
 

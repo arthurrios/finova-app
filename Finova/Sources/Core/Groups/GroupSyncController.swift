@@ -201,6 +201,14 @@ final class GroupSyncController {
         return note.databaseScope == .shared
     }
 
+    /// A CloudKit push about a family group (a joined group, or an owned group zone).
+    static func isGroupPush(_ userInfo: [AnyHashable: Any]) -> Bool { GroupPushAlert.isGroupPush(userInfo) }
+
+    /// The iCloud zones this login owns among `targets`: each gets its own alert subscription.
+    static func ownedICloudZones(_ targets: [GroupZoneTarget]) -> [CKRecordZone.ID] {
+        targets.filter { $0.ownedHere && !$0.isDrive }.map(\.zoneID)
+    }
+
     // MARK: - Runs
 
     /// Every group of this login, one after the other. Never throws: a failure stays on its group.
@@ -214,7 +222,15 @@ final class GroupSyncController {
         }
         let targets = targets(account: account, refreshList: refreshList)
         guard !targets.isEmpty else { return [:] }
-        if backend != nil { try? backend?.ensureSharedSubscription() }
+        if let backend {
+            try? backend.ensureSharedSubscription()
+            let owned = Self.ownedICloudZones(targets)
+            if !owned.isEmpty {
+                do { try backend.ensureOwnedZoneSubscriptions(owned) } catch {
+                    logWarning("[Groups] Owner zone push not saved: \(error)")
+                }
+            }
+        }
 
         // Groups moving from iCloud to Google Drive (`GroupCloudMove`): first the owner's old iCloud
         // zone, so members who did not move yet reach Drive in this same pass.
@@ -240,6 +256,11 @@ final class GroupSyncController {
         where GroupMoveStore.everyoneMoved(groupId: bridge.groupId, db: db) {
             GroupLocalStore.endMoveBridge(groupId: bridge.groupId, account: account, db: db)
             logInfo("[Groups] \(bridge.groupId.prefix(8)) every member moved: the bridge to the old place ends")
+        }
+        // Every group pulled: the generic CloudKit alert is replaced by the detailed notice (or
+        // there was nothing to tell). After a failed or stopped pass it stays.
+        if db === DBHelper.shared, !shouldStop(), reports.count == targets.count {
+            GroupPushAlert.clearDelivered()
         }
         return reports
     }
