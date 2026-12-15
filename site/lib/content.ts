@@ -106,7 +106,7 @@ const pt = {
   v2: {
     kicker: 'Novo no 2.0',
     title: 'Mais moedas, menos digitação',
-    body: 'A versão 2.0 traz carteiras em outra moeda, importação da fatura em PDF e categorias que você mesmo cria.',
+    body: 'A versão 2.0 traz o Nituva Plus, com carteiras em outra moeda, importação da fatura em PDF e categorias que você mesmo cria.',
     wallets: {
       title: 'Carteiras em outra moeda',
       body: 'Guarde dólares ou euros em uma carteira separada. O saldo fica na moeda dela e nunca se mistura com o principal.',
@@ -262,7 +262,7 @@ const en: Dict = {
   v2: {
     kicker: 'New in 2.0',
     title: 'More currencies, less typing',
-    body: 'Version 2.0 adds wallets in other currencies, card statement import from PDF and categories you create yourself.',
+    body: 'Version 2.0 adds Nituva Plus, with wallets in other currencies, card statement import from PDF and categories you create yourself.',
     wallets: {
       title: 'Wallets in other currencies',
       body: 'Keep euros or pounds in a separate wallet. Its balance stays in its own currency and never mixes with the main one.',

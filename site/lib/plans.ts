@@ -37,12 +37,12 @@ export const PLANS_PAGE: Record<'pt' | 'en', Page> = {
     plans: [
       {
         id: 'free', name: 'Grátis', tagline: 'Para organizar o mês', price: 'R$ 0', priceNote: 'para sempre',
-        items: ['Lançamentos, parcelas, cartões e faturas', 'Orçamentos e categorias padrão', '1 carteira extra (por exemplo, em dólar)', 'Até 5 categorias suas', '1 importação de PDF por mês', 'Com anúncios'],
+        items: ['Lançamentos, parcelas, cartões e faturas', 'Orçamentos e categorias padrão', 'Contas que se repetem e lembretes', 'Com anúncios'],
       },
       {
         id: 'plus', name: 'Nituva Plus', tagline: 'Para quem quer tudo', price: 'R$ 79,90/ano', priceNote: 'ou R$ 9,90/mês',
         extra: '7 dias grátis no plano anual. Ou pague uma vez: R$ 199,90 para sempre.',
-        items: ['Tudo do Grátis', 'Sem anúncios', 'Carteiras sem limite', 'Categorias sem limite', 'Importação de PDF sem limite, vários arquivos de uma vez', 'Orçamentos em todas as moedas', 'Sincronização entre iPhone, iPad e Android, na sua nuvem'],
+        items: ['Tudo do Grátis', 'Sem anúncios', 'Carteiras em outra moeda', 'Categorias suas', 'Importação de fatura e extrato em PDF, vários arquivos de uma vez', 'Orçamentos em todas as moedas', 'Sincronização entre iPhone, iPad e Android, na sua nuvem'],
       },
       {
         id: 'family', name: 'Família', tagline: 'Para a casa toda', price: 'R$ 119,90/ano', priceNote: 'ou R$ 14,90/mês',
@@ -60,7 +60,7 @@ export const PLANS_PAGE: Record<'pt' | 'en', Page> = {
     ],
     promisesTitle: 'O que não muda',
     promises: [
-      { title: 'Seus dados nunca ficam presos', body: 'Se a assinatura acabar, tudo o que você criou continua lá. Você só não cria mais do que o limite grátis.' },
+      { title: 'Seus dados nunca ficam presos', body: 'Se a assinatura acabar, tudo o que você criou continua lá. Para criar carteiras ou categorias novas e importar PDFs, você precisa do Plus.' },
       { title: 'Quem já usa é Fundador', body: 'Quem usa o Nituva antes da 2.0 ganha o Nituva Plus grátis, para sempre.' },
       { title: 'Sem cartão no site', body: 'O site não vende nada. Toda compra é feita na App Store ou no Google Play.' },
     ],
@@ -73,7 +73,7 @@ export const PLANS_PAGE: Record<'pt' | 'en', Page> = {
       { q: 'Comprei no iPhone. Vale no Android?', a: 'Sim, para a sincronização. Quando os dois aparelhos sincronizam pelo Google Drive, o Plus comprado em um vale no outro.' },
       { q: 'Posso testar o Plus e depois o Família?', a: 'Na App Store, o teste grátis de 7 dias vale uma vez para o Plus e o Família juntos. Quem já testou o Plus não ganha outro teste no Família.' },
       { q: 'Como cancelo?', a: 'Nos ajustes de assinaturas da App Store ou do Google Play. O Plus continua até o fim do período pago.' },
-      { q: 'O que acontece se eu cancelar?', a: 'Você volta para o plano grátis. Nada é apagado: carteiras, categorias e importações que você já tem continuam funcionando.' },
+      { q: 'O que acontece se eu cancelar?', a: 'Você volta para o plano grátis. Nada é apagado: carteiras, categorias e lançamentos importados continuam lá. Para criar carteiras ou categorias novas e importar PDFs, você precisa do Plus de novo.' },
       { q: 'Posso pagar com Pix ou boleto?', a: 'Por enquanto, não. Na 2.0, o pagamento é só pela App Store ou pelo Google Play, com as formas que a loja aceita.' },
     ],
   },
@@ -89,12 +89,12 @@ export const PLANS_PAGE: Record<'pt' | 'en', Page> = {
     plans: [
       {
         id: 'free', name: 'Free', tagline: 'To plan your month', price: '$0', priceNote: 'for good',
-        items: ['Entries, installments, cards and statements', 'Budgets and the default categories', '1 extra wallet (for example, in dollars)', 'Up to 5 of your own categories', '1 PDF import a month', 'With ads'],
+        items: ['Entries, installments, cards and statements', 'Budgets and the default categories', 'Repeating bills and reminders', 'With ads'],
       },
       {
         id: 'plus', name: 'Nituva Plus', tagline: 'For people who want it all', price: '$24.99/year', priceNote: 'or $2.99/month',
         extra: '7 days free on the yearly plan. Or pay once: $59.99 for good.',
-        items: ['Everything in Free', 'No ads', 'Unlimited wallets', 'Unlimited categories', 'Unlimited PDF imports, many files at once', 'Budgets in every currency', 'Sync between iPhone, iPad and Android, in your own cloud'],
+        items: ['Everything in Free', 'No ads', 'Wallets in other currencies', 'Your own categories', 'Card and bank statement import from PDF, many files at once', 'Budgets in every currency', 'Sync between iPhone, iPad and Android, in your own cloud'],
       },
       {
         id: 'family', name: 'Family', tagline: 'For the whole home', price: '$39.99/year', priceNote: 'or $4.99/month',
@@ -112,7 +112,7 @@ export const PLANS_PAGE: Record<'pt' | 'en', Page> = {
     ],
     promisesTitle: 'What does not change',
     promises: [
-      { title: 'Your data is never locked', body: 'If your subscription ends, everything you made stays. You just cannot add more than the free limit.' },
+      { title: 'Your data is never locked', body: 'If your subscription ends, everything you made stays. To make new wallets or categories and import PDFs, you need Plus.' },
       { title: 'Current users are Founders', body: 'People who use Nituva before 2.0 get Nituva Plus for free, for good.' },
       { title: 'No card on the website', body: 'The website sells nothing. Every purchase happens in the App Store or Google Play.' },
     ],
@@ -125,7 +125,7 @@ export const PLANS_PAGE: Record<'pt' | 'en', Page> = {
       { q: 'I bought on iPhone. Does it work on Android?', a: 'Yes, for sync. When both devices sync through Google Drive, Plus bought on one works on the other.' },
       { q: 'Can I try Plus and then Family?', a: 'On the App Store, the 7-day free trial counts once for Plus and Family together. If you already tried Plus, you do not get another trial for Family.' },
       { q: 'How do I cancel?', a: 'In the subscription settings of the App Store or Google Play. Plus stays until the end of the paid period.' },
-      { q: 'What happens if I cancel?', a: 'You go back to the free plan. Nothing is deleted: the wallets, categories and imports you have keep working.' },
+      { q: 'What happens if I cancel?', a: 'You go back to the free plan. Nothing is deleted: your wallets, categories and imported entries stay. To make new wallets or categories and import PDFs, you need Plus again.' },
       { q: 'Can I pay another way?', a: 'Not for now. In 2.0 you pay only through the App Store or Google Play, with the ways the store takes.' },
     ],
   },
