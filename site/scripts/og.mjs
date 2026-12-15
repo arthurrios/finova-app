@@ -53,7 +53,7 @@ function drawn(kind, lang) {
     return `<div class="card doc clean"><p class="h">${pt ? 'Fatura · dezembro' : 'Card bill · December'}</p>${rows.map(([a, b, x, y]) => `<div class="cr"><span><s>${a}</s><b>${b}</b></span><span class="v"><s>${x}</s><b>${y}</b></span></div>`).join('')}<p class="dev">${pt ? 'Tudo neste aparelho' : 'All on this device'}</p></div>`;
   }
   if (kind === 'plans') {
-    const rows = pt ? [['Grátis', 'R$ 0'], ['Nituva Plus', 'R$ 79,90/ano'], ['Família', 'R$ 119,90/ano']] : [['Free', '$0'], ['Nituva Plus', '$24.99/year'], ['Family', '$39.99/year']];
+    const rows = pt ? [['Grátis', 'R$ 0'], ['Nituva Plus', 'R$ 79,90/ano'], ['Família', 'R$ 119,90/ano']] : [['Free', '$0'], ['Nituva Plus', '$39.99/year'], ['Family', '$59.99/year']];
     return `<div class="card">${rows.map(([n, v], i) => `<div class="row${i === 1 ? ' hi' : ''}"><span>${n}</span><b class="pv">${v}</b></div>`).join('')}</div>`;
   }
   if (kind === 'groups') {
