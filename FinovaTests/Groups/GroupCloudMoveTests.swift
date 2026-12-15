@@ -305,6 +305,8 @@ final class GroupCloudMoveTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        // These tests are about the group services, not the plan: let this device own groups.
+        GroupOwnershipGate.ownerForTests = true
         TransactionRepository.invalidateCache()
         drive = MoveDrive()
         drive.emails = ["bruno@gmail.com": "g-bruno", "carla@gmail.com": "g-carla"]
@@ -318,6 +320,7 @@ final class GroupCloudMoveTests: XCTestCase {
     }
 
     override func tearDown() {
+        GroupOwnershipGate.ownerForTests = nil
         TransactionRepository.invalidateCache()
         for phone in [ana, bruno, carla] { phone?.remove() }
         ana = nil; bruno = nil; carla = nil; drive = nil; iCloud = nil
