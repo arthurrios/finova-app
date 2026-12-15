@@ -3,7 +3,7 @@
   "nonRenewingSubscriptions" : [],
   "products" : [
     {
-      "displayPrice" : "59.99",
+      "displayPrice" : "79.99",
       "familyShareable" : false,
       "internalID" : "1100000001",
       "localizations" : [
@@ -37,7 +37,7 @@
         {
           "adHocOffers" : [],
           "codeOffers" : [],
-          "displayPrice" : "39.99",
+          "displayPrice" : "59.99",
           "familyShareable" : true,
           "groupNumber" : 1,
           "internalID" : "7108685452",
@@ -64,7 +64,7 @@
         {
           "adHocOffers" : [],
           "codeOffers" : [],
-          "displayPrice" : "4.99",
+          "displayPrice" : "7.99",
           "familyShareable" : true,
           "groupNumber" : 1,
           "internalID" : "2939616617",
@@ -86,7 +86,7 @@
         {
           "adHocOffers" : [],
           "codeOffers" : [],
-          "displayPrice" : "24.99",
+          "displayPrice" : "39.99",
           "familyShareable" : false,
           "groupNumber" : 2,
           "internalID" : "9026604924",
@@ -113,7 +113,7 @@
         {
           "adHocOffers" : [],
           "codeOffers" : [],
-          "displayPrice" : "2.99",
+          "displayPrice" : "4.99",
           "familyShareable" : false,
           "groupNumber" : 2,
           "internalID" : "2954524868",

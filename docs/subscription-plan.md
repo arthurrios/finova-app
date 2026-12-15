@@ -226,12 +226,15 @@ What this says:
 
 | Product | BRL | USD | Notes |
 |---|---|---|---|
-| Plus monthly | R$ 9,90 | US$ 2.99 | below Mobills/Organizze monthly |
-| Plus yearly | R$ 79,90 | US$ 24.99 | the one to push. Both stores require the billed amount (R$ 79,90/ano) to be the biggest price; "≈ R$ 6,66/mês" may only appear smaller [13][29] |
-| Plus lifetime (non-consumable) | R$ 199,90 | US$ 59.99 | for people who hate subscriptions; excludes Family |
-| Family monthly | R$ 14,90 | US$ 4.99 | up to 6 people |
-| Family yearly | R$ 119,90 (7-day trial) | US$ 39.99 | the one to push; 1.5× Plus yearly, = R$ 20/person/yr at 6 |
+| Plus monthly | R$ 9,90 | US$ 4.99 | below Mobills/Organizze monthly |
+| Plus yearly | R$ 79,90 | US$ 39.99 | the one to push. Both stores require the billed amount (R$ 79,90/ano) to be the biggest price; "≈ R$ 6,66/mês" may only appear smaller [13][29] |
+| Plus lifetime (non-consumable) | R$ 199,90 | US$ 79.99 | for people who hate subscriptions; excludes Family |
+| Family monthly | R$ 14,90 | US$ 7.99 | up to 6 people |
+| Family yearly | R$ 119,90 (7-day trial) | US$ 59.99 | the one to push; 1.5× Plus yearly, = R$ 20/person/yr at 6 |
 | Family lifetime | none | none | a lifetime group would have no end and no ongoing revenue; keep Family a subscription |
+
+USD prices raised 2026-12-15 (Arthur confirmed): Plus US$ 4.99 / 39.99 / 79.99 lifetime, Family
+US$ 7.99 / 59.99 (were 2.99 / 24.99 / 59.99 and 4.99 / 39.99). Brazil prices did not change.
 
 Why these Family prices: 1.5× Plus is the usual step for family plans; at 3+ people it is
 cheaper than Plus each. Still far below Organizze's cheapest plan per person [3]. UNVERIFIED that
@@ -487,7 +490,7 @@ Full research, fees, tax, link-out rules by country, entitlement tools and priva
 2. Existing users: **Founders get Plus forever** (cutoff = 2.0 release date). Before launch,
    still check active users per version and AdMob revenue (section 4b).
 3. Paywall version: **2.0**.
-4. Lifetime purchase: **offered** (R$ 199,90 / US$ 59.99).
+4. Lifetime purchase: **offered** (R$ 199,90 / US$ 79.99).
 5. Cloud sync: **in Plus, ships in 2.0** (scope change 2026-12-10).
 6. Android 2.0 has the same features and the same gates as iOS.
 7. Plus on one platform unlocks sync on the other (5d, A): "plus until <date>" record in the
@@ -497,7 +500,7 @@ Full research, fees, tax, link-out rules by country, entitlement tools and priva
 9. Apple Family Sharing (2b, A): off for Plus and Plus lifetime, on for Family.
 10. If Android groups slip (2b, A): Family ships on iPhone only in 2.0; Android shows no Family
     product (`nituva_family` created in Play Console but not offered).
-11. Family prices: R$ 14,90/mês, R$ 119,90/ano with a 7-day trial on yearly; US$ 4.99 / US$ 39.99;
+11. Family prices: R$ 14,90/mês, R$ 119,90/ano with a 7-day trial on yearly; US$ 7.99 / US$ 59.99 (raised 2026-12-15);
     no lifetime.
 
 12. Web payments (section 7, A): App Store and Google Play only in 2.0. Revisit at about 300
