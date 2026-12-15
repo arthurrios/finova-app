@@ -50,6 +50,9 @@ final class Entitlements {
 
     private let service = StoreKitPurchaseService()
     private let keychain = EntitlementKeychain()
+    /// The Founder flags live in the Keychain and, as a second copy, in the app's settings.
+    private let founderResolver = FounderResolver(stores: [KeychainFounderStore(), DefaultsFounderStore()])
+    private var reloadedForFounder: String?
     private let defaults = UserDefaults.standard
     private var started = false
     private var authHandle: AuthStateDidChangeListenerHandle?
@@ -243,8 +246,6 @@ final class Entitlements {
     // MARK: Founders
 
     private static let cacheAccount = "tier.cache"
-    private static let founderUidsAccount = "founder.uids"
-    private static let founderAppleIDAccount = "founder.appleID"
 
     private func reloadAccountState() {
         let key = "plus.syncSpaceUntil.\(currentUID() ?? "none")"
@@ -259,28 +260,17 @@ final class Entitlements {
         lock.lock()
         let cutoff = remoteCutoff, list = founderUids
         lock.unlock()
-
-        var storedUids = Set((keychain.string(Self.founderUidsAccount) ?? "").split(separator: ",").map(String.init))
-        var appleIDFounder = keychain.string(Self.founderAppleIDAccount) == "1"
-
-        // The Firebase account (and the manual list).
-        var accountFounder = uid.map { storedUids.contains($0) } ?? false
-        if !accountFounder, uid != nil {
-            let decision = EntitlementPolicy.founder(.init(
-                accountCreated: created, uid: uid, founderUids: list, remoteCutoff: cutoff))
-            accountFounder = decision.isFounder
-            if decision.permanent, let uid {
-                storedUids.insert(uid)
-                keychain.set(storedUids.sorted().joined(separator: ","), for: Self.founderUidsAccount)
+        let result = founderResolver.resolve(.init(
+            uid: uid, firebaseCreated: created, founderUids: list, remoteCutoff: cutoff,
+            originalPurchaseDate: originalPurchaseDate, installDate: Self.installDate()))
+        update { $0.founder = result.isFounder }
+        // Firebase gave the account but no creation date: fetch it once, then decide again.
+        if result.needsAccountReload, let uid, reloadedForFounder != uid {
+            reloadedForFounder = uid
+            Auth.auth().currentUser?.reload { [weak self] _ in
+                DispatchQueue.main.async { self?.recomputeFounder() }
             }
         }
-        // The Apple ID (App Store, Production only).
-        if !appleIDFounder, let original = originalPurchaseDate {
-            let decision = EntitlementPolicy.founder(.init(originalPurchaseDate: original, remoteCutoff: cutoff))
-            appleIDFounder = decision.isFounder
-            if decision.permanent { keychain.set("1", for: Self.founderAppleIDAccount) }
-        }
-        update { $0.founder = accountFounder || appleIDFounder }
     }
 
     // MARK: Helpers
@@ -317,8 +307,16 @@ final class Entitlements {
         DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: self) }
     }
 
+    /// The Firebase user, or the uid the app saved at sign-in while Firebase has not loaded its user
+    /// yet (for example a launch in the background before the first unlock).
     private func currentUID() -> String? {
         guard FirebaseApp.app() != nil else { return nil }
-        return Auth.auth().currentUser?.uid
+        return Auth.auth().currentUser?.uid ?? UIDUserDefaultsManager.shared.currentUserUID
+    }
+
+    /// The Documents folder is made at install, so its date is the first install on this phone.
+    private static func installDate() -> Date? {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        return documents.flatMap { (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.creationDate] as? Date }
     }
 }

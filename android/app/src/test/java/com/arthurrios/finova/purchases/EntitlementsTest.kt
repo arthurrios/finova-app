@@ -101,6 +101,50 @@ class EntitlementsTest {
         assertFalse(make(store = store, created = null, uid = "u2").isFounder)
     }
 
+    // ---- Migrated 1.7 Founders (coordinator 2026-12-15: a Founder resolved to Free) ----
+
+    private val install17 = EntitlementPolicy.KNOWN_FOUNDER_MILLIS - 90 * day
+
+    @Test fun creationDateArrivesLateOnAFirstLaunchFromA17Install() {
+        val store = MapStore()
+        var created: Long? = null
+        val reloads = mutableListOf<() -> Unit>()
+        val e = Entitlements(FakeGateway(), store, { "u1" }, { created }, clock = { now },
+            installMillis = { install17 }, reloadAccount = { reloads += it })
+        assertTrue("a 1.7 install must not show Free while the date loads", e.isFounder)
+        assertEquals("asks Firebase for the date once", 1, reloads.size)
+        assertNull("the install date alone is never stored", store.getString("founder.uids"))
+        created = install17
+        reloads.single().invoke()
+        assertTrue(e.isFounder)
+        assertEquals("u1", store.getString("founder.uids"))
+    }
+
+    @Test fun creationDateMissingOnALaterLaunchUsesTheRememberedDate() {
+        // Made after the known date, no Remote Config cutoff: Founder for each launch only, not stored.
+        val store = MapStore()
+        val lateFounder = EntitlementPolicy.KNOWN_FOUNDER_MILLIS + day
+        now = lateFounder + day
+        assertTrue(make(store = store, created = lateFounder).isFounder)
+        assertNull(store.getString("founder.uids"))
+        // Next launch: Firebase has no date yet.
+        assertTrue(make(store = store, created = null).isFounder)
+    }
+
+    @Test fun storedFounderEntryMissingStillResolvesFromTheAccountDate() {
+        val store = MapStore()
+        make(store = store, created = install17)
+        store.remove("founder.uids")
+        assertTrue(make(store = store, created = install17).isFounder)
+        assertEquals("u1", store.getString("founder.uids"))
+    }
+
+    @Test fun newUserWithNoDateYetIsNotAFounder() {
+        val e = Entitlements(FakeGateway(), MapStore(), { "u1" }, { null }, clock = { now },
+            installMillis = { newAccount })
+        assertFalse(e.isFounder)
+    }
+
     @Test fun remoteCutoffAndKillSwitch() {
         val e = make()
         runBlocking { e.refreshStore() }

@@ -30,7 +30,14 @@ class Entitlements(
     private val licenseKey: String = "",
     private val clock: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
+    /** When the app was first installed (`firstInstallTime`). Used only while no creation date is known. */
+    private val installMillis: () -> Long? = { null },
+    /** Asks Firebase for the account again (to get its creation date), then calls back. */
+    private val reloadAccount: (onDone: () -> Unit) -> Unit = {},
 ) {
+    /** The uid already reloaded once for a missing creation date. Set before the first state. */
+    private var reloadedForFounder: String? = null
+
     /** Values Remote Config sends. A field left null keeps the in-app default. */
     data class Remote(
         val paywallEnabled: Boolean? = null,
@@ -146,10 +153,24 @@ class Entitlements(
         val uid = currentUid() ?: return false
         val stored = store.getString(KEY_FOUNDERS).orEmpty().split(',').filter { it.isNotEmpty() }.toMutableSet()
         if (uid in stored) return true
-        val decision = EntitlementPolicy.founder(
-            accountCreatedMillis(), uid, remote.founderUids.orEmpty(),
-            remote.founderCutoff?.let(EntitlementPolicy::parseCutoff),
-        )
+        // Firebase can give the user before its creation date: remember the date once seen.
+        val createdKey = KEY_CREATED_PREFIX + uid
+        val fresh = accountCreatedMillis()
+        if (fresh != null && store.getLong(createdKey) != fresh) store.putLong(createdKey, fresh)
+        val created = fresh ?: store.getLong(createdKey)
+        val cutoff = remote.founderCutoff?.let(EntitlementPolicy::parseCutoff)
+        var decision = EntitlementPolicy.founder(created, uid, remote.founderUids.orEmpty(), cutoff)
+        if (created == null) {
+            // An install from before 2.0 counts for this launch only (never stored) while the date loads.
+            val install = installMillis()
+            if (!decision.isFounder && install != null && EntitlementPolicy.founder(install, null, "", cutoff).isFounder) {
+                decision = EntitlementPolicy.FounderDecision(isFounder = true, permanent = false)
+            }
+            if (reloadedForFounder != uid) {
+                reloadedForFounder = uid
+                reloadAccount { publish() }
+            }
+        }
         if (decision.permanent) {
             stored += uid
             store.putString(KEY_FOUNDERS, stored.sorted().joinToString(","))
@@ -189,6 +210,7 @@ class Entitlements(
         const val TAG = "Entitlements"
         private const val KEY_CACHE = "tier.cache"
         private const val KEY_FOUNDERS = "founder.uids"
+        private const val KEY_CREATED_PREFIX = "founder.created."
 
         // Remote Config keys (same names on iOS).
         const val KEY_PAYWALL_ENABLED = "paywall_enabled"

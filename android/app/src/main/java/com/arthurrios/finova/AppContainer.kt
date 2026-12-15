@@ -118,6 +118,14 @@ class AppContainer(private val context: Context) {
             },
             licenseKey = BuildConfig.PLAY_LICENSE_KEY,
             log = { android.util.Log.i(com.arthurrios.finova.data.purchases.Entitlements.TAG, it) },
+            installMillis = {
+                runCatching { context.packageManager.getPackageInfo(context.packageName, 0).firstInstallTime }.getOrNull()
+            },
+            reloadAccount = { done ->
+                val user = if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) null
+                else com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+                user?.reload()?.addOnCompleteListener { done() }
+            },
         )
     }
 

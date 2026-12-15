@@ -294,6 +294,15 @@ Rule: **Founder = Firebase creation date < cutoff, OR (iOS) originalPurchaseDate
 UID in `founder_uids`.** Store the result in the Keychain (iOS) / encrypted prefs (Android) once
 true, so it never flips back.
 
+Never resolve a Founder to Free by accident (fix 2026-12-15, after a test login showed Free):
+- The app remembers each account's creation date once Firebase gives it. If Firebase later gives
+  the user without the date, the remembered date counts, and the app reloads the account once.
+- While no date is known at all, an install from before 2.0 (iOS: Documents folder date;
+  Android: `firstInstallTime`) counts as Founder for that launch only. It is never stored.
+- iOS keeps the Founder flags in the Keychain and a second copy in UserDefaults, and writes a lost
+  copy back. If Firebase has not loaded its user yet (a background launch before first unlock),
+  iOS uses the uid the app saved at sign-in.
+
 Risk: a determined user can patch the app to unlock. Accept it. With no server, every on-device
 unlock can be patched. The money at risk is small, and the store receipts still protect real
 purchases.
