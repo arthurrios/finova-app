@@ -1488,6 +1488,7 @@
     <string name="paywall_option_monthly">Mensal</string>
     <string name="paywall_option_lifetime">Vitalício</string>
     <string name="paywall_option_lifetime_detail">Pague uma vez. Não inclui o Família.</string>
+    <string name="paywall_option_lifetime_detail_plus_only">Pague uma vez.</string>
     <string name="paywall_price_year">%1$s por ano</string>
     <string name="paywall_price_month">%1$s por mês</string>
     <string name="paywall_price_once">%1$s uma vez</string>

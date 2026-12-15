@@ -132,6 +132,7 @@ private fun PaywallDialog(feature: PaidFeature, onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        // Android sells Plus only (AndroidPlans.FAMILY_OFFERED is off): never ask Play for Family.
         val loaded = runCatching { container.billing.options(family = false) }.getOrDefault(emptyList())
         options = loaded
         selected = loaded.firstOrNull { it.basePlanId == PlayProducts.BASE_YEARLY } ?: loaded.firstOrNull()
@@ -256,7 +257,8 @@ private fun reasonText(feature: PaidFeature): String? = when (feature) {
     PaidFeature.CUSTOM_CATEGORY -> stringResource(R.string.paywall_reason_categories)
     PaidFeature.ALL_CURRENCY_BUDGETS -> stringResource(R.string.paywall_reason_budgets)
     PaidFeature.CLOUD_SYNC -> stringResource(R.string.paywall_reason_sync)
-    PaidFeature.FAMILY_GROUP -> stringResource(R.string.paywall_reason_family)
+    PaidFeature.FAMILY_GROUP ->
+        if (com.arthurrios.finova.domain.purchases.AndroidPlans.FAMILY_OFFERED) stringResource(R.string.paywall_reason_family) else null
     PaidFeature.NO_ADS, PaidFeature.SETTINGS -> null
 }
 
@@ -286,7 +288,10 @@ private fun OptionCard(option: PaywallOption, selected: Boolean, onClick: () -> 
     }
     val detail = when {
         option.trialDays != null -> stringResource(R.string.paywall_trial, option.trialDays, price)
-        option.productId == PlayProducts.PLUS_LIFETIME -> stringResource(R.string.paywall_option_lifetime_detail)
+        option.productId == PlayProducts.PLUS_LIFETIME -> stringResource(
+            if (com.arthurrios.finova.domain.purchases.AndroidPlans.FAMILY_OFFERED) R.string.paywall_option_lifetime_detail
+            else R.string.paywall_option_lifetime_detail_plus_only,
+        )
         else -> null
     }
     Column(

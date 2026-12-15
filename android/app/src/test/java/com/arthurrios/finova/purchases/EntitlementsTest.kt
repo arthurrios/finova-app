@@ -148,6 +148,36 @@ class EntitlementsTest {
         assertFalse(e.isFounder)
     }
 
+    // ---- Family on Android (Arthur 2026-12-15: iPhone only; Android 2.0 sells Plus only) ----
+
+    @Test fun familyIsOffOnAndroidAndRemoteConfigCannotTurnItOn() {
+        assertFalse(com.arthurrios.finova.domain.purchases.AndroidPlans.FAMILY_OFFERED)
+        val e = make()
+        runBlocking { e.refreshStore() }
+        e.applyRemote(Entitlements.Remote(familyOfferEnabled = true))
+        assertFalse(e.showsFamilyOffer)
+    }
+
+    @Test fun aFamilyRequestOpensNoPaywallOnAndroid() {
+        val e = make()
+        runBlocking { e.refreshStore() }
+        assertFalse(e.requirePlus(PaidFeature.FAMILY_GROUP, e.canOwnGroup))
+        e.showPaywall(PaidFeature.FAMILY_GROUP)
+        assertNull("no Family upsell on Android", e.paywallRequest.value)
+        // Plus features still open the Plus paywall.
+        assertFalse(e.requirePlus(PaidFeature.CLOUD_SYNC, e.canSync))
+        assertEquals(PaidFeature.CLOUD_SYNC, e.paywallRequest.value)
+    }
+
+    @Test fun theSwitchBringsFamilyBack() {
+        val e = Entitlements(FakeGateway(), MapStore(), { "u1" }, { newAccount }, clock = { now }, familyOffered = true)
+        runBlocking { e.refreshStore() }
+        e.applyRemote(Entitlements.Remote(familyOfferEnabled = true))
+        assertTrue(e.showsFamilyOffer)
+        e.requirePlus(PaidFeature.FAMILY_GROUP, e.canOwnGroup)
+        assertEquals(PaidFeature.FAMILY_GROUP, e.paywallRequest.value)
+    }
+
     @Test fun remoteCutoffAndKillSwitch() {
         val e = make()
         runBlocking { e.refreshStore() }

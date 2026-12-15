@@ -1486,6 +1486,7 @@
     <string name="paywall_option_monthly">Monthly</string>
     <string name="paywall_option_lifetime">Lifetime</string>
     <string name="paywall_option_lifetime_detail">Pay once. Does not include Family.</string>
+    <string name="paywall_option_lifetime_detail_plus_only">Pay once.</string>
     <string name="paywall_price_year">%1$s per year</string>
     <string name="paywall_price_month">%1$s per month</string>
     <string name="paywall_price_once">%1$s once</string>

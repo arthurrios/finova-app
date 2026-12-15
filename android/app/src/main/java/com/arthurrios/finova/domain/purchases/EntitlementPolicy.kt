@@ -61,6 +61,16 @@ data class StorePurchase(
 /** The last tier the store gave. [expiresAtMillis] null = no end (lifetime). */
 data class CachedTier(val tier: PlanTier, val expiresAtMillis: Long?)
 
+/**
+ * THE switch for Family on Android. Off in 2.0 (Arthur, 2026-12-15: Family on iPhone only, Android
+ * 2.0 sells Plus only). Off: no Family product on the paywall, no Family upsell, and Remote Config
+ * `family_offer_enabled` cannot turn it on. The Play product `nituva_family` stays active.
+ * To bring Family back, set this to true (the paywall then still needs a Family tab: never built).
+ */
+object AndroidPlans {
+    const val FAMILY_OFFERED = false
+}
+
 object PlayProducts {
     const val PLUS = "nituva_plus"
     const val PLUS_LIFETIME = "nituva_plus_lifetime"

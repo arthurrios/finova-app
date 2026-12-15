@@ -34,6 +34,8 @@ class Entitlements(
     private val installMillis: () -> Long? = { null },
     /** Asks Firebase for the account again (to get its creation date), then calls back. */
     private val reloadAccount: (onDone: () -> Unit) -> Unit = {},
+    /** [AndroidPlans.FAMILY_OFFERED]; a parameter only so tests can turn it on. */
+    private val familyOffered: Boolean = com.arthurrios.finova.domain.purchases.AndroidPlans.FAMILY_OFFERED,
 ) {
     /** The uid already reloaded once for a missing creation date. Set before the first state. */
     private var reloadedForFounder: String? = null
@@ -71,8 +73,8 @@ class Entitlements(
     val canOwnGroup: Boolean get() = EntitlementPolicy.canOwnGroup(now())
     val canUseAllCurrencyBudgets: Boolean get() = EntitlementPolicy.canUseAllCurrencyBudgets(now())
     val freeLimits: FreeLimits get() = _state.value.limits
-    /** Family on the paywall: off on Android in 2.0 (Decision 10), Remote Config can turn it on later. */
-    val showsFamilyOffer: Boolean get() = remote.familyOfferEnabled ?: false
+    /** Family on the paywall. Needs the code switch ([AndroidPlans.FAMILY_OFFERED], off in 2.0) AND Remote Config. */
+    val showsFamilyOffer: Boolean get() = familyOffered && (remote.familyOfferEnabled ?: false)
 
     fun canCreateWallet(existing: Int) = EntitlementPolicy.canCreateWallet(now(), existing)
     fun canCreateCategory(existing: Int) = EntitlementPolicy.canCreateCategory(now(), existing)
@@ -81,11 +83,14 @@ class Entitlements(
     /** Asks the app root for the paywall when [allowed] is false. Returns true when the caller may go on. */
     fun requirePlus(feature: PaidFeature, allowed: Boolean = hasPlus): Boolean {
         if (allowed) return true
+        // Family is not sold on Android: no paywall (buying Plus would not let anyone own a group).
+        if (feature == PaidFeature.FAMILY_GROUP && !familyOffered) return false
         showPaywall(feature)
         return false
     }
 
     fun showPaywall(feature: PaidFeature) {
+        if (feature == PaidFeature.FAMILY_GROUP && !familyOffered) return
         log("paywall_shown source=${feature.source}")
         _paywallRequest.value = feature
     }
