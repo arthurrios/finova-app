@@ -93,6 +93,10 @@ enum SyncBackgroundPolicy {
         inResumeTask && lastScreenWasSignedIn && !screenShownWithoutSession
     }
 
+    /// A run with no screen of its own: a resume task, or a push that woke (or launched) the app.
+    /// Both follow `resumeMayRun`.
+    static func isScreenlessRun(inResumeTask: Bool, inPushRun: Bool) -> Bool { inResumeTask || inPushRun }
+
     static func resumeIdentifier(permitted: [String], bundleID: String) -> String? {
         let id = "\(bundleID).sync.resume"
         return permitted.contains(id) ? id : nil

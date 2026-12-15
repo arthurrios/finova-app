@@ -82,6 +82,9 @@ final class SyncController {
     private var _screenShownWithoutSession = false
     /// True only inside a resume task run (`handleResumeTask`), on the sync queue.
     private var inResumeTask = false
+    /// True only inside a run that a push woke (`handlePush`, `handleRelayWake`), on the sync queue.
+    /// A push may launch the app in the background, before any screen: then `sessionOpen` is false.
+    private var inPushRun = false
     /// Keeps runs going after the app closes (SyncBackgroundRunner).
     private let backgroundTasks: SystemSyncBackgroundTasks
     private let backgroundRunner: SyncBackgroundRunner
@@ -267,7 +270,10 @@ final class SyncController {
         notePushEvent("iCloud push received")
         queue.async { [weak self] in
             defer { DispatchQueue.main.async(execute: done) }
-            guard let self, self.isEnabled || self.groupsRunAlone else { return }
+            guard let self else { return }
+            self.inPushRun = true
+            defer { self.inPushRun = false }
+            guard self.isEnabled || self.groupsRunAlone else { return }
             // A group this login joined changed (shared database): only the groups run.
             if GroupSyncController.isGroupPush(userInfo), self.sessionOpen || self.mayRunWithoutScreen,
                let account = self.syncAccount() {
@@ -286,7 +292,10 @@ final class SyncController {
         notePushEvent("relay wake received")
         queue.async { [weak self] in
             defer { DispatchQueue.main.async(execute: done) }
-            guard let self, self.sessionOpen || self.mayRunWithoutScreen, let account = self.syncAccount() else { return }
+            guard let self else { return }
+            self.inPushRun = true
+            defer { self.inPushRun = false }
+            guard self.sessionOpen || self.mayRunWithoutScreen, let account = self.syncAccount() else { return }
             switch wake {
             case .group:
                 guard self.isEnabled || self.groupsRunAlone else { return }
@@ -532,10 +541,11 @@ final class SyncController {
         }
     }
 
-    /// A resume task has no screen: it may run when the app last showed a signed-in screen.
+    /// A resume task or a push run has no screen: it may run when the app last showed a signed-in
+    /// screen. `syncAccount()` also checks that the saved uid is the Firebase login.
     private var mayRunWithoutScreen: Bool {
         SyncBackgroundPolicy.resumeMayRun(
-            inResumeTask: inResumeTask,
+            inResumeTask: SyncBackgroundPolicy.isScreenlessRun(inResumeTask: inResumeTask, inPushRun: inPushRun),
             lastScreenWasSignedIn: defaults.bool(forKey: sessionWasOpenKey),
             screenShownWithoutSession: sessionLock.withLock { _screenShownWithoutSession })
     }

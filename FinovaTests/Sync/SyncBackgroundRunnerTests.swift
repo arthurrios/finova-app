@@ -130,6 +130,22 @@ final class SyncBackgroundRunnerTests: XCTestCase {
             "only the resume task may run without a screen")
     }
 
+    func testAPushRunFollowsTheSameRuleAsTheResumeTask() {
+        let push = SyncBackgroundPolicy.isScreenlessRun(inResumeTask: false, inPushRun: true)
+        XCTAssertTrue(push)
+        XCTAssertTrue(SyncBackgroundPolicy.resumeMayRun(
+            inResumeTask: push, lastScreenWasSignedIn: true, screenShownWithoutSession: false),
+            "a push launched the app in the background after the dashboard: the group run goes on")
+        XCTAssertFalse(SyncBackgroundPolicy.resumeMayRun(
+            inResumeTask: push, lastScreenWasSignedIn: false, screenShownWithoutSession: false),
+            "last screen was the login: no run")
+        XCTAssertFalse(SyncBackgroundPolicy.resumeMayRun(
+            inResumeTask: push, lastScreenWasSignedIn: true, screenShownWithoutSession: true),
+            "the app is on the splash or the login now: no run")
+        XCTAssertFalse(SyncBackgroundPolicy.isScreenlessRun(inResumeTask: false, inPushRun: false),
+                       "a poll or a timer run still needs the signed-in screen")
+    }
+
     // MARK: Runner
 
     func testPanelShowsWhichPathKeptEachRunAlive() {
