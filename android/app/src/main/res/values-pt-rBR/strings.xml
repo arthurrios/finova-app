@@ -229,7 +229,7 @@
     <string name="add_card_save">Salvar</string>
     <string name="edit_card_save">Atualizar</string>
     <string name="add_card_name">Nome do Cartão</string>
-    <string name="add_card_name_placeholder">ex: Nubank Ultravioleta</string>
+    <string name="add_card_name_placeholder">ex.: Cartão principal</string>
     <string name="add_card_last_four">Últimos 4 Dígitos</string>
     <string name="add_card_last_four_hint">Ajuda a identificar este cartão nas faturas</string>
     <string name="add_card_brand">Bandeira</string>
@@ -935,7 +935,7 @@
     <string name="coach_marks_credit_card_existing_list">Seus cartões ficam aqui. Toque em um para editar. As faturas aparecem nos lançamentos do mês.</string>
     <string name="coach_marks_credit_card_last_four">Digite os 4 últimos dígitos, para diferenciar seus cartões.</string>
     <string name="coach_marks_credit_card_limit">Digite o limite do cartão. Este é opcional.</string>
-    <string name="coach_marks_credit_card_name">Dê um nome ao cartão, como Nubank.</string>
+    <string name="coach_marks_credit_card_name">Dê um nome ao cartão, por exemplo: Cartão principal.</string>
     <string name="coach_marks_credit_card_note">Seu cartão está aqui. Toque nele para editar. As faturas aparecem nos lançamentos do mês.</string>
     <string name="coach_marks_credit_card_row">Toque em Cartões de Crédito para continuar.</string>
     <string name="coach_marks_credit_card_save">Confira os dados. Toque em Salvar para continuar.</string>
@@ -1195,7 +1195,7 @@
     <string name="sync_step_saving">Salvando %1$s de %2$s neste celular</string>
     <string name="sync_step_sending">Enviando %1$s de %2$s</string>
     <string name="sync_step_done">Seus dados estão em dia no %1$s.</string>
-    <string name="sync_step_failed">O Nituva tenta de novo depois. Seus dados ficam neste celular.</string>
+    <string name="sync_step_failed">O Nituva tenta de novo depois.</string>
     <string name="sync_place_drive">Google Drive</string>
     <string name="sync_settings_title">Sincronização</string>
     <string name="sync_settings_subtitle">Google Drive · só logins de teste</string>
@@ -1329,14 +1329,14 @@
     <string name="wallet_form_failed">Não foi possível salvar. Tente de novo.</string>
     <string name="wallet_form_name">Nome</string>
     <string name="wallet_form_name_missing">Digite um nome para a carteira.</string>
-    <string name="wallet_form_name_placeholder">ex.: Higlobe</string>
+    <string name="wallet_form_name_placeholder">ex.: Conta em dólar</string>
     <string name="wallet_form_new_title">Nova carteira</string>
     <string name="wallet_form_opening">Quanto você tem agora?</string>
     <string name="wallet_form_opening_date">Desde</string>
     <string name="wallet_form_opening_hint">A carteira começa com este valor. Ele nunca entra no saldo principal.</string>
     <string name="wallet_form_same_currency">Seu saldo principal já usa esta moeda. Escolha outra.</string>
     <string name="wallet_form_unarchive">Desarquivar carteira</string>
-    <string name="wallet_intro_body1">Uma carteira guarda o dinheiro que você tem em outra moeda, como dólares na Higlobe ou na Wise.</string>
+    <string name="wallet_intro_body1">Uma carteira guarda o dinheiro que você tem em outra moeda, como dólares numa conta no exterior.</string>
     <string name="wallet_intro_body2">O saldo dela fica separado: seu saldo principal em reais não muda.</string>
     <string name="wallet_intro_body3">Mova dinheiro entre eles com transferências. Cada moeda pode ter seu próprio orçamento.</string>
     <string name="wallet_intro_title">Dinheiro em outra moeda</string>

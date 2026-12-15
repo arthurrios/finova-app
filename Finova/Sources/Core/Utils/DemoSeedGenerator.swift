@@ -311,7 +311,7 @@ private struct Writer {
         let wallets = WalletService.shared
         do {
             let wallet = try wallets.createWallet(
-                name: "Wise", currency: currency, openingBalanceMinor: 450_000, date: date(day: 1, monthOffset: -4))
+                name: dataset.currency == "BRL" ? "Conta em dólar" : "Euro account", currency: currency, openingBalanceMinor: 450_000, date: date(day: 1, monthOffset: -4))
             let start = BudgetsViewModel.monthAnchor(Date().monthAnchor, plusMonths: -3)
             try wallets.setBudget(currency: currency, month: start, amount: 130_000)
             try wallets.setAllocation(

@@ -238,7 +238,7 @@
     <string name="add_card_save">Save</string>
     <string name="edit_card_save">Update</string>
     <string name="add_card_name">Card Name</string>
-    <string name="add_card_name_placeholder">e.g. Nubank Ultravioleta</string>
+    <string name="add_card_name_placeholder">e.g. Main card</string>
     <string name="add_card_last_four">Last 4 Digits</string>
     <string name="add_card_last_four_hint">Helps identify this card in statements</string>
     <string name="add_card_brand">Card Brand</string>
@@ -935,7 +935,7 @@
     <string name="coach_marks_credit_card_existing_list">Your cards are here. Tap one to edit it. Statements appear in your month\'s transactions.</string>
     <string name="coach_marks_credit_card_last_four">Type its last 4 digits, to tell your cards apart.</string>
     <string name="coach_marks_credit_card_limit">Type your credit limit. This one is optional.</string>
-    <string name="coach_marks_credit_card_name">Name the card, like Nubank.</string>
+    <string name="coach_marks_credit_card_name">Name the card, for example: Main card.</string>
     <string name="coach_marks_credit_card_note">Your card is here. Tap it to edit. Statements appear in your month\'s transactions.</string>
     <string name="coach_marks_credit_card_row">Tap Credit Cards to continue.</string>
     <string name="coach_marks_credit_card_save">Check the details. Tap Save to continue.</string>
@@ -1193,7 +1193,7 @@
     <string name="sync_step_saving">Saving %1$s of %2$s on this phone</string>
     <string name="sync_step_sending">Sending %1$s of %2$s</string>
     <string name="sync_step_done">Your data is up to date in %1$s.</string>
-    <string name="sync_step_failed">Nituva tries again later. Your data stays on this phone.</string>
+    <string name="sync_step_failed">Nituva tries again later.</string>
     <string name="sync_place_drive">Google Drive</string>
     <string name="sync_settings_title">Sync</string>
     <string name="sync_settings_subtitle">Google Drive · test logins only</string>
@@ -1327,14 +1327,14 @@
     <string name="wallet_form_failed">Could not save. Try again.</string>
     <string name="wallet_form_name">Name</string>
     <string name="wallet_form_name_missing">Type a name for the wallet.</string>
-    <string name="wallet_form_name_placeholder">e.g. Higlobe</string>
+    <string name="wallet_form_name_placeholder">e.g. Dollar account</string>
     <string name="wallet_form_new_title">New wallet</string>
     <string name="wallet_form_opening">How much do you have now?</string>
     <string name="wallet_form_opening_date">Since</string>
     <string name="wallet_form_opening_hint">The wallet starts with this amount. It never enters your main balance.</string>
     <string name="wallet_form_same_currency">Your main balance already uses this currency. Pick another one.</string>
     <string name="wallet_form_unarchive">Unarchive wallet</string>
-    <string name="wallet_intro_body1">A wallet keeps money you hold in another currency, like dollars in Higlobe or Wise.</string>
+    <string name="wallet_intro_body1">A wallet keeps money you hold in another currency, like dollars in an account abroad.</string>
     <string name="wallet_intro_body2">Its balance stays apart: your main balance in reais does not change.</string>
     <string name="wallet_intro_body3">Move money between them with transfers. Each currency can have its own budget.</string>
     <string name="wallet_intro_title">Money in another currency</string>
