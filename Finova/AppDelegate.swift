@@ -240,6 +240,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
   func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
     guard let fcmToken = fcmToken else { return }
     GroupWakeRelay.shared.tokenChanged()
+    // Encrypted group notices: the next group run puts it on this login's member rows.
+    GroupNoticeData.savePushToken(fcmToken)
     print("📱 FCM registration token: \(fcmToken)")
 
     // Note: Topic subscription is now done in didRegisterForRemoteNotificationsWithDeviceToken

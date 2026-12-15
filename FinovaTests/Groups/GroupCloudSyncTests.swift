@@ -84,10 +84,16 @@ final class GroupCloudSyncTests: XCTestCase {
         let cloudId: String
         var zones: [String: StampedZone] = [:]
         var backups: [String] = []
-        lazy var controller = GroupSyncController(
-            db: db, backend: nil, backup: { [unowned self] in self.backups.append($0); return true },
-            cloudIdentity: { [cloudId] in cloudId },
-            makeCloud: { [unowned self] target in StampedZoneView(self.zones[target.groupId]!, saver: self.cloudId) })
+        lazy var controller: GroupSyncController = {
+            let controller = GroupSyncController(
+                db: db, backend: nil, backup: { [unowned self] in self.backups.append($0); return true },
+                cloudIdentity: { [cloudId] in cloudId },
+                makeCloud: { [unowned self] target in StampedZoneView(self.zones[target.groupId]!, saver: self.cloudId) })
+            controller.pushToken = { [unowned self] in self.pushToken }
+            return controller
+        }()
+        /// This phone's push address for group runs (nil: none).
+        var pushToken: String?
 
         init(id: String, account: String, cloudId: String) {
             self.account = account
@@ -571,6 +577,76 @@ final class GroupCloudSyncTests: XCTestCase {
         b.reach(g1, zone, owner: "_ana")
         try b.sync(g1)
         return (zone, groceries)
+    }
+
+    // MARK: - End-to-end encrypted notices: data in the group
+
+    func testTheOwnersNoticeKeyAndEachMembersPushAddressReachTheOtherPhone() throws {
+        let (zone, _) = try sharedGroup()
+        let keyBytes = Data((0..<32).map { UInt8($0) })
+        XCTAssertTrue(GroupNoticeData.ensureNoticeKey(groupId: g1, db: a.db, random: { keyBytes }))
+        XCTAssertFalse(GroupNoticeData.ensureNoticeKey(groupId: g1, db: a.db, random: { Data(count: 32) }),
+                       "made once; never replaced by a second call")
+        XCTAssertTrue(GroupNoticeData.setMyToken("token-of-ana-phone-000000", groupId: g1, uid: a.account,
+                                                 deviceId: a.deviceId, db: a.db))
+        try a.sync(g1)
+        try b.sync(g1)
+        XCTAssertEqual(GroupNoticeData.noticeKey(groupId: g1, db: b.db), keyBytes, "the member has the key")
+
+        XCTAssertTrue(GroupNoticeData.setMyToken("token-of-bruno-phone-0000", groupId: g1, uid: b.account,
+                                                 deviceId: b.deviceId, db: b.db))
+        XCTAssertFalse(GroupNoticeData.setMyToken("token-of-bruno-phone-0000", groupId: g1, uid: b.account,
+                                                  deviceId: b.deviceId, db: b.db), "same address: no change")
+        try b.sync(g1)
+        try a.sync(g1)
+        XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: a.account, db: a.db),
+                       ["token-of-bruno-phone-0000"], "the owner accepted the member's own field")
+        XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: b.account, db: b.db),
+                       ["token-of-ana-phone-000000"])
+        XCTAssertEqual(GroupNoticeData.myTokens(groupId: g1, me: b.account, db: b.db), ["token-of-bruno-phone-0000"])
+        _ = zone
+    }
+
+    func testAMemberCanNotSetTheNoticeKeyOrAnotherMembersAddress() throws {
+        _ = try sharedGroup()
+        let ownerKey = Data(repeating: 1, count: 32)
+        GroupNoticeData.ensureNoticeKey(groupId: g1, db: a.db, random: { ownerKey })
+        try a.sync(g1)
+        try b.sync(g1)
+        // Bruno's phone tries to change the key and Ana's addresses.
+        b.db.runStatement("UPDATE FamilyGroups SET notice_key = ? WHERE uuid = ?;",
+                          [Data(repeating: 2, count: 32).base64EncodedString(), g1])
+        b.db.runStatement("UPDATE FamilyGroupMembers SET push_tokens = ? WHERE uuid = ?;",
+                          [GroupNoticeData.encodeTokens([a.deviceId: "token-of-a-thief-0000000"]),
+                           GroupWire.memberRowUuid(groupId: g1, uid: a.account)])
+        try b.sync(g1)
+        try a.sync(g1)
+        XCTAssertEqual(GroupNoticeData.noticeKey(groupId: g1, db: a.db), ownerKey)
+        XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: b.account, db: a.db), [])
+    }
+
+    func testGroupRunsMakeTheKeyOnTheOwnerAndPutEachPhonesAddressOnItsRow() throws {
+        a.pushToken = "token-of-ana-phone-000000"
+        b.pushToken = "token-of-bruno-phone-0000"
+        _ = try sharedGroup()
+        try b.sync(g1)
+        try a.sync(g1)
+        try b.sync(g1)
+        let key = GroupNoticeData.noticeKey(groupId: g1, db: a.db)
+        XCTAssertNotNil(key, "the owner's run made the key")
+        XCTAssertEqual(GroupNoticeData.noticeKey(groupId: g1, db: b.db), key)
+        XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: a.account, db: a.db), ["token-of-bruno-phone-0000"])
+        XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: b.account, db: b.db), ["token-of-ana-phone-000000"])
+    }
+
+    func testAPhoneThatLeftTheMemberRowLosesItsAddress() throws {
+        _ = try sharedGroup()
+        let uuid = GroupWire.memberRowUuid(groupId: g1, uid: b.account)
+        b.db.runStatement("UPDATE FamilyGroupMembers SET push_tokens = ? WHERE uuid = ?;",
+                          [GroupNoticeData.encodeTokens(["old-phone": "token-of-an-old-phone-000"]), uuid])
+        GroupNoticeData.setMyToken("token-of-bruno-phone-0000", groupId: g1, uid: b.account, deviceId: b.deviceId, db: b.db)
+        XCTAssertEqual(GroupNoticeData.myTokens(groupId: g1, me: b.account, db: b.db), ["token-of-bruno-phone-0000"],
+                       "a phone not in device_ids drops out")
     }
 
     func testOwnerAccountDeleteDeletesTheGroupOnlyOnceTheAccountIsGone() throws {

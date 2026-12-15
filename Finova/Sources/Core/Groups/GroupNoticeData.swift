@@ -1,0 +1,98 @@
+//
+//  GroupNoticeData.swift
+//  Finova
+//
+//  What end-to-end encrypted group notices need, kept in the group's own data (so only members can
+//  read it, and our server keeps nothing):
+//  - `groups.notice_key`: 32 random bytes (base64), made by the owner's phone. The box key and the
+//    relay's membership proof come from it (`GroupNoticeBox`). Owner only (`GroupChangeGuard`).
+//  - `group_members.push_tokens`: JSON object {sync device id: FCM push address} of that member's
+//    phones. Each member writes their own row (`GroupWire.selfEditable`).
+//  Plain SQL on the synced columns: the clock triggers stamp each change, and the next group run
+//  sends it.
+//
+
+import CryptoKit
+import Foundation
+
+enum GroupNoticeData {
+
+    // MARK: - Notice key
+
+    static func noticeKey(groupId: String, db: DBHelper) -> Data? {
+        guard let text = db.queryRows("SELECT notice_key FROM FamilyGroups WHERE uuid = ? AND is_deleted = 0;",
+                                      [groupId]).first?["notice_key"] as? String,
+              let key = Data(base64Encoded: text), key.count == 32 else { return nil }
+        return key
+    }
+
+    /// Owner's phone: makes the group's notice key once. True when it made one now.
+    @discardableResult
+    static func ensureNoticeKey(groupId: String, db: DBHelper,
+                                random: () -> Data = { SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }) -> Bool {
+        guard noticeKey(groupId: groupId, db: db) == nil else { return false }
+        let key = random()
+        guard key.count == 32 else { return false }
+        return db.runStatement("UPDATE FamilyGroups SET notice_key = ? WHERE uuid = ? AND notice_key IS NULL;",
+                               [key.base64EncodedString(), groupId]) && db.lastChangeCount > 0
+    }
+
+    // MARK: - Push addresses
+
+    private static let pushTokenKey = "groups.notice.pushToken"
+
+    /// The FCM push address Firebase last gave this phone (`AppDelegate`).
+    static func savedPushToken(defaults: UserDefaults = .standard) -> String? {
+        defaults.string(forKey: pushTokenKey).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    static func savePushToken(_ token: String, defaults: UserDefaults = .standard) {
+        defaults.set(token, forKey: pushTokenKey)
+    }
+
+    static func decodeTokens(_ json: String?) -> [String: String] {
+        guard let json, let map = try? JSONDecoder().decode([String: String].self, from: Data(json.utf8)) else { return [:] }
+        return map
+    }
+
+    static func encodeTokens(_ map: [String: String]) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(map)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+
+    /// Puts this phone's push address on this login's member row. Phones no longer in the row's
+    /// device list lose theirs. True when the row changed.
+    @discardableResult
+    static func setMyToken(_ token: String, groupId: String, uid: String, deviceId: String, db: DBHelper) -> Bool {
+        let uuid = GroupWire.memberRowUuid(groupId: groupId, uid: uid)
+        guard !token.isEmpty, let row = db.queryRows("""
+            SELECT push_tokens, device_ids FROM FamilyGroupMembers WHERE uuid = ? AND is_deleted = 0 AND is_removed = 0;
+            """, [uuid]).first else { return false }
+        let devices = GroupWire.decodeDeviceIds((row["device_ids"] as? String).map(SyncValue.text))
+        var map = decodeTokens(row["push_tokens"] as? String).filter { devices.contains($0.key) }
+        map[deviceId] = token
+        let json = encodeTokens(map)
+        guard json != (row["push_tokens"] as? String) else { return false }
+        return db.runStatement("UPDATE FamilyGroupMembers SET push_tokens = ? WHERE uuid = ?;", [json, uuid])
+    }
+
+    /// The push addresses of every OTHER active member's phones: the maker is never alerted.
+    static func otherMembersTokens(groupId: String, me: String, db: DBHelper) -> [String] {
+        let rows = db.queryRows("""
+            SELECT uid, push_tokens FROM FamilyGroupMembers
+             WHERE shared_group_id = ? AND is_deleted = 0 AND is_removed = 0 AND uid <> ?
+             ORDER BY joined_at, uid;
+            """, [groupId, me])
+        var seen = Set<String>()
+        return rows.flatMap { decodeTokens($0["push_tokens"] as? String).sorted { $0.key < $1.key }.map(\.value) }
+            .filter { seen.insert($0).inserted }
+    }
+
+    /// My own phones' addresses (never sent to).
+    static func myTokens(groupId: String, me: String, db: DBHelper) -> Set<String> {
+        let uuid = GroupWire.memberRowUuid(groupId: groupId, uid: me)
+        let json = db.queryRows("SELECT push_tokens FROM FamilyGroupMembers WHERE uuid = ?;", [uuid]).first?["push_tokens"] as? String
+        return Set(decodeTokens(json).values)
+    }
+}

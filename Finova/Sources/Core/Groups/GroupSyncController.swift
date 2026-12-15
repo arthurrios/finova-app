@@ -130,6 +130,8 @@ final class GroupSyncController {
 
     /// Called after a group run that changed rows on this device (any thread).
     var onChanges: ((GroupRunChanges) -> Void)?
+    /// This phone's FCM push address, for the member row (`GroupNoticeData`). Tests set it.
+    var pushToken: () -> String? = { GroupNoticeData.savedPushToken() }
     /// Called after a JOINED group was removed from this device because its zone is gone (the
     /// owner deleted it, or removed this login): group id, its name, the owner's uid, this login.
     var onGroupRemoved: ((String, String, String, String) -> Void)?
@@ -406,6 +408,15 @@ final class GroupSyncController {
            !me.deviceIds.contains(db.syncDeviceId) {
             me.deviceIds.insert(db.syncDeviceId)
             restamped = GroupSpaceStore.saveMember(me, groupId: groupId, db: db, account: account) || restamped
+        }
+        // Encrypted notices: the owner's phone makes the group's notice key once; every phone puts
+        // its push address on its own member row (`GroupNoticeData`). Not on the iCloud bridge.
+        if store.firstPullDone, !bridge {
+            if target.ownedHere, GroupNoticeData.ensureNoticeKey(groupId: groupId, db: db) { restamped = true }
+            if let token = pushToken(), GroupNoticeData.setMyToken(token, groupId: groupId, uid: account,
+                                                                   deviceId: db.syncDeviceId, db: db) {
+                restamped = true
+            }
         }
         // Group rows that point at this login's personal custom categories get a group copy, so
         // every member sees the name. Only after the first full pull (the copy uuid is fixed).

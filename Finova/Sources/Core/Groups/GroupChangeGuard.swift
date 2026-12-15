@@ -43,9 +43,12 @@ enum GroupWire {
     static let movedTo = "moved_to"
     static let moveAccount = "move_account"
     static let movedFor = "moved_for"
+    // End-to-end encrypted group notices (`GroupNoticeData`)
+    static let noticeKey = "notice_key"
+    static let pushTokens = "push_tokens"
 
     /// Fields of a member's own row that the member may change themself.
-    static let selfEditable: Set<String> = ["name", publishes, deviceIds, moveAccount, movedFor]
+    static let selfEditable: Set<String> = ["name", publishes, deviceIds, moveAccount, movedFor, pushTokens]
 
     static func memberRowUuid(groupId: String, uid: String) -> String {
         DeterministicIdentity.v5("groupmember|\(groupId)|\(uid)")
