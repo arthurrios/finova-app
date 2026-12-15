@@ -242,7 +242,7 @@ final class CreateGroupViewController: UIViewController {
         createButton.variant = viewModel.isValid ? .base : .outlinedDisabled
     }
 
-    private func create() {
+    private func create(afterReconnect: Bool = false) {
         guard viewModel.isValid else { return }
         // A Drive group needs the Google Drive permission (`drive`) first.
         if viewModel.place == .drive, !DriveRESTClient.groupsConnected {
@@ -270,6 +270,16 @@ final class CreateGroupViewController: UIViewController {
                 if let onCreated { onCreated(group) } else { dismiss(animated: true) }
             } catch {
                 createButton.stopLoading()
+                // Google refused the saved login (access taken back): Google's sheet, then once more.
+                if viewModel.place == .drive, !afterReconnect, DriveRESTClient.needsReconnect(error) {
+                    DriveRESTClient.reconnectGroups(presenting: self) { [weak self] result in
+                        switch result {
+                        case .success: self?.create(afterReconnect: true)
+                        case .failure(let error): if let self { GroupsUI.showError(error, from: self) }
+                        }
+                    }
+                    return
+                }
                 GroupsUI.showError(error, from: self)
             }
         }

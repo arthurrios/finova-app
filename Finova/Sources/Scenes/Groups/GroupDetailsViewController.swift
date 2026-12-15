@@ -572,11 +572,11 @@ final class GroupDetailsViewController: UITableViewController {
         present(alert, animated: true)
     }
 
-    private func run(_ work: @escaping (GroupDetailsViewModel) async throws -> Void) {
+    private func run(_ work: @escaping (GroupDetailsViewModel) async throws -> Void, afterReconnect: Bool = false) {
         // A Drive group needs Nituva's Drive access on this device first (asked again after the
         // access changed to full Drive, 2026-12-14).
-        if GroupLocalStore.zone(groupId: viewModel.groupId, account: viewModel.account, db: .shared)?.isDrive == true,
-           !DriveRESTClient.groupsConnected {
+        let isDrive = GroupLocalStore.zone(groupId: viewModel.groupId, account: viewModel.account, db: .shared)?.isDrive == true
+        if isDrive, !DriveRESTClient.groupsConnected {
             DriveRESTClient.connectGroups(presenting: self) { [weak self] result in
                 guard let self else { return }
                 switch result {
@@ -599,6 +599,17 @@ final class GroupDetailsViewController: UITableViewController {
                 try await work(viewModel)
                 close()
             } catch {
+                // Google refused the saved login (access taken back): Google's sheet, then once more.
+                if isDrive, !afterReconnect, DriveRESTClient.needsReconnect(error) {
+                    DriveRESTClient.reconnectGroups(presenting: self) { [weak self] result in
+                        guard let self else { return }
+                        switch result {
+                        case .success: self.run(work, afterReconnect: true)
+                        case .failure(let error): GroupsUI.showError(error, from: self)
+                        }
+                    }
+                    return
+                }
                 GroupsUI.showError(error, from: self)
             }
         }

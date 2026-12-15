@@ -77,8 +77,14 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                             accept: nil)
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
       let present = {
-        flowController.presentGroupJoin(invite: shown) {
-          try GroupDriveService.shared.join(invite, account: account, memberName: memberName)
+        flowController.presentGroupJoin(invite: shown) { [weak self] in
+          // The saved Google login can be refused (access taken back in the Google Account):
+          // then Google's sheet comes up over the Join screen and the join runs again.
+          try DriveRESTClient.retryingAfterReconnect({
+            try GroupDriveService.shared.join(invite, account: account, memberName: memberName)
+          }, reconnect: {
+            try DriveRESTClient.reconnectGroupsAndWait { self?.topViewController() }
+          })
         }
       }
       guard !DriveRESTClient.groupsConnected, let top = self?.window?.rootViewController else { present(); return }
@@ -95,6 +101,13 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         present()
       }
     }
+  }
+
+  /// The screen on top (the Join screen while a join runs), not one that is closing.
+  private func topViewController() -> UIViewController? {
+    var top = window?.rootViewController
+    while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+    return top
   }
 
   /// A universal link (https://nituva.com/join#…) while the app runs.

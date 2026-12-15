@@ -523,15 +523,19 @@ final class GroupJoinViewModel {
                     _ = switchTo(.group(groupId))
                     state = .joined(groupId: groupId)
                 case .failure(let error):
-                    state = .failed(GroupJoinViewModel.message(for: error))
+                    state = .failed(GroupJoinViewModel.message(for: error, isDrive: invite.target.isDrive))
                 }
             }
         }
     }
 
-    static func message(for error: Error) -> String {
+    /// A Drive group's message never names iCloud (2026-12-15: a member whose Google access was
+    /// taken back was told to check iCloud).
+    static func message(for error: Error, isDrive: Bool = false) -> String {
         if let error = error as? GroupServiceError, case .notSignedIn = error { return "groups.join.error.signIn".localized }
-        return "groups.join.error.generic".localized
+        guard isDrive else { return "groups.join.error.generic".localized }
+        if DriveRESTClient.needsReconnect(error) { return "groups.error.driveAccess".localized }
+        return "groups.join.error.drive".localized
     }
 
     private func startPolling() {

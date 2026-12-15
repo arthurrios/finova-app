@@ -49,7 +49,7 @@ enum GroupsUI {
     static func message(for error: Error) -> String {
         if let denied = error as? GroupWriteDenied { return denied.localizedDescription }
         if let drive = error as? DriveSyncError {
-            if case .notConnected = drive { return "groups.error.driveAccess".localized }
+            if DriveRESTClient.needsReconnect(drive) { return "groups.error.driveAccess".localized }
             return "groups.error.drive".localized
         }
         guard let error = error as? GroupServiceError else { return "groups.error.generic".localized }

@@ -82,6 +82,76 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
         return user.profile?.email
     }
 
+    // MARK: - Access taken back
+
+    /// Google refused this phone's Google login: Drive answered 401, or the token refresh said
+    /// `invalid_grant` (the user removed Nituva in their Google Account). `notConnected` too: no
+    /// login is left. Each of these is fixed by Google's sheet again, never by a retry.
+    static func needsReconnect(_ error: Error) -> Bool {
+        if let drive = error as? DriveSyncError {
+            switch drive {
+            case .notConnected: return true
+            case .http(let code, _): return code == 401
+            case .badFile: return false
+            }
+        }
+        let nsError = error as NSError
+        return nsError.domain == "org.openid.appauth.oauth_token" && nsError.code == -10  // OIDErrorCodeOAuthInvalidGrant
+    }
+
+    /// Forgets the saved Google login on this phone only (Google's grant is gone already). Then
+    /// `isConnected` and `groupsConnected` say false, the Sync screen says Not connected, and the
+    /// next Drive action shows Google's sheet. GIDSignIn caches the granted scopes in the
+    /// Keychain and never learns that the grant was taken back (2026-12-15: a member's join failed
+    /// with "check iCloud" for this reason). Tests replace it.
+    static var dropRevokedLogin: () -> Void = {
+        DispatchQueue.main.async {
+            guard GIDSignIn.sharedInstance.currentUser != nil else { return }
+            logWarning("[Sync] Google refused the saved login; it is forgotten on this phone")
+            GIDSignIn.sharedInstance.signOut()
+        }
+    }
+
+    /// Google's sheet again after the access was taken back: forgets the refused login first (so
+    /// `connectGroups` cannot answer "already connected" from the cache), then asks for `drive`.
+    /// Main thread.
+    /// A login whose cache does not claim `drive` is kept: `connectGroups` only adds the scope to
+    /// it, so a working personal sync stays connected.
+    static func reconnectGroups(presenting: UIViewController, completion: @escaping (Result<String, Error>) -> Void) {
+        if groupsConnected { GIDSignIn.sharedInstance.signOut() }
+        connectGroups(presenting: presenting, completion: completion)
+    }
+
+    /// `reconnectGroups` for code that runs off the main thread (the join work): waits for the
+    /// user's answer on Google's sheet. Throws when there is no screen or the user cancels.
+    static func reconnectGroupsAndWait(presenter: @escaping () -> UIViewController?) throws {
+        if Thread.isMainThread { throw CloudKitSyncError.onMainThread }
+        let semaphore = DispatchSemaphore(value: 0)
+        var outcome: Result<String, Error> = .failure(DriveSyncError.notConnected)
+        DispatchQueue.main.async {
+            guard let screen = presenter() else { semaphore.signal(); return }
+            reconnectGroups(presenting: screen) { result in
+                outcome = result
+                semaphore.signal()
+            }
+        }
+        semaphore.wait()
+        _ = try outcome.get()
+    }
+
+    /// Runs `work`. When Google refused the login, runs `reconnect` (Google's sheet) once and then
+    /// `work` again. Any other error, or a second refusal, is thrown as it is.
+    @discardableResult
+    static func retryingAfterReconnect<T>(_ work: () throws -> T, reconnect: () throws -> Void) throws -> T {
+        do {
+            return try work()
+        } catch where needsReconnect(error) {
+            logWarning("[Groups] Google refused the Drive login; asking again")
+            try reconnect()
+            return try work()
+        }
+    }
+
     /// Restores the last Google sign-in after a launch. Call once, early.
     static func restore(completion: @escaping () -> Void = {}) {
         GIDSignIn.sharedInstance.restorePreviousSignIn { _, _ in completion() }
@@ -132,7 +202,10 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
             semaphore.signal()
         }
         semaphore.wait()
-        if let failure { throw failure }
+        if let failure {
+            if Self.needsReconnect(failure) { Self.dropRevokedLogin() }
+            throw failure
+        }
         guard let token else { throw DriveSyncError.notConnected }
         return token
     }
@@ -156,6 +229,11 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
             let data = result.0 ?? Data()
             if (200..<300).contains(code) { return data }
             let body = String(data: data, encoding: .utf8) ?? ""
+            if code == 401 {
+                // The saved login was refused (access taken back): forget it, do not retry.
+                Self.dropRevokedLogin()
+                throw DriveSyncError.http(code, body)
+            }
             // "Slow down" (rate limit) and server trouble: wait and try again, within the run budget.
             let slowDown = code == 429 || code >= 500
                 || (code == 403 && (body.contains("rateLimitExceeded") || body.contains("userRateLimitExceeded")))

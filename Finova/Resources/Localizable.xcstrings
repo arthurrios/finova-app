@@ -34075,6 +34075,23 @@
         }
       }
     },
+    "groups.join.error.drive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not join the group. Check your connection and Google Drive, then open the invite again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível entrar no grupo. Confira a conexão e o Google Drive e abra o convite de novo."
+          }
+        }
+      }
+    },
     "groups.join.error.generic": {
       "extractionState": "manual",
       "localizations": {
