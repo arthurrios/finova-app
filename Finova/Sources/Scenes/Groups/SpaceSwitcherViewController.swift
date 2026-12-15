@@ -23,7 +23,7 @@ final class SpaceSwitcherViewController: UITableViewController {
     private var rows: [Row] = []
     private var current: SyncSpace = .personal
 
-    private enum Section: Int, CaseIterable { case spaces, create }
+    private enum Section: Int, CaseIterable { case backgroundRefresh, spaces, create }
 
     init(account: String? = ActiveSpace.shared.currentAccount, onCreateGroup: @escaping () -> Void,
          onOpenGroup: @escaping (String) -> Void = { _ in }) {
@@ -91,23 +91,40 @@ final class SpaceSwitcherViewController: UITableViewController {
             systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         reload()
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .familyGroupsChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(reload), name: BackgroundRefreshWarning.didChange, object: nil)
     }
+
+    /// Background App Refresh is off and this login has a group: group changes come late.
+    static func showsBackgroundRefreshWarning(rows: [Row], status: UIBackgroundRefreshStatus) -> Bool {
+        rows.contains { $0.space.groupId != nil } && BackgroundRefreshWarning.shows(status)
+    }
+
+    private var showsWarning = false
 
     @objc private func reload() {
         rows = Self.rows(account: account)
         current = ActiveSpace.shared.current
+        showsWarning = Self.showsBackgroundRefreshWarning(rows: rows, status: UIApplication.shared.backgroundRefreshStatus)
         tableView.reloadData()
     }
 
     override func numberOfSections(in tableView: UITableView) -> Int { Section.allCases.count }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        Section(rawValue: section) == .spaces ? rows.count : 1
+        switch Section(rawValue: section) {
+        case .backgroundRefresh: return showsWarning ? 1 : 0
+        case .spaces: return rows.count
+        default: return 1
+        }
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: "cell")
         cell.backgroundColor = GroupsUI.cardRow
+        if Section(rawValue: indexPath.section) == .backgroundRefresh {
+            BackgroundRefreshWarning.configure(cell)
+            return cell
+        }
         var content = cell.defaultContentConfiguration()
         switch Section(rawValue: indexPath.section) {
         case .spaces:
@@ -171,6 +188,8 @@ final class SpaceSwitcherViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         switch Section(rawValue: indexPath.section) {
+        case .backgroundRefresh:
+            BackgroundRefreshWarning.openSettings()
         case .spaces:
             let space = rows[indexPath.row].space
             UISelectionFeedbackGenerator().selectionChanged()

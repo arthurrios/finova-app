@@ -439,6 +439,22 @@ extension GroupScreensViewModelTests {
         XCTAssertFalse(SpaceSwitcherViewController.subtitle(memberCount: 2, place: nil).contains("·"))
     }
 
+    /// 2026-12-15: with Background App Refresh off, group changes came hours late and nothing said why.
+    func testTheBackgroundRefreshLineShowsOnlyWhenTheSwitchIsOffAndThereIsAGroup() {
+        XCTAssertFalse(BackgroundRefreshWarning.shows(.available))
+        XCTAssertTrue(BackgroundRefreshWarning.shows(.denied))
+        XCTAssertTrue(BackgroundRefreshWarning.shows(.restricted), "Low Power Mode or a profile")
+        let personal = SpaceSwitcherViewController.Row(space: .personal, title: "Personal", subtitle: nil)
+        let group = SpaceSwitcherViewController.Row(space: .group("G1"), title: "Casa", subtitle: nil)
+        XCTAssertFalse(SpaceSwitcherViewController.showsBackgroundRefreshWarning(rows: [personal], status: .denied),
+                       "no group: nothing to warn about")
+        XCTAssertTrue(SpaceSwitcherViewController.showsBackgroundRefreshWarning(rows: [personal, group], status: .denied))
+        XCTAssertFalse(SpaceSwitcherViewController.showsBackgroundRefreshWarning(rows: [personal, group], status: .available))
+        for key in ["groups.backgroundRefresh.warning", "groups.backgroundRefresh.openSettings"] {
+            XCTAssertNotEqual(key.localized, key, "\(key) has a text")
+        }
+    }
+
     /// 2026-12-14: a Drive group delete without Drive access said "Check iCloud".
     func testDriveErrorsNameGoogleDriveNotICloud() {
         XCTAssertEqual(GroupsUI.message(for: DriveSyncError.notConnected), "groups.error.driveAccess".localized)
