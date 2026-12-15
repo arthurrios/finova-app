@@ -94,6 +94,9 @@ final class Entitlements {
 
     var state: EntitlementPolicy.State {
         lock.lock(); defer { lock.unlock() }
+        #if DEBUG
+        let founder = founderForTests ?? self.founder
+        #endif
         return EntitlementPolicy.State(
             tier: EntitlementPolicy.effectiveTier(store: storeTier?.tier, cache: cache, now: Date()),
             isFounder: founder,
@@ -117,8 +120,18 @@ final class Entitlements {
     /// The Family tab on the paywall. Off until family groups exist (Remote Config `family_offer_enabled`).
     var showsFamilyOffer: Bool {
         lock.lock(); defer { lock.unlock() }
+        #if DEBUG
+        if let familyOfferForTests { return familyOfferForTests }
+        #endif
         return familyOfferEnabled
     }
+
+    #if DEBUG
+    /// Screenshot tests only: shows (or hides) the Family tab whatever Remote Config says.
+    var familyOfferForTests: Bool?
+    /// Screenshot tests only: shows the buyer's paywall even when this simulator's login is a Founder.
+    var founderForTests: Bool?
+    #endif
 
     func canCreateWallet(existing: Int) -> Bool { EntitlementPolicy.canCreateWallet(state, existing: existing) }
     func canCreateCategory(existing: Int) -> Bool { EntitlementPolicy.canCreateCategory(state, existing: existing) }
