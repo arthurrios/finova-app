@@ -7,7 +7,7 @@
 //  `GroupRules`, the notices and the change log are the same.
 //
 //  - The group is a normal Drive folder ("Nituva – <group>") made by the owner with scope
-//    `drive.file`, shared by e-mail with each member (writer; reader for View only, layer 3).
+//    `drive`, shared by e-mail with each member (writer; reader for View only, layer 3).
 //  - Inside, the same files as personal Drive sync (`DriveSyncCloud`): each device writes only its
 //    own numbered change files, never edits one. Space = `group-<groupId>`.
 //  - Every change file is sealed with the group key (`GroupDriveCrypto`). Key files (`kind = key`)
@@ -189,7 +189,7 @@ final class DriveGroupCloud: GroupZoneCloud {
 
 // MARK: - Google Drive web calls
 
-/// Folder and sharing calls of Drive groups (Drive v3, scope `drive.file`).
+/// Folder and sharing calls of Drive groups (Drive v3, scope `drive`).
 final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
     static let folderMime = "application/vnd.google-apps.folder"
     private let client = DriveRESTClient(location: .folder("root"))

@@ -244,7 +244,7 @@ final class CreateGroupViewController: UIViewController {
 
     private func create() {
         guard viewModel.isValid else { return }
-        // A Drive group needs the "files Nituva makes" permission (drive.file) first.
+        // A Drive group needs the Google Drive permission (`drive`) first.
         if viewModel.place == .drive, !DriveRESTClient.groupsConnected {
             DriveRESTClient.connectGroups(presenting: self) { [weak self] result in
                 switch result {

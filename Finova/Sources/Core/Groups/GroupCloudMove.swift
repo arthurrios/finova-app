@@ -328,7 +328,7 @@ extension GroupDriveService {
             return false
         }
         let name = GroupSpaceStore.load(groupId: groupId, db: db)?.activeMember(account)?.name ?? ""
-        _ = try join(invite, account: account, memberName: name, allowPicker: false)
+        _ = try join(invite, account: account, memberName: name)
         GroupMoveStore.setMoved(uid: account, groupId: groupId, db: db)
         if let drive = GroupLocalStore.zone(groupId: groupId, account: account, db: db), drive.isDrive {
             do { _ = try runGroup(drive, account) } catch { logWarning("[Groups] Moved note waits: \(error)") }

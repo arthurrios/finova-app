@@ -14,7 +14,7 @@ import UIKit
 enum DriveLocation: Equatable {
     /// The hidden app data folder (personal sync, scope `drive.appdata`).
     case appData
-    /// A normal Drive folder that the app made or the user picked (family groups, scope `drive.file`).
+    /// A normal Drive folder that the app made or one shared with the user (family groups, scope `drive`).
     case folder(String)
 }
 
@@ -63,7 +63,7 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
         GIDSignIn.sharedInstance.currentUser?.grantedScopes?.contains(neededScope) == true
     }
 
-    /// A Google account is signed in and gave the family groups permission (`drive.file`).
+    /// A Google account is signed in and gave the family groups permission (`drive`).
     static var groupsConnected: Bool {
         GIDSignIn.sharedInstance.currentUser?.grantedScopes?.contains(groupScope) == true
     }
@@ -93,8 +93,8 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
         connect(scope: scope, presenting: presenting, completion: completion)
     }
 
-    /// Asks for the family groups permission (`drive.file`): folders the app makes, and folders the
-    /// user picks (a group someone shared). Main thread.
+    /// Asks for the family groups permission (`drive`): folders the app makes, and folders the
+    /// the owner shared with this account. Main thread.
     static func connectGroups(presenting: UIViewController, completion: @escaping (Result<String, Error>) -> Void) {
         connect(scope: groupScope, presenting: presenting, completion: completion)
     }

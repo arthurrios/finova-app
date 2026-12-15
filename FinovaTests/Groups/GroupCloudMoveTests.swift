@@ -251,8 +251,7 @@ final class GroupCloudMoveTests: XCTestCase {
             })
         lazy var service = GroupDriveService(db: db, backend: { [google] in google }, keys: keys, relay: relay,
                                              backup: { [unowned self] in self.backups.append($0); return true },
-                                             runGroup: { [unowned self] in try self.controller.run($0, account: $1) },
-                                             pickFolder: nil)
+                                             runGroup: { [unowned self] in try self.controller.run($0, account: $1) })
         lazy var icloudService = GroupCloudKitService(
             db: db, backend: icloudBackend!, backup: { [unowned self] in self.backups.append($0); return true },
             runGroup: { [unowned self] in try self.controller.run($0, account: $1) }, drive: { [unowned self] in self.service })

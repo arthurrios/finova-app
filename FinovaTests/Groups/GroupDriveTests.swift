@@ -33,11 +33,6 @@ private final class FakeSharedDrive {
     var emails: [String: String] = [:]
     /// Every call fails like a dropped connection.
     var offline = false
-    /// Real Google with drive.file: a folder someone else shared stays hidden (404) from this app
-    /// until the person picks it once in the Google Picker.
-    var needsPick = false
-    /// "permission id|folder id" pairs picked in the Picker.
-    var picked: Set<String> = []
     private var counter = 0
     let lock = NSRecursiveLock()
 
@@ -48,7 +43,6 @@ private final class FakeSharedDrive {
     func role(_ user: String, _ folder: String) -> String? {
         lock.withLock {
             guard let found = folders[folder], !found.trashed else { return nil }
-            if needsPick, found.owner != user, !picked.contains("\(user)|\(folder)") { return nil }
             return found.access[user]
         }
     }
@@ -203,9 +197,6 @@ final class GroupDriveTests: XCTestCase {
         let keys = MemoryGroupKeyStore()
         let relay = SpyRelay()
         var backups: [String] = []
-        /// The Google Picker stand-in. Default: closes with "done" but grants nothing.
-        var picker: (String) -> Result<Void, DriveFolderPickError> = { _ in .success(()) }
-        var pickCalls: [String] = []
         private var seqStores: [String: MemoryDriveSeqStore] = [:]
         lazy var controller: GroupSyncController = {
             let made = GroupSyncController(
@@ -223,8 +214,7 @@ final class GroupDriveTests: XCTestCase {
         }()
         lazy var service = GroupDriveService(db: db, backend: { [google] in google }, keys: keys, relay: relay,
                                              backup: { _ in true },
-                                             runGroup: { [unowned self] in try self.controller.run($0, account: $1) },
-                                             pickFolder: { [unowned self] in self.pickCalls.append($0); return self.picker($0) })
+                                             runGroup: { [unowned self] in try self.controller.run($0, account: $1) })
 
         init(_ drive: FakeSharedDrive, device: String, account: String, google: String) {
             self.account = account
@@ -414,107 +404,6 @@ final class GroupDriveTests: XCTestCase {
             XCTAssertEqual($0 as? DriveGroupError, .wrongOwner)
         }
         XCTAssertNil(GroupLocalStore.zone(groupId: group.id, account: bruno.account, db: bruno.db))
-    }
-
-    // MARK: - Google Picker on join
-
-    func testJoinShowsThePickerOnceWhenGoogleHidesTheSharedFolder() throws {
-        drive.needsPick = true
-        let group = try ana.service.createGroup(name: "Casa", currency: "BRL", account: ana.account, ownerName: "Ana")
-        let groceries = try ana.addTransaction("Groceries", group: group.id)
-        try ana.sync(group.id)
-        let invite = try ana.service.invite(groupId: group.id, email: "bruno@gmail.com", account: ana.account)
-        let folder = invite.folderId
-        bruno.picker = { [drive, bruno] id in
-            drive!.picked.insert("\(bruno!.google.me)|\(id)")
-            return .success(())
-        }
-
-        try bruno.service.join(invite, account: bruno.account, memberName: "Bruno")
-
-        XCTAssertEqual(bruno.pickCalls, [folder], "one Picker, for the group's folder")
-        XCTAssertEqual(bruno.title(groceries), "Groceries")
-        let rent = try bruno.addTransaction("Rent", group: group.id)
-        try bruno.sync(group.id)
-        try ana.sync(group.id)
-        XCTAssertEqual(ana.title(rent), "Rent")
-        XCTAssertEqual(bruno.pickCalls.count, 1, "later syncs need no Picker")
-        XCTAssertTrue(ana.pickCalls.isEmpty, "the owner never picks her own folder")
-    }
-
-    func testNoPickerWhenTheFolderIsAlreadyReachable() throws {
-        _ = try casaWithMembers([bruno])
-        XCTAssertTrue(bruno.pickCalls.isEmpty)
-    }
-
-    func testClosingThePickerStopsTheJoinAndChangesNothing() throws {
-        drive.needsPick = true
-        let group = try ana.service.createGroup(name: "Casa", currency: "BRL", account: ana.account, ownerName: "Ana")
-        let invite = try ana.service.invite(groupId: group.id, email: "bruno@gmail.com", account: ana.account)
-
-        for outcome in [DriveFolderPickError.cancelled, .wrongPick] {
-            bruno.picker = { _ in .failure(outcome) }
-            XCTAssertThrowsError(try bruno.service.join(invite, account: bruno.account, memberName: "Bruno")) {
-                XCTAssertEqual($0 as? DriveGroupError, .folderNotPicked)
-            }
-        }
-        bruno.picker = { _ in .failure(.failed("invalid_client")) }
-        XCTAssertThrowsError(try bruno.service.join(invite, account: bruno.account, memberName: "Bruno")) {
-            XCTAssertEqual($0 as? DriveFolderPickError, .failed("invalid_client"))
-        }
-        XCTAssertNil(GroupLocalStore.zone(groupId: group.id, account: bruno.account, db: bruno.db))
-        XCTAssertNil(bruno.keys.load(groupId: group.id), "no key kept for a join that did not happen")
-        XCTAssertFalse(bruno.relay.calls.contains { $0.hasPrefix("join") })
-        XCTAssertEqual(bruno.groupRows(group.id), 0)
-    }
-
-    func testPickerRequestAsksForOneFolderWithPKCE() throws {
-        let request = DrivePickerRequest(clientId: "123-abc.apps.googleusercontent.com", folderId: "folder-9",
-                                         loginHint: "bruno@gmail.com", state: "s1",
-                                         verifier: "nituva-test-verifier-0123456789-abcdefghijklmnopq")
-        XCTAssertEqual(request.scheme, "com.googleusercontent.apps.123-abc")
-        XCTAssertEqual(request.redirectURI, "com.googleusercontent.apps.123-abc:/oauth2redirect")
-        // openssl dgst -sha256 -binary | base64url of the verifier above.
-        XCTAssertEqual(DrivePickerRequest.challenge(for: request.verifier), "7EIgnMm4gld-6FyyA8aLJDqKSIGkh7iw_49Xyk7AW1A")
-
-        let url = request.url
-        XCTAssertEqual(url.host, "accounts.google.com")
-        let items = Dictionary(uniqueKeysWithValues: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [])
-            .map { ($0.name, $0.value ?? "") })
-        XCTAssertEqual(items["trigger_onepick"], "true")
-        XCTAssertEqual(items["allow_folder_selection"], "true")
-        XCTAssertEqual(items["file_ids"], "folder-9")
-        XCTAssertEqual(items["mimetypes"], "application/vnd.google-apps.folder")
-        XCTAssertEqual(items["scope"], "https://www.googleapis.com/auth/drive.file", "drive.file only: Google refuses other scopes here")
-        XCTAssertEqual(items["prompt"], "consent")
-        XCTAssertEqual(items["response_type"], "code")
-        XCTAssertEqual(items["code_challenge_method"], "S256")
-        XCTAssertEqual(items["code_challenge"], "7EIgnMm4gld-6FyyA8aLJDqKSIGkh7iw_49Xyk7AW1A")
-        XCTAssertEqual(items["state"], "s1")
-        XCTAssertEqual(items["login_hint"], "bruno@gmail.com")
-        XCTAssertNil(items["code_verifier"], "the verifier never goes in the URL")
-
-        let body = String(decoding: request.tokenBody(code: "c+1/2"), as: UTF8.self)
-        XCTAssertTrue(body.contains("code=c%2B1/2") || body.contains("code=c%2B1%2F2"))
-        XCTAssertTrue(body.contains("code_verifier=nituva-test-verifier-0123456789-abcdefghijklmnopq"))
-        XCTAssertTrue(body.contains("grant_type=authorization_code"))
-    }
-
-    func testPickerReplyIsCheckedBeforeUse() {
-        let request = DrivePickerRequest(clientId: "123-abc.apps.googleusercontent.com", folderId: "folder-9",
-                                         loginHint: nil, state: "s1", verifier: "v")
-        let base = "com.googleusercontent.apps.123-abc:/oauth2redirect?"
-        func reply(_ query: String) -> Result<String, DriveFolderPickError> { request.code(from: URL(string: base + query)!) }
-
-        XCTAssertEqual(reply("state=s1&code=abc&picked_file_ids=folder-9"), .success("abc"))
-        XCTAssertEqual(reply("state=s1&code=abc&picked_file_ids=other,folder-9"), .success("abc"))
-        XCTAssertEqual(reply("state=s1&code=abc"), .success("abc"), "no id list: the join reads the folder to check")
-        XCTAssertEqual(reply("state=s1&code=abc&picked_file_ids=other"), .failure(.wrongPick))
-        XCTAssertEqual(reply("state=evil&code=abc&picked_file_ids=folder-9"), .failure(.stateMismatch))
-        XCTAssertEqual(reply("code=abc&picked_file_ids=folder-9"), .failure(.stateMismatch))
-        XCTAssertEqual(reply("state=s1&error=access_denied"), .failure(.cancelled))
-        XCTAssertEqual(reply("state=s1&error=invalid_request"), .failure(.failed("invalid_request")))
-        XCTAssertEqual(reply("state=s1"), .failure(.failed("no code")))
     }
 
     func testRefusedEditIsDroppedAndTheOwnerPutsItBack() throws {

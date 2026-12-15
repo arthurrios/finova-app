@@ -16,21 +16,18 @@ import CloudKit
 import Foundation
 
 enum DriveGroupError: Error, Equatable, CustomStringConvertible {
-    /// Google says this account can not see the folder: the member must pick it once (Picker), or
-    /// the owner has not shared it with this Google account.
+    /// Google says this account can not see the folder: the owner has not shared it with this
+    /// Google account yet.
     case folderNotReachable
     /// The folder's owner is not the one the invite names: a forged or wrong link.
     case wrongOwner
     case noKey
-    /// The member closed the Google Picker or picked another folder: the join stops, nothing changed.
-    case folderNotPicked
 
     var description: String {
         switch self {
         case .folderNotReachable: return "This Google account can not open the group's folder yet"
         case .wrongOwner: return "The invite does not match the group's folder"
         case .noKey: return "The group key is missing on this phone. Open the invite link again."
-        case .folderNotPicked: return "The group's folder was not picked in Google Drive"
         }
     }
 }
@@ -45,15 +42,13 @@ final class GroupDriveService {
     let backup: (String) -> Bool
     let runGroup: (GroupZoneTarget, String) throws -> SyncRunReport
     /// Shows the Google Picker for one folder and waits (off the main thread). nil: no Picker.
-    private let pickFolder: ((String) -> Result<Void, DriveFolderPickError>)?
 
     init(db: DBHelper = .shared,
          backend: @escaping () -> DriveGroupBackend? = { GroupSyncController.defaultDriveBackend },
          keys: GroupKeyStore = GroupSyncController.defaultKeyStore,
          relay: GroupWakeRelaying = GroupSyncController.defaultRelay,
          backup: ((String) -> Bool)? = nil,
-         runGroup: ((GroupZoneTarget, String) throws -> SyncRunReport)? = nil,
-         pickFolder: ((String) -> Result<Void, DriveFolderPickError>)? = { DriveFolderPicker.pickAndWait(folderId: $0) }) {
+         runGroup: ((GroupZoneTarget, String) throws -> SyncRunReport)? = nil) {
         self.db = db
         backendProvider = backend
         self.keys = keys
@@ -61,7 +56,6 @@ final class GroupDriveService {
         self.backup = backup ?? { reason in
             BackupService.shared.createBackup(tag: reason, snapshot: { db.snapshotDatabase(tag: $0) }) != nil
         }
-        self.pickFolder = pickFolder
         self.runGroup = runGroup ?? { target, account in try GroupSyncController.shared.run(target, account: account) }
     }
 
@@ -70,21 +64,12 @@ final class GroupDriveService {
         return backend
     }
 
-    /// The folder's owner. With drive.file a member's app can not open a folder someone else
-    /// shared until the member picks it once in the Google Picker: Google answers 404 (or 403)
-    /// before that. So: try, on "can not see it" show the Picker, then try once more.
-    private func reachableOwner(_ folderId: String, backend: DriveGroupBackend, allowPicker: Bool = true) throws -> String {
-        func read() throws -> String? {
-            do { return try backend.folderOwner(folderId) } catch DriveSyncError.http(403, _) { return nil }
-        }
-        if let owner = try read() { return owner }
-        guard allowPicker, let pickFolder else { throw DriveGroupError.folderNotReachable }
-        switch pickFolder(folderId) {
-        case .failure(.cancelled), .failure(.wrongPick): throw DriveGroupError.folderNotPicked
-        case .failure(let reason): throw reason
-        case .success: break
-        }
-        guard let owner = try read() else { throw DriveGroupError.folderNotReachable }
+    /// The folder's owner. Members connect with the full `drive` scope, so a folder shared with
+    /// this Google account is readable; Google answers 403 (or no owner) when it is not shared yet.
+    private func reachableOwner(_ folderId: String, backend: DriveGroupBackend) throws -> String {
+        let owner: String?
+        do { owner = try backend.folderOwner(folderId) } catch DriveSyncError.http(403, _) { owner = nil }
+        guard let owner else { throw DriveGroupError.folderNotReachable }
         return owner
     }
 
@@ -173,10 +158,9 @@ final class GroupDriveService {
     /// login's member row (`cloud_id` = this Google account: the join proof other phones check
     /// against Google's owner stamp), then a send. A second phone of a member only adds its id.
     @discardableResult
-    func join(_ invite: DriveGroupInvite, account: String, memberName: String,
-              allowPicker: Bool = true) throws -> SyncRunReport {
+    func join(_ invite: DriveGroupInvite, account: String, memberName: String) throws -> SyncRunReport {
         let backend = try backend()
-        let owner = try reachableOwner(invite.folderId, backend: backend, allowPicker: allowPicker)
+        let owner = try reachableOwner(invite.folderId, backend: backend)
         guard owner == invite.ownerCloudId else { throw DriveGroupError.wrongOwner }
         let cloudId = try backend.myPermissionId()
 
