@@ -579,6 +579,25 @@ final class GroupCloudSyncTests: XCTestCase {
         XCTAssertNotEqual(text, GroupPushAlert.bodyKey, "the key has a text in the app")
     }
 
+    func testATappedNoticeOpensItsGroup() {
+        let own = ["groupId": "G1"]
+        XCTAssertTrue(GroupPushAlert.isGroupTap(userInfo: own))
+        XCTAssertEqual(GroupPushAlert.groupToOpen(userInfo: own, memberGroups: ["G1", "G2"]), "G1")
+        XCTAssertFalse(GroupPushAlert.isGroupTap(userInfo: ["transactionId": 4]), "a bill reminder is not a group tap")
+        XCTAssertNil(GroupPushAlert.groupToOpen(userInfo: ["transactionId": 4], memberGroups: ["G1"]))
+    }
+
+    func testTheTapPillSaysSyncedUnlessAGroupFailedInThatPull() {
+        let start = Date()
+        var ok = GroupSyncStatus(); ok.lastRun = start.addingTimeInterval(1)
+        var failedBefore = GroupSyncStatus(); failedBefore.lastRun = start.addingTimeInterval(-60); failedBefore.lastError = "old"
+        var failedNow = GroupSyncStatus(); failedNow.lastRun = start.addingTimeInterval(2); failedNow.lastError = "offline"
+        XCTAssertEqual(SyncController.groupTapToast(statuses: ["a": ok, "b": failedBefore], since: start), .synced,
+                       "an old error from an earlier pull does not count")
+        XCTAssertEqual(SyncController.groupTapToast(statuses: ["a": ok, "c": failedNow], since: start), .failed)
+        XCTAssertEqual(SyncController.groupTapToast(statuses: [:], since: start), .synced)
+    }
+
     func testOnlyGroupSubscriptionsCountAsGroupAlerts() {
         XCTAssertTrue(GroupPushAlert.isGroupSubscription(GroupPushAlert.memberSubscriptionId))
         XCTAssertTrue(GroupPushAlert.isGroupSubscription(GroupPushAlert.legacyMemberSubscriptionId))

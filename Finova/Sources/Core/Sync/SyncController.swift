@@ -58,6 +58,10 @@ final class SyncController {
             // it may run only if the app last showed a signed-in screen (not the login).
             defaults.set(newValue, forKey: sessionWasOpenKey)
             if newValue { requestSync(reason: "signed in") }
+            // A group notice tapped before home showed (cold launch, Face ID): its pull starts now.
+            if newValue, sessionLock.withLock({ () -> Bool in defer { _groupTapWaiting = false }; return _groupTapWaiting }) {
+                syncGroupsFromAlertTap()
+            }
         }
     }
 
@@ -85,6 +89,8 @@ final class SyncController {
     /// True only inside a run that a push woke (`handlePush`, `handleRelayWake`), on the sync queue.
     /// A push may launch the app in the background, before any screen: then `sessionOpen` is false.
     private var inPushRun = false
+    /// A group notice was tapped before a signed-in screen showed. Guarded by `sessionLock`.
+    private var _groupTapWaiting = false
     /// Keeps runs going after the app closes (SyncBackgroundRunner).
     private let backgroundTasks: SystemSyncBackgroundTasks
     private let backgroundRunner: SyncBackgroundRunner
@@ -311,6 +317,36 @@ final class SyncController {
                 self.runNow(reason: "relay")
             }
         }
+    }
+
+    /// A group notice was tapped: pull every group now, with the "Syncing…" pill until the pull
+    /// ends ("Synced", or "Not synced" when a group failed). Before a signed-in screen (a cold
+    /// launch, Face ID), it waits for one: `sessionOpen` starts it.
+    func syncGroupsFromAlertTap() {
+        guard sessionOpen else {
+            sessionLock.withLock { _groupTapWaiting = true }
+            return
+        }
+        DispatchQueue.main.async { SyncToastWindow.shared.show(.syncing) }
+        queue.async { [weak self] in
+            guard let self, let account = self.syncAccount() else {
+                DispatchQueue.main.async { SyncToastWindow.shared.dismiss() }
+                return
+            }
+            let started = Date()
+            GroupSyncController.shared.runAll(account: account, refreshList: true)
+            let state = Self.groupTapToast(statuses: GroupSyncController.shared.statuses, since: started)
+            DispatchQueue.main.async { SyncToastWindow.shared.show(state) }
+        }
+    }
+
+    /// The pill after a tap's pull: failed when a group ran in it and ended with an error.
+    static func groupTapToast(statuses: [String: GroupSyncStatus], since start: Date) -> SyncToastState {
+        let failed = statuses.values.contains { status in
+            guard let run = status.lastRun, run >= start else { return false }
+            return status.lastError != nil
+        }
+        return failed ? .failed : .synced
     }
 
     /// The push completion, with its deadline already set on the main queue.

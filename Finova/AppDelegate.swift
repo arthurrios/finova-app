@@ -334,10 +334,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     let notificationId = notification.request.identifier
     NotificationHistoryManager.shared.markAsRead(id: notificationId)
 
-    // A family group activity notice: open that group (switch the active space to it).
-    if let groupId = userInfo[GroupActivityNotifier.groupIdKey] as? String {
+    // A family group notice (the app's own, or the generic CloudKit alert): open that group,
+    // pull the groups at once, and show "Syncing…" until the pull ends.
+    if GroupPushAlert.isGroupTap(userInfo: userInfo) {
       DispatchQueue.main.async {
-        ActiveSpace.shared.switchTo(.group(groupId))
+        let account = ActiveSpace.shared.currentAccount
+        let memberGroups = SpaceSwitcherViewController.rows(account: account).compactMap(\.space.groupId)
+        if let groupId = GroupPushAlert.groupToOpen(userInfo: userInfo, memberGroups: memberGroups) {
+          ActiveSpace.shared.switchTo(.group(groupId))
+        }
+        SyncController.shared.syncGroupsFromAlertTap()
       }
       completionHandler()
       return

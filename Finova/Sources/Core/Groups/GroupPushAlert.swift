@@ -68,6 +68,24 @@ enum GroupPushAlert {
         return isGroupSubscription(note.subscriptionID)
     }
 
+    /// The group a tapped alert is about. The app's own notice names it; an owner's zone alert
+    /// names its zone; a member's alert (the whole shared database) names none, so it is the only
+    /// group this login has, or nil when there are several.
+    static func groupToOpen(userInfo: [AnyHashable: Any], memberGroups: [String]) -> String? {
+        if let groupId = userInfo[GroupActivityNotifier.groupIdKey] as? String { return groupId }
+        guard isGroupAlert(userInfo: userInfo) else { return nil }
+        if let zone = CKNotification(fromRemoteNotificationDictionary: userInfo) as? CKRecordZoneNotification,
+           let zoneID = zone.recordZoneID, let target = GroupZoneTarget(zoneID: zoneID) {
+            return target.groupId
+        }
+        return memberGroups.count == 1 ? memberGroups[0] : nil
+    }
+
+    /// A tap on a group notice: the app's own, or the generic CloudKit one.
+    static func isGroupTap(userInfo: [AnyHashable: Any]) -> Bool {
+        userInfo[GroupActivityNotifier.groupIdKey] is String || isGroupAlert(userInfo: userInfo)
+    }
+
     /// Removes the generic group alerts from the lock screen and Notification Center.
     static func clearDelivered(center: UNUserNotificationCenter = .current()) {
         center.getDeliveredNotifications { delivered in
