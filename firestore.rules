@@ -12,6 +12,19 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Gift list (docs/gift-list.md): one doc per gifted person, id = lowercased sign-in email, or
+    // the Firebase uid (Apple "Hide My Email", email+password accounts). A signed-in user may read
+    // ONLY the doc of their own uid or their own VERIFIED email. Nobody writes from an app: Arthur
+    // edits the list in the Firebase console. No listing, so no app can see other people's keys.
+    match /gifts/{key} {
+      allow get: if request.auth != null && (
+        key == request.auth.uid
+        || (request.auth.token.email is string
+            && request.auth.token.email_verified == true
+            && request.auth.token.email.lower() == key));
+      allow list, create, update, delete: if false;
+    }
+
     // Group wake-up relay (docs/group-wakeup-relay-plan.md): push addresses and group membership.
     // Closed to every app. Only the Cloud Functions write it (admin SDK), after their checks.
     match /relayGroups/{groupId}/{document=**} {

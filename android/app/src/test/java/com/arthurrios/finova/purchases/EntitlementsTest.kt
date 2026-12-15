@@ -178,6 +178,56 @@ class EntitlementsTest {
         assertEquals(PaidFeature.FAMILY_GROUP, e.paywallRequest.value)
     }
 
+    // ---- Gift list (docs/gift-list.md) ----
+
+    private fun gifted(store: MapStore, gateway: FakeGateway, answer: () -> com.arthurrios.finova.data.purchases.GiftFetchResult?) =
+        Entitlements(gateway, store, { "u1" }, { newAccount }, clock = { now }, fetchGift = { answer() })
+
+    @Test fun aGiftGivesPlusAndCanBeRevoked() {
+        val store = MapStore()
+        var answer: com.arthurrios.finova.data.purchases.GiftFetchResult? =
+            com.arthurrios.finova.data.purchases.GiftFetchResult.Found(
+                com.arthurrios.finova.data.purchases.Gift(PlanTier.PLUS, null, now))
+        val e = gifted(store, FakeGateway(), { answer })
+        runBlocking { e.refreshStore(); e.refreshGift() }
+        assertTrue(e.hasPlus); assertTrue(e.hidesAds); assertTrue(e.planFromGift)
+        assertNull("a gift is never written to the sync space", e.syncSpacePlusUntilToWrite)
+        // Offline: the remembered gift stays.
+        answer = com.arthurrios.finova.data.purchases.GiftFetchResult.Failed
+        runBlocking { e.refreshGift() }
+        assertTrue(e.hasPlus)
+        // A new copy of the app (same prefs) remembers it too.
+        assertTrue(gifted(store, FakeGateway(), { null }).let { runBlocking { it.refreshStore() }; it.hasPlus })
+        // Arthur deletes the doc: Free again at the next check.
+        answer = com.arthurrios.finova.data.purchases.GiftFetchResult.None
+        runBlocking { e.refreshGift() }
+        assertFalse(e.hasPlus); assertFalse(e.planFromGift)
+    }
+
+    @Test fun aRememberedGiftEndsAfterTheOfflineLimit() {
+        val store = MapStore()
+        val e = gifted(store, FakeGateway()) {
+            com.arthurrios.finova.data.purchases.GiftFetchResult.Found(
+                com.arthurrios.finova.data.purchases.Gift(PlanTier.PLUS, null, now))
+        }
+        runBlocking { e.refreshStore(); e.refreshGift() }
+        now += EntitlementPolicy.GIFT_OFFLINE_DAYS * day
+        e.accountChanged()
+        assertFalse(e.hasPlus)
+    }
+
+    @Test fun aBuyerWithAGiftKeepsThePaidPlan() {
+        val gateway = FakeGateway(listOf(StorePurchase(listOf(PlayProducts.PLUS), purchased = true, acknowledged = true, token = "t")))
+        val e = gifted(MapStore(), gateway) {
+            com.arthurrios.finova.data.purchases.GiftFetchResult.Found(
+                com.arthurrios.finova.data.purchases.Gift(PlanTier.PLUS, null, now))
+        }
+        runBlocking { e.refreshStore(); e.refreshGift() }
+        assertEquals(PlanTier.PLUS, e.tier)
+        assertFalse("shows as a buyer", e.planFromGift)
+        assertTrue("the paid plan still writes the sync record", e.syncSpacePlusUntilToWrite != null)
+    }
+
     @Test fun remoteCutoffAndKillSwitch() {
         val e = make()
         runBlocking { e.refreshStore() }

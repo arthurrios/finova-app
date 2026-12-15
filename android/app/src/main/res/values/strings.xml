@@ -1507,6 +1507,10 @@
     <string name="settings_plus_status_plus">Plus</string>
     <string name="settings_plus_status_founder">Founder</string>
     <string name="settings_plus_status_family">Family</string>
+    <string name="settings_plus_status_gift">Gift</string>
+    <string name="profile_signin_email">Sign-in email</string>
+    <string name="profile_account_id">Account ID</string>
+    <string name="profile_copied">Copied</string>
     <string name="founder_title">Thank you for being here early</string>
     <string name="founder_body">Nituva now has a free plan and Nituva Plus. You keep everything you had. And because you were here before 2.0, you are a Founder: Nituva Plus is yours for free, for good. No ads, unlimited wallets, PDF imports, categories and sync.</string>
     <string name="founder_ok">Great</string>

@@ -130,6 +130,8 @@ enum EntitlementPolicy {
         var paywallEnabled = true
         /// The "plus until" date another device of this login wrote into the sync space (Decision 7).
         var syncSpacePlusUntil: Date?
+        /// true = `tier` comes from the gift list (the gift is higher than what the store gives).
+        var planFromGift = false
         var limits = FreeLimits()
         var now = Date()
     }
@@ -180,6 +182,27 @@ enum EntitlementPolicy {
     static func syncSpacePlusUntilToWrite(tier: PlanTier?, storeExpiry: Date?, isFounder: Bool, now: Date) -> Date? {
         if let tier, tier.hasPlusFeatures { return storeExpiry ?? SyncPlusRecord.noEnd }
         return isFounder ? SyncPlusRecord.noEnd : nil
+    }
+
+    // MARK: Gift list (docs/gift-list.md)
+
+    /// Days a gift read from Firestore is still trusted with no new answer (offline).
+    static let giftOfflineDays = 14
+
+    /// The tier a remembered gift gives now, or nil (none, ended, or not checked for too long).
+    static func giftTier(_ gift: Gift?, now: Date) -> PlanTier? {
+        guard let gift else { return nil }
+        if let until = gift.until, now >= until { return nil }
+        let trusted = gift.checkedAt.addingTimeInterval(TimeInterval(giftOfflineDays) * 24 * 60 * 60)
+        guard now < trusted else { return nil }
+        return gift.tier
+    }
+
+    /// The store tier and the gift together: the higher one wins. `fromGift` = the gift is higher.
+    static func combine(store: PlanTier?, gift: PlanTier?) -> (tier: PlanTier?, fromGift: Bool) {
+        guard let gift else { return (store, false) }
+        guard let store else { return (gift, true) }
+        return gift > store ? (gift, true) : (store, false)
     }
 
     // MARK: Founders (plan section 4c)

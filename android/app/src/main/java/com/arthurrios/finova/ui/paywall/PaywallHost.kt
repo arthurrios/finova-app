@@ -316,7 +316,8 @@ private fun open(context: android.content.Context, url: String) {
 
 /** The Settings row text for the user's plan ("" while unknown). */
 @Composable
-fun planStatusText(tier: PlanTier?, isFounder: Boolean): String = when {
+fun planStatusText(tier: PlanTier?, isFounder: Boolean, fromGift: Boolean = false): String = when {
+    fromGift -> stringResource(R.string.settings_plus_status_gift)
     tier == PlanTier.FAMILY_OWNER || tier == PlanTier.FAMILY_MEMBER -> stringResource(R.string.settings_plus_status_family)
     tier == PlanTier.PLUS -> stringResource(R.string.settings_plus_status_plus)
     isFounder -> stringResource(R.string.settings_plus_status_founder)

@@ -79,6 +79,7 @@ final class PlusSettingsRow: UIControl {
     }
 
     static func statusText(_ entitlements: Entitlements = .shared) -> String {
+        if entitlements.planFromGift { return "settings.plus.status.gift".localized }
         switch entitlements.tier {
         case .familyOwner?, .familyMember?: return "settings.plus.status.family".localized
         case .plus?: return "settings.plus.status.plus".localized
