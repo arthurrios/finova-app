@@ -53,10 +53,21 @@ final class AccountDeletionOrderTests: XCTestCase {
         return transactionRepo.fetchAllTransactions()
     }
 
+    /// The cloud delete job around the Firebase delete: "arm", "confirm", "disarm".
+    private var jobSteps: [String] = []
+
+    private func watchJob(_ viewModel: SettingsViewModel) {
+        viewModel.prepareGroupsForDeletion = { _ in }
+        viewModel.armCloudErase = { [unowned self] _ in jobSteps.append("arm") }
+        viewModel.confirmCloudErase = { [unowned self] _ in jobSteps.append("confirm") }
+        viewModel.disarmCloudErase = { [unowned self] _ in jobSteps.append("disarm") }
+    }
+
     private func deleteAccount(failingWith code: Int) {
         let viewModel = SettingsViewModel()
         let spy = Spy()
         viewModel.delegate = spy
+        watchJob(viewModel)
         viewModel.deleteAuthAccount = { completion in
             completion(NSError(domain: "FIRAuthErrorDomain", code: code))
         }
@@ -77,6 +88,28 @@ final class AccountDeletionOrderTests: XCTestCase {
         XCTAssertFalse(
             storedTransactions().isEmpty,
             "The account still exists, so its data must too")
+    }
+
+    func testARefusedDeleteRemovesTheWaitingCloudJob() {
+        deleteAccount(failingWith: AuthErrorCode.networkError.rawValue)
+        XCTAssertEqual(jobSteps, ["arm", "disarm"], "stored before the delete, gone when Firebase refuses")
+    }
+
+    func testTheCloudJobIsStoredBeforeTheDeleteAndConfirmedAtOnce() {
+        let viewModel = SettingsViewModel()
+        watchJob(viewModel)
+        var stepsWhenFirebaseWasAsked: [String] = []
+        let asked = expectation(description: "Firebase asked")
+        viewModel.deleteAuthAccount = { [unowned self] completion in
+            stepsWhenFirebaseWasAsked = jobSteps
+            completion(nil)
+            asked.fulfill()
+        }
+        viewModel.eraseCloudCopy = { _, _ in }
+        viewModel.deleteAccount()
+        wait(for: [asked], timeout: 5)
+        XCTAssertEqual(stepsWhenFirebaseWasAsked, ["arm"], "a crash right after the delete still leaves the job")
+        XCTAssertEqual(jobSteps, ["arm", "confirm"], "confirmed in Firebase's answer, before anything else")
     }
 
     func testAskingToSignInAgainKeepsTheLocalData() {

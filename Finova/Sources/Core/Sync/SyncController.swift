@@ -1238,7 +1238,8 @@ final class SyncController {
         queue.async { [weak self] in
             guard let self else { return }
             let pending = PendingCloudErase()
-            let entry = pending.all[account] ?? PendingCloudErase.Entry(places: self.placesInUse(account: account))
+            var entry = pending.all[account] ?? PendingCloudErase.Entry(places: self.placesInUse(account: account))
+            entry.waitingForAccountDelete = nil
             pending.set(account, entry)
             self.turnSyncOff(account: account)
             let result = self.runErase(account: account, entry: entry, isRetry: false)
@@ -1273,6 +1274,31 @@ final class SyncController {
                                     connected: { DriveRESTClient.connectedEmail != nil },
                                     identity: { DriveRESTClient.connectedEmail })
         }
+    }
+
+    /// Just BEFORE the Firebase delete: the cloud delete job is stored (synced keychain), waiting
+    /// for Firebase's answer, so a crash right after the delete still leaves it. Not on the sync queue.
+    func armCloudErase(account: String) {
+        queue.sync {
+            let pending = PendingCloudErase()
+            guard pending.all[account] == nil else { return }
+            pending.set(account, .init(places: placesInUse(account: account), waitingForAccountDelete: true))
+        }
+    }
+
+    /// Firebase deleted the account: the job may now delete. No sync queue wait (main thread).
+    func confirmCloudErase(account: String) {
+        let pending = PendingCloudErase()
+        guard var entry = pending.all[account], entry.waitingForAccountDelete == true else { return }
+        entry.waitingForAccountDelete = nil
+        pending.set(account, entry)
+    }
+
+    /// Firebase refused the delete: the waiting job goes (the account is still there).
+    func disarmCloudErase(account: String) {
+        let pending = PendingCloudErase()
+        guard pending.all[account]?.waitingForAccountDelete == true else { return }
+        pending.remove(account)
     }
 
     /// Sync queue only.
@@ -1314,8 +1340,14 @@ final class SyncController {
     private func retryPendingCloudErase() {
         queue.async { [weak self] in
             guard let self else { return }
-            let current = UIDUserDefaultsManager.shared.currentUserUID
-            for (account, entry) in PendingCloudErase().all where account != current {
+            // Firebase's user, not the remembered uid: a deleted account stays remembered when the
+            // user left at the failure dialog, and its cloud copy must still go.
+            let pending = PendingCloudErase()
+            let entries = pending.all
+            let plan = PendingCloudErase.retryPlan(entries, firebaseUid: Auth.auth().currentUser?.uid)
+            for account in plan.drop { pending.remove(account) }
+            for account in plan.run {
+                guard let entry = entries[account] else { continue }
                 _ = self.runErase(account: account, entry: entry, isRetry: true)
             }
         }

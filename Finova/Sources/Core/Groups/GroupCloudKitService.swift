@@ -64,9 +64,11 @@ struct GroupExit: Codable, Equatable {
 /// The group part of an account delete, kept by the deleted login's uid until it is done.
 struct PendingGroupExits {
     static let key = "account.delete.pendingGroupExits.v1"
-    let defaults: UserDefaults
+    /// The synced keychain in the app (`SyncedKeychainJobs`): the plan survives reinstall, and the
+    /// login's other phones finish it.
+    let defaults: PendingJobStore
 
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    init(defaults: PendingJobStore = SyncedKeychainJobs.shared) { self.defaults = defaults }
 
     var all: [String: [GroupExit]] {
         guard let data = defaults.data(forKey: Self.key),
@@ -90,6 +92,8 @@ final class GroupCloudKitService {
     /// One sync run of one group (pull, then send). `GroupSyncController` in the app.
     let runGroup: (GroupZoneTarget, String) throws -> SyncRunReport
     private let defaults: UserDefaults
+    /// Where account-delete plans wait: the synced keychain in the app, the test's defaults in tests.
+    private let exitStore: PendingJobStore
     /// Drive groups go to `GroupDriveService` (same rules, Google Drive instead of iCloud).
     private let drive: () -> GroupDriveService
     /// The relay of encrypted group notices: a deleted group's entry goes.
@@ -108,6 +112,7 @@ final class GroupCloudKitService {
         self.drive = drive ?? { .shared }
         self.backend = backend
         self.defaults = defaults
+        self.exitStore = defaults === UserDefaults.standard ? SyncedKeychainJobs.shared : defaults
         self.backup = backup ?? { reason in
             BackupService.shared.createBackup(tag: reason, snapshot: { db.snapshotDatabase(tag: $0) }) != nil
         }
@@ -401,7 +406,7 @@ final class GroupCloudKitService {
     /// `listCloud`: this device syncs with iCloud, so also find groups made or joined on another
     /// phone of the login. Throws when a group can not be read: the account deletion waits.
     func prepareForAccountDeletion(account: String, listCloud: Bool = false) throws {
-        let pending = PendingGroupExits(defaults: defaults)
+        let pending = PendingGroupExits(defaults: exitStore)
         pending.set(account, [])
         let known = GroupLocalStore.registeredZones(account: account, db: db)
         var found: [GroupZoneTarget] = []
@@ -453,7 +458,7 @@ final class GroupCloudKitService {
     /// Returns the first error; what is not done stays stored for the next try.
     @discardableResult
     func finishAccountDeletion(account: String) -> Error? {
-        let pending = PendingGroupExits(defaults: defaults)
+        let pending = PendingGroupExits(defaults: exitStore)
         guard let exits = pending.all[account] else { return nil }
         var left: [GroupExit] = []
         var firstError: Error?

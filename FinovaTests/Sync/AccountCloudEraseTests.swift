@@ -190,6 +190,41 @@ final class AccountCloudEraseTests: XCTestCase {
         XCTAssertNil(pending.all[me])
     }
 
+    func testTheRetryRunsForADeletedAccountThatIsStillRemembered() {
+        // Left at the failure dialog: no sign-out, so the app still remembers the deleted uid, but
+        // Firebase has no user. The retry goes by Firebase's user.
+        let entries = ["deleted-uid": PendingCloudErase.Entry(places: [.icloud])]
+        XCTAssertEqual(PendingCloudErase.retryPlan(entries, firebaseUid: nil).run, ["deleted-uid"])
+        XCTAssertEqual(PendingCloudErase.retryPlan(entries, firebaseUid: "someone-else").run, ["deleted-uid"])
+        XCTAssertEqual(PendingCloudErase.retryPlan(entries, firebaseUid: "deleted-uid").run, [],
+                       "never while Firebase is signed in as that account")
+    }
+
+    func testAJobWaitingForTheFirebaseDeleteNeverDeletes() {
+        let waiting = ["uid": PendingCloudErase.Entry(places: [.icloud], waitingForAccountDelete: true)]
+        let notSure = PendingCloudErase.retryPlan(waiting, firebaseUid: nil)
+        XCTAssertEqual(notSure.run, [], "a crash before Firebase answered: the account may still exist")
+        XCTAssertEqual(notSure.drop, [])
+        let stillThere = PendingCloudErase.retryPlan(waiting, firebaseUid: "uid")
+        XCTAssertEqual(stillThere.drop, ["uid"], "signed in as that account: the delete did not happen")
+    }
+
+    func testJobsMoveFromUserDefaultsAndAreKeptInTheStore() {
+        let suite = "AccountCloudEraseTests-jobs-\(UUID().uuidString)"
+        let legacy = UserDefaults(suiteName: suite)!
+        defer { legacy.removePersistentDomain(forName: suite) }
+        let store = SyncedKeychainJobs(legacy: legacy)
+        let key = "test.jobs.\(UUID().uuidString)"
+        defer { store.set(nil, forKey: key) }
+        legacy.set(Data("old".utf8), forKey: key)
+        XCTAssertEqual(store.data(forKey: key), Data("old".utf8), "an older build's list is read")
+        XCTAssertNil(legacy.data(forKey: key), "and moved out of UserDefaults")
+        store.set(Data("new".utf8), forKey: key)
+        XCTAssertEqual(store.data(forKey: key), Data("new".utf8))
+        store.set(nil, forKey: key)
+        XCTAssertNil(store.data(forKey: key))
+    }
+
     // MARK: - Other devices and retries
 
     /// Device A deletes the account. Device B is still signed in: it has pending rows and pushes
