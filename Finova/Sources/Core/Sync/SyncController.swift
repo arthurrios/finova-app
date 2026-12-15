@@ -1532,6 +1532,19 @@ final class SyncController {
             return seedDemo()
         case "report":
             return report()
+        case "whoami":
+            // Read only: who Firebase says is signed in, and how that matches what sync checks.
+            guard FirebaseApp.app() != nil else { return (false, "Firebase not configured") }
+            let saved = UIDUserDefaultsManager.shared.currentUserUID
+            let allowed = defaults.string(forKey: realAccountOptInKey)
+            func short(_ text: String?) -> String { text.map { "\($0.prefix(6))…" } ?? "nil" }
+            guard let user = Auth.auth().currentUser else {
+                return (true, "firebase user: nil; saved uid \(short(saved)); allowed uid \(short(allowed))")
+            }
+            let providers = user.providerData.map(\.providerID).joined(separator: ",")
+            return (true, "firebase user \(short(user.uid)) \(user.email ?? "no email") [\(providers)]; "
+                + "saved uid \(short(saved)) match \(saved == user.uid); allowed uid \(short(allowed)) match \(allowed == user.uid); "
+                + "syncAccount \(syncAccount() == nil ? "nil" : "ok")")
         case "allow-real-account":
             // Lets the signed-in REAL login sync on this device. Back up this device's data first.
             guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser else { return (false, "no login") }
