@@ -191,8 +191,14 @@ final class SplashViewController: UIViewController {
       } else {
         animateLogoUp()
       }
+    } else if UIDUserDefaultsManager.shared.currentUserUID != nil {
+      // This device had a Firebase login and lost it (Logout clears the saved uid, so this is not a
+      // logout). Do not open home from the old local profile: sync and Plus need the Firebase user and
+      // would fail with no message. The data stays; signing in with the same login shows it again.
+      logWarning("Firebase session lost; sending to login")
+      animateLogoUp()
     } else {
-      // Check for legacy local users (pre-Firebase)
+      // Check for legacy local users (pre-Firebase). They never had a saved Firebase uid.
       if let localUser = UserDefaultsManager.getUser(), localUser.isUserSaved {
         if UserDefaultsManager.getBiometricEnabled() {
           authenticateWithFaceID()
