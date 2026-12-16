@@ -331,7 +331,7 @@ class TransactionDetailsViewModel(
 
     private suspend fun splitCard(incomeId: Long): SplitCardUi? {
         val service = splits ?: return null
-        val income = service.splitIncome(incomeId)?.first ?: return null
+        val (income, stored) = service.splitIncome(incomeId) ?: return null
         val main = service.mainCurrency
         val parts = service.splitEntries(incomeId).mapNotNull { e ->
             val w = service.wallet(e.walletUuid) ?: return@mapNotNull null
@@ -341,9 +341,10 @@ class TransactionDetailsViewModel(
             )
         }
         val rest = income.sourceMinor - parts.sumOf { it.sourceMinor }
-        val restInMain = if (income.currency == main) null else income.rateMicros?.let {
-            com.arthurrios.finova.domain.fx.FxConversion.convert(rest, income.currency, it, main)
-        }
+        // What stayed in the main account, exactly as the list shows it: the row minus the legs.
+        val legs = service.splitTotals()[incomeId]?.mainMinor
+        val restInMain = if (income.currency == main) null else legs?.let { maxOf(0L, stored.amount - it) }
+            ?: income.rateMicros?.let { com.arthurrios.finova.domain.fx.FxConversion.convert(rest, income.currency, it, main) }
         return SplitCardUi(income.currency, main, rest, restInMain, parts)
     }
 

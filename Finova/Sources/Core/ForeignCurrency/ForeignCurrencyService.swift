@@ -194,6 +194,32 @@ enum FxEditPlanner {
     }
     return Result(foreign: updated, amount: amount)
   }
+
+  /// Repair for 2.0 tester builds up to TestFlight 58: "Enter amount received" on a split income
+  /// divided the typed R$ by the WHOLE foreign amount, so the row holds `amount` = the typed R$ and
+  /// `rateMicros` = typed / whole. Such a row is read again as the share's amount received.
+  ///
+  /// A repaired row looks the same in the numbers (its rate is also amount / whole), so the rate
+  /// itself decides: a wrong row's rate is near `entry rate × share / whole`, a right one near the
+  /// entry rate (a bank pays a few % under the market, never 80 %). A row closer to the entry rate
+  /// is left alone: already repaired, or an amount received typed for the whole income before the
+  /// split. Running it twice changes nothing.
+  static func repairReceivedOnSplit(
+    foreign: ForeignAmount, amount: Int, splitPartsMinor: [Int], appCurrency: String
+  ) -> Result? {
+    let share = foreign.amount - splitPartsMinor.filter { $0 > 0 }.reduce(0, +)
+    guard foreign.isReceivedAmount, foreign.isLocked, foreign.currency != appCurrency,
+      splitPartsMinor.contains(where: { $0 > 0 }), share > 0, foreign.amount > 0,
+      let rate = foreign.rateMicros, let entry = foreign.entryRateMicros, entry > 0,
+      rate == FxMath.impliedRateMicros(
+        typedAmount: amount, fxAmount: foreign.amount,
+        fxDigits: CurrencyUtils.fractionDigits(for: foreign.currency),
+        baseDigits: CurrencyUtils.fractionDigits(for: appCurrency))
+    else { return nil }
+    let scaled = Double(entry) * Double(share) / Double(foreign.amount)
+    guard abs(Double(rate) - scaled) < abs(Double(rate) - Double(entry)) else { return nil }
+    return received(old: foreign, typedAmount: amount, appCurrency: appCurrency, splitPartsMinor: splitPartsMinor)
+  }
 }
 
 enum FxConversion {
@@ -344,6 +370,7 @@ final class ForeignCurrencyService {
     let rows: [FxRowPlanner.Row] = await MainActor.run {
       guard !isRunning else { return [] }
       isRunning = true
+      repairReceivedOnSplitsOnce()
       return pendingRows()
     }
     guard !rows.isEmpty else {
@@ -471,6 +498,38 @@ final class ForeignCurrencyService {
       }
       repo.reconcileNotifications(forLocalId: id)
     }
+  }
+
+  /// Runs `FxEditPlanner.repairReceivedOnSplit` once per device and account (rows from TestFlight
+  /// ≤ 58). Same rule as the pass: amounts are written only in the account's own currency.
+  @MainActor
+  private func repairReceivedOnSplitsOnce() {
+    let uid = UIDUserDefaultsManager.shared.currentUserUID
+    let key = "fxReceivedSplitRepairV1.\(uid ?? "local")"
+    guard !UserDefaults.standard.bool(forKey: key) else { return }
+    let app = appCurrency
+    guard SyncedSettings.allowsAutomaticConversion(appCurrency: app, uid: uid, db: db) else { return }
+    let wallets = WalletService.shared
+    var repaired: [Int] = []
+    for (id, fx) in db.fetchForeignAmounts() where fx.isReceivedAmount {
+      let parts = wallets.splitParts(incomeId: id).map(\.sourceMinor)
+      guard !parts.isEmpty,
+        let amount = db.fetchSingleInt(
+          "SELECT amount FROM Transactions WHERE id = ? AND (is_deleted IS NULL OR is_deleted = 0);",
+          intBindings: [id]),
+        let result = FxEditPlanner.repairReceivedOnSplit(
+          foreign: fx, amount: amount, splitPartsMinor: parts, appCurrency: app),
+        db.updateForeign(transactionId: id, foreign: result.foreign, amount: result.amount)
+      else { continue }
+      repaired.append(id)
+    }
+    UserDefaults.standard.set(true, forKey: key)
+    guard !repaired.isEmpty else { return }
+    logInfo("[FX] Repaired the amount received on \(repaired.count) split income(s)")
+    TransactionRepository.invalidateCache()
+    wallets.resyncSplits(incomeIds: repaired)
+    reconcileNotifications(for: repaired)
+    NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
   }
 
   // MARK: Writes from the UI

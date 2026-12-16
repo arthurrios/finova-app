@@ -479,6 +479,38 @@ class WalletServiceTest {
         assertEquals(123_457L, wallets.balance(b.uuid))
     }
 
+    /** Arthur's real row (TestFlight 58): US$ 12.647,96, US$ 10.300 to BTG, R$ 13.393,54 typed for the rest. */
+    @Test fun repairOfAReceivedAmountSavedOnTheWholeSplitIncome() = runBlocking {
+        val btg = wallets.createWallet("BTG Internacional", "USD", 0)
+        val P = com.arthurrios.finova.domain.fx.FxEditPlanner
+        val wholeRate = com.arthurrios.finova.domain.fx.FxMath.impliedRateMicros(1_339_354, 1_264_796, 2, 2)!!
+        val bad = com.arthurrios.finova.domain.fx.ForeignAmount(
+            "USD", 1_264_796, rateMicros = wholeRate, lockedAt = 1, entryRateMicros = 5_760_000, isReceivedAmount = true,
+        )
+        val income = store.insertMainRow(
+            com.arthurrios.finova.domain.model.Transaction(
+                title = "Salary", category = com.arthurrios.finova.domain.model.TransactionCategory.Salary,
+                type = TransactionType.Income, amount = 1_339_354, date = day(0, 1), budgetMonth = month(0),
+                foreign = bad,
+            )
+        )
+        wallets.saveSplit(income, listOf(IncomeSplitPart(btg.uuid, 1_030_000))) { null }
+        assertEquals("the bug: R$ 2.486,37 in the list", 248_637L, store.mainBalance())
+
+        val parts = wallets.splitParts(income).map { it.sourceMinor }
+        val fixed = P.repairReceivedOnSplit(bad, 1_339_354, parts, "BRL")!!
+        assertEquals(1_264_796L, fixed.foreign!!.amount)
+        assertEquals(5.7044, fixed.foreign!!.rateMicros!! / 1_000_000.0, 0.0001)
+        val i = store.main.indexOfFirst { it.id == income }
+        store.main[i] = store.main[i].copy(amount = fixed.amount, foreign = fixed.foreign)
+        wallets.resyncSplits(listOf(income)) { null }
+
+        assertEquals("the list shows R$ 13.393,54", 1_339_354L, store.mainBalance())
+        assertEquals("BTG keeps US$ 10.300", 1_030_000L, wallets.balance(btg.uuid))
+        assertNull("running it again changes nothing", P.repairReceivedOnSplit(fixed.foreign!!, fixed.amount, parts, "BRL"))
+        assertNull("no split: never touched", P.repairReceivedOnSplit(bad, 1_339_354, emptyList(), "BRL"))
+    }
+
     /** No split: the whole income is the share, so the typed amount is the whole row (as before). */
     @Test fun amountReceivedWithoutASplitIsTheWholeIncome() {
         val locked = com.arthurrios.finova.domain.fx.ForeignAmount("USD", 500_000, rateMicros = 5_600_000, lockedAt = 1)

@@ -174,6 +174,51 @@ final class WalletSplitTests: XCTestCase {
     XCTAssertEqual(fxAmount(income), 500_000)
   }
 
+  /// Arthur's real row (TestFlight 58): US$ 12.647,96, US$ 10.300 to BTG Internacional (USD), and
+  /// R$ 13.393,54 typed for the US$ 2.347,96 that stayed. The old build stored the R$ as the whole
+  /// row and US$ 1 = R$ 1,0589. The repair reads it again as the share's amount received.
+  func testRepairOfAReceivedAmountSavedOnTheWholeSplitIncome() throws {
+    let btg = try wallets.createWallet(name: "BTG Internacional", currency: "USD", openingBalanceMinor: 0)
+    try txRepo.insertTransaction(TransactionModel(
+      title: "Salary", category: TransactionCategory.salary.key, amount: 1_339_354, type: "income",
+      dateTimestamp: Int(day(2).timeIntervalSince1970), budgetMonthDate: day(2).monthAnchor))
+    let income = try XCTUnwrap(db.fetchSingleInt("SELECT MAX(id) FROM Transactions;"))
+    let wholeRate = try XCTUnwrap(FxMath.impliedRateMicros(
+      typedAmount: 1_339_354, fxAmount: 1_264_796, fxDigits: 2, baseDigits: 2))
+    XCTAssertEqual(wholeRate, 1_058_949, "the wrong US$ 1 = R$ 1,0589")
+    let bad = ForeignAmount(currency: "USD", amount: 1_264_796, rateMicros: wholeRate, lockedAt: 1,
+                            entryRateMicros: 5_760_000, isReceivedAmount: true)
+    XCTAssertTrue(db.updateForeign(transactionId: income, foreign: bad, amount: 1_339_354))
+    TransactionRepository.invalidateCache()
+    try wallets.saveSplit(incomeId: income, parts: [IncomeSplitPart(walletUuid: btg.uuid, sourceMinor: 1_030_000)])
+    XCTAssertEqual(mainBalance(), 248_637, "the bug: R$ 2.486,37 in the list")
+
+    let parts = wallets.splitParts(incomeId: income).map(\.sourceMinor)
+    let fixed = try XCTUnwrap(FxEditPlanner.repairReceivedOnSplit(
+      foreign: bad, amount: 1_339_354, splitPartsMinor: parts, appCurrency: "BRL"))
+    XCTAssertEqual(fixed.foreign?.amount, 1_264_796)
+    let rate = try XCTUnwrap(fixed.foreign?.rateMicros)
+    XCTAssertEqual(Double(rate) / 1_000_000, 5.7044, accuracy: 0.0001, "R$ 13.393,54 / US$ 2.347,96")
+    XCTAssertTrue(db.updateForeign(transactionId: income, foreign: fixed.foreign, amount: fixed.amount))
+    TransactionRepository.invalidateCache()
+    wallets.resyncSplits(incomeIds: [income])
+
+    XCTAssertEqual(mainBalance(), 1_339_354, "the list shows R$ 13.393,54")
+    XCTAssertEqual(wallets.splitEntries(incomeId: income).first?.amountMinor, 1_030_000, "BTG keeps US$ 10.300")
+    XCTAssertEqual(fxAmount(income), 1_264_796)
+    // Running it again changes nothing.
+    XCTAssertNil(FxEditPlanner.repairReceivedOnSplit(
+      foreign: try XCTUnwrap(fixed.foreign), amount: fixed.amount, splitPartsMinor: parts, appCurrency: "BRL"))
+    // An amount received typed for the whole income (rate near the entry rate) is left alone.
+    let whole = ForeignAmount(currency: "USD", amount: 1_264_796, rateMicros: 5_700_000, lockedAt: 1,
+                              entryRateMicros: 5_760_000, isReceivedAmount: true)
+    XCTAssertNil(FxEditPlanner.repairReceivedOnSplit(
+      foreign: whole, amount: 7_209_337, splitPartsMinor: parts, appCurrency: "BRL"))
+    // A row with no split is never touched.
+    XCTAssertNil(FxEditPlanner.repairReceivedOnSplit(
+      foreign: bad, amount: 1_339_354, splitPartsMinor: [], appCurrency: "BRL"))
+  }
+
   /// No split: the whole income is the share, so the typed amount is the whole row (as before).
   func testAmountReceivedWithoutASplitIsTheWholeIncome() throws {
     let income = try addUSDSalary(on: day(2))

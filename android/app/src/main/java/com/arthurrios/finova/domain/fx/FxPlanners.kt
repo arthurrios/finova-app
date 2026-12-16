@@ -253,6 +253,27 @@ object FxEditPlanner {
     }
 
     /**
+     * Repair for 2.0 tester builds: "Enter amount received" on a split income divided the typed
+     * amount by the WHOLE foreign amount, so the row holds `amount` = the typed amount and
+     * `rateMicros` = typed / whole. Such a row is read again as the share's amount received. A
+     * repaired row looks the same in the numbers, so the rate decides: a wrong row's rate is near
+     * `entry × share / whole`, a right one near the entry rate. Port of iOS `repairReceivedOnSplit`.
+     */
+    fun repairReceivedOnSplit(foreign: ForeignAmount, amount: Long, splitPartsMinor: List<Long>, appCurrency: String): Result? {
+        val parts = splitPartsMinor.filter { it > 0 }
+        val share = foreign.amount - parts.sum()
+        val rate = foreign.rateMicros ?: return null
+        val entry = foreign.entryRateMicros ?: return null
+        if (!foreign.isReceivedAmount || !foreign.isLocked || foreign.currency == appCurrency) return null
+        if (parts.isEmpty() || share <= 0 || foreign.amount <= 0 || entry <= 0) return null
+        val whole = FxMath.impliedRateMicros(amount, foreign.amount, FxCurrency.digits(foreign.currency), FxCurrency.digits(appCurrency))
+        if (rate != whole) return null
+        val scaled = entry.toDouble() * share / foreign.amount
+        if (kotlin.math.abs(rate - scaled) >= kotlin.math.abs((rate - entry).toDouble())) return null
+        return received(foreign, amount, appCurrency, parts)
+    }
+
+    /**
      * The foreign half of a series edit, for one row of the series. Port of iOS `applyForeignEdit`:
      * a locked month keeps its money whatever the edit says; set back to the app currency it is an
      * ordinary row; otherwise the row takes the new money, unlocked, keeping the series' entry rate

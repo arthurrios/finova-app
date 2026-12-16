@@ -806,7 +806,10 @@ final class TransactionDetailsView: UIView {
     let restRow = WalletViews.row(
       icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: main)),
       title: "\("wallet.balances.main".localized) (\(ForeignCurrencyService.symbol(for: main)))",
-      subtitle: income.currency == main ? "wallet.split.rest".localized : "→ " + WalletText.money(inMain(rest), main),
+      // What stayed in the main account, exactly as the list shows it: the row minus the legs.
+      subtitle: income.currency == main ? "wallet.split.rest".localized
+        : "→ " + WalletText.money(
+          service.splitTotals()[id].map { max(0, transaction.amount - $0.mainMinor) } ?? inMain(rest), main),
       amount: WalletText.money(rest, income.currency))
     for (i, row) in ([restRow] + rows).enumerated() {
       if i > 0 { splitCard.addArrangedSubview(WalletViews.divider()) }
