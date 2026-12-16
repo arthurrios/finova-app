@@ -500,14 +500,26 @@ final class SyncController {
         queue.async { [weak self] in
             guard let self, self.isEnabled || self.groupsRunAlone else { return }
             guard self.loginGate.allows(reason: reason) else { return }
+            // The screen may hold old data until this run ends: say so (`SyncUpdatingPill`).
+            if Self.opensTheApp(reason) { self.postUpdating(true) }
             self.pendingRun?.cancel()
             let item = DispatchWorkItem { [weak self] in
                 self?.pendingReason = nil
                 self?.runNow(reason: reason)
+                self?.postUpdating(false)
             }
             self.pendingRun = item
             self.pendingReason = reason
             self.queue.asyncAfter(deadline: .now() + delay, execute: item)
+        }
+    }
+
+    /// Runs asked because the user just opened the app.
+    static func opensTheApp(_ reason: String) -> Bool { reason == "foreground" || reason == "past login" }
+
+    private func postUpdating(_ updating: Bool) {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .syncUpdatingChanged, object: nil, userInfo: ["updating": updating])
         }
     }
 
@@ -625,14 +637,23 @@ final class SyncController {
             holdsGroup: GroupSyncController.shared.holdsGroup(account: account), syncPaused: isPaused)
     }
 
-    private func runGroupsAlone() {
+    /// The user just opened the app on a family group: that group comes first, not after the
+    /// personal ledger or the other groups.
+    private func runShownGroupFirst(reason: String, account: String) {
+        guard Self.opensTheApp(reason), let groupId = ActiveSpace.shared.groupId else { return }
+        GroupSyncController.shared.runShownGroup(groupId: groupId, account: account)
+    }
+
+    private func runGroupsAlone(reason: String) {
         guard groupsRunAlone, sessionOpen || mayRunWithoutScreen, let account = syncAccount() else { return }
         let runner = backgroundRunner
+        runShownGroupFirst(reason: reason, account: account)
         GroupSyncController.shared.runAll(account: account, shouldStop: { runner.shouldStop })
+        lastOutcome.workLeft = GroupSyncController.shared.hasUnsentChanges(account: account)
     }
 
     private func runOnce(reason: String) {
-        guard isEnabled else { status = .off; runGroupsAlone(); return }
+        guard isEnabled else { status = .off; runGroupsAlone(reason: reason); return }
         guard !isPaused else { status = .paused; return }
         guard sessionOpen || mayRunWithoutScreen else { status = .signedOut; return }
         guard let account = syncAccount() else {
@@ -644,9 +665,10 @@ final class SyncController {
         guard !targets.isEmpty else {
             status = .off
             lastError = "No cloud is connected (Settings → Sync)."
-            runGroupsAlone()
+            runGroupsAlone(reason: reason)
             return
         }
+        runShownGroupFirst(reason: reason, account: account)
         let db = DBHelper.shared
         // Sync is part of Nituva Plus. Without it, a cloud downloads once (restore) and then pauses:
         // only the small Drive plus-record read, nothing deleted here or there, unsent changes wait.
@@ -676,7 +698,7 @@ final class SyncController {
                 if targets.contains(.drive) { refreshPlusRecord(currentCloud(.drive, account: account)) }
             }
             // The gate is for this login's own ledger, not for its groups.
-            runGroupsAlone()
+            runGroupsAlone(reason: reason)
             return
         }
         let runner = backgroundRunner
@@ -687,7 +709,8 @@ final class SyncController {
             // only waits for its retry time does not count: it has nothing to send, and a resume
             // task would skip it again; the next app run or poll reaches it. A paused cloud (no
             // Plus) does not count either: its changes wait for Plus, not for a run.
-            lastOutcome.workLeft = isEnabled && !isPaused && (skippedByStop || places.contains { place in
+            lastOutcome.workLeft = isEnabled && !isPaused && (skippedByStop
+                || GroupSyncController.shared.hasUnsentChanges(account: account) || places.contains { place in
                 let store = DatabaseSyncStore(db: db, account: account, place: place)
                 return SyncPlusGate.workLeft(mode: plusMode(place), firstPullDone: store.firstPullDone,
                                              unsentFields: store.dirtyFieldCount())
@@ -1966,6 +1989,8 @@ import Foundation
 extension Notification.Name {
     /// A cloud's sync state changed (connected, synced, failed). Posted on the main thread.
     static let syncStatusChanged = Notification.Name("syncStatusChanged")
+    /// userInfo "updating": a run asked on app open started or ended.
+    static let syncUpdatingChanged = Notification.Name("syncUpdatingChanged")
     /// A device with its own data joins a space that has data: ask "use the cloud's data or add
     /// this device's?". userInfo["place"] is the SyncPlace raw value. Posted on the main thread.
     static let syncJoinChoiceNeeded = Notification.Name("syncJoinChoiceNeeded")

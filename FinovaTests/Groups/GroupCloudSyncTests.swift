@@ -734,6 +734,120 @@ final class GroupCloudSyncTests: XCTestCase {
         XCTAssertEqual(b.noticeSpy.addresses.count, count, "removed: nothing more to send")
     }
 
+    /// The add screen's own path: the repository, with the group as the open space.
+    /// App open: the group on screen is fetched by itself, before the run over every group.
+    func testTheShownGroupIsFetchedOnItsOwn() throws {
+        let shared = try sharedGroup()
+        try b.sync(g1)
+        XCTAssertTrue(a.db.runStatement("UPDATE Transactions SET title = ? WHERE uuid = ?;",
+                                        ["Market", shared.groceries]))
+        try a.sync(g1)
+        XCTAssertEqual(b.title(shared.groceries), "Groceries")
+        UIDUserDefaultsManager.shared.currentUserUID = b.account
+        b.controller.runShownGroup(groupId: g1, account: b.account)
+        XCTAssertEqual(b.title(shared.groceries), "Market")
+    }
+
+    func testARealGroupAddAndDeleteSendAnAlert() throws {
+        a.pushToken = "token-of-ana-phone-000000"
+        b.pushToken = "token-of-bruno-phone-0000"
+        _ = try sharedGroup()
+        try b.sync(g1)
+        try a.sync(g1)
+        try b.sync(g1)
+        a.noticeSpy.sent.removeAll()
+        UIDUserDefaultsManager.shared.currentUserUID = a.account
+        let previous = ActiveSpace.shared
+        defer { ActiveSpace.shared = previous }
+        let phoneDb = a.db
+        let suite = "add-alert-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        ActiveSpace.shared = ActiveSpace(db: phoneDb, defaults: UserDefaults(suiteName: suite)!,
+                                         account: { [account = self.a.account] in account }, isHydrated: { _, _ in true })
+        XCTAssertTrue(ActiveSpace.shared.switchTo(.group(g1)))
+        let id = try TransactionRepository(db: a.db)
+            .insertTransactionAndGetId(TransactionTestFixtures.makeTransactionModel(title: "Pharmacy"))
+        try a.sync(g1)
+        XCTAssertEqual(a.noticeSpy.sent.last?.tokens, ["token-of-bruno-phone-0000"], "add")
+        a.noticeSpy.sent.removeAll()
+        XCTAssertTrue(a.db.runStatement("UPDATE Transactions SET is_deleted = 1 WHERE id = ?;", [id]))
+        try a.sync(g1)
+        XCTAssertEqual(a.noticeSpy.sent.last?.tokens, ["token-of-bruno-phone-0000"], "delete")
+    }
+
+    /// Arthur 2026-12-16: "this is the 5th change, it triggered 5 times". Each change is told once;
+    /// earlier changes are not told again, and a run with nothing new tells nothing.
+    func testTheFifthChangeSendsOneAlertNotFive() throws {
+        a.pushToken = "token-of-ana-phone-000000"
+        b.pushToken = "token-of-bruno-phone-0000"
+        let shared = try sharedGroup()
+        try b.sync(g1)
+        try a.sync(g1)
+        try b.sync(g1)
+        a.noticeSpy.sent.removeAll()
+        for number in 1...5 {
+            XCTAssertTrue(a.db.runStatement("UPDATE Transactions SET title = ? WHERE uuid = ?;",
+                                            ["Groceries \(number)", shared.groceries]))
+            try a.sync(g1)
+            XCTAssertEqual(a.noticeSpy.sent.count, number, "change \(number)")
+            XCTAssertEqual(a.noticeSpy.sent.last?.notices.count, 1, "one call to the relay, change \(number)")
+        }
+        try a.sync(g1)
+        try b.sync(g1)
+        try a.sync(g1)
+        XCTAssertEqual(a.noticeSpy.sent.count, 5, "nothing new, nothing told")
+    }
+
+    /// Coordinator 2026-12-16: a group add, edit and delete through the app's own repository signals
+    /// a local edit by itself (SyncController starts the run from that signal), and a group change
+    /// not sent yet counts as work left for the resume task.
+    func testAGroupTransactionWriteSignalsASyncAndCountsAsUnsent() throws {
+        _ = try sharedGroup()
+        try a.sync(g1)
+        XCTAssertFalse(a.controller.hasUnsentChanges(account: a.account), "all sent")
+        UIDUserDefaultsManager.shared.currentUserUID = a.account
+        let previous = ActiveSpace.shared
+        let suite = "signal-\(UUID().uuidString)"
+        let phoneDb = a.db
+        let account = a.account
+        var signals = 0
+        defer {
+            ActiveSpace.shared = previous
+            DBHelper.onLocalEdit = nil
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+        }
+        ActiveSpace.shared = ActiveSpace(db: phoneDb, defaults: UserDefaults(suiteName: suite)!,
+                                         account: { account }, isHydrated: { _, _ in true })
+        XCTAssertTrue(ActiveSpace.shared.switchTo(.group(g1)))
+        DBHelper.onLocalEdit = { helper in if helper === phoneDb { signals += 1 } }
+        let repository = TransactionRepository(db: phoneDb)
+
+        let id = try repository.insertTransactionAndGetId(TransactionTestFixtures.makeTransactionModel(title: "Pharmacy"))
+        XCTAssertGreaterThan(signals, 0, "add")
+        XCTAssertTrue(a.controller.hasUnsentChanges(account: account))
+        try a.sync(g1)
+        XCTAssertFalse(a.controller.hasUnsentChanges(account: account))
+
+        signals = 0
+        repository.updateDescriptors(transactionId: id, title: "Drugstore", category: "food", type: "expense")
+        XCTAssertGreaterThan(signals, 0, "edit")
+        XCTAssertTrue(a.controller.hasUnsentChanges(account: account))
+        try a.sync(g1)
+
+        signals = 0
+        try repository.delete(id: id)
+        XCTAssertGreaterThan(signals, 0, "delete")
+        XCTAssertTrue(a.controller.hasUnsentChanges(account: account))
+        try a.sync(g1)
+
+        signals = 0
+        let batch = try repository.insertImportedBatch(
+            [TransactionTestFixtures.makeTransactionModel(title: "Imported")], batchUuid: UUID().uuidString,
+            appliedAt: Date())
+        XCTAssertEqual(batch.inserted.count, 1)
+        XCTAssertGreaterThan(signals, 0, "import")
+    }
+
     func testAChangeAlertsTheOtherMembersPhonesOnlyWithTheSentence() throws {
         a.pushToken = "token-of-ana-phone-000000"
         b.pushToken = "token-of-bruno-phone-0000"

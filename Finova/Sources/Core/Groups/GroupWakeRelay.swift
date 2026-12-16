@@ -138,7 +138,14 @@ final class GroupWakeRelay: GroupWakeRelaying {
 
     private func withToken(_ work: @escaping (String?) -> Void) {
         guard FirebaseApp.app() != nil else { return }
-        Messaging.messaging().token { [queue] token, _ in queue.async { work(token) } }
+        // Held from here to the start of the call, which takes its own (`SendHold`).
+        let release = SendHold.take("Nituva wake")
+        Messaging.messaging().token { [queue] token, _ in
+            queue.async {
+                work(token)
+                release()
+            }
+        }
     }
 
     private func endpoint(_ name: String) -> URL? {
@@ -148,12 +155,17 @@ final class GroupWakeRelay: GroupWakeRelaying {
 
     private func call(_ name: String, _ data: [String: Any], thenRegister: Bool = false,
                       done: ((Bool) -> Void)? = nil) {
+        let release = SendHold.take("Nituva wake")
+        let finish: (Bool) -> Void = { ok in
+            done?(ok)
+            release()
+        }
         queue.async {
-            guard let user = Auth.auth().currentUser, let url = self.endpoint(name) else { done?(false); return }
+            guard let user = Auth.auth().currentUser, let url = self.endpoint(name) else { finish(false); return }
             user.getIDToken { idToken, error in
                 guard let idToken, error == nil else {
                     logWarning("[Relay] \(name): no sign-in token")
-                    done?(false)
+                    finish(false)
                     return
                 }
                 var request = URLRequest(url: url)
@@ -166,12 +178,12 @@ final class GroupWakeRelay: GroupWakeRelaying {
                     let code = (response as? HTTPURLResponse)?.statusCode ?? 0
                     if let error {
                         logWarning("[Relay] \(name) failed: \(error.localizedDescription)")
-                        done?(false)
+                        finish(false)
                         return
                     }
-                    if code != 200 { logWarning("[Relay] \(name) answered \(code)"); done?(false); return }
+                    if code != 200 { logWarning("[Relay] \(name) answered \(code)"); finish(false); return }
                     if thenRegister { self.queue.async { self.tokenChanged() } }
-                    done?(true)
+                    finish(true)
                 }.resume()
             }
         }

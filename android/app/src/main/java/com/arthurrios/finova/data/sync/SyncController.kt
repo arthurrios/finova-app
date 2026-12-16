@@ -3,6 +3,7 @@ package com.arthurrios.finova.data.sync
 import android.content.Context
 import android.util.Log
 import androidx.room.InvalidationTracker
+import com.arthurrios.finova.data.db.FinovaDatabase
 import com.arthurrios.finova.AppContainer
 import com.arthurrios.finova.data.db.SyncDeviceId
 import com.arthurrios.finova.data.db.SyncFieldClocks
@@ -160,8 +161,9 @@ class SyncController(private val context: Context, private val container: AppCon
             val watchedTables = SyncFieldClocks.watchedRoomTables
             val observer = object : InvalidationTracker.Observer(watchedTables.toTypedArray()) {
                 override fun onInvalidated(tables: Set<String>) {
-                    // A run writes these tables too; its own writes are not an edit to send.
-                    if (!_status.value.running) SyncWorker.enqueueAfterEdit(context)
+                    if (SyncEditTrigger.schedules(_status.value.running) { editedDuringRun(db) }) {
+                        SyncWorker.enqueueAfterEdit(context)
+                    }
                 }
             }
             db.invalidationTracker.addObserver(observer)
@@ -169,6 +171,17 @@ class SyncController(private val context: Context, private val container: AppCon
         }
         requestSync("foreground")
     }
+
+    /** The sync clock when the current run started: a field stamped later is an edit made during it. */
+    @Volatile private var runStartClock = ""
+
+    private fun clock(db: FinovaDatabase): String =
+        db.openHelper.readableDatabase.query(SyncEditTrigger.CLOCK_NOW)
+            .use { if (it.moveToFirst()) it.getString(0) else "" }
+
+    private fun editedDuringRun(db: FinovaDatabase): Boolean =
+        db.openHelper.readableDatabase.query(SyncEditTrigger.EDITED_AFTER, arrayOf<Any?>(runStartClock))
+            .use { it.moveToFirst() && it.getInt(0) > 0 }
 
     /**
      * One run. Called by `SyncWorker` on a background thread. [foreground] is called with the progress
@@ -187,6 +200,7 @@ class SyncController(private val context: Context, private val container: AppCon
             val plan = SyncNotificationPlan()
             try {
                 val db = container.databases.forUser(account)
+                runStartClock = clock(db)
                 val store = RoomSyncStore(
                     db, account, backup = { tag -> container.backupService().createBackup(db, tag) },
                     currency = object : RoomSyncStore.CurrencySetting {

@@ -313,6 +313,27 @@ final class GroupSyncController {
 
     /// The zones to run: the ones this device registered, plus any the iCloud lists show (a group
     /// joined on another phone of this login, or owned and made there). Gone joined zones go.
+    /// A group of this login has changes this phone did not send yet. A run iOS stopped at the
+    /// group step must ask for the resume task (before 2026-12-16 only the personal ledger did).
+    func hasUnsentChanges(account: String) -> Bool {
+        GroupLocalStore.registeredZones(account: account, db: db).contains { target in
+            GroupSpaceStore.syncStore(db: db, account: account, groupId: target.groupId, place: target.place)
+                .dirtyFieldCount() > 0
+        }
+    }
+
+    /// One group ahead of the others (the one on screen). Never throws: `runAll` tries it again.
+    func runShownGroup(groupId: String, account: String) {
+        runLock.lock()
+        defer { runLock.unlock() }
+        guard let target = GroupLocalStore.zone(groupId: groupId, account: account, db: db) else { return }
+        do {
+            _ = try run(target, account: account)
+        } catch {
+            logError("[Groups] \(groupId.prefix(8)) first run failed: \(error)")
+        }
+    }
+
     private func targets(account: String, refreshList: Bool) -> [GroupZoneTarget] {
         var known = GroupLocalStore.registeredZones(account: account, db: db)
         // Drive groups made or joined on another phone of this person (the key comes by iCloud
