@@ -1646,13 +1646,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "e.g. Nubank Ultravioleta"
+            "value": "e.g. Main card"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "ex: Nubank Ultravioleta"
+            "value": "ex.: Cartão principal"
           }
         }
       }
@@ -23548,13 +23548,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "e.g. Higlobe"
+            "value": "e.g. Dollar account"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "ex.: Higlobe"
+            "value": "ex.: Conta em dólar"
           }
         }
       }
@@ -23818,13 +23818,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A wallet keeps money you hold in another currency, like dollars in Higlobe or Wise."
+            "value": "A wallet keeps money you hold in another currency, like dollars in an account abroad."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uma carteira guarda o dinheiro que você tem em outra moeda, como dólares na Higlobe ou na Wise."
+            "value": "Uma carteira guarda o dinheiro que você tem em outra moeda, como dólares numa conta no exterior."
           }
         }
       }
@@ -27133,13 +27133,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Name the card, like Nubank."
+            "value": "Name the card, for example: Main card."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dê um nome ao cartão, como Nubank."
+            "value": "Dê um nome ao cartão, por exemplo: Cartão principal."
           }
         }
       }
@@ -30547,13 +30547,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This PDF has a password. Type it to open the file. Inter uses the first 6 digits of your CPF."
+            "value": "This PDF has a password. Type it to open the file. Some banks use the first 6 digits of your CPF."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este PDF tem senha. Digite a senha para abrir o arquivo. O Inter usa os 6 primeiros dígitos do seu CPF."
+            "value": "Este PDF tem senha. Digite a senha para abrir o arquivo. Alguns bancos usam os 6 primeiros dígitos do seu CPF."
           }
         }
       }
@@ -32078,13 +32078,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nituva stops syncing with %@. Your data stays on this phone and in the cloud."
+            "value": "Nituva stops syncing with %@."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Nituva para de sincronizar com %@. Seus dados continuam neste celular e na nuvem."
+            "value": "O Nituva para de sincronizar com %@."
           }
         }
       }
@@ -32150,13 +32150,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your data stays on this phone. Nituva keeps a copy in your own cloud, so your other devices get it too. You can turn on one cloud or both."
+            "value": "With sync, a copy of your data goes to your own cloud (iCloud or Google Drive), so your other devices see the same data. Your financial data is never stored on Nituva's servers. You can turn on one cloud or both."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seus dados ficam neste celular. O Nituva guarda uma cópia na sua própria nuvem, para seus outros aparelhos também receberem. Você pode ligar uma nuvem ou as duas."
+            "value": "Com a sincronização, uma cópia dos seus dados vai para a sua própria nuvem (iCloud ou Google Drive), para seus outros aparelhos verem os mesmos dados. Seus dados financeiros nunca são guardados nos servidores do Nituva. Você pode ligar uma nuvem ou as duas."
           }
         }
       }
