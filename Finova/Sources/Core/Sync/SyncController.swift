@@ -629,6 +629,7 @@ final class SyncController {
         guard groupsRunAlone, sessionOpen || mayRunWithoutScreen, let account = syncAccount() else { return }
         let runner = backgroundRunner
         GroupSyncController.shared.runAll(account: account, shouldStop: { runner.shouldStop })
+        lastOutcome.workLeft = GroupSyncController.shared.hasUnsentChanges(account: account)
     }
 
     private func runOnce(reason: String) {
@@ -687,7 +688,8 @@ final class SyncController {
             // only waits for its retry time does not count: it has nothing to send, and a resume
             // task would skip it again; the next app run or poll reaches it. A paused cloud (no
             // Plus) does not count either: its changes wait for Plus, not for a run.
-            lastOutcome.workLeft = isEnabled && !isPaused && (skippedByStop || places.contains { place in
+            lastOutcome.workLeft = isEnabled && !isPaused && (skippedByStop
+                || GroupSyncController.shared.hasUnsentChanges(account: account) || places.contains { place in
                 let store = DatabaseSyncStore(db: db, account: account, place: place)
                 return SyncPlusGate.workLeft(mode: plusMode(place), firstPullDone: store.firstPullDone,
                                              unsentFields: store.dirtyFieldCount())
