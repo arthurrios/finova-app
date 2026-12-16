@@ -19,8 +19,10 @@
 //    owner's phone writes it only when the signature matches the key already in the row.
 //  - A phone with NO key in the row (a View only member's new phone, or one that was View only
 //    before this build) is never trusted on first arrival: the owner's phone shows the member's
-//    name and a 6-digit code, the member's phone shows its code, and the owner confirms only when
-//    both match (`GroupNoticeData.confirmAddress`).
+//    name and a 16-digit code, the member's phone shows its code, and the owner confirms only when
+//    both match (`GroupNoticeData.confirmAddress`). The code is long because a member who sees the
+//    real phone's code (same room, a screenshot) can make keys until one gives the same code: at
+//    16 digits (~53 bits) that takes ~10^16 tries. A waiting phone expires after `maxAge`.
 //
 
 import CryptoKit
@@ -115,11 +117,17 @@ enum GroupDeviceKeys {
         return key.isValidSignature(signature, for: message(groupId: groupId, address: address, time: time))
     }
 
-    /// The 6-digit code both phones show before the owner trusts a new phone ("123 456").
+    static let codeDigits = 16
+
+    /// The 16-digit code both phones show before the owner trusts a new phone ("1234 5678 9012 3456").
     static func confirmCode(groupId: String, uid: String, device: String, publicKey: String) -> String {
-        let digest = SHA256.hash(data: Data("nituva-code-v1|\(groupId)|\(uid)|\(device)|\(publicKey)".utf8))
-        let number = digest.prefix(4).reduce(UInt32(0)) { $0 << 8 | UInt32($1) } % 1_000_000
-        let text = String(format: "%06u", number)
-        return "\(text.prefix(3)) \(text.suffix(3))"
+        let digest = SHA256.hash(data: Data("nituva-code-v2|\(groupId)|\(uid)|\(device)|\(publicKey)".utf8))
+        // 64 bits mod 10^16: the bias is under 0.1 %, far too small to help a key search.
+        let number = digest.prefix(8).reduce(UInt64(0)) { $0 << 8 | UInt64($1) } % 10_000_000_000_000_000
+        let text = String(format: "%016llu", number)
+        return stride(from: 0, to: codeDigits, by: 4).map { start -> String in
+            let from = text.index(text.startIndex, offsetBy: start)
+            return String(text[from..<text.index(from, offsetBy: 4)])
+        }.joined(separator: " ")
     }
 }

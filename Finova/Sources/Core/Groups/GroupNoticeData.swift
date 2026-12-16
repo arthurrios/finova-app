@@ -246,6 +246,9 @@ enum GroupNoticeData {
         let device: String
         let key: String
         let token: String
+        /// When it arrived (seconds). A request older than `GroupDeviceKeys.maxAge` is dropped, so a
+        /// key search has a short window. Nil only in requests saved before this field.
+        var at: Int? = nil
 
         var code: String { GroupDeviceKeys.confirmCode(groupId: groupId, uid: uid, device: device, publicKey: key) }
     }
@@ -280,7 +283,8 @@ enum GroupNoticeData {
                 logInfo("[Notices] \(groupId.prefix(8)): a View only member's address written")
                 return .written(groupId: groupId)
             case nil:
-                let request = AddressRequest(groupId: groupId, uid: address.u, device: address.d, key: publicKey, token: address.t)
+                let request = AddressRequest(groupId: groupId, uid: address.u, device: address.d, key: publicKey,
+                                             token: address.t, at: Int(now.timeIntervalSince1970))
                 guard let json = try? JSONEncoder().encode(request), let value = String(data: json, encoding: .utf8) else {
                     return .refused
                 }
@@ -297,10 +301,20 @@ enum GroupNoticeData {
     }
 
     /// Owner's phone: the phones waiting for the code check in this group.
-    static func addressRequests(groupId: String, db: DBHelper) -> [AddressRequest] {
-        db.queryRows("SELECT value FROM SyncState WHERE key LIKE ? ORDER BY key;", ["\(requestPrefix)\(groupId)|%"])
+    static func addressRequests(groupId: String, db: DBHelper, now: Date = Date()) -> [AddressRequest] {
+        let all = db.queryRows("SELECT value FROM SyncState WHERE key LIKE ? ORDER BY key;", ["\(requestPrefix)\(groupId)|%"])
             .compactMap { ($0["value"] as? String).flatMap { try? JSONDecoder().decode(AddressRequest.self, from: Data($0.utf8)) } }
-            .filter { activeMemberUids(groupId: groupId, db: db).contains($0.uid) }
+        let members = activeMemberUids(groupId: groupId, db: db)
+        var live: [AddressRequest] = []
+        for request in all {
+            let age = now.timeIntervalSince1970 - TimeInterval(request.at ?? 0)
+            if members.contains(request.uid), age <= GroupDeviceKeys.maxAge {
+                live.append(request)
+            } else {
+                removeRequest(request, db: db)  // expired, or the member left
+            }
+        }
+        return live
     }
 
     private static func removeRequest(_ request: AddressRequest, db: DBHelper) {

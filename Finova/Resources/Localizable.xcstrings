@@ -34081,7 +34081,7 @@
       }
     },
     "groups.alerts.code.member": {
-      "comment": "Members footer in group details, for a View only member's phone the owner has not confirmed. %@ = 6-digit code",
+      "comment": "Members footer in group details, for a View only member's phone the owner has not confirmed. %@ = 16-digit, 4 groups of 4 code",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -34117,7 +34117,7 @@
       }
     },
     "groups.alerts.confirm.message": {
-      "comment": "Owner alert. 1 = member name, 2 = 6-digit code",
+      "comment": "Owner alert. 1 = member name, 2 = 16-digit, 4 groups of 4 code",
       "extractionState": "manual",
       "localizations": {
         "en": {

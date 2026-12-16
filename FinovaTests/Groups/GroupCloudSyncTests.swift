@@ -828,6 +828,37 @@ final class GroupCloudSyncTests: XCTestCase {
                                                      account: a.account, db: a.db), .refused)
     }
 
+    func testTheCodeIsLongEnoughThatAKeySearchCanNotMatchIt() {
+        let key = GroupDeviceKeys.publicKeyText(P256.Signing.PrivateKey())
+        let code = GroupDeviceKeys.confirmCode(groupId: g1, uid: "bruno", device: "0000beef", publicKey: key)
+        XCTAssertEqual(code.split(separator: " ").map(\.count), [4, 4, 4, 4], "16 digits in 4 groups")
+        XCTAssertTrue(code.replacingOccurrences(of: " ", with: "").allSatisfy(\.isNumber))
+        XCTAssertEqual(code, GroupDeviceKeys.confirmCode(groupId: g1, uid: "bruno", device: "0000beef", publicKey: key),
+                       "both phones get the same code")
+        // A small search (what made a 6-digit code unsafe) finds no key with the same code.
+        let tries = (0..<300).map { _ in
+            GroupDeviceKeys.confirmCode(groupId: g1, uid: "bruno", device: "0000beef",
+                                        publicKey: GroupDeviceKeys.publicKeyText(P256.Signing.PrivateKey()))
+        }
+        XCTAssertFalse(tries.contains(code))
+        XCTAssertEqual(Set(tries).count, tries.count)
+    }
+
+    func testAWaitingPhoneExpiresAfterADay() throws {
+        _ = try sharedGroup()
+        try a.sync(g1)
+        try makeBrunoViewOnly()
+        let noticeKey = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: a.db))
+        let address = GroupNoticeAddress(u: b.account, d: "0000beef", t: "token-of-bruno-new-phone")
+        let now = Date()
+        _ = GroupNoticeData.acceptAddress(box: try signedBox(address, key: P256.Signing.PrivateKey(), noticeKey: noticeKey, now: now),
+                                          account: a.account, db: a.db, now: now)
+        XCTAssertEqual(GroupNoticeData.addressRequests(groupId: g1, db: a.db, now: now).count, 1)
+        XCTAssertTrue(GroupNoticeData.addressRequests(groupId: g1, db: a.db,
+                                                      now: now.addingTimeInterval(GroupDeviceKeys.maxAge + 60)).isEmpty)
+        XCTAssertTrue(GroupNoticeData.addressRequests(groupId: g1, db: a.db, now: now).isEmpty, "it is gone for good")
+    }
+
     func testTheMembersPhoneShowsTheCodeOnlyWhileItWaits() throws {
         _ = try sharedGroup()
         try makeBrunoViewOnly()
