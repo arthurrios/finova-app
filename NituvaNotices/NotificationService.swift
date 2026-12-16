@@ -24,7 +24,10 @@ final class NotificationService: UNNotificationServiceExtension {
         self.contentHandler = contentHandler
         fallback = request.content
         guard let box = request.content.userInfo["nb"] as? String,
-              let content = Self.open(box, keys: GroupNoticeShared.allKeys()) else {
+              let content = Self.open(box, keys: GroupNoticeShared.allKeys()),
+              content.a == nil, !content.b.isEmpty else {
+            // An address box (a View only member's push address) is never a notice: if an older
+            // relay sent it as an alert, the generic text stays.
             return finish(request.content)
         }
         let better = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
