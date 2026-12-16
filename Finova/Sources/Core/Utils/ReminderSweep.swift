@@ -46,12 +46,13 @@ enum ReminderSweep {
         return String(format: key.localized, amount.currencyString, title)
     }
 
-    static func check(_ pending: [PendingReminder], db: DBHelper, calendar: Calendar = .current) -> ReminderSweepResult {
+    static func check(_ pending: [PendingReminder], db: DBHelper, calendar: Calendar = .current,
+                      uid: String? = SpaceReminders.currentUid) -> ReminderSweepResult {
         var result = ReminderSweepResult()
         for reminder in pending {
             let id = reminder.id
             if let rowId = id.dropPrefix("transaction_").flatMap(Int.init) {
-                guard let row = liveRow(rowId, db: db) else { result.remove.append(id); continue }
+                guard let row = liveRow(rowId, db: db, uid: uid) else { result.remove.append(id); continue }
                 let sameDay = (reminder.userInfo["date"] as? Double).map {
                     calendar.isDate(Date(timeIntervalSince1970: $0), inSameDayAs: row.date)
                 } ?? false
@@ -61,13 +62,13 @@ enum ReminderSweep {
                 }
             } else if let day = id.dropPrefix("day_").flatMap(Double.init) {
                 let rowId = int(reminder.userInfo["transactionId"])
-                guard let rowId, let row = liveRow(rowId, db: db),
+                guard let rowId, let row = liveRow(rowId, db: db, uid: uid),
                       calendar.startOfDay(for: row.date).timeIntervalSince1970 == day else {
                     result.remove.append(id)
                     continue
                 }
             } else if let (kind, month) = bucket(id) {
-                let live = liveMonth(kind: kind, month: month, db: db, calendar: calendar)
+                let live = liveMonth(kind: kind, month: month, db: db, calendar: calendar, uid: uid)
                 let counted = int(reminder.userInfo[kind == .installment ? "installmentCount" : "instanceCount"])
                 if live.ids.isEmpty {
                     result.remove.append(id)
@@ -120,9 +121,11 @@ enum ReminderSweep {
 
     struct Row { let date: Date; let amount: Int; let title: String; let isIncome: Bool }
 
-    /// A row that is not deleted. Settled-early rows are not checked here: the schedulers still
-    /// count them, and a sweep that disagreed with them would remove and re-add forever.
-    private static func liveRow(_ id: Int, db: DBHelper) -> Row? {
+    /// A row that may have a reminder: the same rule as every scheduler (`ReminderEligibility`:
+    /// not deleted, not settled early, its space's reminders on), so the sweep never removes what a
+    /// scheduler adds back.
+    private static func liveRow(_ id: Int, db: DBHelper, uid: String?) -> Row? {
+        guard ReminderEligibility.eligible([id], db: db, uid: uid).contains(id) else { return nil }
         guard let row = db.queryRows("""
             SELECT date, amount, title, type FROM Transactions
              WHERE id = ? AND IFNULL(is_deleted, 0) = 0;
@@ -142,7 +145,8 @@ enum ReminderSweep {
     }
 
     /// Live rows of one kind dated in one "year-month" (the managers' month key), and their series.
-    private static func liveMonth(kind: Kind, month: String, db: DBHelper, calendar: Calendar) -> (ids: [Int], parents: Set<Int>) {
+    private static func liveMonth(kind: Kind, month: String, db: DBHelper, calendar: Calendar,
+                                  uid: String?) -> (ids: [Int], parents: Set<Int>) {
         let parts = month.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 2, let start = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: 1)),
               let end = calendar.date(byAdding: .month, value: 1, to: start) else { return ([], []) }
@@ -152,7 +156,9 @@ enum ReminderSweep {
              WHERE parent_transaction_id IS NOT NULL AND \(kindFilter) AND IFNULL(is_deleted, 0) = 0
                AND date >= ? AND date < ?;
             """, [Int(start.timeIntervalSince1970), Int(end.timeIntervalSince1970)])
-        return (rows.compactMap { int($0["id"]) }, Set(rows.compactMap { int($0["parent_transaction_id"]) }))
+        let allowed = ReminderEligibility.eligible(rows.compactMap { int($0["id"]) }, db: db, uid: uid)
+        let kept = rows.filter { int($0["id"]).map(allowed.contains) ?? false }
+        return (kept.compactMap { int($0["id"]) }, Set(kept.compactMap { int($0["parent_transaction_id"]) }))
     }
 
     private static func int(_ any: Any?) -> Int? {

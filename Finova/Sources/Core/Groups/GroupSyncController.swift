@@ -146,6 +146,8 @@ final class GroupSyncController {
     var pushToken: () -> String? = { nil }
     /// This phone's signing keys for group addresses (`GroupDeviceKeys`). Only `shared` uses the keychain.
     var deviceKeys: GroupDeviceKeyStore = MemoryGroupDeviceKeys()
+    /// Where this phone keeps its per-group "Member alerts" switch (`GroupActivityNotifier`).
+    var alertDefaults: UserDefaults = .standard
     /// Sends the encrypted notice for what this phone sent (`GroupNoticeSender`). Tests set a spy.
     var noticeSender: GroupNoticeSending = NoGroupNoticeSender()
     /// Called after a JOINED group was removed from this device because its zone is gone (the
@@ -440,7 +442,11 @@ final class GroupSyncController {
                                               deviceId: db.syncDeviceId, db: db) {
                 restamped = true
             }
-            if let token = pushToken() {
+            if let pushed = pushToken() {
+                // "Member alerts" off on this phone: its address leaves the group, so the other
+                // phones stop sending to it (iOS can not drop a pushed alert in the extension).
+                let token = GroupActivityNotifier.isEnabled(groupId: groupId, account: account, defaults: alertDefaults)
+                    ? pushed : ""
                 if viewOnly {
                     sendAddressToOwner(token, groupId: groupId, account: account)
                 } else if GroupNoticeData.setMyToken(token, groupId: groupId, uid: account,
@@ -595,7 +601,12 @@ final class GroupSyncController {
             }
             // Live rows and deleted ones: a row deleted on another phone loses its reminder too.
             SyncNotificationPlan.apply(uuids: txUuids, db: db)
-            if !txUuids.isEmpty { ReminderSweep.run(db: db) }
+            if tables.contains("settings") {
+                // A reminder switch may have changed on another phone (`SpaceReminders`).
+                ReminderRebuild.run(db: db)
+            } else if !txUuids.isEmpty {
+                ReminderSweep.run(db: db)
+            }
             if !txUuids.isEmpty { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }
             if tables.contains("budgets") { NotificationCenter.default.post(name: .budgetDataChanged, object: nil) }
             if tables.contains("budget_allocations") { NotificationCenter.default.post(name: .allocationDataChanged, object: nil) }

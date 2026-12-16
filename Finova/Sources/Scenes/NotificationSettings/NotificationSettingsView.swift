@@ -14,6 +14,7 @@ protocol NotificationSettingsViewDelegate: AnyObject {
   func didToggleAppUpdateNotifications(_ isEnabled: Bool)
   func didToggleNegativeBalanceNotifications(_ isEnabled: Bool)
   func didToggleCreditCardStatementNotifications(_ isEnabled: Bool)
+  func didToggleSpaceReminders(groupId: String?, isEnabled: Bool)
 }
 
 final class NotificationSettingsView: UIView, KeepsScrollAreaFullWidth {
@@ -105,6 +106,26 @@ final class NotificationSettingsView: UIView, KeepsScrollAreaFullWidth {
     label.translatesAutoresizingMaskIntoConstraints = false
     return label
   }()
+
+  // By space (`SpaceReminders`): one "Reminders" switch per space, synced per login.
+  private let bySpaceHeaderView = createSectionHeader(title: "settings.notifications.bySpace".localized)
+  private let bySpaceStack: UIStackView = {
+    let stack = UIStackView()
+    stack.axis = .vertical
+    stack.spacing = Metrics.spacing2
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    return stack
+  }()
+  private let bySpaceFooterLabel: UILabel = {
+    let label = UILabel()
+    label.text = "settings.notifications.bySpace.footer".localized
+    label.font = Fonts.textXS.font
+    label.textColor = Colors.gray500
+    label.numberOfLines = 0
+    label.translatesAutoresizingMaskIntoConstraints = false
+    return label
+  }()
+  private var spaceIds: [String?] = []
 
   // Local Notifications Section
   private let localHeaderView = createSectionHeader(title: "notificationSettings.section.local".localized)
@@ -250,6 +271,11 @@ final class NotificationSettingsView: UIView, KeepsScrollAreaFullWidth {
     setupCreditCardStatementContainer()
     contentStackView.addArrangedSubview(creditCardStatementContainer)
     contentStackView.addArrangedSubview(creditCardStatementDescriptionLabel)
+
+    // By space section
+    contentStackView.addArrangedSubview(bySpaceHeaderView)
+    contentStackView.addArrangedSubview(bySpaceStack)
+    contentStackView.addArrangedSubview(bySpaceFooterLabel)
 
     // Push notifications section
     contentStackView.addArrangedSubview(pushHeaderView)
@@ -441,6 +467,47 @@ final class NotificationSettingsView: UIView, KeepsScrollAreaFullWidth {
     appUpdateSwitch.isOn = appUpdateEnabled && !allDisabled
     appUpdateSwitch.isEnabled = !allDisabled
     appUpdateContainer.alpha = allDisabled ? 0.5 : 1.0
+  }
+
+  /// One row per space: Personal first, then each group. `remindersEnabled` false = that
+  /// space's reminders are off.
+  func updateSpaces(_ spaces: [(groupId: String?, title: String, isOn: Bool)], allDisabled: Bool, transactionEnabled: Bool) {
+    spaceIds = spaces.map(\.groupId)
+    bySpaceStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    let active = !allDisabled && transactionEnabled
+    for (index, space) in spaces.enumerated() {
+      let container = Self.createSettingContainer()
+      let icon = Self.createIconView(imageName: space.groupId == nil ? "person.fill" : "person.2.fill")
+      let label = Self.createSettingLabel(text: space.title)
+      label.adjustsFontSizeToFitWidth = true
+      label.minimumScaleFactor = 0.7
+      let toggle = UISwitch()
+      toggle.onTintColor = Colors.mainMagenta
+      toggle.translatesAutoresizingMaskIntoConstraints = false
+      toggle.isOn = space.isOn && active
+      toggle.isEnabled = active
+      toggle.tag = index
+      toggle.accessibilityLabel = space.title
+      toggle.addTarget(self, action: #selector(spaceToggled(_:)), for: .valueChanged)
+      container.alpha = active ? 1.0 : 0.5
+      [icon, label, toggle].forEach(container.addSubview)
+      NSLayoutConstraint.activate([
+        icon.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: Metrics.spacing4),
+        icon.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+        label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: Metrics.spacing3),
+        label.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+        label.trailingAnchor.constraint(lessThanOrEqualTo: toggle.leadingAnchor, constant: -Metrics.spacing3),
+        toggle.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -Metrics.spacing4),
+        toggle.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+      ])
+      bySpaceStack.addArrangedSubview(container)
+    }
+  }
+
+  @objc
+  private func spaceToggled(_ sender: UISwitch) {
+    guard spaceIds.indices.contains(sender.tag) else { return }
+    delegate?.didToggleSpaceReminders(groupId: spaceIds[sender.tag], isEnabled: sender.isOn)
   }
 
   // MARK: - Actions

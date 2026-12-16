@@ -53,6 +53,29 @@ final class NotificationSettingsViewModel {
     notifyDelegate()
   }
 
+  // MARK: - By space
+
+  /// Personal first, then each group this login is an active member of.
+  func spaces(db: DBHelper = .shared) -> [(groupId: String?, title: String, isOn: Bool)] {
+    let uid = SpaceReminders.currentUid
+    var rows: [(groupId: String?, title: String, isOn: Bool)] = [
+      (nil, "settings.notifications.personalReminders".localized,
+       !SpaceReminders.isOff(groupId: nil, uid: uid, db: db))
+    ]
+    guard let uid, db.isInitialized else { return rows }
+    for group in GroupSpaceStore.allGroups(db: db) where group.activeMember(uid) != nil {
+      rows.append((group.id, String(format: "settings.notifications.groupReminders".localized, group.name),
+                   !SpaceReminders.isOff(groupId: group.id, uid: uid, db: db)))
+    }
+    return rows
+  }
+
+  func toggleSpaceReminders(groupId: String?, enabled: Bool) {
+    guard let uid = SpaceReminders.currentUid else { return }
+    SpaceReminders.setOff(!enabled, groupId: groupId, uid: uid)
+    notifyDelegate()
+  }
+
   // MARK: - Private Methods
 
   private func notifyDelegate() {

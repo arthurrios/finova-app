@@ -314,7 +314,8 @@ final class MonthlyNotificationManager {
   private func scheduleTransactionNotifications() -> Bool {
     // Gap #3 fix: Invalidate cache before fetching to ensure fresh data
     TransactionRepository.invalidateCache()
-    let allTxs = transactionRepo.fetchAllTransactions()
+    // Every space of the login whose reminders are on (`SpaceReminders`), not only the one on screen.
+    let allTxs = ReminderEligibility.transactions()
     TransactionNotificationManager.shared.scheduleAllTransactionNotifications(
       transactions: allTxs, clearExisting: false, limit: 30)
     return true
@@ -335,7 +336,7 @@ final class MonthlyNotificationManager {
   private func scheduleRecurringNotifications() -> Bool {
     guard preferencesManager.shouldShowNotification(type: .transaction) else { return true }
 
-    let all = transactionRepo.fetchAllTransactions()
+    let all = ReminderEligibility.transactions()
 
     let recurringParentIds = Set(
       all.filter { $0.isRecurring == true && $0.parentTransactionId == nil }.compactMap { $0.id })
@@ -365,7 +366,7 @@ final class MonthlyNotificationManager {
     return true
   }
 
-  private static func notificationModel(for tx: Transaction) -> TransactionModel {
+  static func notificationModel(for tx: Transaction) -> TransactionModel {
     TransactionModel(
       id: tx.id,
       title: tx.title,

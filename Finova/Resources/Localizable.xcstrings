@@ -34206,6 +34206,114 @@
         }
       }
     },
+    "groups.reminders.title": {
+      "comment": "Group details switch: this group's bill reminders",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lembretes"
+          }
+        }
+      }
+    },
+    "groups.reminders.detail": {
+      "comment": "Group details switch detail",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This group's bills, on all your phones"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contas deste grupo, em todos os seus celulares"
+          }
+        }
+      }
+    },
+    "settings.notifications.bySpace": {
+      "comment": "Settings > Notifications section header: one switch per space",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "By space"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por espaço"
+          }
+        }
+      }
+    },
+    "settings.notifications.personalReminders": {
+      "comment": "Settings > Notifications: personal space reminders switch",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personal reminders"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lembretes pessoais"
+          }
+        }
+      }
+    },
+    "settings.notifications.groupReminders": {
+      "comment": "Settings > Notifications: a group's reminders switch. %@ = group name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lembretes: %@"
+          }
+        }
+      }
+    },
+    "settings.notifications.bySpace.footer": {
+      "comment": "Settings > Notifications: footer under the By space switches",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off the reminders of one space. Synced to all your phones. Member alerts of a group are in the group's details."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desligue os lembretes de um espaço. Vale para todos os seus celulares. Os alertas dos membros de um grupo ficam nos detalhes do grupo."
+          }
+        }
+      }
+    },
     "groups.privacy.syncAndAlerts": {
       "comment": "Lawyer-approved (pt-BR, word for word; do not edit). Shown on the create and join group screens. The English text waits for the lawyer.",
       "extractionState": "manual",
@@ -34451,13 +34559,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Notify me about changes"
+            "value": "Member alerts"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Avisar sobre alterações"
+            "value": "Alertas dos membros"
           }
         }
       }
@@ -34468,13 +34576,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When someone adds, edits or deletes"
+            "value": "On this phone, when someone adds, edits or deletes"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quando alguém adiciona, edita ou exclui"
+            "value": "Neste celular, quando alguém adiciona, edita ou exclui"
           }
         }
       }

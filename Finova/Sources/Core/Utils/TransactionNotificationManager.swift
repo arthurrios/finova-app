@@ -27,6 +27,8 @@ final class TransactionNotificationManager {
   func scheduleNotification(for tx: Transaction) {
     guard NotificationPreferencesManager.shared.shouldShowNotification(type: .transaction) else { return }
     guard let transactionId = tx.id else { return }
+    // Deleted, settled early, or its space's reminders are off (`ReminderEligibility`).
+    guard ReminderEligibility.isEligible(transactionId) else { return }
 
     let id = "transaction_\(transactionId)"
 
@@ -85,6 +87,7 @@ final class TransactionNotificationManager {
   }
 
   private func doScheduleNotification(transactionId: Int, model: TransactionModel) {
+    guard ReminderEligibility.isEligible(transactionId) else { return }
     let date = Date(timeIntervalSince1970: TimeInterval(model.data.dateTimestamp))
 
     let oneYearFromNow = calendar.date(byAdding: .year, value: 1, to: Date()) ?? Date()
@@ -201,7 +204,9 @@ final class TransactionNotificationManager {
       notificationCenter.removeAllPendingNotificationRequests()
     }
 
+    let allowed = ReminderEligibility.eligible(transactions.compactMap(\.id))
     let futureTxs = transactions.filter { tx in
+      guard let id = tx.id, allowed.contains(id) else { return false }
       if tx.hasInstallments == true && tx.amount == 0 { return false }
       if tx.isRecurring == true && tx.parentTransactionId == nil && tx.amount == 0 { return false }
       if tx.creditCardId != nil { return false }

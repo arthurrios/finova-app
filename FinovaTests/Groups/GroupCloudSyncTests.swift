@@ -675,6 +675,65 @@ final class GroupCloudSyncTests: XCTestCase {
         XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: b.account, db: b.db), ["token-of-ana-phone-000000"])
     }
 
+    /// "Member alerts" off on a phone (Arthur 2026-12-16): its address leaves the member row, so the
+    /// other phones stop sending to it. On again: it comes back.
+    func testMemberAlertsOffTakesThisPhonesAddressOffTheGroup() throws {
+        let alerts = UserDefaults(suiteName: "alerts-\(UUID().uuidString)")!
+        b.controller.alertDefaults = alerts
+        a.pushToken = "token-of-ana-phone-000000"
+        b.pushToken = "token-of-bruno-phone-0000"
+        _ = try sharedGroup()
+        try b.sync(g1)
+        try a.sync(g1)
+        XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: a.account, db: a.db), ["token-of-bruno-phone-0000"])
+
+        GroupActivityNotifier.setEnabled(false, groupId: g1, account: b.account, defaults: alerts)
+        try b.sync(g1)
+        try a.sync(g1)
+        XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: a.account, db: a.db), [],
+                       "Ana's phone has no address of Bruno's phone to send to")
+        a.noticeSpy.sent.removeAll()
+        _ = try a.addTransaction("Pharmacy", group: g1)
+        try a.sync(g1)
+        XCTAssertTrue(a.noticeSpy.sent.allSatisfy { $0.tokens.isEmpty }, "no alert to a muted phone")
+
+        GroupActivityNotifier.setEnabled(true, groupId: g1, account: b.account, defaults: alerts)
+        try b.sync(g1)
+        try a.sync(g1)
+        XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: a.account, db: a.db), ["token-of-bruno-phone-0000"])
+    }
+
+    func testAViewOnlyPhoneWithMemberAlertsOffAsksTheOwnerToRemoveItsAddress() throws {
+        let alerts = UserDefaults(suiteName: "alerts-\(UUID().uuidString)")!
+        b.controller.alertDefaults = alerts
+        a.pushToken = "token-of-ana-phone-000000"
+        _ = try sharedGroup()
+        try a.sync(g1)
+        try makeBrunoViewOnly()
+        b.pushToken = "token-of-bruno-phone-0000"
+        try b.sync(g1)
+        let key = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: b.db))
+        let first = try XCTUnwrap(b.noticeSpy.addresses.last)
+        XCTAssertEqual(GroupNoticeData.acceptAddress(box: try GroupNoticeData.addressBox(groupId: g1, address: first.address, noticeKey: key),
+                                                     account: a.account, db: a.db), .written(groupId: g1))
+        try a.sync(g1)
+        try b.sync(g1)
+        XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: a.account, db: a.db), ["token-of-bruno-phone-0000"])
+
+        GroupActivityNotifier.setEnabled(false, groupId: g1, account: b.account, defaults: alerts)
+        try b.sync(g1)
+        let removal = try XCTUnwrap(b.noticeSpy.addresses.last)
+        XCTAssertEqual(removal.address.t, "", "a signed empty address: \"remove my phone\"")
+        XCTAssertEqual(GroupNoticeData.acceptAddress(box: try GroupNoticeData.addressBox(groupId: g1, address: removal.address, noticeKey: key),
+                                                     account: a.account, db: a.db), .written(groupId: g1))
+        try a.sync(g1)
+        try b.sync(g1)
+        XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: a.account, db: a.db), [])
+        let count = b.noticeSpy.addresses.count
+        try b.sync(g1)
+        XCTAssertEqual(b.noticeSpy.addresses.count, count, "removed: nothing more to send")
+    }
+
     func testAChangeAlertsTheOtherMembersPhonesOnlyWithTheSentence() throws {
         a.pushToken = "token-of-ana-phone-000000"
         b.pushToken = "token-of-bruno-phone-0000"

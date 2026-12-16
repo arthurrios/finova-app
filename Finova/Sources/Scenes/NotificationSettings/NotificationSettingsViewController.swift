@@ -76,6 +76,10 @@ extension NotificationSettingsViewController: NotificationSettingsViewDelegate {
     viewModel.toggleNegativeBalanceNotifications(isEnabled)
   }
 
+  func didToggleSpaceReminders(groupId: String?, isEnabled: Bool) {
+    viewModel.toggleSpaceReminders(groupId: groupId, enabled: isEnabled)
+  }
+
   func didToggleCreditCardStatementNotifications(_ isEnabled: Bool) {
     viewModel.toggleCreditCardStatementNotifications(isEnabled)
   }
@@ -97,5 +101,6 @@ extension NotificationSettingsViewController: NotificationSettingsViewModelDeleg
       negativeBalanceEnabled: negativeBalanceEnabled,
       creditCardStatementEnabled: creditCardStatementEnabled
     )
+    contentView.updateSpaces(viewModel.spaces(), allDisabled: allDisabled, transactionEnabled: transactionEnabled)
   }
 }

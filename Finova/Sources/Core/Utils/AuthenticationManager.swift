@@ -194,6 +194,9 @@ class AuthenticationManager: NSObject {
         do {
             try Auth.auth().signOut()
             GIDSignIn.sharedInstance.signOut()
+            // The old login's reminders go with it: its rows stay on the phone, and another login
+            // must not get them (2026-12-16). One remove call.
+            ReminderRebuild.clear(also: ReminderRebuild.clearedAtSignOut)
 
             // Clear UID-based user settings session
             UIDUserDefaultsManager.shared.signOut()

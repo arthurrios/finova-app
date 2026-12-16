@@ -129,13 +129,14 @@ enum GroupNoticeData {
     private static func setToken(_ token: String, groupId: String, uid: String, deviceId: String,
                                  knownDeviceOnly: Bool, db: DBHelper) -> Bool {
         let uuid = GroupWire.memberRowUuid(groupId: groupId, uid: uid)
-        guard !token.isEmpty, let row = db.queryRows("""
+        guard let row = db.queryRows("""
             SELECT push_tokens, device_ids FROM FamilyGroupMembers WHERE uuid = ? AND is_deleted = 0 AND is_removed = 0;
             """, [uuid]).first else { return false }
         let devices = GroupWire.decodeDeviceIds((row["device_ids"] as? String).map(SyncValue.text))
         if knownDeviceOnly, !devices.contains(deviceId) { return false }
         var map = decodeTokens(row["push_tokens"] as? String).filter { devices.contains($0.key) }
-        map[deviceId] = token
+        // An empty address takes this phone off: its "Member alerts" switch is off.
+        map[deviceId] = token.isEmpty ? nil : token
         let json = encodeTokens(map)
         guard json != (row["push_tokens"] as? String) else { return false }
         return db.runStatement("UPDATE FamilyGroupMembers SET push_tokens = ? WHERE uuid = ?;", [json, uuid])
@@ -174,7 +175,8 @@ enum GroupNoticeData {
     static func hasToken(_ token: String, groupId: String, uid: String, deviceId: String, db: DBHelper) -> Bool {
         let uuid = GroupWire.memberRowUuid(groupId: groupId, uid: uid)
         let json = db.queryRows("SELECT push_tokens FROM FamilyGroupMembers WHERE uuid = ?;", [uuid]).first?["push_tokens"] as? String
-        return decodeTokens(json)[deviceId] == token
+        let current = decodeTokens(json)[deviceId]
+        return token.isEmpty ? current == nil : current == token  // "" = no address for this phone
     }
 
     /// The sealed address (same fixed size as a notice).
@@ -283,6 +285,8 @@ enum GroupNoticeData {
                 logInfo("[Notices] \(groupId.prefix(8)): a View only member's address written")
                 return .written(groupId: groupId)
             case nil:
+                // A phone with no key that wants no alerts: nothing to confirm.
+                guard !address.t.isEmpty else { return .unchanged }
                 let request = AddressRequest(groupId: groupId, uid: address.u, device: address.d, key: publicKey,
                                              token: address.t, at: Int(now.timeIntervalSince1970))
                 guard let json = try? JSONEncoder().encode(request), let value = String(data: json, encoding: .utf8) else {
