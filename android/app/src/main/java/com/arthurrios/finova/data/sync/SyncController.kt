@@ -161,7 +161,7 @@ class SyncController(private val context: Context, private val container: AppCon
             val watchedTables = SyncFieldClocks.watchedRoomTables
             val observer = object : InvalidationTracker.Observer(watchedTables.toTypedArray()) {
                 override fun onInvalidated(tables: Set<String>) {
-                    if (SyncEditTrigger.schedules(_status.value.running) { unsentFields(db) }) {
+                    if (SyncEditTrigger.schedules(_status.value.running) { editedDuringRun(db) }) {
                         SyncWorker.enqueueAfterEdit(context)
                     }
                 }
@@ -172,9 +172,16 @@ class SyncController(private val context: Context, private val container: AppCon
         requestSync("foreground")
     }
 
-    private fun unsentFields(db: FinovaDatabase): Int =
-        db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM SyncFieldState WHERE dirty = 1")
-            .use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    /** The sync clock when the current run started: a field stamped later is an edit made during it. */
+    @Volatile private var runStartClock = ""
+
+    private fun clock(db: FinovaDatabase): String =
+        db.openHelper.readableDatabase.query(SyncEditTrigger.CLOCK_NOW)
+            .use { if (it.moveToFirst()) it.getString(0) else "" }
+
+    private fun editedDuringRun(db: FinovaDatabase): Boolean =
+        db.openHelper.readableDatabase.query(SyncEditTrigger.EDITED_AFTER, arrayOf<Any?>(runStartClock))
+            .use { it.moveToFirst() && it.getInt(0) > 0 }
 
     /**
      * One run. Called by `SyncWorker` on a background thread. [foreground] is called with the progress
@@ -193,6 +200,7 @@ class SyncController(private val context: Context, private val container: AppCon
             val plan = SyncNotificationPlan()
             try {
                 val db = container.databases.forUser(account)
+                runStartClock = clock(db)
                 val store = RoomSyncStore(
                     db, account, backup = { tag -> container.backupService().createBackup(db, tag) },
                     currency = object : RoomSyncStore.CurrencySetting {
