@@ -225,6 +225,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
       SyncController.shared.handlePush(userInfo: userInfo) { completionHandler(.newData) }
       return
     }
+    // A View only member's push address for a group this login owns (a quiet push, sealed with
+    // the group's notice key). Written on the member's row, then the group runs so it goes out.
+    if userInfo["nk"] as? String == "address", let box = userInfo["nb"] as? String {
+      if let account = UIDUserDefaultsManager.shared.currentUserUID,
+         let groupId = GroupNoticeData.acceptAddress(box: box, account: account, db: .shared) {
+        SyncController.shared.handleRelayWake(.group(groupId)) { completionHandler(.newData) }
+      } else {
+        completionHandler(.noData)
+      }
+      return
+    }
     // Google Drive groups and Drive sync: the wake-up relay (data only, no finance data).
     if let wake = GroupWake(userInfo: userInfo) {
       SyncController.shared.handleRelayWake(wake) { completionHandler(.newData) }

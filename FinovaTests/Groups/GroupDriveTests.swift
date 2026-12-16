@@ -161,6 +161,10 @@ private final class FakeFolderView: DriveAPI {
 
 private final class SpyNotices: GroupNoticeSending {
     var deleted: [String] = []
+    var addresses: [(groupId: String, address: GroupNoticeAddress, tokens: [String])] = []
+    func sendAddress(groupId: String, address: GroupNoticeAddress, noticeKey: Data, tokens: [String]) {
+        addresses.append((groupId, address, tokens))
+    }
     func send(groupId: String, notices: [GroupActivityNotice], rows: Set<SyncRowKey>, noticeKey: Data, tokens: [String]) {}
     func registerOwner(groupId: String, noticeKey: Data) {}
     func deleteOwner(groupId: String) { deleted.append(groupId) }
@@ -219,6 +223,7 @@ final class GroupDriveTests: XCTestCase {
                                            device: self.deviceId, seqStore: seq)
                 })
             made.onDriveSent = { [relay] in relay.groupChanged($0) }
+            made.noticeSender = notices
             return made
         }()
         lazy var service = GroupDriveService(db: db, backend: { [google] in google }, keys: keys, relay: relay,
@@ -457,20 +462,55 @@ final class GroupDriveTests: XCTestCase {
 
     // MARK: - Permissions, removal, key change
 
-    func testAViewOnlyMembersPhoneWithAPushAddressStillSyncs() throws {
-        let (group, _) = try casaWithMembers([bruno, carla])
-        try carla.sync(group.id)
+    private func makeViewOnly(_ member: Phone, in groupId: String) throws {
         try GroupCloudKitService(db: ana.db, backend: EmptyICloud(), backup: { _ in true },
                                  runGroup: { [ana] in try ana!.controller.run($0, account: $1) },
                                  drive: { [ana] in ana!.service })
-            .updatePermissions(groupId: group.id, memberUid: carla.account, permissions: .viewOnly, account: ana.account)
+            .updatePermissions(groupId: groupId, memberUid: member.account, permissions: .viewOnly, account: ana.account)
+    }
+
+    func testAViewOnlyDriveMemberKeepsAlertsThroughTheOwner() throws {
+        ana.controller.pushToken = { "token-of-ana-phone-000000" }
+        bruno.controller.pushToken = { "token-of-bruno-phone-0000" }
+        let (group, _) = try casaWithMembers([bruno, carla])
+        try ana.sync(group.id)
         try carla.sync(group.id)
-        // Carla is a Google Drive reader now: Google refuses any file she writes.
+        try makeViewOnly(carla, in: group.id)
+
+        // Carla is a Google reader now: Google refuses any file she writes.
         carla.controller.pushToken = { "token-of-carla-phone-0000" }
-        // KNOWN BUG, waits for Arthur's choice: Google makes Carla a reader before her phone learns
-        // she is View only, so writing her push address is refused (403) on every run.
-        XCTExpectFailure("View only member's push address: decision pending (2026-12-15)")
-        XCTAssertNoThrow(try carla.sync(group.id), "a reader's phone must still sync")
+        XCTAssertNoThrow(try carla.sync(group.id), "a reader's phone still syncs")
+        XCTAssertEqual(GroupNoticeData.myTokens(groupId: group.id, me: carla.account, db: carla.db), [],
+                       "she does not write her own address")
+        let sent = try XCTUnwrap(carla.notices.addresses.last, "her address goes to the owner")
+        XCTAssertEqual(sent.tokens, ["token-of-ana-phone-000000"])
+        XCTAssertEqual(sent.address, GroupNoticeAddress(u: carla.account, d: carla.deviceId, t: "token-of-carla-phone-0000"))
+
+        // The quiet push reaches Ana's phone, which writes it and sends it out.
+        let key = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: group.id, db: carla.db))
+        let box = try GroupNoticeData.addressBox(groupId: group.id, address: sent.address, noticeKey: key)
+        XCTAssertEqual(GroupNoticeData.acceptAddress(box: box, account: ana.account, db: ana.db), group.id)
+        try ana.sync(group.id)
+        try bruno.sync(group.id)
+        try carla.sync(group.id)
+        XCTAssertTrue(GroupNoticeData.otherMembersTokens(groupId: group.id, me: bruno.account, db: bruno.db)
+            .contains("token-of-carla-phone-0000"), "Bruno's changes alert Carla's phone")
+        XCTAssertEqual(GroupNoticeData.myTokens(groupId: group.id, me: carla.account, db: carla.db),
+                       ["token-of-carla-phone-0000"])
+        carla.notices.addresses.removeAll()
+        try carla.sync(group.id)
+        XCTAssertTrue(carla.notices.addresses.isEmpty, "on her row now: not sent again")
+    }
+
+    func testAnAddressWrittenBeforeThePhoneKnewItIsViewOnlyIsDroppedNotRefused() throws {
+        let (group, _) = try casaWithMembers([bruno, carla])
+        try carla.sync(group.id)
+        try makeViewOnly(carla, in: group.id)
+        // Written as a writer, not sent yet; then Google made her a reader.
+        GroupNoticeData.setMyToken("token-of-carla-phone-0000", groupId: group.id, uid: carla.account,
+                                   deviceId: carla.deviceId, db: carla.db)
+        XCTAssertNoThrow(try carla.sync(group.id), "the address field is not sent, so Google refuses nothing")
+        XCTAssertNoThrow(try carla.sync(group.id))
     }
 
     func testViewOnlyIsReaderAndRemovalTakesAccessAndChangesTheKey() throws {

@@ -82,6 +82,30 @@ test("a member with the group secret sends a visible, short-lived alert with the
   assert.strictEqual(sent[0].message.android.ttl, EXPIRY_SECONDS * 1000);
 });
 
+test("a View only member's address goes to the owner as a quiet background push", async () => {
+  const {notices, sent} = await setup();
+  const result = await notices.groupNotice({groupId: "G1", joinSecret, box, tokens: [tokenA], kind: "address"});
+  assert.deepStrictEqual(result, {sent: 1, failed: {}, dead: []});
+  const apns = sent[0].message.apns;
+  assert.strictEqual(apns.headers["apns-push-type"], "background");
+  assert.strictEqual(apns.headers["apns-priority"], "5");
+  assert.deepStrictEqual(apns.payload.aps, {"content-available": 1});
+  assert.strictEqual(apns.payload.nb, box);
+  assert.strictEqual(apns.payload.nk, "address");
+  assert.strictEqual(sent[0].message.android.data.type, "group-address");
+  assert.ok(!JSON.stringify(sent[0].message).includes("G1"));
+});
+
+test("an address push still needs the group secret, and only known kinds pass", async () => {
+  const {notices, sent} = await setup();
+  const wrong = "f".repeat(64);
+  await assert.rejects(notices.groupNotice({groupId: "G1", joinSecret: wrong, box, tokens: [tokenA], kind: "address"}),
+    {code: "permission-denied"});
+  await assert.rejects(notices.groupNotice({groupId: "G1", joinSecret, box, tokens: [tokenA], kind: "silent"}),
+    {code: "invalid-argument"});
+  assert.strictEqual(sent.length, 0);
+});
+
 test("no plain group id, name or member data goes in the push", async () => {
   const {notices, sent} = await setup();
   await notices.groupNotice({groupId: "G1", joinSecret, box, tokens: [tokenA]});

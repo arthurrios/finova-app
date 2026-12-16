@@ -31,6 +31,13 @@ protocol GroupNoticeSending: AnyObject {
     func deleteOwner(groupId: String)
     /// Tries the pending relay deletes again (app open, group runs).
     func retryPendingDeletes()
+    /// A View only member's phone: its own push address, sealed, to the owner's phones (a quiet
+    /// push). The owner's phone writes it in the group (`GroupNoticeData.acceptAddress`).
+    func sendAddress(groupId: String, address: GroupNoticeAddress, noticeKey: Data, tokens: [String])
+}
+
+extension GroupNoticeSending {
+    func sendAddress(groupId: String, address: GroupNoticeAddress, noticeKey: Data, tokens: [String]) {}
 }
 
 final class NoGroupNoticeSender: GroupNoticeSending {
@@ -181,6 +188,13 @@ final class GroupNoticeSender: GroupNoticeSending {
             call("groupNotice", ["groupId": groupId, "joinSecret": joinSecret, "box": box,
                                  "tokens": Array(tokens.prefix(40))]) { _, _ in }
         }
+    }
+
+    func sendAddress(groupId: String, address: GroupNoticeAddress, noticeKey: Data, tokens: [String]) {
+        guard !tokens.isEmpty, let box = try? GroupNoticeData.addressBox(groupId: groupId, address: address,
+                                                                        noticeKey: noticeKey) else { return }
+        call("groupNotice", ["groupId": groupId, "joinSecret": GroupNoticeBox.joinSecret(noticeKey: noticeKey),
+                             "box": box, "tokens": Array(tokens.prefix(40)), "kind": "address"]) { _, _ in }
     }
 
     func registerOwner(groupId: String, noticeKey: Data) {

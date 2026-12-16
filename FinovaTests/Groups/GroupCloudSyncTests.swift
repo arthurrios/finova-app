@@ -167,6 +167,10 @@ final class GroupCloudSyncTests: XCTestCase {
         var registered: [String] = []
         var registeredKeys: [Data] = []
         var deleted: [String] = []
+        var addresses: [(groupId: String, address: GroupNoticeAddress, tokens: [String])] = []
+        func sendAddress(groupId: String, address: GroupNoticeAddress, noticeKey: Data, tokens: [String]) {
+            addresses.append((groupId, address, tokens))
+        }
         func send(groupId: String, notices: [GroupActivityNotice], rows: Set<SyncRowKey>, noticeKey: Data, tokens: [String]) {
             sent.append(Sent(groupId: groupId, notices: notices, rows: rows, tokens: tokens))
         }
@@ -690,6 +694,85 @@ final class GroupCloudSyncTests: XCTestCase {
         let body = try XCTUnwrap(sent.notices.first?.body)
         XCTAssertTrue(body.contains("Pharmacy"), body)
         XCTAssertTrue(body.contains("Bruno"), body)
+    }
+
+    // MARK: - View only members (read-only in iCloud) keep their alerts through the owner
+
+    private func makeBrunoViewOnly() throws {
+        var bruno = try XCTUnwrap(GroupSpaceStore.load(groupId: g1, db: a.db)?.activeMember(b.account))
+        bruno.permissions = .viewOnly
+        XCTAssertTrue(GroupSpaceStore.saveMember(bruno, groupId: g1, db: a.db, account: a.account))
+        try a.sync(g1)
+        try b.sync(g1)
+    }
+
+    func testAReadOnlyICloudMemberSendsTheAddressToTheOwnerWhoWritesIt() throws {
+        a.pushToken = "token-of-ana-phone-000000"
+        _ = try sharedGroup()
+        try a.sync(g1)
+        try makeBrunoViewOnly()
+
+        b.pushToken = "token-of-bruno-phone-0000"
+        try b.sync(g1)
+        try a.sync(g1)
+        XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: a.account, db: a.db), [],
+                       "a read-only participant writes nothing to the zone")
+        let sent = try XCTUnwrap(b.noticeSpy.addresses.last)
+        XCTAssertEqual(sent.tokens, ["token-of-ana-phone-000000"], "only to the owner's phones")
+
+        let key = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: b.db))
+        let box = try GroupNoticeData.addressBox(groupId: g1, address: sent.address, noticeKey: key)
+        XCTAssertEqual(GroupNoticeData.acceptAddress(box: box, account: a.account, db: a.db), g1)
+        try a.sync(g1)
+        try b.sync(g1)
+        XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: a.account, db: a.db), ["token-of-bruno-phone-0000"])
+        XCTAssertEqual(GroupNoticeData.myTokens(groupId: g1, me: b.account, db: b.db), ["token-of-bruno-phone-0000"],
+                       "Bruno's phone accepts the owner's write of his address")
+
+        // Alerts now reach him: Ana's change goes to his phone.
+        a.noticeSpy.sent.removeAll()
+        _ = try a.addTransaction("Pharmacy", group: g1)
+        try a.sync(g1)
+        XCTAssertEqual(a.noticeSpy.sent.last?.tokens, ["token-of-bruno-phone-0000"])
+    }
+
+    func testAReadOnlyMembersOwnAddressFieldIsNeverSent() throws {
+        _ = try sharedGroup()
+        try makeBrunoViewOnly()
+        GroupNoticeData.setMyToken("token-of-bruno-phone-0000", groupId: g1, uid: b.account, deviceId: b.deviceId, db: b.db)
+        try b.sync(g1)
+        try a.sync(g1)
+        XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: a.account, db: a.db), [])
+    }
+
+    func testTheOwnerOnlyWritesAnAddressForAnActiveMembersKnownPhoneOfItsOwnGroup() throws {
+        _ = try sharedGroup()
+        let key = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: a.db))
+        func box(_ address: GroupNoticeAddress, group: String = "group-one", key: Data) throws -> String {
+            try GroupNoticeData.addressBox(groupId: group, address: address, noticeKey: key)
+        }
+        let token = "token-of-someone-000000"
+        XCTAssertNil(GroupNoticeData.acceptAddress(box: try box(.init(u: b.account, d: "unknown-phone", t: token), key: key),
+                                                   account: a.account, db: a.db), "not one of Bruno's phones")
+        XCTAssertNil(GroupNoticeData.acceptAddress(box: try box(.init(u: "stranger", d: b.deviceId, t: token), key: key),
+                                                   account: a.account, db: a.db), "not a member")
+        XCTAssertNil(GroupNoticeData.acceptAddress(box: try box(.init(u: b.account, d: b.deviceId, t: token),
+                                                                key: Data(repeating: 9, count: 32)),
+                                                   account: a.account, db: a.db), "another key")
+        XCTAssertNil(GroupNoticeData.acceptAddress(box: try box(.init(u: b.account, d: b.deviceId, t: token), key: key),
+                                                   account: b.account, db: b.db), "only the owner's phone writes")
+        XCTAssertEqual(GroupNoticeData.acceptAddress(box: try box(.init(u: b.account, d: b.deviceId, t: token), key: key),
+                                                     account: a.account, db: a.db), g1)
+    }
+
+    func testTheAddressIsSentAgainOnlyForANewAddressOrAfterSixHours() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(GroupNoticeData.addressDue(groupId: g1, token: "token-a-000000000000", db: a.db, now: t0))
+        GroupNoticeData.noteAddressSent(groupId: g1, token: "token-a-000000000000", db: a.db, now: t0)
+        XCTAssertFalse(GroupNoticeData.addressDue(groupId: g1, token: "token-a-000000000000", db: a.db, now: t0 + 60))
+        XCTAssertTrue(GroupNoticeData.addressDue(groupId: g1, token: "token-b-000000000000", db: a.db, now: t0 + 60))
+        XCTAssertTrue(GroupNoticeData.addressDue(groupId: g1, token: "token-a-000000000000", db: a.db,
+                                                 now: t0 + GroupNoticeData.addressResendSeconds))
     }
 
     func testNoNoticeWithoutTheKeyOrOtherPhones() throws {

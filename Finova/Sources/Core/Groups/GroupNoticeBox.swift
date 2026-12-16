@@ -32,6 +32,16 @@ struct GroupNoticeContent: Codable, Equatable {
     var d: [String] = []
     /// Row keys ("table|id") the notice covers, so the receiving app skips its own notice for them.
     var r: [String] = []
+    /// Not a notice: a View only member's push address, for the owner's phone to write in the group
+    /// (the member can not write there). Sent as a quiet push (`kind: "address"`).
+    var a: GroupNoticeAddress? = nil
+}
+
+/// A View only member's phone and its push address: uid, sync device id, FCM address.
+struct GroupNoticeAddress: Codable, Equatable {
+    var u: String
+    var d: String
+    var t: String
 }
 
 enum GroupNoticeBox {

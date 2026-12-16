@@ -7,7 +7,10 @@
 //  - `groups.notice_key`: 32 random bytes (base64), made by the owner's phone. The box key and the
 //    relay's membership proof come from it (`GroupNoticeBox`). Owner only (`GroupChangeGuard`).
 //  - `group_members.push_tokens`: JSON object {sync device id: FCM push address} of that member's
-//    phones. Each member writes their own row (`GroupWire.selfEditable`).
+//    phones. Each member writes their own row (`GroupWire.selfEditable`). A View only member can not
+//    write to the group (read-only in iCloud, a reader in Google Drive): their phone sends its
+//    address to the owner's phones through the notice relay, sealed with the notice key, and the
+//    owner's phone writes it (`sendAddress`, `acceptAddress`).
 //  Plain SQL on the synced columns: the clock triggers stamp each change, and the next group run
 //  sends it.
 //
@@ -119,11 +122,17 @@ enum GroupNoticeData {
     /// device list lose theirs. True when the row changed.
     @discardableResult
     static func setMyToken(_ token: String, groupId: String, uid: String, deviceId: String, db: DBHelper) -> Bool {
+        setToken(token, groupId: groupId, uid: uid, deviceId: deviceId, knownDeviceOnly: false, db: db)
+    }
+
+    private static func setToken(_ token: String, groupId: String, uid: String, deviceId: String,
+                                 knownDeviceOnly: Bool, db: DBHelper) -> Bool {
         let uuid = GroupWire.memberRowUuid(groupId: groupId, uid: uid)
         guard !token.isEmpty, let row = db.queryRows("""
             SELECT push_tokens, device_ids FROM FamilyGroupMembers WHERE uuid = ? AND is_deleted = 0 AND is_removed = 0;
             """, [uuid]).first else { return false }
         let devices = GroupWire.decodeDeviceIds((row["device_ids"] as? String).map(SyncValue.text))
+        if knownDeviceOnly, !devices.contains(deviceId) { return false }
         var map = decodeTokens(row["push_tokens"] as? String).filter { devices.contains($0.key) }
         map[deviceId] = token
         let json = encodeTokens(map)
@@ -141,6 +150,78 @@ enum GroupNoticeData {
         var seen = Set<String>()
         return rows.flatMap { decodeTokens($0["push_tokens"] as? String).sorted { $0.key < $1.key }.map(\.value) }
             .filter { seen.insert($0).inserted }
+    }
+
+    // MARK: - View only members' addresses, through the owner
+
+    /// True when this member is View only: they can not write to the group.
+    static func isViewOnly(groupId: String, uid: String, db: DBHelper) -> Bool {
+        GroupSpaceStore.load(groupId: groupId, db: db)?.activeMember(uid).map(GroupCloudKitService.isViewOnly) ?? false
+    }
+
+    /// The owner's phones' push addresses.
+    static func ownerTokens(groupId: String, db: DBHelper) -> [String] {
+        guard let owner = db.queryRows("SELECT owner_uid FROM FamilyGroups WHERE uuid = ? AND is_deleted = 0;",
+                                       [groupId]).first?["owner_uid"] as? String else { return [] }
+        let uuid = GroupWire.memberRowUuid(groupId: groupId, uid: owner)
+        let json = db.queryRows("SELECT push_tokens FROM FamilyGroupMembers WHERE uuid = ? AND is_deleted = 0;",
+                                [uuid]).first?["push_tokens"] as? String
+        return decodeTokens(json).sorted { $0.key < $1.key }.map(\.value)
+    }
+
+    /// True when this phone's address is already on the member row (as the group data has it).
+    static func hasToken(_ token: String, groupId: String, uid: String, deviceId: String, db: DBHelper) -> Bool {
+        let uuid = GroupWire.memberRowUuid(groupId: groupId, uid: uid)
+        let json = db.queryRows("SELECT push_tokens FROM FamilyGroupMembers WHERE uuid = ?;", [uuid]).first?["push_tokens"] as? String
+        return decodeTokens(json)[deviceId] == token
+    }
+
+    /// The sealed address (same fixed size as a notice).
+    static func addressBox(groupId: String, address: GroupNoticeAddress, noticeKey: Data) throws -> String {
+        try GroupNoticeBox.seal(GroupNoticeContent(g: groupId, id: UUID().uuidString, b: "", a: address),
+                                noticeKey: noticeKey)
+    }
+
+    /// Sent again only for a new address, or 6 hours later while the owner has not written it.
+    static let addressResendSeconds: TimeInterval = 6 * 60 * 60
+    private static func addressStateKey(_ groupId: String) -> String { "notice_address:\(groupId)" }
+
+    static func addressDue(groupId: String, token: String, db: DBHelper, now: Date = Date()) -> Bool {
+        guard let saved = db.queryRows("SELECT value FROM SyncState WHERE key = ?;", [addressStateKey(groupId)])
+            .first?["value"] as? String else { return true }
+        let parts = saved.split(separator: "|")
+        guard parts.count == 2, let at = TimeInterval(parts[1]),
+              String(parts[0]) == GroupNoticeBox.sha256Hex(token) else { return true }
+        return now.timeIntervalSince1970 - at >= addressResendSeconds
+    }
+
+    static func noteAddressSent(groupId: String, token: String, db: DBHelper, now: Date = Date()) {
+        db.runStatement("INSERT OR REPLACE INTO SyncState (key, value) VALUES (?, ?);",
+                        [addressStateKey(groupId), "\(GroupNoticeBox.sha256Hex(token))|\(Int(now.timeIntervalSince1970))"])
+    }
+
+    /// Owner's phone: a quiet push brought a View only member's address. Opens it with the key of
+    /// each group this login owns; writes it on that member's row when the member is active and the
+    /// phone is in the member's device list. Returns the group id when the row changed (the caller
+    /// runs the group so the address goes out). Limit: any member holds the key, so a changed app
+    /// could send an address for another member's known phone (as with device ids on data fields).
+    @discardableResult
+    static func acceptAddress(box: String, account: String, db: DBHelper) -> String? {
+        let owned = db.queryRows("""
+            SELECT uuid, notice_key FROM FamilyGroups WHERE owner_uid = ? AND is_deleted = 0 AND notice_key IS NOT NULL;
+            """, [account])
+        for row in owned {
+            guard let groupId = row["uuid"] as? String, let text = row["notice_key"] as? String,
+                  let key = Data(base64Encoded: text), key.count == 32,
+                  let content = try? GroupNoticeBox.open(box, noticeKey: key),
+                  content.g == groupId, let address = content.a, address.u != account,
+                  activeMemberUids(groupId: groupId, db: db).contains(address.u) else { continue }
+            let changed = setToken(address.t, groupId: groupId, uid: address.u, deviceId: address.d,
+                                   knownDeviceOnly: true, db: db)
+            if changed { logInfo("[Notices] \(groupId.prefix(8)): a View only member's address written") }
+            return changed ? groupId : nil
+        }
+        return nil
     }
 
     /// My own phones' addresses (never sent to).

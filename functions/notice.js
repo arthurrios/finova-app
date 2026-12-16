@@ -123,6 +123,27 @@ function alertMessage(box, nowMs) {
   };
 }
 
+/**
+ * The quiet push of a View only member's push address to the owner's phones: no alert, no sound,
+ * the app wakes in the background and opens the box with the group key (`kind: "address"`).
+ * @param {string} box the encrypted address
+ * @param {number} nowMs the clock
+ * @return {object} the FCM message fields (without tokens)
+ */
+function addressMessage(box, nowMs) {
+  return {
+    apns: {
+      headers: {
+        "apns-priority": "5",
+        "apns-push-type": "background",
+        "apns-expiration": String(Math.floor(nowMs / 1000) + EXPIRY_SECONDS),
+      },
+      payload: {"aps": {"content-available": 1}, "nb": box, "nk": "address"},
+    },
+    android: {priority: "normal", ttl: EXPIRY_SECONDS * 1000, data: {type: "group-address", nb: box}},
+  };
+}
+
 /** FCM codes that mean the push address is gone for good. */
 const DEAD_CODES = new Set(["messaging/registration-token-not-registered", "messaging/invalid-registration-token"]);
 
@@ -213,8 +234,10 @@ function makeNotices(deps) {
     },
 
     /**
-     * A member's phone sent a change: alert the other members' phones.
-     * @param {object} data {groupId, joinSecret, box, tokens}
+     * A member's phone sent a change: alert the other members' phones. With `kind: "address"`, a
+     * View only member's phone (it can not write to the group) sends its own push address to the
+     * owner's phones, as a quiet background push.
+     * @param {object} data {groupId, joinSecret, box, tokens, kind?: "alert" | "address"}
      * @return {Promise<object>} {sent: delivered count, failed: {error code: count}, dead: indexes into
      *   `tokens` that FCM says are gone}. Codes and counts only: never a token or the box.
      */
@@ -223,6 +246,8 @@ function makeNotices(deps) {
       const joinSecret = checkHex(data.joinSecret, "joinSecret");
       const box = checkBox(data.box);
       const tokens = checkTokens(data.tokens);
+      const kind = data.kind === undefined ? "alert" : data.kind;
+      if (kind !== "alert" && kind !== "address") throw new RelayError("invalid-argument", "bad kind");
       const doc = await group(groupId);
       if (sha256(joinSecret) !== doc.joinHash) throw new RelayError("permission-denied", "wrong proof");
       const at = now();
@@ -233,7 +258,8 @@ function makeNotices(deps) {
         return {state: {windowStart, windowCount: count}, allowed: count <= MAX_PER_WINDOW};
       });
       if (!allowed) throw new RelayError("resource-exhausted", "too many notices");
-      const codes = await send(tokens, alertMessage(box, at)) || [];
+      const message = kind === "address" ? addressMessage(box, at) : alertMessage(box, at);
+      const codes = await send(tokens, message) || [];
       const original = data.tokens;
       const failed = {};
       const dead = [];
@@ -256,6 +282,6 @@ function makeNotices(deps) {
   };
 }
 
-module.exports = {makeNotices, alertMessage, failureName,
+module.exports = {makeNotices, alertMessage, addressMessage, failureName,
   BOX_LENGTH, MAX_TOKENS, MAX_PER_WINDOW, WINDOW_MS, EXPIRY_SECONDS,
   ALERT_LOC_KEY};

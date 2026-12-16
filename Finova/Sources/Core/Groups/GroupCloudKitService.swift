@@ -251,6 +251,11 @@ final class GroupCloudKitService {
             throw SyncStoreError.writeFailed("member \(memberUid)")
         }
         try applySharePermissions(groupId: groupId, account: account)
+        // At once: the member's phone learns it is View only right after the cloud made it
+        // read-only, so it stops writing (its push address then goes through the owner).
+        do { _ = try runGroup(try target(groupId, account: account), account) } catch {
+            logWarning("[Groups] Permissions not sent yet: \(error)")
+        }
         changed()
     }
 

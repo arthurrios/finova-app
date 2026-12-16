@@ -429,9 +429,13 @@ final class GroupSyncController {
             if target.ownedHere, GroupNoticeData.ensureNoticeKey(groupId: groupId, db: db) { restamped = true }
             // A member left or was removed: a new key, so their copy of the old one stops working.
             if target.ownedHere, GroupNoticeData.rotateIfMemberLeft(groupId: groupId, db: db) { restamped = true }
-            if let token = pushToken(), GroupNoticeData.setMyToken(token, groupId: groupId, uid: account,
-                                                                   deviceId: db.syncDeviceId, db: db) {
-                restamped = true
+            if let token = pushToken() {
+                if GroupNoticeData.isViewOnly(groupId: groupId, uid: account, db: db) {
+                    sendAddressToOwner(token, groupId: groupId, account: account)
+                } else if GroupNoticeData.setMyToken(token, groupId: groupId, uid: account,
+                                                     deviceId: db.syncDeviceId, db: db) {
+                    restamped = true
+                }
             }
         }
         // Group rows that point at this login's personal custom categories get a group copy, so
@@ -514,6 +518,19 @@ final class GroupSyncController {
         }
         logInfo("[Groups] \(groupId.prefix(8)) run: \(report.status.rawValue), pulled \(report.pulledChanges), sent \(report.pushedChanges), refused \(status.refusedFields)")
         return report
+    }
+
+    /// A View only member's phone: its address goes to the owner's phones (the owner writes it), once
+    /// per new address and again after `addressResendSeconds` while it is not on the row.
+    private func sendAddressToOwner(_ token: String, groupId: String, account: String) {
+        guard !GroupNoticeData.hasToken(token, groupId: groupId, uid: account, deviceId: db.syncDeviceId, db: db),
+              GroupNoticeData.addressDue(groupId: groupId, token: token, db: db),
+              let key = GroupNoticeData.noticeKey(groupId: groupId, db: db) else { return }
+        let owners = GroupNoticeData.ownerTokens(groupId: groupId, db: db)
+        guard !owners.isEmpty else { return }
+        noticeSender.sendAddress(groupId: groupId, address: GroupNoticeAddress(u: account, d: db.syncDeviceId, t: token),
+                                 noticeKey: key, tokens: owners)
+        GroupNoticeData.noteAddressSent(groupId: groupId, token: token, db: db)
     }
 
     /// End-to-end encrypted notice for what this phone sent, to the other members' phones only.
