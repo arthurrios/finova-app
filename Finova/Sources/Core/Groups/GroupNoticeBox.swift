@@ -37,6 +37,15 @@ struct GroupNoticeContent: Codable, Equatable {
     var a: GroupNoticeAddress? = nil
 }
 
+extension GroupNoticeContent {
+    /// What the push shows (the notice extension). One change: its sentence. Several: the summary
+    /// ("Ana made 2 changes in Casa") as the title and one line per change below it. A pushed alert
+    /// is one notification, so the lines go in its text (the app's own local notices post them apart).
+    var display: (title: String, body: String) {
+        d.isEmpty ? ("", b) : (b, d.joined(separator: "\n"))
+    }
+}
+
 /// A View only member's phone and its push address: uid, sync device id, FCM address; then the
 /// phone's public signing key, the time and the signature (`GroupDeviceKeys`).
 struct GroupNoticeAddress: Codable, Equatable {

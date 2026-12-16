@@ -31,7 +31,11 @@ final class NotificationService: UNNotificationServiceExtension {
             return finish(request.content)
         }
         let better = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
-        better.body = content.b
+        // Several changes: the summary on top and each change below (before 2026-12-15 the lines
+        // went only into userInfo, so the lock screen showed just "made 2 changes").
+        let shown = content.display
+        if !shown.title.isEmpty { better.title = shown.title }
+        better.body = shown.body
         better.threadIdentifier = content.g
         better.categoryIdentifier = "GROUP_ACTIVITY"
         var info = request.content.userInfo
