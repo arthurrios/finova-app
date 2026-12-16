@@ -18,9 +18,10 @@ final class SyncBackgroundRunnerTests: XCTestCase {
         var progress: [(Int64, Int64)] = []
         var subtitles: [String] = []
         var completed: Bool?
+        var completeCalls = 0
         func setProgress(completed: Int64, total: Int64) { progress.append((completed, total)) }
         func update(title: String, subtitle: String) { subtitles.append(subtitle) }
-        func complete(success: Bool) { completed = success }
+        func complete(success: Bool) { completed = success; completeCalls += 1 }
     }
 
     private final class FakeSystem: SyncBackgroundSystem {
@@ -130,6 +131,22 @@ final class SyncBackgroundRunnerTests: XCTestCase {
             "only the resume task may run without a screen")
     }
 
+    func testAPushRunFollowsTheSameRuleAsTheResumeTask() {
+        let push = SyncBackgroundPolicy.isScreenlessRun(inResumeTask: false, inPushRun: true)
+        XCTAssertTrue(push)
+        XCTAssertTrue(SyncBackgroundPolicy.resumeMayRun(
+            inResumeTask: push, lastScreenWasSignedIn: true, screenShownWithoutSession: false),
+            "a push launched the app in the background after the dashboard: the group run goes on")
+        XCTAssertFalse(SyncBackgroundPolicy.resumeMayRun(
+            inResumeTask: push, lastScreenWasSignedIn: false, screenShownWithoutSession: false),
+            "last screen was the login: no run")
+        XCTAssertFalse(SyncBackgroundPolicy.resumeMayRun(
+            inResumeTask: push, lastScreenWasSignedIn: true, screenShownWithoutSession: true),
+            "the app is on the splash or the login now: no run")
+        XCTAssertFalse(SyncBackgroundPolicy.isScreenlessRun(inResumeTask: false, inPushRun: false),
+                       "a poll or a timer run still needs the signed-in screen")
+    }
+
     // MARK: Runner
 
     func testPanelShowsWhichPathKeptEachRunAlive() {
@@ -220,6 +237,52 @@ final class SyncBackgroundRunnerTests: XCTestCase {
         XCTAssertEqual(system.handle.completed, false)
         XCTAssertEqual(system.resumeScheduled, 1)
         XCTAssertFalse(runner.shouldStop, "the stop ends with the run")
+    }
+
+    func testPushCompletionGoesOnceAndBeforeIOSsLimit() {
+        var calls = 0
+        let completion = PushCompletion { calls += 1 }
+        XCTAssertFalse(completion.isFinished)
+        XCTAssertTrue(completion.finish(), "the deadline (or the run's end) sends it")
+        XCTAssertTrue(completion.isFinished, "a running group pass sees this and stops at its next group")
+        XCTAssertFalse(completion.finish(), "the other one finds it already sent")
+        XCTAssertEqual(calls, 1)
+        XCTAssertLessThan(PushCompletion.deadline, 30, "iOS gives a push about 30 s")
+    }
+
+    func testAHungCloudCallEndsWithATimeout() {
+        let started = Date()
+        let expectation = expectation(description: "returns")
+        var hungError: Error?
+        var answered: Int?
+        DispatchQueue.global().async {
+            do {
+                _ = try GroupCloudWait.run(timeout: 0.2) { () async throws -> Int in
+                    try? await Task.sleep(for: .seconds(5))
+                    return 1
+                }
+            } catch { hungError = error }
+            answered = try? GroupCloudWait.run(timeout: 2) { 7 }
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 4)
+        XCTAssertTrue(hungError is GroupCloudWait.TimedOut)
+        XCTAssertEqual(answered, 7, "a call that answers in time is unchanged")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 4)
+    }
+
+    func testContinuedExpiryCompletesTheTaskAtOnceEvenIfTheRunHangs() {
+        let system = FakeSystem()
+        let (runner, _) = makeRunner(system)
+        runner.protect(title: "Nituva sync", userStarted: true) {
+            system.handle.expirationHandler?()
+            // The run is still inside a slow cloud call here.
+            XCTAssertEqual(system.handle.completed, false, "iOS gets the task back before the run returns")
+            XCTAssertEqual(system.handle.completeCalls, 1)
+            return SyncBackgroundOutcome(workLeft: true)
+        }
+        XCTAssertEqual(system.handle.completeCalls, 1, "completed once, not again at the end of the run")
+        XCTAssertEqual(system.resumeScheduled, 1, "the rest goes to the resume task")
     }
 
     func testShortTimeExpiryDoesNotStopARunThatHoldsAContinuedTask() {

@@ -173,10 +173,11 @@ enum OwnedGroupSpaces {
     /// Arthur's rule (2026-12-11). When the OWNER deletes the account, the app warns first and then
     /// deletes each iCloud group zone it owns (the CKShare goes with it, so members lose access).
     /// A MEMBER's account delete deletes nothing of the group: the member's rows stay, shown as
-    /// "Former member", and the share is left. Groups are iCloud only; there are no Drive groups.
+    /// "Former member", and the share is left. Drive groups (testers only in 2.0) work the same way:
+    /// an owned folder goes to the owner's Drive trash, a joined one is left.
     /// The plan is made before the account delete (`prepareForAccountDeletion`). Returns nil when
     /// nothing is left to do.
-    static func deleteOwnedGroupSpaces(account: String, defaults: UserDefaults = .standard,
+    static func deleteOwnedGroupSpaces(account: String, defaults: PendingJobStore = SyncedKeychainJobs.shared,
                                        service: () -> GroupCloudKitService = { .shared }) -> CloudEraseProblem? {
         guard PendingGroupExits(defaults: defaults).all[account] != nil else { return nil }
         return service().finishAccountDeletion(account: account).map(CloudAccountEraser.classify)
@@ -334,19 +335,101 @@ final class DriveSpaceEraser: CloudSpaceEraser {
 
 // MARK: - Retry after a failure
 
-/// Accounts whose cloud copy is not deleted yet: the OLD uid (never the login signed in now),
-/// the clouds it used, and the cloud accounts seen at the delete. Kept until the delete works, so
-/// the next launch tries again quietly (the Nituva account itself is already gone).
+/// Where the account-delete jobs wait (`PendingCloudErase`, `PendingGroupExits`). The app: this
+/// login's iCloud Keychain (`SyncedKeychainJobs`), so a job survives reinstall and a lost phone (the
+/// login's other phones finish it). Tests: a `UserDefaults` suite.
+protocol PendingJobStore: AnyObject {
+    func data(forKey key: String) -> Data?
+    func set(_ value: Any?, forKey key: String)
+}
+
+extension UserDefaults: PendingJobStore {}
+
+/// Account-delete jobs in the synced iCloud Keychain (one item per job list, synchronizable, after
+/// first unlock). A list an older build kept in UserDefaults moves here on first read.
+final class SyncedKeychainJobs: PendingJobStore {
+    static let shared = SyncedKeychainJobs()
+    private let service = "com.arthurrios.finova.accountdelete"
+    private let lock = NSLock()
+    private let legacy: UserDefaults
+
+    init(legacy: UserDefaults = .standard) { self.legacy = legacy }
+
+    private func query(_ key: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+         kSecAttrAccount as String: key, kSecAttrSynchronizable as String: kCFBooleanTrue as Any]
+    }
+
+    func data(forKey key: String) -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        var read = query(key)
+        read[kSecReturnData as String] = true
+        read[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        if SecItemCopyMatching(read as CFDictionary, &item) == errSecSuccess, let data = item as? Data { return data }
+        guard let old = legacy.data(forKey: key) else { return nil }
+        if write(old, key) { legacy.removeObject(forKey: key) }
+        return old
+    }
+
+    func set(_ value: Any?, forKey key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let data = value as? Data {
+            write(data, key)
+        } else {
+            SecItemDelete(query(key) as CFDictionary)
+        }
+        legacy.removeObject(forKey: key)
+    }
+
+    @discardableResult
+    private func write(_ data: Data, _ key: String) -> Bool {
+        let found = SecItemUpdate(query(key) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if found == errSecSuccess { return true }
+        guard found == errSecItemNotFound else { return false }
+        var add = query(key)
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+    }
+}
+
+/// Accounts whose cloud copy is not deleted yet: the OLD uid, the clouds it used, and the cloud
+/// accounts seen at the delete. Written BEFORE the Firebase delete (waiting for it), confirmed when
+/// Firebase says the account is gone, and kept until the cloud delete works, so a launch tries
+/// again quietly. In the synced keychain (`SyncedKeychainJobs`).
 struct PendingCloudErase {
     struct Entry: Codable, Equatable {
         var places: Set<SyncPlace>
         var identities: [SyncPlace: String] = [:]
+        /// True from just before the Firebase delete until Firebase answers. Such an entry never
+        /// deletes anything: the account may still exist (a refused delete, a crash before the answer).
+        var waitingForAccountDelete: Bool?
     }
 
     static let key = "account.delete.pendingCloudErase.v2"
-    let defaults: UserDefaults
+    let defaults: PendingJobStore
 
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    init(defaults: PendingJobStore = SyncedKeychainJobs.shared) { self.defaults = defaults }
+
+    /// The launch retry: which stored accounts run now, and which waiting entries go (their account
+    /// is signed in here, so its delete did not happen). `firebaseUid`: Firebase's signed-in user, if
+    /// any. A confirmed entry runs unless Firebase is signed in AS that account; the remembered uid
+    /// does not matter (a deleted account stays remembered until sign-out).
+    static func retryPlan(_ entries: [String: Entry], firebaseUid: String?) -> (run: [String], drop: [String]) {
+        var run: [String] = []
+        var drop: [String] = []
+        for (account, entry) in entries.sorted(by: { $0.key < $1.key }) {
+            if entry.waitingForAccountDelete == true {
+                if account == firebaseUid { drop.append(account) }
+            } else if account != firebaseUid {
+                run.append(account)
+            }
+        }
+        return (run, drop)
+    }
 
     var all: [String: Entry] {
         guard let data = defaults.data(forKey: Self.key),

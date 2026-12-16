@@ -262,6 +262,12 @@ final class SettingsViewModel {
     SyncController.shared.eraseCloudCopy(account: account, done: done)
   }
 
+  /// The cloud delete job, around the Firebase delete (`SyncController.armCloudErase`): stored
+  /// before, confirmed when the account is gone, removed when Firebase refuses. Replaceable for tests.
+  var armCloudErase: (String) -> Void = { SyncController.shared.armCloudErase(account: $0) }
+  var confirmCloudErase: (String) -> Void = { SyncController.shared.confirmCloudErase(account: $0) }
+  var disarmCloudErase: (String) -> Void = { SyncController.shared.disarmCloudErase(account: $0) }
+
   /// Signs out after the delete. Replaceable: tests run without Firebase.
   var signOutAfterDeletion: () -> Void = { AuthenticationManager.shared.signOut() }
 
@@ -275,7 +281,10 @@ final class SettingsViewModel {
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       guard let self else { return }
       do {
-        if let uid { try self.prepareGroupsForDeletion(uid) }
+        if let uid {
+          try self.prepareGroupsForDeletion(uid)
+          self.armCloudErase(uid)
+        }
       } catch {
         DispatchQueue.main.async {
           self.delegate?.shouldShowLoading(false, message: nil)
@@ -294,7 +303,13 @@ final class SettingsViewModel {
     // `requiresRecentLogin`, which is common, or no network) left the account in place with its
     // data already gone. Cancelling the re-authentication prompt did the same. The cloud copy
     // also waits for the account: a refusal leaves it whole.
+    let confirmCloudErase = confirmCloudErase
+    let disarmCloudErase = disarmCloudErase
     deleteAuthAccount { [weak self] error in
+      // At once, before anything else can stop the app: the job may now delete, or must go.
+      if let uid {
+        if error == nil { confirmCloudErase(uid) } else { disarmCloudErase(uid) }
+      }
       DispatchQueue.main.async {
         self?.delegate?.shouldShowLoading(false, message: nil)
 

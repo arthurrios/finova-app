@@ -9,6 +9,9 @@ PODS:
     - GoogleUtilities/Environment (~> 8.0)
     - GoogleUtilities/UserDefaults (~> 8.0)
     - PromisesObjC (~> 2.4)
+  - Firebase/AppCheck (11.14.0):
+    - Firebase/CoreOnly
+    - FirebaseAppCheck (~> 11.14.0)
   - Firebase/Auth (11.14.0):
     - Firebase/CoreOnly
     - FirebaseAuth (~> 11.14.0)
@@ -22,6 +25,12 @@ PODS:
     - FirebaseRemoteConfig (~> 11.14.0)
   - FirebaseABTesting (11.14.0):
     - FirebaseCore (~> 11.14.0)
+  - FirebaseAppCheck (11.14.0):
+    - AppCheckCore (~> 11.0)
+    - FirebaseAppCheckInterop (~> 11.0)
+    - FirebaseCore (~> 11.14.0)
+    - GoogleUtilities/Environment (~> 8.1)
+    - GoogleUtilities/UserDefaults (~> 8.1)
   - FirebaseAppCheckInterop (11.14.0)
   - FirebaseAuth (11.14.0):
     - FirebaseAppCheckInterop (~> 11.0)
@@ -117,6 +126,7 @@ PODS:
   - SQLite.swift/standard (0.15.4)
 
 DEPENDENCIES:
+  - Firebase/AppCheck
   - Firebase/Auth
   - Firebase/Messaging
   - Firebase/RemoteConfig
@@ -131,6 +141,7 @@ SPEC REPOS:
     - AppCheckCore
     - Firebase
     - FirebaseABTesting
+    - FirebaseAppCheck
     - FirebaseAppCheckInterop
     - FirebaseAuth
     - FirebaseAuthInterop
@@ -160,6 +171,7 @@ SPEC CHECKSUMS:
   AppCheckCore: cc8fd0a3a230ddd401f326489c99990b013f0c4f
   Firebase: 38f818b36ca01648fa78ec7402b4ee3076086c2b
   FirebaseABTesting: 13de5629e6d92a6a6c06429a6ddd9b19362de827
+  FirebaseAppCheck: a8583ca2f4871e7843170dedcd577d8aeed84e54
   FirebaseAppCheckInterop: a92ba81d0ee3c4cddb1a2e52c668ea51dc63c3ae
   FirebaseAuth: 657b7e792d60e9fdb87408ae5ed15f4438442c1d
   FirebaseAuthInterop: e25b58ecb90f3285085fa2118861a3c9dfdc62ad
@@ -184,6 +196,6 @@ SPEC CHECKSUMS:
   ShimmerView: ffde81304d8fb29127cbce492d14430dca288ebb
   SQLite.swift: a107c734115fea616a4ad31371d39f1637e8de56
 
-PODFILE CHECKSUM: 5b4a79b4ab7b439d5ebb7057014515b065c10118
+PODFILE CHECKSUM: 46943c77a50e81a477b7eaab2039644b869b5728
 
 COCOAPODS: 1.16.2

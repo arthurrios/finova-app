@@ -58,6 +58,10 @@ final class SyncController {
             // it may run only if the app last showed a signed-in screen (not the login).
             defaults.set(newValue, forKey: sessionWasOpenKey)
             if newValue { requestSync(reason: "signed in") }
+            // A group notice tapped before home showed (cold launch, Face ID): its pull starts now.
+            if newValue, sessionLock.withLock({ () -> Bool in defer { _groupTapWaiting = false }; return _groupTapWaiting }) {
+                syncGroupsFromAlertTap()
+            }
         }
     }
 
@@ -82,6 +86,11 @@ final class SyncController {
     private var _screenShownWithoutSession = false
     /// True only inside a resume task run (`handleResumeTask`), on the sync queue.
     private var inResumeTask = false
+    /// True only inside a run that a push woke (`handlePush`, `handleRelayWake`), on the sync queue.
+    /// A push may launch the app in the background, before any screen: then `sessionOpen` is false.
+    private var inPushRun = false
+    /// A group notice was tapped before a signed-in screen showed. Guarded by `sessionLock`.
+    private var _groupTapWaiting = false
     /// Keeps runs going after the app closes (SyncBackgroundRunner).
     private let backgroundTasks: SystemSyncBackgroundTasks
     private let backgroundRunner: SyncBackgroundRunner
@@ -261,17 +270,23 @@ final class SyncController {
         requestSync(reason: "launch", delay: 2)
     }
 
-    /// A silent iCloud push: another device changed the data. Pull at once. iOS also wakes a
-    /// suspended app for this and gives it about 30 s; `done` tells iOS the run ended.
+    /// An iCloud push: another device changed the data. Pull at once. iOS also wakes a suspended
+    /// app for this and gives it about 30 s: `done` goes when the run ends, or after
+    /// `PushCompletion.deadline` if the run is still going (it waits behind another run, or a
+    /// cloud call is slow). Not answering in time made iOS end the app.
     func handlePush(userInfo: [AnyHashable: Any] = [:], done: @escaping () -> Void) {
         notePushEvent("iCloud push received")
+        let completion = Self.startPushCompletion(done, what: "iCloud push")
         queue.async { [weak self] in
-            defer { DispatchQueue.main.async(execute: done) }
-            guard let self, self.isEnabled || self.groupsRunAlone else { return }
+            defer { DispatchQueue.main.async { completion.finish() } }
+            guard let self else { return }
+            self.inPushRun = true
+            defer { self.inPushRun = false }
+            guard self.isEnabled || self.groupsRunAlone else { return }
             // A group this login joined changed (shared database): only the groups run.
             if GroupSyncController.isSharedDatabasePush(userInfo), self.sessionOpen || self.mayRunWithoutScreen,
                let account = self.syncAccount() {
-                GroupSyncController.shared.runAll(account: account, refreshList: true)
+                self.runGroupsForPush(account: account, refreshList: true, completion: completion)
                 return
             }
             self.pendingRun?.cancel()
@@ -284,19 +299,77 @@ final class SyncController {
     /// personal Drive space changed on another phone. Pull at once, like an iCloud push.
     func handleRelayWake(_ wake: GroupWake, done: @escaping () -> Void) {
         notePushEvent("relay wake received")
+        let completion = Self.startPushCompletion(done, what: "relay wake")
         queue.async { [weak self] in
-            defer { DispatchQueue.main.async(execute: done) }
-            guard let self, self.sessionOpen || self.mayRunWithoutScreen, let account = self.syncAccount() else { return }
+            defer { DispatchQueue.main.async { completion.finish() } }
+            guard let self else { return }
+            self.inPushRun = true
+            defer { self.inPushRun = false }
+            guard self.sessionOpen || self.mayRunWithoutScreen, let account = self.syncAccount() else { return }
             switch wake {
             case .group:
                 guard self.isEnabled || self.groupsRunAlone else { return }
-                GroupSyncController.shared.runAll(account: account, refreshList: false)
+                self.runGroupsForPush(account: account, refreshList: false, completion: completion)
             case .account:
                 guard self.isEnabled else { return }
                 self.pendingRun?.cancel()
                 self.pendingRun = nil
                 self.runNow(reason: "relay")
             }
+        }
+    }
+
+    /// A group notice was tapped: pull every group now, with the "Syncing…" pill until the pull
+    /// ends ("Synced", or "Not synced" when a group failed). Before a signed-in screen (a cold
+    /// launch, Face ID), it waits for one: `sessionOpen` starts it.
+    func syncGroupsFromAlertTap() {
+        guard sessionOpen else {
+            sessionLock.withLock { _groupTapWaiting = true }
+            return
+        }
+        DispatchQueue.main.async { SyncToastWindow.shared.show(.syncing) }
+        queue.async { [weak self] in
+            guard let self, let account = self.syncAccount() else {
+                DispatchQueue.main.async { SyncToastWindow.shared.dismiss() }
+                return
+            }
+            let started = Date()
+            GroupSyncController.shared.runAll(account: account, refreshList: true)
+            let state = Self.groupTapToast(statuses: GroupSyncController.shared.statuses, since: started)
+            DispatchQueue.main.async { SyncToastWindow.shared.show(state) }
+        }
+    }
+
+    /// The pill after a tap's pull: failed when a group ran in it and ended with an error.
+    static func groupTapToast(statuses: [String: GroupSyncStatus], since start: Date) -> SyncToastState {
+        let failed = statuses.values.contains { status in
+            guard let run = status.lastRun, run >= start else { return false }
+            return status.lastError != nil
+        }
+        return failed ? .failed : .synced
+    }
+
+    /// The push completion, with its deadline already set on the main queue.
+    private static func startPushCompletion(_ done: @escaping () -> Void, what: String) -> PushCompletion {
+        let completion = PushCompletion(done)
+        DispatchQueue.main.asyncAfter(deadline: .now() + PushCompletion.deadline) {
+            if completion.finish() {
+                logWarning("[SyncRun] \(what): \(Int(PushCompletion.deadline)) s passed, iOS told the run ended; it stops at its next group")
+            }
+        }
+        return completion
+    }
+
+    /// The groups of a push, with background time of their own (a short task, and its expiry
+    /// stops the run), and a stop once the push deadline passed. Groups not reached go to the
+    /// resume task.
+    private func runGroupsForPush(account: String, refreshList: Bool, completion: PushCompletion) {
+        let runner = backgroundRunner
+        runner.protect(title: "Nituva groups", userStarted: false) {
+            GroupSyncController.shared.runAll(account: account, refreshList: refreshList,
+                                              shouldStop: { runner.shouldStop || completion.isFinished })
+            let stopped = runner.shouldStop || completion.isFinished
+            return SyncBackgroundOutcome(stoppedEarly: stopped, failed: false, workLeft: stopped)
         }
     }
 
@@ -532,10 +605,11 @@ final class SyncController {
         }
     }
 
-    /// A resume task has no screen: it may run when the app last showed a signed-in screen.
+    /// A resume task or a push run has no screen: it may run when the app last showed a signed-in
+    /// screen. `syncAccount()` also checks that the saved uid is the Firebase login.
     private var mayRunWithoutScreen: Bool {
         SyncBackgroundPolicy.resumeMayRun(
-            inResumeTask: inResumeTask,
+            inResumeTask: SyncBackgroundPolicy.isScreenlessRun(inResumeTask: inResumeTask, inPushRun: inPushRun),
             lastScreenWasSignedIn: defaults.bool(forKey: sessionWasOpenKey),
             screenShownWithoutSession: sessionLock.withLock { _screenShownWithoutSession })
     }
@@ -1164,7 +1238,8 @@ final class SyncController {
         queue.async { [weak self] in
             guard let self else { return }
             let pending = PendingCloudErase()
-            let entry = pending.all[account] ?? PendingCloudErase.Entry(places: self.placesInUse(account: account))
+            var entry = pending.all[account] ?? PendingCloudErase.Entry(places: self.placesInUse(account: account))
+            entry.waitingForAccountDelete = nil
             pending.set(account, entry)
             self.turnSyncOff(account: account)
             let result = self.runErase(account: account, entry: entry, isRetry: false)
@@ -1199,6 +1274,31 @@ final class SyncController {
                                     connected: { DriveRESTClient.connectedEmail != nil },
                                     identity: { DriveRESTClient.connectedEmail })
         }
+    }
+
+    /// Just BEFORE the Firebase delete: the cloud delete job is stored (synced keychain), waiting
+    /// for Firebase's answer, so a crash right after the delete still leaves it. Not on the sync queue.
+    func armCloudErase(account: String) {
+        queue.sync {
+            let pending = PendingCloudErase()
+            guard pending.all[account] == nil else { return }
+            pending.set(account, .init(places: placesInUse(account: account), waitingForAccountDelete: true))
+        }
+    }
+
+    /// Firebase deleted the account: the job may now delete. No sync queue wait (main thread).
+    func confirmCloudErase(account: String) {
+        let pending = PendingCloudErase()
+        guard var entry = pending.all[account], entry.waitingForAccountDelete == true else { return }
+        entry.waitingForAccountDelete = nil
+        pending.set(account, entry)
+    }
+
+    /// Firebase refused the delete: the waiting job goes (the account is still there).
+    func disarmCloudErase(account: String) {
+        let pending = PendingCloudErase()
+        guard pending.all[account]?.waitingForAccountDelete == true else { return }
+        pending.remove(account)
     }
 
     /// Sync queue only.
@@ -1240,8 +1340,14 @@ final class SyncController {
     private func retryPendingCloudErase() {
         queue.async { [weak self] in
             guard let self else { return }
-            let current = UIDUserDefaultsManager.shared.currentUserUID
-            for (account, entry) in PendingCloudErase().all where account != current {
+            // Firebase's user, not the remembered uid: a deleted account stays remembered when the
+            // user left at the failure dialog, and its cloud copy must still go.
+            let pending = PendingCloudErase()
+            let entries = pending.all
+            let plan = PendingCloudErase.retryPlan(entries, firebaseUid: Auth.auth().currentUser?.uid)
+            for account in plan.drop { pending.remove(account) }
+            for account in plan.run {
+                guard let entry = entries[account] else { continue }
                 _ = self.runErase(account: account, entry: entry, isRetry: true)
             }
         }

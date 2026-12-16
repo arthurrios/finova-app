@@ -14,6 +14,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
   private var pastedInviteObserver: NSObjectProtocol?
   var flowController: AppFlowController?
+  /// The app's one flow controller, kept across scenes of this process.
+  private static var processFlowController: AppFlowController?
 
   func scene(
     _ scene: UIScene, willConnectTo session: UISceneSession,
@@ -22,8 +24,20 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     guard let windowScene = (scene as? UIWindowScene) else { return }
 
     let window = UIWindow(windowScene: windowScene)
-    flowController = AppFlowController()
-    let rootViewController = flowController?.startFlow()
+    // One flow controller per process: iOS may drop the scene of a paused app and connect a new
+    // one later, in the same process. A second controller added its observers again.
+    let flow = Self.processFlowController ?? AppFlowController()
+    Self.processFlowController = flow
+    flowController = flow
+    let resumesHome = LaunchRoute.resumesHomeOnNewScene(
+      homeShownInProcess: AppFlowController.homeShownInProcess,
+      firebaseUID: AuthenticationManager.shared.currentUser?.uid,
+      savedUID: UIDUserDefaultsManager.shared.currentUserUID,
+      biometricEnabled: UserDefaultsManager.getBiometricEnabled())
+    // Release keeps warnings in the phone's log (Console.app): a few seconds up = iOS started the app
+    // again; minutes = a new scene in the same process.
+    logWarning("[Scene] connect: \(ProcessAge.summary), home shown before: \(AppFlowController.homeShownInProcess), opens \(resumesHome ? "home" : "splash")")
+    let rootViewController = resumesHome ? flow.resumeHomeFlow() : flow.startFlow()
 
     window.rootViewController = rootViewController
     window.overrideUserInterfaceStyle = AppearanceMode.current.interfaceStyle
@@ -154,6 +168,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   }
 
   func sceneDidDisconnect(_ scene: UIScene) {
+    logWarning("[Scene] disconnect: \(ProcessAge.summary); the process stays, a new scene may connect later")
     if let pastedInviteObserver { NotificationCenter.default.removeObserver(pastedInviteObserver) }
     pastedInviteObserver = nil
     // Called as the scene is being released by the system.

@@ -29,9 +29,26 @@ class AppFlowController {
         }
     }
     
+    /// This process showed home (a signed-in screen) and did not go back to the login since. A new
+    /// scene in the same process may then open home at once (`LaunchRoute`). Main thread only.
+    private(set) static var homeShownInProcess = false
+
     // MARK: - startFlow
     func startFlow() -> UINavigationController? {
+        makeRoot(decidesLaunch: true)
+    }
+
+    /// A new scene in a live process that already showed home: home at once, no splash, no login.
+    /// The splash stays under it, still, as after a normal start.
+    func resumeHomeFlow() -> UINavigationController? {
+        let nav = makeRoot(decidesLaunch: false)
+        navigateDirectlyToDashboard(animated: false)
+        return nav
+    }
+
+    private func makeRoot(decidesLaunch: Bool) -> UINavigationController? {
         let viewController = viewControllersFactory.makeSplashViewController(flowDelegate: self)
+        viewController.decidesLaunch = decidesLaunch
         let nav = AppNavigationController(rootViewController: viewController)
         nav.onSelectTab = { [weak self] index in self?.selectTab(index) }
         nav.onPlus = { [weak self] in self?.openAddTransactionModal() }
@@ -196,6 +213,7 @@ class AppFlowController {
 // MARK: - Common Navigation
 extension AppFlowController: CommonFlowDelegate {
     func navigateToDashboard() {
+        Self.homeShownInProcess = true
         SyncController.shared.sessionOpen = true
         SyncToastWindow.shared.onTap = { [weak self] in self?.openSyncFromToast() }
         navigationController?.dismiss(animated: false)
@@ -208,6 +226,7 @@ extension AppFlowController: CommonFlowDelegate {
 // MARK: - Splash
 extension AppFlowController: SplashFlowDelegate {
     func navigateToLogin() {
+        Self.homeShownInProcess = false
         SyncController.shared.sessionOpen = false
         SyncToastWindow.shared.onTap = nil
         let viewController = viewControllersFactory.makeLoginViewController(flowDelegate: self)
@@ -219,11 +238,16 @@ extension AppFlowController: SplashFlowDelegate {
     }
     
     func navigateDirectlyToDashboard() {
+        navigateDirectlyToDashboard(animated: true)
+    }
+
+    private func navigateDirectlyToDashboard(animated: Bool) {
+        Self.homeShownInProcess = true
         SyncController.shared.sessionOpen = true
         SyncToastWindow.shared.onTap = { [weak self] in self?.openSyncFromToast() }
         navigationController?.dismiss(animated: false)
         let viewController = viewControllersFactory.makeDashboardViewController(flowDelegate: self)
-        navigationController?.pushViewController(viewController, animated: true)
+        navigationController?.pushViewController(viewController, animated: animated)
     }
 }
 
@@ -482,6 +506,7 @@ extension AppFlowController: DashboardFlowDelegate, SettingsFlowDelegate, Profil
     }
     
     func logout() {
+        Self.homeShownInProcess = false
         SyncController.shared.sessionOpen = false
         SyncToastWindow.shared.onTap = nil
         CoachMarkCenter.shared.stop()

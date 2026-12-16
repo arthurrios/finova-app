@@ -54,6 +54,8 @@ final class GroupGuardedCloud: SyncCloud {
     /// Something was refused because its phone was not known yet, and new phones became known in
     /// the same pull. The caller re-reads the zone from the start so those changes are judged again.
     private(set) var needsRepull = false
+    /// Everything this phone sent in this controller run (encrypted notices, `GroupNoticeOutgoing`).
+    private(set) var sent: [SyncChange] = []
 
     init(inner: SyncCloud, groupId: String, me: String, myCloudId: String?, zoneOwnerCloudId: String?,
          store: SyncLocalStore, clock: HybridLogicalClockGenerator? = nil,
@@ -74,7 +76,25 @@ final class GroupGuardedCloud: SyncCloud {
     func claim(account: String) throws {}
 
     func push(_ changes: [SyncChange], from device: String) throws {
-        try inner.push(changes, from: device)
+        let viewOnly = loadGroup()?.activeMember(me).map(GroupCloudKitService.isViewOnly) ?? false
+        let outgoing = viewOnly ? Self.withoutOwnAddress(changes, groupId: groupId, me: me, device: device) : changes
+        if !outgoing.isEmpty { try inner.push(outgoing, from: device) }
+        sent.append(contentsOf: outgoing)
+    }
+
+    /// A View only member can not write to the group: a change of this member's own row that
+    /// carries a push address written before the phone knew (Google or iCloud made it read-only
+    /// first) is dropped, not sent. Drive sends a whole row, and a reader can write no file, so the
+    /// whole change goes. The address reaches the owner through the relay instead
+    /// (`GroupNoticeData.acceptAddress`).
+    static func withoutOwnAddress(_ changes: [SyncChange], groupId: String, me: String, device: String) -> [SyncChange] {
+        let myRow = GroupWire.memberRowUuid(groupId: groupId, uid: me)
+        return changes.filter { change in
+            guard change.table == GroupWire.membersTable, change.id == myRow,
+                  let value = change.values[GroupWire.pushTokens], value != .null,
+                  change.clocks[GroupWire.pushTokens]?.device == device else { return true }
+            return false  // this phone wrote an address: a read-only phone can not send it
+        }
     }
 
     func pull(after token: String?, limit: Int) throws -> SyncPullPage {

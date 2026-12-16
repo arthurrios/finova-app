@@ -6,6 +6,7 @@
 //
 
 import Firebase
+import FirebaseAppCheck
 import FirebaseMessaging
 import GoogleSignIn
 import UIKit
@@ -127,8 +128,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
 
     if FileManager.default.fileExists(atPath: path) {
       logInfo("Configuring Firebase...")
+      // App Check (before configure): proves calls to our functions come from this app. The
+      // encrypted group notices use it instead of a sign-in token (`GroupNoticeSender`).
+      AppCheck.setAppCheckProviderFactory(NituvaAppCheckFactory())
       FirebaseApp.configure()
       logInfo("Firebase configured successfully")
+      // A deleted group's notice relay entry that did not go yet (offline at delete time).
+      GroupSyncController.defaultNoticeSender.retryPendingDeletes()
 
       // Verify Firebase is working
       if let app = FirebaseApp.app() {
@@ -219,6 +225,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
       SyncController.shared.handlePush(userInfo: userInfo) { completionHandler(.newData) }
       return
     }
+    // A View only member's push address for a group this login owns (a quiet push, sealed with
+    // the group's notice key). Written on the member's row, then the group runs so it goes out.
+    if userInfo["nk"] as? String == "address", let box = userInfo["nb"] as? String {
+      if let account = UIDUserDefaultsManager.shared.currentUserUID,
+         let groupId = GroupNoticeData.acceptAddress(box: box, account: account, db: .shared) {
+        SyncController.shared.handleRelayWake(.group(groupId)) { completionHandler(.newData) }
+      } else {
+        completionHandler(.noData)
+      }
+      return
+    }
     // Google Drive groups and Drive sync: the wake-up relay (data only, no finance data).
     if let wake = GroupWake(userInfo: userInfo) {
       SyncController.shared.handleRelayWake(wake) { completionHandler(.newData) }
@@ -240,6 +257,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
   func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
     guard let fcmToken = fcmToken else { return }
     GroupWakeRelay.shared.tokenChanged()
+    // Encrypted group notices: the next group run puts it on this login's member rows.
+    GroupNoticeData.savePushToken(fcmToken)
     print("📱 FCM registration token: \(fcmToken)")
 
     // Note: Topic subscription is now done in didRegisterForRemoteNotificationsWithDeviceToken
@@ -328,10 +347,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     let notificationId = notification.request.identifier
     NotificationHistoryManager.shared.markAsRead(id: notificationId)
 
-    // A family group activity notice: open that group (switch the active space to it).
+    // A family group activity notice: open that group (switch the active space to it), pull the
+    // groups at once, and show "Syncing…" until the pull ends.
     if let groupId = userInfo[GroupActivityNotifier.groupIdKey] as? String {
       DispatchQueue.main.async {
         ActiveSpace.shared.switchTo(.group(groupId))
+        SyncController.shared.syncGroupsFromAlertTap()
       }
       completionHandler()
       return

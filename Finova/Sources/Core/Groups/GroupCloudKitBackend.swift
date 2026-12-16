@@ -71,17 +71,36 @@ extension CKError {
 
 enum GroupCloudWait {
     struct OnMainThread: Error {}
+    /// CloudKit did not answer in time. The call may still finish later; the next run sees it.
+    struct TimedOut: Error {}
 
-    /// Runs async CloudKit work and waits for it on the calling (background) thread.
-    static func run<T>(_ work: @escaping @Sendable () async throws -> T) throws -> T {
+    /// The longest one CloudKit call may block a run. Without a limit, a call that never answered
+    /// held the sync queue (and its background time) forever, and iOS ended the app.
+    static let defaultTimeout: TimeInterval = 60
+
+    private final class Box<T>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: Result<T, Error>?
+        func set(_ result: Result<T, Error>) { lock.withLock { value = result } }
+        func get() -> Result<T, Error>? { lock.withLock { value } }
+    }
+
+    /// Runs async CloudKit work and waits for it on the calling (background) thread, at most
+    /// `timeout` seconds.
+    static func run<T>(timeout: TimeInterval = defaultTimeout,
+                       _ work: @escaping @Sendable () async throws -> T) throws -> T {
         if Thread.isMainThread { throw OnMainThread() }
         let semaphore = DispatchSemaphore(value: 0)
-        var result: Result<T, Error>!
-        Task.detached {
-            do { result = .success(try await work()) } catch { result = .failure(error) }
+        let box = Box<T>()
+        let task = Task.detached {
+            do { box.set(.success(try await work())) } catch { box.set(.failure(error)) }
             semaphore.signal()
         }
-        semaphore.wait()
+        guard semaphore.wait(timeout: .now() + timeout) == .success, let result = box.get() else {
+            task.cancel()
+            logWarning("[Groups] CloudKit call gave no answer in \(Int(timeout)) s")
+            throw TimedOut()
+        }
         return try result.get()
     }
 }

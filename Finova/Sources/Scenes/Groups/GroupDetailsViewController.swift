@@ -13,7 +13,7 @@ import UIKit
 
 final class GroupDetailsViewController: UITableViewController {
 
-    private enum Section: Int, CaseIterable { case members, settings, cloud, demo, danger }
+    private enum Section: Int, CaseIterable { case backgroundRefresh, members, settings, cloud, demo, danger }
     private enum SettingsRow: Int, CaseIterable { case notify, transparent, copyPersonal, mergePersonal }
 
     /// The rows shown: the starting copy only while the group can take it.
@@ -60,8 +60,13 @@ final class GroupDetailsViewController: UITableViewController {
         }
         setupHeader()
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .familyGroupsChanged, object: nil)
+        // Background App Refresh changed in Settings (or Low Power Mode): the warning row follows.
+        NotificationCenter.default.addObserver(self, selector: #selector(reload), name: BackgroundRefreshWarning.didChange, object: nil)
         reload()
     }
+
+    /// Background App Refresh is off: iOS does not wake the app for group changes, so they come late.
+    private var showsBackgroundRefreshWarning = false
 
     @objc private func reload() {
         viewModel.reload()
@@ -74,6 +79,7 @@ final class GroupDetailsViewController: UITableViewController {
         headerSubtitle.text = viewModel.subtitle
         headerAvatar.configure(initials: GroupText.initials(viewModel.name), muted: false)
         renameButton.isHidden = !viewModel.isOwner
+        showsBackgroundRefreshWarning = BackgroundRefreshWarning.showsNow
         tableView.reloadData()
     }
 
@@ -126,6 +132,7 @@ final class GroupDetailsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch Section(rawValue: section)! {
+        case .backgroundRefresh: return showsBackgroundRefreshWarning ? 1 : 0
         case .members: return viewModel.memberRows.count + 1
         case .settings: return settingsRows.count
         case .cloud: return viewModel.cloudRow == nil ? 0 : 1
@@ -136,6 +143,7 @@ final class GroupDetailsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch Section(rawValue: section)! {
+        case .backgroundRefresh: return nil
         case .members: return "groupDetails.members.title".localized
         case .settings: return "groups.details.section.you".localized
         case .cloud: return viewModel.cloudRow == nil ? nil : "groups.move.section".localized
@@ -172,6 +180,10 @@ final class GroupDetailsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         switch Section(rawValue: indexPath.section)! {
+        case .backgroundRefresh:
+            let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
+            BackgroundRefreshWarning.configure(cell)
+            return cell
         case .members:
             let rows = viewModel.memberRows
             if indexPath.row < rows.count {
@@ -280,6 +292,8 @@ final class GroupDetailsViewController: UITableViewController {
         tableView.deselectRow(at: indexPath, animated: true)
         guard !busy else { return }
         switch Section(rawValue: indexPath.section)! {
+        case .backgroundRefresh:
+            BackgroundRefreshWarning.openSettings()
         case .members:
             let rows = viewModel.memberRows
             if indexPath.row < rows.count {

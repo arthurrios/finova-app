@@ -159,6 +159,18 @@ private final class FakeFolderView: DriveAPI {
     }
 }
 
+private final class SpyNotices: GroupNoticeSending {
+    var deleted: [String] = []
+    var addresses: [(groupId: String, address: GroupNoticeAddress, tokens: [String])] = []
+    func sendAddress(groupId: String, address: GroupNoticeAddress, noticeKey: Data, tokens: [String]) {
+        addresses.append((groupId, address, tokens))
+    }
+    func send(groupId: String, notices: [GroupActivityNotice], rows: Set<SyncRowKey>, noticeKey: Data, tokens: [String]) {}
+    func registerOwner(groupId: String, noticeKey: Data) {}
+    func deleteOwner(groupId: String) { deleted.append(groupId) }
+    func retryPendingDeletes() {}
+}
+
 private final class SpyRelay: GroupWakeRelaying {
     var calls: [String] = []
     func createGroup(_ groupId: String, joinHash: String) { calls.append("create \(groupId) \(joinHash)") }
@@ -196,6 +208,7 @@ final class GroupDriveTests: XCTestCase {
         let google: FakeDriveUser
         let keys = MemoryGroupKeyStore()
         let relay = SpyRelay()
+        let notices = SpyNotices()
         var backups: [String] = []
         private var seqStores: [String: MemoryDriveSeqStore] = [:]
         lazy var controller: GroupSyncController = {
@@ -210,11 +223,13 @@ final class GroupDriveTests: XCTestCase {
                                            device: self.deviceId, seqStore: seq)
                 })
             made.onDriveSent = { [relay] in relay.groupChanged($0) }
+            made.noticeSender = notices
             return made
         }()
         lazy var service = GroupDriveService(db: db, backend: { [google] in google }, keys: keys, relay: relay,
                                              backup: { _ in true },
-                                             runGroup: { [unowned self] in try self.controller.run($0, account: $1) })
+                                             runGroup: { [unowned self] in try self.controller.run($0, account: $1) },
+                                             notices: notices)
 
         init(_ drive: FakeSharedDrive, device: String, account: String, google: String) {
             self.account = account
@@ -447,6 +462,57 @@ final class GroupDriveTests: XCTestCase {
 
     // MARK: - Permissions, removal, key change
 
+    private func makeViewOnly(_ member: Phone, in groupId: String) throws {
+        try GroupCloudKitService(db: ana.db, backend: EmptyICloud(), backup: { _ in true },
+                                 runGroup: { [ana] in try ana!.controller.run($0, account: $1) },
+                                 drive: { [ana] in ana!.service })
+            .updatePermissions(groupId: groupId, memberUid: member.account, permissions: .viewOnly, account: ana.account)
+    }
+
+    func testAViewOnlyDriveMemberKeepsAlertsThroughTheOwner() throws {
+        ana.controller.pushToken = { "token-of-ana-phone-000000" }
+        bruno.controller.pushToken = { "token-of-bruno-phone-0000" }
+        let (group, _) = try casaWithMembers([bruno, carla])
+        try ana.sync(group.id)
+        try carla.sync(group.id)
+        try makeViewOnly(carla, in: group.id)
+
+        // Carla is a Google reader now: Google refuses any file she writes.
+        carla.controller.pushToken = { "token-of-carla-phone-0000" }
+        XCTAssertNoThrow(try carla.sync(group.id), "a reader's phone still syncs")
+        XCTAssertEqual(GroupNoticeData.myTokens(groupId: group.id, me: carla.account, db: carla.db), [],
+                       "she does not write her own address")
+        let sent = try XCTUnwrap(carla.notices.addresses.last, "her address goes to the owner")
+        XCTAssertEqual(sent.tokens, ["token-of-ana-phone-000000"])
+        XCTAssertEqual(sent.address, GroupNoticeAddress(u: carla.account, d: carla.deviceId, t: "token-of-carla-phone-0000"))
+
+        // The quiet push reaches Ana's phone, which writes it and sends it out.
+        let key = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: group.id, db: carla.db))
+        let box = try GroupNoticeData.addressBox(groupId: group.id, address: sent.address, noticeKey: key)
+        XCTAssertEqual(GroupNoticeData.acceptAddress(box: box, account: ana.account, db: ana.db), group.id)
+        try ana.sync(group.id)
+        try bruno.sync(group.id)
+        try carla.sync(group.id)
+        XCTAssertTrue(GroupNoticeData.otherMembersTokens(groupId: group.id, me: bruno.account, db: bruno.db)
+            .contains("token-of-carla-phone-0000"), "Bruno's changes alert Carla's phone")
+        XCTAssertEqual(GroupNoticeData.myTokens(groupId: group.id, me: carla.account, db: carla.db),
+                       ["token-of-carla-phone-0000"])
+        carla.notices.addresses.removeAll()
+        try carla.sync(group.id)
+        XCTAssertTrue(carla.notices.addresses.isEmpty, "on her row now: not sent again")
+    }
+
+    func testAnAddressWrittenBeforeThePhoneKnewItIsViewOnlyIsDroppedNotRefused() throws {
+        let (group, _) = try casaWithMembers([bruno, carla])
+        try carla.sync(group.id)
+        try makeViewOnly(carla, in: group.id)
+        // Written as a writer, not sent yet; then Google made her a reader.
+        GroupNoticeData.setMyToken("token-of-carla-phone-0000", groupId: group.id, uid: carla.account,
+                                   deviceId: carla.deviceId, db: carla.db)
+        XCTAssertNoThrow(try carla.sync(group.id), "the address field is not sent, so Google refuses nothing")
+        XCTAssertNoThrow(try carla.sync(group.id))
+    }
+
     func testViewOnlyIsReaderAndRemovalTakesAccessAndChangesTheKey() throws {
         let (group, _) = try casaWithMembers([bruno, carla])
         let folder = try XCTUnwrap(GroupLocalStore.zone(groupId: group.id, account: ana.account, db: ana.db)?.driveFolderId)
@@ -462,7 +528,12 @@ final class GroupDriveTests: XCTestCase {
         let service = GroupCloudKitService(db: ana.db, backend: EmptyICloud(), backup: { _ in true },
                                            runGroup: { [ana] in try ana!.controller.run($0, account: $1) },
                                            drive: { [ana] in ana!.service })
+        let oldNoticeKey = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: group.id, db: ana.db))
         try service.removeMember(groupId: group.id, memberUid: bruno.account, account: ana.account)
+        let newNoticeKey = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: group.id, db: ana.db))
+        XCTAssertNotEqual(newNoticeKey, oldNoticeKey, "Bruno's copy of the notice key stops working")
+        try carla.sync(group.id)
+        XCTAssertEqual(GroupNoticeData.noticeKey(groupId: group.id, db: carla.db), newNoticeKey, "the others get the new key")
         XCTAssertNil(drive.role("g-bruno", folder))
         XCTAssertEqual(ana.keys.load(groupId: group.id)?.current, 1, "the key changed after a removal")
         XCTAssertTrue(ana.relay.calls.contains("remove \(group.id) \(bruno.account)"))
@@ -524,6 +595,8 @@ final class GroupDriveTests: XCTestCase {
     func testLeaveGivesUpAccessAndRemovesOnlyThisPhonesCopy() throws {
         let (group, groceries) = try casaWithMembers([bruno])
         let folder = try XCTUnwrap(GroupLocalStore.zone(groupId: group.id, account: ana.account, db: ana.db)?.driveFolderId)
+        try ana.sync(group.id)
+        let oldNoticeKey = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: group.id, db: ana.db))
         try bruno.service.leave(groupId: group.id, account: bruno.account)
         XCTAssertNil(drive.role("g-bruno", folder))
         XCTAssertEqual(bruno.groupRows(group.id), 0)
@@ -531,6 +604,8 @@ final class GroupDriveTests: XCTestCase {
         try ana.sync(group.id)
         XCTAssertEqual(ana.title(groceries), "Groceries")
         XCTAssertEqual(GroupSpaceStore.load(groupId: group.id, db: ana.db)?.members.first { $0.uid == bruno.account }?.isRemoved, true)
+        XCTAssertNotEqual(GroupNoticeData.noticeKey(groupId: group.id, db: ana.db), oldNoticeKey,
+                          "the owner's phone makes a new notice key after Bruno left")
     }
 
     func testDeleteTrashesTheFolderAndMembersRemoveTheirCopy() throws {
@@ -543,6 +618,8 @@ final class GroupDriveTests: XCTestCase {
         try bruno.sync(group.id)
         XCTAssertEqual(bruno.groupRows(group.id), 0)
         XCTAssertTrue(ana.relay.calls.contains("delete \(group.id)"))
+        XCTAssertEqual(ana.notices.deleted, [group.id], "the notice relay entry goes too")
+        XCTAssertEqual(bruno.notices.deleted, [], "only the owner's phone")
     }
 
     func testASecondPhoneOfTheOwnerFindsTheGroupWithTheSyncedKey() throws {

@@ -39,6 +39,8 @@ final class GroupDriveService {
     private let backendProvider: () -> DriveGroupBackend?
     let keys: GroupKeyStore
     let relay: GroupWakeRelaying
+    /// The relay of encrypted group notices: a deleted group's entry goes.
+    let notices: GroupNoticeSending
     let backup: (String) -> Bool
     let runGroup: (GroupZoneTarget, String) throws -> SyncRunReport
     /// Shows the Google Picker for one folder and waits (off the main thread). nil: no Picker.
@@ -48,8 +50,10 @@ final class GroupDriveService {
          keys: GroupKeyStore = GroupSyncController.defaultKeyStore,
          relay: GroupWakeRelaying = GroupSyncController.defaultRelay,
          backup: ((String) -> Bool)? = nil,
-         runGroup: ((GroupZoneTarget, String) throws -> SyncRunReport)? = nil) {
+         runGroup: ((GroupZoneTarget, String) throws -> SyncRunReport)? = nil,
+         notices: GroupNoticeSending = GroupSyncController.defaultNoticeSender) {
         self.db = db
+        self.notices = notices
         backendProvider = backend
         self.keys = keys
         self.relay = relay
@@ -277,6 +281,7 @@ final class GroupDriveService {
         guard backup("pre-group-delete") else { throw GroupServiceError.backupFailed }
         try backend().trashFolder(folder)
         relay.deleteGroup(groupId)
+        notices.deleteOwner(groupId: groupId)
         try GroupLocalStore.removeGroupLocally(groupId: groupId, account: account, db: db, backup: { _ in true }, reason: "delete")
         keys.remove(groupId: groupId)
         changed()
@@ -290,6 +295,9 @@ final class GroupDriveService {
     /// After the account is gone: an owned Drive group is trashed; a joined one is left (member row
     /// marked "Former member", Transparent copies tombstoned, folder access given up).
     func finish(_ exit: GroupExit, account: String) throws {
+        // First, before any cloud step can fail (offline): the notice relay delete waits in the
+        // synced keychain until it is done (`GroupNoticeSender`).
+        if exit.deletes { notices.deleteOwner(groupId: exit.groupId) }
         let backend = try backend()
         guard try backend.myPermissionId() == exit.cloudUser else { throw GroupServiceError.otherICloudAccount }
         let target = exit.target

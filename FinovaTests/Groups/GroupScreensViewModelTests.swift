@@ -334,7 +334,9 @@ final class GroupScreensViewModelTests: XCTestCase {
         let vm = GroupJoinViewModel(invite: invite(), join: {})
         XCTAssertEqual(vm.title, "groups.join.title".localized("Casa"))
         XCTAssertEqual(vm.subtitle, "groups.join.subtitle".localized("Ana"))
-        XCTAssertEqual(vm.privacyLines.count, 3)
+        XCTAssertEqual(vm.privacyLines.count, 4)
+        XCTAssertEqual(vm.privacyLines[3], "groups.privacy.syncAndAlerts".localized,
+                       "the lawyer's sync + alerts line is on the join screen")
         XCTAssertEqual(vm.privacyLines[2], "groups.join.privacy.icloud".localized("Ana"))
         XCTAssertEqual(vm.state, .invited)
     }
@@ -437,6 +439,22 @@ extension GroupScreensViewModelTests {
         XCTAssertEqual(GroupText.placeLabel(groupId: "G-ICLOUD", account: "acct", db: db), "groups.switcher.icloud".localized)
         XCTAssertNil(GroupText.placeLabel(groupId: "G-NONE", account: "acct", db: db), "no zone: no guess")
         XCTAssertFalse(SpaceSwitcherViewController.subtitle(memberCount: 2, place: nil).contains("·"))
+    }
+
+    /// 2026-12-15: with Background App Refresh off, group changes came hours late and nothing said why.
+    func testTheBackgroundRefreshLineShowsOnlyWhenTheSwitchIsOffAndThereIsAGroup() {
+        XCTAssertFalse(BackgroundRefreshWarning.shows(.available))
+        XCTAssertTrue(BackgroundRefreshWarning.shows(.denied))
+        XCTAssertTrue(BackgroundRefreshWarning.shows(.restricted), "Low Power Mode or a profile")
+        let personal = SpaceSwitcherViewController.Row(space: .personal, title: "Personal", subtitle: nil)
+        let group = SpaceSwitcherViewController.Row(space: .group("G1"), title: "Casa", subtitle: nil)
+        XCTAssertFalse(SpaceSwitcherViewController.showsBackgroundRefreshWarning(rows: [personal], status: .denied),
+                       "no group: nothing to warn about")
+        XCTAssertTrue(SpaceSwitcherViewController.showsBackgroundRefreshWarning(rows: [personal, group], status: .denied))
+        XCTAssertFalse(SpaceSwitcherViewController.showsBackgroundRefreshWarning(rows: [personal, group], status: .available))
+        for key in ["groups.backgroundRefresh.warning", "groups.backgroundRefresh.openSettings"] {
+            XCTAssertNotEqual(key.localized, key, "\(key) has a text")
+        }
     }
 
     /// 2026-12-14: a Drive group delete without Drive access said "Check iCloud".

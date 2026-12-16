@@ -64,7 +64,14 @@ extension SyncPlace {
     /// Create group then offers Google Drive again, and Drive invite links join again.
     static let driveGroupsEnabled = false
 
-    static var driveGroupsAvailable: Bool { driveGroupsEnabled }
+    /// On for everyone (`driveGroupsEnabled`), or for the people Arthur picks: `driveGroups: true`
+    /// in their gift list doc (docs/gift-list.md). Creating a Drive group still needs the Family
+    /// lock; joining needs only this.
+    static var driveGroupsAvailable: Bool {
+        driveGroupsAvailable(enabled: driveGroupsEnabled, giftAllows: Entitlements.shared.giftAllowsDriveGroups)
+    }
+
+    static func driveGroupsAvailable(enabled: Bool, giftAllows: Bool) -> Bool { enabled || giftAllows }
 }
 
 final class CreateGroupViewModel {
@@ -489,14 +496,15 @@ final class GroupJoinViewModel {
             : "groups.join.subtitle".localized(invite.ownerName)
     }
 
-    /// The three privacy lines (plan section 3): personal stays private, Transparent Mode starts
-    /// off, the group lives in the owner's iCloud or Google Drive.
+    /// The privacy lines (plan section 3): personal stays private, Transparent Mode starts off, the
+    /// group lives in the owner's iCloud or Google Drive, and the lawyer's sync + alerts line.
     var privacyLines: [String] {
         let owner = invite.ownerName.isEmpty ? "groups.denied.theOwner".localized : invite.ownerName
         let cloudLine = invite.target.isDrive ? "groups.join.privacy.drive" : "groups.join.privacy.icloud"
         return ["groups.join.privacy.personal".localized,
                 "groups.join.privacy.transparent".localized,
-                cloudLine.localized(owner)]
+                cloudLine.localized(owner),
+                "groups.privacy.syncAndAlerts".localized]
     }
 
     var isBusy: Bool { if case .joining = state { return true } else { return false } }

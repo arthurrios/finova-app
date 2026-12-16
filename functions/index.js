@@ -252,6 +252,56 @@ exports.removeRelayMember = callable("removeRelayMember");
 exports.rotateJoinSecret = callable("rotateJoinSecret");
 exports.deleteRelayGroup = callable("deleteRelayGroup");
 
+// ---------------------------------------------------------------------------------------------
+// Group notices, end to end encrypted (notice.js). No sign-in: App Check proves the call comes
+// from the real app, and the code never reads `context.auth`, so no uid is seen. Logs: counts and
+// error codes only.
+// ---------------------------------------------------------------------------------------------
+
+const {makeNotices} = require("./notice");
+const {noticeStore} = require("./noticeStore");
+
+/**
+ * Sends one visible alert to each address.
+ * @param {Array<string>} tokens FCM push addresses
+ * @param {object} message the alert fields (notice.alertMessage)
+ * @return {Promise<Array<?string>>} per address: null when delivered, else FCM's error code
+ */
+async function sendNotice(tokens, message) {
+  const response = await admin.messaging().sendEachForMulticast({tokens, ...message});
+  return response.responses.map((r) => (r.success ? null : (r.error && r.error.code) || "unknown"));
+}
+
+let noticesInstance = null;
+
+/** @return {object} the notice relay, made on first use */
+function notices() {
+  if (!noticesInstance) noticesInstance = makeNotices({store: noticeStore(admin.firestore()), send: sendNotice});
+  return noticesInstance;
+}
+
+/**
+ * A callable for one notice action: App Check required, no sign-in, nothing about the call logged.
+ * @param {string} name the action
+ * @return {object} the Cloud Function
+ */
+function noticeCallable(name) {
+  return functions.runWith({enforceAppCheck: true}).https.onCall(async (data) => {
+    try {
+      return await notices()[name](data || {});
+    } catch (error) {
+      if (error instanceof RelayError) throw new functions.https.HttpsError(error.code, error.code);
+      console.error(`notice ${name} failed`, error && error.code ? String(error.code) : "unknown");
+      throw new functions.https.HttpsError("internal", "notice failed");
+    }
+  });
+}
+
+exports.registerNoticeGroup = noticeCallable("registerNoticeGroup");
+exports.rotateNoticeKey = noticeCallable("rotateNoticeKey");
+exports.deleteNoticeGroup = noticeCallable("deleteNoticeGroup");
+exports.groupNotice = noticeCallable("groupNotice");
+
 /** The window-end task: one more wake-up if a change came in the window. */
 exports.relayTrailingSend = functions.tasks
   .taskQueue({retryConfig: {maxAttempts: 3, minBackoffSeconds: 5}, rateLimits: {maxConcurrentDispatches: 20}})

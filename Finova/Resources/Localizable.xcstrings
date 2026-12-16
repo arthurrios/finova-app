@@ -33002,6 +33002,42 @@
         }
       }
     },
+    "groups.backgroundRefresh.openSettings": {
+      "comment": "Under the Background App Refresh warning in the group screens: opens Nituva's page in Settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir Ajustes"
+          }
+        }
+      }
+    },
+    "groups.backgroundRefresh.warning": {
+      "comment": "Quiet warning line in group details and the space switcher when Background App Refresh is off for the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Background App Refresh is off, so group changes may arrive late."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Atualização em 2º Plano está desativada, então as mudanças do grupo podem chegar com atraso."
+          }
+        }
+      }
+    },
     "groups.denied.title": {
       "comment": "Family groups: title of the alert on a locked action",
       "extractionState": "manual",
@@ -34044,6 +34080,24 @@
         }
       }
     },
+    "groups.privacy.syncAndAlerts": {
+      "comment": "Lawyer-approved (pt-BR, word for word; do not edit). Shown on the create and join group screens. The English text waits for the lawyer.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In a family group, data syncs through the group's iCloud or Google Drive (even with your personal sync turned off), and alerts pass encrypted through Nituva's server, which cannot read them and does not store them."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em um grupo familiar, os dados sincronizam pelo iCloud ou Google Drive do grupo (mesmo com sua sincronização pessoal desligada), e os alertas passam criptografados pelo servidor do Nituva — que não consegue lê-los nem os armazena."
+          }
+        }
+      }
+    },
     "groups.join.button": {
       "extractionState": "manual",
       "localizations": {
@@ -34603,6 +34657,14 @@
             "value": "Personalizado"
           }
         }
+      }
+    },
+    "groups.push.alert.body": {
+      "comment": "Generic text of an encrypted group alert; the notice extension replaces it with the details.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Someone updated your family group." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Alguém atualizou seu grupo familiar." } }
       }
     },
     "groups.role.owner": {

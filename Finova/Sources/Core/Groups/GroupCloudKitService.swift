@@ -64,9 +64,11 @@ struct GroupExit: Codable, Equatable {
 /// The group part of an account delete, kept by the deleted login's uid until it is done.
 struct PendingGroupExits {
     static let key = "account.delete.pendingGroupExits.v1"
-    let defaults: UserDefaults
+    /// The synced keychain in the app (`SyncedKeychainJobs`): the plan survives reinstall, and the
+    /// login's other phones finish it.
+    let defaults: PendingJobStore
 
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    init(defaults: PendingJobStore = SyncedKeychainJobs.shared) { self.defaults = defaults }
 
     var all: [String: [GroupExit]] {
         guard let data = defaults.data(forKey: Self.key),
@@ -90,8 +92,12 @@ final class GroupCloudKitService {
     /// One sync run of one group (pull, then send). `GroupSyncController` in the app.
     let runGroup: (GroupZoneTarget, String) throws -> SyncRunReport
     private let defaults: UserDefaults
+    /// Where account-delete plans wait: the synced keychain in the app, the test's defaults in tests.
+    private let exitStore: PendingJobStore
     /// Drive groups go to `GroupDriveService` (same rules, Google Drive instead of iCloud).
     private let drive: () -> GroupDriveService
+    /// The relay of encrypted group notices: a deleted group's entry goes.
+    let notices: GroupNoticeSending
     private let lock = NSLock()
     private var pendingShare: CKShare.Metadata?
 
@@ -99,11 +105,14 @@ final class GroupCloudKitService {
          backup: ((String) -> Bool)? = nil,
          runGroup: ((GroupZoneTarget, String) throws -> SyncRunReport)? = nil,
          defaults: UserDefaults = .standard,
-         drive: (() -> GroupDriveService)? = nil) {
+         drive: (() -> GroupDriveService)? = nil,
+         notices: GroupNoticeSending = GroupSyncController.defaultNoticeSender) {
         self.db = db
+        self.notices = notices
         self.drive = drive ?? { .shared }
         self.backend = backend
         self.defaults = defaults
+        self.exitStore = defaults === UserDefaults.standard ? SyncedKeychainJobs.shared : defaults
         self.backup = backup ?? { reason in
             BackupService.shared.createBackup(tag: reason, snapshot: { db.snapshotDatabase(tag: $0) }) != nil
         }
@@ -242,6 +251,11 @@ final class GroupCloudKitService {
             throw SyncStoreError.writeFailed("member \(memberUid)")
         }
         try applySharePermissions(groupId: groupId, account: account)
+        // At once: the member's phone learns it is View only right after the cloud made it
+        // read-only, so it stops writing (its push address then goes through the owner).
+        do { _ = try runGroup(try target(groupId, account: account), account) } catch {
+            logWarning("[Groups] Permissions not sent yet: \(error)")
+        }
         changed()
     }
 
@@ -257,6 +271,11 @@ final class GroupCloudKitService {
             throw SyncStoreError.writeFailed("member \(memberUid)")
         }
         if group.isOwner(account) { try applySharePermissions(groupId: groupId, account: account) }
+        // At once, not at the next sync: the run sends the removal and makes a new notice key, so
+        // the removed member's copy of the old key stops working now.
+        do { _ = try runGroup(try target(groupId, account: account), account) } catch {
+            logWarning("[Groups] Removal not sent yet: \(error)")
+        }
         changed()
     }
 
@@ -292,6 +311,7 @@ final class GroupCloudKitService {
         guard target.ownedHere else { throw GroupServiceError.notAllowed(.onlyOwner) }
         guard backup("pre-group-delete") else { throw GroupServiceError.backupFailed }
         try backend.deleteZone(target.zoneID)
+        notices.deleteOwner(groupId: groupId)
         try GroupLocalStore.removeGroupLocally(groupId: groupId, account: account, db: db,
                                                backup: { _ in true }, reason: "delete")
         changed()
@@ -396,7 +416,7 @@ final class GroupCloudKitService {
     /// `listCloud`: this device syncs with iCloud, so also find groups made or joined on another
     /// phone of the login. Throws when a group can not be read: the account deletion waits.
     func prepareForAccountDeletion(account: String, listCloud: Bool = false) throws {
-        let pending = PendingGroupExits(defaults: defaults)
+        let pending = PendingGroupExits(defaults: exitStore)
         pending.set(account, [])
         let known = GroupLocalStore.registeredZones(account: account, db: db)
         var found: [GroupZoneTarget] = []
@@ -448,7 +468,7 @@ final class GroupCloudKitService {
     /// Returns the first error; what is not done stays stored for the next try.
     @discardableResult
     func finishAccountDeletion(account: String) -> Error? {
-        let pending = PendingGroupExits(defaults: defaults)
+        let pending = PendingGroupExits(defaults: exitStore)
         guard let exits = pending.all[account] else { return nil }
         var left: [GroupExit] = []
         var firstError: Error?
@@ -466,6 +486,9 @@ final class GroupCloudKitService {
 
     private func finish(_ exit: GroupExit, account: String) throws {
         if exit.target.isDrive { return try drive().finish(exit, account: account) }
+        // First, before any cloud step can fail (offline): the notice relay delete waits in the
+        // synced keychain until it is done (`GroupNoticeSender`).
+        if exit.deletes { notices.deleteOwner(groupId: exit.groupId) }
         guard try backend.currentUserRecordName() == exit.cloudUser else { throw GroupServiceError.otherICloudAccount }
         let target = exit.target
         // False on a retry after this phone's data was cleared: the zone ID is all that is needed.

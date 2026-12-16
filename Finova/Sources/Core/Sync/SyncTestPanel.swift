@@ -11,6 +11,8 @@
 //
 
 #if SYNCTEST
+import FirebaseAppCheck
+import FirebaseCore
 import UIKit
 
 final class SyncTestPanel {
@@ -141,7 +143,22 @@ private final class SyncTestPanelViewController: UIViewController, UITextFieldDe
         })
         runButton.accessibilityIdentifier = "syncTestRun"
 
-        let stack = UIStackView(arrangedSubviews: [summaryLabel, grid, commandField, runButton, resultLabel])
+        // App Check: this test app uses the debug provider; its token goes in the Firebase console
+        // (App Check → apps → Manage debug tokens) once per install.
+        var tokenConfig = UIButton.Configuration.tinted()
+        tokenConfig.title = "Copy App Check debug token"
+        let tokenButton = UIButton(configuration: tokenConfig, primaryAction: UIAction { [weak self] _ in
+            guard let app = FirebaseApp.app(), let token = AppCheckDebugProvider(app: app)?.localDebugToken() else {
+                self?.resultLabel.text = "App Check: no Firebase app"
+                return
+            }
+            UIPasteboard.general.string = token
+            self?.resultLabel.text = "App Check debug token copied:\n\(token)"
+            self?.showResult()
+        })
+        tokenButton.accessibilityIdentifier = "syncTestAppCheckToken"
+
+        let stack = UIStackView(arrangedSubviews: [summaryLabel, grid, tokenButton, commandField, runButton, resultLabel])
         stack.axis = .vertical
         stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false

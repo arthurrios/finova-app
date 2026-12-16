@@ -7073,6 +7073,15 @@ class DBHelper {
         try addColumnIfNotExists(table: "FamilyGroups", column: "moved_to", definition: "TEXT")
         try addColumnIfNotExists(table: "FamilyGroupMembers", column: "move_account", definition: "TEXT")
         try addColumnIfNotExists(table: "FamilyGroupMembers", column: "moved_for", definition: "TEXT")
+        // End-to-end encrypted group notices (2026-12-15, `GroupNoticeData`): the owner puts the
+        // group's notice key on the group row; each member puts their phones' push addresses on
+        // their own member row. A build without the columns kept them in `SyncExtraFields`.
+        for (table, wire, field) in [("FamilyGroups", "groups", "notice_key"),
+                                     ("FamilyGroupMembers", "group_members", "push_tokens")] {
+            let had = sqlite3_exec(db, "SELECT \(field) FROM \(table) LIMIT 0;", nil, nil, nil) == SQLITE_OK
+            try addColumnIfNotExists(table: table, column: field, definition: "TEXT")
+            if !had { adoptKeptGroupText(table: table, wire: wire, field: field) }
+        }
     }
 
     /// A build without the column kept a synced `balance_offset` aside in `SyncExtraFields`. Move it
@@ -7086,6 +7095,19 @@ class DBHelper {
                SET balance_offset = (SELECT CAST(trim(e.value, '[]') AS INTEGER) \(kept) AND e.uuid = FamilyGroups.uuid)
              WHERE EXISTS (SELECT 1 \(kept) AND e.uuid = FamilyGroups.uuid);
             DELETE FROM SyncExtraFields WHERE tbl = 'groups' AND field = 'balance_offset';
+            """, nil, nil, nil)
+    }
+
+    /// Moves a text field that a build without its column kept in `SyncExtraFields` (a one-item
+    /// JSON list, `["…"]`) into the new column. Runs during the migration, before the clock
+    /// triggers know the column, so nothing is stamped (the clock is already in `SyncFieldState`).
+    private func adoptKeptGroupText(table: String, wire: String, field: String) {
+        let kept = "FROM SyncExtraFields e WHERE e.tbl = '\(wire)' AND e.field = '\(field)'"
+        sqlite3_exec(db, """
+            UPDATE \(table)
+               SET \(field) = (SELECT json_extract(e.value, '$[0]') \(kept) AND e.uuid = \(table).uuid)
+             WHERE EXISTS (SELECT 1 \(kept) AND e.uuid = \(table).uuid);
+            DELETE FROM SyncExtraFields WHERE tbl = '\(wire)' AND field = '\(field)';
             """, nil, nil, nil)
     }
 

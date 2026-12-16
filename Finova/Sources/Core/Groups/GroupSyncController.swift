@@ -81,6 +81,13 @@ final class GroupSyncController {
         #endif
         return GroupWakeRelay.shared
     }()
+    /// The relay of encrypted group notices (none in the groups demo).
+    static let defaultNoticeSender: GroupNoticeSending = {
+        #if DEBUG || DEMO
+        if GroupsDemo.isOn { return NoGroupNoticeSender() }
+        #endif
+        return GroupNoticeSender.shared
+    }()
     static let shared: GroupSyncController = {
         #if DEBUG || DEMO
         let controller = GroupsDemo.isOn ? GroupSyncController(makeCloud: GroupsDemo.cloud(for:))
@@ -89,9 +96,12 @@ final class GroupSyncController {
         let controller = GroupSyncController(relay: defaultRelay)
         #endif
         controller.onChanges = { GroupActivityNotifier.shared.handle($0) }
+        controller.noticeSender = defaultNoticeSender
+        controller.pushToken = { GroupNoticeData.savedPushToken() }
         controller.onDriveSent = { controller.relay.groupChanged($0) }
         controller.onGroupRemoved = {
             GroupActivityNotifier.shared.groupGone(groupId: $0, name: $1, ownerUid: $2, account: $3)
+            GroupNoticeShared.removeKey(groupId: $0)
         }
         return controller
     }()
@@ -130,6 +140,11 @@ final class GroupSyncController {
 
     /// Called after a group run that changed rows on this device (any thread).
     var onChanges: ((GroupRunChanges) -> Void)?
+    /// This phone's FCM push address, for the member row (`GroupNoticeData`). Only the app's
+    /// `shared` controller reads the saved one; a test sets its own (the simulator may hold a real one).
+    var pushToken: () -> String? = { nil }
+    /// Sends the encrypted notice for what this phone sent (`GroupNoticeSender`). Tests set a spy.
+    var noticeSender: GroupNoticeSending = NoGroupNoticeSender()
     /// Called after a JOINED group was removed from this device because its zone is gone (the
     /// owner deleted it, or removed this login): group id, its name, the owner's uid, this login.
     var onGroupRemoved: ((String, String, String, String) -> Void)?
@@ -209,6 +224,7 @@ final class GroupSyncController {
                 shouldStop: () -> Bool = { false }) -> [String: SyncRunReport] {
         runLock.lock()
         defer { runLock.unlock() }
+        noticeSender.retryPendingDeletes()
         if let user = UserDefaultsManager.getUser()?.name, db === DBHelper.shared {
             GroupCloudKitService.shared.acceptPendingShare(account: account, memberName: user)
         }
@@ -407,6 +423,21 @@ final class GroupSyncController {
             me.deviceIds.insert(db.syncDeviceId)
             restamped = GroupSpaceStore.saveMember(me, groupId: groupId, db: db, account: account) || restamped
         }
+        // Encrypted notices: the owner's phone makes the group's notice key once; every phone puts
+        // its push address on its own member row (`GroupNoticeData`). Not on the iCloud bridge.
+        if store.firstPullDone, !bridge {
+            if target.ownedHere, GroupNoticeData.ensureNoticeKey(groupId: groupId, db: db) { restamped = true }
+            // A member left or was removed: a new key, so their copy of the old one stops working.
+            if target.ownedHere, GroupNoticeData.rotateIfMemberLeft(groupId: groupId, db: db) { restamped = true }
+            if let token = pushToken() {
+                if GroupNoticeData.isViewOnly(groupId: groupId, uid: account, db: db) {
+                    sendAddressToOwner(token, groupId: groupId, account: account)
+                } else if GroupNoticeData.setMyToken(token, groupId: groupId, uid: account,
+                                                     deviceId: db.syncDeviceId, db: db) {
+                    restamped = true
+                }
+            }
+        }
         // Group rows that point at this login's personal custom categories get a group copy, so
         // every member sees the name. Only after the first full pull (the copy uuid is fixed).
         if store.firstPullDone {
@@ -445,6 +476,8 @@ final class GroupSyncController {
             }
         }
         if target.isDrive, report.pushedChanges > 0 { onDriveSent?(groupId) }
+        if !bridge, store.firstPullDone { sendNotices(groupId: groupId, account: account, target: target,
+                                                     guarded: guarded, store: store) }
 
         if bridge {
             if !report.changed.isEmpty {
@@ -485,6 +518,37 @@ final class GroupSyncController {
         }
         logInfo("[Groups] \(groupId.prefix(8)) run: \(report.status.rawValue), pulled \(report.pulledChanges), sent \(report.pushedChanges), refused \(status.refusedFields)")
         return report
+    }
+
+    /// A View only member's phone: its address goes to the owner's phones (the owner writes it), once
+    /// per new address and again after `addressResendSeconds` while it is not on the row.
+    private func sendAddressToOwner(_ token: String, groupId: String, account: String) {
+        guard !GroupNoticeData.hasToken(token, groupId: groupId, uid: account, deviceId: db.syncDeviceId, db: db),
+              GroupNoticeData.addressDue(groupId: groupId, token: token, db: db),
+              let key = GroupNoticeData.noticeKey(groupId: groupId, db: db) else { return }
+        let owners = GroupNoticeData.ownerTokens(groupId: groupId, db: db)
+        guard !owners.isEmpty else { return }
+        noticeSender.sendAddress(groupId: groupId, address: GroupNoticeAddress(u: account, d: db.syncDeviceId, t: token),
+                                 noticeKey: key, tokens: owners)
+        GroupNoticeData.noteAddressSent(groupId: groupId, token: token, db: db)
+    }
+
+    /// End-to-end encrypted notice for what this phone sent, to the other members' phones only.
+    /// The owner's phone also keeps the group on the relay. Nothing without a notice key.
+    private func sendNotices(groupId: String, account: String, target: GroupZoneTarget,
+                             guarded: GroupGuardedCloud, store: SyncLocalStore) {
+        guard let key = GroupNoticeData.noticeKey(groupId: groupId, db: db) else { return }
+        // The extension opens boxes with it (this build's App Group keychain; none in Demo or tests).
+        if db === DBHelper.shared { GroupNoticeShared.saveKey(key, groupId: groupId) }
+        if target.ownedHere { noticeSender.registerOwner(groupId: groupId, noticeKey: key) }
+        guard !guarded.sent.isEmpty, let group = GroupSpaceStore.load(groupId: groupId, db: db) else { return }
+        let mine = GroupNoticeData.myTokens(groupId: groupId, me: account, db: db)
+        let tokens = GroupNoticeData.otherMembersTokens(groupId: groupId, me: account, db: db).filter { !mine.contains($0) }
+        guard !tokens.isEmpty else { return }
+        let run = GroupNoticeOutgoing.run(groupId: groupId, sent: guarded.sent, me: account) { store.row($0) }
+        let notices = GroupActivityNotifier.notices(for: run, group: group, lookup: GroupActivityNotifier.lookup(db))
+        guard !notices.isEmpty else { return }
+        noticeSender.send(groupId: groupId, notices: notices, rows: run.changed, noticeKey: key, tokens: tokens)
     }
 
     /// This login's Drive groups on this device (the relay registers a push address for each).

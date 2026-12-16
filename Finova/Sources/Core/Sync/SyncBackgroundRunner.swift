@@ -93,6 +93,10 @@ enum SyncBackgroundPolicy {
         inResumeTask && lastScreenWasSignedIn && !screenShownWithoutSession
     }
 
+    /// A run with no screen of its own: a resume task, or a push that woke (or launched) the app.
+    /// Both follow `resumeMayRun`.
+    static func isScreenlessRun(inResumeTask: Bool, inPushRun: Bool) -> Bool { inResumeTask || inPushRun }
+
     static func resumeIdentifier(permitted: [String], bundleID: String) -> String? {
         let id = "\(bundleID).sync.resume"
         return permitted.contains(id) ? id : nil
@@ -127,6 +131,33 @@ enum SyncBackgroundPolicy {
         case .done: return "Done"
         case .failed: return "Stopped"
         }
+    }
+}
+
+// MARK: - Push completion
+
+/// A push's completion handler, called once: when the run ends, or at the deadline if the run is
+/// still going. iOS gives a push about 30 s and ends an app that does not answer in time.
+final class PushCompletion: @unchecked Sendable {
+    /// When the completion goes at the latest, under iOS's ~30 s.
+    static let deadline: TimeInterval = 25
+
+    private let lock = NSLock()
+    private var done: (() -> Void)?
+
+    init(_ done: @escaping () -> Void) { self.done = done }
+
+    var isFinished: Bool { lock.withLock { done == nil } }
+
+    /// Calls the completion if nobody did yet. True when this call sent it.
+    @discardableResult
+    func finish() -> Bool {
+        let pending: (() -> Void)? = lock.withLock {
+            defer { done = nil }
+            return done
+        }
+        pending?()
+        return pending != nil
     }
 }
 
@@ -283,8 +314,17 @@ final class SyncBackgroundRunner: SyncActivityObserver {
             handle.complete(success: true)
             return
         }
-        handle.expirationHandler = { [weak self] in
-            self?.lock.withLock { target.stop = true }
+        handle.expirationHandler = { [weak self, weak handle] in
+            // iOS wants the task back now. Waiting for the run to reach a batch edge was too late
+            // when a cloud call hung, and iOS ended the app. Complete it here; the run stops at its
+            // next edge, and the end of `protect` finds no task left to complete.
+            let owned: Bool = self?.lock.withLock {
+                target.stop = true
+                guard let current = target.handle, current === handle else { return false }
+                target.handle = nil
+                return true
+            } ?? false
+            if owned { handle?.complete(success: false) }
         }
         handle.setProgress(completed: target.units, total: SyncBackgroundPolicy.totalUnits)
     }
