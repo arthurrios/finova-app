@@ -56,6 +56,8 @@ private final class FakeGroupBackend: GroupCloudBackend {
     var deletedZones: [CKRecordZone.ID] = []
     var left: [CKRecordZone.ID] = []
     var savedShares = 0
+    /// The owner's groups have a CKShare (with no other participants).
+    var hasShares = false
     /// No network: every call fails.
     var offline = false
     init(_ name: String) { userRecordName = name }
@@ -68,7 +70,9 @@ private final class FakeGroupBackend: GroupCloudBackend {
         if offline { throw URLError(.notConnectedToInternet) }
         deletedZones.append(zoneID)
     }
-    func fetchShare(zoneID: CKRecordZone.ID, scope: CKDatabase.Scope) throws -> CKShare? { nil }
+    func fetchShare(zoneID: CKRecordZone.ID, scope: CKDatabase.Scope) throws -> CKShare? {
+        hasShares ? CKShare(recordZoneID: zoneID) : nil
+    }
     func saveShare(_ share: CKShare, scope: CKDatabase.Scope) throws -> CKShare { savedShares += 1; return share }
     func leaveShare(zoneID: CKRecordZone.ID) throws { left.append(zoneID) }
     func accept(_ metadata: CKShare.Metadata) throws {}
@@ -610,8 +614,9 @@ final class GroupCloudSyncTests: XCTestCase {
 
     func testTheOwnersNoticeKeyAndEachMembersPushAddressReachTheOtherPhone() throws {
         let (zone, _) = try sharedGroup()
-        let keyBytes = Data((0..<32).map { UInt8($0) })
-        XCTAssertTrue(GroupNoticeData.ensureNoticeKey(groupId: g1, db: a.db, random: { keyBytes }))
+        // The owner's first group run made the key.
+        let keyBytes = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: a.db))
+        XCTAssertEqual(keyBytes.count, 32)
         XCTAssertFalse(GroupNoticeData.ensureNoticeKey(groupId: g1, db: a.db, random: { Data(count: 32) }),
                        "made once; never replaced by a second call")
         XCTAssertTrue(GroupNoticeData.setMyToken("token-of-ana-phone-000000", groupId: g1, uid: a.account,
@@ -636,8 +641,7 @@ final class GroupCloudSyncTests: XCTestCase {
 
     func testAMemberCanNotSetTheNoticeKeyOrAnotherMembersAddress() throws {
         _ = try sharedGroup()
-        let ownerKey = Data(repeating: 1, count: 32)
-        GroupNoticeData.ensureNoticeKey(groupId: g1, db: a.db, random: { ownerKey })
+        let ownerKey = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: a.db), "the owner's run made it")
         try a.sync(g1)
         try b.sync(g1)
         // Bruno's phone tries to change the key and Ana's addresses.
@@ -688,6 +692,19 @@ final class GroupCloudSyncTests: XCTestCase {
         XCTAssertTrue(body.contains("Bruno"), body)
     }
 
+    func testAViewOnlyMembersPhoneNeverWritesItsPushAddress() throws {
+        _ = try sharedGroup()
+        var bruno = try XCTUnwrap(GroupSpaceStore.load(groupId: g1, db: a.db)?.activeMember(b.account))
+        bruno.permissions = .viewOnly
+        XCTAssertTrue(GroupSpaceStore.saveMember(bruno, groupId: g1, db: a.db, account: a.account))
+        try a.sync(g1)
+        try b.sync(g1)
+        b.pushToken = "token-of-bruno-phone-0000"
+        try b.sync(g1)
+        XCTAssertEqual(GroupNoticeData.myTokens(groupId: g1, me: b.account, db: b.db), [],
+                       "a read-only member can not write to the group")
+    }
+
     func testNoNoticeWithoutTheKeyOrOtherPhones() throws {
         _ = try sharedGroup()
         b.noticeSpy.sent.removeAll()
@@ -721,7 +738,9 @@ final class GroupCloudSyncTests: XCTestCase {
         try a.sync(g1)
         XCTAssertEqual(GroupNoticeData.noticeKey(groupId: g1, db: a.db), old, "no new key without a change of members")
 
-        try service(a, FakeGroupBackend("_ana"), exitDefaults())
+        let backend = FakeGroupBackend("_ana")
+        backend.hasShares = true
+        try service(a, backend, exitDefaults())
             .removeMember(groupId: g1, memberUid: b.account, account: a.account)
 
         let new = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: a.db))

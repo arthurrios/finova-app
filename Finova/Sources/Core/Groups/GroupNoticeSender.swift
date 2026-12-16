@@ -350,17 +350,19 @@ enum GroupNoticeReport {
               let result = json["result"] as? [String: Any] else { return text }
         if let sent = result["sent"] as? Int { text += " delivered \(sent)" }
         if let failed = result["failed"] as? [String: Any] {
-            for code in failed.keys.sorted() {
-                text += " \(safe(code)) \((failed[code] as? Int) ?? 0)"
-            }
+            // Named after the safe form, so codes that become "other" add up and sort as "other".
+            var counts: [String: Int] = [:]
+            for (code, count) in failed { counts[safe(code), default: 0] += (count as? Int) ?? 0 }
+            for code in counts.keys.sorted() { text += " \(code) \(counts[code] ?? 0)" }
         }
         if let dead = result["dead"] as? [Any], !dead.isEmpty { text += " gone \(dead.count)" }
         return text
     }
 
-    /// Codes like "messaging/third-party-auth-error"; anything else is "other".
+    /// Codes like "messaging/third-party-auth-error" and call names like "groupNotice"; anything
+    /// else (a push token has ":" and is long) is "other".
     static func safe(_ code: String) -> String {
-        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789/_-")
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_-")
         guard (1...64).contains(code.count), code.unicodeScalars.allSatisfy(allowed.contains) else { return "other" }
         return code
     }

@@ -266,6 +266,11 @@ final class GroupCloudKitService {
             throw SyncStoreError.writeFailed("member \(memberUid)")
         }
         if group.isOwner(account) { try applySharePermissions(groupId: groupId, account: account) }
+        // At once, not at the next sync: the run sends the removal and makes a new notice key, so
+        // the removed member's copy of the old key stops working now.
+        do { _ = try runGroup(try target(groupId, account: account), account) } catch {
+            logWarning("[Groups] Removal not sent yet: \(error)")
+        }
         changed()
     }
 

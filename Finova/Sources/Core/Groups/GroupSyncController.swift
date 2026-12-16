@@ -97,6 +97,7 @@ final class GroupSyncController {
         #endif
         controller.onChanges = { GroupActivityNotifier.shared.handle($0) }
         controller.noticeSender = defaultNoticeSender
+        controller.pushToken = { GroupNoticeData.savedPushToken() }
         controller.onDriveSent = { controller.relay.groupChanged($0) }
         controller.onGroupRemoved = {
             GroupActivityNotifier.shared.groupGone(groupId: $0, name: $1, ownerUid: $2, account: $3)
@@ -139,8 +140,9 @@ final class GroupSyncController {
 
     /// Called after a group run that changed rows on this device (any thread).
     var onChanges: ((GroupRunChanges) -> Void)?
-    /// This phone's FCM push address, for the member row (`GroupNoticeData`). Tests set it.
-    var pushToken: () -> String? = { GroupNoticeData.savedPushToken() }
+    /// This phone's FCM push address, for the member row (`GroupNoticeData`). Only the app's
+    /// `shared` controller reads the saved one; a test sets its own (the simulator may hold a real one).
+    var pushToken: () -> String? = { nil }
     /// Sends the encrypted notice for what this phone sent (`GroupNoticeSender`). Tests set a spy.
     var noticeSender: GroupNoticeSending = NoGroupNoticeSender()
     /// Called after a JOINED group was removed from this device because its zone is gone (the
@@ -427,7 +429,11 @@ final class GroupSyncController {
             if target.ownedHere, GroupNoticeData.ensureNoticeKey(groupId: groupId, db: db) { restamped = true }
             // A member left or was removed: a new key, so their copy of the old one stops working.
             if target.ownedHere, GroupNoticeData.rotateIfMemberLeft(groupId: groupId, db: db) { restamped = true }
-            if let token = pushToken(), GroupNoticeData.setMyToken(token, groupId: groupId, uid: account,
+            // Not on a View only member's phone: it can not write to the group (a read-only
+            // iCloud participant, a Drive reader), so the address would fail every run.
+            let viewOnly = GroupSpaceStore.load(groupId: groupId, db: db)?.activeMember(account)
+                .map(GroupCloudKitService.isViewOnly) ?? false
+            if !viewOnly, let token = pushToken(), GroupNoticeData.setMyToken(token, groupId: groupId, uid: account,
                                                                    deviceId: db.syncDeviceId, db: db) {
                 restamped = true
             }
