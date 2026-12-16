@@ -323,14 +323,17 @@ final class GroupSyncController {
     }
 
     /// One group ahead of the others (the one on screen). Never throws: `runAll` tries it again.
-    func runShownGroup(groupId: String, account: String) {
+    /// Returns the rows it changed on this phone.
+    @discardableResult
+    func runShownGroup(groupId: String, account: String) -> Set<SyncRowKey> {
         runLock.lock()
         defer { runLock.unlock() }
-        guard let target = GroupLocalStore.zone(groupId: groupId, account: account, db: db) else { return }
+        guard let target = GroupLocalStore.zone(groupId: groupId, account: account, db: db) else { return [] }
         do {
-            _ = try run(target, account: account)
+            return try run(target, account: account).changed
         } catch {
             logError("[Groups] \(groupId.prefix(8)) first run failed: \(error)")
+            return []
         }
     }
 

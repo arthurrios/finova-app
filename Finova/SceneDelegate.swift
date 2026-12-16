@@ -48,7 +48,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     AllocationTagTranslationCoordinator.shared.start()
     // Cloud sync step 5: off unless the hidden switch is on and a test login is signed in.
     SyncController.shared.start()
-    SyncUpdatingPill.shared.install(in: window)
+    SyncUpdatedPill.shared.install(in: window)
 #if SYNCTEST
     // Nituva Sync app only: floating SYNC button with the sync test panel.
     SyncTestPanel.shared.install(in: windowScene)

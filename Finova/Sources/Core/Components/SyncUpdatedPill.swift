@@ -1,71 +1,52 @@
 //
-//  SyncUpdatingPill.swift
+//  SyncUpdatedPill.swift
 //  Finova
 //
-//  "Updating…" near the bottom of every screen while the sync asked on app open runs: the data on screen
-//  may be older than what another member or device wrote (Arthur 2026-12-16).
+//  "Updated" near the bottom of the screen, for a moment, when the sync asked on app open brought
+//  new data: what was on screen a second ago was older. Nothing when nothing changed (Arthur
+//  2026-12-16).
 //
 
 import UIKit
 
-final class SyncUpdatingPill {
-  static let shared = SyncUpdatingPill()
+final class SyncUpdatedPill {
+  static let shared = SyncUpdatedPill()
 
-  /// A run that ends sooner shows nothing (no flicker); a run that hangs stops being announced.
-  private let showAfter: TimeInterval
   private let hideAfter: TimeInterval
+  private weak var window: UIWindow?
+  private var view: UIView?
+  private var generation = 0
+  private var observer: NSObjectProtocol?
 
-  init(showAfter: TimeInterval = 0.4, hideAfter: TimeInterval = 30) {
-    self.showAfter = showAfter
-    self.hideAfter = hideAfter
-  }
+  init(hideAfter: TimeInterval = 2.5) { self.hideAfter = hideAfter }
 
   /// Tests: whether the mark is on screen.
   var isShown: Bool { view != nil }
 
-  private weak var window: UIWindow?
-  private var view: UIView?
-  private var updating = false
-  private var generation = 0
-  private var observer: NSObjectProtocol?
-
   func install(in window: UIWindow) {
     self.window = window
-    view?.removeFromSuperview()
-    view = nil
+    hide()
     guard observer == nil else { return }
     observer = NotificationCenter.default.addObserver(
-      forName: .syncUpdatingChanged, object: nil, queue: .main
-    ) { [weak self] note in
-      self?.set(note.userInfo?["updating"] as? Bool ?? false)
-    }
+      forName: .syncDataUpdated, object: nil, queue: .main
+    ) { [weak self] _ in self?.show() }
   }
 
-  func set(_ value: Bool) {
-    updating = value
+  func show() {
     generation += 1
     let mine = generation
-    guard value else { return hide() }
-    DispatchQueue.main.asyncAfter(deadline: .now() + showAfter) { [weak self] in
-      guard let self, self.generation == mine, self.updating else { return }
-      self.show()
-    }
-    DispatchQueue.main.asyncAfter(deadline: .now() + showAfter + hideAfter) { [weak self] in
+    DispatchQueue.main.asyncAfter(deadline: .now() + hideAfter) { [weak self] in
       guard let self, self.generation == mine else { return }
       self.hide()
     }
-  }
-
-  private func show() {
     guard view == nil, let window else { return }
-    let spinner = UIActivityIndicatorView(style: .medium)
-    spinner.color = Colors.gray100
-    spinner.startAnimating()
+    let check = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
+    check.tintColor = Colors.gray100
     let label = UILabel()
     label.font = Fonts.textXS.font
     label.textColor = Colors.gray100
-    label.text = "sync.updating".localized
-    let stack = UIStackView(arrangedSubviews: [spinner, label])
+    label.text = "sync.updated".localized
+    let stack = UIStackView(arrangedSubviews: [check, label])
     stack.spacing = Metrics.spacing2
     stack.alignment = .center
     stack.isLayoutMarginsRelativeArrangement = true
@@ -86,6 +67,7 @@ final class SyncUpdatingPill {
       stack.heightAnchor.constraint(equalToConstant: 32),
     ])
     view = stack
+    UIAccessibility.post(notification: .announcement, argument: label.text)
   }
 
   private func hide() {
