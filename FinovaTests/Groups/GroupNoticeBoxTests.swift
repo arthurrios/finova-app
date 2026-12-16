@@ -10,6 +10,20 @@ import XCTest
 final class GroupNoticeBoxTests: XCTestCase {
     private let key = Data((0..<32).map { UInt8($0) })
 
+    func testThePushShowsEachChangeNotOnlyTheCount() throws {
+        let one = GroupNoticeContent(g: "G1", id: "n1", b: "Ana added Market, R$ 50,00 in Casa")
+        XCTAssertEqual(one.display.title, "")
+        XCTAssertEqual(one.display.body, "Ana added Market, R$ 50,00 in Casa")
+
+        let key = Data(repeating: 7, count: 32)
+        let several = GroupNoticeContent(g: "G1", id: "n2", b: "Ana made 2 changes in Casa",
+                                         d: ["Ana added Market, R$ 50,00", "Ana deleted Gym"])
+        // Through a real box, as the extension gets it.
+        let opened = try GroupNoticeBox.open(try GroupNoticeBox.seal(several, noticeKey: key), noticeKey: key)
+        XCTAssertEqual(opened.display.title, "Ana made 2 changes in Casa")
+        XCTAssertEqual(opened.display.body, "Ana added Market, R$ 50,00\nAna deleted Gym")
+    }
+
     func testABoxOpensWithItsKeyOnly() throws {
         let content = GroupNoticeContent(g: "G1", id: "n1", b: "Ana added Groceries, R$ 50,00 in Casa",
                                          d: [], r: ["transactions|t1"])

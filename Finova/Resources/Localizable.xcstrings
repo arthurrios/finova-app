@@ -34080,6 +34080,132 @@
         }
       }
     },
+    "groups.alerts.code.member": {
+      "comment": "Members footer in group details, for a View only member's phone the owner has not confirmed. %@ = 16-digit, 4 groups of 4 code",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group alerts on this phone: show this code to the group owner, who confirms it on their phone: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alertas do grupo neste celular: mostre este código ao dono do grupo, que confirma no próprio celular: %@"
+          }
+        }
+      }
+    },
+    "groups.alerts.confirm.title": {
+      "comment": "Owner alert title",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A phone asks for group alerts"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um celular pediu alertas do grupo"
+          }
+        }
+      }
+    },
+    "groups.alerts.confirm.message": {
+      "comment": "Owner alert. 1 = member name, 2 = 16-digit, 4 groups of 4 code",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ asks for group alerts on a phone. Confirm only if %1$@'s phone shows this code: %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ pediu alertas do grupo em um celular. Confirme só se o celular de %1$@ mostrar este código: %2$@"
+          }
+        }
+      }
+    },
+    "groups.alerts.confirm.ok": {
+      "comment": "Owner alert button",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The codes match"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os códigos batem"
+          }
+        }
+      }
+    },
+    "groups.alerts.confirm.no": {
+      "comment": "Owner alert button",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refuse"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recusar"
+          }
+        }
+      }
+    },
+    "groups.alerts.confirm.later": {
+      "comment": "Owner alert button",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not now"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agora não"
+          }
+        }
+      }
+    },
+    "groups.alerts.request.notice": {
+      "comment": "Owner notification. %@ = member name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ asks for group alerts on a phone. Open the group to check the code."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ pediu alertas do grupo em um celular. Abra o grupo para conferir o código."
+          }
+        }
+      }
+    },
     "groups.privacy.syncAndAlerts": {
       "comment": "Lawyer-approved (pt-BR, word for word; do not edit). Shown on the create and join group screens. The English text waits for the lawyer.",
       "extractionState": "manual",

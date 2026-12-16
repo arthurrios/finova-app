@@ -80,7 +80,31 @@ final class GroupDetailsViewController: UITableViewController {
         headerAvatar.configure(initials: GroupText.initials(viewModel.name), muted: false)
         renameButton.isHidden = !viewModel.isOwner
         showsBackgroundRefreshWarning = BackgroundRefreshWarning.showsNow
+        myAlertsCode = viewModel.myAlertsCode()
         tableView.reloadData()
+        askAboutNextAlertsPhone()
+    }
+
+    /// A View only member's phone waiting for the owner: the code it shows (members footer).
+    private var myAlertsCode: String?
+
+    /// Owner: one member phone at a time asks for alerts; trust it only when the codes match.
+    private func askAboutNextAlertsPhone() {
+        guard presentedViewController == nil, let request = viewModel.addressRequests.first else { return }
+        let name = viewModel.memberName(request.uid)
+        let alert = UIAlertController(title: "groups.alerts.confirm.title".localized,
+                                      message: "groups.alerts.confirm.message".localized(name, request.code),
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "groups.alerts.confirm.ok".localized, style: .default) { [weak self] _ in
+            self?.viewModel.confirm(request)
+            self?.reload()
+        })
+        alert.addAction(UIAlertAction(title: "groups.alerts.confirm.no".localized, style: .destructive) { [weak self] _ in
+            self?.viewModel.refuse(request)
+            self?.reload()
+        })
+        alert.addAction(UIAlertAction(title: "groups.alerts.confirm.later".localized, style: .cancel))
+        present(alert, animated: true)
     }
 
     private func close() {
@@ -164,6 +188,7 @@ final class GroupDetailsViewController: UITableViewController {
         case .danger:
             return viewModel.isOwner ? "groups.delete.footer".localized : "groups.leave.footer".localized
         case .demo: return showsDemo ? "groups.demo.footer".localized : nil
+        case .members: return myAlertsCode.map { "groups.alerts.code.member".localized($0) }
         default: return nil
         }
     }

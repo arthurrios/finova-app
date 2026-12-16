@@ -9,6 +9,7 @@
 //
 
 import CloudKit
+import CryptoKit
 import XCTest
 @testable import Finova
 
@@ -722,7 +723,7 @@ final class GroupCloudSyncTests: XCTestCase {
 
         let key = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: b.db))
         let box = try GroupNoticeData.addressBox(groupId: g1, address: sent.address, noticeKey: key)
-        XCTAssertEqual(GroupNoticeData.acceptAddress(box: box, account: a.account, db: a.db), g1)
+        XCTAssertEqual(GroupNoticeData.acceptAddress(box: box, account: a.account, db: a.db), .written(groupId: g1))
         try a.sync(g1)
         try b.sync(g1)
         XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: a.account, db: a.db), ["token-of-bruno-phone-0000"])
@@ -745,24 +746,126 @@ final class GroupCloudSyncTests: XCTestCase {
         XCTAssertEqual(GroupNoticeData.otherMembersTokens(groupId: g1, me: a.account, db: a.db), [])
     }
 
-    func testTheOwnerOnlyWritesAnAddressForAnActiveMembersKnownPhoneOfItsOwnGroup() throws {
+    private func signedBox(_ address: GroupNoticeAddress, key signing: P256.Signing.PrivateKey,
+                           group: String = "group-one", noticeKey: Data, now: Date = Date()) throws -> String {
+        try GroupNoticeData.addressBox(groupId: group,
+                                       address: GroupDeviceKeys.signed(address, groupId: group, key: signing, now: now),
+                                       noticeKey: noticeKey)
+    }
+
+    func testAPhoneWritesItsSigningKeyWhileItCanWrite() throws {
         _ = try sharedGroup()
-        let key = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: a.db))
-        func box(_ address: GroupNoticeAddress, group: String = "group-one", key: Data) throws -> String {
-            try GroupNoticeData.addressBox(groupId: group, address: address, noticeKey: key)
+        try b.sync(g1)
+        try a.sync(g1)
+        let key = try XCTUnwrap(b.controller.deviceKeys.signingKey(groupId: g1, account: b.account))
+        XCTAssertEqual(GroupNoticeData.deviceKeys(groupId: g1, uid: b.account, db: a.db)[b.deviceId],
+                       GroupDeviceKeys.publicKeyText(key), "the owner's phone accepted Bruno's own save")
+    }
+
+    func testTheOwnerRefusesForgedUnsignedOldAndForeignAddresses() throws {
+        _ = try sharedGroup()
+        try b.sync(g1)
+        try a.sync(g1)
+        let noticeKey = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: a.db))
+        let brunoKey = try XCTUnwrap(b.controller.deviceKeys.signingKey(groupId: g1, account: b.account))
+        let address = GroupNoticeAddress(u: b.account, d: b.deviceId, t: "token-of-bruno-phone-0000")
+        func accept(_ box: String, as account: String? = nil, db: DBHelper? = nil) -> GroupNoticeData.AddressOutcome {
+            GroupNoticeData.acceptAddress(box: box, account: account ?? a.account, db: db ?? a.db)
         }
-        let token = "token-of-someone-000000"
-        XCTAssertNil(GroupNoticeData.acceptAddress(box: try box(.init(u: b.account, d: "unknown-phone", t: token), key: key),
-                                                   account: a.account, db: a.db), "not one of Bruno's phones")
-        XCTAssertNil(GroupNoticeData.acceptAddress(box: try box(.init(u: "stranger", d: b.deviceId, t: token), key: key),
-                                                   account: a.account, db: a.db), "not a member")
-        XCTAssertNil(GroupNoticeData.acceptAddress(box: try box(.init(u: b.account, d: b.deviceId, t: token),
-                                                                key: Data(repeating: 9, count: 32)),
-                                                   account: a.account, db: a.db), "another key")
-        XCTAssertNil(GroupNoticeData.acceptAddress(box: try box(.init(u: b.account, d: b.deviceId, t: token), key: key),
-                                                   account: b.account, db: b.db), "only the owner's phone writes")
-        XCTAssertEqual(GroupNoticeData.acceptAddress(box: try box(.init(u: b.account, d: b.deviceId, t: token), key: key),
-                                                     account: a.account, db: a.db), g1)
+        // A changed app holds the notice key but not Bruno's phone key.
+        XCTAssertEqual(accept(try signedBox(address, key: P256.Signing.PrivateKey(), noticeKey: noticeKey)), .refused,
+                       "another key for Bruno's phone")
+        XCTAssertEqual(accept(try GroupNoticeData.addressBox(groupId: g1, address: address, noticeKey: noticeKey)), .refused,
+                       "not signed")
+        XCTAssertEqual(accept(try signedBox(address, key: brunoKey, noticeKey: noticeKey,
+                                            now: Date().addingTimeInterval(-GroupDeviceKeys.maxAge - 60))), .refused, "too old")
+        var stranger = address
+        stranger.u = "stranger"
+        XCTAssertEqual(accept(try signedBox(stranger, key: brunoKey, noticeKey: noticeKey)), .refused, "not a member")
+        XCTAssertEqual(accept(try signedBox(address, key: brunoKey, noticeKey: Data(repeating: 9, count: 32))), .refused,
+                       "another group's key")
+        XCTAssertEqual(accept(try signedBox(address, key: brunoKey, noticeKey: noticeKey), as: b.account, db: b.db), .refused,
+                       "only the owner's phone writes")
+        XCTAssertEqual(accept(try signedBox(address, key: brunoKey, noticeKey: noticeKey)), .written(groupId: g1))
+        XCTAssertEqual(accept(try signedBox(address, key: brunoKey, noticeKey: noticeKey)), .unchanged,
+                       "sent again within the day: the same real address")
+    }
+
+    func testAPhoneWithNoKeyWaitsForTheOwnersCodeCheckAndIsNeverTrustedOnFirstArrival() throws {
+        a.pushToken = "token-of-ana-phone-000000"
+        _ = try sharedGroup()
+        try a.sync(g1)
+        try makeBrunoViewOnly()
+        // Bruno's NEW phone: View only, so it can not write its device id or its key.
+        let newPhone = "0000beef"
+        let noticeKey = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: a.db))
+        let newKey = P256.Signing.PrivateKey()
+        let address = GroupNoticeAddress(u: b.account, d: newPhone, t: "token-of-bruno-new-phone")
+        let box = try signedBox(address, key: newKey, noticeKey: noticeKey)
+
+        XCTAssertEqual(GroupNoticeData.acceptAddress(box: box, account: a.account, db: a.db),
+                       .waitingForOwner(groupId: g1, uid: b.account))
+        XCTAssertFalse(GroupNoticeData.otherMembersTokens(groupId: g1, me: a.account, db: a.db).contains(address.t),
+                       "nothing written before the owner checks the code")
+        let request = try XCTUnwrap(GroupNoticeData.addressRequests(groupId: g1, db: a.db).first)
+        XCTAssertEqual(request.code, GroupDeviceKeys.confirmCode(groupId: g1, uid: b.account, device: newPhone,
+                                                                 publicKey: GroupDeviceKeys.publicKeyText(newKey)),
+                       "the same code the new phone shows")
+        // A forger who sent first gets a request with ITS key: another code, which the owner refuses.
+        GroupNoticeData.refuseAddress(request, db: a.db)
+        XCTAssertTrue(GroupNoticeData.addressRequests(groupId: g1, db: a.db).isEmpty)
+
+        _ = GroupNoticeData.acceptAddress(box: box, account: a.account, db: a.db)
+        XCTAssertTrue(GroupNoticeData.confirmAddress(try XCTUnwrap(GroupNoticeData.addressRequests(groupId: g1, db: a.db).first),
+                                                     db: a.db))
+        try a.sync(g1)
+        try b.sync(g1)
+        XCTAssertTrue(GroupNoticeData.otherMembersTokens(groupId: g1, me: a.account, db: a.db).contains(address.t))
+        XCTAssertEqual(GroupNoticeData.deviceKeys(groupId: g1, uid: b.account, db: b.db)[newPhone],
+                       GroupDeviceKeys.publicKeyText(newKey), "Bruno's phones accept the owner's write")
+        // From now on the new phone's own key is required: another key is refused.
+        XCTAssertEqual(GroupNoticeData.acceptAddress(box: try signedBox(address, key: P256.Signing.PrivateKey(), noticeKey: noticeKey),
+                                                     account: a.account, db: a.db), .refused)
+    }
+
+    func testTheCodeIsLongEnoughThatAKeySearchCanNotMatchIt() {
+        let key = GroupDeviceKeys.publicKeyText(P256.Signing.PrivateKey())
+        let code = GroupDeviceKeys.confirmCode(groupId: g1, uid: "bruno", device: "0000beef", publicKey: key)
+        XCTAssertEqual(code.split(separator: " ").map(\.count), [4, 4, 4, 4], "16 digits in 4 groups")
+        XCTAssertTrue(code.replacingOccurrences(of: " ", with: "").allSatisfy(\.isNumber))
+        XCTAssertEqual(code, GroupDeviceKeys.confirmCode(groupId: g1, uid: "bruno", device: "0000beef", publicKey: key),
+                       "both phones get the same code")
+        // A small search (what made a 6-digit code unsafe) finds no key with the same code.
+        let tries = (0..<300).map { _ in
+            GroupDeviceKeys.confirmCode(groupId: g1, uid: "bruno", device: "0000beef",
+                                        publicKey: GroupDeviceKeys.publicKeyText(P256.Signing.PrivateKey()))
+        }
+        XCTAssertFalse(tries.contains(code))
+        XCTAssertEqual(Set(tries).count, tries.count)
+    }
+
+    func testAWaitingPhoneExpiresAfterADay() throws {
+        _ = try sharedGroup()
+        try a.sync(g1)
+        try makeBrunoViewOnly()
+        let noticeKey = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: g1, db: a.db))
+        let address = GroupNoticeAddress(u: b.account, d: "0000beef", t: "token-of-bruno-new-phone")
+        let now = Date()
+        _ = GroupNoticeData.acceptAddress(box: try signedBox(address, key: P256.Signing.PrivateKey(), noticeKey: noticeKey, now: now),
+                                          account: a.account, db: a.db, now: now)
+        XCTAssertEqual(GroupNoticeData.addressRequests(groupId: g1, db: a.db, now: now).count, 1)
+        XCTAssertTrue(GroupNoticeData.addressRequests(groupId: g1, db: a.db,
+                                                      now: now.addingTimeInterval(GroupDeviceKeys.maxAge + 60)).isEmpty)
+        XCTAssertTrue(GroupNoticeData.addressRequests(groupId: g1, db: a.db, now: now).isEmpty, "it is gone for good")
+    }
+
+    func testTheMembersPhoneShowsTheCodeOnlyWhileItWaits() throws {
+        _ = try sharedGroup()
+        try makeBrunoViewOnly()
+        let viewModel = GroupDetailsViewModel(groupId: g1, account: b.account, db: b.db, hydrated: { _, _ in true })
+        XCTAssertNil(viewModel.myAlertsCode(keys: b.controller.deviceKeys),
+                     "its key is in the row (written while it could write)")
+        XCTAssertNotNil(viewModel.myAlertsCode(keys: MemoryGroupDeviceKeys()), "a phone whose key is not in the row")
     }
 
     func testTheAddressIsSentAgainOnlyForANewAddressOrAfterSixHours() {

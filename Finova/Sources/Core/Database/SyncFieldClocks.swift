@@ -111,7 +111,7 @@ enum SyncFieldClocks {
         ]),
         SyncedTable(wire: "group_members", local: "FamilyGroupMembers", columns: [
             "uid", "name", "role", "permissions", "publishes", "device_ids", "cloud_id", "is_removed",
-            "joined_at", "move_account", "moved_for", "push_tokens", "is_deleted",
+            "joined_at", "move_account", "moved_for", "push_tokens", "device_keys", "is_deleted",
         ]),
     ]
 

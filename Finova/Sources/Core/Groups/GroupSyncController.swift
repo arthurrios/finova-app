@@ -98,6 +98,7 @@ final class GroupSyncController {
         controller.onChanges = { GroupActivityNotifier.shared.handle($0) }
         controller.noticeSender = defaultNoticeSender
         controller.pushToken = { GroupNoticeData.savedPushToken() }
+        controller.deviceKeys = KeychainGroupDeviceKeys.shared
         controller.onDriveSent = { controller.relay.groupChanged($0) }
         controller.onGroupRemoved = {
             GroupActivityNotifier.shared.groupGone(groupId: $0, name: $1, ownerUid: $2, account: $3)
@@ -143,6 +144,8 @@ final class GroupSyncController {
     /// This phone's FCM push address, for the member row (`GroupNoticeData`). Only the app's
     /// `shared` controller reads the saved one; a test sets its own (the simulator may hold a real one).
     var pushToken: () -> String? = { nil }
+    /// This phone's signing keys for group addresses (`GroupDeviceKeys`). Only `shared` uses the keychain.
+    var deviceKeys: GroupDeviceKeyStore = MemoryGroupDeviceKeys()
     /// Sends the encrypted notice for what this phone sent (`GroupNoticeSender`). Tests set a spy.
     var noticeSender: GroupNoticeSending = NoGroupNoticeSender()
     /// Called after a JOINED group was removed from this device because its zone is gone (the
@@ -429,8 +432,16 @@ final class GroupSyncController {
             if target.ownedHere, GroupNoticeData.ensureNoticeKey(groupId: groupId, db: db) { restamped = true }
             // A member left or was removed: a new key, so their copy of the old one stops working.
             if target.ownedHere, GroupNoticeData.rotateIfMemberLeft(groupId: groupId, db: db) { restamped = true }
+            let viewOnly = GroupNoticeData.isViewOnly(groupId: groupId, uid: account, db: db)
+            // While this phone can write: its public signing key on its own row, so the owner can
+            // trust its signed address later, if this member becomes View only.
+            if !viewOnly, let key = deviceKeys.signingKey(groupId: groupId, account: account),
+               GroupNoticeData.setMyDeviceKey(GroupDeviceKeys.publicKeyText(key), groupId: groupId, uid: account,
+                                              deviceId: db.syncDeviceId, db: db) {
+                restamped = true
+            }
             if let token = pushToken() {
-                if GroupNoticeData.isViewOnly(groupId: groupId, uid: account, db: db) {
+                if viewOnly {
                     sendAddressToOwner(token, groupId: groupId, account: account)
                 } else if GroupNoticeData.setMyToken(token, groupId: groupId, uid: account,
                                                      deviceId: db.syncDeviceId, db: db) {
@@ -525,11 +536,13 @@ final class GroupSyncController {
     private func sendAddressToOwner(_ token: String, groupId: String, account: String) {
         guard !GroupNoticeData.hasToken(token, groupId: groupId, uid: account, deviceId: db.syncDeviceId, db: db),
               GroupNoticeData.addressDue(groupId: groupId, token: token, db: db),
-              let key = GroupNoticeData.noticeKey(groupId: groupId, db: db) else { return }
+              let key = GroupNoticeData.noticeKey(groupId: groupId, db: db),
+              let signing = deviceKeys.signingKey(groupId: groupId, account: account) else { return }
         let owners = GroupNoticeData.ownerTokens(groupId: groupId, db: db)
         guard !owners.isEmpty else { return }
-        noticeSender.sendAddress(groupId: groupId, address: GroupNoticeAddress(u: account, d: db.syncDeviceId, t: token),
-                                 noticeKey: key, tokens: owners)
+        let address = GroupDeviceKeys.signed(GroupNoticeAddress(u: account, d: db.syncDeviceId, t: token),
+                                             groupId: groupId, key: signing)
+        noticeSender.sendAddress(groupId: groupId, address: address, noticeKey: key, tokens: owners)
         GroupNoticeData.noteAddressSent(groupId: groupId, token: token, db: db)
     }
 

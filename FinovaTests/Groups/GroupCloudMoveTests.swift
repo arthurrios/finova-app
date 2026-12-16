@@ -574,6 +574,10 @@ final class GroupCloudMoveTests: XCTestCase {
         try driveCasa(world: world)
         XCTAssertThrowsError(try bruno.icloudService.moveToICloud(groupId: Self.groupId, account: bruno.account))
         XCTAssertTrue(world.zoneOwners.isEmpty)
+        // Settle the members' rows first (each phone wrote its signing key): the owner's phone then
+        // has nothing new to apply to the folder until the move. KNOWN GAP (older than the keys):
+        // once the owner's phone makes Carla a Google reader, she can not answer a move.
+        ana.syncAll()
 
         var carlaRow = try XCTUnwrap(GroupSpaceStore.load(groupId: Self.groupId, db: ana.db)?.activeMember(carla.account))
         carlaRow.permissions = .viewOnly

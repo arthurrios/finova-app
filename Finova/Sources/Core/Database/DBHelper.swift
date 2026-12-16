@@ -7077,7 +7077,9 @@ class DBHelper {
         // group's notice key on the group row; each member puts their phones' push addresses on
         // their own member row. A build without the columns kept them in `SyncExtraFields`.
         for (table, wire, field) in [("FamilyGroups", "groups", "notice_key"),
-                                     ("FamilyGroupMembers", "group_members", "push_tokens")] {
+                                     ("FamilyGroupMembers", "group_members", "push_tokens"),
+                                     // Each phone's public signing key (`GroupDeviceKeys`).
+                                     ("FamilyGroupMembers", "group_members", "device_keys")] {
             let had = sqlite3_exec(db, "SELECT \(field) FROM \(table) LIMIT 0;", nil, nil, nil) == SQLITE_OK
             try addColumnIfNotExists(table: table, column: field, definition: "TEXT")
             if !had { adoptKeptGroupText(table: table, wire: wire, field: field) }

@@ -46,9 +46,14 @@ enum GroupWire {
     // End-to-end encrypted group notices (`GroupNoticeData`)
     static let noticeKey = "notice_key"
     static let pushTokens = "push_tokens"
+    /// JSON {sync device id: public signing key, base64} of that member's phones (`GroupDeviceKeys`).
+    static let deviceKeys = "device_keys"
+    /// Fields that decide where a member's alerts go and which phone may ask for them. The cloud
+    /// must prove the save: the member themself or the group's owner (`GroupChangeGuard`).
+    static let addressFields: Set<String> = [pushTokens, deviceKeys]
 
     /// Fields of a member's own row that the member may change themself.
-    static let selfEditable: Set<String> = ["name", publishes, deviceIds, moveAccount, movedFor, pushTokens]
+    static let selfEditable: Set<String> = ["name", publishes, deviceIds, moveAccount, movedFor, pushTokens, deviceKeys]
 
     static func memberRowUuid(groupId: String, uid: String) -> String {
         DeterministicIdentity.v5("groupmember|\(groupId)|\(uid)")
@@ -102,8 +107,9 @@ enum GroupChangeGuard {
     /// - Parameters:
     ///   - local: this phone's copy of the row, nil when it has none.
     ///   - saverCloudId: the identity the cloud stamped on this save, when the transport has it.
+    ///   - savedByZoneOwner: the cloud stamped this save with the group owner's identity.
     static func check(_ change: SyncChange, local: SyncRowState?, group: FamilyGroup,
-                      saverCloudId: String?) -> GroupChangeVerdict {
+                      saverCloudId: String?, savedByZoneOwner: Bool = false) -> GroupChangeVerdict {
         let newer = change.values.keys.filter { field in
             guard let clock = change.clocks[field] else { return false }
             guard let mine = local?.clocks[field] else { return true }
@@ -119,7 +125,8 @@ enum GroupChangeGuard {
         // yet, so the cloud's stamp must prove the save came from that member.
         if change.table == GroupWire.membersTable {
             refused = checkMemberRow(change, newer: Set(newer), local: local, isNewRow: isNewRow,
-                                     group: group, owners: owners, saverCloudId: saverCloudId)
+                                     group: group, owners: owners, saverCloudId: saverCloudId,
+                                     savedByZoneOwner: savedByZoneOwner)
         } else {
             for field in newer {
                 guard let device = change.clocks[field]?.device, let author = owners[device] else {
@@ -208,7 +215,7 @@ enum GroupChangeGuard {
 
     private static func checkMemberRow(_ change: SyncChange, newer: Set<String>, local: SyncRowState?,
                                        isNewRow: Bool, group: FamilyGroup, owners: [String: String],
-                                       saverCloudId: String?) -> [String: GroupChangeRefusal] {
+                                       saverCloudId: String?, savedByZoneOwner: Bool) -> [String: GroupChangeRefusal] {
         var refused: [String: GroupChangeRefusal] = [:]
         let rowUid = text(change.values[GroupWire.uid]) ?? text(local?.values[GroupWire.uid])
         let rowCloudId = text(local?.values[GroupWire.cloudId]) ?? (isNewRow ? text(change.values[GroupWire.cloudId]) : nil)
@@ -219,6 +226,10 @@ enum GroupChangeGuard {
             let author = change.clocks[field].flatMap { owners[$0.device] }
 
             if isNewRow {
+                if GroupWire.addressFields.contains(field), !(savedByRowMember || savedByZoneOwner) {
+                    refused[field] = .unverifiedDevice
+                    continue
+                }
                 refused[field] = newMemberRowRefusal(field, change: change, rowUid: rowUid,
                                                      author: author, group: group,
                                                      savedByRowMember: savedByRowMember)
@@ -239,6 +250,13 @@ enum GroupChangeGuard {
                 continue
             }
 
+            // Where alerts go: a phone's device id can be faked on a field clock, so the cloud's own
+            // stamp must show the member themself or the owner saved it (a member's changed app
+            // can not move another member's alerts, threat model in `GroupDeviceKeys`).
+            if GroupWire.addressFields.contains(field), !(savedByRowMember || savedByZoneOwner) {
+                refused[field] = .unverifiedDevice
+                continue
+            }
             guard let author else { refused[field] = .unknownDevice; continue }
             if [GroupWire.uid, GroupWire.role].contains(field) {
                 refused[field] = .fixedField
