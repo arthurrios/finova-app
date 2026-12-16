@@ -62,9 +62,7 @@ extension SyncPlace {
     /// Arthur 2026-12-15: Family is iPhone-only in 2.0, so Drive groups are hidden in EVERY build
     /// (test builds too). The ONE switch: set to true when Google approves. Nothing else changes:
     /// Create group then offers Google Drive again, and Drive invite links join again.
-    /// TESTERS BUILD ONLY (Arthur 2026-12-15: test how fast Drive group alerts arrive). MUST be
-    /// false again before the public 2.0: Google has not verified Nituva yet.
-    static let driveGroupsEnabled = true
+    static let driveGroupsEnabled = false
 
     /// On for everyone (`driveGroupsEnabled`), or for the people Arthur picks: `driveGroups: true`
     /// in their gift list doc (docs/gift-list.md). Creating a Drive group still needs the Family
