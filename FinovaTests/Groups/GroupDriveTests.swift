@@ -484,12 +484,14 @@ final class GroupDriveTests: XCTestCase {
                        "she does not write her own address")
         let sent = try XCTUnwrap(carla.notices.addresses.last, "her address goes to the owner")
         XCTAssertEqual(sent.tokens, ["token-of-ana-phone-000000"])
-        XCTAssertEqual(sent.address, GroupNoticeAddress(u: carla.account, d: carla.deviceId, t: "token-of-carla-phone-0000"))
+        XCTAssertEqual([sent.address.u, sent.address.d, sent.address.t], [carla.account, carla.deviceId, "token-of-carla-phone-0000"])
+        XCTAssertNotNil(sent.address.s, "signed with her phone's key")
 
         // The quiet push reaches Ana's phone, which writes it and sends it out.
         let key = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: group.id, db: carla.db))
         let box = try GroupNoticeData.addressBox(groupId: group.id, address: sent.address, noticeKey: key)
-        XCTAssertEqual(GroupNoticeData.acceptAddress(box: box, account: ana.account, db: ana.db), group.id)
+        XCTAssertEqual(GroupNoticeData.acceptAddress(box: box, account: ana.account, db: ana.db), .written(groupId: group.id),
+                       "her key is in her row: she wrote it while she could write")
         try ana.sync(group.id)
         try bruno.sync(group.id)
         try carla.sync(group.id)

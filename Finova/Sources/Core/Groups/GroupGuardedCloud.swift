@@ -243,7 +243,8 @@ final class GroupGuardedCloud: SyncCloud {
             }
         }
 
-        let first = GroupChangeGuard.check(change, local: local, group: group, saverCloudId: saver)
+        let first = GroupChangeGuard.check(change, local: local, group: group, saverCloudId: saver,
+                                           savedByZoneOwner: savedByZoneOwner(change))
         guard isNewMemberRow, !first.isClean else { return first }
 
         // A member row this phone has not seen, last saved by someone else than the member (the
@@ -257,7 +258,7 @@ final class GroupGuardedCloud: SyncCloud {
         let rowDevices = GroupWire.decodeDeviceIds(change.values[GroupWire.deviceIds])
         let second = GroupChangeGuard.check(change, local: local, group: group, saverCloudId: rowCloudId)
         var refused = first.refused
-        for field in first.refused.keys {
+        for field in first.refused.keys where !GroupWire.addressFields.contains(field) {
             guard let device = change.clocks[field]?.device, rowDevices.contains(device) else { continue }
             if second.refused[field] == nil {
                 refused[field] = nil

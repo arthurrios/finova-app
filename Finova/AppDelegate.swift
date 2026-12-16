@@ -228,10 +228,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     // A View only member's push address for a group this login owns (a quiet push, sealed with
     // the group's notice key). Written on the member's row, then the group runs so it goes out.
     if userInfo["nk"] as? String == "address", let box = userInfo["nb"] as? String {
-      if let account = UIDUserDefaultsManager.shared.currentUserUID,
-         let groupId = GroupNoticeData.acceptAddress(box: box, account: account, db: .shared) {
+      guard let account = UIDUserDefaultsManager.shared.currentUserUID else { completionHandler(.noData); return }
+      switch GroupNoticeData.acceptAddress(box: box, account: account, db: .shared) {
+      case .written(let groupId):
         SyncController.shared.handleRelayWake(.group(groupId)) { completionHandler(.newData) }
-      } else {
+      case .waitingForOwner(let groupId, let uid):
+        // A phone the owner has not confirmed: tell the owner to compare the codes.
+        GroupActivityNotifier.shared.postAddressRequest(groupId: groupId, memberUid: uid)
+        completionHandler(.newData)
+      case .unchanged, .refused:
         completionHandler(.noData)
       }
       return

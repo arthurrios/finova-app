@@ -125,6 +125,7 @@ enum GroupNoticeData {
         setToken(token, groupId: groupId, uid: uid, deviceId: deviceId, knownDeviceOnly: false, db: db)
     }
 
+    @discardableResult
     private static func setToken(_ token: String, groupId: String, uid: String, deviceId: String,
                                  knownDeviceOnly: Bool, db: DBHelper) -> Bool {
         let uuid = GroupWire.memberRowUuid(groupId: groupId, uid: uid)
@@ -200,13 +201,62 @@ enum GroupNoticeData {
                         [addressStateKey(groupId), "\(GroupNoticeBox.sha256Hex(token))|\(Int(now.timeIntervalSince1970))"])
     }
 
-    /// Owner's phone: a quiet push brought a View only member's address. Opens it with the key of
-    /// each group this login owns; writes it on that member's row when the member is active and the
-    /// phone is in the member's device list. Returns the group id when the row changed (the caller
-    /// runs the group so the address goes out). Limit: any member holds the key, so a changed app
-    /// could send an address for another member's known phone (as with device ids on data fields).
+    // MARK: - Device keys (`GroupDeviceKeys`)
+
+    static func deviceKeys(groupId: String, uid: String, db: DBHelper) -> [String: String] {
+        let uuid = GroupWire.memberRowUuid(groupId: groupId, uid: uid)
+        return decodeTokens(db.queryRows("SELECT device_keys FROM FamilyGroupMembers WHERE uuid = ?;", [uuid])
+            .first?["device_keys"] as? String)
+    }
+
+    /// This phone's public key on this login's member row (only for a phone in the row's device
+    /// list). True when the row changed.
     @discardableResult
-    static func acceptAddress(box: String, account: String, db: DBHelper) -> String? {
+    static func setMyDeviceKey(_ publicKey: String, groupId: String, uid: String, deviceId: String, db: DBHelper) -> Bool {
+        let uuid = GroupWire.memberRowUuid(groupId: groupId, uid: uid)
+        guard let row = db.queryRows("""
+            SELECT device_keys, device_ids FROM FamilyGroupMembers WHERE uuid = ? AND is_deleted = 0 AND is_removed = 0;
+            """, [uuid]).first else { return false }
+        let devices = GroupWire.decodeDeviceIds((row["device_ids"] as? String).map(SyncValue.text))
+        guard devices.contains(deviceId) else { return false }
+        var map = decodeTokens(row["device_keys"] as? String).filter { devices.contains($0.key) }
+        map[deviceId] = publicKey
+        let json = encodeTokens(map)
+        guard json != (row["device_keys"] as? String) else { return false }
+        return db.runStatement("UPDATE FamilyGroupMembers SET device_keys = ? WHERE uuid = ?;", [json, uuid])
+    }
+
+    // MARK: - Addresses that reach the owner through the relay
+
+    enum AddressOutcome: Equatable {
+        /// Signed by the key in the member's row: written on the row (the caller runs the group).
+        case written(groupId: String)
+        /// Same address as the row already has.
+        case unchanged
+        /// A phone with no key in the row: waits for the owner to compare the codes.
+        case waitingForOwner(groupId: String, uid: String)
+        /// Not for a group this login owns, bad or old signature, a key that does not match, a non-member.
+        case refused
+    }
+
+    /// A phone the owner has not confirmed yet (kept on the owner's phone only, in SyncState).
+    struct AddressRequest: Codable, Equatable {
+        let groupId: String
+        let uid: String
+        let device: String
+        let key: String
+        let token: String
+
+        var code: String { GroupDeviceKeys.confirmCode(groupId: groupId, uid: uid, device: device, publicKey: key) }
+    }
+
+    private static let requestPrefix = "address_request|"
+
+    /// Owner's phone: a quiet push brought an address. Opens it with the key of each group this login
+    /// owns. It must be signed (`GroupDeviceKeys.verify`) by a member of that group. When the member's
+    /// row has a key for that phone, the signature must be from it; a phone with no key waits for the
+    /// owner (`AddressRequest`, never trusted on first arrival).
+    static func acceptAddress(box: String, account: String, db: DBHelper, now: Date = Date()) -> AddressOutcome {
         let owned = db.queryRows("""
             SELECT uuid, notice_key FROM FamilyGroups WHERE owner_uid = ? AND is_deleted = 0 AND notice_key IS NOT NULL;
             """, [account])
@@ -214,14 +264,78 @@ enum GroupNoticeData {
             guard let groupId = row["uuid"] as? String, let text = row["notice_key"] as? String,
                   let key = Data(base64Encoded: text), key.count == 32,
                   let content = try? GroupNoticeBox.open(box, noticeKey: key),
-                  content.g == groupId, let address = content.a, address.u != account,
-                  activeMemberUids(groupId: groupId, db: db).contains(address.u) else { continue }
-            let changed = setToken(address.t, groupId: groupId, uid: address.u, deviceId: address.d,
-                                   knownDeviceOnly: true, db: db)
-            if changed { logInfo("[Notices] \(groupId.prefix(8)): a View only member's address written") }
-            return changed ? groupId : nil
+                  content.g == groupId, let address = content.a else { continue }
+            guard address.u != account, activeMemberUids(groupId: groupId, db: db).contains(address.u),
+                  GroupDeviceKeys.verify(address, groupId: groupId, now: now), let publicKey = address.k else {
+                logWarning("[Notices] \(groupId.prefix(8)): an address was refused")
+                return .refused
+            }
+            switch deviceKeys(groupId: groupId, uid: address.u, db: db)[address.d] {
+            case publicKey?:
+                guard setToken(address.t, groupId: groupId, uid: address.u, deviceId: address.d,
+                               knownDeviceOnly: true, db: db) else {
+                    return hasToken(address.t, groupId: groupId, uid: address.u, deviceId: address.d, db: db)
+                        ? .unchanged : .refused
+                }
+                logInfo("[Notices] \(groupId.prefix(8)): a View only member's address written")
+                return .written(groupId: groupId)
+            case nil:
+                let request = AddressRequest(groupId: groupId, uid: address.u, device: address.d, key: publicKey, token: address.t)
+                guard let json = try? JSONEncoder().encode(request), let value = String(data: json, encoding: .utf8) else {
+                    return .refused
+                }
+                db.runStatement("INSERT OR REPLACE INTO SyncState (key, value) VALUES (?, ?);",
+                                ["\(requestPrefix)\(groupId)|\(address.u)|\(address.d)", value])
+                logInfo("[Notices] \(groupId.prefix(8)): a new phone waits for the owner's code check")
+                return .waitingForOwner(groupId: groupId, uid: address.u)
+            default:
+                logWarning("[Notices] \(groupId.prefix(8)): an address with another key was refused")
+                return .refused
+            }
         }
-        return nil
+        return .refused
+    }
+
+    /// Owner's phone: the phones waiting for the code check in this group.
+    static func addressRequests(groupId: String, db: DBHelper) -> [AddressRequest] {
+        db.queryRows("SELECT value FROM SyncState WHERE key LIKE ? ORDER BY key;", ["\(requestPrefix)\(groupId)|%"])
+            .compactMap { ($0["value"] as? String).flatMap { try? JSONDecoder().decode(AddressRequest.self, from: Data($0.utf8)) } }
+            .filter { activeMemberUids(groupId: groupId, db: db).contains($0.uid) }
+    }
+
+    private static func removeRequest(_ request: AddressRequest, db: DBHelper) {
+        db.runStatement("DELETE FROM SyncState WHERE key = ?;",
+                        ["\(requestPrefix)\(request.groupId)|\(request.uid)|\(request.device)"])
+    }
+
+    /// Owner's phone, after the owner saw the same code on both phones: the phone joins the member's
+    /// device list with its key and address. True when the row changed (the caller runs the group).
+    @discardableResult
+    static func confirmAddress(_ request: AddressRequest, db: DBHelper) -> Bool {
+        defer { removeRequest(request, db: db) }
+        let uuid = GroupWire.memberRowUuid(groupId: request.groupId, uid: request.uid)
+        guard let row = db.queryRows("""
+            SELECT device_ids FROM FamilyGroupMembers WHERE uuid = ? AND is_deleted = 0 AND is_removed = 0;
+            """, [uuid]).first else { return false }
+        var devices = GroupWire.decodeDeviceIds((row["device_ids"] as? String).map(SyncValue.text))
+        if !devices.contains(request.device) {
+            devices.insert(request.device)
+            guard case .text(let json) = GroupWire.encodeDeviceIds(devices),
+                  db.runStatement("UPDATE FamilyGroupMembers SET device_ids = ? WHERE uuid = ?;", [json, uuid]) else { return false }
+        }
+        var keys = deviceKeys(groupId: request.groupId, uid: request.uid, db: db)
+        keys[request.device] = request.key
+        guard db.runStatement("UPDATE FamilyGroupMembers SET device_keys = ? WHERE uuid = ?;", [encodeTokens(keys), uuid]) else {
+            return false
+        }
+        setToken(request.token, groupId: request.groupId, uid: request.uid, deviceId: request.device,
+                 knownDeviceOnly: true, db: db)
+        return true
+    }
+
+    /// Owner's phone: the owner refused (the codes did not match, or not now).
+    static func refuseAddress(_ request: AddressRequest, db: DBHelper) {
+        removeRequest(request, db: db)
     }
 
     /// My own phones' addresses (never sent to).

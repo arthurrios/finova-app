@@ -164,6 +164,33 @@ final class GroupDetailsViewModel {
     var exists: Bool { group?.activeMember(account) != nil }
     var isOwner: Bool { group?.isOwner(account) ?? false }
 
+    // MARK: Alerts on a phone the owner has not confirmed (`GroupDeviceKeys`)
+
+    /// Owner: member phones that wait for the code check.
+    var addressRequests: [GroupNoticeData.AddressRequest] {
+        isOwner ? GroupNoticeData.addressRequests(groupId: groupId, db: db) : []
+    }
+
+    func memberName(_ uid: String) -> String { group?.activeMember(uid).map(GroupText.displayName) ?? "" }
+
+    /// A View only member's phone whose key is not in the group yet: the code to show the owner.
+    func myAlertsCode(keys: GroupDeviceKeyStore = GroupSyncController.shared.deviceKeys) -> String? {
+        guard !isOwner, GroupNoticeData.isViewOnly(groupId: groupId, uid: account, db: db),
+              let key = keys.signingKey(groupId: groupId, account: account) else { return nil }
+        let publicKey = GroupDeviceKeys.publicKeyText(key)
+        guard GroupNoticeData.deviceKeys(groupId: groupId, uid: account, db: db)[db.syncDeviceId] != publicKey else { return nil }
+        return GroupDeviceKeys.confirmCode(groupId: groupId, uid: account, device: db.syncDeviceId, publicKey: publicKey)
+    }
+
+    /// Owner saw the same code on both phones.
+    func confirm(_ request: GroupNoticeData.AddressRequest) {
+        if GroupNoticeData.confirmAddress(request, db: db) {
+            SyncController.shared.requestSync(reason: "group alerts phone confirmed", delay: 0)
+        }
+    }
+
+    func refuse(_ request: GroupNoticeData.AddressRequest) { GroupNoticeData.refuseAddress(request, db: db) }
+
     /// The owner can start an empty group from their personal data (`GroupPersonalCopy`).
     var canCopyPersonal: Bool { isOwner && GroupPersonalCopy.isAvailable(groupId: groupId) }
     var name: String { group?.name ?? "" }

@@ -37,11 +37,15 @@ struct GroupNoticeContent: Codable, Equatable {
     var a: GroupNoticeAddress? = nil
 }
 
-/// A View only member's phone and its push address: uid, sync device id, FCM address.
+/// A View only member's phone and its push address: uid, sync device id, FCM address; then the
+/// phone's public signing key, the time and the signature (`GroupDeviceKeys`).
 struct GroupNoticeAddress: Codable, Equatable {
     var u: String
     var d: String
     var t: String
+    var k: String? = nil
+    var ts: Int? = nil
+    var s: String? = nil
 }
 
 enum GroupNoticeBox {

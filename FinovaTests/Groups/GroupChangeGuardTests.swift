@@ -223,6 +223,21 @@ final class GroupChangeGuardTests: XCTestCase {
         ])
     }
 
+    func testOnlyTheMemberOrTheOwnerMayChangeWhereTheMembersAlertsGo() {
+        for field in [GroupWire.pushTokens, GroupWire.deviceKeys] {
+            // Dani's changed app puts Bia's phone id on the field clock: only the cloud's stamp tells.
+            let forged = change(GroupWire.membersTable, [field: .text("{\"\(biaPhone)\":\"dani\"}")], by: biaPhone, id: "M-bia")
+            XCTAssertEqual(check(forged, local: biaRow(), saver: "_ckDani").refused[field], .unverifiedDevice, field)
+            XCTAssertEqual(check(forged, local: biaRow(), saver: nil).refused[field], .unverifiedDevice, field)
+            XCTAssertTrue(check(forged, local: biaRow(), saver: "_ckBia").isClean, "Bia herself")
+            let byOwner = change(GroupWire.membersTable, [field: .text("{}")], by: ownerPhone, id: "M-bia")
+            XCTAssertTrue(GroupChangeGuard.check(byOwner, local: biaRow(), group: group(), saverCloudId: "_ckOwner",
+                                                 savedByZoneOwner: true).isClean, "the owner")
+            XCTAssertEqual(check(byOwner, local: biaRow(), saver: "_ckDani").refused[field], .unverifiedDevice,
+                           "the owner's phone id on a save Dani made")
+        }
+    }
+
     func testANewPhoneOfAMemberRegistersWithTheCloudsProof() {
         let add = change(GroupWire.membersTable, [GroupWire.deviceIds: GroupWire.encodeDeviceIds([biaPhone, biaNewPhone])],
                          by: biaNewPhone, id: "M-bia")

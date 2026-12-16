@@ -181,6 +181,14 @@ final class GroupActivityNotifier {
                                          body: "groups.activity.group.gone".localized(name))])
     }
 
+    /// Owner's phone: a member's phone asks for group alerts and waits for the code check
+    /// (`GroupNoticeData.AddressRequest`). Always shown: it is a safety step, not group news.
+    func postAddressRequest(groupId: String, memberUid: String) {
+        let name = GroupSpaceStore.load(groupId: groupId, db: db)?.activeMember(memberUid).map(GroupText.displayName) ?? ""
+        poster.post([GroupActivityNotice(groupId: groupId, memberUid: memberUid,
+                                         body: "groups.alerts.request.notice".localized(name))])
+    }
+
     // MARK: - Text
 
     enum Kind { case added, edited, deleted }
