@@ -1384,6 +1384,7 @@ final class SyncController {
             self?.applyingUntil = Date().addingTimeInterval(2)
             // Live rows and deleted ones: a row deleted on another device loses its reminder too.
             SyncNotificationPlan.apply(uuids: txUuids, db: db)
+            if !txUuids.isEmpty { ReminderSweep.run(db: db) }
             if !txUuids.isEmpty { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }
             if tables.contains("budgets") { NotificationCenter.default.post(name: .budgetDataChanged, object: nil) }
             if tables.contains("credit_cards") || tables.contains("credit_card_statements") {

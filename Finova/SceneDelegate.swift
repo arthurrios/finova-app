@@ -185,6 +185,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     // This captures notifications that arrived while app was in background
     NotificationHistoryManager.shared.syncDeliveredNotifications()
     SyncController.shared.requestSync(reason: "foreground")
+    // Drop reminders of transactions that are gone or changed (`ReminderSweep`).
+    ReminderSweep.run()
   }
 
   func sceneWillResignActive(_ scene: UIScene) {
@@ -206,6 +208,19 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     // Called as the scene transitions from the foreground to the background.
     // Use this method to save data, release shared resources, and store enough scene-specific state information
     // to restore the scene back to its current state.
+
+    // Check the reminders against what changed while the app was open (`ReminderSweep`).
+    let app = UIApplication.shared
+    var task = UIBackgroundTaskIdentifier.invalid
+    task = app.beginBackgroundTask(withName: "ReminderSweep") {
+      app.endBackgroundTask(task)
+      task = .invalid
+    }
+    ReminderSweep.run {
+      guard task != .invalid else { return }
+      app.endBackgroundTask(task)
+      task = .invalid
+    }
   }
 
   // MARK: - App Refresh on Foreground

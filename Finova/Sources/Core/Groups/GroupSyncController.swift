@@ -595,6 +595,7 @@ final class GroupSyncController {
             }
             // Live rows and deleted ones: a row deleted on another phone loses its reminder too.
             SyncNotificationPlan.apply(uuids: txUuids, db: db)
+            if !txUuids.isEmpty { ReminderSweep.run(db: db) }
             if !txUuids.isEmpty { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }
             if tables.contains("budgets") { NotificationCenter.default.post(name: .budgetDataChanged, object: nil) }
             if tables.contains("budget_allocations") { NotificationCenter.default.post(name: .allocationDataChanged, object: nil) }
