@@ -811,7 +811,7 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertEqual(syncTest["com.apple.developer.icloud-container-identifiers"] as? [String],
                        ["iCloud.com.arthurrios.FinanceApp.sync"])
         let syncBlock = project.components(separatedBy: "isa = XCBuildConfiguration;")
-            .first { $0.contains("name = SyncTest;") && $0.contains("CODE_SIGN_ENTITLEMENTS") }
+            .first { $0.contains("name = SyncTest;") && $0.contains("Finova/FinovaSyncTest.entitlements") }
         XCTAssertTrue(syncBlock?.contains("PRODUCT_BUNDLE_IDENTIFIER = com.arthurrios.FinanceApp.synctest;") == true)
         XCTAssertTrue(syncBlock?.contains("CODE_SIGN_ENTITLEMENTS = Finova/FinovaSyncTest.entitlements;") == true)
     }
