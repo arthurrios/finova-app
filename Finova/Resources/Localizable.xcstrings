@@ -1,6 +1,23 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "sync.updating": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updating…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizando…"
+          }
+        }
+      }
+    },
     "groups.activity.group.gone": {
       "comment": "Group notice: the group is gone from this phone. 1 group",
       "extractionState": "manual",

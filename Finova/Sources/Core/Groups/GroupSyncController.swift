@@ -322,6 +322,18 @@ final class GroupSyncController {
         }
     }
 
+    /// One group ahead of the others (the one on screen). Never throws: `runAll` tries it again.
+    func runShownGroup(groupId: String, account: String) {
+        runLock.lock()
+        defer { runLock.unlock() }
+        guard let target = GroupLocalStore.zone(groupId: groupId, account: account, db: db) else { return }
+        do {
+            _ = try run(target, account: account)
+        } catch {
+            logError("[Groups] \(groupId.prefix(8)) first run failed: \(error)")
+        }
+    }
+
     private func targets(account: String, refreshList: Bool) -> [GroupZoneTarget] {
         var known = GroupLocalStore.registeredZones(account: account, db: db)
         // Drive groups made or joined on another phone of this person (the key comes by iCloud

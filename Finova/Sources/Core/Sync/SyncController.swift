@@ -500,14 +500,26 @@ final class SyncController {
         queue.async { [weak self] in
             guard let self, self.isEnabled || self.groupsRunAlone else { return }
             guard self.loginGate.allows(reason: reason) else { return }
+            // The screen may hold old data until this run ends: say so (`SyncUpdatingPill`).
+            if Self.opensTheApp(reason) { self.postUpdating(true) }
             self.pendingRun?.cancel()
             let item = DispatchWorkItem { [weak self] in
                 self?.pendingReason = nil
                 self?.runNow(reason: reason)
+                self?.postUpdating(false)
             }
             self.pendingRun = item
             self.pendingReason = reason
             self.queue.asyncAfter(deadline: .now() + delay, execute: item)
+        }
+    }
+
+    /// Runs asked because the user just opened the app.
+    static func opensTheApp(_ reason: String) -> Bool { reason == "foreground" || reason == "past login" }
+
+    private func postUpdating(_ updating: Bool) {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .syncUpdatingChanged, object: nil, userInfo: ["updating": updating])
         }
     }
 
@@ -647,6 +659,11 @@ final class SyncController {
             lastError = "No cloud is connected (Settings → Sync)."
             runGroupsAlone()
             return
+        }
+        // The user just opened the app on a family group: that group comes first, not after the
+        // personal ledger.
+        if Self.opensTheApp(reason), let groupId = ActiveSpace.shared.groupId {
+            GroupSyncController.shared.runShownGroup(groupId: groupId, account: account)
         }
         let db = DBHelper.shared
         // Sync is part of Nituva Plus. Without it, a cloud downloads once (restore) and then pauses:
@@ -1968,6 +1985,8 @@ import Foundation
 extension Notification.Name {
     /// A cloud's sync state changed (connected, synced, failed). Posted on the main thread.
     static let syncStatusChanged = Notification.Name("syncStatusChanged")
+    /// userInfo "updating": a run asked on app open started or ended.
+    static let syncUpdatingChanged = Notification.Name("syncUpdatingChanged")
     /// A device with its own data joins a space that has data: ask "use the cloud's data or add
     /// this device's?". userInfo["place"] is the SyncPlace raw value. Posted on the main thread.
     static let syncJoinChoiceNeeded = Notification.Name("syncJoinChoiceNeeded")
