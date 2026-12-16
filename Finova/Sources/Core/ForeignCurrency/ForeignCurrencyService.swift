@@ -155,17 +155,44 @@ enum FxEditPlanner {
 
   /// "Enter amount received": allowed only after the lock. Stores the implied rate; the badge then
   /// compares the entry rate with it, so it includes the bank's spread, IOF and fees.
-  static func received(old: ForeignAmount, typedAmount: Int, appCurrency: String) -> Result? {
-    guard old.isLocked, typedAmount > 0,
+  ///
+  /// `splitPartsMinor`: the income's parts sent to wallets, in the income's currency. With parts,
+  /// the typed amount is what arrived for the share that STAYED in the main account (the only money
+  /// the bank converted), never for the whole income. The foreign amount and the parts stay as they
+  /// are. The whole row is priced at the share's implied rate, and `amount` is chosen so that
+  /// `amount − the parts' main legs` is exactly the typed amount (the legs are priced from
+  /// `amount / foreign amount`, see `WalletService.splitIncomeRow`).
+  static func received(
+    old: ForeignAmount, typedAmount: Int, appCurrency: String, splitPartsMinor: [Int] = []
+  ) -> Result? {
+    let fxDigits = CurrencyUtils.fractionDigits(for: old.currency)
+    let baseDigits = CurrencyUtils.fractionDigits(for: appCurrency)
+    let parts = splitPartsMinor.filter { $0 > 0 }
+    let share = old.amount - parts.reduce(0, +)
+    guard old.isLocked, typedAmount > 0, share > 0,
       let implied = FxMath.impliedRateMicros(
-        typedAmount: typedAmount, fxAmount: old.amount,
-        fxDigits: CurrencyUtils.fractionDigits(for: old.currency),
-        baseDigits: CurrencyUtils.fractionDigits(for: appCurrency))
+        typedAmount: typedAmount, fxAmount: share, fxDigits: fxDigits, baseDigits: baseDigits)
     else { return nil }
     var updated = old
     updated.rateMicros = implied
     updated.isReceivedAmount = true
-    return Result(foreign: updated, amount: typedAmount)
+    guard !parts.isEmpty else { return Result(foreign: updated, amount: typedAmount) }
+
+    // The legs depend on the row's rate, and the rate on `amount`: settle both (a few rounds at most).
+    var amount = FxConversion.convert(
+      fxAmount: old.amount, currency: old.currency, rateMicros: implied, appCurrency: appCurrency)
+    for _ in 0..<8 {
+      guard let rowRate = FxMath.impliedRateMicros(
+        typedAmount: amount, fxAmount: old.amount, fxDigits: fxDigits, baseDigits: baseDigits)
+      else { return nil }
+      let legs = parts.reduce(0) {
+        $0 + FxConversion.convert(fxAmount: $1, currency: old.currency, rateMicros: rowRate, appCurrency: appCurrency)
+      }
+      let next = typedAmount + legs
+      if next == amount { break }
+      amount = next
+    }
+    return Result(foreign: updated, amount: amount)
   }
 }
 
