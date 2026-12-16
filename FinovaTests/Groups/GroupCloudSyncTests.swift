@@ -734,6 +734,34 @@ final class GroupCloudSyncTests: XCTestCase {
         XCTAssertEqual(b.noticeSpy.addresses.count, count, "removed: nothing more to send")
     }
 
+    /// The add screen's own path: the repository, with the group as the open space.
+    func testARealGroupAddAndDeleteSendAnAlert() throws {
+        a.pushToken = "token-of-ana-phone-000000"
+        b.pushToken = "token-of-bruno-phone-0000"
+        _ = try sharedGroup()
+        try b.sync(g1)
+        try a.sync(g1)
+        try b.sync(g1)
+        a.noticeSpy.sent.removeAll()
+        UIDUserDefaultsManager.shared.currentUserUID = a.account
+        let previous = ActiveSpace.shared
+        defer { ActiveSpace.shared = previous }
+        let phoneDb = a.db
+        let suite = "add-alert-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        ActiveSpace.shared = ActiveSpace(db: phoneDb, defaults: UserDefaults(suiteName: suite)!,
+                                         account: { [account = self.a.account] in account }, isHydrated: { _, _ in true })
+        XCTAssertTrue(ActiveSpace.shared.switchTo(.group(g1)))
+        let id = try TransactionRepository(db: a.db)
+            .insertTransactionAndGetId(TransactionTestFixtures.makeTransactionModel(title: "Pharmacy"))
+        try a.sync(g1)
+        XCTAssertEqual(a.noticeSpy.sent.last?.tokens, ["token-of-bruno-phone-0000"], "add")
+        a.noticeSpy.sent.removeAll()
+        XCTAssertTrue(a.db.runStatement("UPDATE Transactions SET is_deleted = 1 WHERE id = ?;", [id]))
+        try a.sync(g1)
+        XCTAssertEqual(a.noticeSpy.sent.last?.tokens, ["token-of-bruno-phone-0000"], "delete")
+    }
+
     func testAChangeAlertsTheOtherMembersPhonesOnlyWithTheSentence() throws {
         a.pushToken = "token-of-ana-phone-000000"
         b.pushToken = "token-of-bruno-phone-0000"

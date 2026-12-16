@@ -19,6 +19,7 @@ import CryptoKit
 import FirebaseAppCheck
 import FirebaseCore
 import Foundation
+import UIKit
 
 protocol GroupNoticeSending: AnyObject {
     /// This login sent `rows` to the group; `notices` are the sentences about them.
@@ -163,6 +164,28 @@ enum GroupNoticeOutgoing {
     }
 }
 
+/// Keeps the app running until a "tell the other phones" call ends. Without it iOS paused the app
+/// right after the sync run (the user locks the phone after a save), and the alert waited in the
+/// paused app until the next time it opened (Arthur 2026-12-16: "added" came late).
+enum SendHold {
+    /// Takes the background time now; call the result once when the work ends. Tests swap it.
+    static var take: (_ name: String) -> () -> Void = { name in
+        let lock = NSLock()
+        var id = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            let current = lock.withLock { () -> UIBackgroundTaskIdentifier in
+                defer { id = .invalid }
+                return id
+            }
+            if current != .invalid { UIApplication.shared.endBackgroundTask(current) }
+        }
+        // beginBackgroundTask may be called from any thread. Out of time (about 30 s): let go.
+        let begun = UIApplication.shared.beginBackgroundTask(withName: name) { end() }
+        lock.withLock { id = begun }
+        return { end() }
+    }
+}
+
 final class GroupNoticeSender: GroupNoticeSending {
     static let shared = GroupNoticeSender()
 
@@ -278,6 +301,12 @@ final class GroupNoticeSender: GroupNoticeSending {
     /// A callable function over HTTPS with the App Check token and NO sign-in token.
     /// `done(ok, HTTP status)`: status 0 when there was no answer.
     private func call(_ name: String, _ data: [String: Any], done: @escaping (Bool, Int) -> Void) {
+        // Taken before anything async: the sync run that called us lets go right after.
+        let release = SendHold.take("Nituva group alert")
+        let done: (Bool, Int) -> Void = { ok, status in
+            done(ok, status)
+            release()
+        }
         if let transport { return transport(name, data, done) }
         queue.async {
             guard FirebaseApp.app() != nil, let url = self.endpoint(name) else { done(false, 0); return }

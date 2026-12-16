@@ -112,6 +112,30 @@ final class GroupNoticeReportTests: XCTestCase {
     }
 }
 
+/// 2026-12-16: "added" reached the other phone only when the sender opened the app again. The call
+/// that asks for the alert ran after the sync run ended, so iOS paused the app first.
+final class GroupNoticeSendHoldTests: XCTestCase {
+    func testTheAppStaysAwakeUntilTheAlertCallEnds() throws {
+        var held = 0
+        let keep = SendHold.take
+        SendHold.take = { _ in
+            held += 1
+            return { held -= 1 }
+        }
+        defer { SendHold.take = keep }
+        var waiting: [(Bool, Int) -> Void] = []
+        let sender = GroupNoticeSender(defaults: UserDefaults(suiteName: "hold-\(UUID().uuidString)")!,
+                                       transport: { _, _, done in waiting.append(done) })
+        sender.send(groupId: "G1", notices: [GroupActivityNotice(groupId: "G1", memberUid: "a", body: "Ana added Pharmacy",
+                                                                details: [])],
+                    rows: [], noticeKey: Data(repeating: 7, count: 32), tokens: ["token-of-bruno-phone-0000"])
+        XCTAssertEqual(waiting.count, 1)
+        XCTAssertEqual(held, 1, "the call is still out: the app is held awake")
+        waiting.removeFirst()(true, 200)
+        XCTAssertEqual(held, 0, "answered: let go")
+    }
+}
+
 final class GroupNoticePendingDeletesTests: XCTestCase {
     private final class Secrets: OwnerSecrets {
         var saved: [String: String] = [:]

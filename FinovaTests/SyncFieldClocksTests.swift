@@ -194,11 +194,19 @@ final class SyncFieldClocksTests: XCTestCase {
             "DeleteActs": "INSERT INTO DeleteActs (uuid, user_id, rows, made_ms) VALUES ('U-delete_acts', 'u', 12, 1);",
             "FamilyGroupMembers": "INSERT INTO FamilyGroupMembers (uuid, uid, name, role, shared_group_id) VALUES ('U-group_members', 'u', 'Ana', 'owner', 'G');",
         ]
+        // Every saved table starts a sync: add, edit and delete (2026-12-16).
+        var signals = 0
+        DBHelper.onLocalEdit = { helper in if helper === self.db { signals += 1 } }
+        defer { DBHelper.onLocalEdit = nil }
         for table in SyncFieldClocks.tables where table.local != "Transactions" {
             let uuid = "U-\(table.wire)"
+            signals = 0
             XCTAssertTrue(db.runStatement(inserts[table.local]!, []), "insert into \(table.local) failed")
+            XCTAssertGreaterThan(signals, 0, "an add in \(table.local) starts a sync")
             XCTAssertEqual(Array(states(uuid, table: table.wire).keys), ["*"], table.local)
+            signals = 0
             XCTAssertTrue(db.runStatement("UPDATE \(table.local) SET is_deleted = 1 WHERE uuid = ?;", [uuid]))
+            XCTAssertGreaterThan(signals, 0, "a delete in \(table.local) starts a sync")
             XCTAssertNotNil(states(uuid, table: table.wire)["_deleted"], table.local)
         }
     }
