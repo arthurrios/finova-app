@@ -14,11 +14,11 @@ import UIKit
 final class GroupDetailsViewController: UITableViewController {
 
     private enum Section: Int, CaseIterable { case backgroundRefresh, members, settings, cloud, demo, danger }
-    private enum SettingsRow: Int, CaseIterable { case notify, transparent, copyPersonal, mergePersonal }
+    private enum SettingsRow: Int, CaseIterable { case notify, reminders, transparent, copyPersonal, mergePersonal }
 
     /// The rows shown: the starting copy only while the group can take it.
     private var settingsRows: [SettingsRow] {
-        [.notify, .transparent] + (viewModel.canCopyPersonal ? [.copyPersonal] : []) + [.mergePersonal]
+        [.notify, .reminders, .transparent] + (viewModel.canCopyPersonal ? [.copyPersonal] : []) + [.mergePersonal]
     }
 
     private let viewModel: GroupDetailsViewModel
@@ -234,6 +234,10 @@ final class GroupDetailsViewController: UITableViewController {
                 cell.configure(title: "groups.notify.title".localized, detail: "groups.notify.detail".localized,
                                isOn: viewModel.notifyEnabled, image: "bell.badge")
                 cell.onChange = { [weak self] on in self?.viewModel.notifyEnabled = on }
+            case .reminders:
+                cell.configure(title: "groups.reminders.title".localized, detail: "groups.reminders.detail".localized,
+                               isOn: viewModel.remindersEnabled, image: "calendar.badge.clock")
+                cell.onChange = { [weak self] on in self?.viewModel.remindersEnabled = on }
             case .transparent:
                 let available = GroupDetailsViewModel.transparentModeAvailable
                 cell.configure(title: "groups.transparent.title".localized,

@@ -236,9 +236,21 @@ final class GroupDetailsViewModel {
 
     // MARK: Switches
 
+    /// "Member alerts", this phone only: off also takes this phone's push address out of the group
+    /// at the next run (started now), so the other phones stop sending to it.
     var notifyEnabled: Bool {
         get { GroupActivityNotifier.isEnabled(groupId: groupId, account: account, defaults: defaults) }
-        set { GroupActivityNotifier.setEnabled(newValue, groupId: groupId, account: account, defaults: defaults) }
+        set {
+            GroupActivityNotifier.setEnabled(newValue, groupId: groupId, account: account, defaults: defaults)
+            SyncController.shared.requestSync(reason: "member alerts switch", delay: 0)
+        }
+    }
+
+    /// "Reminders" of this group, synced per login (`SpaceReminders`): off removes the group's
+    /// reminders at once, on brings them back at once.
+    var remindersEnabled: Bool {
+        get { !SpaceReminders.isOff(groupId: groupId, uid: account, db: db) }
+        set { SpaceReminders.setOff(!newValue, groupId: groupId, uid: account, db: db) }
     }
 
     /// Transparent Mode is the member's own switch (default OFF). The publish copy is not built

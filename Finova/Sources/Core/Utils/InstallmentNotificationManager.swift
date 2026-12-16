@@ -26,6 +26,9 @@ final class InstallmentNotificationManager {
   /// Groups installments by month and schedules one consolidated notification per month.
   func scheduleNotifications(for installments: [TransactionModel]) {
     guard NotificationPreferencesManager.shared.shouldShowNotification(type: .transaction) else { return }
+    // Deleted, settled early, or in a space whose reminders are off (`ReminderEligibility`).
+    let allowed = ReminderEligibility.eligible(installments.compactMap(\.data.id))
+    let installments = installments.filter { $0.data.id.map(allowed.contains) ?? false }
 
     var installmentsByMonth: [String: [TransactionModel]] = [:]
 
@@ -42,28 +45,19 @@ final class InstallmentNotificationManager {
 
   /// Fetches fresh installment data from DB and reschedules notifications for a parent transaction.
   func rescheduleNotifications(parentTransactionId: Int) {
-    cancelNotifications(forParent: parentTransactionId)
-
+    // One month's reminder covers EVERY series of every allowed space in that month (2026-12-16):
+    // built from one series only, it showed just the last series scheduled.
     let repo = TransactionRepository()
-    let children = repo.fetchInstallmentTransactions(parentId: parentTransactionId)
+    let months = Set(repo.fetchInstallmentTransactions(parentId: parentTransactionId).map { monthKey(for: $0.date) })
+    guard !months.isEmpty else { return }
+    let all = ReminderRebuild.seriesParts(ReminderEligibility.transactions()).installments
+      .filter { months.contains(monthKey(for: $0.date)) }
+    cancelNotifications(forMonthKeys: months)
+    scheduleNotifications(for: all.map(MonthlyNotificationManager.notificationModel))
+  }
 
-    let models = children.map { tx in
-      TransactionModel(
-        id: tx.id,
-        title: tx.title,
-        category: tx.category.key,
-        amount: tx.amount,
-        type: String(describing: tx.type),
-        dateTimestamp: tx.dateTimestamp,
-        budgetMonthDate: tx.budgetMonthDate,
-        parentTransactionId: tx.parentTransactionId,
-        originalAmount: tx.originalAmount,
-        installmentNumber: tx.installmentNumber,
-        totalInstallments: tx.totalInstallments
-      )
-    }
-
-    scheduleNotifications(for: models)
+  private func monthKey(for date: Date) -> String {
+    "\(calendar.component(.year, from: date))-\(calendar.component(.month, from: date))"
   }
 
   // MARK: - Cancel
@@ -88,6 +82,14 @@ final class InstallmentNotificationManager {
     if !identifiers.isEmpty {
       notificationCenter.removePendingNotificationRequests(withIdentifiers: identifiers)
     }
+  }
+
+  /// Cancels the month-key pairs of many months in ONE call (one call blocks; never loop it).
+  func cancelNotifications(forMonthKeys monthKeys: Set<String>) {
+    guard !monthKeys.isEmpty else { return }
+    notificationCenter.removePendingNotificationRequests(
+      withIdentifiers: monthKeys.sorted().flatMap { ["installment_month_\($0)", "installment_reminder_\($0)"] }
+    )
   }
 
   /// Cancels a single month-key notification pair.

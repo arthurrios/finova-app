@@ -70,6 +70,7 @@ protocol SyncLocalStore: AnyObject {
     func commit(_ writes: [SyncRowWrite], pullToken: String, firstPullDone: Bool) throws
     /// One change per row that has fields not sent yet.
     func dirtyChanges() -> [SyncChange]
+    func unsentFields(_ key: SyncRowKey) -> Set<String>?
     /// The cloud has these changes. Clears a field's dirty mark only if its clock did not change since.
     func markSent(_ changes: [SyncChange]) throws
     func takeBackup(reason: String) throws
@@ -90,6 +91,9 @@ protocol SyncLocalStore: AnyObject {
 }
 
 extension SyncLocalStore {
+    /// The fields of one row this store's cloud does not hold yet ("*" = the whole row is new to
+    /// it). Nil when the store can not tell. Read BEFORE a push: `dirtyChanges` sends whole rows.
+    func unsentFields(_ key: SyncRowKey) -> Set<String>? { nil }
     var anyPlacePulled: Bool { firstPullDone }
     var joinChoice: SyncJoinChoice? { nil }
     func setJoinChoice(_ choice: SyncJoinChoice?) throws {}

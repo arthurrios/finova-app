@@ -570,6 +570,8 @@
     <string name="notif_settings_push">Push Notifications</string>
     <string name="notif_settings_all_title">Disable All</string>
     <string name="notif_settings_all_description">Turn off all notifications from Nituva</string>
+    <string name="notif_settings_reminders_title">Reminders</string>
+    <string name="notif_settings_reminders_description">Your bills, on all your phones</string>
     <string name="notif_settings_transactions_title">Transaction Reminders</string>
     <string name="notif_settings_transactions_description">Reminders for upcoming transactions (credits and debits)</string>
     <string name="notif_settings_negative_title">Negative Balance Warning</string>

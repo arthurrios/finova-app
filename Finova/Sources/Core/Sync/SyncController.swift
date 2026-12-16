@@ -1379,14 +1379,17 @@ final class SyncController {
     private func afterApply(_ changed: Set<SyncRowKey>, db: DBHelper) {
         TransactionRepository.invalidateCache()
         let txUuids = changed.filter { $0.table == "transactions" }.map(\.id)
-        let ids = txUuids.compactMap {
-            db.queryRows("SELECT id FROM Transactions WHERE uuid = ? AND is_deleted = 0;", [$0]).first?["id"] as? Int
-        }
         let tables = Set(changed.map(\.table))
         DispatchQueue.main.async { [weak self] in
             self?.applyingUntil = Date().addingTimeInterval(2)
-            let repo = TransactionRepository(db: db)
-            for id in ids { repo.reconcileNotifications(forLocalId: id) }
+            // Live rows and deleted ones: a row deleted on another device loses its reminder too.
+            SyncNotificationPlan.apply(uuids: txUuids, db: db)
+            if tables.contains("settings") {
+                // A reminder switch may have changed on another phone (`SpaceReminders`).
+                ReminderRebuild.run(db: db)
+            } else if !txUuids.isEmpty {
+                ReminderSweep.run(db: db)
+            }
             if !txUuids.isEmpty { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }
             if tables.contains("budgets") { NotificationCenter.default.post(name: .budgetDataChanged, object: nil) }
             if tables.contains("credit_cards") || tables.contains("credit_card_statements") {

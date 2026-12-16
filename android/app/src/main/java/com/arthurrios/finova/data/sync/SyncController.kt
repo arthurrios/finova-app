@@ -114,6 +114,23 @@ class SyncController(private val context: Context, private val container: AppCon
         }
     }
 
+    /**
+     * The morning reminder job: one run (with a time limit) BEFORE the reminders are planned, so a
+     * transaction deleted or edited on another device since the app was last opened does not send a
+     * reminder from the old copy. Without sync, or offline, it returns at once. Background thread.
+     */
+    fun pullBeforeReminders(timeoutMillis: Long, isStopped: () -> Boolean) {
+        if (syncAccount() == null || !auth.isConnected) return
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        runCatching {
+            runOnce(
+                reason = "reminders", confirmDeletes = false,
+                shouldStop = { isStopped() || System.currentTimeMillis() > deadline },
+                foreground = {},
+            )
+        }.onFailure { Log.w(TAG, "Sync before reminders failed", it) }
+    }
+
     /** Asks for a run (it waits for the one going on, if any). */
     fun requestSync(reason: String, confirmDeletes: Boolean = false) {
         if (syncAccount() == null || !auth.isConnected) return
@@ -231,7 +248,11 @@ class SyncController(private val context: Context, private val container: AppCon
                 refreshPlusRecord(cloud)
                 val clock = HybridLogicalClockGenerator(device)
                 store.currentLocalClock()?.let(clock::observe)
-                val session = SyncSession(store, cloud, clock)
+                // Each applied page: reminders in the shade for rows that arrived deleted or edited go.
+                val session = SyncSession(store, cloud, clock, onApplied = {
+                    runCatching { runBlocking { container.reminderSweep.run() } }
+                        .onFailure { Log.w(TAG, "Reminder sweep after sync failed", it) }
+                })
                 session.onProgress = { progress ->
                     if (!session.receivingOwnUploads) {
                         _status.update { it.copy(progress = progress) }

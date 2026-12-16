@@ -695,7 +695,11 @@ fun FinovaNavHost(
             )
         }
         composable(Routes.NOTIFICATION_SETTINGS) {
-            com.arthurrios.finova.ui.notifications.NotificationSettingsScreen(appContext.appContainer.notificationSettings, onBack = { navController.popBackStack() })
+            com.arthurrios.finova.ui.notifications.NotificationSettingsScreen(
+                appContext.appContainer.notificationSettings,
+                reminders = androidx.compose.runtime.remember { com.arthurrios.finova.notifications.PersonalRemindersSwitch(appContext.appContainer) },
+                onBack = { navController.popBackStack() },
+            )
         }
         composable(Routes.NOTIFICATIONS) {
             com.arthurrios.finova.ui.notifications.NotificationHistoryScreen(

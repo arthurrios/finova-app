@@ -183,6 +183,11 @@ class AppContainer(private val context: Context) {
 
     val notificationSettings = com.arthurrios.finova.notifications.NotificationSettingsStore(context)
 
+    /** Drops or rewrites a reminder in the shade whose transaction was deleted or changed (any path). */
+    val reminderSweep: com.arthurrios.finova.notifications.ReminderSweep by lazy {
+        com.arthurrios.finova.notifications.ReminderSweep(context, this)
+    }
+
     /** The guides. One for the app, so a guide survives moving between screens. */
     val coachMarks: com.arthurrios.finova.ui.coachmarks.CoachMarkCenter by lazy {
         com.arthurrios.finova.ui.coachmarks.CoachMarkCenter(

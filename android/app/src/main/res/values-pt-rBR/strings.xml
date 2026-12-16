@@ -565,6 +565,8 @@
     <string name="notif_settings_push">Notificações Push</string>
     <string name="notif_settings_all_title">Desativar Todas</string>
     <string name="notif_settings_all_description">Desativar todas as notificações do Nituva</string>
+    <string name="notif_settings_reminders_title">Lembretes</string>
+    <string name="notif_settings_reminders_description">Suas contas, em todos os seus celulares</string>
     <string name="notif_settings_transactions_title">Lembretes de Transações</string>
     <string name="notif_settings_transactions_description">Lembretes de transações agendadas (créditos e débitos)</string>
     <string name="notif_settings_negative_title">Aviso de Saldo Negativo</string>

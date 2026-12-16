@@ -21,7 +21,7 @@ class DBHelper {
     static let shared = DBHelper()
 
     private var db: OpaquePointer?
-    private var isInitialized = false
+    private(set) var isInitialized = false
     /// Why the last open failed (nil when it worked).
     private(set) var initializationError: Error?
 

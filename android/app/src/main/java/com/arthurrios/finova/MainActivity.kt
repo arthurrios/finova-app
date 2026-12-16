@@ -94,6 +94,15 @@ class MainActivity : FragmentActivity() {
         // Google Drive sync: a run each time the app comes to the front, once the user is past the
         // login screen (SyncController.onUnlocked).
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { restoreJob?.join(); appContainer.sync.onAppForeground() }
+        // Reminders already in the shade: drop the ones whose transaction is gone or changed (a delete
+        // on another device, a restore, an edit while the app was closed), then watch local writes.
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            restoreJob?.join()
+            runCatching {
+                appContainer.reminderSweep.watchCurrentAccount()
+                appContainer.reminderSweep.run()
+            }.onFailure { android.util.Log.w("NituvaReminders", "Reminder sweep at start failed", it) }
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {

@@ -23,6 +23,22 @@ final class NotificationPreferencesManager {
 
   private init() {}
 
+  /// Runs when a switch turns reminders back on: all of them are scheduled again at once
+  /// (2026-12-16; before, nothing came back until the next month's first launch). Tests swap it.
+  static var remindersBackOn: () -> Void = { ReminderRebuild.run() }
+  /// The app-update push topic. Tests swap it (no Firebase Messaging there).
+  static var appUpdatesTopic: (_ subscribe: Bool) -> Void = { subscribe in
+    if subscribe {
+      Messaging.messaging().subscribe(toTopic: "app_updates") { error in
+        if let error { logError("Failed to subscribe to app_updates: \(error.localizedDescription)") }
+      }
+    } else {
+      Messaging.messaging().unsubscribe(fromTopic: "app_updates") { error in
+        if let error { logError("Failed to unsubscribe from app_updates: \(error.localizedDescription)") }
+      }
+    }
+  }
+
   // MARK: - All Notifications
 
   /// Whether all notifications are disabled by the user
@@ -40,6 +56,8 @@ final class NotificationPreferencesManager {
         if appUpdateNotificationsEnabled {
           subscribeToAppUpdatesTopic()
         }
+        // Back on: the reminders come back at once, not at the next month's first launch.
+        Self.remindersBackOn()
       }
     }
   }
@@ -60,6 +78,8 @@ final class NotificationPreferencesManager {
       UserDefaults.standard.set(newValue, forKey: transactionNotificationsKey)
       if !newValue {
         removeTransactionNotifications()
+      } else {
+        Self.remindersBackOn()  // back on: at once
       }
     }
   }
@@ -148,25 +168,9 @@ final class NotificationPreferencesManager {
 
   // MARK: - Push Notification Topics
 
-  private func subscribeToAppUpdatesTopic() {
-    Messaging.messaging().subscribe(toTopic: "app_updates") { error in
-      if let error = error {
-        logError("Failed to subscribe to app_updates: \(error.localizedDescription)")
-      } else {
-        logInfo("Subscribed to app_updates topic")
-      }
-    }
-  }
+  private func subscribeToAppUpdatesTopic() { Self.appUpdatesTopic(true) }
 
-  private func unsubscribeFromAppUpdatesTopic() {
-    Messaging.messaging().unsubscribe(fromTopic: "app_updates") { error in
-      if let error = error {
-        logError("Failed to unsubscribe from app_updates: \(error.localizedDescription)")
-      } else {
-        logInfo("Unsubscribed from app_updates topic")
-      }
-    }
-  }
+  private func unsubscribeFromAppUpdatesTopic() { Self.appUpdatesTopic(false) }
 
   private func unsubscribeFromAllTopics() {
     unsubscribeFromAppUpdatesTopic()

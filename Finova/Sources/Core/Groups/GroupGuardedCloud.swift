@@ -56,6 +56,9 @@ final class GroupGuardedCloud: SyncCloud {
     private(set) var needsRepull = false
     /// Everything this phone sent in this controller run (encrypted notices, `GroupNoticeOutgoing`).
     private(set) var sent: [SyncChange] = []
+    /// For each sent row, the fields that were new to the cloud (read just before the push: a push
+    /// carries the whole row). `GroupNoticeOutgoing` tells added, edited and deleted from them.
+    private(set) var sentFields: [SyncRowKey: Set<String>] = [:]
 
     init(inner: SyncCloud, groupId: String, me: String, myCloudId: String?, zoneOwnerCloudId: String?,
          store: SyncLocalStore, clock: HybridLogicalClockGenerator? = nil,
@@ -78,6 +81,10 @@ final class GroupGuardedCloud: SyncCloud {
     func push(_ changes: [SyncChange], from device: String) throws {
         let viewOnly = loadGroup()?.activeMember(me).map(GroupCloudKitService.isViewOnly) ?? false
         let outgoing = viewOnly ? Self.withoutOwnAddress(changes, groupId: groupId, me: me, device: device) : changes
+        for change in outgoing {
+            let key = SyncRowKey(table: change.table, id: change.id)
+            if let fields = store.unsentFields(key) { sentFields[key, default: []].formUnion(fields) }
+        }
         if !outgoing.isEmpty { try inner.push(outgoing, from: device) }
         sent.append(contentsOf: outgoing)
     }
