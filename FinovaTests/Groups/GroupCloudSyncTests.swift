@@ -773,6 +773,13 @@ final class GroupCloudSyncTests: XCTestCase {
         XCTAssertTrue(a.db.runStatement("UPDATE Transactions SET is_deleted = 1 WHERE id = ?;", [id]))
         try a.sync(g1)
         XCTAssertEqual(a.noticeSpy.sent.last?.tokens, ["token-of-bruno-phone-0000"], "delete")
+        // What the other phone's extension shows: the box opens with real text, not the generic one.
+        let sent = try XCTUnwrap(a.noticeSpy.sent.last)
+        let key = Data(repeating: 7, count: 32)
+        let content = try XCTUnwrap(GroupNoticeOutgoing.contents(groupId: g1, notices: sent.notices, rows: sent.rows).first)
+        let opened = try GroupNoticeBox.open(try GroupNoticeBox.seal(content, noticeKey: key), noticeKey: key)
+        XCTAssertNil(opened.a)
+        XCTAssertTrue(opened.b.contains("Pharmacy"), "delete notice body: \(opened.b)")
     }
 
     /// Arthur 2026-12-16: "this is the 5th change, it triggered 5 times". Each change is told once;
