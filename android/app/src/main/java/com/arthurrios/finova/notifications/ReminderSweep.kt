@@ -40,8 +40,9 @@ class ReminderSweep(private val context: Context, private val container: AppCont
         val cards = repo.allCards.first()
         val offset = repo.balanceOffset.first()
         val prefs = container.notificationSettings.preferences.value
+        val remindersOff = personalRemindersOff(container)
         notifier.reconcile(container.settings.currencyCode) { day ->
-            NotificationPlanner.plan(day, rows, statements, cards, offset, prefs, forSweep = true)
+            NotificationPlanner.plan(day, rows, statements, cards, offset, prefs, forSweep = true, personalRemindersOff = remindersOff)
         }.also { if (it > 0) Log.i(TAG, "Reminder sweep fixed $it reminder(s)") }
     }
 
@@ -73,6 +74,14 @@ class ReminderSweep(private val context: Context, private val container: AppCont
     }
 
     companion object {
+        /**
+         * The login's synced personal "Reminders" switch (SyncedSettings). The morning send and this
+         * sweep both read it here, so they apply the same rule. Unreadable → on (iOS default).
+         */
+        fun personalRemindersOff(container: AppContainer): Boolean = runCatching {
+            com.arthurrios.finova.data.sync.SyncedSettings.personalRemindersOff(container.currentDatabase().openHelper.readableDatabase)
+        }.getOrDefault(false)
+
         private const val TAG = "NituvaReminders"
         private const val DEBOUNCE_MILLIS = 1_500L
         /** What a reminder's text and day come from. */

@@ -122,4 +122,16 @@ class ReminderReconcilerTest {
         assertTrue(ReminderReconciler.fixes(emptyList()) { calls++; emptyList() }.isEmpty())
         assertEquals(0, calls)
     }
+
+    @Test fun switchingPersonalRemindersOffRemovesTheShownOnes() {
+        val rows = listOf(tx(1), tx(2))
+        val posted = sentThisMorning(rows)
+        val off: (LocalDate) -> List<RenderedReminder> = { day ->
+            NotificationPlanner.plan(day, rows, emptyList(), listOf(card), 10_000_000, NotificationPreferences(), forSweep = true, personalRemindersOff = true).map(::render)
+        }
+        val fixes = ReminderReconciler.fixes(posted, off)
+        assertEquals(posted.map { ReminderFix.Cancel(it.key) }, fixes)
+        // Switched on again: the sweep leaves them alone (it never disagrees with the morning send).
+        assertTrue(ReminderReconciler.fixes(posted, planner(rows)).isEmpty())
+    }
 }

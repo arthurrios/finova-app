@@ -93,12 +93,19 @@ object NotificationPlanner {
          * deleting one installment updates the count instead of dropping the whole month's reminder.
          */
         forSweep: Boolean = false,
+        /**
+         * The synced personal "Reminders" switch is off (iOS `SpaceReminders`, "remindersOff.personal"):
+         * no transaction, installment or repeating reminder. Card statements and the balance warning
+         * are not transaction reminders and still go, as on iOS. The sweep passes the same value, so
+         * the two never disagree.
+         */
+        personalRemindersOff: Boolean = false,
     ): List<PlannedNotification> {
         if (prefs.allDisabled) return emptyList()
         val stored = rows.filter { !it.isCreditCardStatement && FinanceRepository.isListed(it) }
         val planned = mutableListOf<PlannedNotification>()
 
-        if (prefs.transactions) {
+        if (prefs.transactions && !personalRemindersOff) {
             // One per transaction on its day (iOS "Upcoming debit/credit" at 8 AM).
             stored.filter { it.date == today && !it.isSettledEarly }.sortedBy { it.id }.forEach {
                 planned += PlannedNotification.TransactionDue("transaction_${it.id}_$today", it.title, it.amount, it.type, it.id)
@@ -107,7 +114,7 @@ object NotificationPlanner {
 
         // One reminder per month per series kind, on the day of that month's first row, with the
         // month's count and total. iOS sends these whatever the transaction switch says.
-        for (kind in listOf(SeriesKind.Installments, SeriesKind.Recurring)) {
+        for (kind in if (personalRemindersOff) emptyList() else listOf(SeriesKind.Installments, SeriesKind.Recurring)) {
             val month = YearMonth.from(today)
             val inMonth = stored.filter { SeriesRules.kindOf(it) == kind && YearMonth.from(it.date) == month && !it.isSettledEarly }
             val first = inMonth.minWithOrNull(compareBy<Transaction> { it.date }.thenBy { it.id })

@@ -35,6 +35,29 @@ class NotificationSettingsStore(context: Context) {
     )
 }
 
+/**
+ * The login's personal "Reminders" switch (iOS `SpaceReminders.setOff`). Unlike the switches above it
+ * is not device-wide: it lives in the synced settings table, so every phone of the login (iPhone
+ * included) follows it. Off removes the transaction reminders showing now; on needs nothing more,
+ * because Android plans each morning from the data (no schedule to rebuild).
+ */
+class PersonalRemindersSwitch(private val container: com.arthurrios.finova.AppContainer) {
+    suspend fun isOff(): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        ReminderSweep.personalRemindersOff(container)
+    }
+
+    suspend fun setOff(off: Boolean) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val db = container.currentDatabase()
+            db.runInTransaction {
+                com.arthurrios.finova.data.sync.SyncedSettings.recordPersonalRemindersOff(db.openHelper.writableDatabase, off)
+            }
+        }.onFailure { android.util.Log.w("NituvaReminders", "Reminder switch not saved", it) }
+        runCatching { container.reminderSweep.run() }
+        container.sync.requestSync("reminder switch")
+    }
+}
+
 data class NotificationHistoryItem(
     val id: String,
     val title: String,

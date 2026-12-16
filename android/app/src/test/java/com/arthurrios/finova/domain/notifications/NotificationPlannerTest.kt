@@ -78,4 +78,32 @@ class NotificationPlannerTest {
         // Negative in three days: not yet.
         assertTrue(plan(listOf(tx(1, today.plusDays(3), 2_000_000)), offset = 1_000_000).none { it is PlannedNotification.NegativeBalanceTomorrow })
     }
+
+    // ---- The synced personal "Reminders" switch (iOS SpaceReminders "remindersOff.personal")
+
+    private val switchRows get() = listOf(
+        tx(1, today),
+        tx(10, today, 5_000) { it.copy(hasInstallments = true, parentTransactionId = 9, installmentNumber = 2, totalInstallments = 4) },
+    )
+
+    @Test fun personalRemindersOffSkipsEveryTransactionReminder() {
+        val planned = NotificationPlanner.plan(today, switchRows, emptyList(), emptyList(), 1_000_000, NotificationPreferences(), personalRemindersOff = true)
+        assertTrue(planned.none { it is PlannedNotification.TransactionDue || it is PlannedNotification.SeriesMonth })
+        // The sweep's view of the month agrees.
+        assertTrue(NotificationPlanner.plan(today, switchRows, emptyList(), emptyList(), 1_000_000, NotificationPreferences(), forSweep = true, personalRemindersOff = true).isEmpty())
+    }
+
+    @Test fun personalRemindersOnAgainBringsThemBack() {
+        val planned = NotificationPlanner.plan(today, switchRows, emptyList(), emptyList(), 1_000_000, NotificationPreferences(), personalRemindersOff = false)
+        assertEquals(listOf("transaction_1_$today", "transaction_10_$today"), planned.filterIsInstance<PlannedNotification.TransactionDue>().map { it.id })
+        assertEquals(1, planned.filterIsInstance<PlannedNotification.SeriesMonth>().size)
+    }
+
+    @Test fun aRowPaidEarlyGetsNoReminder() {
+        val rows = listOf(
+            tx(1, today) { it.copy(settledByTransactionId = 99) },
+            tx(10, today, 5_000) { it.copy(hasInstallments = true, parentTransactionId = 9, installmentNumber = 2, totalInstallments = 4, settledByTransactionId = 99) },
+        )
+        assertTrue(plan(rows).none { it is PlannedNotification.TransactionDue || it is PlannedNotification.SeriesMonth })
+    }
 }
