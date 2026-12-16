@@ -500,13 +500,13 @@ final class SyncController {
         queue.async { [weak self] in
             guard let self, self.isEnabled || self.groupsRunAlone else { return }
             guard self.loginGate.allows(reason: reason) else { return }
-            // The screen may hold old data until this run ends: say so (`SyncUpdatingPill`).
-            if Self.opensTheApp(reason) { self.postUpdating(true) }
+            // New data found by this run is told on screen (`SyncUpdatedPill`).
+            if Self.opensTheApp(reason) { self.openNotTold = true }
             self.pendingRun?.cancel()
             let item = DispatchWorkItem { [weak self] in
                 self?.pendingReason = nil
                 self?.runNow(reason: reason)
-                self?.postUpdating(false)
+                self?.openNotTold = false
             }
             self.pendingRun = item
             self.pendingReason = reason
@@ -517,10 +517,19 @@ final class SyncController {
     /// Runs asked because the user just opened the app.
     static func opensTheApp(_ reason: String) -> Bool { reason == "foreground" || reason == "past login" }
 
-    private func postUpdating(_ updating: Bool) {
-        DispatchQueue.main.async {
-            NotificationCenter.default.post(name: .syncUpdatingChanged, object: nil, userInfo: ["updating": updating])
-        }
+    /// Whether these pulled rows change something the person can see. A member row alone (a push
+    /// address, a permission) is not new money data.
+    static func showsAsUpdate(_ changed: Set<SyncRowKey>) -> Bool {
+        changed.contains { $0.table != GroupWire.membersTable }
+    }
+
+    /// Set from an app open until that run told about new data, or ended. Sync queue only.
+    private var openNotTold = false
+
+    private func tellUpdated(_ changed: Set<SyncRowKey>) {
+        guard openNotTold, Self.showsAsUpdate(changed) else { return }
+        openNotTold = false
+        DispatchQueue.main.async { NotificationCenter.default.post(name: .syncDataUpdated, object: nil) }
     }
 
     /// Push diagnostics for the `runs` log (2026-12-11: a change took a 30 s check to arrive, and
@@ -641,14 +650,15 @@ final class SyncController {
     /// personal ledger or the other groups.
     private func runShownGroupFirst(reason: String, account: String) {
         guard Self.opensTheApp(reason), let groupId = ActiveSpace.shared.groupId else { return }
-        GroupSyncController.shared.runShownGroup(groupId: groupId, account: account)
+        tellUpdated(GroupSyncController.shared.runShownGroup(groupId: groupId, account: account))
     }
 
     private func runGroupsAlone(reason: String) {
         guard groupsRunAlone, sessionOpen || mayRunWithoutScreen, let account = syncAccount() else { return }
         let runner = backgroundRunner
         runShownGroupFirst(reason: reason, account: account)
-        GroupSyncController.shared.runAll(account: account, shouldStop: { runner.shouldStop })
+        let reports = GroupSyncController.shared.runAll(account: account, shouldStop: { runner.shouldStop })
+        reports.values.forEach { tellUpdated($0.changed) }
         lastOutcome.workLeft = GroupSyncController.shared.hasUnsentChanges(account: account)
     }
 
@@ -768,13 +778,19 @@ final class SyncController {
                                   multi: targets.count > 1, confirmDeletes: confirmDeletes, toast: passToast,
                                   pullOnly: modes[place] == .restoreOnly)
             results.append((place, result.status, result.error))
-            if let report = result.report { lastReports.append(report) }
+            if let report = result.report {
+                lastReports.append(report)
+                tellUpdated(report.changed)
+            }
             // Google Drive can not push: the relay wakes this login's other phones.
             if place == .drive, (result.report?.pushedChanges ?? 0) > 0 { GroupSyncController.shared.relay.accountChanged() }
             if result.status == .accountDeleted { break }
         }
         // Family groups: each group zone syncs as its own space, after the personal pass.
-        if !skippedByStop { GroupSyncController.shared.runAll(account: account, shouldStop: { runner.shouldStop }) }
+        if !skippedByStop {
+            let reports = GroupSyncController.shared.runAll(account: account, shouldStop: { runner.shouldStop })
+            reports.values.forEach { tellUpdated($0.changed) }
+        }
         registerWakeRelay(account: account, personalDrive: runList.contains(.drive))
         lastReport = lastReports.last
         if let combined = Self.combine(lastReports) { lastReport = combined }
@@ -1989,8 +2005,8 @@ import Foundation
 extension Notification.Name {
     /// A cloud's sync state changed (connected, synced, failed). Posted on the main thread.
     static let syncStatusChanged = Notification.Name("syncStatusChanged")
-    /// userInfo "updating": a run asked on app open started or ended.
-    static let syncUpdatingChanged = Notification.Name("syncUpdatingChanged")
+    /// The run asked on app open brought new data to this phone.
+    static let syncDataUpdated = Notification.Name("syncDataUpdated")
     /// A device with its own data joins a space that has data: ask "use the cloud's data or add
     /// this device's?". userInfo["place"] is the SyncPlace raw value. Posted on the main thread.
     static let syncJoinChoiceNeeded = Notification.Name("syncJoinChoiceNeeded")

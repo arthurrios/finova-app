@@ -1,19 +1,19 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "sync.updating": {
+    "sync.updated": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Updating…"
+            "value": "Updated"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atualizando…"
+            "value": "Atualizado"
           }
         }
       }

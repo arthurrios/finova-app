@@ -744,8 +744,11 @@ final class GroupCloudSyncTests: XCTestCase {
         try a.sync(g1)
         XCTAssertEqual(b.title(shared.groceries), "Groceries")
         UIDUserDefaultsManager.shared.currentUserUID = b.account
-        b.controller.runShownGroup(groupId: g1, account: b.account)
+        let changed = b.controller.runShownGroup(groupId: g1, account: b.account)
         XCTAssertEqual(b.title(shared.groceries), "Market")
+        XCTAssertTrue(SyncController.showsAsUpdate(changed), "new data is told")
+        XCTAssertFalse(SyncController.showsAsUpdate(b.controller.runShownGroup(groupId: g1, account: b.account)),
+                       "nothing new, nothing told")
     }
 
     func testARealGroupAddAndDeleteSendAnAlert() throws {
