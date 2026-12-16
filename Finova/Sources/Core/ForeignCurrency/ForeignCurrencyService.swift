@@ -370,7 +370,7 @@ final class ForeignCurrencyService {
     let rows: [FxRowPlanner.Row] = await MainActor.run {
       guard !isRunning else { return [] }
       isRunning = true
-      repairReceivedOnSplitsOnce()
+      repairReceivedOnSplits()
       return pendingRows()
     }
     guard !rows.isEmpty else {
@@ -500,13 +500,13 @@ final class ForeignCurrencyService {
     }
   }
 
-  /// Runs `FxEditPlanner.repairReceivedOnSplit` once per device and account (rows from TestFlight
-  /// ≤ 58). Same rule as the pass: amounts are written only in the account's own currency.
+  /// Runs `FxEditPlanner.repairReceivedOnSplit` on every pass (rows from TestFlight ≤ 58). It is
+  /// safe to repeat: a repaired row's rate is near the entry rate, so it is left alone. Every pass,
+  /// not once: a row or its split may arrive by sync after the first pass. Same rule as the pass:
+  /// amounts are written only in the account's own currency.
   @MainActor
-  private func repairReceivedOnSplitsOnce() {
+  private func repairReceivedOnSplits() {
     let uid = UIDUserDefaultsManager.shared.currentUserUID
-    let key = "fxReceivedSplitRepairV1.\(uid ?? "local")"
-    guard !UserDefaults.standard.bool(forKey: key) else { return }
     let app = appCurrency
     guard SyncedSettings.allowsAutomaticConversion(appCurrency: app, uid: uid, db: db) else { return }
     let wallets = WalletService.shared
@@ -523,7 +523,6 @@ final class ForeignCurrencyService {
       else { continue }
       repaired.append(id)
     }
-    UserDefaults.standard.set(true, forKey: key)
     guard !repaired.isEmpty else { return }
     logInfo("[FX] Repaired the amount received on \(repaired.count) split income(s)")
     TransactionRepository.invalidateCache()
