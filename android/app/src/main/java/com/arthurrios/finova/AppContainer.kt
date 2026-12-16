@@ -50,6 +50,7 @@ class AppContainer(private val context: Context) {
             appCurrencyCode = { settings.currencyCode },
         ).also { service ->
             service.afterRowsWritten = { ids -> wallets.resyncSplits(ids, service::cachedLatestMicros) }
+            service.splitPartsOf = { id -> wallets.splitParts(id).map { it.sourceMinor } }
         }
     }
 

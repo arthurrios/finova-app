@@ -221,12 +221,56 @@ object FxEditPlanner {
      * "Enter amount received": allowed only after the lock. Stores the implied rate; the badge then
      * compares the entry rate with it, so it includes the bank's spread, IOF and fees.
      */
-    fun received(old: ForeignAmount, typedAmount: Long, appCurrency: String): Result? {
-        if (!old.isLocked || typedAmount <= 0) return null
-        val implied = FxMath.impliedRateMicros(
-            typedAmount, old.amount, FxCurrency.digits(old.currency), FxCurrency.digits(appCurrency),
-        ) ?: return null
-        return Result(old.copy(rateMicros = implied, isReceivedAmount = true), typedAmount)
+    /**
+     * [splitPartsMinor]: the income's parts sent to wallets, in the income's currency. With parts, the
+     * typed amount is what arrived for the share that STAYED in the main account (the only money the
+     * bank converted), never for the whole income. The foreign amount and the parts stay as they are.
+     * The whole row is priced at the share's implied rate, and `amount` is chosen so that
+     * `amount − the parts' main legs` is exactly the typed amount (the legs are priced from
+     * `amount / foreign amount`, see `WalletService.splitIncome`). Port of iOS `received`.
+     */
+    fun received(
+        old: ForeignAmount, typedAmount: Long, appCurrency: String, splitPartsMinor: List<Long> = emptyList(),
+    ): Result? {
+        val fxDigits = FxCurrency.digits(old.currency)
+        val baseDigits = FxCurrency.digits(appCurrency)
+        val parts = splitPartsMinor.filter { it > 0 }
+        val share = old.amount - parts.sum()
+        if (!old.isLocked || typedAmount <= 0 || share <= 0) return null
+        val implied = FxMath.impliedRateMicros(typedAmount, share, fxDigits, baseDigits) ?: return null
+        val updated = old.copy(rateMicros = implied, isReceivedAmount = true)
+        if (parts.isEmpty()) return Result(updated, typedAmount)
+
+        // The legs depend on the row's rate, and the rate on `amount`: settle both (a few rounds at most).
+        var amount = FxConversion.convert(old.amount, old.currency, implied, appCurrency)
+        repeat(8) {
+            val rowRate = FxMath.impliedRateMicros(amount, old.amount, fxDigits, baseDigits) ?: return null
+            val next = typedAmount + parts.sumOf { FxConversion.convert(it, old.currency, rowRate, appCurrency) }
+            if (next == amount) return Result(updated, amount)
+            amount = next
+        }
+        return Result(updated, amount)
+    }
+
+    /**
+     * Repair for 2.0 tester builds: "Enter amount received" on a split income divided the typed
+     * amount by the WHOLE foreign amount, so the row holds `amount` = the typed amount and
+     * `rateMicros` = typed / whole. Such a row is read again as the share's amount received. A
+     * repaired row looks the same in the numbers, so the rate decides: a wrong row's rate is near
+     * `entry × share / whole`, a right one near the entry rate. Port of iOS `repairReceivedOnSplit`.
+     */
+    fun repairReceivedOnSplit(foreign: ForeignAmount, amount: Long, splitPartsMinor: List<Long>, appCurrency: String): Result? {
+        val parts = splitPartsMinor.filter { it > 0 }
+        val share = foreign.amount - parts.sum()
+        val rate = foreign.rateMicros ?: return null
+        val entry = foreign.entryRateMicros ?: return null
+        if (!foreign.isReceivedAmount || !foreign.isLocked || foreign.currency == appCurrency) return null
+        if (parts.isEmpty() || share <= 0 || foreign.amount <= 0 || entry <= 0) return null
+        val whole = FxMath.impliedRateMicros(amount, foreign.amount, FxCurrency.digits(foreign.currency), FxCurrency.digits(appCurrency))
+        if (rate != whole) return null
+        val scaled = entry.toDouble() * share / foreign.amount
+        if (kotlin.math.abs(rate - scaled) >= kotlin.math.abs((rate - entry).toDouble())) return null
+        return received(foreign, amount, appCurrency, parts)
     }
 
     /**

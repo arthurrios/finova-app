@@ -368,21 +368,28 @@ extension TransactionDetailsViewController {
     guard let id = viewModel.transaction.id, let fx = viewModel.transaction.foreign, fx.isLocked
     else { return }
     let app = AppConfig.currencyCode
+    // A split income: the amount received is only for the share that stayed in the main account
+    // (the money the bank converted). The parts in wallets never change here.
+    let parts = WalletService.shared.splitParts(incomeId: id).map(\.sourceMinor)
+    let shareMinor = fx.amount - parts.reduce(0, +)
+    guard shareMinor > 0 else { return }
+    let legs = WalletService.shared.splitTotals()[id]?.mainMinor ?? 0
     let alert = UIAlertController(
       title: "fx.received.title".localized,
       message: "fx.received.message".localized(
-        ForeignCurrencyService.format(amountMinor: fx.amount, currency: fx.currency)),
+        ForeignCurrencyService.format(amountMinor: shareMinor, currency: fx.currency)),
       preferredStyle: .alert)
     alert.addTextField { field in
       field.keyboardType = .decimalPad
-      field.placeholder = self.viewModel.transaction.amount.currencyString
+      field.placeholder = (self.viewModel.transaction.amount - legs).currencyString
     }
     alert.addAction(UIAlertAction(title: "fx.cancel".localized, style: .cancel))
     alert.addAction(UIAlertAction(title: "fx.received.save".localized, style: .default) { [weak self] _ in
       guard let self = self else { return }
       let text = alert.textFields?.first?.text ?? ""
       guard let typed = Self.minorUnits(from: text, currency: app),
-        let result = FxEditPlanner.received(old: fx, typedAmount: typed, appCurrency: app)
+        let result = FxEditPlanner.received(
+          old: fx, typedAmount: typed, appCurrency: app, splitPartsMinor: parts)
       else { return }
       ForeignCurrencyService.shared.save(result, transactionId: id)
       self.refreshTransactionData()

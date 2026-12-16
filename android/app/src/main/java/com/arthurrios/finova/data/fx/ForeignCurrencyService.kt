@@ -6,6 +6,7 @@ import androidx.room.withTransaction
 import com.arthurrios.finova.data.db.FinovaDatabase
 import com.arthurrios.finova.data.repo.toDomain
 import com.arthurrios.finova.domain.fx.ForeignAmount
+import com.arthurrios.finova.domain.fx.FxEditPlanner
 import com.arthurrios.finova.domain.fx.FxQuote
 import com.arthurrios.finova.domain.fx.FxRowPlanner
 import com.arthurrios.finova.domain.fx.FxSource
@@ -90,6 +91,9 @@ class ForeignCurrencyService(
 
     /** Called with the ids of income rows whose reais were rewritten, so split parts follow (2.0). */
     var afterRowsWritten: (suspend (List<Long>) -> Unit)? = null
+
+    /** The parts of a split income, in its currency (empty = not split). Set by the app container. */
+    var splitPartsOf: (suspend (Long) -> List<Long>)? = null
 
     private val _hints = MutableSharedFlow<FxQuote>(extraBufferCapacity = 1)
 
@@ -186,6 +190,7 @@ class ForeignCurrencyService(
         val app = appCurrency
         // Amounts are written in `app`: only when that is the account's currency on every device.
         if (!com.arthurrios.finova.data.sync.SyncedSettings.allowsAutomaticConversion(db.openHelper.writableDatabase, app)) return
+        repairReceivedOnSplits(db, app)
         // Foreign rows the pass may still change: live ones in another currency than the app's.
         val rows = db.transactions().getAll().map { it.toDomain() }
             .filter { row -> row.foreign?.let { !it.isLocked && it.currency != app } == true }
@@ -233,6 +238,22 @@ class ForeignCurrencyService(
     suspend fun save(id: Long, foreign: ForeignAmount?, amount: Long) = withContext(Dispatchers.IO) {
         write(database(), id, foreign, amount)
         afterRowsWritten?.invoke(listOf(id))
+    }
+
+    /** Rows saved by tester builds with the amount received on the whole split income. */
+    private suspend fun repairReceivedOnSplits(db: FinovaDatabase, app: String) {
+        val partsOf = splitPartsOf ?: return
+        val repaired = mutableListOf<Long>()
+        for (row in db.transactions().getAll().map { it.toDomain() }) {
+            val fx = row.foreign ?: continue
+            if (!fx.isReceivedAmount) continue
+            val parts = partsOf(row.id)
+            if (parts.isEmpty()) continue
+            val result = FxEditPlanner.repairReceivedOnSplit(fx, row.amount, parts, app) ?: continue
+            write(db, row.id, result.foreign, result.amount)
+            repaired += row.id
+        }
+        if (repaired.isNotEmpty()) afterRowsWritten?.invoke(repaired)
     }
 
     private suspend fun write(db: FinovaDatabase, id: Long, fx: ForeignAmount?, amount: Long) {

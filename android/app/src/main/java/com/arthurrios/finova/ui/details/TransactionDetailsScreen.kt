@@ -136,7 +136,8 @@ fun TransactionDetailsScreen(
             row.foreign?.let { fx ->
                 ExchangeRateCard(row, fx, state, viewModel.fx)
                 // Only after the lock: the amount that really arrived, with every fee inside.
-                if (fx.isLocked) {
+                // A split income with nothing left in the main account has no share to receive.
+                if (fx.isLocked && (state.split?.restMinor ?: 1L) > 0) {
                     ActionRow(
                         icon = Icons.Outlined.Edit,
                         label = stringResource(R.string.fx_details_enter_received),
@@ -184,7 +185,8 @@ fun TransactionDetailsScreen(
     val receivedFor = state.row?.foreign
     if (enteringReceived && receivedFor != null) {
         ReceivedAmountDialog(
-            fxText = FxFormat.amount(receivedFor.amount, receivedFor.currency),
+            // A split income: ask only for the share that stayed in the main account.
+            fxText = FxFormat.amount(state.split?.restMinor ?: receivedFor.amount, receivedFor.currency),
             currencyCode = state.currencyCode,
             onDismiss = { enteringReceived = false },
             onSave = {

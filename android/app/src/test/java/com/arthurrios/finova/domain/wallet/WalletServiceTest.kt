@@ -421,6 +421,109 @@ class WalletServiceTest {
         assertEquals(setOf(income), rows.map { it.id }.toSet())
     }
 
+    /**
+     * Arthur's bug (TestFlight 58): US$ 5.000 locked at R$ 5,60, US$ 2.000 to a USD wallet, US$ 3.000
+     * stayed and the bank paid R$ 16.350,00. The amount received is for that share only: the
+     * US$ 5.000 and the wallet's US$ 2.000 stay, and the main account keeps exactly R$ 16.350,00.
+     */
+    @Test fun amountReceivedOnASplitIncomeIsOnlyForTheShareThatStayed() = runBlocking {
+        val w = wallets.createWallet("Higlobe", "USD", 0)
+        val locked = com.arthurrios.finova.domain.fx.ForeignAmount("USD", 500_000, rateMicros = 5_600_000, lockedAt = 1)
+        val income = store.insertMainRow(
+            com.arthurrios.finova.domain.model.Transaction(
+                title = "Salary", category = com.arthurrios.finova.domain.model.TransactionCategory.Salary,
+                type = TransactionType.Income, amount = 2_800_000, date = day(0, 1), budgetMonth = month(0),
+                foreign = locked,
+            )
+        )
+        wallets.saveSplit(income, listOf(IncomeSplitPart(w.uuid, 200_000))) { null }
+        assertEquals(1_680_000L, store.mainBalance())
+
+        val parts = wallets.splitParts(income).map { it.sourceMinor }
+        assertEquals(listOf(200_000L), parts)
+        val r = com.arthurrios.finova.domain.fx.FxEditPlanner.received(locked, 1_635_000, "BRL", parts)!!
+        assertEquals("the whole US$ amount never changes", 500_000L, r.foreign!!.amount)
+        assertEquals("R$ 16.350 / US$ 3.000", 5_450_000L, r.foreign!!.rateMicros)
+        assertTrue(r.foreign!!.isReceivedAmount)
+        val i = store.main.indexOfFirst { it.id == income }
+        store.main[i] = store.main[i].copy(amount = r.amount, foreign = r.foreign)
+        wallets.resyncSplits(listOf(income)) { null }
+
+        assertEquals("the main account keeps exactly what the bank paid", 1_635_000L, store.mainBalance())
+        assertEquals("the wallet still has its US$ 2.000", 200_000L, wallets.balance(w.uuid))
+        assertEquals(listOf(200_000L), wallets.splitParts(income).map { it.sourceMinor })
+        assertEquals(500_000L, store.main.first { it.id == income }.foreign!!.amount)
+    }
+
+    /** Two USD wallets: the typed amount is for what stayed; both parts keep their dollars. */
+    @Test fun amountReceivedWithTwoWalletsIsOnlyForTheShareThatStayed() = runBlocking {
+        val a = wallets.createWallet("Higlobe", "USD", 0)
+        val b = wallets.createWallet("Wise", "USD", 0)
+        val locked = com.arthurrios.finova.domain.fx.ForeignAmount("USD", 500_000, rateMicros = 5_600_000, lockedAt = 1)
+        val income = store.insertMainRow(
+            com.arthurrios.finova.domain.model.Transaction(
+                title = "Salary", category = com.arthurrios.finova.domain.model.TransactionCategory.Salary,
+                type = TransactionType.Income, amount = 2_800_000, date = day(0, 1), budgetMonth = month(0),
+                foreign = locked,
+            )
+        )
+        wallets.saveSplit(income, listOf(IncomeSplitPart(a.uuid, 150_000), IncomeSplitPart(b.uuid, 123_457))) { null }
+        val parts = wallets.splitParts(income).map { it.sourceMinor }
+        val r = com.arthurrios.finova.domain.fx.FxEditPlanner.received(locked, 1_234_567, "BRL", parts)!!
+        val i = store.main.indexOfFirst { it.id == income }
+        store.main[i] = store.main[i].copy(amount = r.amount, foreign = r.foreign)
+        wallets.resyncSplits(listOf(income)) { null }
+
+        assertEquals(1_234_567L, store.mainBalance())
+        assertEquals(150_000L, wallets.balance(a.uuid))
+        assertEquals(123_457L, wallets.balance(b.uuid))
+    }
+
+    /** Arthur's real row (TestFlight 58): US$ 12.647,96, US$ 10.300 to BTG, R$ 13.393,54 typed for the rest. */
+    @Test fun repairOfAReceivedAmountSavedOnTheWholeSplitIncome() = runBlocking {
+        val btg = wallets.createWallet("BTG Internacional", "USD", 0)
+        val P = com.arthurrios.finova.domain.fx.FxEditPlanner
+        val wholeRate = com.arthurrios.finova.domain.fx.FxMath.impliedRateMicros(1_339_354, 1_264_796, 2, 2)!!
+        val bad = com.arthurrios.finova.domain.fx.ForeignAmount(
+            "USD", 1_264_796, rateMicros = wholeRate, lockedAt = 1, entryRateMicros = 5_760_000, isReceivedAmount = true,
+        )
+        val income = store.insertMainRow(
+            com.arthurrios.finova.domain.model.Transaction(
+                title = "Salary", category = com.arthurrios.finova.domain.model.TransactionCategory.Salary,
+                type = TransactionType.Income, amount = 1_339_354, date = day(0, 1), budgetMonth = month(0),
+                foreign = bad,
+            )
+        )
+        wallets.saveSplit(income, listOf(IncomeSplitPart(btg.uuid, 1_030_000))) { null }
+        assertEquals("the bug: R$ 2.486,37 in the list", 248_637L, store.mainBalance())
+
+        val parts = wallets.splitParts(income).map { it.sourceMinor }
+        val fixed = P.repairReceivedOnSplit(bad, 1_339_354, parts, "BRL")!!
+        assertEquals(1_264_796L, fixed.foreign!!.amount)
+        assertEquals(5.7044, fixed.foreign!!.rateMicros!! / 1_000_000.0, 0.0001)
+        val i = store.main.indexOfFirst { it.id == income }
+        store.main[i] = store.main[i].copy(amount = fixed.amount, foreign = fixed.foreign)
+        wallets.resyncSplits(listOf(income)) { null }
+
+        assertEquals("the list shows R$ 13.393,54", 1_339_354L, store.mainBalance())
+        assertEquals("BTG keeps US$ 10.300", 1_030_000L, wallets.balance(btg.uuid))
+        assertNull("running it again changes nothing", P.repairReceivedOnSplit(fixed.foreign!!, fixed.amount, parts, "BRL"))
+        assertNull("no split: never touched", P.repairReceivedOnSplit(bad, 1_339_354, emptyList(), "BRL"))
+    }
+
+    /** No split: the whole income is the share, so the typed amount is the whole row (as before). */
+    @Test fun amountReceivedWithoutASplitIsTheWholeIncome() {
+        val locked = com.arthurrios.finova.domain.fx.ForeignAmount("USD", 500_000, rateMicros = 5_600_000, lockedAt = 1)
+        val r = com.arthurrios.finova.domain.fx.FxEditPlanner.received(locked, 2_725_000, "BRL")!!
+        assertEquals(2_725_000L, r.amount)
+        assertEquals(500_000L, r.foreign!!.amount)
+        assertEquals(5_450_000L, r.foreign!!.rateMicros)
+        assertNull(
+            "nothing stayed in the main account: there is no share to receive",
+            com.arthurrios.finova.domain.fx.FxEditPlanner.received(locked, 2_725_000, "BRL", listOf(500_000L)),
+        )
+    }
+
     /** US$ 1.000 at R$ 5 = R$ 5.000; half goes to the USD wallet. The rate moves to R$ 6: the part follows. */
     @Test fun resyncMovesASplitPartWithItsIncomesRate() = runBlocking {
         val w = wallets.createWallet("Higlobe", "USD", 0)

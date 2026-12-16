@@ -320,13 +320,18 @@ class TransactionDetailsViewModel(
     fun saveReceived(typedAmount: Long) {
         val row = state.value.row ?: return
         val old = row.foreign ?: return
-        val result = FxEditPlanner.received(old, typedAmount, settings.currencyCode) ?: return
-        viewModelScope.launch { fx?.save(row.id, result.foreign, result.amount) }
+        viewModelScope.launch {
+            // A split income: the amount received is only for the share that stayed in the main
+            // account. The parts in wallets never change here.
+            val parts = splits?.splitParts(row.id)?.map { it.sourceMinor }.orEmpty()
+            val result = FxEditPlanner.received(old, typedAmount, settings.currencyCode, parts) ?: return@launch
+            fx?.save(row.id, result.foreign, result.amount)
+        }
     }
 
     private suspend fun splitCard(incomeId: Long): SplitCardUi? {
         val service = splits ?: return null
-        val income = service.splitIncome(incomeId)?.first ?: return null
+        val (income, stored) = service.splitIncome(incomeId) ?: return null
         val main = service.mainCurrency
         val parts = service.splitEntries(incomeId).mapNotNull { e ->
             val w = service.wallet(e.walletUuid) ?: return@mapNotNull null
@@ -336,9 +341,10 @@ class TransactionDetailsViewModel(
             )
         }
         val rest = income.sourceMinor - parts.sumOf { it.sourceMinor }
-        val restInMain = if (income.currency == main) null else income.rateMicros?.let {
-            com.arthurrios.finova.domain.fx.FxConversion.convert(rest, income.currency, it, main)
-        }
+        // What stayed in the main account, exactly as the list shows it: the row minus the legs.
+        val legs = service.splitTotals()[incomeId]?.mainMinor
+        val restInMain = if (income.currency == main) null else legs?.let { maxOf(0L, stored.amount - it) }
+            ?: income.rateMicros?.let { com.arthurrios.finova.domain.fx.FxConversion.convert(rest, income.currency, it, main) }
         return SplitCardUi(income.currency, main, rest, restInMain, parts)
     }
 

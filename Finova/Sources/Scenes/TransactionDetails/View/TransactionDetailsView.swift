@@ -806,7 +806,10 @@ final class TransactionDetailsView: UIView {
     let restRow = WalletViews.row(
       icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: main)),
       title: "\("wallet.balances.main".localized) (\(ForeignCurrencyService.symbol(for: main)))",
-      subtitle: income.currency == main ? "wallet.split.rest".localized : "→ " + WalletText.money(inMain(rest), main),
+      // What stayed in the main account, exactly as the list shows it: the row minus the legs.
+      subtitle: income.currency == main ? "wallet.split.rest".localized
+        : "→ " + WalletText.money(
+          service.splitTotals()[id].map { max(0, transaction.amount - $0.mainMinor) } ?? inMain(rest), main),
       amount: WalletText.money(rest, income.currency))
     for (i, row) in ([restRow] + rows).enumerated() {
       if i > 0 { splitCard.addArrangedSubview(WalletViews.divider()) }
@@ -1834,7 +1837,12 @@ extension TransactionDetailsView {
 
     exchangeRateHeaderView.isHidden = false
     exchangeRateCard.isHidden = false
-    enterReceivedRow.container.isHidden = !fx.isLocked
+    // A split income: the amount received is for the share that stayed in the main account. When
+    // every unit went to wallets there is no share, so the row hides.
+    let sentToWallets = transaction.id.map {
+      WalletService.shared.splitParts(incomeId: $0).reduce(0) { $0 + $1.sourceMinor }
+    } ?? 0
+    enterReceivedRow.container.isHidden = !fx.isLocked || fx.amount - sentToWallets <= 0
     enterReceivedRow.label.text = "fx.details.enterReceived".localized
     enterReceivedRow.value.text = nil
   }
