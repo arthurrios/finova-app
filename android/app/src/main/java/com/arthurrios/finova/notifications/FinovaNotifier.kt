@@ -1,6 +1,7 @@
 package com.arthurrios.finova.notifications
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -15,8 +17,15 @@ import com.arthurrios.finova.MainActivity
 import com.arthurrios.finova.R
 import com.arthurrios.finova.domain.model.TransactionType
 import com.arthurrios.finova.domain.notifications.PlannedNotification
+import com.arthurrios.finova.domain.notifications.PostedReminder
+import com.arthurrios.finova.domain.notifications.ReminderFix
+import com.arthurrios.finova.domain.notifications.ReminderReconciler
+import com.arthurrios.finova.domain.notifications.RenderedReminder
 import com.arthurrios.finova.domain.series.SeriesKind
 import com.arthurrios.finova.ui.format.Money
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -29,28 +38,104 @@ class FinovaNotifier(base: Context) {
      */
     private val context: Context = inAppLanguage(base)
 
-    fun send(planned: List<PlannedNotification>, currencyCode: String, history: NotificationHistoryStore) {
+    fun send(
+        planned: List<PlannedNotification>,
+        currencyCode: String,
+        history: NotificationHistoryStore,
+        day: LocalDate = LocalDate.now(),
+    ) {
         if (planned.isEmpty()) return
         ensureChannel()
-        val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val allowed = canPost()
         planned.forEach { item ->
             val (title, body, type) = text(item, currencyCode)
             // Recorded first: an id already in the history was sent on an earlier run today.
             if (!history.add(item.id, title, body, type, item.target?.encode())) return@forEach
             if (!allowed) return@forEach
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_bell)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setContentIntent(openApp(item.id, item.target?.encode()))
-                .setAutoCancel(true)
-                .build()
             @Suppress("MissingPermission")
-            NotificationManagerCompat.from(context).notify(item.id.hashCode(), notification)
+            NotificationManagerCompat.from(context).notify(item.id.hashCode(), build(item, title, body, day, null))
         }
     }
+
+    /**
+     * The shade sweep: every reminder still showing is checked against what [planFor] would send for
+     * its morning from the data as it is now. Gone (deleted here or on another device, moved, paid)
+     * is removed; changed text is shown again silently. One read of the shade, one plan per day.
+     * Returns how many were fixed.
+     */
+    fun reconcile(currencyCode: String, planFor: (LocalDate) -> List<PlannedNotification>): Int {
+        val shown = shownReminders()
+        if (shown.isEmpty()) return 0
+        val zone = ZoneId.systemDefault()
+        val posted = shown.map { sbn ->
+            val extras = sbn.notification.extras
+            val day = extras.getLong(EXTRA_REMINDER_DAY, Long.MIN_VALUE).takeIf { it != Long.MIN_VALUE }?.let(LocalDate::ofEpochDay)
+                ?: Instant.ofEpochMilli(sbn.notification.`when`).atZone(zone).toLocalDate()
+            PostedReminder(
+                key = sbn.id,
+                reminderId = extras.getString(EXTRA_REMINDER_ID),
+                day = day,
+                title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
+                body = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty(),
+            )
+        }
+        val planned = mutableMapOf<String, PlannedNotification>()
+        val fixes = ReminderReconciler.fixes(posted) { day ->
+            planFor(day).map { item ->
+                planned[item.id] = item
+                val (title, body, _) = text(item, currencyCode)
+                RenderedReminder(item.id, title, body)
+            }
+        }
+        val compat = NotificationManagerCompat.from(context)
+        val allowed = canPost()
+        fixes.forEach { fix ->
+            when (fix) {
+                is ReminderFix.Cancel -> compat.cancel(fix.key)
+                is ReminderFix.Update -> {
+                    val item = planned[fix.reminder.id] ?: return@forEach compat.cancel(fix.key)
+                    if (!allowed) return@forEach compat.cancel(fix.key)
+                    val sentAt = shown.firstOrNull { it.id == fix.key }?.notification?.`when`
+                    @Suppress("MissingPermission")
+                    compat.notify(fix.key, build(item, fix.reminder.title, fix.reminder.body, fix.day, sentAt))
+                }
+            }
+        }
+        return fixes.size
+    }
+
+    /** Sign-out: every reminder in the shade goes. */
+    fun cancelAllReminders() {
+        val compat = NotificationManagerCompat.from(context)
+        shownReminders().forEach { compat.cancel(it.id) }
+    }
+
+    /** True when at least one reminder is in the shade (one system call). */
+    fun hasShownReminders(): Boolean = shownReminders().isNotEmpty()
+
+    /** The reminders in the shade, read in one call. Sync progress uses another channel and is left out. */
+    private fun shownReminders(): List<android.service.notification.StatusBarNotification> {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return emptyList()
+        return runCatching { manager.activeNotifications }.getOrNull().orEmpty()
+            .filter { it.packageName == context.packageName && it.notification.channelId == CHANNEL_ID }
+    }
+
+    private fun canPost() = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    /** [sentAt] set: an update of one already showing, so it keeps its time and makes no sound. */
+    private fun build(item: PlannedNotification, title: String, body: String, day: LocalDate, sentAt: Long?): Notification =
+        NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_bell)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(openApp(item.id, item.target?.encode()))
+            .setAutoCancel(true)
+            // Read back by [reconcile]: which reminder this is, and for which morning.
+            .addExtras(Bundle().apply { putString(EXTRA_REMINDER_ID, item.id); putLong(EXTRA_REMINDER_DAY, day.toEpochDay()) })
+            .apply { if (sentAt != null) setWhen(sentAt).setOnlyAlertOnce(true).setSilent(true) }
+            .build()
 
     private fun text(item: PlannedNotification, code: String): Triple<String, String, String> {
         fun s(id: Int, vararg args: Any) = context.getString(id, *args)
@@ -121,5 +206,7 @@ class FinovaNotifier(base: Context) {
         private const val CHANNEL_ID = "finova_reminders"
         const val EXTRA_NOTIFICATION_ID = "finova.notification.id"
         const val EXTRA_TARGET = "finova.notification.target"
+        private const val EXTRA_REMINDER_ID = "finova.reminder.id"
+        private const val EXTRA_REMINDER_DAY = "finova.reminder.day"
     }
 }

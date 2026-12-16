@@ -74,8 +74,9 @@ sealed interface PlannedNotification {
 /**
  * What to tell the user today. Pure port of the iOS schedulers (MonthlyNotificationManager,
  * SeriesNotificationScheduler, StatementNotificationPlan, BalanceMonitorManager). iOS schedules up to
- * 64 notifications ahead; Android instead runs this once each morning and sends what is due, so
- * nothing needs rescheduling when data changes.
+ * 64 notifications ahead; Android instead runs this once each morning (after a sync) and sends what
+ * is due, so nothing is scheduled per row. Reminders already showing are checked again by the
+ * shade sweep (`ReminderSweep` + [ReminderReconciler]) whenever the data changes.
  */
 object NotificationPlanner {
 
@@ -86,6 +87,12 @@ object NotificationPlanner {
         cards: List<CreditCard>,
         balanceOffset: Long,
         prefs: NotificationPreferences,
+        /**
+         * For the shade sweep ([ReminderReconciler]): a month reminder already sent stays valid while
+         * the month still has rows of its kind, even when its first row was deleted or moved, so
+         * deleting one installment updates the count instead of dropping the whole month's reminder.
+         */
+        forSweep: Boolean = false,
     ): List<PlannedNotification> {
         if (prefs.allDisabled) return emptyList()
         val stored = rows.filter { !it.isCreditCardStatement && FinanceRepository.isListed(it) }
@@ -104,7 +111,7 @@ object NotificationPlanner {
             val month = YearMonth.from(today)
             val inMonth = stored.filter { SeriesRules.kindOf(it) == kind && YearMonth.from(it.date) == month && !it.isSettledEarly }
             val first = inMonth.minWithOrNull(compareBy<Transaction> { it.date }.thenBy { it.id })
-            if (first != null && first.date == today) {
+            if (first != null && (forSweep || first.date == today)) {
                 val prefix = if (kind == SeriesKind.Installments) "installment_month_" else "recurring_month_"
                 planned += PlannedNotification.SeriesMonth("$prefix$month", kind, inMonth.size, inMonth.sumOf { it.amount }, first.id)
             }

@@ -38,6 +38,9 @@ class AuthRepository(private val context: Context) {
     }
 
     fun signOut() {
+        // Reminders in the shade belong to the account leaving: the next account's rows can reuse
+        // the same ids, so the sweep could not tell them apart.
+        runCatching { com.arthurrios.finova.notifications.FinovaNotifier(context).cancelAllReminders() }
         if (FirebaseApp.getApps(context).isEmpty()) return
         FirebaseAuth.getInstance().signOut()
     }
