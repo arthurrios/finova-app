@@ -777,6 +777,7 @@ final class GroupCloudSyncTests: XCTestCase {
                                             ["Groceries \(number)", shared.groceries]))
             try a.sync(g1)
             XCTAssertEqual(a.noticeSpy.sent.count, number, "change \(number)")
+            XCTAssertEqual(a.noticeSpy.sent.last?.notices.count, 1, "one call to the relay, change \(number)")
         }
         try a.sync(g1)
         try b.sync(g1)
