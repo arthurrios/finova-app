@@ -762,6 +762,28 @@ final class GroupCloudSyncTests: XCTestCase {
         XCTAssertEqual(a.noticeSpy.sent.last?.tokens, ["token-of-bruno-phone-0000"], "delete")
     }
 
+    /// Arthur 2026-12-16: "this is the 5th change, it triggered 5 times". Each change is told once;
+    /// earlier changes are not told again, and a run with nothing new tells nothing.
+    func testTheFifthChangeSendsOneAlertNotFive() throws {
+        a.pushToken = "token-of-ana-phone-000000"
+        b.pushToken = "token-of-bruno-phone-0000"
+        let shared = try sharedGroup()
+        try b.sync(g1)
+        try a.sync(g1)
+        try b.sync(g1)
+        a.noticeSpy.sent.removeAll()
+        for number in 1...5 {
+            XCTAssertTrue(a.db.runStatement("UPDATE Transactions SET title = ? WHERE uuid = ?;",
+                                            ["Groceries \(number)", shared.groceries]))
+            try a.sync(g1)
+            XCTAssertEqual(a.noticeSpy.sent.count, number, "change \(number)")
+        }
+        try a.sync(g1)
+        try b.sync(g1)
+        try a.sync(g1)
+        XCTAssertEqual(a.noticeSpy.sent.count, 5, "nothing new, nothing told")
+    }
+
     /// Coordinator 2026-12-16: a group add, edit and delete through the app's own repository signals
     /// a local edit by itself (SyncController starts the run from that signal), and a group change
     /// not sent yet counts as work left for the resume task.
