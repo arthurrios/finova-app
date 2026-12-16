@@ -500,6 +500,21 @@ final class ForeignCurrencyService {
     }
   }
 
+  /// A group row is repaired only on a phone that may edit it (the group owner, or the row's maker
+  /// with "edit own"). Another member's phone would write a change the other phones refuse, and the
+  /// owner's phones would put the old value back: the two would undo each other on every pass.
+  /// The edit then syncs like any edit (field clocks, personal or group place). Personal rows: yes.
+  static func mayRepair(
+    transactionId: Int, db: DBHelper, requireRight: (GroupAction, String?) throws -> Void
+  ) -> Bool {
+    guard let row = db.queryRows(
+      "SELECT shared_group_id, created_by_uid FROM Transactions WHERE id = ?;", [transactionId]).first
+    else { return false }
+    let groupId = row["shared_group_id"] as? String
+    guard groupId != nil else { return true }
+    return (try? requireRight(.edit(.transactions, createdBy: row["created_by_uid"] as? String), groupId)) != nil
+  }
+
   /// Runs `FxEditPlanner.repairReceivedOnSplit` on every pass (rows from TestFlight ≤ 58). It is
   /// safe to repeat: a repaired row's rate is near the entry rate, so it is left alone. Every pass,
   /// not once: a row or its split may arrive by sync after the first pass. Same rule as the pass:
@@ -519,6 +534,7 @@ final class ForeignCurrencyService {
           intBindings: [id]),
         let result = FxEditPlanner.repairReceivedOnSplit(
           foreign: fx, amount: amount, splitPartsMinor: parts, appCurrency: app),
+        Self.mayRepair(transactionId: id, db: db, requireRight: wallets.requireRight),
         db.updateForeign(transactionId: id, foreign: result.foreign, amount: result.amount)
       else { continue }
       repaired.append(id)

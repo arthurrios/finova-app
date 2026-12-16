@@ -219,6 +219,27 @@ final class WalletSplitTests: XCTestCase {
       foreign: bad, amount: 1_339_354, splitPartsMinor: [], appCurrency: "BRL"))
   }
 
+  /// The repair writes a group row only where this phone may edit it (owner or maker): a member's
+  /// phone would be refused by the others, and the owner's phones would put the old value back.
+  func testRepairRunsOnAGroupRowOnlyWhereThisPhoneMayEditIt() throws {
+    let income = try addUSDSalary(on: day(2))
+    XCTAssertTrue(ForeignCurrencyService.mayRepair(transactionId: income, db: db, requireRight: { _, _ in
+      XCTFail("a personal row needs no right")
+    }), "a personal row is always repaired")
+
+    XCTAssertTrue(db.runStatement(
+      "UPDATE Transactions SET shared_group_id = 'G1', created_by_uid = 'arthur' WHERE id = ?;", [income]))
+    var asked: (GroupAction, String?)?
+    XCTAssertTrue(ForeignCurrencyService.mayRepair(transactionId: income, db: db, requireRight: { action, group in
+      asked = (action, group)
+    }))
+    XCTAssertEqual(asked?.0, .edit(.transactions, createdBy: "arthur"))
+    XCTAssertEqual(asked?.1, "G1")
+    XCTAssertFalse(ForeignCurrencyService.mayRepair(transactionId: income, db: db, requireRight: { action, group in
+      throw GroupWriteDenied(action: action, denial: .noPermission, groupId: group ?? "")
+    }), "a member who may not edit the row leaves it alone")
+  }
+
   /// No split: the whole income is the share, so the typed amount is the whole row (as before).
   func testAmountReceivedWithoutASplitIsTheWholeIncome() throws {
     let income = try addUSDSalary(on: day(2))
