@@ -128,6 +128,52 @@ final class WalletSplitTests: XCTestCase {
     XCTAssertEqual(wallets.splitEntries(incomeId: income).first?.amountMinor, 123_457)
   }
 
+  /// Two wallets (USD and EUR): the typed amount is for what stayed, and both parts keep their money.
+  func testAmountReceivedWithTwoWalletsIsOnlyForTheShareThatStayed() throws {
+    let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let eur = try wallets.createWallet(name: "Wise", currency: "EUR", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+    let fx = lockSalary(income)
+    try wallets.saveSplit(incomeId: income, parts: [
+      IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 150_000),
+      IncomeSplitPart(walletUuid: eur.uuid, sourceMinor: 100_000, rateMicros: 6_000_000),
+    ])
+    let parts = wallets.splitParts(incomeId: income).map(\.sourceMinor)
+    XCTAssertEqual(parts.sorted(), [100_000, 150_000])
+    let result = try XCTUnwrap(FxEditPlanner.received(
+      old: fx, typedAmount: 1_362_500, appCurrency: "BRL", splitPartsMinor: parts))  // US$ 2.500 at 5,45
+    XCTAssertEqual(result.foreign?.amount, 500_000)
+    XCTAssertTrue(db.updateForeign(transactionId: income, foreign: result.foreign, amount: result.amount))
+    TransactionRepository.invalidateCache()
+    wallets.resyncSplits(incomeIds: [income])
+
+    XCTAssertEqual(mainBalance(), 1_362_500)
+    XCTAssertEqual(wallets.splitParts(incomeId: income).map(\.sourceMinor).sorted(), [100_000, 150_000])
+    XCTAssertEqual(wallets.splitEntries(incomeId: income).first { $0.walletUuid == usd.uuid }?.amountMinor, 150_000)
+    // The EUR part is converted from its main leg, so its euros follow the share's rate a little.
+    XCTAssertNotNil(wallets.splitEntries(incomeId: income).first { $0.walletUuid == eur.uuid })
+  }
+
+  /// A part edited AFTER the amount received: the main account keeps the bank's rate for what stays.
+  func testSplitEditAfterAmountReceivedKeepsTheBanksRate() throws {
+    let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+    let fx = lockSalary(income)
+    try wallets.saveSplit(incomeId: income, parts: [IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 200_000)])
+    let result = try XCTUnwrap(FxEditPlanner.received(
+      old: fx, typedAmount: 1_635_000, appCurrency: "BRL", splitPartsMinor: [200_000]))
+    XCTAssertTrue(db.updateForeign(transactionId: income, foreign: result.foreign, amount: result.amount))
+    TransactionRepository.invalidateCache()
+    wallets.resyncSplits(incomeIds: [income])
+
+    var part = try XCTUnwrap(wallets.splitParts(incomeId: income).first)
+    part.sourceMinor = 100_000
+    try wallets.saveSplit(incomeId: income, parts: [part])
+    // US$ 4.000 stay, at the bank's R$ 5,45: R$ 21.800 (within a cent of rounding).
+    XCTAssertEqual(Double(mainBalance()), 2_180_000, accuracy: 1)
+    XCTAssertEqual(fxAmount(income), 500_000)
+  }
+
   /// No split: the whole income is the share, so the typed amount is the whole row (as before).
   func testAmountReceivedWithoutASplitIsTheWholeIncome() throws {
     let income = try addUSDSalary(on: day(2))
