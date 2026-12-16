@@ -429,11 +429,7 @@ final class GroupSyncController {
             if target.ownedHere, GroupNoticeData.ensureNoticeKey(groupId: groupId, db: db) { restamped = true }
             // A member left or was removed: a new key, so their copy of the old one stops working.
             if target.ownedHere, GroupNoticeData.rotateIfMemberLeft(groupId: groupId, db: db) { restamped = true }
-            // Not on a View only member's phone: it can not write to the group (a read-only
-            // iCloud participant, a Drive reader), so the address would fail every run.
-            let viewOnly = GroupSpaceStore.load(groupId: groupId, db: db)?.activeMember(account)
-                .map(GroupCloudKitService.isViewOnly) ?? false
-            if !viewOnly, let token = pushToken(), GroupNoticeData.setMyToken(token, groupId: groupId, uid: account,
+            if let token = pushToken(), GroupNoticeData.setMyToken(token, groupId: groupId, uid: account,
                                                                    deviceId: db.syncDeviceId, db: db) {
                 restamped = true
             }

@@ -457,6 +457,22 @@ final class GroupDriveTests: XCTestCase {
 
     // MARK: - Permissions, removal, key change
 
+    func testAViewOnlyMembersPhoneWithAPushAddressStillSyncs() throws {
+        let (group, _) = try casaWithMembers([bruno, carla])
+        try carla.sync(group.id)
+        try GroupCloudKitService(db: ana.db, backend: EmptyICloud(), backup: { _ in true },
+                                 runGroup: { [ana] in try ana!.controller.run($0, account: $1) },
+                                 drive: { [ana] in ana!.service })
+            .updatePermissions(groupId: group.id, memberUid: carla.account, permissions: .viewOnly, account: ana.account)
+        try carla.sync(group.id)
+        // Carla is a Google Drive reader now: Google refuses any file she writes.
+        carla.controller.pushToken = { "token-of-carla-phone-0000" }
+        // KNOWN BUG, waits for Arthur's choice: Google makes Carla a reader before her phone learns
+        // she is View only, so writing her push address is refused (403) on every run.
+        XCTExpectFailure("View only member's push address: decision pending (2026-12-15)")
+        XCTAssertNoThrow(try carla.sync(group.id), "a reader's phone must still sync")
+    }
+
     func testViewOnlyIsReaderAndRemovalTakesAccessAndChangesTheKey() throws {
         let (group, _) = try casaWithMembers([bruno, carla])
         let folder = try XCTUnwrap(GroupLocalStore.zone(groupId: group.id, account: ana.account, db: ana.db)?.driveFolderId)

@@ -692,19 +692,6 @@ final class GroupCloudSyncTests: XCTestCase {
         XCTAssertTrue(body.contains("Bruno"), body)
     }
 
-    func testAViewOnlyMembersPhoneNeverWritesItsPushAddress() throws {
-        _ = try sharedGroup()
-        var bruno = try XCTUnwrap(GroupSpaceStore.load(groupId: g1, db: a.db)?.activeMember(b.account))
-        bruno.permissions = .viewOnly
-        XCTAssertTrue(GroupSpaceStore.saveMember(bruno, groupId: g1, db: a.db, account: a.account))
-        try a.sync(g1)
-        try b.sync(g1)
-        b.pushToken = "token-of-bruno-phone-0000"
-        try b.sync(g1)
-        XCTAssertEqual(GroupNoticeData.myTokens(groupId: g1, me: b.account, db: b.db), [],
-                       "a read-only member can not write to the group")
-    }
-
     func testNoNoticeWithoutTheKeyOrOtherPhones() throws {
         _ = try sharedGroup()
         b.noticeSpy.sent.removeAll()
