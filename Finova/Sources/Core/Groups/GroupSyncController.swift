@@ -558,7 +558,8 @@ final class GroupSyncController {
         let mine = GroupNoticeData.myTokens(groupId: groupId, me: account, db: db)
         let tokens = GroupNoticeData.otherMembersTokens(groupId: groupId, me: account, db: db).filter { !mine.contains($0) }
         guard !tokens.isEmpty else { return }
-        let run = GroupNoticeOutgoing.run(groupId: groupId, sent: guarded.sent, me: account) { store.row($0) }
+        let run = GroupNoticeOutgoing.run(groupId: groupId, sent: guarded.sent, me: account,
+                                          newFields: guarded.sentFields) { store.row($0) }
         let notices = GroupActivityNotifier.notices(for: run, group: group, lookup: GroupActivityNotifier.lookup(db))
         guard !notices.isEmpty else { return }
         noticeSender.send(groupId: groupId, notices: notices, rows: run.changed, noticeKey: key, tokens: tokens)
@@ -585,9 +586,6 @@ final class GroupSyncController {
         TransactionRepository.invalidateCache()
         guard db === DBHelper.shared, !changed.isEmpty else { return }
         let txUuids = changed.filter { $0.table == "transactions" }.map(\.id)
-        let ids = txUuids.compactMap {
-            db.queryRows("SELECT id FROM Transactions WHERE uuid = ? AND is_deleted = 0;", [$0]).first?["id"] as? Int
-        }
         let tables = Set(changed.map(\.table))
         DispatchQueue.main.async {
             if tables.contains("categories") {
@@ -595,8 +593,8 @@ final class GroupSyncController {
                 CategoryCatalog.shared.reload()
                 NotificationCenter.default.post(name: .categoriesDidChange, object: nil)
             }
-            let repo = TransactionRepository(db: db)
-            for id in ids { repo.reconcileNotifications(forLocalId: id) }
+            // Live rows and deleted ones: a row deleted on another phone loses its reminder too.
+            SyncNotificationPlan.apply(uuids: txUuids, db: db)
             if !txUuids.isEmpty { NotificationCenter.default.post(name: .transactionDataChanged, object: nil) }
             if tables.contains("budgets") { NotificationCenter.default.post(name: .budgetDataChanged, object: nil) }
             if tables.contains("budget_allocations") { NotificationCenter.default.post(name: .allocationDataChanged, object: nil) }

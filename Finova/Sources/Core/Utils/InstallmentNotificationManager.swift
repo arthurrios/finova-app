@@ -90,6 +90,14 @@ final class InstallmentNotificationManager {
     }
   }
 
+  /// Cancels the month-key pairs of many months in ONE call (one call blocks; never loop it).
+  func cancelNotifications(forMonthKeys monthKeys: Set<String>) {
+    guard !monthKeys.isEmpty else { return }
+    notificationCenter.removePendingNotificationRequests(
+      withIdentifiers: monthKeys.sorted().flatMap { ["installment_month_\($0)", "installment_reminder_\($0)"] }
+    )
+  }
+
   /// Cancels a single month-key notification pair.
   func cancelNotification(forMonthKey monthKey: String) {
     notificationCenter.removePendingNotificationRequests(

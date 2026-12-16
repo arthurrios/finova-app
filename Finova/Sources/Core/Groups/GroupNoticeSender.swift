@@ -118,14 +118,22 @@ enum GroupNoticeOutgoing {
     /// The run as the other phones will see it: each sent row with its state now, and before it the
     /// same row without the fields this run sent (empty = a new row). The maker is this login, and
     /// `account` is empty so the notifier does not skip "my own" changes.
-    static func run(groupId: String, sent: [SyncChange], me: String,
+    ///   - newFields: per row, the fields that were new to the cloud ("*" = the whole row). A push
+    ///     carries the whole row (`DatabaseSyncStore.dirtyChanges`), so without them every edit
+    ///     looked like a new row and a delete like nothing (Arthur 2026-12-16). Rows not in it fall
+    ///     back to the sent fields.
+    static func run(groupId: String, sent: [SyncChange], me: String, newFields: [SyncRowKey: Set<String>] = [:],
                     row: (SyncRowKey) -> SyncRowState?) -> GroupRunChanges {
         var keys = Set<SyncRowKey>()
         var fields: [SyncRowKey: Set<String>] = [:]
         for change in sent {
             let key = SyncRowKey(table: change.table, id: change.id)
             keys.insert(key)
-            fields[key, default: []].formUnion(change.values.keys)
+            if let new = newFields[key], !new.isEmpty, !new.contains(SyncFieldClocks.allFieldsMarker) {
+                fields[key, default: []].formUnion(new)
+            } else {
+                fields[key, default: []].formUnion(change.values.keys)
+            }
         }
         var run = GroupRunChanges(groupId: groupId, account: "", changed: keys,
                                   makers: Dictionary(uniqueKeysWithValues: keys.map { ($0, me) }), wasFirstPull: false)

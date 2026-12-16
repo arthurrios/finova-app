@@ -697,6 +697,73 @@ final class GroupCloudSyncTests: XCTestCase {
         XCTAssertTrue(body.contains("Bruno"), body)
     }
 
+    /// A row deleted on another phone loses its reminder (Arthur 2026-12-16: one fired at 08:00
+    /// the next day for a deleted group transaction).
+    func testADeleteFromTheCloudCancelsTheRowsReminder() throws {
+        _ = try sharedGroup()
+        try b.sync(g1)
+        try a.sync(g1)
+        let single = try a.addTransaction("Gym", group: g1, maker: a.account)
+        let head = try a.addTransaction("Sofa", group: g1, maker: a.account)
+        let part = try a.addTransaction("Sofa 2/3", group: g1, maker: a.account)
+        let live = try a.addTransaction("Rent", group: g1, maker: a.account)
+        func localId(_ device: Device, _ uuid: String) throws -> Int {
+            try XCTUnwrap((device.scalar("SELECT id FROM Transactions WHERE uuid = ?;", [uuid]) as? NSNumber)?.intValue)
+        }
+        XCTAssertTrue(a.db.runStatement("UPDATE Transactions SET has_installments = 1 WHERE uuid = ?;", [head]))
+        XCTAssertTrue(a.db.runStatement("""
+            UPDATE Transactions SET parent_transaction_uuid = ?, installment_number = 2, total_installments = 3
+             WHERE uuid = ?;
+            """, [head, part]))
+        try a.sync(g1)
+        try b.sync(g1)
+        let headOnB = try localId(b, head)
+        XCTAssertTrue(b.db.runStatement("UPDATE Transactions SET parent_transaction_id = ? WHERE uuid = ?;", [headOnB, part]))
+
+        try a.db.deleteTransaction(id: try localId(a, single))
+        try a.db.deleteTransaction(id: try localId(a, part))
+        try a.sync(g1)
+        try b.sync(g1)
+
+        let plan = SyncNotificationPlan.make(uuids: [single, part, live], db: b.db)
+        XCTAssertEqual(plan.cancelIds, [try localId(b, single)], "the deleted one-time transaction's reminder goes")
+        let date = try XCTUnwrap((b.scalar("SELECT date FROM Transactions WHERE uuid = ?;", [part]) as? NSNumber)?.doubleValue)
+        XCTAssertEqual(plan.installmentMonths, [SyncNotificationPlan.monthKey(Date(timeIntervalSince1970: date))])
+        XCTAssertEqual(plan.installmentParents, [headOnB], "the series' months are made again from what is left")
+        XCTAssertEqual(plan.liveIds, [try localId(b, live)])
+    }
+
+    /// A phone sends the WHOLE row (`DatabaseSyncStore.dirtyChanges`). The notice must still tell an
+    /// edit from a new row, and a delete must make a notice (Arthur 2026-12-16: his wife got none).
+    func testTheMakersPhoneTellsEditsAndDeletesToTheOthers() throws {
+        a.pushToken = "token-of-ana-phone-000000"
+        b.pushToken = "token-of-bruno-phone-0000"
+        _ = try sharedGroup()
+        try b.sync(g1)
+        try a.sync(g1)
+        try b.sync(g1)
+        let id = try b.addTransaction("Pharmacy", group: g1, maker: b.account)
+        try b.sync(g1)
+        b.noticeSpy.sent.removeAll()
+
+        XCTAssertTrue(b.db.runStatement("UPDATE Transactions SET amount = amount + 100 WHERE uuid = ?;", [id]))
+        try b.sync(g1)
+        let group = try XCTUnwrap(GroupSpaceStore.load(groupId: g1, db: b.db))
+        let amountNow = abs(try XCTUnwrap((b.scalar("SELECT amount FROM Transactions WHERE uuid = ?;", [id]) as? NSNumber)?.intValue))
+        let money = amountNow.currencyString(in: group.currency)
+        let edit = try XCTUnwrap(b.noticeSpy.sent.last?.notices.first?.body)
+        XCTAssertEqual(edit, "groups.activity.transaction.edited".localized("Bruno", "Pharmacy", money, group.name),
+                       "an edit, not a new row")
+        b.noticeSpy.sent.removeAll()
+
+        let rowId = try XCTUnwrap((b.scalar("SELECT id FROM Transactions WHERE uuid = ?;", [id]) as? NSNumber)?.intValue)
+        try b.db.deleteTransaction(id: rowId)
+        try b.sync(g1)
+        let delete = try XCTUnwrap(b.noticeSpy.sent.last?.notices.first?.body, "a delete makes a notice")
+        XCTAssertTrue(delete.contains("Pharmacy"), delete)
+        XCTAssertEqual(delete, "groups.activity.transaction.deleted".localized("Bruno", "Pharmacy", money, group.name))
+    }
+
     // MARK: - View only members (read-only in iCloud) keep their alerts through the owner
 
     private func makeBrunoViewOnly() throws {

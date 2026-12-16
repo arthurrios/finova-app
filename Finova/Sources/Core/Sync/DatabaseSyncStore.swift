@@ -176,6 +176,13 @@ final class DatabaseSyncStore: SyncLocalStore {
         return (sql, args + [sentTag])
     }
 
+    func unsentFields(_ key: SyncRowKey) -> Set<String>? {
+        let unsent = unsentSQL
+        let rows = db.queryRows("SELECT s.field AS field \(unsent.sql) AND s.tbl = ? AND s.uuid = ?;",
+                                unsent.args + [key.table, key.id])
+        return Set(rows.compactMap { $0["field"] as? String })
+    }
+
     /// `SyncSent.place` of this store: the place for personal, "<place>:group:<id>" for a group.
     private var sentTag: String { space.sentTag(place) }
 
