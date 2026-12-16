@@ -320,8 +320,13 @@ class TransactionDetailsViewModel(
     fun saveReceived(typedAmount: Long) {
         val row = state.value.row ?: return
         val old = row.foreign ?: return
-        val result = FxEditPlanner.received(old, typedAmount, settings.currencyCode) ?: return
-        viewModelScope.launch { fx?.save(row.id, result.foreign, result.amount) }
+        viewModelScope.launch {
+            // A split income: the amount received is only for the share that stayed in the main
+            // account. The parts in wallets never change here.
+            val parts = splits?.splitParts(row.id)?.map { it.sourceMinor }.orEmpty()
+            val result = FxEditPlanner.received(old, typedAmount, settings.currencyCode, parts) ?: return@launch
+            fx?.save(row.id, result.foreign, result.amount)
+        }
     }
 
     private suspend fun splitCard(incomeId: Long): SplitCardUi? {

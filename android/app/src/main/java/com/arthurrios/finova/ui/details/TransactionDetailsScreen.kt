@@ -184,7 +184,8 @@ fun TransactionDetailsScreen(
     val receivedFor = state.row?.foreign
     if (enteringReceived && receivedFor != null) {
         ReceivedAmountDialog(
-            fxText = FxFormat.amount(receivedFor.amount, receivedFor.currency),
+            // A split income: ask only for the share that stayed in the main account.
+            fxText = FxFormat.amount(state.split?.restMinor ?: receivedFor.amount, receivedFor.currency),
             currencyCode = state.currencyCode,
             onDismiss = { enteringReceived = false },
             onSave = {
