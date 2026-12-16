@@ -637,15 +637,23 @@ final class SyncController {
             holdsGroup: GroupSyncController.shared.holdsGroup(account: account), syncPaused: isPaused)
     }
 
-    private func runGroupsAlone() {
+    /// The user just opened the app on a family group: that group comes first, not after the
+    /// personal ledger or the other groups.
+    private func runShownGroupFirst(reason: String, account: String) {
+        guard Self.opensTheApp(reason), let groupId = ActiveSpace.shared.groupId else { return }
+        GroupSyncController.shared.runShownGroup(groupId: groupId, account: account)
+    }
+
+    private func runGroupsAlone(reason: String) {
         guard groupsRunAlone, sessionOpen || mayRunWithoutScreen, let account = syncAccount() else { return }
         let runner = backgroundRunner
+        runShownGroupFirst(reason: reason, account: account)
         GroupSyncController.shared.runAll(account: account, shouldStop: { runner.shouldStop })
         lastOutcome.workLeft = GroupSyncController.shared.hasUnsentChanges(account: account)
     }
 
     private func runOnce(reason: String) {
-        guard isEnabled else { status = .off; runGroupsAlone(); return }
+        guard isEnabled else { status = .off; runGroupsAlone(reason: reason); return }
         guard !isPaused else { status = .paused; return }
         guard sessionOpen || mayRunWithoutScreen else { status = .signedOut; return }
         guard let account = syncAccount() else {
@@ -657,14 +665,10 @@ final class SyncController {
         guard !targets.isEmpty else {
             status = .off
             lastError = "No cloud is connected (Settings → Sync)."
-            runGroupsAlone()
+            runGroupsAlone(reason: reason)
             return
         }
-        // The user just opened the app on a family group: that group comes first, not after the
-        // personal ledger.
-        if Self.opensTheApp(reason), let groupId = ActiveSpace.shared.groupId {
-            GroupSyncController.shared.runShownGroup(groupId: groupId, account: account)
-        }
+        runShownGroupFirst(reason: reason, account: account)
         let db = DBHelper.shared
         // Sync is part of Nituva Plus. Without it, a cloud downloads once (restore) and then pauses:
         // only the small Drive plus-record read, nothing deleted here or there, unsent changes wait.
@@ -694,7 +698,7 @@ final class SyncController {
                 if targets.contains(.drive) { refreshPlusRecord(currentCloud(.drive, account: account)) }
             }
             // The gate is for this login's own ledger, not for its groups.
-            runGroupsAlone()
+            runGroupsAlone(reason: reason)
             return
         }
         let runner = backgroundRunner

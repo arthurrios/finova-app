@@ -735,6 +735,19 @@ final class GroupCloudSyncTests: XCTestCase {
     }
 
     /// The add screen's own path: the repository, with the group as the open space.
+    /// App open: the group on screen is fetched by itself, before the run over every group.
+    func testTheShownGroupIsFetchedOnItsOwn() throws {
+        let shared = try sharedGroup()
+        try b.sync(g1)
+        XCTAssertTrue(a.db.runStatement("UPDATE Transactions SET title = ? WHERE uuid = ?;",
+                                        ["Market", shared.groceries]))
+        try a.sync(g1)
+        XCTAssertEqual(b.title(shared.groceries), "Groceries")
+        UIDUserDefaultsManager.shared.currentUserUID = b.account
+        b.controller.runShownGroup(groupId: g1, account: b.account)
+        XCTAssertEqual(b.title(shared.groceries), "Market")
+    }
+
     func testARealGroupAddAndDeleteSendAnAlert() throws {
         a.pushToken = "token-of-ana-phone-000000"
         b.pushToken = "token-of-bruno-phone-0000"

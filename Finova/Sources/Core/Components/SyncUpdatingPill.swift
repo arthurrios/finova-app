@@ -12,8 +12,16 @@ final class SyncUpdatingPill {
   static let shared = SyncUpdatingPill()
 
   /// A run that ends sooner shows nothing (no flicker); a run that hangs stops being announced.
-  private let showAfter: TimeInterval = 0.4
-  private let hideAfter: TimeInterval = 30
+  private let showAfter: TimeInterval
+  private let hideAfter: TimeInterval
+
+  init(showAfter: TimeInterval = 0.4, hideAfter: TimeInterval = 30) {
+    self.showAfter = showAfter
+    self.hideAfter = hideAfter
+  }
+
+  /// Tests: whether the mark is on screen.
+  var isShown: Bool { view != nil }
 
   private weak var window: UIWindow?
   private var view: UIView?
@@ -33,7 +41,7 @@ final class SyncUpdatingPill {
     }
   }
 
-  private func set(_ value: Bool) {
+  func set(_ value: Bool) {
     updating = value
     generation += 1
     let mine = generation
