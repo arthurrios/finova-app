@@ -95,7 +95,10 @@ class GroupRuntime(private val context: Context, private val container: AppConta
     /** Bumps on every group change made here or pulled: the group screens reload on it. */
     val changes: kotlinx.coroutines.flow.StateFlow<Int> = _changes
 
-    fun notifyChanged() { _changes.value += 1 }
+    fun notifyChanged() {
+        _changes.value += 1
+        container.recheckActiveSpace()
+    }
 
     /** This login's name, for its member row. */
     fun myName(): String = container.authRepository.currentUser()?.name ?: ""

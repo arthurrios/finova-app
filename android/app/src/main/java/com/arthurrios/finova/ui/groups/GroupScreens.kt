@@ -107,7 +107,7 @@ private fun Int.dp() = androidx.compose.ui.unit.Dp(this.toFloat())
 
 /** The groups of the signed-in login, reloaded on every group change. */
 @Composable
-private fun rememberGroups(): List<FamilyGroup> {
+internal fun rememberGroups(): List<FamilyGroup> {
     val groups = LocalContext.current.appContainer.groups
     val version by groups.changes.collectAsStateWithLifecycle()
     val loaded by produceState(emptyList<FamilyGroup>(), version) {

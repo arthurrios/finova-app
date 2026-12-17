@@ -44,6 +44,9 @@ class WalletService(
 
     private fun changed() { _changes.value = _changes.value + 1 }
 
+    /** The store now reads another space (family groups): every wallet screen reads again. */
+    fun spaceChanged() = changed()
+
     // ---- Wallets -------------------------------------------------------------------------------
 
     suspend fun wallets(includeArchived: Boolean = false): List<Wallet> =

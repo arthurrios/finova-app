@@ -162,8 +162,11 @@ fun FinovaNavHost(
         val id = groupToOpen ?: return@LaunchedEffect
         if (runCatching { navController.getBackStackEntry(Routes.DASHBOARD) }.isFailure) return@LaunchedEffect
         onGroupOpened()
+        // iOS switches the app to the group's space; the group screen opens on top.
+        appContext.appContainer.activeSpace().switchTo(id)
         navController.navigate(Routes.group(id))
     }
+    com.arthurrios.finova.ui.groups.GroupRefusalDialog()
     // An invite link opens the join screen once the user is past the splash and signed in.
     var pendingJoinLink by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
     LaunchedEffect(joinLink, currentEntry) {
@@ -299,7 +302,19 @@ fun FinovaNavHost(
             )
         }
         composable(Routes.DASHBOARD) {
+            // Family groups: one dashboard per space, so a switch reads the other space's rows.
+            val activeSpace by appContext.appContainer.activeSpace().space.collectAsStateWithLifecycle()
+            androidx.compose.runtime.LaunchedEffect(activeSpace.groupId) { appContext.appContainer.wallets.spaceChanged() }
+            var showsSpaces by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+            if (showsSpaces) {
+                com.arthurrios.finova.ui.groups.SpaceSwitcherSheet(
+                    onDismiss = { showsSpaces = false },
+                    onCreateGroup = { navController.navigate(Routes.GROUP_CREATE) },
+                    onOpenGroup = { navController.navigate(Routes.group(it)) },
+                )
+            }
             val viewModel: DashboardViewModel = viewModel(
+                key = dashboardKey(activeSpace.groupId),
                 factory = viewModelFactory {
                     initializer {
                         val container = appContext.appContainer
@@ -364,6 +379,8 @@ fun FinovaNavHost(
             DashboardScreen(
                 state.copy(unreadNotifications = unread.count { !it.isRead }),
                 viewModel,
+                spaceTitle = com.arthurrios.finova.ui.groups.rememberSpaceTitle(),
+                onSpaceTitle = { showsSpaces = true },
                 onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
                 avatar = avatar,
                 onOpenProfile = { navController.navigate(Routes.PROFILE) },
@@ -834,7 +851,10 @@ fun FinovaNavHost(
         if (dashboardEntry == null) {
             addOverTab = false
         } else {
-            val dashboard: DashboardViewModel = viewModel(dashboardEntry)
+            val dashboard: DashboardViewModel = viewModel(
+                viewModelStoreOwner = dashboardEntry,
+                key = dashboardKey(appContext.appContainer.spaceNow().groupId),
+            )
             val dashboardState by dashboard.state.collectAsStateWithLifecycle()
             com.arthurrios.finova.ui.addtransaction.AddTransactionSheet(
                 currencyCode = dashboardState.currencyCode,
@@ -893,3 +913,6 @@ private fun importViewModel(owner: androidx.navigation.NavBackStackEntry, appCon
 
 /** Dashboard back-stack key: the carousel index a finished import asks to open. */
 private const val SHOW_MONTH_INDEX = "show_month_index"
+
+/** One dashboard view model per space (family groups): personal, or one per group. */
+private fun dashboardKey(groupId: String?) = "dashboard-" + (groupId ?: "personal")
