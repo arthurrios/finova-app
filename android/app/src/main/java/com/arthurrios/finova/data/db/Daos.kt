@@ -10,21 +10,27 @@ import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import java.time.YearMonth
 
+/*
+ * Every DAO here serves the personal screens: reads and bulk writes see only personal rows
+ * (`shared_group_id IS NULL`). A family group's rows live on the same tables (version 12) and are
+ * read through the group's own store. Writes by local row id need no filter: the ids come from
+ * these personal reads.
+ */
 @Dao
 interface TransactionDao {
     // Every read hides tombstones (`is_deleted = 1`, sync plan step 3d). Only the sync code and the
     // series rules below read them.
-    @Query("SELECT * FROM transactions WHERE is_deleted = 0 ORDER BY date DESC, id DESC")
+    @Query("SELECT * FROM transactions WHERE is_deleted = 0 AND shared_group_id IS NULL ORDER BY date DESC, id DESC")
     fun observeAll(): Flow<List<TransactionEntity>>
 
-    @Query("SELECT * FROM transactions WHERE is_deleted = 0")
+    @Query("SELECT * FROM transactions WHERE is_deleted = 0 AND shared_group_id IS NULL")
     suspend fun getAll(): List<TransactionEntity>
 
-    @Query("SELECT * FROM transactions WHERE id = :id AND is_deleted = 0")
+    @Query("SELECT * FROM transactions WHERE id = :id AND is_deleted = 0 AND shared_group_id IS NULL")
     suspend fun getById(id: Long): TransactionEntity?
 
     /** The (series, slot) of every deleted occurrence: the series must not generate it again. */
-    @Query("SELECT parent_transaction_id AS parentId, COALESCE(series_period, budget_month) AS slot FROM transactions WHERE is_deleted = 1 AND parent_transaction_id IS NOT NULL")
+    @Query("SELECT parent_transaction_id AS parentId, COALESCE(series_period, budget_month) AS slot FROM transactions WHERE is_deleted = 1 AND parent_transaction_id IS NOT NULL AND shared_group_id IS NULL")
     suspend fun deletedSlots(): List<DeletedSlot>
 
     /** A row's uuid, tombstones too. */
@@ -75,7 +81,7 @@ interface TransactionDao {
     @Query("UPDATE transactions SET amount = :amount WHERE id = :id AND amount <> :amount")
     suspend fun setAmount(id: Long, amount: Long)
 
-    @Query("SELECT COUNT(*) FROM transactions WHERE is_deleted = 0")
+    @Query("SELECT COUNT(*) FROM transactions WHERE is_deleted = 0 AND shared_group_id IS NULL")
     suspend fun count(): Int
 }
 
@@ -135,17 +141,17 @@ interface UserSettingsDao {
 @Dao
 interface CreditCardDao {
     /** Live cards, newest first, as iOS `getCreditCards` orders them. */
-    @Query("SELECT * FROM credit_cards WHERE is_deleted = 0 ORDER BY created_at DESC, id DESC")
+    @Query("SELECT * FROM credit_cards WHERE is_deleted = 0 AND shared_group_id IS NULL ORDER BY created_at DESC, id DESC")
     fun observeActive(): Flow<List<CreditCardEntity>>
 
     /** Every card, deleted ones too: their statements still charge the balance. */
-    @Query("SELECT * FROM credit_cards")
+    @Query("SELECT * FROM credit_cards WHERE shared_group_id IS NULL")
     suspend fun getAll(): List<CreditCardEntity>
 
-    @Query("SELECT * FROM credit_cards")
+    @Query("SELECT * FROM credit_cards WHERE shared_group_id IS NULL")
     fun observeAll(): Flow<List<CreditCardEntity>>
 
-    @Query("SELECT * FROM credit_cards WHERE id = :id")
+    @Query("SELECT * FROM credit_cards WHERE id = :id AND shared_group_id IS NULL")
     suspend fun getById(id: Long): CreditCardEntity?
 
     @Query("SELECT uuid FROM credit_cards WHERE id = :id")
@@ -157,7 +163,7 @@ interface CreditCardDao {
     @Update
     suspend fun update(card: CreditCardEntity)
 
-    @Query("UPDATE credit_cards SET is_default = 0, updated_at = :now WHERE is_default = 1")
+    @Query("UPDATE credit_cards SET is_default = 0, updated_at = :now WHERE is_default = 1 AND shared_group_id IS NULL")
     suspend fun clearDefault(now: Long = System.currentTimeMillis())
 
     @Query("UPDATE credit_cards SET is_deleted = 1, is_default = 0, updated_at = :now WHERE id = :id")
@@ -166,16 +172,16 @@ interface CreditCardDao {
 
 @Dao
 abstract class StatementDao(private val database: androidx.room.RoomDatabase) {
-    @Query("SELECT * FROM credit_card_statements WHERE is_deleted = 0")
+    @Query("SELECT * FROM credit_card_statements WHERE is_deleted = 0 AND shared_group_id IS NULL")
     abstract fun observeAll(): Flow<List<StatementEntity>>
 
-    @Query("SELECT * FROM credit_card_statements WHERE is_deleted = 0")
+    @Query("SELECT * FROM credit_card_statements WHERE is_deleted = 0 AND shared_group_id IS NULL")
     abstract suspend fun getAll(): List<StatementEntity>
 
-    @Query("SELECT * FROM credit_card_statements WHERE credit_card_id = :cardId AND is_deleted = 0 ORDER BY closing_date")
+    @Query("SELECT * FROM credit_card_statements WHERE credit_card_id = :cardId AND is_deleted = 0 AND shared_group_id IS NULL ORDER BY closing_date")
     abstract suspend fun forCard(cardId: Long): List<StatementEntity>
 
-    @Query("SELECT * FROM credit_card_statements WHERE id = :id AND is_deleted = 0")
+    @Query("SELECT * FROM credit_card_statements WHERE id = :id AND is_deleted = 0 AND shared_group_id IS NULL")
     abstract suspend fun getById(id: Long): StatementEntity?
 
     /** A guarded write: a uuid another live statement holds is never given twice. */
@@ -213,10 +219,10 @@ abstract class StatementDao(private val database: androidx.room.RoomDatabase) {
 
 @Dao
 interface AllocationDao {
-    @Query("SELECT * FROM budget_allocations")
+    @Query("SELECT * FROM budget_allocations WHERE shared_group_id IS NULL")
     fun observeAll(): Flow<List<BudgetAllocationEntity>>
 
-    @Query("SELECT * FROM budget_allocations")
+    @Query("SELECT * FROM budget_allocations WHERE shared_group_id IS NULL")
     suspend fun getAll(): List<BudgetAllocationEntity>
 
     @Insert
@@ -269,8 +275,8 @@ interface CategoryDao {
 
     /** Live rows that point at a key, across every table that stores one. */
     @Query(
-        "SELECT (SELECT COUNT(*) FROM transactions WHERE category = :key AND is_deleted = 0) + " +
-            "(SELECT COUNT(*) FROM budget_allocations WHERE category = :key AND is_deleted = 0)"
+        "SELECT (SELECT COUNT(*) FROM transactions WHERE category = :key AND is_deleted = 0 AND shared_group_id IS NULL) + " +
+            "(SELECT COUNT(*) FROM budget_allocations WHERE category = :key AND is_deleted = 0 AND shared_group_id IS NULL)"
     )
     suspend fun usageCount(key: String): Int
 }
