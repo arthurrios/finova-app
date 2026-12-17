@@ -357,14 +357,29 @@ class GroupRuntime(private val context: Context, private val container: AppConta
     fun onMessage(data: Map<String, String>) {
         val account = runCatching { account() }.getOrNull()
         val keys = runCatching { noticeKeys(account) }.getOrDefault(emptyMap())
-        when (val incoming = GroupNoticeIncoming.classify(data, keys.values, shown, System.currentTimeMillis() / 1000)) {
-            is IncomingNotice.Show -> if (account == null || alertsOn(incoming.groupId, account)) poster.show(incoming)
+        val phone = java.util.Locale.getDefault().let { GroupActivityText.forLanguage(it.toLanguageTag(), it) }
+        when (val incoming = GroupNoticeIncoming.classify(data, keys.values, shown, System.currentTimeMillis() / 1000, phone)) {
+            is IncomingNotice.Show -> if (account == null || alertsOn(incoming.groupId, account)) {
+                // Over 7 days old: only the in-app list, under the change's own date.
+                if (!incoming.listOnly) poster.show(incoming)
+                if (account != null) runCatching { keepInList(incoming) }.onFailure { Log.w(TAG, "Group alert not listed", it) }
+            }
             IncomingNotice.Generic -> poster.generic()
             is IncomingNotice.Address -> if (account != null) runCatching { onAddress(incoming.box, account) }
                 .onFailure { Log.w(TAG, "Address not handled", it) }
             IncomingNotice.Duplicate, IncomingNotice.Ignore -> {}
         }
         if (data["type"] == GroupNoticeIncoming.TYPE_NOTICE && account != null) requestPull("group-notice")
+    }
+
+    /** The in-app Notifications list keeps the alert, dated by when the change was made. */
+    private fun keepInList(notice: IncomingNotice.Show) {
+        val (title, body) = notice.listEntry
+        container.notificationHistory().add(
+            id = GroupActivityNotifier.IDENTIFIER_PREFIX + notice.id, title = title, body = body,
+            type = GroupActivityNotifier.CATEGORY_IDENTIFIER,
+            now = notice.time?.times(1000) ?: System.currentTimeMillis(),
+        )
     }
 
     /** Runs every Drive group of this login soon (expedited when the system allows it). */

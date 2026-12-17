@@ -165,8 +165,13 @@ class GroupActivityNotifierTest {
         assertEquals(1, notices.size)
         assertEquals(en.format("groups.activity.summary", "Bruno", "6", "Casa"), notices[0].body)
         assertEquals("Bruno made 6 changes in Casa", notices[0].body)
-        assertEquals("each change is a line under the summary", 6, notices[0].details.size)
-        assertTrue(notices[0].details.contains(en.format("groups.activity.transaction.added", "Bruno", "Item 3", amount50, "Casa")))
+        assertEquals("Bruno made 6 changes", notices[0].headline)
+        assertEquals("Casa", notices[0].groupName)
+        assertEquals("6 added", notices[0].stack[0])
+        assertTrue(notices[0].stack[1], notices[0].stack[1].endsWith(" · and 3 more"))
+        assertEquals("a header and each change once", 7, notices[0].details.size)
+        assertEquals(GroupNoticeLine("h", "ADDED (6)"), notices[0].details[0])
+        assertTrue(notices[0].details.contains(GroupNoticeLine("a", "Item 3, $amount50", "transactions|t3")))
     }
 
     @Test fun twoMembersGiveOneNoticeEach() {
@@ -268,8 +273,11 @@ class GroupActivityNotifierTest {
             Triple("rent", null, SyncRowState(mapOf("title" to text("Rent"), "amount" to int(100_000))))
         val notices = GroupActivityNotifier.notices(seriesRun(rows), casa(), en)
         assertEquals(1, notices.size)
-        assertEquals("the series edit and the one-time add", 2, notices[0].details.size)
-        assertTrue(notices[0].details.contains(en.format("groups.activity.recurring.edited", "Bruno", "Recurring test", "Casa")))
+        assertEquals("the series edit and the one-time add", "1 edited · 1 added", notices[0].stack[0])
+        assertEquals(
+            listOf("EDITED (1)", "the repeating Recurring test (8 months)", "ADDED (1)", "Rent, ${en.money(100_000, "BRL")}"),
+            notices[0].details.map { it.x },
+        )
     }
 
     // ---- Android only: the other sentences, so every table's text is pinned
@@ -285,18 +293,27 @@ class GroupActivityNotifierTest {
             Row(SyncRowKey("credit_card_statements", "s2"), b, null, SyncRowState(mapOf("credit_card_uuid" to text("c1")))),
         )
         val lookup = GroupActivityNotifier.RowLookup { table, _, value -> if (table == "CreditCards" && value == "c1") mapOf("name" to "Nubank") else null }
+        // Each row alone gives its sentence (several stack into one alert).
+        fun sentence(row: Row, t: GroupActivityText) = GroupActivityNotifier.notices(run(listOf(row)), casa(), t, lookup).single().body
         assertEquals(
             listOf(
-                "Bruno set the Market category budget to ${en.money(20_000, "BRL")} in Casa",
                 "Bruno set the December 2026 budget to ${en.money(300_000, "BRL")} in Casa",
-                "Bruno paid the Nubank statement in Casa",
+                "Bruno set the Market category budget to ${en.money(20_000, "BRL")} in Casa",
                 "Bruno added the card Nubank in Casa",
+                "Bruno paid the Nubank statement in Casa",
             ),
-            GroupActivityNotifier.notices(run(rows), casa(), en, lookup).single().details,
+            rows.dropLast(1).map { sentence(it, en) },
         )
-        val ptDetails = GroupActivityNotifier.notices(run(rows), casa(), pt, lookup).single().details
-        assertEquals("Bruno definiu o orçamento da categoria Mercado para ${pt.money(20_000, "BRL")} em Casa", ptDetails[0])
-        assertEquals("Bruno definiu o orçamento de dezembro de 2026 para ${pt.money(300_000, "BRL")} em Casa", ptDetails[1])
+        assertEquals("Bruno definiu o orçamento da categoria Mercado para ${pt.money(20_000, "BRL")} em Casa", sentence(rows[1], pt))
+        assertEquals("Bruno definiu o orçamento de dezembro de 2026 para ${pt.money(300_000, "BRL")} em Casa", sentence(rows[0], pt))
+        // Together: one stacked alert whose examples name each thing.
+        val stacked = GroupActivityNotifier.notices(run(rows), casa(), en, lookup).single()
+        assertEquals("1 edited · 3 added", stacked.stack[0])
+        assertEquals(
+            listOf("EDITED (1)", "Nubank statement", "ADDED (3)", "Market, ${en.money(20_000, "BRL")}",
+                "Budget for December 2026, ${en.money(300_000, "BRL")}", "Nubank"),
+            stacked.details.map { it.x },
+        )
     }
 
     @Test fun unknownNamesFallBackToSomeoneAndAThing() {

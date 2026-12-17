@@ -56,7 +56,7 @@ object GroupNoticeOutgoing {
     ): List<GroupNoticeContent> {
         val rowKeys = rows.map { "${it.table}|${it.id}" }.sorted()
         return notices.mapIndexed { index, notice ->
-            GroupNoticeContent(g = groupId, id = makeId(), b = notice.body, d = notice.details, r = if (index == 0) rowKeys else emptyList())
+            notice.content(id = makeId(), rows = if (index == 0) rowKeys else emptyList())
         }
     }
 }

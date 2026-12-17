@@ -17,12 +17,27 @@ data class GroupActivityNotice(
     val groupId: String,
     /** The member the notice is about (the maker, or who joined or left). */
     val memberUid: String,
+    /** One change: its sentence. Several: the summary with the group, the in-app row's first line. */
     val body: String,
-    /** For a summary: one sentence per change, shown under the summary and as an in-app sublist. */
-    val details: List<String> = emptyList(),
+    /** Several changes: the in-app sublist, each thing once, grouped by kind. */
+    val details: List<GroupNoticeLine> = emptyList(),
     /** Row keys ("table|id") the notice is about. */
     val rows: List<String> = emptyList(),
-)
+    /** Several changes: the alert title (the group name) ... */
+    val groupName: String? = null,
+    /** ... line 1 ("Ana made 2 changes") ... */
+    val headline: String? = null,
+    /** ... and the lines under it: the counts by kind and the examples. */
+    val stack: List<String> = emptyList(),
+    /** When the change was made (the newest field clock of its rows), Unix seconds. */
+    val time: Long? = null,
+) {
+    /** The box form. */
+    fun content(id: String, rows: List<String>): GroupNoticeContent = GroupNoticeContent(
+        g = groupId, id = id, b = body, d = if (headline == null) emptyList() else stack, r = rows, t = time,
+        n = if (headline == null) null else groupName, w = headline, e = details.ifEmpty { null },
+    )
+}
 
 /**
  * The words of group notices in ONE language: the maker's (the maker's phone writes the text and
@@ -91,8 +106,13 @@ class GroupActivityText private constructor(
  *   their series, allocation months, statements made per month), a child whose series row changed in
  *   the same run (the series notice covers it), the group row and member rows other than joins and
  *   leaves.
- * - One change by a person: the full sentence. Several by one person in one run: one summary with
- *   the sentences as details. Several people: one notice each. Joins and leaves: one line each.
+ * - One change by a person: the full sentence. Several by one person in one run (iOS 2026-12-17,
+ *   "stacked alert"): ONE alert, the group name as the title and three lines: who and how many, the
+ *   counts by kind ("30 deleted · 2 edited") and up to three examples ("To BTG Internacional ×28 ·
+ *   Netflix, R$ 28.90 · Uber, R$ 32.10 · and 2 more"). Things are counted, not rows: a series is one,
+ *   the same title and amount on several rows is one example "Title ×N". Several people: one notice
+ *   each. Joins and leaves: one line each.
+ * - Each notice carries the newest field clock of its rows ([GroupActivityNotice.time]).
  */
 object GroupActivityNotifier {
     const val CATEGORY_IDENTIFIER = "GROUP_ACTIVITY"
@@ -105,8 +125,8 @@ object GroupActivityNotifier {
     const val DETAILS_KEY = "groupDetails"
     /** The row keys of a notice ([GroupActivityNotice.rows]). */
     const val ROWS_KEY = "groupRows"
-    /** At most this many line notices per summary; the in-app sublist has all. */
-    const val MAX_DETAIL_NOTICES = 10
+    /** Most lines per kind in the in-app sublist; then "and N more". */
+    const val MAX_LINES_PER_KIND = 20
 
     /** Key of the per group, per login switch "Notify me about changes" (default ON). Same text as iOS. */
     fun enabledKey(groupId: String, account: String): String = "groups.activity.enabled:$account:$groupId"
@@ -114,7 +134,7 @@ object GroupActivityNotifier {
     /** "Notify me about changes": [stored] is what the switch store holds for [enabledKey], null = never set. */
     fun isEnabled(stored: Boolean?): Boolean = stored ?: true
 
-    enum class Kind { ADDED, EDITED, DELETED }
+    enum class Kind(val code: String) { ADDED("a"), EDITED("e"), DELETED("d") }
 
     /** Reads one row on this phone, for a name a notice needs: (table, column, value) → the row's columns. */
     fun interface RowLookup {
@@ -173,10 +193,32 @@ object GroupActivityNotifier {
     fun addressRequest(groupId: String, memberUid: String, memberName: String, text: GroupActivityText): GroupActivityNotice =
         GroupActivityNotice(groupId, memberUid, text.format("groups.alerts.request.notice", memberName))
 
-    /** One data change worth telling, already worded. */
-    private data class Item(val maker: String, val sentence: String)
+    /** One data change worth telling (one thing: a row, or a whole series), already worded. */
+    private data class Item(
+        val maker: String,
+        val sentence: String,
+        val kind: Kind,
+        /** The example name ("Netflix", "the repeating Chargeblast (12 months)"). */
+        val label: String,
+        val amount: Long? = null,
+        val currency: String = "",
+        /** Rows with the same label and amount make one example "Label ×N" (not a series). */
+        val groupable: Boolean = false,
+        /** The transaction row a tap opens ("transactions|<uuid>"). */
+        val row: String? = null,
+        val time: Long? = null,
+    )
 
-    private data class SeriesRow(val kind: Kind, val row: SyncRowState, val isHead: Boolean, val orphanTitle: String?)
+    private data class SeriesRow(
+        val kind: Kind, val row: SyncRowState, val isHead: Boolean, val orphanTitle: String?,
+        val key: String = "", val time: Long? = null,
+    )
+
+    /** When a row was changed: its newest field clock, Unix seconds. */
+    fun editTime(before: SyncRowState?, after: SyncRowState?): Long? {
+        val clocks = after?.clocks?.takeIf { it.isNotEmpty() } ?: before?.clocks ?: return null
+        return clocks.values.maxOfOrNull { it.millis }?.div(1000)
+    }
 
     private data class SeriesKey(val key: String, val isHead: Boolean, val orphanTitle: String?)
 
@@ -204,19 +246,41 @@ object GroupActivityNotifier {
         return if (title.endsWith(PARENT_SUFFIX)) title.dropLast(PARENT_SUFFIX.length) else title
     }
 
+    /** The kind of a whole series change, or null when the app made it (months added with no first row). */
+    private fun seriesKind(rows: List<SeriesRow>): Kind? {
+        val head = rows.firstOrNull { it.isHead }
+        if (head == null && rows.all { it.kind == Kind.ADDED }) return null
+        return head?.kind ?: if (rows.all { it.kind == Kind.DELETED }) Kind.DELETED else Kind.EDITED
+    }
+
+    private fun isInstallments(rows: List<SeriesRow>): Boolean {
+        val row = (rows.firstOrNull { it.isHead } ?: rows[0]).row
+        return yes(row.values["has_installments"]) ||
+            int(row.values["installment_number"]) != null ||
+            rows.any { int(it.row.values["installment_number"]) != null }
+    }
+
+    /** The example name of a series: "the repeating Chargeblast (12 months)", "TV (10 installments)". */
+    private fun seriesLabel(rows: List<SeriesRow>, t: GroupActivityText): String {
+        val row = (rows.firstOrNull { it.isHead } ?: rows[0]).row
+        val title = baseTitle(row).ifEmpty { t["groups.activity.aTransaction"] }
+        if (isInstallments(rows)) {
+            val count = int(row.values["total_installments"]) ?: rows.count { !it.isHead }.toLong()
+            return if (count > 1) t.format("groups.activity.example.installments", title, count.toString()) else title
+        }
+        return if (rows.size > 1) t.format("groups.activity.example.recurring", title, rows.size.toString())
+        else t.format("groups.activity.example.recurring.one", title)
+    }
+
     /** One sentence for all rows of one series that one person changed in this run. */
     private fun seriesSentence(rows: List<SeriesRow>, maker: String, group: FamilyGroup, t: GroupActivityText): String? {
-        val head = rows.firstOrNull { it.isHead }
         // Months or installments added with no first row in the run: the app made them (a new month).
-        if (head == null && rows.all { it.kind == Kind.ADDED }) return null
-        val kind = head?.kind ?: if (rows.all { it.kind == Kind.DELETED }) Kind.DELETED else Kind.EDITED
+        val kind = seriesKind(rows) ?: return null
+        val head = rows.firstOrNull { it.isHead }
         val row = (head ?: rows[0]).row
         val who = name(maker, group, t)
         val title = baseTitle(row).ifEmpty { t["groups.activity.aTransaction"] }
-        val isInstallments = yes(row.values["has_installments"]) ||
-            int(row.values["installment_number"]) != null ||
-            rows.any { int(it.row.values["installment_number"]) != null }
-        if (isInstallments) {
+        if (isInstallments(rows)) {
             return when (kind) {
                 Kind.ADDED -> {
                     val total = kotlin.math.abs(int(row.values["original_amount"]) ?: int(row.values["amount"]) ?: 0)
@@ -273,7 +337,7 @@ object GroupActivityNotifier {
             if (before?.values == after?.values) continue // nothing a person would see changed
 
             if (key.table == GroupWire.MEMBERS_TABLE) {
-                membershipLine(maker, before, after, run, group, text)?.let { lines += it }
+                membershipLine(maker, before, after, run, group, text)?.let { lines += it.copy(time = editTime(before, after)) }
                 continue
             }
             val kind = kind(before, after) ?: continue
@@ -283,6 +347,7 @@ object GroupActivityNotifier {
             if (key.table == "transactions" && kind == Kind.EDITED && onlyRateMoved(before, after)) continue
             if (key.table == "transactions" && kind == Kind.EDITED && onlyAmountChanged(before, after) &&
                 isSplitLeg(row, lookup)) continue
+            val time = editTime(before, after)
             if (key.table == "transactions") {
                 val series = seriesKey(key.id, row)
                 if (series != null) {
@@ -291,7 +356,8 @@ object GroupActivityNotifier {
                         seriesSlot[slot] = items.size
                         items += null
                     }
-                    seriesRows.getOrPut(slot) { mutableListOf() } += SeriesRow(kind, row, series.isHead, series.orphanTitle)
+                    seriesRows.getOrPut(slot) { mutableListOf() } +=
+                        SeriesRow(kind, row, series.isHead, series.orphanTitle, "${key.table}|${key.id}", time)
                     continue
                 }
             }
@@ -299,7 +365,8 @@ object GroupActivityNotifier {
             if (key.table == "transactions" && kind == Kind.ADDED && (maker + "|" + baseTitle(row)) in headTitles) continue
             if (isGenerated(key.table, key.id, row, kind, changedIds)) continue
             val sentence = sentence(key.table, kind, row, before, maker, group, text, lookup) ?: continue
-            items += Item(maker, sentence)
+            items += example(key.table, row, maker, sentence, kind, group, text, lookup).copy(
+                time = time, row = if (key.table == "transactions") "${key.table}|${key.id}" else null)
         }
 
         // Installments with no link to their first row (older builds) are covered by a first row of
@@ -309,8 +376,11 @@ object GroupActivityNotifier {
             val maker = slot.split("|").firstOrNull() ?: ""
             val orphan = rows.firstOrNull()?.orphanTitle
             if (orphan != null && (maker + "|" + orphan) in headTitles) continue
+            val kind = seriesKind(rows) ?: continue
             val sentence = seriesSentence(rows, maker, group, text) ?: continue
-            items[index] = Item(maker, sentence)
+            val head = rows.firstOrNull { it.isHead } ?: rows[0]
+            items[index] = Item(maker, sentence, kind, seriesLabel(rows, text), row = head.key,
+                time = rows.mapNotNull { it.time }.maxOrNull())
         }
 
         val order = mutableListOf<String>()
@@ -321,11 +391,138 @@ object GroupActivityNotifier {
         }
         val notices = order.map { maker ->
             val made = byMaker[maker] ?: emptyList()
-            val body = if (made.size == 1) made[0].sentence
-            else text.format("groups.activity.summary", name(maker, group, text), made.size.toString(), group.name)
-            GroupActivityNotice(run.groupId, maker, body, if (made.size == 1) emptyList() else made.map { it.sentence })
+            if (made.size == 1) GroupActivityNotice(run.groupId, maker, made[0].sentence, time = made[0].time)
+            else stacked(made, maker, run, group, text)
         }
         return notices + lines
+    }
+
+    // ---- Stacked alert ---------------------------------------------------------------------------
+
+    /** Things with the same kind, label and amount, told once ("To BTG Internacional ×28"). */
+    private class Cluster(val items: MutableList<Item>, val first: Int) {
+        val count get() = items.size
+        val time get() = items.mapNotNull { it.time }.maxOrNull() ?: 0L
+        val kind get() = items[0].kind
+    }
+
+    /** Newest first; the same time keeps run order. */
+    private fun clusters(items: List<Item>): List<Cluster> {
+        val found = mutableListOf<Cluster>()
+        val index = mutableMapOf<String, Int>()
+        items.forEachIndexed { position, item ->
+            if (!item.groupable) {
+                found += Cluster(mutableListOf(item), position)
+                return@forEachIndexed
+            }
+            val key = "${item.kind}|${item.label}|${item.amount ?: -1}|${item.currency}"
+            val at = index[key]
+            if (at != null) found[at].items += item
+            else {
+                index[key] = found.size
+                found += Cluster(mutableListOf(item), position)
+            }
+        }
+        return found.sortedWith(compareByDescending<Cluster> { it.time }.thenBy { it.first })
+    }
+
+    /** "Netflix, R$ 28,90", "To BTG ×28" (an example), or with the rows' total ([sum], the sublist). */
+    private fun textOf(cluster: Cluster, sum: Boolean, t: GroupActivityText): String {
+        val first = cluster.items[0]
+        val amount = first.amount?.let { t.money(it * (if (sum) cluster.count else 1), first.currency) }
+        if (cluster.count > 1) {
+            val label = "${first.label} ×${cluster.count}"
+            return if (sum && amount != null) "$label, $amount" else label
+        }
+        return if (amount != null) "${first.label}, $amount" else first.label
+    }
+
+    /** The counts line and the sublist: deleted, edited, added (the approved design's order). */
+    private val KIND_ORDER = listOf(Kind.DELETED, Kind.EDITED, Kind.ADDED)
+
+    private fun countKey(kind: Kind, one: Boolean): String {
+        val base = "groups.activity.count." + kind.name.lowercase()
+        return if (one) "$base.one" else base
+    }
+
+    /** Several things by one person: the summary, the alert's three lines and the in-app sublist. */
+    private fun stacked(made: List<Item>, maker: String, run: GroupRunChanges, group: FamilyGroup, t: GroupActivityText): GroupActivityNotice {
+        val who = name(maker, group, t)
+        val total = made.size
+        val counts = KIND_ORDER.mapNotNull { kind ->
+            val n = made.count { it.kind == kind }
+            if (n == 0) null else t.format(countKey(kind, n == 1), n.toString())
+        }.joinToString(" · ")
+
+        val all = clusters(made)
+        val shown = all.take(3)
+        val examples = shown.map { textOf(it, false, t) }.toMutableList()
+        val more = total - shown.sumOf { it.count }
+        if (more > 0) examples += t.format("groups.activity.more", more.toString())
+
+        val details = mutableListOf<GroupNoticeLine>()
+        for (kind in KIND_ORDER) {
+            val ofKind = all.filter { it.kind == kind }
+            if (ofKind.isEmpty()) continue
+            details += GroupNoticeLine("h", t.format("groups.activity.header." + kind.name.lowercase(), ofKind.sumOf { it.count }.toString()))
+            for (cluster in ofKind.take(MAX_LINES_PER_KIND)) {
+                details += GroupNoticeLine(kind.code, textOf(cluster, true, t), if (kind == Kind.DELETED) null else cluster.items[0].row)
+            }
+            val rest = ofKind.drop(MAX_LINES_PER_KIND).sumOf { it.count }
+            if (rest > 0) details += GroupNoticeLine(kind.code, t.format("groups.activity.more", rest.toString()))
+        }
+        return GroupActivityNotice(
+            groupId = run.groupId, memberUid = maker,
+            body = t.format("groups.activity.summary", who, total.toString(), group.name),
+            details = details, groupName = group.name,
+            headline = t.format("groups.activity.stack.made", who, total.toString()),
+            stack = listOf(counts, examples.joinToString(" · ")),
+            time = made.mapNotNull { it.time }.maxOrNull(),
+        )
+    }
+
+    /** The example of one changed row: its name and amount. */
+    private fun example(
+        table: String, row: SyncRowState, maker: String, sentence: String, kind: Kind,
+        group: FamilyGroup, t: GroupActivityText, lookup: RowLookup,
+    ): Item {
+        fun named(value: SyncValue?, fallback: String) = text(value)?.ifEmpty { null } ?: t[fallback]
+        return when (table) {
+            "transactions" -> Item(maker, sentence, kind, named(row.values["title"], "groups.activity.aTransaction"),
+                kotlin.math.abs(int(row.values["amount"]) ?: 0), group.currency, groupable = true)
+            "wallet_entries" -> {
+                val wallet = lookup.row("Wallets", "uuid", text(row.values["wallet_uuid"]) ?: "")
+                val fallback = when (text(row.values["kind"])) {
+                    "income" -> "groups.activity.anIncome"
+                    "adjustment" -> "groups.activity.aCorrection"
+                    else -> "groups.activity.anExpense"
+                }
+                Item(maker, sentence, kind, named(row.values["title"], fallback), kotlin.math.abs(int(row.values["amount_minor"]) ?: 0),
+                    (wallet?.get("currency") as? String) ?: group.currency, groupable = true)
+            }
+            "credit_cards" -> Item(maker, sentence, kind, named(row.values["name"], "groups.activity.aCard"))
+            "wallets" -> Item(maker, sentence, kind, named(row.values["name"], "groups.activity.aWallet"))
+            "credit_card_statements" -> {
+                val card = text(row.values["credit_card_uuid"])?.let { lookup.row("CreditCards", "uuid", it)?.get("name") as? String }
+                    ?.ifEmpty { null } ?: t["groups.activity.aCard"]
+                Item(maker, sentence, kind, t.format("groups.activity.example.statement", card))
+            }
+            "budgets", "currency_budgets" -> {
+                val currency = if (table == "budgets") group.currency else text(row.values["currency"]) ?: group.currency
+                Item(maker, sentence, kind, t.format("groups.activity.example.budget", monthName(int(row.values["month_date"]), t)),
+                    if (kind == Kind.DELETED) null else int(row.values["amount"]) ?: 0, currency)
+            }
+            "budget_allocations", "currency_budget_allocations" -> {
+                val currency = if (table == "budget_allocations") group.currency else text(row.values["currency"]) ?: group.currency
+                val raw = text(row.values["category_key"])
+                val custom = raw?.let { lookup.row("Categories", "key", it)?.get("name") as? String }?.ifEmpty { null }
+                val label = custom ?: raw?.let { TransactionCategory.fromKey(it).builtIn }?.let { t["category.${it.key}"] }
+                    ?: t["groups.activity.aCategory"]
+                Item(maker, sentence, kind, label,
+                    if (kind == Kind.DELETED) null else kotlin.math.abs(int(row.values["allocated_amount"]) ?: 0), currency)
+            }
+            else -> Item(maker, sentence, kind, sentence)
+        }
     }
 
     fun kind(before: SyncRowState?, after: SyncRowState?): Kind? {

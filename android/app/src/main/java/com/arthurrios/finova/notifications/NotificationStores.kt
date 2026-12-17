@@ -82,7 +82,9 @@ class NotificationHistoryStore(context: Context, val uid: String) {
     /** Adds an item; returns false when this id was already recorded (it was sent before). */
     fun add(id: String, title: String, body: String, type: String, target: String? = null, now: Long = System.currentTimeMillis()): Boolean {
         if (state.value.any { it.id == id }) return false
-        write((listOf(NotificationHistoryItem(id, title, body, now, type, false, target)) + state.value).take(MAX))
+        // Newest first by time: a group alert carries its change's own (older) time.
+        write((listOf(NotificationHistoryItem(id, title, body, now, type, false, target)) + state.value)
+            .sortedByDescending { it.timeMillis }.take(MAX))
         return true
     }
 

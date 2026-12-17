@@ -39,13 +39,40 @@ data class GroupNoticeContent(
     val r: List<String> = emptyList(),
     /** Not a notice: a View only member's push address. */
     val a: GroupNoticeAddress? = null,
+    /**
+     * When the change was made: the newest field clock of its rows, Unix seconds (iOS 2026-12-17).
+     * The optional fields stay out of the JSON when null, so older builds open new boxes (they skip
+     * keys they do not know) and new builds old ones.
+     */
+    val t: Long? = null,
+    /** The stacked form of several changes: the group name (the alert title) ... */
+    val n: String? = null,
+    /** ... and line 1 without the group. [d] then holds lines 2 and 3 (counts, examples). */
+    val w: String? = null,
+    /** The in-app sublist, grouped by kind. Cut first when the box is full. */
+    val e: List<GroupNoticeLine>? = null,
 ) {
-    /** What the alert shows. One change: its sentence. Several: the summary as title, one line each below. */
-    val display: Pair<String, String> get() = if (d.isEmpty()) "" to b else b to d.joinToString("\n")
+    /** What the alert shows, with no edit time. */
+    val display: Pair<String, String> get() = shown(null)
+
+    /**
+     * What the alert shows. One change: its sentence. Several (stacked): the group name as the title
+     * and three lines. Several from an older build: its summary as the title, one line each below.
+     * [suffix]: the edit time after line 1 ("(yesterday, 10:04 PM)"), when it is old.
+     */
+    fun shown(suffix: String?): Pair<String, String> {
+        fun withTime(line: String) = if (suffix == null) line else "$line $suffix"
+        if (w != null) return (n ?: "") to (listOf(withTime(w)) + d).joinToString("\n")
+        return if (d.isEmpty()) "" to withTime(b) else withTime(b) to d.joinToString("\n")
+    }
 
     internal fun toMap(): Map<String, Any?> = buildMap {
         put("v", v); put("g", g); put("id", id); put("b", b); put("d", d); put("r", r)
         if (a != null) put("a", a.toMap())
+        if (t != null) put("t", t)
+        if (n != null) put("n", n)
+        if (w != null) put("w", w)
+        if (e != null) put("e", e.map { it.toMap() })
     }
 
     companion object {
@@ -57,7 +84,66 @@ data class GroupNoticeContent(
             d = (map["d"] as? List<*>)?.map { it as String } ?: emptyList(),
             r = (map["r"] as? List<*>)?.map { it as String } ?: emptyList(),
             a = (map["a"] as? Map<*, *>)?.let(GroupNoticeAddress::fromMap),
+            t = (map["t"] as? Number)?.toLong(),
+            n = map["n"] as? String,
+            w = map["w"] as? String,
+            e = (map["e"] as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.let(GroupNoticeLine::fromMap) },
         )
+    }
+}
+
+/** One line of a stacked notice's sublist (iOS `GroupNoticeLine`). */
+data class GroupNoticeLine(
+    /** "h" a kind header, else the kind of the change: "a" added, "e" edited, "d" deleted. */
+    val k: String,
+    /** The text ("Netflix, R$ 28,90", "DELETED (30)", "and 2 more"). */
+    val x: String,
+    /** The row ("transactions|<uuid>") a tap opens. Only for added and edited transactions. */
+    val r: String? = null,
+) {
+    val isHeader: Boolean get() = k == "h"
+
+    internal fun toMap(): Map<String, Any?> = buildMap {
+        put("k", k); put("x", x)
+        if (r != null) put("r", r)
+    }
+
+    companion object {
+        internal fun fromMap(map: Map<*, *>): GroupNoticeLine? {
+            val k = map["k"] as? String ?: return null
+            val x = map["x"] as? String ?: return null
+            return GroupNoticeLine(k, x, map["r"] as? String)
+        }
+    }
+}
+
+/** When a group change was made, told on the phone that shows it (iOS `GroupNoticeTime`). */
+object GroupNoticeTime {
+    /** Older than this: line 1 gets the edit time. */
+    const val SHOW_TIME_AFTER_SECONDS = 60L * 60
+    /** Older than this: no phone alert, only the in-app list (under its real date). */
+    const val ALERT_WINDOW_SECONDS = 7L * 24 * 60 * 60
+
+    fun isStale(t: Long?, nowSeconds: Long): Boolean = t != null && nowSeconds - t > ALERT_WINDOW_SECONDS
+
+    /**
+     * "(today, 9:15 AM)", "(yesterday, 10:04 PM)", "(Dec 12, 10:04 PM)"; pt-BR "(hoje, 09:15)",
+     * "(ontem, 22:04)", "(12/12, 22:04)". Null when under an hour old or with no time.
+     * [text]: this phone's language (the alert is shown here).
+     */
+    fun suffix(t: Long?, nowSeconds: Long, zone: java.time.ZoneId, text: GroupActivityText): String? {
+        if (t == null || nowSeconds - t <= SHOW_TIME_AFTER_SECONDS) return null
+        val made = java.time.Instant.ofEpochSecond(t).atZone(zone)
+        val now = java.time.Instant.ofEpochSecond(nowSeconds).atZone(zone).toLocalDate()
+        val pt = text.language.startsWith("pt")
+        val time = java.time.format.DateTimeFormatter.ofPattern(if (pt) "HH:mm" else "h:mm a", text.locale).format(made)
+            .replace('\u202F', ' ').replace('\u00A0', ' ')
+        return when (made.toLocalDate()) {
+            now -> text.format("groups.activity.time.today", time)
+            now.minusDays(1) -> text.format("groups.activity.time.yesterday", time)
+            else -> text.format("groups.activity.time.date",
+                java.time.format.DateTimeFormatter.ofPattern(if (pt) "dd/MM" else "MMM d", text.locale).format(made), time)
+        }
     }
 }
 
@@ -115,9 +201,19 @@ object GroupNoticeBox {
 
     private fun size(content: GroupNoticeContent) = SyncJson.write(content.toMap()).toByteArray().size + 2
 
-    /** Fits the content in the fixed size: row keys drop, then lines, then the body is cut. */
+    /**
+     * Fits the content in the fixed size: the in-app sublist drops lines from the end first, then
+     * the row keys, then the lines under the body, and last the body is cut. So a stacked notice
+     * keeps its three alert lines whole.
+     */
     fun fitted(content: GroupNoticeContent): GroupNoticeContent {
         var fit = content
+        if (size(fit) <= PADDED_SIZE) return fit
+        var lines = fit.e
+        while (lines != null && size(fit) > PADDED_SIZE && lines.isNotEmpty()) {
+            lines = lines.dropLast(maxOf(1, lines.size / 8)).dropLastWhile { it.isHeader }
+            fit = fit.copy(e = lines.ifEmpty { null })
+        }
         while (size(fit) > PADDED_SIZE && fit.r.isNotEmpty()) fit = fit.copy(r = fit.r.dropLast(1))
         while (size(fit) > PADDED_SIZE && fit.d.isNotEmpty()) fit = fit.copy(d = fit.d.dropLast(1))
         while (size(fit) > PADDED_SIZE && fit.b.isNotEmpty()) {
