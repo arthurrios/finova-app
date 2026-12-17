@@ -122,7 +122,12 @@ internal fun rememberGroups(): List<FamilyGroup> {
 fun GroupsListScreen(onBack: () -> Unit, onOpenGroup: (String) -> Unit, onCreate: () -> Unit) {
     val groups = LocalContext.current.appContainer.groups
     val account = remember { groups.account() }
-    val rows = GroupList.rows(rememberGroups(), account ?: "")
+    GroupsListContent(GroupList.rows(rememberGroups(), account ?: ""), onBack, onOpenGroup, onCreate)
+}
+
+/** The Groups screen body: data in, taps out (also drawn by the screenshot tests). */
+@Composable
+fun GroupsListContent(rows: List<GroupList.Row>, onBack: () -> Unit, onOpenGroup: (String) -> Unit, onCreate: () -> Unit) {
     GroupPage(stringResource(R.string.groups_settings_title), onBack = onBack) {
         if (rows.isNotEmpty()) {
             GroupCard {
@@ -167,12 +172,35 @@ fun CreateGroupScreen(onBack: () -> Unit, onCreated: (String) -> Unit) {
     val askAlerts = rememberGroupAlertsPermissionAsk()
     val scope = rememberCoroutineScope()
 
-    GroupPage(stringResource(R.string.budgetGroups_create_title), onBack = onBack, busy = busy.value) {
+    CreateGroupContent(
+        name = name, onName = { name = it.take(CreateGroupRules.MAX_NAME_LENGTH) },
+        currency = currency, currencyMenu = currencyMenu, onCurrencyMenu = { currencyMenu = it }, onCurrency = { currency = it; currencyMenu = false },
+        canOwn = canOwn, busy = busy.value, onBack = onBack,
+        onCreate = {
+            if (!canOwn) { entitlements.showPaywall(PaidFeature.FAMILY_GROUP); return@CreateGroupContent }
+            val account = groups.account() ?: return@CreateGroupContent
+            val trimmed = CreateGroupRules.trimmed(name)
+            work.run {
+                val group = groups.service(account).createGroup(trimmed, currency, account, groups.myName())
+                scope.launch { askAlerts(); onCreated(group.id) }
+            }
+        },
+    )
+    GroupMessageDialog(message)
+}
+
+/** The Create group body (also drawn by the screenshot tests). */
+@Composable
+fun CreateGroupContent(
+    name: String, onName: (String) -> Unit, currency: String, currencyMenu: Boolean, onCurrencyMenu: (Boolean) -> Unit,
+    onCurrency: (String) -> Unit, canOwn: Boolean, busy: Boolean, onBack: () -> Unit, onCreate: () -> Unit,
+) {
+    GroupPage(stringResource(R.string.budgetGroups_create_title), onBack = onBack, busy = busy) {
         Text(stringResource(R.string.groups_create_heading), style = FinovaType.TitleSM, color = FinovaColors.Gray700)
         Text(stringResource(R.string.groups_create_message), style = FinovaType.TextSM, color = FinovaColors.Gray600)
         OutlinedTextField(
             value = name,
-            onValueChange = { name = it.take(CreateGroupRules.MAX_NAME_LENGTH) },
+            onValueChange = onName,
             label = { Text(stringResource(R.string.groupDetails_name_label)) },
             placeholder = { Text(stringResource(R.string.budgetGroups_create_namePlaceholder)) },
             singleLine = true,
@@ -181,12 +209,12 @@ fun CreateGroupScreen(onBack: () -> Unit, onCreated: (String) -> Unit) {
         )
         GroupSectionTitle(stringResource(R.string.groupDetails_currency_title))
         Column {
-            OutlinedButton(onClick = { currencyMenu = true }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { onCurrencyMenu(true) }, modifier = Modifier.fillMaxWidth()) {
                 Text(currency, color = FinovaColors.Gray700)
             }
-            DropdownMenu(expanded = currencyMenu, onDismissRequest = { currencyMenu = false }) {
+            DropdownMenu(expanded = currencyMenu, onDismissRequest = { onCurrencyMenu(false) }) {
                 (listOf(currency) + CREATE_CURRENCIES).distinct().forEach { code ->
-                    DropdownMenuItem(text = { Text(code) }, onClick = { currency = code; currencyMenu = false })
+                    DropdownMenuItem(text = { Text(code) }, onClick = { onCurrency(code) })
                 }
             }
         }
@@ -197,21 +225,12 @@ fun CreateGroupScreen(onBack: () -> Unit, onCreated: (String) -> Unit) {
         GroupFooter(stringResource(R.string.groups_privacy_syncAndAlerts))
         Spacer(Modifier.size(Spacing.S2))
         Button(
-            onClick = {
-                if (!canOwn) { entitlements.showPaywall(PaidFeature.FAMILY_GROUP); return@Button }
-                val account = groups.account() ?: return@Button
-                val trimmed = CreateGroupRules.trimmed(name)
-                work.run {
-                    val group = groups.service(account).createGroup(trimmed, currency, account, groups.myName())
-                    scope.launch { askAlerts(); onCreated(group.id) }
-                }
-            },
-            enabled = !busy.value && CreateGroupRules.isValid(name, canOwn = true),
+            onClick = onCreate,
+            enabled = !busy && CreateGroupRules.isValid(name, canOwn = true),
             colors = ButtonDefaults.buttonColors(containerColor = FinovaColors.MainMagenta),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.budgetGroups_create_button)) }
     }
-    GroupMessageDialog(message)
 }
 
 /** The currencies offered at create (the app's own currency is always first). */
@@ -256,13 +275,34 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
         return true
     }
 
+    GroupDetailsContent(
+        model = model, code = code, alertsOn = alertsOn, busy = busy.value, onBack = onBack,
+        onAlerts = { on -> alertsOn = on; groups.setAlertsOn(groupId, account, on) },
+        onMember = { uid -> if (!locked(GroupAction.EditPermissions(uid))) onOpenMember(uid) },
+        onInvite = { if (!locked(GroupAction.Invite)) dialog = DetailsDialog.Invite },
+        onRename = { if (!locked(GroupAction.Rename)) dialog = DetailsDialog.Rename },
+        onDelete = { if (!locked(GroupAction.DeleteGroup)) dialog = DetailsDialog.Delete },
+        onLeave = { if (!locked(GroupAction.Leave)) dialog = DetailsDialog.Leave },
+    )
+    GroupDetailsDialogs(groupId, account, model, owner, requests, dialog, { dialog = it }, work, onBack)
+    GroupMessageDialog(message)
+}
+
+/** The group screen body (also drawn by the screenshot tests). */
+@Composable
+fun GroupDetailsContent(
+    model: GroupDetailsModel, code: String?, alertsOn: Boolean, busy: Boolean, onBack: () -> Unit,
+    onAlerts: (Boolean) -> Unit, onMember: (String) -> Unit, onInvite: () -> Unit, onRename: () -> Unit,
+    onDelete: () -> Unit, onLeave: () -> Unit,
+) {
+    val owner = GroupText.ownerName(model.group)
     val subtitle = stringResource(
         R.string.groups_details_subtitle,
         if (model.isOwner) stringResource(R.string.groups_details_you) else owner ?: stringResource(R.string.groups_denied_theOwner),
         model.group.currency,
     ) + " · " + stringResource(R.string.groups_switcher_drive)
 
-    GroupPage(model.group.name, subtitle = subtitle, onBack = onBack, busy = busy.value) {
+    GroupPage(model.group.name, subtitle = subtitle, onBack = onBack, busy = busy) {
         GroupSectionTitle(stringResource(R.string.groupDetails_members_title))
         GroupCard {
             model.memberRows.forEach { row ->
@@ -273,14 +313,10 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
                     supportingContent = { Text(text(row.role), style = FinovaType.TextXS, color = FinovaColors.Gray500) },
                     leadingContent = { GroupAvatar(row.initials, faded = row.isFormer) },
                     colors = rowColors,
-                    modifier = if (row.isMe || row.isOwner || row.isFormer) Modifier else Modifier.clickable {
-                        if (!locked(GroupAction.EditPermissions(row.uid))) onOpenMember(row.uid)
-                    },
+                    modifier = if (row.isMe || row.isOwner || row.isFormer) Modifier else Modifier.clickable { onMember(row.uid) },
                 )
             }
-            ActionRow(stringResource(R.string.groups_details_invite), Icons.Outlined.PersonAdd, locked = model.denied(GroupAction.Invite) != null) {
-                if (!locked(GroupAction.Invite)) dialog = DetailsDialog.Invite
-            }
+            ActionRow(stringResource(R.string.groups_details_invite), Icons.Outlined.PersonAdd, locked = model.denied(GroupAction.Invite) != null, onClick = onInvite)
         }
         code?.let { GroupFooter(stringResource(R.string.groups_alerts_code_member, it)) }
 
@@ -292,7 +328,7 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
                 trailingContent = {
                     Switch(
                         checked = alertsOn,
-                        onCheckedChange = { on -> alertsOn = on; groups.setAlertsOn(groupId, account, on) },
+                        onCheckedChange = onAlerts,
                         colors = SwitchDefaults.colors(checkedTrackColor = FinovaColors.MainMagenta),
                     )
                 },
@@ -305,7 +341,7 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
                 colors = rowColors,
             )
             if (model.isOwner) {
-                ActionRow(stringResource(R.string.groupDetails_rename_title), Icons.Outlined.Edit) { if (!locked(GroupAction.Rename)) dialog = DetailsDialog.Rename }
+                ActionRow(stringResource(R.string.groupDetails_rename_title), Icons.Outlined.Edit, onClick = onRename)
             }
         }
         GroupFooter(stringResource(R.string.groups_transparent_footer))
@@ -313,18 +349,24 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
         GroupSectionTitle(stringResource(R.string.groupDetails_dangerZone_title))
         GroupCard {
             if (model.isOwner) {
-                ActionRow(stringResource(R.string.groupDetails_delete_button), Icons.Outlined.Delete, tint = FinovaColors.MainRed) {
-                    if (!locked(GroupAction.DeleteGroup)) dialog = DetailsDialog.Delete
-                }
+                ActionRow(stringResource(R.string.groupDetails_delete_button), Icons.Outlined.Delete, tint = FinovaColors.MainRed, onClick = onDelete)
             } else {
-                ActionRow(stringResource(R.string.groupDetails_leave_button), Icons.AutoMirrored.Outlined.ExitToApp, tint = FinovaColors.MainRed) {
-                    if (!locked(GroupAction.Leave)) dialog = DetailsDialog.Leave
-                }
+                ActionRow(stringResource(R.string.groupDetails_leave_button), Icons.AutoMirrored.Outlined.ExitToApp, tint = FinovaColors.MainRed, onClick = onLeave)
             }
         }
         GroupFooter(stringResource(if (model.isOwner) R.string.groups_delete_footer else R.string.groups_leave_footer))
     }
+}
 
+@Composable
+private fun GroupDetailsDialogs(
+    groupId: String, account: String, model: GroupDetailsModel, owner: String?,
+    requests: List<com.arthurrios.finova.domain.groups.GroupNoticeData.AddressRequest>,
+    dialog: DetailsDialog?, setDialog: (DetailsDialog?) -> Unit, work: GroupWork, onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val groups = context.appContainer.groups
+    val scope = rememberCoroutineScope()
     // The owner checks the 16-digit code of a View only member's new phone (plan step 7e).
     requests.firstOrNull()?.let { request ->
         AddressRequestDialog(
@@ -338,9 +380,9 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
 
     when (dialog) {
         DetailsDialog.Invite -> InviteDialog(
-            onDismiss = { dialog = null },
+            onDismiss = { setDialog(null) },
             onNext = { email ->
-                dialog = null
+                setDialog(null)
                 work.run(owner) {
                     val invite = groups.service(account).invite(groupId, email, account)
                     withContext(Dispatchers.Main) { shareInvite(context, invite) }
@@ -352,10 +394,10 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
             message = null,
             initial = model.group.name,
             confirm = stringResource(R.string.groups_save),
-            onDismiss = { dialog = null },
+            onDismiss = { setDialog(null) },
             enabled = { it.isNotBlank() },
             onConfirm = { newName ->
-                dialog = null
+                setDialog(null)
                 work.run(owner) { groups.service(account).rename(groupId, newName, account) }
             },
         )
@@ -363,9 +405,9 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
             title = stringResource(R.string.groupDetails_leave_button),
             message = stringResource(R.string.groups_leave_message, model.group.name),
             confirm = stringResource(R.string.groups_leave_confirm),
-            onDismiss = { dialog = null },
+            onDismiss = { setDialog(null) },
             onConfirm = {
-                dialog = null
+                setDialog(null)
                 work.run(owner) { groups.service(account).leave(groupId, account); withContext(Dispatchers.Main) { onBack() } }
             },
         )
@@ -376,16 +418,15 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
             placeholder = model.group.name,
             confirm = stringResource(R.string.groups_delete_confirm),
             destructive = true,
-            onDismiss = { dialog = null },
+            onDismiss = { setDialog(null) },
             enabled = model::deleteConfirmationMatches,
             onConfirm = {
-                dialog = null
+                setDialog(null)
                 work.run(owner) { groups.service(account).deleteGroup(groupId, account); withContext(Dispatchers.Main) { onBack() } }
             },
         )
         null -> {}
     }
-    GroupMessageDialog(message)
 }
 
 private enum class DetailsDialog { Invite, Rename, Leave, Delete }
@@ -484,50 +525,15 @@ fun MemberPermissionsScreen(groupId: String, memberUid: String, onBack: () -> Un
     var revision by remember { mutableIntStateOf(0) }
     var confirmRemove by remember { mutableStateOf(false) }
     val ownerName = remember(model) { groups.local(account).load(groupId)?.let(GroupText::ownerName) }
-    @Suppress("UNUSED_EXPRESSION") revision // read: the switches below follow every change
-
-    GroupPage(model.memberName, onBack = onBack, busy = busy.value) {
-        GroupSectionTitle(stringResource(R.string.groups_permissions_presets))
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S2), modifier = Modifier.padding(horizontal = Spacing.S2)) {
-            GroupPreset.entries.forEach { preset ->
-                FilterChip(
-                    selected = model.preset == preset,
-                    onClick = { model.apply(preset); revision++ },
-                    enabled = model.canEdit,
-                    label = { Text(stringResource(preset.title)) },
-                )
-            }
-        }
-        GroupFooter(stringResource(R.string.groups_permissions_presets_footer))
-        com.arthurrios.finova.domain.groups.GroupDataKind.entries.forEach { kind ->
-            GroupSectionTitle(stringResource(PermissionsEditor.kindTitle(kind)))
-            GroupCard {
-                PermissionsEditor.dataSwitches.filter { it.kind == kind }.forEach { item ->
-                    SwitchRow(stringResource(PermissionsEditor.actionTitle(item.action)), model.isOn(item), model.canEdit) { model.set(item, it); revision++ }
-                }
-            }
-            if (kind == com.arthurrios.finova.domain.groups.GroupDataKind.CARDS) GroupFooter(stringResource(R.string.groups_permissions_cards_footer))
-        }
-        GroupSectionTitle(stringResource(R.string.permissions_section_group))
-        GroupCard {
-            SwitchRow(stringResource(R.string.groups_permissions_invite), model.permissions.canInvite, model.canEdit) { model.setCanInvite(it); revision++ }
-            SwitchRow(stringResource(R.string.groups_permissions_removeMembers), model.permissions.canRemoveMembers, model.canEdit) { model.setCanRemoveMembers(it); revision++ }
-        }
-        Button(
-            onClick = { work.run(ownerName) { groups.service(account).updatePermissions(groupId, memberUid, model.permissions, account); withContext(Dispatchers.Main) { onBack() } } },
-            enabled = model.canEdit && model.hasChanges && !busy.value,
-            colors = ButtonDefaults.buttonColors(containerColor = FinovaColors.MainMagenta),
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(stringResource(R.string.groups_save)) }
-        GroupCard {
-            ActionRow(stringResource(R.string.permissions_removeMember_button), Icons.Outlined.Delete, locked = model.removeDenied != null, tint = FinovaColors.MainRed) {
-                val denied = model.removeDenied
-                if (denied != null) message.value = lockMessage(GroupText.denied(denied, GroupAction.RemoveMember(memberUid), ownerName))
-                else confirmRemove = true
-            }
-        }
-        GroupFooter(stringResource(R.string.groups_permissions_remove_footer))
-    }
+    MemberPermissionsContent(
+        model = model, revision = revision, busy = busy.value, onBack = onBack, onChanged = { revision++ },
+        onSave = { work.run(ownerName) { groups.service(account).updatePermissions(groupId, memberUid, model.permissions, account); withContext(Dispatchers.Main) { onBack() } } },
+        onRemove = {
+            val denied = model.removeDenied
+            if (denied != null) message.value = lockMessage(GroupText.denied(denied, GroupAction.RemoveMember(memberUid), ownerName))
+            else confirmRemove = true
+        },
+    )
     if (confirmRemove) {
         ConfirmDialog(
             title = stringResource(R.string.permissions_removeMember_button),
@@ -552,4 +558,52 @@ private fun SwitchRow(title: String, checked: Boolean, enabled: Boolean, onChang
         },
         colors = rowColors,
     )
+}
+
+
+/** The member permissions body (also drawn by the screenshot tests). */
+@Composable
+fun MemberPermissionsContent(
+    model: PermissionsEditor, revision: Int, busy: Boolean, onBack: () -> Unit,
+    onChanged: () -> Unit, onSave: () -> Unit, onRemove: () -> Unit,
+) {
+    @Suppress("UNUSED_EXPRESSION") revision // read: the switches below follow every change
+    GroupPage(model.memberName, onBack = onBack, busy = busy) {
+        GroupSectionTitle(stringResource(R.string.groups_permissions_presets))
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S2), modifier = Modifier.padding(horizontal = Spacing.S2)) {
+            GroupPreset.entries.forEach { preset ->
+                FilterChip(
+                    selected = model.preset == preset,
+                    onClick = { model.apply(preset); onChanged() },
+                    enabled = model.canEdit,
+                    label = { Text(stringResource(preset.title)) },
+                )
+            }
+        }
+        GroupFooter(stringResource(R.string.groups_permissions_presets_footer))
+        com.arthurrios.finova.domain.groups.GroupDataKind.entries.forEach { kind ->
+            GroupSectionTitle(stringResource(PermissionsEditor.kindTitle(kind)))
+            GroupCard {
+                PermissionsEditor.dataSwitches.filter { it.kind == kind }.forEach { item ->
+                    SwitchRow(stringResource(PermissionsEditor.actionTitle(item.action)), model.isOn(item), model.canEdit) { model.set(item, it); onChanged() }
+                }
+            }
+            if (kind == com.arthurrios.finova.domain.groups.GroupDataKind.CARDS) GroupFooter(stringResource(R.string.groups_permissions_cards_footer))
+        }
+        GroupSectionTitle(stringResource(R.string.permissions_section_group))
+        GroupCard {
+            SwitchRow(stringResource(R.string.groups_permissions_invite), model.permissions.canInvite, model.canEdit) { model.setCanInvite(it); onChanged() }
+            SwitchRow(stringResource(R.string.groups_permissions_removeMembers), model.permissions.canRemoveMembers, model.canEdit) { model.setCanRemoveMembers(it); onChanged() }
+        }
+        Button(
+            onClick = onSave,
+            enabled = model.canEdit && model.hasChanges && !busy,
+            colors = ButtonDefaults.buttonColors(containerColor = FinovaColors.MainMagenta),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.groups_save)) }
+        GroupCard {
+            ActionRow(stringResource(R.string.permissions_removeMember_button), Icons.Outlined.Delete, locked = model.removeDenied != null, tint = FinovaColors.MainRed, onClick = onRemove)
+        }
+        GroupFooter(stringResource(R.string.groups_permissions_remove_footer))
+    }
 }

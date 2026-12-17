@@ -74,8 +74,21 @@ fun SpaceSwitcherSheet(onDismiss: () -> Unit, onCreateGroup: () -> Unit, onOpenG
     val container = LocalContext.current.appContainer
     val active by container.activeSpace().space.collectAsStateWithLifecycle()
     val rows = SpaceSwitcherRows.rows(container.groups.account(), rememberGroups())
-    val drive = stringResource(R.string.groups_switcher_drive)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
+        SpaceSwitcherList(
+            rows = rows, activeGroupId = active.groupId,
+            onPick = { container.activeSpace().switchTo(it); onDismiss() },
+            onInfo = { onDismiss(); onOpenGroup(it) },
+            onCreate = { onDismiss(); onCreateGroup() },
+        )
+    }
+}
+
+/** The switcher sheet's content (also drawn by the screenshot tests). */
+@Composable
+fun SpaceSwitcherList(rows: List<SpaceRow>, activeGroupId: String?, onPick: (String?) -> Unit, onInfo: (String) -> Unit, onCreate: () -> Unit) {
+    val drive = stringResource(R.string.groups_switcher_drive)
+    run {
         Column(Modifier.navigationBarsPadding().padding(bottom = Spacing.S4)) {
             Text(
                 stringResource(R.string.groups_switcher_title),
@@ -84,7 +97,7 @@ fun SpaceSwitcherSheet(onDismiss: () -> Unit, onCreateGroup: () -> Unit, onOpenG
                 modifier = Modifier.padding(horizontal = Spacing.S5, vertical = Spacing.S3),
             )
             rows.forEach { row ->
-                val selected = row.groupId == active.groupId
+                val selected = row.groupId == activeGroupId
                 ListItem(
                     headlineContent = { Text(row.name ?: stringResource(R.string.dashboard_context_personal), style = FinovaType.TextSMBold) },
                     supportingContent = row.groupId?.let { { Text(text(GroupText.membersLine(row.memberCount)) + " · " + drive, style = FinovaType.TextXS) } },
@@ -93,24 +106,21 @@ fun SpaceSwitcherSheet(onDismiss: () -> Unit, onCreateGroup: () -> Unit, onOpenG
                     },
                     trailingContent = {
                         if (row.groupId != null && !selected) {
-                            IconButton(onClick = { onDismiss(); onOpenGroup(row.groupId) }) {
+                            IconButton(onClick = { onInfo(row.groupId) }) {
                                 Icon(Icons.Outlined.Info, stringResource(R.string.groupDetails_header_title), tint = FinovaColors.MainMagenta)
                             }
                         } else if (selected) {
                             Icon(Icons.Outlined.Check, null, tint = FinovaColors.MainMagenta)
                         }
                     },
-                    modifier = Modifier.clickable {
-                        container.activeSpace().switchTo(row.groupId)
-                        onDismiss()
-                    },
+                    modifier = Modifier.clickable { onPick(row.groupId) },
                 )
             }
             HorizontalDivider()
             ListItem(
                 headlineContent = { Text(stringResource(R.string.groups_switcher_create), color = FinovaColors.MainMagenta) },
                 leadingContent = { Icon(Icons.Outlined.AddCircle, null, tint = FinovaColors.MainMagenta) },
-                modifier = Modifier.clickable { onDismiss(); onCreateGroup() },
+                modifier = Modifier.clickable(onClick = onCreate),
             )
         }
     }

@@ -97,10 +97,44 @@ fun GroupJoinScreen(link: String, onClose: () -> Unit, onJoined: (String) -> Uni
         )
         return
     }
-    val owner = invite.ownerName.ifEmpty { stringResource(R.string.groups_denied_theOwner) }
-    GroupPage(stringResource(R.string.groups_join_title, invite.groupName), onBack = onClose, busy = busy.value) {
+    GroupJoinContent(
+        groupName = invite.groupName, ownerName = invite.ownerName, state = state, busy = busy.value, onClose = onClose,
+        onJoin = {
+            val account = groups.account()
+            if (account == null) { state = JoinState.Failed(Text(R.string.groups_join_error_signIn)); return@GroupJoinContent }
+            state = JoinState.Joining(0)
+            work.run {
+                try {
+                    groups.service(account).join(invite, account, groups.myName())
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) { state = JoinState.Failed(GroupErrors.joinMessage(e)) }
+                    return@run
+                }
+                withContext(Dispatchers.Main) {
+                    askAlerts()
+                    onJoined(invite.groupId)
+                }
+            }
+            // The first full pull can be long: show how many rows are on this phone so far.
+            scope.launch {
+                while (state is JoinState.Joining) {
+                    kotlinx.coroutines.delay(300)
+                    val count = withContext(Dispatchers.IO) { runCatching { groups.local(account).syncStore(invite.groupId, account).liveRowCount() }.getOrDefault(0) }
+                    if (state is JoinState.Joining) state = JoinState.Joining(count)
+                }
+            }
+        },
+    )
+    GroupMessageDialog(message)
+}
+
+/** The join screen body (also drawn by the screenshot tests). */
+@Composable
+fun GroupJoinContent(groupName: String, ownerName: String, state: JoinState, busy: Boolean, onJoin: () -> Unit, onClose: () -> Unit) {
+    val owner = ownerName.ifEmpty { stringResource(R.string.groups_denied_theOwner) }
+    GroupPage(stringResource(R.string.groups_join_title, groupName), onBack = onClose, busy = busy) {
         Text(
-            if (invite.ownerName.isEmpty()) stringResource(R.string.groups_join_subtitle_noOwner) else stringResource(R.string.groups_join_subtitle, invite.ownerName),
+            if (ownerName.isEmpty()) stringResource(R.string.groups_join_subtitle_noOwner) else stringResource(R.string.groups_join_subtitle, ownerName),
             style = FinovaType.TitleSM, color = FinovaColors.Gray700,
         )
         GroupCard {
@@ -122,38 +156,13 @@ fun GroupJoinScreen(link: String, onClose: () -> Unit, onJoined: (String) -> Uni
             JoinState.Invited -> {}
         }
         Button(
-            onClick = {
-                val account = groups.account()
-                if (account == null) { state = JoinState.Failed(Text(R.string.groups_join_error_signIn)); return@Button }
-                state = JoinState.Joining(0)
-                work.run {
-                    try {
-                        groups.service(account).join(invite, account, groups.myName())
-                    } catch (e: Exception) {
-                        withContext(Dispatchers.Main) { state = JoinState.Failed(GroupErrors.joinMessage(e)) }
-                        return@run
-                    }
-                    withContext(Dispatchers.Main) {
-                        askAlerts()
-                        onJoined(invite.groupId)
-                    }
-                }
-                // The first full pull can be long: show how many rows are on this phone so far.
-                scope.launch {
-                    while (state is JoinState.Joining) {
-                        kotlinx.coroutines.delay(300)
-                        val count = withContext(Dispatchers.IO) { runCatching { groups.local(account).syncStore(invite.groupId, account).liveRowCount() }.getOrDefault(0) }
-                        if (state is JoinState.Joining) state = JoinState.Joining(count)
-                    }
-                }
-            },
-            enabled = !busy.value,
+            onClick = onJoin,
+            enabled = !busy,
             colors = ButtonDefaults.buttonColors(containerColor = FinovaColors.MainMagenta),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.groups_join_button)) }
-        TextButton(onClick = onClose, enabled = !busy.value, modifier = Modifier.fillMaxWidth()) {
+        TextButton(onClick = onClose, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.groups_join_later), color = FinovaColors.Gray700)
         }
     }
-    GroupMessageDialog(message)
 }
