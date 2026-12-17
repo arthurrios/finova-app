@@ -20,6 +20,9 @@ class MainActivity : FragmentActivity() {
     /** What a tapped notification asked to open; the nav host opens it once signed in. */
     private val notificationTarget = androidx.compose.runtime.mutableStateOf<String?>(null)
 
+    /** A family group invite link (https://nituva.com/join#d1.… or nituva://join#d1.…) to open. */
+    private val joinLink = androidx.compose.runtime.mutableStateOf<String?>(null)
+
     /** True while a restore from Settings → Backups runs. No screen opens the database until it ends. */
     private val restoring = androidx.compose.runtime.mutableStateOf(false)
     private var restoreJob: kotlinx.coroutines.Job? = null
@@ -60,7 +63,7 @@ class MainActivity : FragmentActivity() {
                 androidx.work.OneTimeWorkRequestBuilder<com.arthurrios.finova.notifications.DailyNotificationWorker>().build(),
             )
         }
-        if (savedInstanceState == null) readNotificationTap(intent)
+        if (savedInstanceState == null) { readNotificationTap(intent); readJoinLink(intent) }
         com.arthurrios.finova.ui.theme.AppearancePreference.mode =
             com.arthurrios.finova.ui.theme.AppearanceMode.fromKey(appContainer.settings.appearanceMode)
         setContent {
@@ -77,6 +80,8 @@ class MainActivity : FragmentActivity() {
                     startRoute = debugStartRoute(),
                     notificationTarget = notificationTarget.value,
                     onNotificationTargetOpened = { notificationTarget.value = null },
+                    joinLink = joinLink.value,
+                    onJoinLinkOpened = { joinLink.value = null },
                 )
                 // Subscriptions (2.0): the paywall and the one-time Founder note, over any screen.
                 if (!restoring.value) com.arthurrios.finova.ui.paywall.PaywallHost()
@@ -114,6 +119,12 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         readNotificationTap(intent)
+        readJoinLink(intent)
+    }
+
+    private fun readJoinLink(intent: android.content.Intent) {
+        val link = intent.dataString ?: return
+        if (com.arthurrios.finova.domain.groups.DriveGroupInvite.parse(link) != null) joinLink.value = link
     }
 
     /** A tapped notification is read, and its target (a transaction or statement) opens. */

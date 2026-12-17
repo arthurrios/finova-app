@@ -87,6 +87,7 @@ object Routes {
     fun group(id: String) = "group/$id"
     const val GROUP_MEMBER = "group/{id}/member/{uid}"
     fun groupMember(id: String, uid: String) = "group/$id/member/$uid"
+    const val GROUP_JOIN = "groups/join"
     const val NOTIFICATION_SETTINGS = "settings/notifications"
     const val NOTIFICATIONS = "notifications"
     const val EARLY = "early/{id}"
@@ -139,6 +140,9 @@ fun FinovaNavHost(
     startRoute: String? = null,
     notificationTarget: String? = null,
     onNotificationTargetOpened: () -> Unit = {},
+    /** A family group invite link the app was opened with (plan step 8). */
+    joinLink: String? = null,
+    onJoinLinkOpened: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val appContext = LocalContext.current.applicationContext
@@ -150,6 +154,14 @@ fun FinovaNavHost(
         if (runCatching { navController.getBackStackEntry(Routes.DASHBOARD) }.isFailure) return@LaunchedEffect
         navController.navigate(target.route())
         onNotificationTargetOpened()
+    }
+    // An invite link opens the join screen once the user is past the splash and signed in.
+    var pendingJoinLink by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    LaunchedEffect(joinLink, currentEntry) {
+        if (joinLink == null || joinLink == pendingJoinLink) return@LaunchedEffect
+        if (runCatching { navController.getBackStackEntry(Routes.DASHBOARD) }.isFailure) return@LaunchedEffect
+        pendingJoinLink = joinLink
+        navController.navigate(Routes.GROUP_JOIN)
     }
 
     // Any screen past the login is the user being in, also one Android restores after the process
@@ -663,6 +675,13 @@ fun FinovaNavHost(
             val id = entry.arguments?.getString("id") ?: return@composable
             val uid = entry.arguments?.getString("uid") ?: return@composable
             com.arthurrios.finova.ui.groups.MemberPermissionsScreen(id, uid, onBack = { navController.popBackStack() })
+        }
+        composable(Routes.GROUP_JOIN) {
+            com.arthurrios.finova.ui.groups.GroupJoinScreen(
+                link = pendingJoinLink ?: "",
+                onClose = { onJoinLinkOpened(); navController.popBackStack() },
+                onJoined = { id -> onJoinLinkOpened(); navController.navigate(Routes.group(id)) { popUpTo(Routes.GROUP_JOIN) { inclusive = true } } },
+            )
         }
         composable(Routes.SYNC) {
             com.arthurrios.finova.ui.sync.SyncSettingsScreen(onBack = { navController.popBackStack() })
