@@ -275,7 +275,7 @@ class GroupActivityNotifierTest {
         assertEquals(1, notices.size)
         assertEquals("the series edit and the one-time add", "1 edited · 1 added", notices[0].stack[0])
         assertEquals(
-            listOf("EDITED (1)", "the repeating Recurring test (8 months)", "ADDED (1)", "Rent, ${en.money(100_000, "BRL")}"),
+            listOf("EDITED (1)", "Recurring test (repeating, 8 months), ${en.money(20_000, "BRL")}", "ADDED (1)", "Rent, ${en.money(100_000, "BRL")}"),
             notices[0].details.map { it.x },
         )
     }

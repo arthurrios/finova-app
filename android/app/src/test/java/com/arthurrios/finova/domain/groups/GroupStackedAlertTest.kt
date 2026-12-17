@@ -89,7 +89,7 @@ class GroupStackedAlertTest {
                 GroupNoticeLine("d", "Farmácia, R$ 54,00"),
                 GroupNoticeLine("h", "EDITADAS (2)"),
                 GroupNoticeLine("e", "Netflix, R$ 28,90", "transactions|netflix"),
-                GroupNoticeLine("e", "a recorrência Chargeblast (12 meses)", "transactions|cb-1"),
+                GroupNoticeLine("e", "Chargeblast (recorrência, 12 meses), R$ 129,00", "transactions|cb-1"),
             ),
             notice.details.map { it.copy(x = plain(it.x)) },
         )

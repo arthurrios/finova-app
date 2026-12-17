@@ -206,13 +206,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "the repeating %1$@ (%2$@ months)"
+            "value": "%1$@ (repeating, %2$@ months)"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "a recorrência %1$@ (%2$@ meses)"
+            "value": "%1$@ (recorrência, %2$@ meses)"
           }
         }
       }
@@ -224,13 +224,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "the repeating %@"
+            "value": "%@ (repeating)"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "a recorrência %@"
+            "value": "%@ (recorrência)"
           }
         }
       }

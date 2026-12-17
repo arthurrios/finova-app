@@ -272,7 +272,7 @@ final class GroupActivityNotifier {
         let maker: String
         let sentence: String
         let kind: Kind
-        /// The example name ("Netflix", "the repeating Chargeblast (12 months)").
+        /// The example name ("Netflix", "Chargeblast (repeating, 12 months)").
         let label: String
         /// Absolute amount in minor units, when the thing has one.
         var amount: Int? = nil
@@ -354,7 +354,7 @@ final class GroupActivityNotifier {
         }
     }
 
-    /// The example name of a series: "the repeating Chargeblast (12 months)", "TV (10 installments)".
+    /// The example name of a series: "Chargeblast (repeating, 12 months)", "TV (10 installments)".
     private static func seriesLabel(_ rows: [SeriesRow], words: Words) -> String {
         let row = (rows.first(where: \.isHead) ?? rows[0]).row
         let title = baseTitle(row).isEmpty ? words("groups.activity.aTransaction") : baseTitle(row)
@@ -457,7 +457,9 @@ final class GroupActivityNotifier {
             guard let kind = seriesKind(rows),
                   let sentence = seriesSentence(rows, maker: maker, group: group) else { continue }
             let head = rows.first(where: \.isHead) ?? rows[0]
+            // In a list a series reads like any other item: its name, then one month's amount.
             items[index] = Item(maker: maker, sentence: sentence, kind: kind, label: seriesLabel(rows, words: words),
+                                amount: int(head.row.values["amount"]).map(abs), currency: group.currency,
                                 row: head.key, time: rows.compactMap(\.time).max())
         }
 

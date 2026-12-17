@@ -198,7 +198,7 @@ object GroupActivityNotifier {
         val maker: String,
         val sentence: String,
         val kind: Kind,
-        /** The example name ("Netflix", "the repeating Chargeblast (12 months)"). */
+        /** The example name ("Netflix", "Chargeblast (repeating, 12 months)"). */
         val label: String,
         val amount: Long? = null,
         val currency: String = "",
@@ -260,7 +260,7 @@ object GroupActivityNotifier {
             rows.any { int(it.row.values["installment_number"]) != null }
     }
 
-    /** The example name of a series: "the repeating Chargeblast (12 months)", "TV (10 installments)". */
+    /** The example name of a series: "Chargeblast (repeating, 12 months)", "TV (10 installments)". */
     private fun seriesLabel(rows: List<SeriesRow>, t: GroupActivityText): String {
         val row = (rows.firstOrNull { it.isHead } ?: rows[0]).row
         val title = baseTitle(row).ifEmpty { t["groups.activity.aTransaction"] }
@@ -379,8 +379,10 @@ object GroupActivityNotifier {
             val kind = seriesKind(rows) ?: continue
             val sentence = seriesSentence(rows, maker, group, text) ?: continue
             val head = rows.firstOrNull { it.isHead } ?: rows[0]
-            items[index] = Item(maker, sentence, kind, seriesLabel(rows, text), row = head.key,
-                time = rows.mapNotNull { it.time }.maxOrNull())
+            // In a list a series reads like any other item: its name, then one month's amount.
+            items[index] = Item(maker, sentence, kind, seriesLabel(rows, text),
+                amount = int(head.row.values["amount"])?.let { kotlin.math.abs(it) }, currency = group.currency,
+                row = head.key, time = rows.mapNotNull { it.time }.maxOrNull())
         }
 
         val order = mutableListOf<String>()

@@ -647,7 +647,7 @@ final class GroupActivityNotifierTests: XCTestCase {
                        + " · " + "groups.activity.count.added.one".localized("1"), "the series edit and the one-time add")
         XCTAssertEqual(notices[0].details.map(\.x), [
             "groups.activity.header.edited".localized("1"),
-            "groups.activity.example.recurring".localized("Recurring test", "8"),
+            "groups.activity.example.recurring".localized("Recurring test", "8") + ", " + 20_000.currencyString(in: "BRL"),
             "groups.activity.header.added".localized("1"),
             "Rent, \(100_000.currencyString(in: "BRL"))",
         ])
@@ -825,7 +825,7 @@ final class GroupStackedAlertTests: XCTestCase {
             GroupNoticeLine(k: "d", x: "Farmácia, R$ 54,00"),
             GroupNoticeLine(k: "h", x: "EDITADAS (2)"),
             GroupNoticeLine(k: "e", x: "Netflix, R$ 28,90", r: "transactions|netflix"),
-            GroupNoticeLine(k: "e", x: "a recorrência Chargeblast (12 meses)", r: "transactions|cb-1"),
+            GroupNoticeLine(k: "e", x: "Chargeblast (recorrência, 12 meses), R$ 129,00", r: "transactions|cb-1"),
         ])
 
         // The phone alert (no time: under an hour old).
