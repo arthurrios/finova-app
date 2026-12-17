@@ -92,6 +92,23 @@ final class NotificationHistoryViewModel {
     }
   }
 
+  /// A line of a group notice's sublist: opens that transaction when it is on this phone.
+  /// Only added and edited lines carry a row (a deleted one has nothing to open).
+  func didSelectGroupRow(_ row: String) {
+    guard let id = Self.transactionId(forRow: row) else { return }
+    delegate?.didRequestNavigateToTransaction(id: id)
+  }
+
+  /// "transactions|<uuid>" to the local transaction id.
+  static func transactionId(forRow row: String, db: DBHelper = .shared) -> Int? {
+    let parts = row.split(separator: "|", maxSplits: 1).map(String.init)
+    guard parts.count == 2, parts[0] == "transactions" else { return nil }
+    let found = db.queryRows("SELECT id FROM Transactions WHERE uuid = ? LIMIT 1;", [parts[1]]).first?["id"]
+    if let id = found as? Int { return id }
+    if let id = found as? Int64 { return Int(id) }
+    return nil
+  }
+
   /// Called when view disappears - marks all visible notifications as read
   func viewWillDisappear() {
     // All visible notifications should already be marked as read

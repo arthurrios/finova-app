@@ -158,8 +158,7 @@ enum GroupNoticeOutgoing {
                          makeId: () -> String = { UUID().uuidString }) -> [GroupNoticeContent] {
         let rowKeys = rows.map { "\($0.table)|\($0.id)" }.sorted()
         return notices.enumerated().map { index, notice in
-            GroupNoticeContent(g: groupId, id: makeId(), b: notice.body, d: notice.details,
-                               r: index == 0 ? rowKeys : [])
+            notice.content(id: makeId(), rows: index == 0 ? rowKeys : [])
         }
     }
 }

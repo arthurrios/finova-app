@@ -31,19 +31,27 @@ final class NotificationService: UNNotificationServiceExtension {
             return finish(request.content)
         }
         let better = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
-        // Several changes: the summary on top and each change below (before 2026-12-15 the lines
-        // went only into userInfo, so the lock screen showed just "made 2 changes").
-        let shown = content.display
+        // Several changes (2026-12-17): the group name over three lines (who and how many, counts,
+        // examples); an older maker's box: its summary over one line per change. Line 1 says when the
+        // change was made if that is over an hour ago.
+        let shown = content.shown(suffix: GroupNoticeTime.suffix(content.t, now: Date()))
         if !shown.title.isEmpty { better.title = shown.title }
         better.body = shown.body
         better.threadIdentifier = content.g
         better.categoryIdentifier = "GROUP_ACTIVITY"
+        // Over 7 days old: no alert should show (only the in-app list, under its real date). An
+        // extension can not drop a push without Apple's filtering entitlement, so it goes in quietly:
+        // no banner, no sound, no screen wake. The app files it under its edit time.
+        if GroupNoticeTime.isStale(content.t, now: Date()) {
+            better.sound = nil
+            better.interruptionLevel = .passive
+            better.relevanceScore = 0
+        }
         var info = request.content.userInfo
         info.removeValue(forKey: "nb")
-        info["groupId"] = content.g
-        info["type"] = "GROUP_ACTIVITY"
+        // The same keys the app's own alert carries.
+        for (key, value) in content.alertUserInfo { info[key] = value }
         info["noticeId"] = content.id
-        if !content.d.isEmpty { info["groupDetails"] = content.d }
         better.userInfo = info
 
         GroupNoticeShared.recordShown(id: content.id, rows: content.r, file: GroupNoticeShared.defaultFile)

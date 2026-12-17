@@ -98,6 +98,7 @@
 		5C0B22AA0000000000000004 /* Exceptions for "Finova" folder in "NituvaNotices" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Resources/Localizable.xcstrings,
 				Sources/Core/Groups/GroupNoticeBox.swift,
 				Sources/Core/Groups/GroupNoticeShared.swift,
 			);

@@ -1,6 +1,348 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "groups.activity.stack.made": {
+      "comment": "Group alert, several changes: line 1 under the group name. 1 member, 2 number of changes (2 or more)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ made %2$@ changes"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ fez %2$@ alterações"
+          }
+        }
+      }
+    },
+    "groups.activity.count.added": {
+      "comment": "Group alert counts line: things added (2 or more)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ added"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ adicionadas"
+          }
+        }
+      }
+    },
+    "groups.activity.count.added.one": {
+      "comment": "Group alert counts line: one thing added",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ added"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ adicionada"
+          }
+        }
+      }
+    },
+    "groups.activity.count.edited": {
+      "comment": "Group alert counts line: things edited (2 or more)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ edited"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ editadas"
+          }
+        }
+      }
+    },
+    "groups.activity.count.edited.one": {
+      "comment": "Group alert counts line: one thing edited",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ edited"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ editada"
+          }
+        }
+      }
+    },
+    "groups.activity.count.deleted": {
+      "comment": "Group alert counts line: things deleted (2 or more)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ deleted"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ apagadas"
+          }
+        }
+      }
+    },
+    "groups.activity.count.deleted.one": {
+      "comment": "Group alert counts line: one thing deleted",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ deleted"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ apagada"
+          }
+        }
+      }
+    },
+    "groups.activity.more": {
+      "comment": "Group alert: the changes not shown as examples. 1 number (1 or more)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "and %@ more"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e mais %@"
+          }
+        }
+      }
+    },
+    "groups.activity.header.added": {
+      "comment": "In-app group notice sublist header. 1 number",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ADDED (%@)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ADICIONADAS (%@)"
+          }
+        }
+      }
+    },
+    "groups.activity.header.edited": {
+      "comment": "In-app group notice sublist header. 1 number",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EDITED (%@)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EDITADAS (%@)"
+          }
+        }
+      }
+    },
+    "groups.activity.header.deleted": {
+      "comment": "In-app group notice sublist header. 1 number",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DELETED (%@)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APAGADAS (%@)"
+          }
+        }
+      }
+    },
+    "groups.activity.example.recurring": {
+      "comment": "Group alert example: a repeating transaction. 1 title, 2 months in the change",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the repeating %1$@ (%2$@ months)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "a recorrência %1$@ (%2$@ meses)"
+          }
+        }
+      }
+    },
+    "groups.activity.example.recurring.one": {
+      "comment": "Group alert example: a repeating transaction. 1 title",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the repeating %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "a recorrência %@"
+          }
+        }
+      }
+    },
+    "groups.activity.example.installments": {
+      "comment": "Group alert example: an installment purchase. 1 title, 2 installments",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (%2$@ installments)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (%2$@ parcelas)"
+          }
+        }
+      }
+    },
+    "groups.activity.example.statement": {
+      "comment": "Group alert example: a card statement. 1 card name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ statement"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fatura %@"
+          }
+        }
+      }
+    },
+    "groups.activity.example.budget": {
+      "comment": "Group alert example: a monthly budget. 1 month",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Budget for %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orçamento de %@"
+          }
+        }
+      }
+    },
+    "groups.activity.time.today": {
+      "comment": "Group alert: when an older change was made, after line 1. 1 time",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(today, %@)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(hoje, %@)"
+          }
+        }
+      }
+    },
+    "groups.activity.time.yesterday": {
+      "comment": "Group alert: when an older change was made, after line 1. 1 time",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(yesterday, %@)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(ontem, %@)"
+          }
+        }
+      }
+    },
+    "groups.activity.time.date": {
+      "comment": "Group alert: when an older change was made, after line 1. 1 day and month, 2 time",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(%1$@, %2$@)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(%1$@, %2$@)"
+          }
+        }
+      }
+    },
     "sync.updated": {
       "extractionState": "manual",
       "localizations": {
