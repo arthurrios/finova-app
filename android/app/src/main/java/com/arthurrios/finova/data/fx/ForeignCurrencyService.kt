@@ -191,9 +191,10 @@ class ForeignCurrencyService(
         val db = database()
         val app = appCurrency
         // Amounts are written in `app`: only when that is the account's currency on every device.
-        if (!com.arthurrios.finova.data.sync.SyncedSettings.allowsAutomaticConversion(db.openHelper.writableDatabase, app)) return
+        val steps = passSteps(com.arthurrios.finova.data.sync.SyncedSettings.allowsAutomaticConversion(db.openHelper.writableDatabase, app))
+        if (PassStep.LOG_SPLIT_LEFTOVERS in steps) logOrphanSplitLegs(db)
+        if (PassStep.CONVERT !in steps) return
         repairReceivedOnSplits(db, app)
-        logOrphanSplitLegs(db)
         // Foreign rows the pass may still change: live ones in another currency than the app's.
         val rows = db.transactions().getAll(null).map { it.toDomain() }
             .filter { row -> row.foreign?.let { !it.isLocked && it.currency != app } == true }
@@ -280,7 +281,18 @@ class ForeignCurrencyService(
         )
     }
 
+    /** What one launch pass does. */
+    enum class PassStep { LOG_SPLIT_LEFTOVERS, CONVERT }
+
     companion object {
+        /**
+         * The leftover split check writes nothing, so it runs even with automatic conversion off;
+         * repairs and rate moves write amounts in the app currency, so they need it on.
+         */
+        fun passSteps(conversionAllowed: Boolean): Set<PassStep> =
+            if (conversionAllowed) setOf(PassStep.LOG_SPLIT_LEFTOVERS, PassStep.CONVERT) else setOf(PassStep.LOG_SPLIT_LEFTOVERS)
+
+
         /** The live quote is refreshed at most this often (and on every return to the front). */
         const val LATEST_MAX_AGE_SECONDS = 5 * 60L
 
