@@ -23,6 +23,7 @@ import com.arthurrios.finova.domain.groups.GroupActivityText
 import com.arthurrios.finova.domain.groups.GroupDeviceKeyStore
 import com.arthurrios.finova.domain.groups.GroupDeviceKeys
 import com.arthurrios.finova.domain.groups.GroupDriveRunner
+import com.arthurrios.finova.domain.groups.GroupDriveService
 import com.arthurrios.finova.domain.groups.GroupNoticeIncoming
 import com.arthurrios.finova.domain.groups.IncomingNotice
 import com.arthurrios.finova.domain.groups.ShownNotices
@@ -76,6 +77,86 @@ class GroupRuntime(private val context: Context, private val container: AppConta
                 deviceKeys = deviceKeys,
             ),
         )
+    }
+
+    // The group service (plan step 8: the screens call it, off the main thread)
+
+    private val _changes = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** Bumps on every group change made here or pulled: the group screens reload on it. */
+    val changes: kotlinx.coroutines.flow.StateFlow<Int> = _changes
+
+    fun notifyChanged() { _changes.value += 1 }
+
+    /** Make, invite, join, permissions, remove, leave and delete, for the signed-in [account]. */
+    fun service(account: String): GroupDriveService {
+        val database = container.databases.forUser(account)
+        val runner = runner(account)
+        return GroupDriveService(
+            local = local(account),
+            backendProvider = auth::groupBackend,
+            keys = keys,
+            runGroup = { target, login -> runner.run(target, login).also { notifyChanged() } },
+            backup = { tag -> runCatching { container.backupService().createBackup(database, tag) }.isSuccess },
+            canOwnGroups = { container.entitlements.canOwnGroup },
+            notices = sender,
+            log = { Log.i(TAG, it) },
+            changed = ::notifyChanged,
+        )
+    }
+
+    // When group runs start (the group sync worker)
+
+    /** The sync clock when the running group run started; null while none runs. */
+    @Volatile internal var runStartClock: String? = null
+    private var watched: Pair<String, androidx.room.InvalidationTracker.Observer>? = null
+
+    /**
+     * The app came to the front (and the user is past the login screen): watch this login's local
+     * writes for group edits, and run every group once. Nothing when this phone has no Drive group
+     * or the group Drive access is not given.
+     */
+    fun onAppForeground() {
+        if (!container.sync.loginGate.isOpen) return
+        val account = account() ?: return
+        if (!auth.isConnected) return
+        if (local(account).registeredZones(account).none { it.isDrive }) return
+        watchEdits(account)
+        requestPull("foreground")
+    }
+
+    private fun watchEdits(account: String) {
+        if (watched?.first == account) return
+        val db = container.databases.forUser(account)
+        val tables by lazy { GroupEditTrigger.groupTables(db.openHelper.writableDatabase) }
+        val observer = object : androidx.room.InvalidationTracker.Observer(
+            (com.arthurrios.finova.data.db.SyncFieldClocks.watchedRoomTables + listOf("FamilyGroups", "FamilyGroupMembers")).distinct().toTypedArray(),
+        ) {
+            override fun onInvalidated(tables: Set<String>) {
+                val edited = runCatching {
+                    GroupEditTrigger.edited(db.openHelper.writableDatabase, runStartClock, tablesFor())
+                }.getOrDefault(false)
+                if (edited) GroupPullWorker.enqueueAfterEdit(context)
+            }
+
+            private fun tablesFor() = tables
+        }
+        watched?.let { (old, previous) -> runCatching { container.databases.forUser(old).invalidationTracker.removeObserver(previous) } }
+        db.invalidationTracker.addObserver(observer)
+        watched = account to observer
+    }
+
+    /** Called by the worker around one run of every group. */
+    internal fun runStarted(account: String) {
+        runStartClock = runCatching {
+            container.databases.forUser(account).openHelper.writableDatabase
+                .query(com.arthurrios.finova.data.sync.SyncEditTrigger.CLOCK_NOW).use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull() ?: ""
+    }
+
+    internal fun runEnded() {
+        runStartClock = null
+        notifyChanged()
     }
 
     // Sending (plan step 7d)
@@ -232,9 +313,14 @@ class GroupPullWorker(context: Context, params: WorkerParameters) : CoroutineWor
         val account = groups.account() ?: return Result.success()
         if (groups.auth.groupBackend() == null) return Result.success()
         val runner = groups.runner(account)
-        for (zone in groups.local(account).registeredZones(account).filter { it.isDrive }) {
-            runCatching { runner.run(zone, account) }
-                .onFailure { Log.w(GroupRuntime.TAG, "Group ${zone.groupId.take(8)} run failed (${inputData.getString(REASON)})", it) }
+        groups.runStarted(account)
+        try {
+            for (zone in groups.local(account).registeredZones(account).filter { it.isDrive }) {
+                runCatching { runner.run(zone, account) }
+                    .onFailure { Log.w(GroupRuntime.TAG, "Group ${zone.groupId.take(8)} run failed (${inputData.getString(REASON)})", it) }
+            }
+        } finally {
+            groups.runEnded()
         }
         return Result.success()
     }
@@ -252,5 +338,23 @@ class GroupPullWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
+
+        /** A group edit: one run a few seconds later, however many edits come in between. */
+        fun enqueueAfterEdit(context: Context) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "$NAME-edit", ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequestBuilder<GroupKickWorker>()
+                    .setInitialDelay(com.arthurrios.finova.data.sync.SyncWorker.EDIT_DELAY_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+                    .build(),
+            )
+        }
+    }
+}
+
+/** Waits out a burst of group edits, then asks for one group run. */
+class GroupKickWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        applicationContext.appContainer.groups.requestPull("local-change")
+        return Result.success()
     }
 }

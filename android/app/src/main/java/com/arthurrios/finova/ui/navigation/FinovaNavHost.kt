@@ -151,7 +151,11 @@ fun FinovaNavHost(
     val shownRoute = currentEntry?.destination?.route
     LaunchedEffect(shownRoute) {
         if (shownRoute != null && shownRoute !in setOf(Routes.SPLASH, Routes.LOGIN, Routes.REGISTER)) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { appContext.appContainer.sync.onUnlocked() }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                appContext.appContainer.sync.onUnlocked()
+                // Family groups start with the same gate (a cold start opens it here, after onResume).
+                runCatching { appContext.appContainer.groups.onAppForeground() }
+            }
         }
     }
     val coachMarks = androidx.compose.runtime.remember { appContext.appContainer.coachMarks }
