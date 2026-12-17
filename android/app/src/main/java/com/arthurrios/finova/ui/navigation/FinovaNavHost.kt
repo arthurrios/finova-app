@@ -143,6 +143,9 @@ fun FinovaNavHost(
     /** A family group invite link the app was opened with (plan step 8). */
     joinLink: String? = null,
     onJoinLinkOpened: () -> Unit = {},
+    /** A tapped family group alert opens its group. */
+    groupToOpen: String? = null,
+    onGroupOpened: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val appContext = LocalContext.current.applicationContext
@@ -154,6 +157,12 @@ fun FinovaNavHost(
         if (runCatching { navController.getBackStackEntry(Routes.DASHBOARD) }.isFailure) return@LaunchedEffect
         navController.navigate(target.route())
         onNotificationTargetOpened()
+    }
+    LaunchedEffect(groupToOpen, currentEntry) {
+        val id = groupToOpen ?: return@LaunchedEffect
+        if (runCatching { navController.getBackStackEntry(Routes.DASHBOARD) }.isFailure) return@LaunchedEffect
+        onGroupOpened()
+        navController.navigate(Routes.group(id))
     }
     // An invite link opens the join screen once the user is past the splash and signed in.
     var pendingJoinLink by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }

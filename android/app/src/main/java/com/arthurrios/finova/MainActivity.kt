@@ -23,6 +23,9 @@ class MainActivity : FragmentActivity() {
     /** A family group invite link (https://nituva.com/join#d1.… or nituva://join#d1.…) to open. */
     private val joinLink = androidx.compose.runtime.mutableStateOf<String?>(null)
 
+    /** A tapped family group alert: the group to open. */
+    private val groupToOpen = androidx.compose.runtime.mutableStateOf<String?>(null)
+
     /** True while a restore from Settings → Backups runs. No screen opens the database until it ends. */
     private val restoring = androidx.compose.runtime.mutableStateOf(false)
     private var restoreJob: kotlinx.coroutines.Job? = null
@@ -81,6 +84,8 @@ class MainActivity : FragmentActivity() {
                     notificationTarget = notificationTarget.value,
                     onNotificationTargetOpened = { notificationTarget.value = null },
                     joinLink = joinLink.value,
+                    groupToOpen = groupToOpen.value,
+                    onGroupOpened = { groupToOpen.value = null },
                     onJoinLinkOpened = { joinLink.value = null },
                 )
                 // Subscriptions (2.0): the paywall and the one-time Founder note, over any screen.
@@ -123,6 +128,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun readJoinLink(intent: android.content.Intent) {
+        intent.getStringExtra(com.arthurrios.finova.domain.groups.GroupActivityNotifier.GROUP_ID_KEY)?.let { groupToOpen.value = it }
         val link = intent.dataString ?: return
         if (com.arthurrios.finova.domain.groups.DriveGroupInvite.parse(link) != null) joinLink.value = link
     }
