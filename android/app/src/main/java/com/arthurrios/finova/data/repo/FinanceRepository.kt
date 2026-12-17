@@ -128,9 +128,15 @@ class FinanceRepository(
 
     /**
      * Rows about to be deleted: a wallet transfer's main leg takes its wallet leg with it (deleting
-     * either leg deletes both), and a split income's parts stay as plain transfers (iOS `deleteBatch`).
+     * either leg deletes both). A deleted split income's parts were added to the delete by the caller
+     * ([SplitDelete]); parts the user chose to keep were unlinked before.
      * Call inside the delete's DB transaction.
      */
+    /** Main-ledger legs of the split parts of [incomeIds] (live parts only). */
+    private suspend fun splitPartLegIds(incomeIds: Collection<Long>, rows: List<Transaction>): Set<Long> =
+        if (incomeIds.isEmpty()) emptySet()
+        else SplitDelete.partLegIds(incomeIds.toSet(), db.wallets().entries(g).map { SplitDelete.Part(it.splitOfTransactionId, it.transferUuid, it.isDeleted) }, rows)
+
     private suspend fun releaseWalletLinks(rows: List<Transaction>) {
         val transfers = rows.mapNotNull { it.walletTransferUuid }
         if (transfers.isNotEmpty()) db.wallets().deleteTransferEntries(transfers, g)
@@ -290,7 +296,12 @@ class FinanceRepository(
         // Half of a statement payment never stays behind alone: an orphan debit charges for a
         // payment the invoice no longer shows, an orphan credit discounts an invoice nobody paid.
         val partners = series.deleteIds.flatMap { id -> rows.firstOrNull { it.id == id }?.let { StatementPayments.partners(it, rows) }.orEmpty() }
-        val plan = series.copy(deleteIds = series.deleteIds + partners)
+        // A split income takes its parts with it (iOS `deleteBatch`): a part left behind keeps taking
+        // money out of the main balance as "To <wallet>" for an income that is gone, month after
+        // month for a series (Arthur 2026-12-17). "Delete the income only" unlinks the tapped
+        // month's parts first (`WalletService.releaseSplit`), so those stay.
+        val partLegs = splitPartLegIds(series.deleteIds + partners, rows)
+        val plan = series.copy(deleteIds = series.deleteIds + partners + partLegs)
         val touchedStatements = rows.filter { it.id in plan.deleteIds }.mapNotNull { it.statementId }.toSet()
         if (plan.clearExclusionsFor.isNotEmpty()) db.recurringExclusions().deleteForParents(plan.clearExclusionsFor.toList())
         plan.addExclusions.forEach { db.recurringExclusions().add(RecurringExclusionEntity(it.parentId, it.slot)) }

@@ -193,6 +193,7 @@ class ForeignCurrencyService(
         // Amounts are written in `app`: only when that is the account's currency on every device.
         if (!com.arthurrios.finova.data.sync.SyncedSettings.allowsAutomaticConversion(db.openHelper.writableDatabase, app)) return
         repairReceivedOnSplits(db, app)
+        logOrphanSplitLegs(db)
         // Foreign rows the pass may still change: live ones in another currency than the app's.
         val rows = db.transactions().getAll(null).map { it.toDomain() }
             .filter { row -> row.foreign?.let { !it.isLocked && it.currency != app } == true }
@@ -243,6 +244,18 @@ class ForeignCurrencyService(
     }
 
     /** Rows saved by tester builds with the amount received on the whole split income. */
+    /** Personal ledger only, like the rest of this pass. Deletes nothing (log-only first). */
+    private suspend fun logOrphanSplitLegs(db: FinovaDatabase) {
+        runCatching {
+            val rows = db.transactions().getAll(null).map { it.toDomain() }
+            val entries = db.wallets().entries(null).map {
+                com.arthurrios.finova.data.repo.SplitDelete.Part(it.splitOfTransactionId, it.transferUuid, it.isDeleted)
+            }
+            val found = com.arthurrios.finova.data.repo.SplitDelete.orphanLegIds(entries, rows, rows.map { it.id }.toSet())
+            if (found.isNotEmpty()) android.util.Log.w("Split", "${found.size} leftover split part(s) found, not removed (log-only): ${found.take(50)}")
+        }
+    }
+
     private suspend fun repairReceivedOnSplits(db: FinovaDatabase, app: String) {
         val partsOf = splitPartsOf ?: return
         val repaired = mutableListOf<Long>()
