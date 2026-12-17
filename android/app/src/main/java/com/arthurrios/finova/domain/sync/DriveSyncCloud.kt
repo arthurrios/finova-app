@@ -29,6 +29,11 @@ data class DriveFile(
     val name: String,
     val appProperties: Map<String, String>? = null,
     val createdTime: String? = null,
+    /**
+     * The file owner's Google permission id, as Google stamps it (only asked for in a family group's
+     * folder). A changed app can not fake it: it is the group's join proof ([SyncChange.savedBy]).
+     */
+    val ownerId: String? = null,
 )
 
 /** The few Drive calls sync needs. The app uses `DriveRestClient`; tests use a fake folder. */
@@ -185,7 +190,10 @@ class DriveSyncCloud(
                     waiting = true
                     break@read
                 }
-                changes += decodeLines(data, entry.file.name)
+                // The file owner is who saved these changes (family groups: the join proof).
+                // Personal sync ignores it.
+                val owner = entry.file.ownerId
+                changes += decodeLines(data, entry.file.name).map { if (owner == null) it else it.copy(savedBy = owner) }
                 applied[entry.device] = entry.seq
                 start += 1
             }
