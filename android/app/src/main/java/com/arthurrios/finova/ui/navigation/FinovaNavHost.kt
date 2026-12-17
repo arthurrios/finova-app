@@ -81,6 +81,12 @@ object Routes {
     const val GUIDES = "settings/guides"
     const val BACKUPS = "settings/backups"
     const val SYNC = "settings/sync"
+    const val GROUPS = "settings/groups"
+    const val GROUP_CREATE = "groups/create"
+    const val GROUP = "group/{id}"
+    fun group(id: String) = "group/$id"
+    const val GROUP_MEMBER = "group/{id}/member/{uid}"
+    fun groupMember(id: String, uid: String) = "group/$id/member/$uid"
     const val NOTIFICATION_SETTINGS = "settings/notifications"
     const val NOTIFICATIONS = "notifications"
     const val EARLY = "early/{id}"
@@ -629,7 +635,34 @@ fun FinovaNavHost(
                 onCategories = { navController.navigate(Routes.CATEGORIES) },
                 onBackups = { navController.navigate(Routes.BACKUPS) },
                 onSync = { navController.navigate(Routes.SYNC) },
+                onGroups = { navController.navigate(Routes.GROUPS) },
             )
+        }
+        composable(Routes.GROUPS) {
+            com.arthurrios.finova.ui.groups.GroupsListScreen(
+                onBack = { navController.popBackStack() },
+                onOpenGroup = { navController.navigate(Routes.group(it)) },
+                onCreate = { navController.navigate(Routes.GROUP_CREATE) },
+            )
+        }
+        composable(Routes.GROUP_CREATE) {
+            com.arthurrios.finova.ui.groups.CreateGroupScreen(
+                onBack = { navController.popBackStack() },
+                onCreated = { id -> navController.navigate(Routes.group(id)) { popUpTo(Routes.GROUP_CREATE) { inclusive = true } } },
+            )
+        }
+        composable(Routes.GROUP) { entry ->
+            val id = entry.arguments?.getString("id") ?: return@composable
+            com.arthurrios.finova.ui.groups.GroupDetailsScreen(
+                groupId = id,
+                onBack = { navController.popBackStack() },
+                onOpenMember = { uid -> navController.navigate(Routes.groupMember(id, uid)) },
+            )
+        }
+        composable(Routes.GROUP_MEMBER) { entry ->
+            val id = entry.arguments?.getString("id") ?: return@composable
+            val uid = entry.arguments?.getString("uid") ?: return@composable
+            com.arthurrios.finova.ui.groups.MemberPermissionsScreen(id, uid, onBack = { navController.popBackStack() })
         }
         composable(Routes.SYNC) {
             com.arthurrios.finova.ui.sync.SyncSettingsScreen(onBack = { navController.popBackStack() })

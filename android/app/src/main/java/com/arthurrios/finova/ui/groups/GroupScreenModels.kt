@@ -225,3 +225,26 @@ class PermissionsEditor(private val group: FamilyGroup, val memberUid: String, p
         }
     }
 }
+
+/** The error sentence of a failed group action (iOS `GroupsUI.message`). Android groups are Drive only: never iCloud. */
+object GroupErrors {
+    fun message(error: Throwable, ownerName: String? = null): Text = when (error) {
+        is com.arthurrios.finova.domain.groups.GroupServiceException.NotAllowed ->
+            GroupText.denied(error.denial, GroupAction.Rename, ownerName)
+        is com.arthurrios.finova.domain.groups.GroupServiceException.CannotOwnGroups -> Text(R.string.groups_create_gate)
+        is com.arthurrios.finova.domain.groups.GroupServiceException.BackupFailed -> Text(R.string.groups_error_backup)
+        is com.arthurrios.finova.data.sync.GoogleDriveAuth.DriveNotConnected -> Text(R.string.groups_error_driveAccess)
+        is com.arthurrios.finova.domain.sync.DriveSyncException ->
+            if (error.code == 401) Text(R.string.groups_error_driveAccess) else Text(R.string.groups_error_drive)
+        else -> Text(R.string.groups_error_drive)
+    }
+
+    /** The join screen's sentence (iOS `GroupJoinViewModel.message`, Drive). */
+    fun joinMessage(error: Throwable): Text = when (error) {
+        is com.arthurrios.finova.data.sync.GoogleDriveAuth.DriveNotConnected -> Text(R.string.groups_error_driveAccess)
+        is com.arthurrios.finova.domain.sync.DriveSyncException ->
+            if (error.code == 401) Text(R.string.groups_error_driveAccess) else Text(R.string.groups_join_error_drive)
+        else -> Text(R.string.groups_join_error_drive)
+    }
+}
+

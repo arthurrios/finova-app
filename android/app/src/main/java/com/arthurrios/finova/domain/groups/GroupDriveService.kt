@@ -418,6 +418,17 @@ class GroupDriveService(
         changed()
     }
 
+    /** Owner only: a new name (trimmed, at most 40 letters, like iOS). Sent by the run. */
+    fun rename(groupId: String, newName: String, account: String) {
+        val trimmed = newName.trim()
+        val group = group(groupId)
+        if (trimmed.isEmpty()) return
+        decide(GroupAction.Rename, account, group)
+        if (!local.save(group.copy(name = trimmed.take(MAX_NAME_LENGTH)), account)) throw GroupServiceException.WriteFailed("group $groupId")
+        runCatching { runGroup(target(groupId, account), account) }.onFailure { log("Rename not sent yet: $it") }
+        changed()
+    }
+
     // Leave and delete
 
     /**
@@ -506,5 +517,9 @@ class GroupDriveService(
             local.removeGroupLocally(exit.groupId, account, backup, "account-deletion")
         }
         keys.remove(exit.groupId)
+    }
+
+    companion object {
+        const val MAX_NAME_LENGTH = 40
     }
 }

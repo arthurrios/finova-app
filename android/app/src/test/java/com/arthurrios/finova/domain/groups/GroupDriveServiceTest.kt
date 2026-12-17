@@ -451,4 +451,15 @@ class GroupDriveServiceTest {
         bruno.sync(group.id)
         assertEquals("and accepts her changes", "Rent", bruno.title(group.id, rent))
     }
+
+    @Test fun theOwnerRenamesTheGroupAndAMemberCanNot() {
+        val (group, _) = casaWithMembers(bruno)
+        ana.service.rename(group.id, "  Casa da praia  ", ana.account)
+        bruno.sync(group.id)
+        assertEquals("Casa da praia", bruno.local.load(group.id)!!.name)
+        val refused = runCatching { bruno.service.rename(group.id, "Mine", bruno.account) }.exceptionOrNull()
+        assertTrue(refused is GroupServiceException.NotAllowed)
+        ana.service.rename(group.id, "x".repeat(60), ana.account)
+        assertEquals(GroupDriveService.MAX_NAME_LENGTH, ana.local.load(group.id)!!.name.length)
+    }
 }

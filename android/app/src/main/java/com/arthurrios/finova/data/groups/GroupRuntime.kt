@@ -54,6 +54,15 @@ class GroupRuntime(private val context: Context, private val container: AppConta
         return RoomGroupLocalSpace.forDatabase(database, deviceId) { tag -> container.backupService().createBackup(database, tag) }
     }
 
+    /**
+     * "Member alerts", this phone only. Off also takes this phone's push address out of the group at
+     * the next run (started now), so the other phones stop sending to it.
+     */
+    fun setAlertsOn(groupId: String, account: String, on: Boolean) {
+        activityPrefs.edit().putBoolean(GroupActivityNotifier.enabledKey(groupId, account), on).apply()
+        requestPull("member alerts switch")
+    }
+
     /** "Notify me about changes" for one group (default on). */
     fun alertsOn(groupId: String, account: String): Boolean {
         val key = GroupActivityNotifier.enabledKey(groupId, account)
@@ -87,6 +96,18 @@ class GroupRuntime(private val context: Context, private val container: AppConta
     val changes: kotlinx.coroutines.flow.StateFlow<Int> = _changes
 
     fun notifyChanged() { _changes.value += 1 }
+
+    /** This login's name, for its member row. */
+    fun myName(): String = container.authRepository.currentUser()?.name ?: ""
+
+    /** The Drive groups of [account] on this phone (any member state). */
+    fun groups(account: String): List<com.arthurrios.finova.domain.groups.FamilyGroup> {
+        val local = local(account)
+        return local.registeredZones(account).filter { it.isDrive }.mapNotNull { local.load(it.groupId) }
+    }
+
+    fun isHydrated(groupId: String, account: String): Boolean =
+        runCatching { local(account).syncStore(groupId, account).firstPullDone }.getOrDefault(false)
 
     /** Make, invite, join, permissions, remove, leave and delete, for the signed-in [account]. */
     fun service(account: String): GroupDriveService {
@@ -200,6 +221,19 @@ class GroupRuntime(private val context: Context, private val container: AppConta
     }
 
     fun refuseAddress(request: GroupNoticeData.AddressRequest, account: String) = GroupNoticeData(local(account)).refuseAddress(request)
+
+    /**
+     * The group screen's code line (iOS `myAlertsCode`): a View only member's phone whose key is not
+     * in the group yet. Null for the owner, a member who can write, or a phone already known.
+     */
+    fun myAddressCodeIfNeeded(groupId: String, account: String): String? {
+        val local = local(account)
+        val data = GroupNoticeData(local)
+        if (local.load(groupId)?.isOwner(account) != false || !data.isViewOnly(groupId, account)) return null
+        val signer = deviceKeys.signer(groupId, account) ?: return null
+        if (data.deviceKeys(groupId, account)[deviceId] == signer.publicKeyText) return null
+        return GroupDeviceKeys.confirmCode(groupId, account, deviceId, signer.publicKeyText)
+    }
 
     /** A View only member's phone: the code it shows the owner. Null before its key exists. */
     fun myAddressCode(groupId: String, account: String): String? {

@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Category
@@ -96,6 +97,7 @@ fun SettingsScreen(
     onCategories: () -> Unit = {},
     onBackups: () -> Unit = {},
     onSync: () -> Unit = {},
+    onGroups: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val activity = androidx.activity.compose.LocalActivity.current as? FragmentActivity
@@ -151,6 +153,7 @@ fun SettingsScreen(
                 // Google Drive sync: every login in Release; test logins (sync-test…) in Debug.
                 if (LocalContext.current.appContainer.sync.loginMaySync) {
                     Row(Icons.Outlined.Sync, stringResource(R.string.sync_settings_title), onClick = onSync) { Chevron() }
+                    Row(Icons.Outlined.Groups, stringResource(R.string.groups_settings_row), onClick = onGroups) { Chevron() }
                 }
                 if (STATEMENT_IMPORT_ENABLED) {
                     Row(Icons.Outlined.FileDownload, stringResource(R.string.settings_import_title), onClick = onImport) { Chevron() }
