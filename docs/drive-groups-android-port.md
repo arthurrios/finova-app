@@ -42,11 +42,12 @@ Add a shared fixture: one sealed change file + one key file made on iOS, checked
 | 4 | Drive transport: `DriveGroupCloud` (folder check → gone; key files; sealed folder wrapper), `DriveRestClient` folder mode with `owners(permissionId)`, folder/permission calls | 2 days |
 | 5 | `GroupDriveService`: create, invite (e-mail → writer), join (owner check, full pull first, member row), View only = reader, remove → key change, leave, delete (trash), account delete | 2 days |
 | 6 | Picker: Android has a native Drive Picker flow for `drive.file`; the member picks the group folder once on join | 1 day + 2-account test |
-| 7 | FCM + sealed alerts: see "Alerts" below (7a–7f). Replaces the old wake-only step | 4 days |
+| 7 | FCM + sealed alerts: see "Alerts" below (7a–7f). Replaces the old wake-only step | 5.25 days |
 | 8 | UI: space switcher, create (place = Drive only on Android), group screen, permissions, invite share sheet, join screen, leave/delete, notices | 4 days |
+| 8b | iOS: Drive groups on for everyone. Flip `driveGroupsEnabled` (`GroupViewModels.swift:65`, false today), update `DriveGroupsSwitchTests`, run the iOS Drive device tests with a REAL Drive (only a fake Drive so far) | 1 day + devices |
 | 9 | Device tests G1–G20 between Android and iPhone in one Drive group (G14) | 2 days + devices |
 
-About 4 weeks of work (2026-12-14 sizes, step 7 now 4 days); device waits come on top. Steps 1–3 and 7b can start now; 4–6 need the 2-account Picker test first.
+About 4.5 weeks of work (2026-12-14 sizes; step 7 now 5.25 days; step 8b added for iOS); device waits come on top. Steps 1–3 and 7b can start now; 4–6 need the 2-account Picker test first.
 
 ## Alerts (added 2026-12-17)
 
@@ -78,7 +79,12 @@ Wire to match byte for byte (all in `Finova/Sources/Core/Groups/`):
   a signed address box to the owner (`GroupNoticeAddress {u,d,t,k,ts,s}`).
 - Device keys (`GroupDeviceKeys`): P-256 per group + login, never leaves the phone; public key =
   raw 64 bytes base64 in `FamilyGroupMembers.device_keys`. Signed text:
-  `nituva-address-v1|<groupId>|<u>|<d>|<t>|<time>`. New phone with no key in the row: owner confirms a
+  `nituva-address-v1|<groupId>|<u>|<d>|<t>|<time>`, ECDSA P-256 with SHA-256.
+  ENCODINGS (CryptoKit `rawRepresentation`, `GroupDeviceKeys.swift:103`, `:111-113`): signature = 64
+  bytes `r||s`; public key = 64 bytes `x||y` (no 0x04 prefix). Android Keystore gives a DER signature
+  and an X.509 key (91 bytes): convert DER ↔ raw `r||s` (each 32 bytes, left-padded) and X.509 ↔ raw
+  `x||y` both ways, or every signature fails on the other phone. Time window: at most 24 h old
+  (`maxAge`, `:86`) and at most 10 min in the future (`:116`). New phone with no key in the row: owner confirms a
   16-digit code (`GroupNoticeData.confirmAddress`).
 - Text: in the MAKER's language, one notice per maker, series collapse into one, membership lines
   (`GroupActivityNotifier.notices`, `GroupNoticeOutgoing`). Title is the app name "Nituva".
@@ -88,10 +94,10 @@ Work:
 | # | Work | Size |
 |---|---|---|
 | 7a | Add `firebase-messaging`; `NituvaMessagingService` (manifest, `exported=false`); save the FCM address; on `onNewToken` write it to every group (`setMyToken`) and resend addresses | 0.5 day |
-| 7b | Port `GroupNoticeBox` (javax.crypto AES/GCM, HKDF by hand with `Mac("HmacSHA256")`), `GroupNoticeContent`, join secret. Fixture test: a box sealed on iOS opens on Android, and the reverse (`sync-fixtures/`) | 1 day |
+| 7b | Port `GroupNoticeBox` (javax.crypto AES/GCM, HKDF by hand with `Mac("HmacSHA256")`), `GroupNoticeContent`, join secret. Fixture tests in `sync-fixtures/`: a box sealed on iOS opens on Android, and the reverse; an address signed on iOS verifies on Android, and the reverse | 1 day |
 | 7c | Receive: `onMessageReceived` for `group-notice` → open with the keys of the groups this login holds → post on channel "Family group" with the real text; on any failure post the generic text `groups.push.alert.body` (same as iOS). Then start an expedited group pull. Skip a notice whose `id` the app already showed (`r` rows) | 1 day |
 | 7d | Send: port `GroupNoticeOutgoing` + `GroupActivityNotifier` text rules (en + pt-BR strings), call `groupNotice` after each group run that sent rows, one call per run (iOS test `testTheFifthChangeSendsOneAlertNotFive`) | 1 day |
-| 7e | Addresses for View only members: device key in Android Keystore (P-256, not exportable), signed address box, owner side accept + 16-digit code screen | 1 day |
+| 7e | Addresses for View only members: device key in Android Keystore (P-256, not exportable), raw ↔ DER/X.509 conversion (see "Device keys"), signed address box, owner side accept + 16-digit code screen | 1.5 days |
 | 7f | Android 13+: ask for the notification permission when the person joins or makes a group, not on first launch | 0.25 day |
 
 How to test alerts on the emulator (after 7a–7c), with no second phone: a unit test seals a box with
