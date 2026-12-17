@@ -13,11 +13,17 @@
 //    generated rows (recurring months and installments added from their series, allocation months,
 //    statements made per month), a child whose series row changed in the same run (the series
 //    notice covers it), the group row and member rows other than joins and leaves.
-//  - One change by a person: the full sentence. Several by one person in one run: one summary
-//    with the sentences as details. The lock screen gets the detail notices first and the summary
-//    last, in one thread, so iOS stacks them with the summary on top. The in-app history keeps only
-//    the summary, with the details as a sublist.
+//  - One change by a person: the full sentence. Several by one person in one run (2026-12-17,
+//    "stacked alert"): ONE alert, the group name as the title and three lines: who and how many
+//    ("Arthur made 32 changes"), the counts by kind ("30 deleted · 2 edited") and up to three
+//    examples ("To BTG Internacional ×28 · Netflix, R$ 28.90 · Uber, R$ 32.10 · and 2 more").
+//    Things are counted, not rows: a series is one, the same title and amount on several rows is
+//    one example "Title ×N". The in-app list keeps the summary and the counts, with a sublist
+//    grouped by kind (`details`).
 //    Several people: one notice each. Joins and leaves: one line each.
+//  - Edit time: each notice carries the newest field clock of its rows (`time`). Shown older than
+//    an hour: line 1 says when ("(yesterday, 10:04 PM)"). Older than 7 days: no phone alert, only
+//    the in-app list, under its real date.
 //  - Own category `GROUP_ACTIVITY`, thread = group id. Never cancels or reschedules the bill
 //    reminders, never asks for notification permission (shows only when already allowed).
 //  - Per group, per login switch "Notify me about changes" (default ON), local only.
@@ -31,13 +37,28 @@ struct GroupActivityNotice: Equatable {
     let groupId: String
     /// The member the notice is about (the maker, or who joined or left).
     let memberUid: String
+    /// One change: its sentence. Several: the summary with the group ("Ana made 2 changes in Casa"),
+    /// the in-app row's first line.
     let body: String
-    /// For a summary: one sentence per change. The lock screen shows each one under the summary
-    /// (same thread), and the in-app list shows them as a sublist.
-    var details: [String] = []
+    /// Several changes: the in-app sublist, each thing once, grouped by kind.
+    var details: [GroupNoticeLine] = []
     /// Row keys ("table|id") the notice is about. The encrypted notice extension removes this
     /// notice when it shows the maker's own notice for the same rows (no duplicate).
     var rows: [String] = []
+    /// Several changes: the alert title (the group name) ...
+    var groupName: String? = nil
+    /// ... line 1 ("Ana made 2 changes") ...
+    var headline: String? = nil
+    /// ... and the lines under it: the counts by kind and the examples.
+    var stack: [String] = []
+    /// When the change was made (the newest field clock of its rows), Unix seconds.
+    var time: Int? = nil
+
+    /// The box form (also what the local alert shows, so both read the same).
+    func content(id: String, rows: [String]) -> GroupNoticeContent {
+        GroupNoticeContent(g: groupId, id: id, b: body, d: headline == nil ? [] : stack, r: rows, t: time,
+                           n: headline == nil ? nil : groupName, w: headline, e: details.isEmpty ? nil : details)
+    }
 }
 
 /// Shows notices. A fake in tests.
@@ -52,37 +73,31 @@ final class UserNotificationGroupActivityPoster: GroupActivityPosting {
         let center = UNUserNotificationCenter.current()
         center.getNotificationSettings { settings in
             guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
-            var requests: [UNNotificationRequest] = []
-            for notice in notices {
-                // Details first (silent), the summary last: iOS puts the newest on top of the stack.
-                for sentence in notice.details.prefix(GroupActivityNotifier.maxDetailNotices) {
-                    requests.append(Self.request(groupId: notice.groupId, body: sentence, detail: true, details: []))
-                }
-                requests.append(Self.request(groupId: notice.groupId, body: notice.body, detail: false,
-                                             details: notice.details, rows: notice.rows))
+            let now = Date()
+            let requests = notices.map { notice in
+                UNNotificationRequest(
+                    identifier: "\(GroupActivityNotifier.identifierPrefix)\(notice.groupId).\(UUID().uuidString)",
+                    content: Self.content(for: notice, now: now), trigger: nil)
             }
             Self.add(requests, to: center)
         }
     }
 
-    private static func request(groupId: String, body: String, detail: Bool, details: [String],
-                                rows: [String] = []) -> UNNotificationRequest {
+    /// The alert of one notice: one change, its sentence; several, the group name over three lines.
+    /// Line 1 gets the edit time when the change is over an hour old. The userInfo carries what the
+    /// in-app list keeps (`NotificationHistoryManager.entry`).
+    static func content(for notice: GroupActivityNotice, now: Date, calendar: Calendar = .current,
+                        locale: Locale = .current) -> UNMutableNotificationContent {
+        let box = notice.content(id: "", rows: notice.rows)
+        let shown = box.shown(suffix: GroupNoticeTime.suffix(notice.time, now: now, calendar: calendar, locale: locale))
         let content = UNMutableNotificationContent()
-        content.body = body
-        content.sound = detail ? nil : .default
-        // A line under a summary goes quietly into the stack: no banner, no screen wake.
-        if detail { content.interruptionLevel = .passive }
+        content.title = shown.title
+        content.body = shown.body
+        content.sound = .default
         content.categoryIdentifier = GroupActivityNotifier.categoryIdentifier
-        content.threadIdentifier = groupId
-        var info: [String: Any] = [GroupActivityNotifier.groupIdKey: groupId,
-                                   "type": GroupActivityNotifier.categoryIdentifier]
-        if detail { info[GroupActivityNotifier.detailKey] = true }
-        if !details.isEmpty { info[GroupActivityNotifier.detailsKey] = details }
-        if !rows.isEmpty { info[GroupActivityNotifier.rowsKey] = rows }
-        content.userInfo = info
-        return UNNotificationRequest(
-            identifier: "\(GroupActivityNotifier.identifierPrefix)\(groupId).\(UUID().uuidString)",
-            content: content, trigger: nil)
+        content.threadIdentifier = notice.groupId
+        content.userInfo = GroupActivityNotifier.userInfo(box)
+        return content
     }
 
     /// One after the other, so the order on the lock screen is the order here.
@@ -100,14 +115,26 @@ final class GroupActivityNotifier {
     /// userInfo key of the group id (a tap opens that group).
     static let groupIdKey = "groupId"
     static let identifierPrefix = "group-activity."
-    /// userInfo: this notice is one line under a summary (not kept in the in-app history).
+    /// userInfo: this notice is one line under a summary (not kept in the in-app history). Older
+    /// builds posted those; still read for notifications they left in the notification center.
     static let detailKey = "groupDetail"
-    /// userInfo: the summary's lines, for the in-app sublist.
+    /// userInfo: an older summary's lines, for the in-app sublist.
     static let detailsKey = "groupDetails"
     /// userInfo: the row keys of a notice (`GroupActivityNotice.rows`).
     static let rowsKey = "groupRows"
-    /// At most this many line notices on the lock screen per summary; the in-app sublist has all.
-    static let maxDetailNotices = 10
+    /// userInfo of a stacked notice: the in-app row's first line (the summary with the group) ...
+    static let headlineKey = "groupHeadline"
+    /// ... the lines under it (counts, examples) ...
+    static let stackKey = "groupStack"
+    /// ... the grouped sublist (`GroupNoticeLine.plist`) ...
+    static let linesKey = "groupLines"
+    /// ... and when the change was made (Unix seconds), the in-app date.
+    static let timeKey = "groupTime"
+    /// Most lines per kind in the in-app sublist; then "and N more".
+    static let maxLinesPerKind = 20
+
+    /// What a group alert carries for the app (`GroupNoticeContent.alertUserInfo`).
+    static func userInfo(_ box: GroupNoticeContent) -> [String: Any] { box.alertUserInfo }
 
     static let shared = GroupActivityNotifier()
 
@@ -116,14 +143,32 @@ final class GroupActivityNotifier {
     private let defaults: UserDefaults
     /// Row keys the encrypted notice extension already showed (`GroupNoticeShared`).
     private let shownRows: () -> Set<String>
+    /// Notices too old for a phone alert go only to the in-app list (`NotificationHistoryManager`).
+    private let keepInList: ([GroupActivityNotice]) -> Void
+    private let now: () -> Date
 
     init(db: DBHelper = .shared, poster: GroupActivityPosting = UserNotificationGroupActivityPoster(),
          defaults: UserDefaults = .standard,
-         shownRows: @escaping () -> Set<String> = { GroupNoticeShared.shownRows(file: GroupNoticeShared.defaultFile) }) {
+         shownRows: @escaping () -> Set<String> = { GroupNoticeShared.shownRows(file: GroupNoticeShared.defaultFile) },
+         keepInList: @escaping ([GroupActivityNotice]) -> Void = GroupActivityNotifier.keepInHistory,
+         now: @escaping () -> Date = Date.init) {
         self.db = db
         self.poster = poster
         self.defaults = defaults
         self.shownRows = shownRows
+        self.keepInList = keepInList
+        self.now = now
+    }
+
+    /// The in-app list only, under the change's own date.
+    static func keepInHistory(_ notices: [GroupActivityNotice]) {
+        DispatchQueue.main.async {
+            for notice in notices {
+                let content = UserNotificationGroupActivityPoster.content(for: notice, now: Date())
+                NotificationHistoryManager.shared.addGroupNotice(
+                    content, id: "\(identifierPrefix)\(notice.groupId).\(UUID().uuidString)")
+            }
+        }
     }
 
     // MARK: - Switch (per group, per login, local only)
@@ -157,8 +202,12 @@ final class GroupActivityNotifier {
         guard !notices.isEmpty else { return }
         let rows = run.changed.map { "\($0.table)|\($0.id)" }.sorted()
         for index in notices.indices { notices[index].rows = rows }
-        logInfo("[Groups] \(run.groupId.prefix(8)): \(notices.count) activity notice(s)")
-        poster.post(notices)
+        // Older than 7 days (a phone that was off, a late pull): only the in-app list.
+        let stale = notices.filter { GroupNoticeTime.isStale($0.time, now: now()) }
+        let fresh = notices.filter { !GroupNoticeTime.isStale($0.time, now: now()) }
+        logInfo("[Groups] \(run.groupId.prefix(8)): \(fresh.count) activity notice(s), \(stale.count) list only")
+        if !stale.isEmpty { keepInList(stale) }
+        if !fresh.isEmpty { poster.post(fresh) }
     }
 
     /// The run without the rows the maker's encrypted notice already showed on this phone.
@@ -191,12 +240,49 @@ final class GroupActivityNotifier {
 
     // MARK: - Text
 
-    enum Kind { case added, edited, deleted }
+    enum Kind {
+        case added, edited, deleted
 
-    /// One data change worth telling, already worded.
+        /// `GroupNoticeLine.k`.
+        var code: String {
+            switch self {
+            case .added: return "a"
+            case .edited: return "e"
+            case .deleted: return "d"
+            }
+        }
+    }
+
+    /// The words of the stacked lines: the app's string catalog and money format. Tests pass one
+    /// language.
+    struct Words {
+        var text: (String) -> String
+        var money: (_ minor: Int, _ currency: String) -> String
+
+        static let app = Words(text: { NSLocalizedString($0, comment: "") },
+                               money: { $0.currencyString(in: $1) })
+
+        func callAsFunction(_ key: String, _ args: String...) -> String {
+            String(format: text(key), locale: Locale.current, arguments: args.map { $0 as CVarArg })
+        }
+    }
+
+    /// One data change worth telling (one thing: a row, or a whole series), already worded.
     private struct Item {
         let maker: String
         let sentence: String
+        let kind: Kind
+        /// The example name ("Netflix", "the repeating Chargeblast (12 months)").
+        let label: String
+        /// Absolute amount in minor units, when the thing has one.
+        var amount: Int? = nil
+        var currency: String = ""
+        /// Rows with the same label and amount make one example "Label ×N" (not a series).
+        var groupable: Bool = false
+        /// The transaction row a tap opens ("transactions|<uuid>").
+        var row: String? = nil
+        /// When it was made (Unix seconds).
+        var time: Int? = nil
     }
 
     private struct SeriesRow {
@@ -204,6 +290,8 @@ final class GroupActivityNotifier {
         let row: SyncRowState
         let isHead: Bool
         let orphanTitle: String?
+        let key: String
+        let time: Int?
     }
 
     /// The series a transaction row belongs to, or nil for a plain one-time transaction.
@@ -226,19 +314,27 @@ final class GroupActivityNotifier {
         return title.hasSuffix(" - Installment Parent") ? String(title.dropLast(" - Installment Parent".count)) : title
     }
 
-    /// One sentence for all rows of one series that one person changed in this run.
-    private static func seriesSentence(_ rows: [SeriesRow], maker: String, group: FamilyGroup) -> String? {
+    /// The kind of a whole series change, or nil when the app made it (months added with no first row).
+    private static func seriesKind(_ rows: [SeriesRow]) -> Kind? {
         let head = rows.first(where: \.isHead)
-        // Months or installments added with no first row in the run: the app made them (a new month).
         if head == nil, rows.allSatisfy({ $0.kind == .added }) { return nil }
-        let kind: Kind = head?.kind ?? (rows.allSatisfy { $0.kind == .deleted } ? .deleted : .edited)
-        let row = (head ?? rows[0]).row
-        let who = name(maker, group)
-        let title = baseTitle(row).isEmpty ? "groups.activity.aTransaction".localized : baseTitle(row)
-        let isInstallments = yes(row.values["has_installments"])
+        return head?.kind ?? (rows.allSatisfy { $0.kind == .deleted } ? .deleted : .edited)
+    }
+
+    private static func isInstallments(_ rows: [SeriesRow]) -> Bool {
+        let row = (rows.first(where: \.isHead) ?? rows[0]).row
+        return yes(row.values["has_installments"])
             || row.values["installment_number"].flatMap(int) != nil
             || rows.contains { $0.row.values["installment_number"].flatMap(int) != nil }
-        if isInstallments {
+    }
+
+    /// One sentence for all rows of one series that one person changed in this run.
+    private static func seriesSentence(_ rows: [SeriesRow], maker: String, group: FamilyGroup) -> String? {
+        guard let kind = seriesKind(rows) else { return nil }
+        let row = (rows.first(where: \.isHead) ?? rows[0]).row
+        let who = name(maker, group)
+        let title = baseTitle(row).isEmpty ? "groups.activity.aTransaction".localized : baseTitle(row)
+        if isInstallments(rows) {
             switch kind {
             case .added:
                 let total = abs(int(row.values["original_amount"]) ?? int(row.values["amount"]) ?? 0)
@@ -258,6 +354,18 @@ final class GroupActivityNotifier {
         }
     }
 
+    /// The example name of a series: "the repeating Chargeblast (12 months)", "TV (10 installments)".
+    private static func seriesLabel(_ rows: [SeriesRow], words: Words) -> String {
+        let row = (rows.first(where: \.isHead) ?? rows[0]).row
+        let title = baseTitle(row).isEmpty ? words("groups.activity.aTransaction") : baseTitle(row)
+        if isInstallments(rows) {
+            let count = int(row.values["total_installments"]) ?? rows.filter { !$0.isHead }.count
+            return count > 1 ? words("groups.activity.example.installments", title, String(count)) : title
+        }
+        return rows.count > 1 ? words("groups.activity.example.recurring", title, String(rows.count))
+            : words("groups.activity.example.recurring.one", title)
+    }
+
     /// Reads one row on this phone, for a name a notice needs: (table, column, value).
     typealias RowLookup = (_ table: String, _ column: String, _ value: String) -> [String: Any]?
 
@@ -271,10 +379,17 @@ final class GroupActivityNotifier {
         }
     }
 
+    /// When a row was changed: its newest field clock, Unix seconds.
+    static func editTime(before: SyncRowState?, after: SyncRowState?) -> Int? {
+        let clocks = (after?.clocks.isEmpty == false ? after?.clocks : before?.clocks) ?? [:]
+        guard let newest = clocks.values.map(\.millis).max() else { return nil }
+        return Int(newest / 1000)
+    }
+
     /// The notices for one run. The group model gives the people's names; `lookup` gives the names
-    /// of wallets, cards and categories.
+    /// of wallets, cards and categories; `words` the stacked lines' language (the app's by default).
     static func notices(for run: GroupRunChanges, group: FamilyGroup,
-                        lookup: RowLookup = { _, _, _ in nil }) -> [GroupActivityNotice] {
+                        lookup: RowLookup = { _, _, _ in nil }, words: Words = .app) -> [GroupActivityNotice] {
         guard !run.wasFirstPull else { return [] }
         let changedIds = Dictionary(grouping: run.changed, by: \.table).mapValues { Set($0.map(\.id)) }
         var items: [Item?] = []
@@ -298,7 +413,8 @@ final class GroupActivityNotifier {
             if before?.values == after?.values { continue }  // nothing a person would see changed
 
             if key.table == GroupWire.membersTable {
-                if let line = membershipLine(maker: maker, before: before, after: after, run: run, group: group) {
+                if var line = membershipLine(maker: maker, before: before, after: after, run: run, group: group) {
+                    line.time = editTime(before: before, after: after)
                     lines.append(line)
                 }
                 continue
@@ -311,11 +427,13 @@ final class GroupActivityNotifier {
             if key.table == "transactions", kind == .edited, onlyRateMoved(before: before, after: after) { continue }
             if key.table == "transactions", kind == .edited, onlyAmountChanged(before: before, after: after),
                isSplitLeg(row, lookup: lookup) { continue }
+            let time = editTime(before: before, after: after)
             if key.table == "transactions", let series = seriesKey(id: key.id, row: row) {
                 let slot = maker + "|" + series.key
                 if seriesSlot[slot] == nil { seriesSlot[slot] = items.count; items.append(nil) }
                 seriesRows[slot, default: []].append(SeriesRow(kind: kind, row: row, isHead: series.isHead,
-                                                               orphanTitle: series.orphanTitle))
+                                                               orphanTitle: series.orphanTitle,
+                                                               key: "\(key.table)|\(key.id)", time: time))
                 continue
             }
             // A new month added with its series' first row, but without the link (older builds).
@@ -323,7 +441,11 @@ final class GroupActivityNotifier {
             if isGenerated(table: key.table, id: key.id, row: row, kind: kind, changedIds: changedIds) { continue }
             guard let sentence = sentence(table: key.table, kind: kind, row: row, before: before, maker: maker,
                                           group: group, lookup: lookup) else { continue }
-            items.append(Item(maker: maker, sentence: sentence))
+            var item = example(table: key.table, row: row, maker: maker, sentence: sentence, kind: kind,
+                               group: group, lookup: lookup, words: words)
+            item.time = time
+            if key.table == "transactions" { item.row = "\(key.table)|\(key.id)" }
+            items.append(item)
         }
 
         // Installments with no link to their first row (older builds) are covered by a first row of
@@ -332,8 +454,11 @@ final class GroupActivityNotifier {
             let rows = seriesRows[slot] ?? []
             let maker = String(slot.split(separator: "|").first ?? "")
             if let orphan = rows.first?.orphanTitle, headTitles.contains(maker + "|" + orphan) { continue }
-            guard let sentence = seriesSentence(rows, maker: maker, group: group) else { continue }
-            items[index] = Item(maker: maker, sentence: sentence)
+            guard let kind = seriesKind(rows),
+                  let sentence = seriesSentence(rows, maker: maker, group: group) else { continue }
+            let head = rows.first(where: \.isHead) ?? rows[0]
+            items[index] = Item(maker: maker, sentence: sentence, kind: kind, label: seriesLabel(rows, words: words),
+                                row: head.key, time: rows.compactMap(\.time).max())
         }
 
         var notices: [GroupActivityNotice] = []
@@ -345,13 +470,169 @@ final class GroupActivityNotifier {
         }
         for maker in order {
             let made = byMaker[maker] ?? []
-            let body = made.count == 1
-                ? made[0].sentence
-                : "groups.activity.summary".localized(name(maker, group), String(made.count), group.name)
-            notices.append(GroupActivityNotice(groupId: run.groupId, memberUid: maker, body: body,
-                                               details: made.count == 1 ? [] : made.map(\.sentence)))
+            if made.count == 1 {
+                notices.append(GroupActivityNotice(groupId: run.groupId, memberUid: maker, body: made[0].sentence,
+                                                   time: made[0].time))
+            } else {
+                notices.append(stacked(made, maker: maker, run: run, group: group, words: words))
+            }
         }
         return notices + lines
+    }
+
+    // MARK: - Stacked alert
+
+    /// Things with the same kind, label and amount, told once ("To BTG Internacional ×28").
+    private struct Cluster {
+        var items: [Item]
+        let first: Int
+        var count: Int { items.count }
+        var time: Int { items.compactMap(\.time).max() ?? 0 }
+        var kind: Kind { items[0].kind }
+    }
+
+    /// Newest first; the same time keeps run order.
+    private static func clusters(_ items: [Item]) -> [Cluster] {
+        var found: [Cluster] = []
+        var index: [String: Int] = [:]
+        for (position, item) in items.enumerated() {
+            guard item.groupable else {
+                found.append(Cluster(items: [item], first: position))
+                continue
+            }
+            let key = "\(item.kind)|\(item.label)|\(item.amount ?? -1)|\(item.currency)"
+            if let at = index[key] {
+                found[at].items.append(item)
+            } else {
+                index[key] = found.count
+                found.append(Cluster(items: [item], first: position))
+            }
+        }
+        return found.sorted { $0.time != $1.time ? $0.time > $1.time : $0.first < $1.first }
+    }
+
+    /// "Netflix, R$ 28.90", "To BTG Internacional ×28" (an example), or with the total of the rows
+    /// (`sum`, the in-app sublist): "To BTG Internacional ×28, R$ 2,802.93".
+    private static func text(of cluster: Cluster, sum: Bool, words: Words) -> String {
+        let first = cluster.items[0]
+        let amount = first.amount.map { words.money($0 * (sum ? cluster.count : 1), first.currency) }
+        if cluster.count > 1 {
+            let label = "\(first.label) ×\(cluster.count)"
+            return sum ? (amount.map { "\(label), \($0)" } ?? label) : label
+        }
+        return amount.map { "\(first.label), \($0)" } ?? first.label
+    }
+
+    /// The counts line and the sublist: deleted, edited, added. The approved design reads
+    /// "30 deleted · 2 edited" (its rule text said added · edited · deleted; the worked example and
+    /// the sublist put deleted first, so both follow that).
+    private static let kindOrder: [Kind] = [.deleted, .edited, .added]
+
+    private static func countKey(_ kind: Kind, one: Bool) -> String {
+        let base: String
+        switch kind {
+        case .added: base = "groups.activity.count.added"
+        case .edited: base = "groups.activity.count.edited"
+        case .deleted: base = "groups.activity.count.deleted"
+        }
+        return one ? base + ".one" : base
+    }
+
+    private static func headerKey(_ kind: Kind) -> String {
+        switch kind {
+        case .added: return "groups.activity.header.added"
+        case .edited: return "groups.activity.header.edited"
+        case .deleted: return "groups.activity.header.deleted"
+        }
+    }
+
+    /// Several things by one person: the summary (in-app line 1), the alert's three lines and the
+    /// in-app sublist grouped by kind.
+    private static func stacked(_ made: [Item], maker: String, run: GroupRunChanges, group: FamilyGroup,
+                                words: Words) -> GroupActivityNotice {
+        let who = name(maker, group)
+        let total = made.count
+        let counts = kindOrder.compactMap { kind -> String? in
+            let n = made.filter { $0.kind == kind }.count
+            return n == 0 ? nil : words(countKey(kind, one: n == 1), String(n))
+        }.joined(separator: " · ")
+
+        let all = clusters(made)
+        let shown = all.prefix(3)
+        var examples = shown.map { text(of: $0, sum: false, words: words) }
+        let more = total - shown.reduce(0) { $0 + $1.count }
+        if more > 0 { examples.append(words("groups.activity.more", String(more))) }
+
+        // The sublist: deleted, edited, added; each kind with its count, at most 20 lines.
+        var details: [GroupNoticeLine] = []
+        for kind in kindOrder {
+            let ofKind = all.filter { $0.kind == kind }
+            guard !ofKind.isEmpty else { continue }
+            let things = ofKind.reduce(0) { $0 + $1.count }
+            details.append(GroupNoticeLine(k: "h", x: words(headerKey(kind), String(things))))
+            for cluster in ofKind.prefix(maxLinesPerKind) {
+                details.append(GroupNoticeLine(k: kind.code, x: text(of: cluster, sum: true, words: words),
+                                               r: kind == .deleted ? nil : cluster.items[0].row))
+            }
+            let rest = ofKind.dropFirst(maxLinesPerKind).reduce(0) { $0 + $1.count }
+            if rest > 0 { details.append(GroupNoticeLine(k: kind.code, x: words("groups.activity.more", String(rest)))) }
+        }
+
+        return GroupActivityNotice(
+            groupId: run.groupId, memberUid: maker,
+            body: words("groups.activity.summary", who, String(total), group.name),
+            details: details, groupName: group.name,
+            headline: words("groups.activity.stack.made", who, String(total)),
+            stack: [counts, examples.joined(separator: " · ")],
+            time: made.compactMap(\.time).max())
+    }
+
+    /// The example of one changed row: its name and amount.
+    private static func example(table: String, row: SyncRowState, maker: String, sentence: String, kind: Kind,
+                                group: FamilyGroup, lookup: RowLookup, words: Words) -> Item {
+        func named(_ value: SyncValue?, fallback: String) -> String {
+            text(value).flatMap { $0.isEmpty ? nil : $0 } ?? words(fallback)
+        }
+        switch table {
+        case "transactions":
+            return Item(maker: maker, sentence: sentence, kind: kind,
+                        label: named(row.values["title"], fallback: "groups.activity.aTransaction"),
+                        amount: abs(int(row.values["amount"]) ?? 0), currency: group.currency, groupable: true)
+        case "wallet_entries":
+            let wallet = lookup("Wallets", "uuid", text(row.values["wallet_uuid"]) ?? "")
+            let fallback: String
+            switch text(row.values["kind"]) {
+            case "income": fallback = "groups.activity.anIncome"
+            case "adjustment": fallback = "groups.activity.aCorrection"
+            default: fallback = "groups.activity.anExpense"
+            }
+            return Item(maker: maker, sentence: sentence, kind: kind, label: named(row.values["title"], fallback: fallback),
+                        amount: abs(int(row.values["amount_minor"]) ?? 0),
+                        currency: (wallet?["currency"] as? String) ?? group.currency, groupable: true)
+        case "credit_cards":
+            return Item(maker: maker, sentence: sentence, kind: kind, label: named(row.values["name"], fallback: "groups.activity.aCard"))
+        case "wallets":
+            return Item(maker: maker, sentence: sentence, kind: kind, label: named(row.values["name"], fallback: "groups.activity.aWallet"))
+        case "credit_card_statements":
+            let card = text(row.values["credit_card_uuid"]).flatMap { lookup("CreditCards", "uuid", $0)?["name"] as? String }
+                .flatMap { $0.isEmpty ? nil : $0 } ?? words("groups.activity.aCard")
+            return Item(maker: maker, sentence: sentence, kind: kind, label: words("groups.activity.example.statement", card))
+        case "budgets", "currency_budgets":
+            let currency = table == "budgets" ? group.currency : (text(row.values["currency"]) ?? group.currency)
+            return Item(maker: maker, sentence: sentence, kind: kind,
+                        label: words("groups.activity.example.budget", monthName(int(row.values["month_date"]))),
+                        amount: kind == .deleted ? nil : (int(row.values["amount"]) ?? 0), currency: currency)
+        case "budget_allocations", "currency_budget_allocations":
+            let currency = table == "budget_allocations" ? group.currency : (text(row.values["currency"]) ?? group.currency)
+            let key = text(row.values["category_key"])
+            let custom = key.flatMap { lookup("Categories", "key", $0)?["name"] as? String }.flatMap { $0.isEmpty ? nil : $0 }
+            let label = custom ?? key.flatMap { TransactionCategory(key: $0).builtIn?.localizedName }
+                ?? words("groups.activity.aCategory")
+            return Item(maker: maker, sentence: sentence, kind: kind, label: label,
+                        amount: kind == .deleted ? nil : abs(int(row.values["allocated_amount"]) ?? 0), currency: currency)
+        default:
+            return Item(maker: maker, sentence: sentence, kind: kind, label: sentence)
+        }
     }
 
     static func kind(before: SyncRowState?, after: SyncRowState?) -> Kind? {

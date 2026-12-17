@@ -17,6 +17,9 @@ struct NotificationHistoryItem: Codable, Identifiable {
   let date: Date
   let type: NotificationType
   var isRead: Bool
+  /// A stacked group notice: its sublist grouped by kind (headers and lines; a line with a row opens
+  /// that transaction). Nil for every other notice and in history saved by older builds.
+  var groupLines: [GroupNoticeLine]? = nil
 
   enum NotificationType: String, Codable {
     case transaction
@@ -65,22 +68,26 @@ final class NotificationHistoryManager {
     id: String,
     title: String,
     body: String,
-    type: NotificationHistoryItem.NotificationType
+    type: NotificationHistoryItem.NotificationType,
+    date: Date = Date(),
+    groupLines: [GroupNoticeLine]? = nil
   ) {
     let item = NotificationHistoryItem(
       id: id,
       title: title,
       body: body,
-      date: Date(),
+      date: date,
       type: type,
-      isRead: false
+      isRead: false,
+      groupLines: groupLines
     )
 
     // Remove duplicate if exists
     history.removeAll { $0.id == id }
 
-    // Add new item
+    // Add new item (newest first: a group notice can carry an older date)
     history.insert(item, at: 0)
+    history.sort { $0.date > $1.date }
 
     // Trim old items
     if history.count > maxHistoryItems {
@@ -169,21 +176,52 @@ final class NotificationHistoryManager {
     addNotification(id: id, title: title, body: body, type: type)
   }
 
-  /// A group summary's lines become a sublist under its text; a line notice itself is not kept
-  /// (its summary already lists it).
-  static func historyBody(for content: UNNotificationContent) -> String? {
-    if content.userInfo[GroupActivityNotifier.detailKey] as? Bool == true { return nil }
-    guard let details = content.userInfo[GroupActivityNotifier.detailsKey] as? [String], !details.isEmpty else {
-      return content.body
+  /// What the list keeps of one delivered notification.
+  struct Entry: Equatable {
+    var title: String
+    var body: String
+    /// The change's own time (a group notice), else nil (the delivery time is used).
+    var date: Date?
+    var groupLines: [GroupNoticeLine]?
+  }
+
+  /// A stacked group notice (2026-12-17): the summary with the group ("Ana made 32 changes in
+  /// Casa") over the counts ("30 deleted · 2 edited"), its sublist grouped by kind, under the
+  /// change's own time. An older group summary: its lines as a bulleted sublist; a line notice
+  /// itself is not kept (its summary already lists it).
+  static func entry(for content: UNNotificationContent) -> Entry? {
+    let info = content.userInfo
+    if info[GroupActivityNotifier.detailKey] as? Bool == true { return nil }
+    let date = (info[GroupActivityNotifier.timeKey] as? Int).map { Date(timeIntervalSince1970: TimeInterval($0)) }
+    if let headline = info[GroupActivityNotifier.headlineKey] as? String {
+      let stack = info[GroupActivityNotifier.stackKey] as? [String] ?? []
+      let lines = (info[GroupActivityNotifier.linesKey] as? [Any] ?? []).compactMap(GroupNoticeLine.init(plist:))
+      // With a sublist the examples line would only repeat it.
+      let body = lines.isEmpty ? stack.joined(separator: "\n") : (stack.first ?? "")
+      return Entry(title: headline, body: body, date: date, groupLines: lines.isEmpty ? nil : lines)
     }
-    return ([content.body] + details.map { "• \($0)" }).joined(separator: "\n")
+    guard let details = info[GroupActivityNotifier.detailsKey] as? [String], !details.isEmpty else {
+      return Entry(title: content.title, body: content.body, date: date)
+    }
+    return Entry(title: content.title, body: ([content.body] + details.map { "• \($0)" }).joined(separator: "\n"),
+                 date: date)
+  }
+
+  static func historyBody(for content: UNNotificationContent) -> String? { entry(for: content)?.body }
+
+  /// A group notice too old for a phone alert: straight into the list (main thread).
+  func addGroupNotice(_ content: UNNotificationContent, id: String) {
+    guard let entry = Self.entry(for: content) else { return }
+    addNotification(id: id, title: entry.title, body: entry.body, type: .other, date: entry.date ?? Date(),
+                    groupLines: entry.groupLines)
   }
 
   /// Handles a delivered notification (local or push)
   func handleDeliveredLocalNotification(_ notification: UNNotification) {
     let content = notification.request.content
     let id = notification.request.identifier
-    guard let body = Self.historyBody(for: content) else { return }
+    guard let entry = Self.entry(for: content) else { return }
+    let body = entry.body
 
     // Skip only when the *same content* is already recorded — that is the real duplicate case
     // (`willPresent` and `didReceive` both firing for one delivery).
@@ -193,7 +231,7 @@ final class NotificationHistoryManager {
     // reminders reuse their ID by design, so once one had been recorded, later deliveries carrying a
     // new date or amount never reached the history at all.
     if let existing = history.first(where: { $0.id == id }),
-       existing.title == content.title, existing.body == body {
+       existing.title == entry.title, existing.body == body {
       return
     }
 
@@ -206,7 +244,8 @@ final class NotificationHistoryManager {
       type = determineNotificationType(fromIdentifier: id)
     }
 
-    addNotification(id: id, title: content.title, body: body, type: type)
+    addNotification(id: id, title: entry.title, body: body, type: type, date: entry.date ?? Date(),
+                    groupLines: entry.groupLines)
   }
 
   // MARK: - Private Methods
@@ -249,12 +288,13 @@ final class NotificationHistoryManager {
       for notification in notifications {
         let content = notification.request.content
         let id = notification.request.identifier
-        guard let body = Self.historyBody(for: content) else { continue }
+        guard let entry = Self.entry(for: content) else { continue }
+        let body = entry.body
 
         // Skip only when the same content is already recorded — see
         // `handleDeliveredLocalNotification` for why the identifier alone is not enough.
         if let existing = self.history.first(where: { $0.id == id }),
-           existing.title == content.title, existing.body == body {
+           existing.title == entry.title, existing.body == body {
           continue
         }
         // A re-delivery with new content replaces the stale entry rather than sitting beside it.
@@ -271,11 +311,12 @@ final class NotificationHistoryManager {
 
         let item = NotificationHistoryItem(
           id: id,
-          title: content.title,
+          title: entry.title,
           body: body,
-          date: notification.date,
+          date: entry.date ?? notification.date,
           type: type,
-          isRead: false
+          isRead: false,
+          groupLines: entry.groupLines
         )
 
         self.history.insert(item, at: 0)

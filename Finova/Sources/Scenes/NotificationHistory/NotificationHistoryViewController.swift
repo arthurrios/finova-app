@@ -210,4 +210,8 @@ extension NotificationHistoryViewController: NotificationHistoryCellDelegate {
     contentView.tableView.reloadRows(at: [indexPath], with: .automatic)
     contentView.tableView.endUpdates()
   }
+
+  func cell(_ cell: NotificationHistoryCell, didTapGroupRow row: String) {
+    viewModel.didSelectGroupRow(row)
+  }
 }

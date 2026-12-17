@@ -57,6 +57,55 @@ final class GroupNoticeBoxTests: XCTestCase {
         XCTAssertLessThan(cut.b.count, 3000)
     }
 
+    /// The box content as builds before 2026-12-17 read it (no t, n, w, e).
+    private struct OldContent: Codable, Equatable {
+        var v: Int
+        var g: String
+        var id: String
+        var b: String
+        var d: [String]
+        var r: [String]
+        var a: GroupNoticeAddress?
+    }
+
+    func testOldAndNewBuildsOpenEachOthersBoxes() throws {
+        let stacked = GroupNoticeContent(g: "G1", id: "n1", b: "Ana made 32 changes in Casa",
+                                         d: ["30 deleted · 2 edited", "Gym, R$ 90.00 · and 31 more"],
+                                         r: ["transactions|t1"], t: 1_797_000_000, n: "Casa", w: "Ana made 32 changes",
+                                         e: [GroupNoticeLine(k: "h", x: "DELETED (30)"),
+                                             GroupNoticeLine(k: "e", x: "Gym, R$ 90.00", r: "transactions|t1")])
+        // An old build opens a new box: it ignores the new fields and shows the summary over the
+        // counts and the examples.
+        let plain = try JSONEncoder().encode(stacked)
+        let old = try JSONDecoder().decode(OldContent.self, from: plain)
+        XCTAssertEqual(old, OldContent(v: 1, g: "G1", id: "n1", b: stacked.b, d: stacked.d, r: stacked.r, a: nil))
+
+        // A new build opens an old box: no time, no stack; shown as before.
+        let oldJSON = try JSONEncoder().encode(OldContent(v: 1, g: "G1", id: "n2", b: "Ana made 2 changes in Casa",
+                                                          d: ["Ana added Gym", "Ana deleted Rent"], r: [], a: nil))
+        XCTAssertFalse(String(decoding: oldJSON, as: UTF8.self).contains("\"t\""))
+        let new = try JSONDecoder().decode(GroupNoticeContent.self, from: oldJSON)
+        XCTAssertNil(new.t)
+        XCTAssertNil(new.w)
+        XCTAssertNil(new.e)
+        XCTAssertEqual(new.shown(suffix: nil).title, "Ana made 2 changes in Casa")
+        XCTAssertEqual(new.shown(suffix: nil).body, "Ana added Gym\nAna deleted Rent")
+        XCTAssertNil(new.alertUserInfo["groupHeadline"])
+        XCTAssertEqual(new.alertUserInfo["groupDetails"] as? [String], new.d)
+
+        // Nil fields stay out of the JSON (the box has room for the text).
+        let single = try JSONEncoder().encode(GroupNoticeContent(g: "G", id: "1", b: "x"))
+        for key in ["\"t\"", "\"n\"", "\"w\"", "\"e\""] {
+            XCTAssertFalse(String(decoding: single, as: UTF8.self).contains(key), key)
+        }
+
+        let opened = try GroupNoticeBox.open(GroupNoticeBox.seal(stacked, noticeKey: key), noticeKey: key)
+        XCTAssertEqual(opened, stacked)
+        XCTAssertEqual(opened.shown(suffix: "(today, 9:15 AM)").title, "Casa")
+        XCTAssertEqual(opened.shown(suffix: "(today, 9:15 AM)").body,
+                       "Ana made 32 changes (today, 9:15 AM)\n30 deleted · 2 edited\nGym, R$ 90.00 · and 31 more")
+    }
+
     func testTheJoinSecretMatchesTheServer() {
         // functions/relay.js joinSecretFor: HMAC-SHA256(key, "wake-join") as lowercase hex.
         let expected = Data(HMAC<SHA256>.authenticationCode(for: Data("wake-join".utf8), using: SymmetricKey(data: key)))

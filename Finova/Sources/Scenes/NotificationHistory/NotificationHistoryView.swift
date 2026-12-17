@@ -247,6 +247,8 @@ final class NotificationHistoryView: UIView {
 
 protocol NotificationHistoryCellDelegate: AnyObject {
   func cellDidRequestExpand(_ cell: NotificationHistoryCell)
+  /// A line of a group notice's sublist was tapped: the row ("transactions|<uuid>") it opens.
+  func cell(_ cell: NotificationHistoryCell, didTapGroupRow row: String)
 }
 
 final class NotificationHistoryCell: UITableViewCell {
@@ -313,6 +315,20 @@ final class NotificationHistoryCell: UITableViewCell {
     return label
   }()
 
+  /// A group notice's sublist, grouped by kind (shown when expanded).
+  private let groupLinesStack: UIStackView = {
+    let stack = UIStackView()
+    stack.axis = .vertical
+    stack.spacing = Metrics.spacing1
+    stack.alignment = .fill
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    return stack
+  }()
+
+  private var groupLines: [GroupNoticeLine] = []
+  /// No gap under the body while the sublist is empty.
+  private lazy var groupLinesTop = groupLinesStack.topAnchor.constraint(equalTo: bodyLabel.bottomAnchor)
+
   private let expandButton: UIButton = {
     let button = UIButton(type: .system)
     button.setImage(UIImage(systemName: "chevron.down"), for: .normal)
@@ -341,10 +357,14 @@ final class NotificationHistoryCell: UITableViewCell {
     iconContainerView.addSubview(unreadBadge)
     containerView.addSubview(titleLabel)
     containerView.addSubview(bodyLabel)
+    containerView.addSubview(groupLinesStack)
     containerView.addSubview(dateLabel)
     containerView.addSubview(expandButton)
 
     expandButton.addTarget(self, action: #selector(expandButtonTapped), for: .touchUpInside)
+    let emptyLines = groupLinesStack.heightAnchor.constraint(equalToConstant: 0)
+    emptyLines.priority = .defaultLow
+    emptyLines.isActive = true
 
     NSLayoutConstraint.activate([
       containerView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: Metrics.spacing2),
@@ -378,6 +398,11 @@ final class NotificationHistoryCell: UITableViewCell {
       bodyLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
       bodyLabel.trailingAnchor.constraint(equalTo: expandButton.leadingAnchor, constant: -Metrics.spacing1),
       bodyLabel.bottomAnchor.constraint(lessThanOrEqualTo: containerView.bottomAnchor, constant: -Metrics.spacing3),
+
+      groupLinesTop,
+      groupLinesStack.leadingAnchor.constraint(equalTo: bodyLabel.leadingAnchor),
+      groupLinesStack.trailingAnchor.constraint(equalTo: bodyLabel.trailingAnchor),
+      groupLinesStack.bottomAnchor.constraint(lessThanOrEqualTo: containerView.bottomAnchor, constant: -Metrics.spacing3),
 
       dateLabel.topAnchor.constraint(equalTo: containerView.topAnchor, constant: Metrics.spacing3),
       dateLabel.trailingAnchor.constraint(equalTo: containerView.trailingAnchor, constant: -Metrics.spacing3),
@@ -414,12 +439,56 @@ final class NotificationHistoryCell: UITableViewCell {
       for: .normal
     )
 
+    // A group notice's sublist: only when expanded.
+    groupLines = item.groupLines ?? []
+    groupLinesStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    if isExpanded {
+      for (index, line) in groupLines.enumerated() { groupLinesStack.addArrangedSubview(lineView(line, index: index)) }
+    }
+    groupLinesStack.isHidden = groupLinesStack.arrangedSubviews.isEmpty
+    groupLinesTop.constant = groupLinesStack.isHidden ? 0 : Metrics.spacing2
+
     // Initially hide expand button, will show in layoutSubviews if needed
     expandButton.isHidden = true
   }
 
+  /// A header ("DELETED (30)"), a line, or a line that opens its transaction (added and edited).
+  private func lineView(_ line: GroupNoticeLine, index: Int) -> UIView {
+    let label = UILabel()
+    label.numberOfLines = 0
+    label.text = line.x
+    if line.isHeader {
+      label.font = Fonts.titleXS.font
+      label.textColor = Colors.gray600
+      return label
+    }
+    label.font = Fonts.textSM.font
+    let opens = line.r != nil && line.k != "d"
+    label.textColor = opens ? Colors.accentText : Colors.gray500
+    if opens {
+      label.tag = index
+      label.isUserInteractionEnabled = true
+      label.accessibilityTraits = .button
+      label.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(lineTapped(_:))))
+    }
+    return label
+  }
+
+  @objc private func lineTapped(_ gesture: UITapGestureRecognizer) {
+    guard let index = gesture.view?.tag, groupLines.indices.contains(index),
+          let row = groupLines[index].r else { return }
+    Haptics.play(.selection)
+    delegate?.cell(self, didTapGroupRow: row)
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
+
+    // A group notice with a sublist can always open.
+    if !groupLines.isEmpty {
+      expandButton.isHidden = false
+      return
+    }
 
     // Check if text would be truncated when limited to 1 line
     guard !currentBodyText.isEmpty, let font = bodyLabel.font else {

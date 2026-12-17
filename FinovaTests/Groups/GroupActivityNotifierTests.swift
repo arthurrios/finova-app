@@ -63,8 +63,13 @@ final class GroupActivityNotifierTests: XCTestCase {
         var zone: ActivityZone?
         /// Rows the encrypted notice extension already showed on this phone.
         var shownRows: Set<String> = []
+        /// Notices that went only to the in-app list (too old for a phone alert).
+        var keptInList: [GroupActivityNotice] = []
+        var now: () -> Date = Date.init
         lazy var notifier = GroupActivityNotifier(db: db, poster: poster, defaults: defaults,
-                                                  shownRows: { [unowned self] in self.shownRows })
+                                                  shownRows: { [unowned self] in self.shownRows },
+                                                  keepInList: { [unowned self] in self.keptInList += $0 },
+                                                  now: { [unowned self] in self.now() })
         lazy var controller: GroupSyncController = {
             let controller = GroupSyncController(
                 db: db, backend: nil, backup: { _ in true }, cloudIdentity: { [cloudId] in cloudId },
@@ -415,10 +420,40 @@ final class GroupActivityNotifierTests: XCTestCase {
         try b.sync(g1)
         try a.sync(g1)
         XCTAssertEqual(a.poster.posted.count, 1)
-        XCTAssertEqual(a.poster.posted.first?.body, "groups.activity.summary".localized("Bruno", "6", "Casa"))
-        let details = a.poster.posted.first?.details ?? []
-        XCTAssertEqual(details.count, 6, "each change is a line under the summary")
-        XCTAssertTrue(details.contains("groups.activity.transaction.added".localized("Bruno", "Item 3", amount50, "Casa")))
+        let notice = try XCTUnwrap(a.poster.posted.first)
+        XCTAssertEqual(notice.body, "groups.activity.summary".localized("Bruno", "6", "Casa"))
+        XCTAssertEqual(notice.groupName, "Casa")
+        XCTAssertEqual(notice.headline, "groups.activity.stack.made".localized("Bruno", "6"))
+        XCTAssertEqual(notice.stack.first, "groups.activity.count.added".localized("6"))
+        XCTAssertTrue(notice.stack.last?.hasSuffix("groups.activity.more".localized("3")) == true,
+                      "three examples, then the other three: \(notice.stack)")
+        XCTAssertEqual(notice.details.first, GroupNoticeLine(k: "h", x: "groups.activity.header.added".localized("6")))
+        XCTAssertEqual(notice.details.count, 7, "a header and each change once")
+        let item3 = try XCTUnwrap(notice.details.first { $0.x == "Item 3, \(amount50)" })
+        XCTAssertEqual(item3.k, "a")
+        XCTAssertEqual(item3.r.map { String($0.prefix(13)) }, "transactions|", "an added line opens its row")
+        let time = try XCTUnwrap(notice.time, "the newest field clock of the rows")
+        XCTAssertLessThan(abs(Date().timeIntervalSince1970 - TimeInterval(time)), 120)
+    }
+
+    func testANoticeOverAWeekOldGoesOnlyToTheList() throws {
+        try startGroup()
+        for index in 1...3 { _ = try b.addTransaction("Item \(index)", group: g1) }
+        try b.sync(g1)
+        a.now = { Date().addingTimeInterval(8 * 24 * 60 * 60) }
+        try a.sync(g1)
+        XCTAssertTrue(a.poster.posted.isEmpty, "no phone alert")
+        XCTAssertEqual(a.keptInList.count, 1, "the in-app list still gets it")
+        XCTAssertEqual(a.keptInList.first?.body, "groups.activity.summary".localized("Bruno", "3", "Casa"))
+    }
+
+    func testTheGroupLineOpensItsTransaction() throws {
+        let uuid = try a.addTransaction("Groceries", group: g1)
+        let id = a.db.queryRows("SELECT id FROM Transactions WHERE uuid = ?;", [uuid]).first?["id"] as? Int
+        XCTAssertNotNil(id)
+        XCTAssertEqual(NotificationHistoryViewModel.transactionId(forRow: "transactions|\(uuid)", db: a.db), id)
+        XCTAssertNil(NotificationHistoryViewModel.transactionId(forRow: "transactions|gone", db: a.db))
+        XCTAssertNil(NotificationHistoryViewModel.transactionId(forRow: "wallet_entries|\(uuid)", db: a.db))
     }
 
     func testHistoryKeepsTheSummaryWithASublistAndSkipsLineNotices() {
@@ -608,8 +643,14 @@ final class GroupActivityNotifierTests: XCTestCase {
         rows.append(("rent", nil, SyncRowState(values: ["title": .text("Rent"), "amount": .int(100_000)])))
         let notices = GroupActivityNotifier.notices(for: seriesRun(rows), group: group)
         XCTAssertEqual(notices.count, 1)
-        XCTAssertEqual(notices[0].details.count, 2, "the series edit and the one-time add")
-        XCTAssertTrue(notices[0].details.contains("groups.activity.recurring.edited".localized("Bruno", "Recurring test", "Casa")))
+        XCTAssertEqual(notices[0].stack.first, "groups.activity.count.edited.one".localized("1")
+                       + " · " + "groups.activity.count.added.one".localized("1"), "the series edit and the one-time add")
+        XCTAssertEqual(notices[0].details.map(\.x), [
+            "groups.activity.header.edited".localized("1"),
+            "groups.activity.example.recurring".localized("Recurring test", "8"),
+            "groups.activity.header.added".localized("1"),
+            "Rent, \(100_000.currencyString(in: "BRL"))",
+        ])
     }
 
     // 2026-12-14 (Arthur chose A): a big delete made on purpose carries a note, so the other
@@ -674,4 +715,268 @@ final class GroupActivityNotifierTests: XCTestCase {
         let report = try b.sync(g1)
         XCTAssertEqual(report.status, .needsConfirmation, "60 deletes with no note still stop the run")
     }
+}
+
+/// 2026-12-17 (Arthur approved): many changes by one person make ONE stacked alert. Pure tests of
+/// the builder, the edit time and the box size, in both languages.
+final class GroupStackedAlertTests: XCTestCase {
+    private let maker = "uid-arthur"
+    private let me = "uid-julia"
+    private let t0 = 1_797_000_000   // the newest edit, Unix seconds
+
+    private var group: FamilyGroup {
+        var group = FamilyGroup(id: "g-rios", name: "Rios Family", ownerUid: me, ownerName: "Julia")
+        group.members.append(GroupMember(uid: maker, name: "Arthur"))
+        return group
+    }
+
+    /// One app language: its string table and a money format.
+    private func words(_ language: String) throws -> GroupActivityNotifier.Words {
+        let path = try XCTUnwrap(Bundle(for: GroupActivityNotifier.self).path(forResource: language, ofType: "lproj"),
+                                 "\(language).lproj in the app")
+        let bundle = try XCTUnwrap(Bundle(path: path))
+        let money: (Int, String) -> String
+        if language == "pt-BR" {
+            money = { minor, code in
+                CurrencyUtils.localizedString(amountMinor: minor, locale: Locale(identifier: "pt_BR"), currencyCode: code)
+                    .replacingOccurrences(of: "\u{00A0}", with: " ")
+            }
+        } else {
+            // The design's English lines: "R$ 28.90".
+            money = { minor, _ in
+                let number = NumberFormatter()
+                number.locale = Locale(identifier: "en_US")
+                number.numberStyle = .decimal
+                number.minimumFractionDigits = 2
+                number.maximumFractionDigits = 2
+                return "R$ " + (number.string(from: NSNumber(value: Double(minor) / 100)) ?? "")
+            }
+        }
+        return GroupActivityNotifier.Words(text: { bundle.localizedString(forKey: $0, value: nil, table: nil) }, money: money)
+    }
+
+    private func clocks(_ values: [String: SyncValue], at time: Int) -> [String: HybridLogicalClock] {
+        values.mapValues { _ in HybridLogicalClock(millis: Int64(time) * 1000, counter: 0, device: "0000000b") }
+    }
+
+    private struct Change {
+        let id: String
+        let before: [String: SyncValue]?
+        let after: [String: SyncValue]?   // nil = deleted
+        let time: Int
+    }
+
+    private func run(_ changes: [Change]) -> GroupRunChanges {
+        var keys: Set<SyncRowKey> = []
+        var makers: [SyncRowKey: String] = [:]
+        var before: [SyncRowKey: SyncRowState?] = [:]
+        var after: [SyncRowKey: SyncRowState] = [:]
+        for change in changes {
+            let key = SyncRowKey(table: "transactions", id: change.id)
+            keys.insert(key)
+            makers[key] = maker
+            before[key] = .some(change.before.map { SyncRowState(values: $0, clocks: clocks($0, at: change.time - 600)) })
+            var now = change.after ?? (change.before ?? [:]).merging([syncDeletedField: .bool(true)]) { $1 }
+            if change.after == nil { now[syncDeletedField] = .bool(true) }
+            after[key] = SyncRowState(values: now, clocks: clocks(now, at: change.time))
+        }
+        return GroupRunChanges(groupId: "g-rios", account: me, changed: keys, makers: makers, wasFirstPull: false,
+                               before: before, after: after)
+    }
+
+    private func row(_ title: String, _ amount: Int, parent: String? = nil) -> [String: SyncValue] {
+        var values: [String: SyncValue] = ["title": .text(title), "amount": .int(Int64(amount))]
+        if let parent { values["parent_transaction_uuid"] = .text(parent) }
+        return values
+    }
+
+    /// Arthur deleted 28 BTG transfers, Uber and Farmácia, edited Netflix and 12 months of the
+    /// repeating Chargeblast: 32 things.
+    private var workedExample: GroupRunChanges {
+        var changes = (1...28).map { Change(id: "btg-\($0)", before: row("To BTG Internacional", 10_010), after: nil, time: t0) }
+        changes.append(Change(id: "netflix", before: row("Netflix", 2_590), after: row("Netflix", 2_890), time: t0 - 60))
+        changes.append(Change(id: "uber", before: row("Uber", 3_210), after: nil, time: t0 - 120))
+        changes.append(Change(id: "farmacia", before: row("Farmácia", 5_400), after: nil, time: t0 - 180))
+        changes += (1...12).map {
+            Change(id: "cb-\($0)", before: row("Chargeblast", 9_900, parent: "cb"),
+                   after: row("Chargeblast", 12_900, parent: "cb"), time: t0 - 240)
+        }
+        return run(changes)
+    }
+
+    func testTheWorkedExampleInPortuguese() throws {
+        let notices = GroupActivityNotifier.notices(for: workedExample, group: group, words: try words("pt-BR"))
+        XCTAssertEqual(notices.count, 1, "one alert for one person")
+        let notice = try XCTUnwrap(notices.first)
+        XCTAssertEqual([notice.headline ?? ""] + notice.stack, [
+            "Arthur fez 32 alterações",
+            "30 apagadas · 2 editadas",
+            "To BTG Internacional ×28 · Netflix, R$ 28,90 · Uber, R$ 32,10 · e mais 2",
+        ])
+        XCTAssertEqual(notice.groupName, "Rios Family")
+        XCTAssertEqual(notice.body, "Arthur fez 32 alterações em Rios Family", "the in-app row's first line")
+        XCTAssertEqual(notice.time, t0, "the newest edit")
+
+        // In-app sublist: each thing once, by kind; only edited lines open a transaction.
+        XCTAssertEqual(notice.details, [
+            GroupNoticeLine(k: "h", x: "APAGADAS (30)"),
+            GroupNoticeLine(k: "d", x: "To BTG Internacional ×28, R$ 2.802,80"),
+            GroupNoticeLine(k: "d", x: "Uber, R$ 32,10"),
+            GroupNoticeLine(k: "d", x: "Farmácia, R$ 54,00"),
+            GroupNoticeLine(k: "h", x: "EDITADAS (2)"),
+            GroupNoticeLine(k: "e", x: "Netflix, R$ 28,90", r: "transactions|netflix"),
+            GroupNoticeLine(k: "e", x: "a recorrência Chargeblast (12 meses)", r: "transactions|cb-1"),
+        ])
+
+        // The phone alert (no time: under an hour old).
+        let box = notice.content(id: "n1", rows: [])
+        let shown = box.shown(suffix: nil)
+        XCTAssertEqual(shown.title, "Rios Family")
+        XCTAssertEqual(shown.body, "Arthur fez 32 alterações\n30 apagadas · 2 editadas\n"
+                       + "To BTG Internacional ×28 · Netflix, R$ 28,90 · Uber, R$ 32,10 · e mais 2")
+    }
+
+    func testTheWorkedExampleInEnglish() throws {
+        let notice = try XCTUnwrap(GroupActivityNotifier.notices(for: workedExample, group: group, words: try words("en")).first)
+        XCTAssertEqual([notice.headline ?? ""] + notice.stack, [
+            "Arthur made 32 changes",
+            "30 deleted · 2 edited",
+            "To BTG Internacional ×28 · Netflix, R$ 28.90 · Uber, R$ 32.10 · and 2 more",
+        ])
+        XCTAssertEqual(notice.details.filter(\.isHeader).map(\.x), ["DELETED (30)", "EDITED (2)"])
+    }
+
+    func testCountsComeDeletedEditedAddedAndNoZeroKind() throws {
+        let words = try words("en")
+        let notice = try XCTUnwrap(GroupActivityNotifier.notices(for: run([
+            Change(id: "x1", before: row("Gym", 9_000), after: nil, time: t0),
+            Change(id: "x2", before: nil, after: row("Rent", 100_000), time: t0 - 10),
+            Change(id: "x3", before: nil, after: row("Water", 8_000), time: t0 - 20),
+        ]), group: group, words: words).first)
+        XCTAssertEqual(notice.stack[0], "1 deleted · 2 added")
+        XCTAssertEqual(notice.stack[1], "Gym, R$ 90.00 · Rent, R$ 1,000.00 · Water, R$ 80.00", "three things: no \"and 0 more\"")
+        XCTAssertEqual(notice.details.filter(\.isHeader).map(\.x), ["DELETED (1)", "ADDED (2)"])
+        XCTAssertNil(notice.details.first { $0.k == "d" }?.r, "a deleted line opens nothing")
+    }
+
+    func testOneThingKeepsTodaysSentence() throws {
+        let notices = GroupActivityNotifier.notices(for: run([
+            Change(id: "x1", before: nil, after: row("Rent", 100_000), time: t0),
+        ]), group: group, words: try words("en"))
+        XCTAssertEqual(notices.count, 1)
+        XCTAssertEqual(notices[0].body, "groups.activity.transaction.added".localized(
+            "Arthur", "Rent", 100_000.currencyString(in: "BRL"), "Rios Family"))
+        XCTAssertNil(notices[0].headline)
+        XCTAssertTrue(notices[0].stack.isEmpty)
+        XCTAssertTrue(notices[0].details.isEmpty)
+        XCTAssertEqual(notices[0].time, t0)
+        let shown = notices[0].content(id: "n", rows: []).shown(suffix: "(yesterday, 10:04 PM)")
+        XCTAssertEqual(shown.title, "")
+        XCTAssertEqual(shown.body, notices[0].body + " (yesterday, 10:04 PM)")
+    }
+
+    func testOverTwentyOfAKindEndWithAndMore() throws {
+        let changes = (1...25).map { Change(id: "r\($0)", before: row("Row \($0)", 1_000 + $0), after: nil, time: t0 - $0) }
+        let notice = try XCTUnwrap(GroupActivityNotifier.notices(for: run(changes), group: group, words: try words("pt-BR")).first)
+        XCTAssertEqual(notice.details.count, 1 + 20 + 1)
+        XCTAssertEqual(notice.details.last, GroupNoticeLine(k: "d", x: "e mais 5"))
+        XCTAssertEqual(notice.details[1].x, "Row 1, R$ 10,01", "newest first")
+        XCTAssertEqual(notice.stack[1], "Row 1, R$ 10,01 · Row 2, R$ 10,02 · Row 3, R$ 10,03 · e mais 22")
+    }
+
+    // MARK: Edit time
+
+    private func calendar() -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Sao_Paulo")!
+        return calendar
+    }
+
+    private func date(_ day: Int, _ hour: Int, _ minute: Int) -> Date {
+        calendar().date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+    }
+
+    private func suffix(_ made: Date, now: Date, _ language: String) throws -> String? {
+        let words = try words(language)
+        return GroupNoticeTime.suffix(Int(made.timeIntervalSince1970), now: now, calendar: calendar(),
+                                      locale: Locale(identifier: language == "pt-BR" ? "pt_BR" : "en_US"),
+                                      text: words.text)
+    }
+
+    func testLineOneSaysWhenAnOldChangeWasMade() throws {
+        let now = date(14, 12, 0)
+        XCTAssertEqual(try suffix(date(14, 9, 15), now: now, "pt-BR"), "(hoje, 09:15)")
+        XCTAssertEqual(try suffix(date(14, 9, 15), now: now, "en"), "(today, 9:15 AM)")
+        XCTAssertEqual(try suffix(date(13, 22, 4), now: now, "pt-BR"), "(ontem, 22:04)")
+        XCTAssertEqual(try suffix(date(13, 22, 4), now: now, "en"), "(yesterday, 10:04 PM)")
+        XCTAssertEqual(try suffix(date(12, 22, 4), now: now, "pt-BR"), "(12/12, 22:04)")
+        XCTAssertEqual(try suffix(date(12, 22, 4), now: now, "en"), "(Dec 12, 10:04 PM)")
+        XCTAssertNil(try suffix(date(14, 11, 1), now: now, "en"), "under an hour: no time")
+        XCTAssertNil(GroupNoticeTime.suffix(nil, now: now), "an older box has no time")
+
+        let notice = try XCTUnwrap(GroupActivityNotifier.notices(for: workedExample, group: group, words: try words("pt-BR")).first)
+        let shown = notice.content(id: "n", rows: []).shown(suffix: "(ontem, 22:04)")
+        XCTAssertEqual(shown.body.components(separatedBy: "\n").first, "Arthur fez 32 alterações (ontem, 22:04)")
+    }
+
+    func testOnlyOverSevenDaysIsTooOldForAnAlert() {
+        let now = date(14, 12, 0)
+        let t = { (days: Double) in Int(now.timeIntervalSince1970 - days * 24 * 60 * 60) }
+        XCTAssertFalse(GroupNoticeTime.isStale(t(6.9), now: now))
+        XCTAssertTrue(GroupNoticeTime.isStale(t(7.1), now: now))
+        XCTAssertFalse(GroupNoticeTime.isStale(nil, now: now), "no time: alert as before")
+    }
+
+    func testTheLocalAlertAndTheInAppRowReadTheSame() throws {
+        let notice = try XCTUnwrap(GroupActivityNotifier.notices(for: workedExample, group: group, words: try words("pt-BR")).first)
+        let content = UserNotificationGroupActivityPoster.content(for: notice, now: Date(timeIntervalSince1970: TimeInterval(t0 + 60)))
+        XCTAssertEqual(content.title, "Rios Family")
+        XCTAssertEqual(content.body.components(separatedBy: "\n").count, 3)
+        XCTAssertEqual(content.threadIdentifier, "g-rios")
+
+        let entry = try XCTUnwrap(NotificationHistoryManager.entry(for: content))
+        XCTAssertEqual(entry.title, "Arthur fez 32 alterações em Rios Family")
+        XCTAssertEqual(entry.body, "30 apagadas · 2 editadas")
+        XCTAssertEqual(entry.date, Date(timeIntervalSince1970: TimeInterval(t0)), "the list sorts by the edit time")
+        XCTAssertEqual(entry.groupLines, notice.details)
+
+        // The same through the sealed box, as the notice extension posts it.
+        let key = Data(repeating: 3, count: 32)
+        let opened = try GroupNoticeBox.open(GroupNoticeBox.seal(notice.content(id: "n1", rows: []), noticeKey: key), noticeKey: key)
+        let pushed = UNMutableNotificationContent()
+        pushed.userInfo = opened.alertUserInfo
+        XCTAssertEqual(NotificationHistoryManager.entry(for: pushed), entry)
+    }
+
+    // MARK: Box size
+
+    private func assertFits(_ things: Int, file: StaticString = #filePath, line: UInt = #line) throws {
+        let changes = (1...things).map { n in
+            n % 3 == 0 ? Change(id: "row-\(UUID().uuidString)", before: row("Some longer title number \(n)", 12_345 + n),
+                                after: row("Some longer title number \(n)", 22_345 + n), time: t0 - n)
+                : Change(id: "row-\(UUID().uuidString)", before: row("Payment to somebody \(n)", 1_000 + n), after: nil, time: t0 - n)
+        }
+        let run = run(changes)
+        let notice = try XCTUnwrap(GroupActivityNotifier.notices(for: run, group: group, words: try words("pt-BR")).first)
+        let rows = run.changed.map { "\($0.table)|\($0.id)" }.sorted()
+        let full = notice.content(id: UUID().uuidString, rows: rows)
+        XCTAssertGreaterThan(try JSONEncoder().encode(full).count, GroupNoticeBox.paddedSize, "too big as is", file: file, line: line)
+
+        let key = Data(repeating: 5, count: 32)
+        let opened = try GroupNoticeBox.open(GroupNoticeBox.seal(full, noticeKey: key), noticeKey: key)
+        XCTAssertEqual(opened.b, full.b, file: file, line: line)
+        XCTAssertEqual(opened.w, full.w, "line 1 whole", file: file, line: line)
+        XCTAssertEqual(opened.d, full.d, "counts and examples whole", file: file, line: line)
+        XCTAssertEqual(opened.n, "Rios Family", file: file, line: line)
+        XCTAssertEqual(opened.t, t0 - 1, file: file, line: line)
+        XCTAssertEqual(opened.shown(suffix: nil).body.components(separatedBy: "\n").count, 3, file: file, line: line)
+        XCTAssertEqual(opened.e ?? [], Array((full.e ?? []).prefix(opened.e?.count ?? 0)), "the sublist is cut from the end",
+                       file: file, line: line)
+        XCTAssertNotEqual(opened.e?.last?.isHeader, true, "no header left alone", file: file, line: line)
+        XCTAssertTrue(full.d[0].hasPrefix("\(things - things / 3) apagadas"), full.d[0], file: file, line: line)
+    }
+
+    func testSixtyNineChangesFitTheBox() throws { try assertFits(69) }
+
+    func testFiveHundredChangesFitTheBox() throws { try assertFits(500) }
 }
