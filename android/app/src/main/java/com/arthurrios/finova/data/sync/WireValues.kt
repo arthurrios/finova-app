@@ -19,7 +19,8 @@ import java.time.ZoneOffset
  * | BOOL  | is_*, has_*, fx_is_received                          | true / false               | 0 / 1              |
  * | LINK  | credit_card_id, statement_id, parent_*_id, …         | the other row's uuid       | local id           |
  *
- * fx_rate_date, fx_locked_at, fx_entry_rate_date and categories.created_at are epoch seconds on both.
+ * fx_rate_date, fx_locked_at, fx_entry_rate_date, categories.created_at and the group tables' times
+ * (FamilyGroups.created_at, FamilyGroupMembers.joined_at) are epoch seconds on both.
  *
  * Months need no zone: an iOS anchor is midnight on the 1st in some zone between UTC−12 and UTC+14,
  * so 14 hours later it is inside its own month in UTC (iOS `DeterministicIdentity.monthKey`).
@@ -51,10 +52,13 @@ object WireValues {
         column in linkTargets -> Kind.LINK
         column in dayColumns -> Kind.DAY
         column in monthColumns -> Kind.MONTH
-        column == "created_at" && localTable != "categories" -> Kind.MILLIS
+        column == "created_at" && localTable !in SECONDS_CREATED_AT -> Kind.MILLIS
         isYesNo(column) -> Kind.BOOL
         else -> Kind.PLAIN
     }
+
+    /** Tables whose `created_at` is epoch seconds on Android too, as on iOS. */
+    private val SECONDS_CREATED_AT = setOf("categories", "FamilyGroups")
 
     fun isYesNo(column: String) = column.startsWith("is_") || column.startsWith("has_") || column == "fx_is_received"
 
