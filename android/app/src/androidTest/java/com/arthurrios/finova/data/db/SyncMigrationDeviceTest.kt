@@ -146,7 +146,7 @@ class SyncMigrationDeviceTest {
     @Test fun aVersion8DatabaseMigratesWithItsRowsAndNoClocks() = runBlocking {
         makeVersion8()
 
-        assertEquals(7, db().transactions().count())
+        assertEquals(7, db().transactions().count(null))
         assertEquals("0", one("SELECT COUNT(*) FROM transactions WHERE uuid IS NULL"))
         assertEquals("0", one("SELECT COUNT(*) FROM SyncFieldState"))
         assertEquals(FinovaDatabase.VERSION.toString(), one("PRAGMA user_version")) // 8 → 9 (sync) → 10 (wallets)
@@ -185,7 +185,7 @@ class SyncMigrationDeviceTest {
         val coffeeUuid = uuidOf("transactions", coffee)
         finance.delete(coffee, SeriesDeleteOption.ThisOnly)
         assertEquals("1", one("SELECT is_deleted FROM transactions WHERE id = ?", coffee))
-        assertEquals(6, db().transactions().count())
+        assertEquals(6, db().transactions().count(null))
         assertNotNull(one("SELECT clock FROM SyncFieldState WHERE tbl = 'transactions' AND uuid = ? AND field = '_deleted'", coffeeUuid))
 
         // The series fills months up to its horizon but never brings January back.
@@ -208,9 +208,9 @@ class SyncMigrationDeviceTest {
     @Test fun aStatementMadeAgainTakesItsTombstonesUuidOver() = runBlocking {
         makeVersion8()
         val dao = db().statements()
-        val november = dao.forCard(card).first { it.closingDate == LocalDate.of(2026, 11, 28) }
-        dao.delete(november.id)
-        val again = dao.insert(november.copy(id = 0, uuid = null))
+        val november = dao.forCard(card, null).first { it.closingDate == LocalDate.of(2026, 11, 28) }
+        dao.delete(november.id, DataSpace.PERSONAL)
+        val again = dao.insert(november.copy(id = 0, uuid = null), DataSpace.PERSONAL)
         assertEquals(november.uuid, uuidOf("credit_card_statements", again))
         assertEquals("1", one("SELECT COUNT(*) FROM credit_card_statements WHERE uuid = ?", november.uuid))
     }
@@ -219,12 +219,12 @@ class SyncMigrationDeviceTest {
     @Test fun aTombstoneTakeoverWritesNoDeleteClock() = runBlocking {
         makeVersion8()
         val dao = db().statements()
-        val november = dao.forCard(card).first { it.closingDate == LocalDate.of(2026, 11, 28) }
-        dao.delete(november.id)
+        val november = dao.forCard(card, null).first { it.closingDate == LocalDate.of(2026, 11, 28) }
+        dao.delete(november.id, DataSpace.PERSONAL)
         val userDelete = rows("SELECT clock, dirty FROM SyncFieldState WHERE uuid = ? AND field = '_deleted'", november.uuid)
         assertEquals(1, userDelete.size)
 
-        dao.insert(november.copy(id = 0, uuid = null))
+        dao.insert(november.copy(id = 0, uuid = null), DataSpace.PERSONAL)
         assertEquals(userDelete, rows("SELECT clock, dirty FROM SyncFieldState WHERE uuid = ? AND field = '_deleted'", november.uuid))
         assertEquals("0", one("SELECT applying FROM SyncClock"))
 
@@ -234,9 +234,9 @@ class SyncMigrationDeviceTest {
         val decemberUuid = uuidOf("transactions", december)
         finance.delete(december, SeriesDeleteOption.ThisOnly)
         val before = rows("SELECT clock FROM SyncFieldState WHERE uuid = ? AND field = '_deleted'", decemberUuid)
-        val again = db().transactions().getAll().first { it.id == rent }
+        val again = db().transactions().getAll(null).first { it.id == rent }
             .copy(id = 0, uuid = null, parentTransactionId = rent, seriesPeriod = YearMonth.of(2026, 12), isRecurring = false)
-        val newId = db().transactions().insert(again)
+        val newId = db().transactions().insert(again, com.arthurrios.finova.data.db.DataSpace.PERSONAL)
         com.arthurrios.finova.data.repo.SyncIdentity(db()).assignTransaction(newId, again.toDomain())
         assertEquals(decemberUuid, uuidOf("transactions", newId))
         assertEquals(before, rows("SELECT clock FROM SyncFieldState WHERE uuid = ? AND field = '_deleted'", decemberUuid))
@@ -255,17 +255,17 @@ class SyncMigrationDeviceTest {
         assertEquals(0, db().imports().liveCount("B1"))
 
         val backup = BackupService.forUser(context, uid).createBackup(db())
-        assertEquals(db().transactions().count(), backup.transactionCount)
+        assertEquals(db().transactions().count(null), backup.transactionCount)
     }
 
     @Test fun anEditStampsOnlyItsFieldAndANullUuidIsKept() = runBlocking {
         makeVersion8()
         val dao = db().transactions()
-        val coffee = dao.getAll().first { it.title == "Coffee" }
-        dao.update(coffee.copy(title = "Espresso"))
+        val coffee = dao.getAll(null).first { it.title == "Coffee" }
+        dao.update(coffee.copy(title = "Espresso"), com.arthurrios.finova.data.db.DataSpace.PERSONAL)
         assertEquals(listOf(listOf("title")), rows("SELECT field FROM SyncFieldState WHERE uuid = ?", coffee.uuid))
 
-        dao.update(coffee.copy(title = "Latte", uuid = null))
+        dao.update(coffee.copy(title = "Latte", uuid = null), com.arthurrios.finova.data.db.DataSpace.PERSONAL)
         assertEquals(coffee.uuid, uuidOf("transactions", coffee.id))
     }
 }

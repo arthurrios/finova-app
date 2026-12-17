@@ -81,6 +81,13 @@ object Routes {
     const val GUIDES = "settings/guides"
     const val BACKUPS = "settings/backups"
     const val SYNC = "settings/sync"
+    const val GROUPS = "settings/groups"
+    const val GROUP_CREATE = "groups/create"
+    const val GROUP = "group/{id}"
+    fun group(id: String) = "group/$id"
+    const val GROUP_MEMBER = "group/{id}/member/{uid}"
+    fun groupMember(id: String, uid: String) = "group/$id/member/$uid"
+    const val GROUP_JOIN = "groups/join"
     const val NOTIFICATION_SETTINGS = "settings/notifications"
     const val NOTIFICATIONS = "notifications"
     const val EARLY = "early/{id}"
@@ -133,6 +140,12 @@ fun FinovaNavHost(
     startRoute: String? = null,
     notificationTarget: String? = null,
     onNotificationTargetOpened: () -> Unit = {},
+    /** A family group invite link the app was opened with (plan step 8). */
+    joinLink: String? = null,
+    onJoinLinkOpened: () -> Unit = {},
+    /** A tapped family group alert opens its group. */
+    groupToOpen: String? = null,
+    onGroupOpened: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val appContext = LocalContext.current.applicationContext
@@ -145,13 +158,34 @@ fun FinovaNavHost(
         navController.navigate(target.route())
         onNotificationTargetOpened()
     }
+    LaunchedEffect(groupToOpen, currentEntry) {
+        val id = groupToOpen ?: return@LaunchedEffect
+        if (runCatching { navController.getBackStackEntry(Routes.DASHBOARD) }.isFailure) return@LaunchedEffect
+        onGroupOpened()
+        // iOS switches the app to the group's space; the group screen opens on top.
+        appContext.appContainer.activeSpace().switchTo(id)
+        navController.navigate(Routes.group(id))
+    }
+    com.arthurrios.finova.ui.groups.GroupRefusalDialog()
+    // An invite link opens the join screen once the user is past the splash and signed in.
+    var pendingJoinLink by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    LaunchedEffect(joinLink, currentEntry) {
+        if (joinLink == null || joinLink == pendingJoinLink) return@LaunchedEffect
+        if (runCatching { navController.getBackStackEntry(Routes.DASHBOARD) }.isFailure) return@LaunchedEffect
+        pendingJoinLink = joinLink
+        navController.navigate(Routes.GROUP_JOIN)
+    }
 
     // Any screen past the login is the user being in, also one Android restores after the process
     // was stopped: the launch's sync may start now (SyncController.onUnlocked).
     val shownRoute = currentEntry?.destination?.route
     LaunchedEffect(shownRoute) {
         if (shownRoute != null && shownRoute !in setOf(Routes.SPLASH, Routes.LOGIN, Routes.REGISTER)) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { appContext.appContainer.sync.onUnlocked() }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                appContext.appContainer.sync.onUnlocked()
+                // Family groups start with the same gate (a cold start opens it here, after onResume).
+                runCatching { appContext.appContainer.groups.onAppForeground() }
+            }
         }
     }
     val coachMarks = androidx.compose.runtime.remember { appContext.appContainer.coachMarks }
@@ -268,7 +302,19 @@ fun FinovaNavHost(
             )
         }
         composable(Routes.DASHBOARD) {
+            // Family groups: one dashboard per space, so a switch reads the other space's rows.
+            val activeSpace by appContext.appContainer.activeSpace().space.collectAsStateWithLifecycle()
+            androidx.compose.runtime.LaunchedEffect(activeSpace.groupId) { appContext.appContainer.wallets.spaceChanged() }
+            var showsSpaces by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+            if (showsSpaces) {
+                com.arthurrios.finova.ui.groups.SpaceSwitcherSheet(
+                    onDismiss = { showsSpaces = false },
+                    onCreateGroup = { navController.navigate(Routes.GROUP_CREATE) },
+                    onOpenGroup = { navController.navigate(Routes.group(it)) },
+                )
+            }
             val viewModel: DashboardViewModel = viewModel(
+                key = dashboardKey(activeSpace.groupId),
                 factory = viewModelFactory {
                     initializer {
                         val container = appContext.appContainer
@@ -333,6 +379,8 @@ fun FinovaNavHost(
             DashboardScreen(
                 state.copy(unreadNotifications = unread.count { !it.isRead }),
                 viewModel,
+                spaceTitle = com.arthurrios.finova.ui.groups.rememberSpaceTitle(),
+                onSpaceTitle = { showsSpaces = true },
                 onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
                 avatar = avatar,
                 onOpenProfile = { navController.navigate(Routes.PROFILE) },
@@ -625,6 +673,40 @@ fun FinovaNavHost(
                 onCategories = { navController.navigate(Routes.CATEGORIES) },
                 onBackups = { navController.navigate(Routes.BACKUPS) },
                 onSync = { navController.navigate(Routes.SYNC) },
+                onGroups = { navController.navigate(Routes.GROUPS) },
+            )
+        }
+        composable(Routes.GROUPS) {
+            com.arthurrios.finova.ui.groups.GroupsListScreen(
+                onBack = { navController.popBackStack() },
+                onOpenGroup = { navController.navigate(Routes.group(it)) },
+                onCreate = { navController.navigate(Routes.GROUP_CREATE) },
+            )
+        }
+        composable(Routes.GROUP_CREATE) {
+            com.arthurrios.finova.ui.groups.CreateGroupScreen(
+                onBack = { navController.popBackStack() },
+                onCreated = { id -> navController.navigate(Routes.group(id)) { popUpTo(Routes.GROUP_CREATE) { inclusive = true } } },
+            )
+        }
+        composable(Routes.GROUP) { entry ->
+            val id = entry.arguments?.getString("id") ?: return@composable
+            com.arthurrios.finova.ui.groups.GroupDetailsScreen(
+                groupId = id,
+                onBack = { navController.popBackStack() },
+                onOpenMember = { uid -> navController.navigate(Routes.groupMember(id, uid)) },
+            )
+        }
+        composable(Routes.GROUP_MEMBER) { entry ->
+            val id = entry.arguments?.getString("id") ?: return@composable
+            val uid = entry.arguments?.getString("uid") ?: return@composable
+            com.arthurrios.finova.ui.groups.MemberPermissionsScreen(id, uid, onBack = { navController.popBackStack() })
+        }
+        composable(Routes.GROUP_JOIN) {
+            com.arthurrios.finova.ui.groups.GroupJoinScreen(
+                link = pendingJoinLink ?: "",
+                onClose = { onJoinLinkOpened(); navController.popBackStack() },
+                onJoined = { id -> onJoinLinkOpened(); navController.navigate(Routes.group(id)) { popUpTo(Routes.GROUP_JOIN) { inclusive = true } } },
             )
         }
         composable(Routes.SYNC) {
@@ -769,7 +851,10 @@ fun FinovaNavHost(
         if (dashboardEntry == null) {
             addOverTab = false
         } else {
-            val dashboard: DashboardViewModel = viewModel(dashboardEntry)
+            val dashboard: DashboardViewModel = viewModel(
+                viewModelStoreOwner = dashboardEntry,
+                key = dashboardKey(appContext.appContainer.spaceNow().groupId),
+            )
             val dashboardState by dashboard.state.collectAsStateWithLifecycle()
             com.arthurrios.finova.ui.addtransaction.AddTransactionSheet(
                 currencyCode = dashboardState.currencyCode,
@@ -828,3 +913,6 @@ private fun importViewModel(owner: androidx.navigation.NavBackStackEntry, appCon
 
 /** Dashboard back-stack key: the carousel index a finished import asks to open. */
 private const val SHOW_MONTH_INDEX = "show_month_index"
+
+/** One dashboard view model per space (family groups): personal, or one per group. */
+private fun dashboardKey(groupId: String?) = "dashboard-" + (groupId ?: "personal")

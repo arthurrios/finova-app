@@ -28,6 +28,10 @@ data class WalletEntity(
     @ColumnInfo(name = "fixed_fee_currency") val fixedFeeCurrency: String?,
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    /** Family groups (2.0): null = personal, else the group this row belongs to (iOS `shared_group_id`). */
+    @ColumnInfo(name = "shared_group_id") val sharedGroupId: String? = null,
+    /** Who made the row (iOS `created_by_uid`). Travels in a group space only (`GroupChangeGuard`). */
+    @ColumnInfo(name = "created_by_uid") val createdByUid: String? = null,
 )
 
 @Entity(
@@ -70,16 +74,30 @@ data class WalletEntryEntity(
     @ColumnInfo(name = "statement_uuid") val statementUuid: String?,
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    /** Family groups (2.0): null = personal, else the group this row belongs to (iOS `shared_group_id`). */
+    @ColumnInfo(name = "shared_group_id") val sharedGroupId: String? = null,
+    /** Who made the row (iOS `created_by_uid`). Travels in a group space only (`GroupChangeGuard`). */
+    @ColumnInfo(name = "created_by_uid") val createdByUid: String? = null,
 )
 
-/** One currency's budget from [month] on. One row per currency and month. */
-@Entity(tableName = "currency_budgets", indices = [Index(value = ["currency", "month"], unique = true)])
+/** One currency's budget from [month] on. One row per currency and month in each space ([SpaceIndexes]). */
+@Entity(
+    tableName = "currency_budgets",
+    indices = [
+        Index(value = ["currency", "month"], unique = true, name = SpaceIndexes.CURRENCY_BUDGETS_PERSONAL),
+        Index(value = ["currency", "month", "shared_group_id"], unique = true),
+    ],
+)
 data class CurrencyBudgetEntity(
     @PrimaryKey val uuid: String,
     val currency: String,
     val month: YearMonth,
     val amount: Long,
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean,
+    /** Family groups (2.0): null = personal, else the group this row belongs to (iOS `shared_group_id`). */
+    @ColumnInfo(name = "shared_group_id") val sharedGroupId: String? = null,
+    /** Who made the row (iOS `created_by_uid`). Travels in a group space only (`GroupChangeGuard`). */
+    @ColumnInfo(name = "created_by_uid") val createdByUid: String? = null,
 )
 
 @Entity(tableName = "currency_budget_allocations", indices = [Index(value = ["currency", "month"])])
@@ -92,4 +110,8 @@ data class CurrencyBudgetAllocationEntity(
     val amount: Long,
     @ColumnInfo(name = "is_recurring") val isRecurring: Boolean,
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean,
+    /** Family groups (2.0): null = personal, else the group this row belongs to (iOS `shared_group_id`). */
+    @ColumnInfo(name = "shared_group_id") val sharedGroupId: String? = null,
+    /** Who made the row (iOS `created_by_uid`). Travels in a group space only (`GroupChangeGuard`). */
+    @ColumnInfo(name = "created_by_uid") val createdByUid: String? = null,
 )

@@ -130,14 +130,19 @@ class DashboardViewModel(
         // iOS fills in recurring months after every dashboard load; once per open is enough here,
         // since new series generate their months when they are created.
         viewModelScope.launch {
-            repository.materializeRecurring(today())
+            // In a family group these passes run only where the group's rules allow them; a refusal
+            // there is not an error (another member's phone makes the rows).
+            runCatching { repository.materializeRecurring(today()) }
+                .onFailure { if (it !is com.arthurrios.finova.data.db.GroupWriteDenied) throw it }
             // iOS also tops up repeating allocations after every dashboard load.
-            allocationRepository.materializeAll(today())
+            runCatching { allocationRepository.materializeAll(today()) }
+                .onFailure { if (it !is com.arthurrios.finova.data.db.GroupWriteDenied) throw it }
             fx?.refresh()
         }
         // Every add, edit, delete, recurring top-up and rate move changes the stored rows; the
         // months that follow income take their new budget from them (a no-op when it is off).
-        followIncome?.let { service ->
+        // "Budget follows income" is a personal setting: never in a family group.
+        followIncome?.takeIf { !repository.space.isGroup }?.let { service ->
             service.reload()
             viewModelScope.launch {
                 repository.transactions.collect { service.recompute(repository, today()) }

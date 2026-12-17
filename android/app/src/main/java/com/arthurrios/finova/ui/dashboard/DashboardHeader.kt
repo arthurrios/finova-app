@@ -48,6 +48,10 @@ fun DashboardHeader(
     avatar: androidx.compose.ui.graphics.ImageBitmap? = null,
     /** The account chip (2.0), between the greeting and the bell. */
     accountChip: @Composable () -> Unit = {},
+    /** Family groups: the active space's name; null keeps the old "My Account" label. */
+    spaceTitle: String? = null,
+    /** Family groups: opens the space switcher (a tap on the space name). */
+    onSpaceTitle: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
@@ -75,9 +79,12 @@ fun DashboardHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = if (onSpaceTitle != null) Modifier.clickable(onClickLabel = stringResource(R.string.groups_switcher_title), onClick = onSpaceTitle) else Modifier,
+                ) {
                     Text(
-                        text = stringResource(R.string.dashboard_context_label),
+                        text = spaceTitle ?: stringResource(R.string.dashboard_context_label),
                         style = FinovaType.TextSM,
                         color = FinovaColors.MainMagenta,
                     )

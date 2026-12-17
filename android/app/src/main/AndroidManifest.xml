@@ -45,7 +45,29 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Family group invite links (plan step 8). The key is after "#": no server sees it.
+                 https links open the app once nituva.com serves /.well-known/assetlinks.json. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="nituva.com" android:path="/join" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="nituva" android:host="join" />
+            </intent-filter>
         </activity>
+        <!-- Family group alerts (FCM): data-only messages from the notice relay. Not exported. -->
+        <service
+            android:name=".data.groups.NituvaMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
         <!-- WorkManager's foreground service, declared for the sync worker's type (Android 14+). -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

@@ -16,6 +16,7 @@ import com.arthurrios.finova.domain.sync.SyncLocalStore
 import com.arthurrios.finova.domain.sync.SyncRowKey
 import com.arthurrios.finova.domain.sync.SyncRowState
 import com.arthurrios.finova.domain.sync.SyncRowWrite
+import com.arthurrios.finova.domain.sync.SyncSpace
 import com.arthurrios.finova.domain.sync.SyncValue
 import java.time.ZoneId
 
@@ -36,6 +37,14 @@ import java.time.ZoneId
  *   never moves an iPhone's 22:30 to noon, or an iPhone's month anchor to this phone's zone, and a
  *   phone in another zone cannot shift the date on the iPhone (Arthur, 2026-12-12: fix dates first).
  * - One database per account on Android, so no `user_id` filter is needed.
+ * - One store per SPACE (family groups, iOS `DatabaseSyncStore.space`). Personal (the default) =
+ *   rows with no `shared_group_id`; a group = that group's rows, whoever made them. Every row read
+ *   goes through [scope], every clock read through [clockFilter]: the personal store never reads,
+ *   counts or sends a group row, and a group store never a personal one. A group has its own state
+ *   keys (first full pull = its hydration mark, pull position, generation), and `created_by_uid`
+ *   travels in a group only. Sent marks: Android syncs to one cloud, so a field's `dirty` flag is
+ *   its sent mark (iOS keeps `SyncSent` per cloud); a uuid lives in one space only, so a mark never
+ *   crosses spaces.
  */
 class RoomSyncStore(
     private val database: FinovaDatabase,
@@ -45,6 +54,8 @@ class RoomSyncStore(
     private val now: () -> Long = System::currentTimeMillis,
     /** The app's currency setting: its effective code, and how to adopt the account's. */
     private val currency: CurrencySetting? = null,
+    /** The personal space of [account], or one family group. */
+    val space: SyncSpace = SyncSpace.Personal,
 ) : SyncLocalStore {
     interface CurrencySetting {
         /** The code the app uses now (a pick, or the phone's). */
@@ -78,6 +89,11 @@ class RoomSyncStore(
                 wire INTEGER NOT NULL, local INTEGER NOT NULL,
                 PRIMARY KEY (tbl, uuid, field)) WITHOUT ROWID""",
         )
+        // Settings and the old-table promotion are personal: a group space has neither.
+        if (space == SyncSpace.Personal) personalInit()
+    }
+
+    private fun personalInit() {
         promoteKnownExtras()
         database.runInTransaction {
             // An offset from before sync gets its row with no clock (iOS backfill), and settings kept
@@ -111,7 +127,7 @@ class RoomSyncStore(
         database.runInTransaction {
             db.execSQL("UPDATE SyncClock SET applying = 1 WHERE id = 1")
             try {
-                for (table in SyncFieldClocks.tables) {
+                for (table in spaceTables) {
                     val wireFields = travelling(table).values.toSet()
                     val uuids = db.query(
                         "SELECT DISTINCT e.uuid FROM SyncExtraFields e WHERE e.tbl = ? " +
@@ -168,17 +184,41 @@ class RoomSyncStore(
         }
     }
 
-    private fun table(wire: String) = SyncFieldClocks.tables.firstOrNull { it.wire == wire }
+    /** A synced table of THIS space. Null for a table the space does not sync. */
+    private fun table(wire: String) =
+        if (!space.includes(wire)) null else SyncFieldClocks.tables.firstOrNull { it.wire == wire }
 
-    /** The travelling columns this database really has: local column → wire field. */
-    private fun travelling(table: SyncFieldClocks.Table) = table.columns.filterKeys { it in columns(table.local) }
+    /** The synced tables of this space. */
+    private val spaceTables: List<SyncFieldClocks.Table>
+        get() = SyncFieldClocks.tables.filter { space.includes(it.wire) } // a getter: init reads it
+
+    /**
+     * The travelling columns this database really has: local column → wire field. In a group
+     * `created_by_uid` travels too (it drives `GroupChangeGuard`); set once at insert, so the `*`
+     * clock covers it. Personal sync does not send it (the personal wire is unchanged).
+     */
+    private fun travelling(table: SyncFieldClocks.Table): Map<String, String> {
+        val existing = columns(table.local)
+        val base = table.columns.filterKeys { it in existing }
+        return if (space.groupId != null && CREATED_BY in existing) base + (CREATED_BY to CREATED_BY) else base
+    }
+
+    private fun hasGroupColumn(localTable: String) = GROUP_COLUMN in columns(localTable)
+
+    /** THE row filter of this space for a local table. */
+    private fun scope(localTable: String, alias: String? = null) = SyncSpaceSql.rowScope(space, hasGroupColumn(localTable), alias)
+
+    /** The clocks (`SyncFieldState s`) of this space. */
+    private val clockFilter: SyncSpaceSql.Filter
+        get() = SyncSpaceSql.clockFilter(space, spaceTables.map { SyncSpaceSql.Table(it.wire, it.local, hasGroupColumn(it.local)) })
 
     private fun linkFields(table: SyncFieldClocks.Table): Map<String, String> =
         travelling(table).filterKeys { it in WireValues.linkTargets }.entries.associate { (local, wire) -> wire to local }
 
     // State
 
-    private fun stateKey(name: String) = "sync_$name@drive:$account"
+    /** "sync_<name>@drive:<account>" for personal (as before), "sync_<name>@drive:group:<id>:<account>" for a group. */
+    private fun stateKey(name: String) = SyncSpaceSql.stateKey(space, name, account)
 
     private fun state(name: String): String? =
         db.query("SELECT value FROM SyncState WHERE key = ?", arrayOf(stateKey(name))).use { if (it.moveToFirst()) it.getString(0) else null }
@@ -188,12 +228,15 @@ class RoomSyncStore(
         else db.execSQL("INSERT OR REPLACE INTO SyncState (key, value) VALUES (?, ?)", arrayOf(stateKey(name), value))
     }
 
+    /** The space was read in full once (its hydration mark). Per space: a group has its own. */
     override val firstPullDone: Boolean get() = state("first_pull_done") == "1"
     override val pullToken: String? get() = state("pull_token")
 
     // Read
 
     override fun row(key: SyncRowKey): SyncRowState? {
+        // A table this space does not sync has no row here (a group never reads a personal setting).
+        if (!space.includes(key.table)) return null
         val values = mutableMapOf<String, SyncValue>()
         var found = false
         val table = table(key.table)
@@ -202,8 +245,11 @@ class RoomSyncStore(
         if (table != null) {
             val cols = travelling(table)
             val originals = originals(key)
-            db.query("SELECT ${cols.keys.joinToString()} FROM ${table.local} WHERE uuid = ? LIMIT 1", arrayOf(key.id)).use { c ->
+            val group = if (hasGroupColumn(table.local)) GROUP_COLUMN else "NULL"
+            db.query("SELECT ${cols.keys.joinToString()}, $group FROM ${table.local} WHERE uuid = ? LIMIT 1", arrayOf(key.id)).use { c ->
                 if (c.moveToFirst()) {
+                    // A row of another space on this device is not this store's row.
+                    if (!SyncSpaceSql.inSpace(space, c.getString(cols.size))) return null
                     found = true
                     cols.entries.forEachIndexed { index, (local, wire) ->
                         val raw = c.raw(index)
@@ -264,10 +310,12 @@ class RoomSyncStore(
     private fun idOf(localTable: String, uuid: String): Long? =
         db.query("SELECT id FROM $localTable WHERE uuid = ? LIMIT 1", arrayOf(uuid)).use { if (it.moveToFirst()) it.getLong(0) else null }
 
-    override fun deleteNotes() = DeleteAct.covers(db)
+    override fun deleteNotes() = if (space.includes(DeleteAct.WIRE)) DeleteAct.covers(db, space) else emptyList()
 
-    override fun liveRowCount(): Int = SyncFieldClocks.tables.filter { it.wire != DeleteAct.WIRE }.sumOf { table ->
-        db.query("SELECT COUNT(*) FROM ${table.local} WHERE is_deleted = 0 AND uuid IS NOT NULL").use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    override fun liveRowCount(): Int = spaceTables.filter { it.wire != DeleteAct.WIRE }.sumOf { table ->
+        val scope = scope(table.local)
+        db.query("SELECT COUNT(*) FROM ${table.local} WHERE is_deleted = 0 AND uuid IS NOT NULL AND ${scope.sql}", scope.args.toTypedArray())
+            .use { if (it.moveToFirst()) it.getInt(0) else 0 }
     }
 
     // Write
@@ -283,7 +331,7 @@ class RoomSyncStore(
                     batch.forEach(::apply)
                     if (isLast) resolvePendingLinks()
                     // Where the app reads them (iOS `settingsApplied`): the balance offset and start.
-                    if (isLast && writes.any { it.key.table == SyncFieldClocks.SETTINGS }) {
+                    if (isLast && space == SyncSpace.Personal && writes.any { it.key.table == SyncFieldClocks.SETTINGS }) {
                         SyncedSettings.applyToUserSettings(db, zone)
                         adoptAccountCurrency()
                     }
@@ -301,6 +349,12 @@ class RoomSyncStore(
 
     private fun apply(write: SyncRowWrite) {
         val key = write.key
+        // A table this space does not sync: nothing is kept, not even a clock. A row sent into a
+        // group under a personal-only table must never touch personal clocks (and the reverse).
+        if (!space.includes(key.table)) {
+            skip(key, "the table is not synced in this space")
+            return
+        }
         val extras = mutableMapOf<String, SyncValue>()
         val pending = mutableMapOf<String, SyncValue>()
         val table = table(key.table)
@@ -336,12 +390,24 @@ class RoomSyncStore(
                     values.putAny(column, local)
                 }
             }
-            val exists = db.query("SELECT 1 FROM ${table.local} WHERE uuid = ? LIMIT 1", arrayOf(key.id)).use { it.moveToFirst() }
+            val group = if (hasGroupColumn(table.local)) GROUP_COLUMN else "NULL"
+            val held = db.query("SELECT $group FROM ${table.local} WHERE uuid = ? LIMIT 1", arrayOf(key.id)).use {
+                if (it.moveToFirst()) Held(it.getString(0)) else null
+            }
+            // Never overwritten: a uuid held by a row of another space stays as it is.
+            if (held != null && !SyncSpaceSql.inSpace(space, held.group)) {
+                skip(key, "the uuid belongs to another space on this device")
+                return
+            }
+            val exists = held != null
             when {
-                exists -> if (values.size() > 0 &&
-                    db.update(table.local, SQLiteDatabase.CONFLICT_ABORT, values, "uuid = ?", arrayOf(key.id)) < 0
-                ) {
-                    skip(key, "update failed")
+                exists -> {
+                    val scope = scope(table.local)
+                    if (values.size() > 0 &&
+                        db.update(table.local, SQLiteDatabase.CONFLICT_ABORT, values, "uuid = ? AND ${scope.sql}", (listOf<Any?>(key.id) + scope.args).toTypedArray()) < 0
+                    ) {
+                        skip(key, "update failed")
+                    }
                 }
                 // Only a delete mark for a row this device never had: keep the clock, make no row.
                 write.row.isDeleted && values.size() <= 1 -> Unit
@@ -392,6 +458,11 @@ class RoomSyncStore(
     /** Inserts a row this device does not have yet. Required columns iOS does not send get local values. */
     private fun insert(key: SyncRowKey, table: SyncFieldClocks.Table, values: ContentValues, existing: Map<String, Column>): Boolean {
         values.put("uuid", key.id)
+        // A group row is in the group's space, and belongs to the member who made it, else to this account.
+        space.groupId?.let { id ->
+            if (GROUP_COLUMN in existing) values.put(GROUP_COLUMN, id)
+            if (CREATED_BY in existing && values.getAsString(CREATED_BY) == null) values.put(CREATED_BY, account)
+        }
         for ((name, column) in existing) {
             if (values.containsKey(name) || !column.notNull || column.hasDefault) continue
             if (column.primaryKey && column.type == "INTEGER" && name == "id") continue
@@ -424,7 +495,7 @@ class RoomSyncStore(
 
     /** Links that arrived before their row: set them now that the row may be here. */
     private fun resolvePendingLinks() {
-        for (table in SyncFieldClocks.tables) {
+        for (table in spaceTables) {
             val links = linkFields(table)
             if (links.isEmpty()) continue
             val marks = links.keys.joinToString { "?" }
@@ -480,7 +551,8 @@ class RoomSyncStore(
     override fun dirtyChanges(): List<SyncChange> {
         stampRowsWithoutClocks()
         val dirty = linkedMapOf<SyncRowKey, MutableSet<String>>()
-        db.query("SELECT tbl, uuid, field FROM SyncFieldState WHERE dirty = 1 ORDER BY tbl, uuid").use { c ->
+        val filter = clockFilter
+        db.query("SELECT s.tbl, s.uuid, s.field FROM SyncFieldState s WHERE s.dirty = 1 AND ${filter.sql} ORDER BY s.tbl, s.uuid", filter.args.toTypedArray()).use { c ->
             while (c.moveToNext()) dirty.getOrPut(SyncRowKey(c.getString(0), c.getString(1))) { mutableSetOf() } += c.getString(2)
         }
         return dirty.mapNotNull { (key, fields) ->
@@ -507,30 +579,31 @@ class RoomSyncStore(
             val fresh = newSqlClock()
             val device = currentLocalClock()?.device ?: return@runInTransaction
             val oldest = HybridLogicalClock(0, 0, device).toString()
-            for (table in SyncFieldClocks.tables) {
+            for (table in spaceTables) {
+                val scope = scope(table.local, "r")
                 // A setting with no clock was never edited here (a value from before sync): the
                 // oldest clock, so any real edit on any device beats it (iOS SyncedSettings).
                 val isSetting = table.wire == SyncFieldClocks.SETTINGS
                 db.execSQL(
                     """INSERT INTO SyncFieldState (tbl, uuid, field, clock, dirty)
                        SELECT ?, r.uuid, ?, ?, 1 FROM ${table.local} r
-                        WHERE r.uuid IS NOT NULL
+                        WHERE r.uuid IS NOT NULL AND ${scope.sql}
                           AND NOT EXISTS (SELECT 1 FROM SyncFieldState s WHERE s.tbl = ? AND s.uuid = r.uuid)""",
-                    arrayOf(table.wire, SyncFieldClocks.ALL_FIELDS, if (isSetting) oldest else fresh, table.wire),
+                    (listOf<Any?>(table.wire, SyncFieldClocks.ALL_FIELDS, if (isSetting) oldest else fresh) + scope.args + table.wire).toTypedArray(),
                 )
                 if (isSetting) continue
                 for (field in travelling(table).values) {
                     db.execSQL(
                         """INSERT OR IGNORE INTO SyncFieldState (tbl, uuid, field, clock, dirty)
                            SELECT ?, r.uuid, ?, ?, 1 FROM ${table.local} r
-                            WHERE r.uuid IS NOT NULL
+                            WHERE r.uuid IS NOT NULL AND ${scope.sql}
                               AND NOT EXISTS (SELECT 1 FROM SyncFieldState s
                                                WHERE s.tbl = ? AND s.uuid = r.uuid AND s.field IN (?, ?))
                               -- Only rows never read from the cloud: a row another device sent has clean
                               -- clocks, and its missing fields are fields that device does not have.
                               AND NOT EXISTS (SELECT 1 FROM SyncFieldState k
                                                WHERE k.tbl = ? AND k.uuid = r.uuid AND k.dirty = 0)""",
-                        arrayOf(table.wire, field, oldest, table.wire, SyncFieldClocks.ALL_FIELDS, field, table.wire),
+                        (listOf<Any?>(table.wire, field, oldest) + scope.args + listOf(table.wire, SyncFieldClocks.ALL_FIELDS, field, table.wire)).toTypedArray(),
                     )
                 }
             }
@@ -561,8 +634,9 @@ class RoomSyncStore(
 
     override fun restampAll(newClock: () -> HybridLogicalClock) {
         database.runInTransaction {
-            for (table in SyncFieldClocks.tables) {
-                val uuids = db.query("SELECT uuid FROM ${table.local} WHERE uuid IS NOT NULL").use { c ->
+            for (table in spaceTables) {
+                val scope = scope(table.local)
+                val uuids = db.query("SELECT uuid FROM ${table.local} WHERE uuid IS NOT NULL AND ${scope.sql}", scope.args.toTypedArray()).use { c ->
                     buildList { while (c.moveToNext()) add(c.getString(0)) }
                 }
                 for (uuid in uuids) {
@@ -585,20 +659,33 @@ class RoomSyncStore(
     /** No Drive state here: never connected, or forgotten. It joins the space like a new device. */
     val isNewToPlace: Boolean get() = !firstPullDone && pullToken == null
 
-    /** Test screen: forget the Drive read position and the "read in full" mark. Data stays. */
+    /** Test screen: forget the Drive read position and the "read in full" mark of this space. Data stays. */
     fun forgetPlace() {
         database.runInTransaction {
-            db.execSQL("UPDATE SyncFieldState SET dirty = 1")
+            val filter = clockFilter
+            db.execSQL(
+                "UPDATE SyncFieldState SET dirty = 1 WHERE EXISTS (SELECT 1 FROM SyncFieldState s WHERE s.tbl = SyncFieldState.tbl " +
+                    "AND s.uuid = SyncFieldState.uuid AND s.field = SyncFieldState.field AND ${filter.sql})",
+                filter.args.toTypedArray(),
+            )
             setState("pull_token", null)
             setState("first_pull_done", null)
         }
     }
 
     /** Fields not sent yet, for the test screen. */
-    fun dirtyFieldCount(): Int = db.query("SELECT COUNT(*) FROM SyncFieldState WHERE dirty = 1").use { it.moveToFirst(); it.getInt(0) }
+    fun dirtyFieldCount(): Int {
+        val filter = clockFilter
+        return db.query("SELECT COUNT(*) FROM SyncFieldState s WHERE s.dirty = 1 AND ${filter.sql}", filter.args.toTypedArray())
+            .use { it.moveToFirst(); it.getInt(0) }
+    }
+
+    private class Held(val group: String?)
 
     companion object {
         private const val TAG = "RoomSyncStore"
+        private const val GROUP_COLUMN = "shared_group_id"
+        private const val CREATED_BY = "created_by_uid"
 
         /** Tables in the order inbound rows are written: a row's links point at rows written before it. */
         val APPLY_ORDER = listOf(

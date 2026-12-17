@@ -31,6 +31,8 @@ import java.util.UUID
  * ImportBatchRepository, minus everything sync (Android has none): an undo is a plain local delete.
  */
 class ImportRepository(private val db: FinovaDatabase, private val finance: FinanceRepository) {
+    private val space get() = finance.space
+    private val g get() = space.groupId
     private val dao = db.imports()
 
     class Request(
@@ -63,7 +65,7 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
     suspend fun visibleCount(uuid: String): Int = dao.visibleCount(uuid)
 
     /** Every card, deleted ones too: a fatura matches only live ones (plan §6.1). */
-    suspend fun cards(): List<com.arthurrios.finova.domain.model.CreditCard> = db.creditCards().getAll().map { it.toModel() }
+    suspend fun cards(): List<com.arthurrios.finova.domain.model.CreditCard> = db.creditCards().getAll(g).map { it.toModel() }
 
     /**
      * The fatura's statement S as it is now, and the rows on it, for the review screen (plan §6.2b).
@@ -74,9 +76,9 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
         due: java.time.LocalDate,
     ): Pair<com.arthurrios.finova.domain.model.CreditCardStatement?, List<com.arthurrios.finova.domain.model.Transaction>> {
         val statement = com.arthurrios.finova.domain.importer.pdf.FaturaBillComparison.existingStatement(
-            db.statements().getAll().map { it.toModel() }, card, due, finance.statementRule(),
+            db.statements().getAll(g).map { it.toModel() }, card, due, finance.statementRule(),
         ) ?: return null to emptyList()
-        return statement to db.transactions().getAll().map { it.toDomain() }.filter { it.statementId == statement.id }
+        return statement to db.transactions().getAll(g).map { it.toDomain() }.filter { it.statementId == statement.id }
     }
 
     /**
@@ -88,9 +90,9 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
         return FaturaApplyPlanner.plan(
             rows = request.rows,
             info = request.fatura,
-            cards = db.creditCards().getAll().map { it.toModel() },
-            statements = db.statements().getAll().map { it.toModel() },
-            ledger = db.transactions().getAll().map { it.toDomain() },
+            cards = db.creditCards().getAll(g).map { it.toModel() },
+            statements = db.statements().getAll(g).map { it.toModel() },
+            ledger = db.transactions().getAll(g).map { it.toDomain() },
             owners = dao.liveRows().associate { it.transactionId to it.batchUuid },
             rule = finance.statementRule(),
         )
@@ -131,14 +133,14 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
         // Statements the fatura needs (S and the cycles its future parcelas land on), before any row.
         val statementIds = HashMap<Long, Long>()
         if (plan.newStatements.isNotEmpty()) db.withTransaction {
-            plan.newStatements.forEach { statementIds[it.id] = db.statements().insert(it.copy(id = 0).toEntity()) }
+            plan.newStatements.forEach { statementIds[it.id] = db.statements().insert(it.copy(id = 0).toEntity(), space) }
         }
         val rowIds = HashMap<Long, Long>()
         fun resolve(t: Transaction) = t.copy(
             statementId = t.statementId?.let { if (it < 0) statementIds.getValue(it) else it },
             parentTransactionId = t.parentTransactionId?.let { if (it < 0) rowIds.getValue(it) else it },
         )
-        val statementsById = db.statements().getAll().associateBy { it.id }
+        val statementsById = db.statements().getAll(g).associateBy { it.id }
         var inserted = 0
         // The file's rows that were added, as the review screen counts them: a new series writes a
         // parent and future months too, and a matched row writes nothing.
@@ -159,7 +161,7 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
                             if (write.addsFileRow) addedHere++
                             for (row in write.inserts) {
                                 val t = resolve(row.transaction)
-                                val id = db.transactions().insert(t.toEntity())
+                                val id = db.transactions().insert(t.toEntity(), space)
                                 SyncIdentity(db).assignTransaction(id, t)
                                 rowIds[row.tempId] = id
                                 // Counted as the user sees them: a series' hidden parent is not one.
@@ -179,7 +181,7 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
                             }
                             if (write is ImportWrite.Match) {
                                 val after = resolve(write.after)
-                                if (after != write.before) db.transactions().update(after.toEntity())
+                                if (after != write.before) db.transactions().update(after.toEntity(), space)
                                 val before = MatchedBefore.of(write.before, write.before.statementId?.let { statementsById[it] }?.toModel())
                                 matched += ImportMatchedRowEntity(
                                     batchUuid = batch.uuid, transactionId = after.id, kind = MatchKind.Matched.key, beforeJson = before.toJson(),
@@ -225,7 +227,7 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
      */
     private suspend fun markBillsPaid(payments: List<com.arthurrios.finova.domain.importer.ImportBillPayment>, uuid: String) {
         if (payments.isEmpty()) return
-        val bills = com.arthurrios.finova.domain.importer.ImportBillPayments.bills(payments, db.statements().getAll().map { it.toModel() })
+        val bills = com.arthurrios.finova.domain.importer.ImportBillPayments.bills(payments, db.statements().getAll(g).map { it.toModel() })
         for ((payment, bill) in bills) {
             finance.markStatementPaid(bill.id, payment.cents, payment.date)
             dao.insertMatched(listOf(ImportMatchedRowEntity(
@@ -254,27 +256,27 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
         // 0. Bills this import marked paid: open again, unless the user reopened them already.
         val records = dao.matched(uuid).map { it.toModel() }
         for (record in records.filter { it.kind == MatchKind.PaidStatement && it.restoredAt == null }) {
-            db.statements().getById(record.transactionId)?.takeIf { it.isPaid }?.let {
-                db.statements().update(it.copy(isPaid = false, paidDate = null, paidAmount = null, updatedAt = System.currentTimeMillis()))
+            db.statements().getById(record.transactionId, g)?.takeIf { it.isPaid }?.let {
+                db.statements().update(it.copy(isPaid = false, paidDate = null, paidAmount = null, updatedAt = System.currentTimeMillis()), space)
             }
             dao.markBillReopened(uuid, record.transactionId, System.currentTimeMillis())
         }
 
         // 1. Matched rows back to how they were.
-        val all = db.transactions().getAll().associate { it.id to it.toDomain() }
+        val all = db.transactions().getAll(g).associate { it.id to it.toDomain() }
         val restore = MatchedRollback.restore(records, all)
         if (restore.rows.isNotEmpty()) {
             val now = System.currentTimeMillis()
             db.withTransaction {
                 val beforeById = records.filter { it.kind == MatchKind.Matched }.associate { it.transactionId to it.before }
-                db.transactions().updateAll(restore.rows.map { row -> withLiveStatement(row, beforeById[row.id]).toEntity() })
+                db.transactions().updateAll(restore.rows.map { row -> withLiveStatement(row, beforeById[row.id]).toEntity() }, space)
                 dao.markRestored(uuid, restore.rows.map { it.id }, now)
             }
         }
 
         // 2. The rows this batch created.
         val written = dao.rows(uuid).associate { it.transactionId to it.snapshot }
-        val current = db.transactions().getAll().map { it.toDomain() }
+        val current = db.transactions().getAll(g).map { it.toDomain() }
         val (planned, report) = ImportRollback.plan(written, current.filter { it.id in written }.associateBy { it.id })
         val doomed = MatchedRollback.keepParentsInUse(planned, current)
         finance.deleteImported(doomed)
@@ -294,14 +296,14 @@ class ImportRepository(private val db: FinovaDatabase, private val finance: Fina
      */
     private suspend fun withLiveStatement(row: Transaction, before: MatchedBefore?): Transaction {
         val statementId = row.statementId ?: return row
-        if (db.statements().getById(statementId) != null) return row
+        if (db.statements().getById(statementId, g) != null) return row
         val cardId = row.creditCardId ?: return row.copy(statementId = null)
         val closing = before?.statementClosing ?: return row.copy(statementId = null)
-        val sameCycle = db.statements().forCard(cardId)
+        val sameCycle = db.statements().forCard(cardId, g)
             .filter { java.time.YearMonth.from(it.closingDate) == java.time.YearMonth.from(closing) }.minByOrNull { it.id }
         val id = sameCycle?.id ?: db.statements().insert(
             CreditCardStatement(creditCardId = cardId, closingDate = closing, dueDate = before.statementDue ?: closing).toEntity()
-        )
+        , space)
         return row.copy(statementId = id)
     }
 

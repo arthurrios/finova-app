@@ -16,7 +16,10 @@ import kotlinx.coroutines.tasks.await
 
 /** The app's shared objects, built once. Plays the role of the iOS singletons (`.shared`). */
 class AppContainer(private val context: Context) {
-    val authRepository = AuthRepository(context)
+    val authRepository = AuthRepository(context).also { auth ->
+        // Sign-out: the next login (this one or another) starts in the personal space.
+        auth.beforeSignOut = { uid -> spacePrefs.edit().remove(com.arthurrios.finova.data.groups.ActiveSpace.KEY_PREFIX + uid).apply(); activeSpaces?.second?.reset() }
+    }
     val settings = UserSettingsStore(context)
     val biometrics = Biometrics(context)
     val databases = UserDatabaseProvider(context)
@@ -25,16 +28,65 @@ class AppContainer(private val context: Context) {
     /** Google Drive sync (test logins only in this build). */
     val sync: com.arthurrios.finova.data.sync.SyncController by lazy { com.arthurrios.finova.data.sync.SyncController(context, this) }
 
+    /** Family groups on Google Drive: keys, push address, alerts, group runs. */
+    val groups: com.arthurrios.finova.data.groups.GroupRuntime by lazy { com.arthurrios.finova.data.groups.GroupRuntime(context, this) }
+
     /** The signed-in account, or the local one in a build without Firebase. */
     fun currentUid(): String = authRepository.currentUser()?.firebaseUid ?: UserDatabaseProvider.LOCAL_UID
 
-    /** The money data of whoever is signed in (or the local account in a build without Firebase). */
-    fun financeRepository(): FinanceRepository =
+    private var activeSpaces: Pair<String, com.arthurrios.finova.data.groups.ActiveSpace>? = null
+    private val spacePrefs by lazy { context.getSharedPreferences("nituva_active_space", Context.MODE_PRIVATE) }
+
+    /**
+     * The space the screens show and write (personal or one family group) of whoever is signed in
+     * (iOS `ActiveSpace`). Background work (reminders, sync repairs, seeding) always uses
+     * [DataSpace.PERSONAL].
+     */
+    @Synchronized
+    fun activeSpace(): com.arthurrios.finova.data.groups.ActiveSpace {
+        val uid = currentUid()
+        activeSpaces?.takeIf { it.first == uid }?.let { return it.second }
+        val store = object : com.arthurrios.finova.data.groups.ActiveSpace.Store {
+            override fun get(key: String) = spacePrefs.getString(key, null)
+            override fun set(key: String, value: String?) {
+                spacePrefs.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply()
+            }
+        }
+        val space = com.arthurrios.finova.data.groups.ActiveSpace(
+            account = uid,
+            store = store,
+            isActiveMember = { groupId ->
+                runCatching { groups.local(uid).load(groupId)?.activeMember(uid) != null }.getOrDefault(false)
+            },
+            rules = { groupId ->
+                { action ->
+                    val group = runCatching { groups.local(uid).load(groupId) }.getOrNull()
+                    if (group == null) com.arthurrios.finova.domain.groups.GroupDecision.Denied(com.arthurrios.finova.domain.groups.GroupDenial.NOT_A_MEMBER)
+                    else com.arthurrios.finova.domain.groups.GroupRules.decide(action, uid, group, groups.isHydrated(groupId, uid))
+                }
+            },
+        )
+        activeSpaces = uid to space
+        return space
+    }
+
+    /** The active space now (see [activeSpace]). */
+    fun spaceNow(): com.arthurrios.finova.data.db.DataSpace = activeSpace().current()
+
+    /** A group changed: the active space falls back to personal if its group is gone. */
+    fun recheckActiveSpace() { activeSpaces?.second?.recheck() }
+
+    /**
+     * The money data of whoever is signed in (or the local account in a build without Firebase), in
+     * [space]: the active space for screens, [DataSpace.PERSONAL] for background work.
+     */
+    fun financeRepository(space: com.arthurrios.finova.data.db.DataSpace = spaceNow()): FinanceRepository =
         FinanceRepository(
             currentDatabase(),
             defaultRule = { settings.defaultBusinessDayRule },
             fxLatestMicros = fx::cachedLatestMicros,
             appCurrency = { settings.currencyCode },
+            space = space,
         )
 
     /** "Budget follows income" (1.7.0): settings per account and the recompute. */
@@ -48,9 +100,15 @@ class AppContainer(private val context: Context) {
             store = com.arthurrios.finova.data.fx.FxStore(context),
             database = { currentDatabase() },
             appCurrencyCode = { settings.currencyCode },
+            activeSpace = ::spaceNow,
         ).also { service ->
-            service.afterRowsWritten = { ids -> wallets.resyncSplits(ids, service::cachedLatestMicros) }
-            service.splitPartsOf = { id -> wallets.splitParts(id).map { it.sourceMinor } }
+            // The pass changes personal rows only, so their split parts are read and written in the
+            // personal space, even while a group is open (the open group's space has none of them).
+            service.afterRowsWritten = { ids ->
+                personalWallets.resyncSplits(ids, service::cachedLatestMicros)
+                wallets.markChanged()
+            }
+            service.splitPartsOf = { id -> personalWallets.splitParts(id).map { it.sourceMinor } }
         }
     }
 
@@ -59,12 +117,20 @@ class AppContainer(private val context: Context) {
      * database on every call, and its [com.arthurrios.finova.domain.wallet.WalletService.changes]
      * tells every screen to read again.
      */
-    val wallets: com.arthurrios.finova.domain.wallet.WalletService by lazy {
+    val wallets: com.arthurrios.finova.domain.wallet.WalletService by lazy { walletService(::spaceNow) }
+
+    /** The same wallets, always in the personal space: for the rate pass, which changes personal rows only. */
+    private val personalWallets: com.arthurrios.finova.domain.wallet.WalletService by lazy {
+        walletService { com.arthurrios.finova.data.db.DataSpace(null, currentUid()) }
+    }
+
+    private fun walletService(space: () -> com.arthurrios.finova.data.db.DataSpace) =
         com.arthurrios.finova.domain.wallet.WalletService(
             store = com.arthurrios.finova.data.repo.RoomWalletStore(
                 database = { currentDatabase() },
                 prefs = context.getSharedPreferences("finova_wallets", Context.MODE_PRIVATE),
                 uid = ::currentUid,
+                space = space,
             ),
             mainCurrencyProvider = { settings.currencyCode },
             savedDefaults = { code -> fx.store.providerDiffMicros(code) to fx.store.providerFeeBps(code) },
@@ -72,14 +138,13 @@ class AppContainer(private val context: Context) {
                 context.getString(if (toWallet) R.string.wallet_leg_to else R.string.wallet_leg_from, name)
             },
         )
-    }
 
-    fun cardRepository(): CardRepository = CardRepository(currentDatabase())
+    fun cardRepository(space: com.arthurrios.finova.data.db.DataSpace = spaceNow()): CardRepository = CardRepository(currentDatabase(), space)
 
-    fun allocationRepository(): AllocationRepository = AllocationRepository(currentDatabase())
+    fun allocationRepository(space: com.arthurrios.finova.data.db.DataSpace = spaceNow()): AllocationRepository = AllocationRepository(currentDatabase(), space)
 
-    fun importRepository(): com.arthurrios.finova.data.repo.ImportRepository =
-        com.arthurrios.finova.data.repo.ImportRepository(currentDatabase(), financeRepository())
+    fun importRepository(space: com.arthurrios.finova.data.db.DataSpace = spaceNow()): com.arthurrios.finova.data.repo.ImportRepository =
+        com.arthurrios.finova.data.repo.ImportRepository(currentDatabase(), financeRepository(space))
 
     fun currentDatabase() = databases.forUser(currentUid())
 
@@ -195,7 +260,9 @@ class AppContainer(private val context: Context) {
                 com.arthurrios.finova.data.SharedCoachMarkPreferences(context),
             ),
             data = {
-                com.arthurrios.finova.data.CoachMarkLedger.facts(financeRepository(), cardRepository(), allocationRepository())
+                com.arthurrios.finova.data.CoachMarkLedger.facts(
+                    financeRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL), cardRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL), allocationRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL),
+                )
             },
             currentUid = ::currentUid,
             scope = kotlinx.coroutines.MainScope(),
@@ -232,7 +299,7 @@ class AppContainer(private val context: Context) {
         categories?.takeIf { it.first == uid }?.let { return it.second }
         categoriesJob?.cancel()
         com.arthurrios.finova.domain.model.CategoryCatalog.reset()
-        val repo = com.arthurrios.finova.data.repo.CategoryRepository(currentDatabase())
+        val repo = com.arthurrios.finova.data.repo.CategoryRepository(currentDatabase(), spaces = activeSpace().space)
         categories = uid to repo
         categoriesJob = repo.start(categoryScope)
         return repo
@@ -258,6 +325,8 @@ class AppContainer(private val context: Context) {
         coachMarks.forget(uid)
         TagRepository(context, uid).removeAll()
         tags = null
+        spacePrefs.edit().remove(com.arthurrios.finova.data.groups.ActiveSpace.KEY_PREFIX + uid).apply()
+        activeSpaces = null
         categoriesJob?.cancel()
         categories = null
         com.arthurrios.finova.domain.model.CategoryCatalog.reset()
@@ -273,10 +342,19 @@ class FinovaApplication : Application() {
         super.onCreate()
         // PDFBox reads its fonts and glyph lists from the APK's assets; once, before any PDF opens.
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
+        // Family groups: a refused group write shows the lock message instead of crashing.
+        com.arthurrios.finova.ui.groups.GroupWriteRefusals.install()
         container.startCategoriesIfSignedIn()
         // Subscriptions (2.0): purchases + Founder flag from launch, so no ad shows to a payer.
         container.startEntitlements()
         com.arthurrios.finova.notifications.DailyNotificationWorker.schedule(this)
+        // App Check proves calls to the notice relay come from this app (no sign-in is sent).
+        com.arthurrios.finova.debug.AppCheckSetup.install()
+        // Family group alerts: make sure the groups know this phone's current push address.
+        container.groups.refreshPushToken()
+        // A deleted group's relay entry that could not be removed yet: try again.
+        container.groups.sender.retryPendingDeletes()
+        container.groups.retryAccountExits()
         // A Drive copy an account delete could not remove: try again, quietly, off the main thread.
         Thread {
             runCatching { container.sync.retryPendingCloudErase() }

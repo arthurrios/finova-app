@@ -12,12 +12,17 @@ import java.net.URLEncoder
 import java.util.UUID
 
 /**
- * Google Drive v3 web calls in the app data folder. Port of the iOS `DriveRESTClient`: the same
- * queries, the same multipart upload, the same "slow down" handling (wait and try again, within one
- * budget per run, one shared pause for parallel calls).
+ * Google Drive v3 web calls. Port of the iOS `DriveRESTClient`: the same queries, the same multipart
+ * upload, the same "slow down" handling (wait and try again, within one budget per run, one shared
+ * pause for parallel calls).
+ *
+ * [folderId] null: the hidden app data folder (personal sync, scope `drive.appdata`). Set: a normal
+ * Drive folder the app made or one shared with the user (family groups, scope `drive`); there each
+ * file also brings its owner (`owners(permissionId)`, the group's join proof).
  */
 class DriveRestClient(
     private val token: () -> String,
+    val folderId: String? = null,
     private val shouldKeepWaiting: () -> Boolean = { true },
     /** Drive refused this key (401): the token source must throw it away before it gives a new one. */
     private val onRejected: (String) -> Unit = {},
@@ -35,7 +40,10 @@ class DriveRestClient(
 
     private class Response(val code: Int, val body: ByteArray, val retryAfter: String?)
 
-    private fun send(method: String, url: String, contentType: String? = null, body: ByteArray? = null): ByteArray {
+    /** Starts a new run: the "slow down" budget is whole again. */
+    fun beginRun() = synchronized(lock) { waitedMillis = 0L; pausedUntil = 0L }
+
+    fun send(method: String, url: String, contentType: String? = null, body: ByteArray? = null): ByteArray {
         var refreshed = false
         while (true) {
             waitForSharedPause()
@@ -80,7 +88,13 @@ class DriveRestClient(
     private fun call(method: String, url: String, token: String, contentType: String?, body: ByteArray?): Response {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
-            connection.requestMethod = method
+            // HttpURLConnection has no PATCH: Google takes a POST with the method override header.
+            if (method == "PATCH") {
+                connection.requestMethod = "POST"
+                connection.setRequestProperty("X-HTTP-Method-Override", "PATCH")
+            } else {
+                connection.requestMethod = method
+            }
             connection.connectTimeout = 30_000
             connection.readTimeout = 60_000
             connection.setRequestProperty("Authorization", "Bearer $token")
@@ -101,17 +115,19 @@ class DriveRestClient(
 
     private fun quote(text: String) = text.replace("\\", "\\\\").replace("'", "\\'")
 
-    private fun encode(text: String) = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+    fun encode(text: String) = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
 
     override fun list(properties: Map<String, String>): List<DriveFile> {
         val query = properties.entries.sortedBy { it.key }
             .joinToString(" and ") { "appProperties has { key='${quote(it.key)}' and value='${quote(it.value)}' }" } +
-            " and trashed = false"
+            " and trashed = false" + (folderId?.let { " and '${quote(it)}' in parents" } ?: "")
+        val ownerField = if (folderId == null) "" else ",owners(permissionId)"
         val files = mutableListOf<DriveFile>()
         var pageToken: String? = null
         do {
-            val url = "https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${encode(query)}&pageSize=1000" +
-                "&fields=${encode("nextPageToken,files(id,name,appProperties,createdTime)")}" +
+            val url = "https://www.googleapis.com/drive/v3/files?spaces=${if (folderId == null) "appDataFolder" else "drive"}" +
+                "&q=${encode(query)}&pageSize=1000" +
+                "&fields=${encode("nextPageToken,files(id,name,appProperties,createdTime$ownerField)")}" +
                 (pageToken?.let { "&pageToken=${encode(it)}" } ?: "")
             val page = SyncJson.parse(String(send("GET", url), Charsets.UTF_8)) as Map<*, *>
             (page["files"] as? List<*>)?.forEach { item -> (item as? Map<*, *>)?.let { files += file(it) } }
@@ -120,11 +136,12 @@ class DriveRestClient(
         return files
     }
 
-    private fun file(map: Map<*, *>) = DriveFile(
+    internal fun file(map: Map<*, *>) = DriveFile(
         id = map["id"] as String,
         name = map["name"] as? String ?: "",
         appProperties = (map["appProperties"] as? Map<*, *>)?.entries?.associate { (k, v) -> k as String to v.toString() },
         createdTime = map["createdTime"] as? String,
+        ownerId = ((map["owners"] as? List<*>)?.firstOrNull() as? Map<*, *>)?.get("permissionId") as? String,
     )
 
     override fun download(id: String): ByteArray =
@@ -132,7 +149,7 @@ class DriveRestClient(
 
     override fun create(name: String, properties: Map<String, String>, data: ByteArray): DriveFile {
         val boundary = "nituva-${UUID.randomUUID()}"
-        val metadata = SyncJson.write(mapOf("name" to name, "parents" to listOf("appDataFolder"), "appProperties" to properties))
+        val metadata = SyncJson.write(mapOf("name" to name, "parents" to listOf(folderId ?: "appDataFolder"), "appProperties" to properties))
         val body = ByteArrayOutputStream().apply {
             write("--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".toByteArray())
             write(metadata.toByteArray(Charsets.UTF_8))
@@ -140,8 +157,9 @@ class DriveRestClient(
             write(data)
             write("\r\n--$boundary--\r\n".toByteArray())
         }.toByteArray()
+        val ownerField = if (folderId == null) "" else ",owners(permissionId)"
         val response = send(
-            "POST", "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,appProperties",
+            "POST", "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=${encode("id,name,appProperties$ownerField")}",
             "multipart/related; boundary=$boundary", body,
         )
         return file(SyncJson.parse(String(response, Charsets.UTF_8)) as Map<*, *>)

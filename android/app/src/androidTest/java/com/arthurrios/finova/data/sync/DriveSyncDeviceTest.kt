@@ -84,12 +84,13 @@ class DriveSyncDeviceTest {
 
     @Test fun rowsTravelBetweenTwoAndroidPhones() = runBlocking {
         val a = Device("aaaaaaaa"); val b = Device("bbbbbbbb")
-        val cardId = a.db.creditCards().insert(CreditCardEntity(name = "Nubank", lastFourDigits = "1234", cardBrand = "visa", closingDay = 5, dueDay = 12))
+        val cardId = a.db.creditCards().insert(CreditCardEntity(name = "Nubank", lastFourDigits = "1234", cardBrand = "visa", closingDay = 5, dueDay = 12), com.arthurrios.finova.data.db.DataSpace.PERSONAL)
         a.db.transactions().insert(
             TransactionEntity(title = "Market", category = "market", type = "expense", amount = 12_345,
                 date = LocalDate.of(2026, 12, 10), budgetMonth = YearMonth.of(2026, 12), creditCardId = cardId),
+            com.arthurrios.finova.data.db.DataSpace.PERSONAL,
         )
-        a.db.budgets().upsert(BudgetEntity(YearMonth.of(2026, 12), 500_000, uuid = "B-" + UUID.randomUUID()))
+        a.db.budgets().upsert(BudgetEntity(YearMonth.of(2026, 12), 500_000, uuid = "B-" + UUID.randomUUID()), com.arthurrios.finova.data.db.DataSpace.PERSONAL)
         assertTrue(a.sync().pushedChanges > 0)
 
         assertEquals(SyncRunStatus.Ok, b.sync().status)

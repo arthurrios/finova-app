@@ -20,6 +20,12 @@ class MainActivity : FragmentActivity() {
     /** What a tapped notification asked to open; the nav host opens it once signed in. */
     private val notificationTarget = androidx.compose.runtime.mutableStateOf<String?>(null)
 
+    /** A family group invite link (https://nituva.com/join#d1.… or nituva://join#d1.…) to open. */
+    private val joinLink = androidx.compose.runtime.mutableStateOf<String?>(null)
+
+    /** A tapped family group alert: the group to open. */
+    private val groupToOpen = androidx.compose.runtime.mutableStateOf<String?>(null)
+
     /** True while a restore from Settings → Backups runs. No screen opens the database until it ends. */
     private val restoring = androidx.compose.runtime.mutableStateOf(false)
     private var restoreJob: kotlinx.coroutines.Job? = null
@@ -49,7 +55,7 @@ class MainActivity : FragmentActivity() {
         // A debug route opens a screen without signing in: start the local account's catalog too.
         if (debugStartRoute() != null) appContainer.categoryRepository()
         if (isDebuggable() && intent.getBooleanExtra("finova.debug.seed", false)) {
-            lifecycleScope.launch { restoreJob?.join(); DebugSeeder.seedIfEmpty(appContainer.financeRepository(), appContainer.allocationRepository(), fx = appContainer.fx, categories = appContainer.categoryRepository()) }
+            lifecycleScope.launch { restoreJob?.join(); DebugSeeder.seedIfEmpty(appContainer.financeRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL), appContainer.allocationRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL), fx = appContainer.fx, categories = appContainer.categoryRepository()) }
         }
         if (isDebuggable() && intent.getBooleanExtra("finova.debug.wallets", false)) {
             lifecycleScope.launch { DebugSeeder.seedWallets(appContainer.wallets, appContainer.fx) }
@@ -60,7 +66,7 @@ class MainActivity : FragmentActivity() {
                 androidx.work.OneTimeWorkRequestBuilder<com.arthurrios.finova.notifications.DailyNotificationWorker>().build(),
             )
         }
-        if (savedInstanceState == null) readNotificationTap(intent)
+        if (savedInstanceState == null) { readNotificationTap(intent); readJoinLink(intent) }
         com.arthurrios.finova.ui.theme.AppearancePreference.mode =
             com.arthurrios.finova.ui.theme.AppearanceMode.fromKey(appContainer.settings.appearanceMode)
         setContent {
@@ -77,6 +83,10 @@ class MainActivity : FragmentActivity() {
                     startRoute = debugStartRoute(),
                     notificationTarget = notificationTarget.value,
                     onNotificationTargetOpened = { notificationTarget.value = null },
+                    joinLink = joinLink.value,
+                    groupToOpen = groupToOpen.value,
+                    onGroupOpened = { groupToOpen.value = null },
+                    onJoinLinkOpened = { joinLink.value = null },
                 )
                 // Subscriptions (2.0): the paywall and the one-time Founder note, over any screen.
                 if (!restoring.value) com.arthurrios.finova.ui.paywall.PaywallHost()
@@ -94,6 +104,11 @@ class MainActivity : FragmentActivity() {
         // Google Drive sync: a run each time the app comes to the front, once the user is past the
         // login screen (SyncController.onUnlocked).
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { restoreJob?.join(); appContainer.sync.onAppForeground() }
+        // Family groups: a group run each time the app comes to the front, and after group edits.
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            restoreJob?.join()
+            runCatching { appContainer.groups.onAppForeground() }.onFailure { android.util.Log.w("NituvaGroups", "Group start failed", it) }
+        }
         // Reminders already in the shade: drop the ones whose transaction is gone or changed (a delete
         // on another device, a restore, an edit while the app was closed), then watch local writes.
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -109,6 +124,13 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         readNotificationTap(intent)
+        readJoinLink(intent)
+    }
+
+    private fun readJoinLink(intent: android.content.Intent) {
+        intent.getStringExtra(com.arthurrios.finova.domain.groups.GroupActivityNotifier.GROUP_ID_KEY)?.let { groupToOpen.value = it }
+        val link = intent.dataString ?: return
+        if (com.arthurrios.finova.domain.groups.DriveGroupInvite.parse(link) != null) joinLink.value = link
     }
 
     /** A tapped notification is read, and its target (a transaction or statement) opens. */

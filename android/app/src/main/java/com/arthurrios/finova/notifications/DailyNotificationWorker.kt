@@ -31,7 +31,7 @@ class DailyNotificationWorker(context: Context, params: WorkerParameters) : Coro
         // Yesterday's reminders still in the shade whose row changed overnight.
         runCatching { container.reminderSweep.run() }
         // Signed out, this reads the empty local account, so nothing is sent.
-        val repo = container.financeRepository()
+        val repo = container.financeRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL)
         val today = LocalDate.now()
         val planned = NotificationPlanner.plan(
             today = today,

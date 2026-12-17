@@ -134,6 +134,10 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.config)
+    implementation(libs.firebase.messaging)
+    // App Check for the notice relay: Play Integrity in release, the debug provider in debug builds only.
+    implementation(libs.firebase.appcheck.playintegrity)
+    debugImplementation(libs.firebase.appcheck.debug)
     implementation(libs.play.services.ads)
     implementation(libs.user.messaging.platform)
     implementation(libs.androidx.credentials)
@@ -151,6 +155,8 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    // Real SQLite in JVM unit tests (migrations, sync space filters): JdbcSupportDb.
+    testImplementation(libs.sqlite.jdbc)
     // Device tests for code that needs real SQLite (backups).
     // The Room migration test runs on a device (androidTest/WalletMigrationTest) against the exported schemas.
     androidTestImplementation(libs.androidx.room.testing)

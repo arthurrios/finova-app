@@ -31,6 +31,12 @@ data class SyncChange(
     val values: Map<String, SyncValue>,
     val clocks: Map<String, HybridLogicalClock>,
     val schema: kotlin.Int = 1,
+    /**
+     * Who saved the record last, as the cloud stamped it (the Drive owner `permissionId` of the
+     * file), when the transport knows. Family groups use it as the join proof (`GroupChangeGuard`).
+     * Optional and never sent: personal sync ignores it (iOS `SyncChange.savedBy`).
+     */
+    val savedBy: String? = null,
 )
 
 /** What this device knows about one row. A value with no clock was written before sync existed. */

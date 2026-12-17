@@ -1,0 +1,12 @@
+{
+  "groupId" : "group-fixture-drive-0001",
+  "invite" : "https:\/\/nituva.com\/join#d1.eyJuIjoiQ2FzYSDimIDvuI8iLCJmIjoiZm9sZGVyLWZpeHR1cmUiLCJnIjoiZ3JvdXAtZml4dHVyZS1kcml2ZS0wMDAxIiwiZSI6MSwiayI6ImVVNHEwVmhVelRVMEZDTzc4c3FYamZtRDN0VkR3UFRrdk9wOUc5MThuWmsiLCJvbiI6IkFuYSIsIm8iOiJnLWFuYSJ9",
+  "joinSecret" : "f0aa5950a5ee9107d4628db618dd36e60e92248ffbc40a32c3ead062c0144b3e",
+  "keyFile" : "{\"next\":\"TlZHMQAAAABTI1zCGn1LyPrlHgGv+ca1A\\\/S0E3CTAq7O4g44LzKvjDWhrwvQkIXCiKdElNjrENBNc0mZ6ec2AVJD\\\/Ms=\",\"e\":1,\"history\":\"TlZHMQAAAAEZeixwdbk2d8xECB2U5\\\/1XW2bAvrchVkLt2EnDBFI7x0unfU8DyQXt7yGnDYQTaxiUys8tjcInkTO\\\/7C5RpHdlfdGv3MzxdCnlClfL22qI5Q==\"}",
+  "keys" : {
+    "0" : "xKVUeBKbTlbslgHhGGaWQdMpquptMmHA3raLyRSq84s=",
+    "1" : "eU4q0VhUzTU0FCO78sqXjfmD3tVDwPTkvOp9G918nZk="
+  },
+  "plain" : "{\"c\":{\"title\":\"0001765000000000-0000-0000000a\"},\"id\":\"t-1\",\"s\":1,\"t\":\"transactions\",\"v\":{\"title\":\"Mercado 🛒 “Farmácia”\"}}",
+  "sealedChanges" : "TlZHMQAAAAHJ+y9DSP6qAKxtFnqWu61uWduDtwhuh24Cib8XXEso1WRPCRVJztBSUL\/HXy3cL\/KKqaczuzfdxdKgu7JyU7du4yxVqUSHnvIq19rVeA6BEmQTF1JBecHJMhZrCezz5RvPjAQQkv60KSPM3YSgJ1ciXVOtxxme10qide9diRM\/\/BeA9EvVJGPWaoQGoRyW7\/mx5vQ\/u7XHreOfARTM"
+}

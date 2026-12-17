@@ -25,6 +25,7 @@ import java.time.YearMonth
         Index("cancelled_by_transaction_id"),
         Index("statement_payment_id"),
         Index("wallet_transfer_uuid"),
+        Index("shared_group_id"),
     ],
 )
 data class TransactionEntity(
@@ -76,17 +77,34 @@ data class TransactionEntity(
     @ColumnInfo(name = "is_deleted", defaultValue = "0") val isDeleted: Boolean = false,
     /** The main leg of a wallet transfer (2.0). Null on every other row, and on every row before 2.0. */
     @ColumnInfo(name = "wallet_transfer_uuid") val walletTransferUuid: String? = null,
+    /** Family groups (2.0): null = personal, else the group this row belongs to (iOS `shared_group_id`). */
+    @ColumnInfo(name = "shared_group_id") val sharedGroupId: String? = null,
+    /** Who made the row (iOS `created_by_uid`). Travels in a group space only (`GroupChangeGuard`). */
+    @ColumnInfo(name = "created_by_uid") val createdByUid: String? = null,
 )
 
-/** The iOS `Budgets` table: one cap per month. */
-@Entity(tableName = "budgets")
+/**
+ * The iOS `Budgets` table: one cap per month in each space (version 12). The key is the uuid, so a
+ * group's budget can share a month with the personal one. One month per space: see [SpaceIndexes].
+ */
+@Entity(
+    tableName = "budgets",
+    indices = [
+        Index(value = ["month"], unique = true, name = SpaceIndexes.BUDGETS_PERSONAL),
+        Index(value = ["month", "shared_group_id"], unique = true),
+    ],
+)
 data class BudgetEntity(
-    @PrimaryKey val month: YearMonth,
+    val month: YearMonth,
     val amount: Long,
-    /** Derived from (account, month), the same on every device: `DeterministicIdentity.budget`. */
-    val uuid: String? = null,
+    /** Derived from (account, group, month), the same on every device: `DeterministicIdentity.budget`. */
+    @PrimaryKey val uuid: String,
     /** A tombstone: deleted, kept so the delete can reach other devices (sync plan step 3d). */
     @ColumnInfo(name = "is_deleted", defaultValue = "0") val isDeleted: Boolean = false,
+    /** Family groups (2.0): null = personal, else the group this row belongs to (iOS `shared_group_id`). */
+    @ColumnInfo(name = "shared_group_id") val sharedGroupId: String? = null,
+    /** Who made the row (iOS `created_by_uid`). Travels in a group space only (`GroupChangeGuard`). */
+    @ColumnInfo(name = "created_by_uid") val createdByUid: String? = null,
 )
 
 /**
@@ -136,6 +154,10 @@ data class CreditCardEntity(
     @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis(),
     /** The row's identity on every device (sync plan step 3c). Null only until the insert trigger fills it. */
     val uuid: String? = null,
+    /** Family groups (2.0): null = personal, else the group this row belongs to (iOS `shared_group_id`). */
+    @ColumnInfo(name = "shared_group_id") val sharedGroupId: String? = null,
+    /** Who made the row (iOS `created_by_uid`). Travels in a group space only (`GroupChangeGuard`). */
+    @ColumnInfo(name = "created_by_uid") val createdByUid: String? = null,
 )
 
 /**
@@ -163,6 +185,10 @@ data class StatementEntity(
     val uuid: String? = null,
     /** A tombstone: deleted, kept so the delete can reach other devices (sync plan step 3d). */
     @ColumnInfo(name = "is_deleted", defaultValue = "0") val isDeleted: Boolean = false,
+    /** Family groups (2.0): null = personal, else the group this row belongs to (iOS `shared_group_id`). */
+    @ColumnInfo(name = "shared_group_id") val sharedGroupId: String? = null,
+    /** Who made the row (iOS `created_by_uid`). Travels in a group space only (`GroupChangeGuard`). */
+    @ColumnInfo(name = "created_by_uid") val createdByUid: String? = null,
 )
 
 /**
@@ -182,18 +208,30 @@ data class BudgetAllocationEntity(
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false,
     /** The row's identity on every device (sync plan step 3c). Null only until the insert trigger fills it. */
     val uuid: String? = null,
+    /** Family groups (2.0): null = personal, else the group this row belongs to (iOS `shared_group_id`). */
+    @ColumnInfo(name = "shared_group_id") val sharedGroupId: String? = null,
+    /** Who made the row (iOS `created_by_uid`). Travels in a group space only (`GroupChangeGuard`). */
+    @ColumnInfo(name = "created_by_uid") val createdByUid: String? = null,
 )
 
 /**
  * The user's categories (custom categories, 2.0): the 27 defaults, seeded once, plus the ones the
  * user made. Same columns as the iOS `Categories` table, without `user_id` (one database per user
- * here). Rows are never hard-deleted: `is_deleted` keeps them for a future sync.
+ * here). A group's custom category is a copy with the same key (iOS `GroupCategoryCopies`), so the
+ * key is unique per space, like iOS `idx_categories_user_space_key`. Rows are never hard-deleted: `is_deleted` keeps them for a future sync.
  */
-@Entity(tableName = "categories")
+@Entity(
+    tableName = "categories",
+    indices = [
+        Index(value = ["key"], unique = true, name = SpaceIndexes.CATEGORIES_PERSONAL),
+        Index(value = ["key", "shared_group_id"], unique = true),
+    ],
+)
 data class CategoryEntity(
-    /** TransactionCategory.key: a built-in key or `custom_<uuid>`. */
-    @PrimaryKey val key: String,
-    val uuid: String,
+    /** TransactionCategory.key: a built-in key or `custom_<uuid>`. Unique in each space (version 12). */
+    val key: String,
+    /** The key since version 12: a group copy keeps the category's key but has a uuid of its own. */
+    @PrimaryKey val uuid: String,
     /** A rename of a built-in, or a custom category's name. Null = the built-in's own name. */
     val name: String? = null,
     @ColumnInfo(name = "name_language") val nameLanguage: String? = null,
@@ -207,4 +245,8 @@ data class CategoryEntity(
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     @ColumnInfo(name = "sync_status") val syncStatus: String = "pending",
     val rev: Int = 0,
+    /** Family groups (2.0): null = personal, else the group this row belongs to (iOS `shared_group_id`). */
+    @ColumnInfo(name = "shared_group_id") val sharedGroupId: String? = null,
+    /** Who made the row (iOS `created_by_uid`). Travels in a group space only (`GroupChangeGuard`). */
+    @ColumnInfo(name = "created_by_uid") val createdByUid: String? = null,
 )

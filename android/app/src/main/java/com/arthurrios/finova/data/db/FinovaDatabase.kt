@@ -25,7 +25,9 @@ import java.security.MessageDigest
  * as a second "version 9" on their own branch; they moved to 10 when the branches met. The
  * hand-written `Migration9To10` takes either 9 (sync's, or a wallets test build's) to the same 10.
  * Version 11 adds `user_settings.balance_history_start` (`Migration10To11`, nullable, no backfill):
- * the balance start month that syncs from an iPhone.
+ * the balance start month that syncs from an iPhone. Version 12 is family groups (`Migration11To12`):
+ * `shared_group_id` + `created_by_uid` on every synced table, the `FamilyGroups` and
+ * `FamilyGroupMembers` tables, and budgets and categories keyed by uuid, one month or key per space.
  */
 @Database(
     entities = [
@@ -44,6 +46,8 @@ import java.security.MessageDigest
         WalletEntryEntity::class,
         CurrencyBudgetEntity::class,
         CurrencyBudgetAllocationEntity::class,
+        FamilyGroupEntity::class,
+        FamilyGroupMemberEntity::class,
     ],
     version = FinovaDatabase.VERSION,
     exportSchema = true,
@@ -72,20 +76,26 @@ abstract class FinovaDatabase : RoomDatabase() {
 
     companion object {
         /** The schema version. A backup made by a newer schema is refused (BackupService.validate). */
-        const val VERSION = 11
+        const val VERSION = 12
 
         fun open(context: Context, uid: String): FinovaDatabase {
             val deviceId = SyncDeviceId.current(context.applicationContext)
             return Room.databaseBuilder(context.applicationContext, FinovaDatabase::class.java, fileName(uid))
-                .addMigrations(Migration8To9(uid), Migration9To10(uid), Migration10To11)
+                .addMigrations(Migration8To9(uid), Migration9To10(uid), Migration10To11, Migration11To12(uid))
                 .addCallback(syncClocks(deviceId))
                 .build()
                 .also { it.accountId = uid }
         }
 
-        /** Installs the clock tables and triggers on every open, after any migration (sync plan step 3c). */
+        /**
+         * On every open, after any migration: the per-space unique keys ([SpaceIndexes]), then the
+         * clock tables and triggers (sync plan step 3c).
+         */
         fun syncClocks(deviceId: String) = object : Callback() {
-            override fun onOpen(db: SupportSQLiteDatabase) = SyncFieldClocks.install(db, deviceId)
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                SpaceIndexes.ensure(db)
+                SyncFieldClocks.install(db, deviceId)
+            }
         }
 
         /** A hash, so the file name does not expose the account id. */

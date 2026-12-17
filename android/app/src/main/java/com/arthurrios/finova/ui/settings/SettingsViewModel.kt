@@ -26,6 +26,8 @@ data class SettingsUiState(
     val signedOut: Boolean = false,
     /** Why the Drive copy could not be deleted (with [SettingsDialog.CloudEraseFailed]). */
     val cloudProblem: com.arthurrios.finova.domain.sync.DriveAccountEraser.Problem? = null,
+    /** Owned family groups with other members (name, others): the delete dialog warns about them. */
+    val groupWarning: List<Pair<String, Int>> = emptyList(),
 )
 
 /** Port of SettingsViewModel.swift (tag translation is iOS 26 only and not ported). */
@@ -90,7 +92,18 @@ class SettingsViewModel(private val container: AppContainer, val appVersion: Str
         refresh()
     }
 
-    fun askDelete() = _state.update { it.copy(dialog = SettingsDialog.DeleteConfirm) }
+    fun askDelete() {
+        _state.update { it.copy(dialog = SettingsDialog.DeleteConfirm, groupWarning = emptyList()) }
+        viewModelScope.launch {
+            val warning = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val account = container.currentUid() ?: return@runCatching emptyList()
+                    container.groups.service(account).ownedGroupsWithOtherMembers(account)
+                }.getOrDefault(emptyList())
+            }
+            _state.update { it.copy(groupWarning = warning) }
+        }
+    }
 
     fun dismissDialog() = _state.update { it.copy(dialog = null) }
 
@@ -106,10 +119,22 @@ class SettingsViewModel(private val container: AppContainer, val appVersion: Str
         val uid = container.currentUid()
         _state.update { it.copy(dialog = null, deleting = true) }
         viewModelScope.launch {
+            // Family groups: decide what each one needs BEFORE the account goes (nothing changes yet).
+            // Google unreachable: the account deletion waits, like iOS.
+            val groupsReady = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { container.groups.prepareAccountDeletion(uid) }
+                    .onFailure { android.util.Log.w("NituvaGroups", "Account delete: groups not ready", it) }.isSuccess
+            }
+            if (!groupsReady) {
+                _state.update { it.copy(deleting = false, dialog = SettingsDialog.DeleteFailed) }
+                return@launch
+            }
             val result = container.authRepository.deleteAccount()
             when (result) {
                 // The cloud copy waits for the account: a refusal leaves it whole.
                 DeleteResult.Deleted -> {
+                    // Owned groups are deleted for everyone, joined ones left (retried at next start).
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { container.groups.finishAccountDeletion(uid) }
                     accountBeingDeleted = uid
                     eraseCloudThenFinish()
                 }

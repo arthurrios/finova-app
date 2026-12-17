@@ -266,5 +266,9 @@ object DeterministicIdentity {
     fun budget(accountId: String, sharedGroupId: String, month: java.time.YearMonth): String =
         v5("budget|$accountId|$sharedGroupId|${monthKey(month)}")
 
+    /** One wallet-currency budget per (account, currency, month); in a group the account is "group:<id>". */
+    fun currencyBudget(accountId: String, currency: String, month: java.time.YearMonth): String =
+        v5("currencybudget|$accountId|$currency|${monthKey(month)}")
+
     fun sha256(data: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
 }

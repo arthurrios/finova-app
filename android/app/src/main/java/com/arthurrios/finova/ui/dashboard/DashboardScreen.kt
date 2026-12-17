@@ -121,6 +121,9 @@ fun DashboardScreen(
     showAddButton: Boolean = true,
     /** The account chip in the header (2.0). */
     accountChip: @Composable () -> Unit = {},
+    /** Family groups: the active space's name, and the switcher it opens. */
+    spaceTitle: String? = null,
+    onSpaceTitle: (() -> Unit)? = null,
     /** Set while a wallet is chosen in the chip: draws that wallet's month in place of the card and list. */
     /** A wallet's month; the flag and the flip are the card's budget side, shared with the main account. */
     walletPage: (@Composable (YearMonth, Boolean, () -> Unit) -> Unit)? = null,
@@ -193,6 +196,8 @@ fun DashboardScreen(
                 onNotifications = onOpenNotifications,
                 avatar = avatar,
                 accountChip = accountChip,
+                spaceTitle = spaceTitle,
+                onSpaceTitle = onSpaceTitle,
             )
             if (state.months.isNotEmpty()) {
                 Spacer(Modifier.height(Spacing.S3))

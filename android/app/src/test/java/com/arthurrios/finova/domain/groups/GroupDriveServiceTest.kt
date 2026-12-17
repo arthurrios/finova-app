@@ -1,0 +1,475 @@
+package com.arthurrios.finova.domain.groups
+
+import com.arthurrios.finova.domain.sync.DriveSyncException
+import com.arthurrios.finova.domain.sync.MemoryDriveSeqStore
+import com.arthurrios.finova.domain.sync.SyncRowKey
+import com.arthurrios.finova.domain.sync.SyncValue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.UUID
+
+/**
+ * Family groups on Google Drive, service level (twins of the iOS `GroupDriveTests` service tests):
+ * create, invite, join, sync both ways, the guard, View only, removal with a key change, leave,
+ * delete, account deletion. One fake Drive is shared by three phones.
+ */
+class GroupDriveServiceTest {
+    private class SpyRelay : GroupWakeRelaying {
+        val calls = mutableListOf<String>()
+        override fun createGroup(groupId: String, joinHash: String) { calls += "create $groupId $joinHash" }
+        override fun joinGroup(groupId: String, joinSecret: String) { calls += "join $groupId $joinSecret" }
+        override fun leaveGroup(groupId: String) { calls += "leave $groupId" }
+        override fun removeMember(groupId: String, uid: String) { calls += "remove $groupId $uid" }
+        override fun rotateJoinSecret(groupId: String, joinHash: String) { calls += "rotate $groupId" }
+        override fun deleteGroup(groupId: String) { calls += "delete $groupId" }
+        override fun groupChanged(groupId: String) { calls += "changed $groupId" }
+    }
+
+    private class SpySender : GroupNoticeSending {
+        data class Sent(val groupId: String, val notices: List<GroupActivityNotice>, val rows: Set<SyncRowKey>, val key: ByteArray, val tokens: List<String>)
+        val sent = mutableListOf<Sent>()
+        val registered = mutableListOf<String>()
+        val addresses = mutableListOf<Pair<GroupNoticeAddress, List<String>>>()
+        override fun sendAddress(groupId: String, address: GroupNoticeAddress, noticeKey: ByteArray, tokens: List<String>) {
+            addresses += address to tokens
+        }
+        override fun send(groupId: String, notices: List<GroupActivityNotice>, rows: Set<SyncRowKey>, noticeKey: ByteArray, tokens: List<String>) {
+            sent += Sent(groupId, notices, rows, noticeKey, tokens)
+        }
+        override fun registerOwner(groupId: String, noticeKey: ByteArray) { registered += groupId }
+        override fun retryPendingDeletes() {}
+        override fun deleteOwner(groupId: String) {}
+    }
+
+    private inner class Phone(device: String, val account: String, val google: FakeDriveUser) {
+        val noticeSpy = SpySender()
+        val deviceKeys = MemoryGroupDeviceKeys()
+        val local = MemoryGroupLocalSpace(device, account)
+        val keys = MemoryGroupKeyStore()
+        val relay = SpyRelay()
+        val backups = mutableListOf<String>()
+        val noticeDeletes = mutableListOf<String>()
+        private val seqs = mutableMapOf<String, MemoryDriveSeqStore>()
+        var canOwn = true
+        var pushToken: String? = "token-of-${device}-0000000000"
+        var alertsOn = true
+        val runner = GroupDriveRunner(
+            local, { google }, keys, { target, _ -> seqs.getOrPut(target.groupId) { MemoryDriveSeqStore() } },
+            backup = { backups += it; true },
+        )
+        val service = GroupDriveService(
+            local, { google }, keys, runGroup = runner::run, backup = { backups += it; true },
+            canOwnGroups = { canOwn }, relay = relay, notices = { noticeDeletes += it },
+        )
+
+        init {
+            runner.onMembersChanged = { groupId, account -> service.applyFolderPermissions(groupId, account) }
+            runner.onSent = relay::groupChanged
+            runner.notices = GroupNoticeRun(local, { pushToken }, { _, _ -> alertsOn }, sender = noticeSpy, deviceKeys = deviceKeys)
+        }
+
+        fun sync(groupId: String) = runner.run(local.zone(groupId, account)!!, account)
+
+        fun addTransaction(title: String, group: String): String {
+            val uuid = UUID.randomUUID().toString()
+            local.write(group, SyncRowKey("transactions", uuid), mapOf("title" to SyncValue.Text(title), GroupWire.CREATED_BY to SyncValue.Text(account)))
+            return uuid
+        }
+
+        fun title(group: String, uuid: String): String? =
+            (local.rows(group, "transactions")[uuid]?.values?.get("title") as? SyncValue.Text)?.value
+
+        fun groupRows(group: String) = local.stores[group]?.rows?.size ?: 0
+    }
+
+    private val drive = FakeSharedDrive().apply {
+        emails += mapOf("ana@gmail.com" to "g-ana", "bruno@gmail.com" to "g-bruno", "carla@gmail.com" to "g-carla")
+    }
+    private val ana = Phone("0000000a", "uid-ana", FakeDriveUser(drive, "g-ana"))
+    private val bruno = Phone("0000000b", "uid-bruno", FakeDriveUser(drive, "g-bruno"))
+    private val carla = Phone("0000000c", "uid-carla", FakeDriveUser(drive, "g-carla"))
+
+    /** Ana makes "Casa" on Drive with one transaction; the members join by invite. */
+    private fun casaWithMembers(vararg members: Phone): Pair<FamilyGroup, String> {
+        val group = ana.service.createGroup("Casa", "BRL", ana.account, "Ana")
+        val groceries = ana.addTransaction("Groceries", group.id)
+        ana.sync(group.id)
+        for (phone in members) {
+            val email = "${phone.google.me.removePrefix("g-")}@gmail.com"
+            val invite = ana.service.invite(group.id, email, ana.account)
+            val link = DriveGroupInvite.parse(invite.url)!!
+            phone.service.join(link, phone.account, email.substringBefore("@").replaceFirstChar(Char::uppercase))
+        }
+        ana.sync(group.id)
+        return group to groceries
+    }
+
+    private fun folderOf(phone: Phone, groupId: String) = phone.local.zone(groupId, phone.account)!!.driveFolderId!!
+
+    // Create, join, sync
+
+    @Test fun createJoinAndSyncBothWaysWithSealedFiles() {
+        val (group, groceries) = casaWithMembers(bruno)
+
+        assertEquals("Groceries", bruno.title(group.id, groceries))
+        val seen = bruno.local.load(group.id)!!
+        assertEquals(ana.account, seen.ownerUid)
+        assertEquals("Casa", seen.name)
+        assertEquals("g-bruno", seen.activeMember(bruno.account)?.cloudId)
+        assertTrue(bruno.local.isHydrated(group.id, bruno.account))
+        assertEquals(setOf("0000000b"), ana.local.load(group.id)?.activeMember(bruno.account)?.deviceIds)
+        assertEquals(GroupZoneTarget.drive(group.id, folderOf(ana, group.id), "g-ana"), bruno.local.zone(group.id, bruno.account))
+        assertTrue(ana.local.zone(group.id, ana.account)!!.ownedHere)
+
+        val rent = bruno.addTransaction("Rent", group.id)
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        assertEquals("Rent", ana.title(group.id, rent))
+
+        for (stored in drive.files.values.filter { it.file.appProperties?.get("kind") == "changes" }) {
+            assertNotNull(GroupDriveCrypto.epoch(stored.data))
+            val text = String(stored.data, Charsets.ISO_8859_1)
+            assertFalse(text.contains("Groceries") || text.contains("Rent"))
+        }
+        val key = ana.keys.load(group.id)!!.currentKey!!
+        val secret = GroupDriveCrypto.joinSecret(key)
+        assertTrue(ana.relay.calls.contains("create ${group.id} ${GroupDriveCrypto.joinHash(secret)}"))
+        assertTrue(bruno.relay.calls.contains("join ${group.id} $secret"))
+        assertTrue(bruno.relay.calls.contains("changed ${group.id}"))
+    }
+
+    @Test fun onlyAPlanThatOwnsGroupsCanCreate() {
+        ana.canOwn = false
+        assertTrue(runCatching { ana.service.createGroup("Casa", "BRL", ana.account, "Ana") }.exceptionOrNull() is GroupServiceException.CannotOwnGroups)
+        assertTrue(drive.folders.isEmpty())
+    }
+
+    @Test fun joinNeedsFolderAccessAndTheRealOwner() {
+        val group = ana.service.createGroup("Casa", "BRL", ana.account, "Ana")
+        val link = ana.service.inviteLink(group.id, ana.account)
+        assertTrue(runCatching { bruno.service.join(link, bruno.account, "Bruno") }.exceptionOrNull() is DriveGroupException.FolderNotReachable)
+        ana.service.invite(group.id, "bruno@gmail.com", ana.account)
+        val forged = link.copy(ownerCloudId = "g-mallory")
+        assertTrue(runCatching { bruno.service.join(forged, bruno.account, "Bruno") }.exceptionOrNull() is DriveGroupException.WrongOwner)
+        assertNull(bruno.local.zone(group.id, bruno.account))
+    }
+
+    @Test fun aRefusedEditIsDroppedAndTheOwnerPutsItBack() {
+        val (group, groceries) = casaWithMembers(bruno)
+        // Bruno (Member default: edit own only) edits Ana's row.
+        bruno.local.write(group.id, SyncRowKey("transactions", groceries), mapOf("title" to SyncValue.Text("Hacked")))
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        assertEquals("Groceries", ana.title(group.id, groceries))
+        bruno.sync(group.id)
+        assertEquals("every phone ends with the allowed value", "Groceries", bruno.title(group.id, groceries))
+    }
+
+    @Test fun groupRowsNotSavedByTheFolderOwnerAreRefused() {
+        val group = ana.service.createGroup("Casa", "BRL", ana.account, "Ana")
+        val folder = folderOf(ana, group.id)
+        ana.service.invite(group.id, "bruno@gmail.com", ana.account)
+        ana.service.invite(group.id, "carla@gmail.com", ana.account)
+        // Bruno (writer) writes a fake history: a "groups" row that names him the owner, sealed with the right key.
+        val fakeOwner = FamilyGroup(id = group.id, name = "Mine", ownerUid = bruno.account, ownerName = "Bruno")
+        val faker = MemoryGroupLocalSpace("0000000b", bruno.account)
+        faker.save(fakeOwner.copy(members = listOf(fakeOwner.members[0].copy(deviceIds = setOf("0000000b")))), bruno.account)
+        val changes = faker.syncStore(group.id, bruno.account).dirtyChanges()
+        val key = ana.keys.load(group.id)!!
+        val sealed = SealedDriveFolder(bruno.google.files(folder), group.id) { key }
+        com.arthurrios.finova.domain.sync.DriveSyncCloud(sealed, DriveGroupCloud.space(group.id), "0000000b", seqStore = MemoryDriveSeqStore())
+            .push(changes, "0000000b")
+
+        carla.service.join(ana.service.inviteLink(group.id, ana.account), carla.account, "Carla")
+        val seen = carla.local.load(group.id)!!
+        assertEquals("Casa", seen.name)
+        assertEquals(ana.account, seen.ownerUid)
+        assertNull("Bruno's fake rows came from a phone of no member", seen.activeMember(bruno.account))
+    }
+
+    // Permissions, removal, key change
+
+    @Test fun viewOnlyIsReaderAndRemovalTakesAccessAndChangesTheKey() {
+        val (group, _) = casaWithMembers(bruno, carla)
+        val folder = folderOf(ana, group.id)
+        bruno.sync(group.id)
+        carla.sync(group.id)
+
+        ana.service.updatePermissions(group.id, carla.account, GroupPermissions.viewOnly, ana.account)
+        assertEquals("View only is enforced by Google too", "reader", drive.role("g-carla", folder))
+        carla.sync(group.id)
+        assertTrue(carla.local.load(group.id)!!.activeMember(carla.account)!!.isViewOnly)
+
+        ana.service.removeMember(group.id, bruno.account, ana.account)
+        assertNull(drive.role("g-bruno", folder))
+        assertEquals("the key changed after a removal", 1, ana.keys.load(group.id)?.current)
+        assertTrue(ana.relay.calls.contains("remove ${group.id} ${bruno.account}"))
+        assertTrue(ana.relay.calls.contains("rotate ${group.id}"))
+
+        val after = ana.addTransaction("After removal", group.id)
+        ana.sync(group.id)
+        carla.sync(group.id)
+        assertEquals("Carla read the new key from the key file", "After removal", carla.title(group.id, after))
+        assertEquals(1, carla.keys.load(group.id)?.current)
+
+        // Bruno's phone: Google says the folder is gone for him → the group leaves his phone only.
+        assertTrue(bruno.groupRows(group.id) > 0)
+        bruno.sync(group.id)
+        assertEquals(0, bruno.groupRows(group.id))
+        assertNull(bruno.local.zone(group.id, bruno.account))
+        assertTrue("a backup first", bruno.backups.contains("pre-group-gone"))
+        assertTrue("nothing deleted for the others", ana.groupRows(group.id) > 0)
+    }
+
+    @Test fun aMemberWithoutTheSwitchCanNotChangePermissions() {
+        val (group, _) = casaWithMembers(bruno, carla)
+        bruno.sync(group.id)
+        val refused = runCatching { bruno.service.updatePermissions(group.id, carla.account, GroupPermissions.viewOnly, bruno.account) }
+        assertTrue(refused.exceptionOrNull() is GroupServiceException.NotAllowed)
+        assertTrue(runCatching { bruno.service.applyFolderPermissions(group.id, bruno.account) }.exceptionOrNull() is GroupServiceException.NotAllowed)
+    }
+
+    @Test fun aLateJoinerReadsOlderFilesWithTheNewestKey() {
+        val (group, groceries) = casaWithMembers(bruno)
+        ana.service.removeMember(group.id, bruno.account, ana.account)
+        val invite = ana.service.invite(group.id, "carla@gmail.com", ana.account)
+        assertEquals(1, invite.epoch)
+        carla.service.join(invite, carla.account, "Carla")
+        assertEquals("an epoch-0 file, opened with the history", "Groceries", carla.title(group.id, groceries))
+    }
+
+    // Safety
+
+    @Test fun aNetworkErrorNeverRemovesTheGroup() {
+        val (group, groceries) = casaWithMembers(bruno)
+        drive.offline = true
+        assertTrue(runCatching { bruno.sync(group.id) }.exceptionOrNull() is DriveSyncException)
+        drive.offline = false
+        assertEquals("Groceries", bruno.title(group.id, groceries))
+        assertNotNull(bruno.local.zone(group.id, bruno.account))
+    }
+
+    @Test fun leaveGivesUpAccessAndRemovesOnlyThisPhonesCopy() {
+        val (group, groceries) = casaWithMembers(bruno)
+        val folder = folderOf(ana, group.id)
+        bruno.service.leave(group.id, bruno.account)
+        assertNull(drive.role("g-bruno", folder))
+        assertEquals(0, bruno.groupRows(group.id))
+        assertNull(bruno.keys.load(group.id))
+        assertTrue(bruno.backups.contains("pre-group-leave"))
+        assertTrue(bruno.relay.calls.contains("leave ${group.id}"))
+        ana.sync(group.id)
+        assertEquals("Groceries", ana.title(group.id, groceries))
+        assertEquals(true, ana.local.load(group.id)?.members?.first { it.uid == bruno.account }?.isRemoved)
+    }
+
+    @Test fun theOwnerCanNotLeave() {
+        val (group, _) = casaWithMembers(bruno)
+        assertTrue(runCatching { ana.service.leave(group.id, ana.account) }.exceptionOrNull() is GroupServiceException.NotAllowed)
+        assertNotNull(ana.local.zone(group.id, ana.account))
+    }
+
+    @Test fun deleteTrashesTheFolderAndMembersRemoveTheirCopy() {
+        val (group, _) = casaWithMembers(bruno)
+        val folder = folderOf(ana, group.id)
+        assertTrue("owner only", runCatching { bruno.service.deleteGroup(group.id, bruno.account) }.isFailure)
+        assertFalse(drive.folders.getValue(folder).trashed)
+        ana.service.deleteGroup(group.id, ana.account)
+        assertTrue(drive.folders.getValue(folder).trashed)
+        assertEquals(0, ana.groupRows(group.id))
+        assertTrue(ana.backups.contains("pre-group-delete"))
+        bruno.sync(group.id)
+        assertEquals(0, bruno.groupRows(group.id))
+        assertTrue(ana.relay.calls.contains("delete ${group.id}"))
+        assertEquals(listOf(group.id), ana.noticeDeletes)
+        assertEquals("only the owner's phone", emptyList<String>(), bruno.noticeDeletes)
+    }
+
+    @Test fun aSecondPhoneOfTheOwnerFindsTheGroupWithItsKey() {
+        val (group, groceries) = casaWithMembers()
+        val pad = Phone("0000000d", ana.account, FakeDriveUser(drive, "g-ana"))
+        assertTrue("no key: the group waits for the invite link", pad.service.adoptListedFolders(ana.account).isEmpty())
+        pad.keys.save(ana.keys.load(group.id)!!, group.id)
+        val adopted = pad.service.adoptListedFolders(ana.account).single()
+        assertTrue(adopted.ownedHere)
+        pad.sync(group.id)
+        assertEquals("Groceries", pad.title(group.id, groceries))
+        pad.sync(group.id)
+        ana.sync(group.id)
+        assertEquals("the pad added itself to Ana's row", setOf("0000000a", "0000000d"), ana.local.load(group.id)?.activeMember(ana.account)?.deviceIds)
+    }
+
+    @Test fun accountDeletionLeavesAJoinedGroupAsAFormerMember() {
+        val (group, _) = casaWithMembers(bruno)
+        val folder = folderOf(ana, group.id)
+        val exit = GroupExit(group.id, bruno.local.zone(group.id, bruno.account)!!, deletes = false, cloudUser = bruno.service.cloudUser())
+        bruno.service.finish(exit, bruno.account)
+        assertNull(drive.role("g-bruno", folder))
+        assertEquals(0, bruno.groupRows(group.id))
+        ana.sync(group.id)
+        val former = ana.local.load(group.id)!!.members.first { it.uid == bruno.account }
+        assertTrue(former.isRemoved)
+        assertEquals(GroupMember.FORMER_MEMBER_KEY, former.name)
+    }
+
+    @Test fun accountDeletionTrashesAnOwnedGroupAndRefusesAnotherGoogleAccount() {
+        val (group, _) = casaWithMembers(bruno)
+        val folder = folderOf(ana, group.id)
+        val target = ana.local.zone(group.id, ana.account)!!
+        val wrong = GroupExit(group.id, target, deletes = true, cloudUser = "g-someone")
+        assertTrue(runCatching { ana.service.finish(wrong, ana.account) }.exceptionOrNull() is GroupServiceException.OtherCloudAccount)
+        assertFalse(drive.folders.getValue(folder).trashed)
+        ana.service.finish(GroupExit(group.id, target, deletes = true, cloudUser = "g-ana"), ana.account)
+        assertTrue(drive.folders.getValue(folder).trashed)
+        assertEquals(0, ana.groupRows(group.id))
+        assertTrue(ana.relay.calls.contains("delete ${group.id}"))
+    }
+
+    // Notices (plan step 7a)
+
+    private fun tokens(phone: Phone, group: String, uid: String) =
+        GroupNoticeData.decodeTokens(phone.local.memberText(group, uid, GroupWire.PUSH_TOKENS))
+
+    @Test fun eachPhonesPushAddressReachesTheOthersAndTheOwnerMakesTheNoticeKey() {
+        val (group, _) = casaWithMembers(bruno)
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        val key = GroupNoticeData(ana.local).noticeKey(group.id)
+        assertNotNull("the owner's phone made the notice key", key)
+        assertTrue(key!!.contentEquals(GroupNoticeData(bruno.local).noticeKey(group.id)!!))
+        assertEquals(mapOf("0000000b" to "token-of-0000000b-0000000000"), tokens(ana, group.id, bruno.account))
+        assertEquals(mapOf("0000000a" to "token-of-0000000a-0000000000"), tokens(bruno, group.id, ana.account))
+        assertEquals(listOf("token-of-0000000b-0000000000"), GroupNoticeData(ana.local).otherMembersTokens(group.id, ana.account))
+    }
+
+    @Test fun theSwitchOffTakesThePhonesAddressOutAndAViewOnlyPhoneWritesNothing() {
+        val (group, _) = casaWithMembers(bruno, carla)
+        bruno.sync(group.id)
+        carla.sync(group.id)
+        ana.sync(group.id)
+        bruno.alertsOn = false
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        assertEquals(emptyMap<String, String>(), tokens(ana, group.id, bruno.account))
+
+        ana.service.updatePermissions(group.id, carla.account, GroupPermissions.viewOnly, ana.account)
+        carla.sync(group.id)
+        carla.pushToken = "token-new-carla-0000000000"
+        carla.sync(group.id)
+        ana.sync(group.id)
+        assertEquals("a reader can write no file: the old address stays", mapOf("0000000c" to "token-of-0000000c-0000000000"),
+            tokens(ana, group.id, carla.account))
+    }
+
+    // Sending (plan step 7d)
+
+    @Test fun theFifthChangeSendsOneAlertNotFive() {
+        val (group, groceries) = casaWithMembers(bruno)
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        bruno.sync(group.id)
+        ana.noticeSpy.sent.clear()
+        for (number in 1..5) {
+            ana.local.write(group.id, SyncRowKey("transactions", groceries), mapOf("title" to SyncValue.Text("Groceries $number")))
+            ana.sync(group.id)
+            assertEquals("change $number", number, ana.noticeSpy.sent.size)
+            assertEquals("one call to the relay, change $number", 1, ana.noticeSpy.sent.last().notices.size)
+        }
+        ana.sync(group.id)
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        assertEquals("nothing new, nothing told", 5, ana.noticeSpy.sent.size)
+    }
+
+    @Test fun anAlertGoesToTheOtherMembersPhonesWithTheRealText() {
+        val (group, _) = casaWithMembers(bruno)
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        bruno.sync(group.id)
+        ana.noticeSpy.sent.clear()
+        bruno.noticeSpy.sent.clear()
+        val pharmacy = bruno.addTransaction("Pharmacy", group.id)
+        bruno.sync(group.id)
+        val sent = bruno.noticeSpy.sent.single()
+        assertEquals("never the maker's own phones", listOf("token-of-0000000a-0000000000"), sent.tokens)
+        assertTrue(sent.key.contentEquals(GroupNoticeData(bruno.local).noticeKey(group.id)!!))
+        assertEquals(setOf(SyncRowKey("transactions", pharmacy)), sent.rows)
+        val content = GroupNoticeOutgoing.contents(group.id, sent.notices, sent.rows).first()
+        val opened = GroupNoticeBox.open(GroupNoticeBox.seal(content, sent.key), sent.key)
+        assertTrue("real text: ${opened.b}", opened.b.contains("Pharmacy"))
+        assertTrue("the owner's phone keeps the group on the relay", ana.noticeSpy.registered.contains(group.id))
+        assertTrue("a member never registers", bruno.noticeSpy.registered.isEmpty())
+        // Ana's own pull of Bruno's change tells nobody.
+        ana.sync(group.id)
+        assertTrue(ana.noticeSpy.sent.isEmpty())
+    }
+
+    // View only addresses (plan step 7e)
+
+    @Test fun aViewOnlyPhoneSendsASignedAddressThatTheOwnerWrites() {
+        val (group, _) = casaWithMembers(bruno, carla)
+        carla.sync(group.id)
+        ana.sync(group.id)
+        bruno.sync(group.id)
+        val carlaKey = GroupNoticeData(ana.local).deviceKeys(group.id, carla.account)["0000000c"]
+        assertEquals("written while Carla could write", carla.deviceKeys.signer(group.id, carla.account).publicKeyText, carlaKey)
+
+        ana.service.updatePermissions(group.id, carla.account, GroupPermissions.viewOnly, ana.account)
+        carla.sync(group.id)
+        carla.pushToken = "token-new-carla-0000000000"
+        carla.sync(group.id)
+        val (address, tokens) = carla.noticeSpy.addresses.single()
+        assertEquals("to the owner's phones only", listOf("token-of-0000000a-0000000000"), tokens)
+        carla.sync(group.id)
+        assertEquals("not again before 6 hours", 1, carla.noticeSpy.addresses.size)
+
+        val box = com.arthurrios.finova.data.groups.GroupNoticeSender.addressBox(group.id, address, GroupNoticeData(carla.local).noticeKey(group.id)!!)
+        assertEquals(GroupNoticeData.AddressOutcome.Written(group.id),
+            GroupNoticeData(ana.local).acceptAddress(box, ana.account, System.currentTimeMillis() / 1000))
+        ana.sync(group.id)
+        bruno.sync(group.id)
+        assertEquals(mapOf("0000000c" to "token-new-carla-0000000000"), tokens(bruno, group.id, carla.account))
+        assertTrue("Bruno's alerts now reach Carla's new address",
+            GroupNoticeData(bruno.local).otherMembersTokens(group.id, bruno.account).contains("token-new-carla-0000000000"))
+    }
+
+    @Test fun anEarlierMemberSeesALaterOneEvenWhenTheOwnersFileComesFirst() {
+        // Bruno reads Ana's endorsement of Carla's phone (device "0000000a" sorts first) before
+        // Carla's own join file, in one pull.
+        val (group, _) = casaWithMembers(bruno, carla)
+        bruno.sync(group.id)
+        val seen = bruno.local.load(group.id)!!.activeMember(carla.account)
+        assertNotNull("Bruno sees Carla", seen)
+        assertEquals(setOf("0000000c"), seen!!.deviceIds)
+        assertEquals("g-carla", seen.cloudId)
+        val rent = carla.addTransaction("Rent", group.id)
+        carla.sync(group.id)
+        bruno.sync(group.id)
+        assertEquals("and accepts her changes", "Rent", bruno.title(group.id, rent))
+    }
+
+    @Test fun theOwnerRenamesTheGroupAndAMemberCanNot() {
+        val (group, _) = casaWithMembers(bruno)
+        ana.service.rename(group.id, "  Casa da praia  ", ana.account)
+        bruno.sync(group.id)
+        assertEquals("Casa da praia", bruno.local.load(group.id)!!.name)
+        val refused = runCatching { bruno.service.rename(group.id, "Mine", bruno.account) }.exceptionOrNull()
+        assertTrue(refused is GroupServiceException.NotAllowed)
+        ana.service.rename(group.id, "x".repeat(60), ana.account)
+        assertEquals(GroupDriveService.MAX_NAME_LENGTH, ana.local.load(group.id)!!.name.length)
+    }
+
+    @Test fun anAccountDeleteDeletesOwnedGroupsAndLeavesJoinedOnes() {
+        val (casa, _) = casaWithMembers(bruno)
+        val exits = ana.service.accountExits(ana.account)
+        assertEquals(listOf(casa.id to true), exits.map { it.groupId to it.deletes })
+        assertEquals(listOf("Casa" to 1), ana.service.ownedGroupsWithOtherMembers(ana.account))
+        val brunoExits = bruno.service.accountExits(bruno.account)
+        assertEquals("Bruno leaves, never deletes", listOf(casa.id to false), brunoExits.map { it.groupId to it.deletes })
+        assertTrue(bruno.service.ownedGroupsWithOtherMembers(bruno.account).isEmpty())
+    }
+}

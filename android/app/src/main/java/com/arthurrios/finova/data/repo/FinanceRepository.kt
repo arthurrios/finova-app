@@ -42,7 +42,10 @@ class FinanceRepository(
     /** The newest saved rate of a currency into the app currency, for new months of a foreign income. */
     private val fxLatestMicros: (String) -> Long? = { null },
     private val appCurrency: () -> String = { "BRL" },
+    /** The space this repository reads and writes (personal unless a screen gives the active group). */
+    val space: com.arthurrios.finova.data.db.DataSpace = com.arthurrios.finova.data.db.DataSpace.PERSONAL,
 ) {
+    private val g get() = space.groupId
 
     private val identity = SyncIdentity(db)
 
@@ -55,15 +58,15 @@ class FinanceRepository(
      * generating, but it no longer shows or counts.
      */
     val transactions: Flow<List<Transaction>> =
-        combine(db.transactions().observeAll(), exclusions) { rows, excluded ->
+        combine(db.transactions().observeAll(g), exclusions) { rows, excluded ->
             rows.map { it.toDomain() }.filterNot { SeriesExclusion(it.id, it.slot) in excluded }
         }
 
     val statements: Flow<List<CreditCardStatement>> =
-        db.statements().observeAll().map { rows -> rows.map { it.toModel() } }
+        db.statements().observeAll(g).map { rows -> rows.map { it.toModel() } }
 
     /** Every card, deleted ones too: their statements still charge the balance. */
-    val allCards: Flow<List<CreditCard>> = db.creditCards().observeAll().map { rows -> rows.map { it.toModel() } }
+    val allCards: Flow<List<CreditCard>> = db.creditCards().observeAll(g).map { rows -> rows.map { it.toModel() } }
 
     /**
      * What the ledger and the dashboard list read: the stored rows plus one synthetic row per card
@@ -73,22 +76,22 @@ class FinanceRepository(
         rows + StatementBook.statementRows(cards, stmts, rows)
     }
 
-    val budgets: Flow<List<Budget>> = db.budgets().observeAll().map { rows -> rows.map { it.toDomain() } }
+    val budgets: Flow<List<Budget>> = db.budgets().observeAll(g).map { rows -> rows.map { it.toDomain() } }
 
     /**
      * The starting balance every running balance begins from. When the balance starts at a fixed
      * month (a start synced from an iPhone, iOS `BalanceHistoryStart`), the rows before it do not
      * count: their net is taken out here, so every balance in the app follows the same rule.
      */
-    val balanceOffset: Flow<Long> = combine(db.userSettings().observe(), ledgerRows) { settings, rows ->
+    val balanceOffset: Flow<Long> = if (space.isGroup) kotlinx.coroutines.flow.flowOf(0L) else combine(db.userSettings().observe(), ledgerRows) { settings, rows ->
         (settings?.balanceOffset ?: 0) - LedgerCalculator.netBefore(rows, settings?.balanceHistoryStart?.let(::yearMonth))
     }
 
     suspend fun add(transaction: Transaction): Long = db.withTransaction {
-        db.transactions().insert(transaction.toEntity()).also { settleCardRows() }
+        db.transactions().insert(transaction.toEntity(), space).also { settleCardRows() }
     }
 
-    suspend fun addAll(transactions: List<Transaction>): List<Long> = db.transactions().insertAll(transactions.map { it.toEntity() })
+    suspend fun addAll(transactions: List<Transaction>): List<Long> = db.transactions().insertAll(transactions.map { it.toEntity() }, space)
 
     /** The weekend rule new statements' due dates follow. */
     fun statementRule(): BusinessDayRule = defaultRule()
@@ -109,7 +112,7 @@ class FinanceRepository(
     private suspend fun deleteImportedActed(ids: List<Long>) {
         if (ids.isEmpty()) return
         val wanted = ids.toSet()
-        val rows = db.transactions().getAll().map { it.toDomain() }.filter { it.id in wanted }
+        val rows = db.transactions().getAll(g).map { it.toDomain() }.filter { it.id in wanted }
         val (plain, linked) = rows.partition {
             it.creditCardId == null && it.statementId == null && it.parentTransactionId == null && !it.isRecurring && !it.hasInstallments
         }
@@ -117,7 +120,7 @@ class FinanceRepository(
             // Nothing points at a plain row, so nothing needs releasing first.
             if (plain.isNotEmpty()) {
                 releaseWalletLinks(plain)
-                db.transactions().deleteByIds(plain.map { it.id })
+                db.transactions().deleteByIds(plain.map { it.id }, space)
             }
         }
         linked.forEach { delete(it.id, SeriesDeleteOption.ThisOnly) }
@@ -125,20 +128,26 @@ class FinanceRepository(
 
     /**
      * Rows about to be deleted: a wallet transfer's main leg takes its wallet leg with it (deleting
-     * either leg deletes both), and a split income's parts stay as plain transfers (iOS `deleteBatch`).
+     * either leg deletes both). A deleted split income's parts were added to the delete by the caller
+     * ([SplitDelete]); parts the user chose to keep were unlinked before.
      * Call inside the delete's DB transaction.
      */
+    /** Main-ledger legs of the split parts of [incomeIds] (live parts only). */
+    private suspend fun splitPartLegIds(incomeIds: Collection<Long>, rows: List<Transaction>): Set<Long> =
+        if (incomeIds.isEmpty()) emptySet()
+        else SplitDelete.partLegIds(incomeIds.toSet(), db.wallets().entries(g).map { SplitDelete.Part(it.splitOfTransactionId, it.transferUuid, it.isDeleted) }, rows)
+
     private suspend fun releaseWalletLinks(rows: List<Transaction>) {
         val transfers = rows.mapNotNull { it.walletTransferUuid }
-        if (transfers.isNotEmpty()) db.wallets().deleteTransferEntries(transfers)
-        db.wallets().releaseSplits(rows.map { it.id })
+        if (transfers.isNotEmpty()) db.wallets().deleteTransferEntries(transfers, g)
+        db.wallets().releaseSplits(rows.map { it.id }, g)
     }
 
     /** A recurring series: the parent, linked to itself, and the months ahead. */
     suspend fun addRecurring(draft: TransactionDraft, today: LocalDate = LocalDate.now()): Long {
         val id = db.withTransaction {
-            val id = db.transactions().insert(SeriesRules.recurringParent(draft).toEntity())
-            db.transactions().setParent(id, id)
+            val id = db.transactions().insert(SeriesRules.recurringParent(draft).toEntity(), space)
+            db.transactions().setParent(id, id, space)
             settleCardRows()
             id
         }
@@ -149,11 +158,11 @@ class FinanceRepository(
     /** An installment purchase: the hidden parent and every installment, created together. */
     suspend fun addInstallments(draft: TransactionDraft, count: Int): Long = db.withTransaction {
         val (parent, children) = SeriesRules.installmentSeries(draft, count)
-        val parentId = db.transactions().insert(parent.toEntity())
-        val card = draft.creditCardId?.let { db.creditCards().getById(it)?.toModel() }
+        val parentId = db.transactions().insert(parent.toEntity(), space)
+        val card = draft.creditCardId?.let { db.creditCards().getById(it, g)?.toModel() }
         val placed = if (card == null) children else chainOnStatements(card, children)
         val linked = placed.map { it.copy(parentTransactionId = parentId) }
-        identity.assignTransactions(db.transactions().insertAll(linked.map { it.toEntity() }), linked)
+        identity.assignTransactions(db.transactions().insertAll(linked.map { it.toEntity() }, space), linked)
         settleCardRows()
         parentId
     }
@@ -164,7 +173,7 @@ class FinanceRepository(
      * so it takes the due date and counts in that month; its slot stays on the picked month.
      */
     private suspend fun chainOnStatements(card: CreditCard, children: List<Transaction>): List<Transaction> {
-        val known = db.statements().forCard(card.id).map { it.toModel() }.toMutableList()
+        val known = db.statements().forCard(card.id, g).map { it.toModel() }.toMutableList()
         var previous: CreditCardStatement? = null
         return children.sortedBy { it.installmentNumber }.map { child ->
             val wanted = previous?.let { StatementBook.next(known, card, it, defaultRule()) }
@@ -182,7 +191,7 @@ class FinanceRepository(
     /** Inserts [statement] if it is new, and remembers it for the next lookup. */
     private suspend fun stored(statement: CreditCardStatement, known: MutableList<CreditCardStatement>): CreditCardStatement {
         if (statement.id != 0L) return statement
-        val id = db.statements().insert(statement.toEntity())
+        val id = db.statements().insert(statement.toEntity(), space)
         return statement.copy(id = id).also { known += it }
     }
 
@@ -192,44 +201,56 @@ class FinanceRepository(
      * statement's cached total up to date and removes statements nothing points at any more.
      * Runs inside the caller's database transaction after every change that touches card rows.
      */
+    /**
+     * Passes the user did not tap (statement repairs). In a family group they run only after the
+     * group's first full pull, and only for the owner or a member with the "delete all" switch of
+     * every kind they touch (iOS `GroupWriteGate.mayRunAutomaticPass`); elsewhere they wait for a
+     * phone that may run them.
+     */
+    private fun mayRunPass(vararg kinds: com.arthurrios.finova.domain.groups.GroupDataKind): Boolean =
+        !space.isGroup || kinds.all { space.allows(com.arthurrios.finova.domain.groups.GroupAction.AutomaticPass(it)) }
+
     private suspend fun settleCardRows() {
+        if (!mayRunPass(com.arthurrios.finova.domain.groups.GroupDataKind.CARDS, com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS)) return
         val dao = db.transactions()
-        val orphans = dao.getAll().filter { it.creditCardId != null && it.statementId == null }
+        val orphans = dao.getAll(g).filter { it.creditCardId != null && it.statementId == null }
         if (orphans.isNotEmpty()) {
-            val cards = db.creditCards().getAll().associateBy { it.id }
-            val known = db.statements().getAll().map { it.toModel() }.toMutableList()
+            val cards = db.creditCards().getAll(g).associateBy { it.id }
+            val known = db.statements().getAll(g).map { it.toModel() }.toMutableList()
             val routed = orphans.mapNotNull { row ->
                 val card = cards[row.creditCardId]?.toModel() ?: return@mapNotNull null
                 val statement = stored(StatementBook.route(known, card, row.unadjustedDate ?: row.date, defaultRule()), known)
                 row.copy(statementId = statement.id)
             }
-            dao.updateAll(routed)
+            dao.updateAll(routed, space)
         }
-        val rows = dao.getAll().map { it.toDomain() }
-        for (statement in db.statements().getAll()) {
+        val rows = dao.getAll(g).map { it.toDomain() }
+        for (statement in db.statements().getAll(g)) {
             if (StatementBook.members(statement.id, rows).isEmpty()) {
-                db.statements().delete(statement.id)
+                db.statements().delete(statement.id, space)
             } else {
                 val total = StatementBook.total(statement.id, rows)
                 if (total != statement.totalAmount) {
-                    db.statements().update(statement.copy(totalAmount = total, updatedAt = System.currentTimeMillis()))
+                    db.statements().update(statement.copy(totalAmount = total, updatedAt = System.currentTimeMillis()), space)
                 }
             }
         }
     }
 
     /** Fills in recurring months missing from the horizon. iOS runs this after every dashboard load. */
-    suspend fun materializeRecurring(today: LocalDate = LocalDate.now()): Int = db.withTransaction {
-        val rows = db.transactions().getAll().map { it.toDomain() }
+    suspend fun materializeRecurring(today: LocalDate = LocalDate.now()): Int = if (space.isGroup && !(space.mayGenerateRows &&
+            space.allows(com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS)))) 0
+    else db.withTransaction {
+        val rows = db.transactions().getAll(g).map { it.toDomain() }
         // A deleted month is a tombstone row now (sync plan step 3d); the stored exclusions still
         // cover the months deleted before, and a series head's own month.
         val excluded = db.recurringExclusions().getAll().map { SeriesExclusion(it.parentId, it.seriesPeriod) }.toSet() +
-            db.transactions().deletedSlots().map { SeriesExclusion(it.parentId, it.slot) }
+            db.transactions().deletedSlots(g).map { SeriesExclusion(it.parentId, it.slot) }
         val missing = SeriesRules.missingOccurrences(rows, excluded, today) { fx ->
             fxLatestMicros(fx.currency)?.let { com.arthurrios.finova.domain.fx.FxConversion.convert(fx, it, appCurrency()) }
         }
         if (missing.isNotEmpty()) {
-            identity.assignTransactions(db.transactions().insertAll(missing.map { it.toEntity() }), missing)
+            identity.assignTransactions(db.transactions().insertAll(missing.map { it.toEntity() }, space), missing)
             settleCardRows()
         }
         missing.size
@@ -237,16 +258,16 @@ class FinanceRepository(
 
     /** Saves an edited one-off. */
     suspend fun update(transaction: Transaction) = db.withTransaction {
-        db.transactions().update(transaction.toEntity())
+        db.transactions().update(transaction.toEntity(), space)
         settleCardRows()
     }
 
     /** Saves an edit to part of a recurring series (and a split, when it made one). */
     suspend fun applyEdit(edit: SeriesEdit, today: LocalDate = LocalDate.now()) {
         db.withTransaction {
-            if (edit.stopRepeating.isNotEmpty()) db.transactions().setRecurring(edit.stopRepeating.toList(), false)
+            if (edit.stopRepeating.isNotEmpty()) db.transactions().setRecurring(edit.stopRepeating.toList(), false, space)
             edit.moveExclusions?.let { db.recurringExclusions().move(it.fromParent, it.toParent, it.fromSlot) }
-            db.transactions().updateAll(edit.updates.map { it.toEntity() })
+            db.transactions().updateAll(edit.updates.map { it.toEntity() }, space)
             settleCardRows()
         }
         // A new head (after a split) or a new day may leave months to fill in.
@@ -258,9 +279,9 @@ class FinanceRepository(
      * `updateAllInstallmentTransactions`: the old rows go and the series is created again.
      */
     suspend fun replaceInstallments(seriesId: Long, draft: TransactionDraft, count: Int): Long = db.withTransaction {
-        val rows = db.transactions().getAll().map { it.toDomain() }
+        val rows = db.transactions().getAll(g).map { it.toDomain() }
         val old = rows.filter { it.id == seriesId || it.parentTransactionId == seriesId }.map { it.id }
-        db.transactions().deleteByIds(old)
+        db.transactions().deleteByIds(old, space)
         addInstallments(draft, count)
     }
 
@@ -269,17 +290,22 @@ class FinanceRepository(
 
     // One delete act (`DeleteAct`): a big delete sends a note that lets it through the other devices' brake.
     private suspend fun deleteActed(transactionId: Long, option: SeriesDeleteOption): Unit = db.withTransaction {
-        val rows = db.transactions().getAll().map { it.toDomain() }
+        val rows = db.transactions().getAll(g).map { it.toDomain() }
         val target = rows.firstOrNull { it.id == transactionId } ?: return@withTransaction
         val series = SeriesRules.deletion(target, option, rows)
         // Half of a statement payment never stays behind alone: an orphan debit charges for a
         // payment the invoice no longer shows, an orphan credit discounts an invoice nobody paid.
         val partners = series.deleteIds.flatMap { id -> rows.firstOrNull { it.id == id }?.let { StatementPayments.partners(it, rows) }.orEmpty() }
-        val plan = series.copy(deleteIds = series.deleteIds + partners)
+        // A split income takes its parts with it (iOS `deleteBatch`): a part left behind keeps taking
+        // money out of the main balance as "To <wallet>" for an income that is gone, month after
+        // month for a series (Arthur 2026-12-17). "Delete the income only" unlinks the tapped
+        // month's parts first (`WalletService.releaseSplit`), so those stay.
+        val partLegs = splitPartLegIds(series.deleteIds + partners, rows)
+        val plan = series.copy(deleteIds = series.deleteIds + partners + partLegs)
         val touchedStatements = rows.filter { it.id in plan.deleteIds }.mapNotNull { it.statementId }.toSet()
         if (plan.clearExclusionsFor.isNotEmpty()) db.recurringExclusions().deleteForParents(plan.clearExclusionsFor.toList())
         plan.addExclusions.forEach { db.recurringExclusions().add(RecurringExclusionEntity(it.parentId, it.slot)) }
-        if (plan.stopRepeating.isNotEmpty()) db.transactions().setRecurring(plan.stopRepeating.toList(), false)
+        if (plan.stopRepeating.isNotEmpty()) db.transactions().setRecurring(plan.stopRepeating.toList(), false, space)
         // Deleting an early payment or a cancellation credit puts its installments back: left
         // pointing at a row that is gone, they would drop out of every total with nothing charging.
         val released = rows.filter { it.id !in plan.deleteIds && (it.settledByTransactionId in plan.deleteIds || it.cancelledByTransactionId in plan.deleteIds) }
@@ -289,20 +315,20 @@ class FinanceRepository(
                     cancelledByTransactionId = r.cancelledByTransactionId.takeUnless { it in plan.deleteIds },
                 )
             }
-        if (released.isNotEmpty()) db.transactions().updateAll(released.map { it.toEntity() })
+        if (released.isNotEmpty()) db.transactions().updateAll(released.map { it.toEntity() }, space)
         if (plan.deleteIds.isNotEmpty()) {
             releaseWalletLinks(rows.filter { it.id in plan.deleteIds })
-            db.transactions().deleteByIds(plan.deleteIds.toList())
+            db.transactions().deleteByIds(plan.deleteIds.toList(), space)
         }
         settleCardRows()
         // A statement that owes money again stops reading "paid".
         if (touchedStatements.isNotEmpty()) {
-            val left = db.transactions().getAll().map { it.toDomain() }
-            val statementsLeft = db.statements().getAll().map { it.toModel() }
+            val left = db.transactions().getAll(g).map { it.toDomain() }
+            val statementsLeft = db.statements().getAll(g).map { it.toModel() }
             for (id in touchedStatements) {
-                val statement = db.statements().getById(id) ?: continue
+                val statement = db.statements().getById(id, g) ?: continue
                 if (statement.isPaid && StatementPayments.remaining(id, left, statementsLeft) > 0) {
-                    db.statements().update(statement.copy(isPaid = false, paidDate = null, paidAmount = null, updatedAt = System.currentTimeMillis()))
+                    db.statements().update(statement.copy(isPaid = false, paidDate = null, paidAmount = null, updatedAt = System.currentTimeMillis()), space)
                 }
             }
         }
@@ -315,11 +341,11 @@ class FinanceRepository(
      * `moveTransactionToStatement`).
      */
     suspend fun moveToStatement(rowId: Long, month: java.time.YearMonth) = db.withTransaction {
-        val row = db.transactions().getById(rowId)?.toDomain() ?: return@withTransaction
-        val card = row.creditCardId?.let { db.creditCards().getById(it)?.toModel() } ?: return@withTransaction
-        val known = db.statements().forCard(card.id).map { it.toModel() }.toMutableList()
+        val row = db.transactions().getById(rowId, g)?.toDomain() ?: return@withTransaction
+        val card = row.creditCardId?.let { db.creditCards().getById(it, g)?.toModel() } ?: return@withTransaction
+        val known = db.statements().forCard(card.id, g).map { it.toModel() }.toMutableList()
         val target = stored(StatementBook.route(known, card, CardCycle.routingDate(month), defaultRule()), known)
-        db.transactions().update(row.copy(statementId = target.id, isStatementOverridden = true).toEntity())
+        db.transactions().update(row.copy(statementId = target.id, isStatementOverridden = true).toEntity(), space)
         settleCardRows()
     }
 
@@ -331,20 +357,20 @@ class FinanceRepository(
     suspend fun payInstallmentsEarly(installmentIds: List<Long>, date: LocalDate, toCard: Boolean, title: String): Long =
         db.withTransaction {
             require(installmentIds.isNotEmpty()) { "No installments chosen" }
-            val rows = db.transactions().getAll().map { it.toDomain() }
+            val rows = db.transactions().getAll(g).map { it.toDomain() }
             val chosen = rows.filter { it.id in installmentIds && !it.isSettledEarly }
             require(chosen.size == installmentIds.size) { "An installment is gone or already paid" }
             var debit = Installments.earlyPaymentDebit(chosen.sumOf { it.amount }, date, title)
             if (toCard) {
-                val card = Installments.cardId(chosen.first(), rows)?.let { db.creditCards().getById(it)?.toModel() }
+                val card = Installments.cardId(chosen.first(), rows)?.let { db.creditCards().getById(it, g)?.toModel() }
                 if (card != null) {
-                    val known = db.statements().forCard(card.id).map { it.toModel() }.toMutableList()
+                    val known = db.statements().forCard(card.id, g).map { it.toModel() }.toMutableList()
                     val statement = stored(Installments.nextOpenStatement(known, card, date, defaultRule()), known)
                     debit = debit.copy(creditCardId = card.id, statementId = statement.id)
                 }
             }
-            val debitId = db.transactions().insert(debit.toEntity())
-            db.transactions().updateAll(chosen.map { it.copy(settledByTransactionId = debitId).toEntity() })
+            val debitId = db.transactions().insert(debit.toEntity(), space)
+            db.transactions().updateAll(chosen.map { it.copy(settledByTransactionId = debitId).toEntity() }, space)
             settleCardRows()
             debitId
         }
@@ -356,20 +382,20 @@ class FinanceRepository(
      */
     suspend fun cancelInstallmentPurchase(rowId: Long, title: String, today: LocalDate = LocalDate.now()): Long =
         db.withTransaction {
-            val rows = db.transactions().getAll().map { it.toDomain() }
+            val rows = db.transactions().getAll(g).map { it.toDomain() }
             val row = rows.firstOrNull { it.id == rowId } ?: error("No transaction $rowId")
-            val statements = db.statements().getAll().map { it.toModel() }
+            val statements = db.statements().getAll(g).map { it.toModel() }
             val refundable = Installments.refundable(row, rows, statements, today)
             require(refundable.isNotEmpty()) { "Nothing left to cancel" }
             var credit = Installments.cancellationCredit(refundable.sumOf { it.amount }, today, title)
-            val card = Installments.cardId(row, rows)?.let { db.creditCards().getById(it)?.toModel() }
+            val card = Installments.cardId(row, rows)?.let { db.creditCards().getById(it, g)?.toModel() }
             if (card != null) {
                 val known = statements.filter { it.creditCardId == card.id }.toMutableList()
                 val statement = stored(Installments.nextOpenStatement(known, card, today, defaultRule()), known)
                 credit = credit.copy(creditCardId = card.id, statementId = statement.id)
             }
-            val creditId = db.transactions().insert(credit.toEntity())
-            db.transactions().updateAll(refundable.map { it.row.copy(cancelledByTransactionId = creditId).toEntity() })
+            val creditId = db.transactions().insert(credit.toEntity(), space)
+            db.transactions().updateAll(refundable.map { it.row.copy(cancelledByTransactionId = creditId).toEntity() }, space)
             settleCardRows()
             creditId
         }
@@ -379,18 +405,18 @@ class FinanceRepository(
      * re-routes what they hold ([CardCycleChange]). Closed and paid statements stay as they were.
      */
     suspend fun applyCardCycleChange(cardId: Long, today: LocalDate = LocalDate.now()) = db.withTransaction {
-        val card = db.creditCards().getById(cardId)?.toModel() ?: return@withTransaction
+        val card = db.creditCards().getById(cardId, g)?.toModel() ?: return@withTransaction
         val plan = CardCycleChange.plan(
             card = card,
-            statements = db.statements().forCard(cardId).map { it.toModel() },
-            rows = db.transactions().getAll().map { it.toDomain() },
+            statements = db.statements().forCard(cardId, g).map { it.toModel() },
+            rows = db.transactions().getAll(g).map { it.toDomain() },
             today = today,
             rule = defaultRule(),
         )
-        val realIds = plan.created.associate { it.id to db.statements().insert(it.copy(id = 0).toEntity()) }
-        plan.updated.forEach { db.statements().update(it.toEntity()) }
-        db.transactions().updateAll(plan.rows.map { row -> row.copy(statementId = row.statementId?.let { realIds[it] ?: it }).toEntity() })
-        plan.deleted.forEach { db.statements().delete(it) }
+        val realIds = plan.created.associate { it.id to db.statements().insert(it.copy(id = 0).toEntity(), space) }
+        plan.updated.forEach { db.statements().update(it.toEntity(), space) }
+        db.transactions().updateAll(plan.rows.map { row -> row.copy(statementId = row.statementId?.let { realIds[it] ?: it }).toEntity() }, space)
+        plan.deleted.forEach { db.statements().delete(it, space) }
         settleCardRows()
     }
 
@@ -401,20 +427,20 @@ class FinanceRepository(
      */
     suspend fun payStatement(statementId: Long, amount: Long, date: LocalDate, debitTitle: String, creditTitle: String): Long =
         db.withTransaction {
-            val statement = db.statements().getById(statementId)?.toModel() ?: error("No statement $statementId")
-            val rows = db.transactions().getAll().map { it.toDomain() }
-            val statements = db.statements().getAll().map { it.toModel() }
+            val statement = db.statements().getById(statementId, g)?.toModel() ?: error("No statement $statementId")
+            val rows = db.transactions().getAll(g).map { it.toDomain() }
+            val statements = db.statements().getAll(g).map { it.toModel() }
             require(amount in 1..StatementPayments.remaining(statementId, rows, statements)) { "The amount is more than the statement owes" }
             val (debit, credit) = StatementPayments.pair(statement, amount, date, debitTitle, creditTitle)
-            val debitId = db.transactions().insert(debit.toEntity())
-            db.transactions().insert(credit.copy(statementPaymentId = debitId).toEntity())
+            val debitId = db.transactions().insert(debit.toEntity(), space)
+            db.transactions().insert(credit.copy(statementPaymentId = debitId).toEntity(), space)
             settleCardRows()
-            val after = db.transactions().getAll().map { it.toDomain() }
+            val after = db.transactions().getAll(g).map { it.toDomain() }
             if (StatementPayments.remaining(statementId, after, statements) == 0L) {
-                db.statements().getById(statementId)?.let {
+                db.statements().getById(statementId, g)?.let {
                     db.statements().update(
                         it.copy(isPaid = true, paidDate = date, paidAmount = StatementPayments.totalPaid(statementId, after), updatedAt = System.currentTimeMillis())
-                    )
+                    , space)
                 }
             }
             debitId
@@ -425,27 +451,27 @@ class FinanceRepository(
      * the statement row already charges it on the due date (iOS `markAsPaid`).
      */
     suspend fun markStatementPaid(statementId: Long, amount: Long, date: LocalDate) {
-        val statement = db.statements().getById(statementId) ?: return
+        val statement = db.statements().getById(statementId, g) ?: return
         db.statements().update(
             statement.copy(isPaid = true, paidDate = date, paidAmount = amount, updatedAt = System.currentTimeMillis())
-        )
+        , space)
     }
 
-    suspend fun setBudget(budget: Budget) = db.budgets().upsert(budget.toEntity(db.accountId))
+    suspend fun setBudget(budget: Budget) = db.budgets().upsert(budget.toEntity(db.accountId, g), space)
 
     /** The same amount for several months, in one transaction: a failure writes none of them. */
     suspend fun setBudgets(months: List<java.time.YearMonth>, amount: Long) = BudgetRange.write(
         months, amount,
         transaction = { block -> db.withTransaction { block() } },
-        upsert = { db.budgets().upsert(it.toEntity(db.accountId)) },
+        upsert = { db.budgets().upsert(it.toEntity(db.accountId, g), space) },
     )
 
     /** A different amount per month ("budget follows income"), all or nothing. */
     suspend fun setBudgetAmounts(amounts: Map<java.time.YearMonth, Long>) = db.withTransaction {
-        amounts.forEach { (month, amount) -> db.budgets().upsert(Budget(month, amount).toEntity(db.accountId)) }
+        amounts.forEach { (month, amount) -> db.budgets().upsert(Budget(month, amount).toEntity(db.accountId, g), space) }
     }
 
-    suspend fun deleteBudget(month: java.time.YearMonth) = db.budgets().delete(month)
+    suspend fun deleteBudget(month: java.time.YearMonth) = db.budgets().delete(month, space)
 
     /**
      * Adjust balance. [value] is the starting balance as [balanceOffset] gives it (the rows before
@@ -454,6 +480,11 @@ class FinanceRepository(
      * seeder is not a user edit: it writes no synced row.
      */
     suspend fun setBalanceOffset(value: Long, userEdit: Boolean = true) {
+        // The personal setting: a group's balance starts at zero (its own start is not ported yet).
+        if (space.isGroup) throw com.arthurrios.finova.data.db.GroupWriteDenied(
+            com.arthurrios.finova.domain.groups.GroupAction.ManageWallets,
+            com.arthurrios.finova.domain.groups.GroupDenial.ONLY_OWNER, space.groupId ?: "",
+        )
         val rows = ledgerRows.first()
         db.withTransaction {
             val current = db.userSettings().observe().first() ?: UserSettingsEntity()
@@ -468,7 +499,7 @@ class FinanceRepository(
 
     private fun yearMonth(yyyymm: Int): java.time.YearMonth = java.time.YearMonth.of(yyyymm / 100, yyyymm % 100)
 
-    suspend fun isEmpty(): Boolean = db.transactions().count() == 0
+    suspend fun isEmpty(): Boolean = db.transactions().count(g) == 0
 
     /** Every stored row now, as [transactions] streams them: the ledger snapshot an import is planned against. */
     suspend fun storedRows(): List<Transaction> = transactions.first()

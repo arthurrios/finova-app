@@ -11,6 +11,8 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -31,10 +33,19 @@ sealed class CategoryWriteException(message: String) : Exception(message) {
 class CategoryRepository(
     private val db: FinovaDatabase,
     private val now: () -> Long = { System.currentTimeMillis() / 1000 },
+    /** The active space: the catalog follows it (a group shows the built-ins and its own categories). */
+    private val spaces: kotlinx.coroutines.flow.StateFlow<com.arthurrios.finova.data.db.DataSpace> =
+        kotlinx.coroutines.flow.MutableStateFlow(com.arthurrios.finova.data.db.DataSpace.PERSONAL),
 ) {
     private val dao get() = db.categories()
+    private val space get() = spaces.value
 
-    val entries: Flow<List<CategoryEntry>> = dao.observeAll().map { rows -> rows.map { it.toEntry() } }
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val entries: Flow<List<CategoryEntry>> = spaces
+        .map { it.groupId }
+        .distinctUntilChanged()
+        .flatMapLatest { g -> dao.observeAll(g) }
+        .map { rows -> rows.map { it.toEntry() } }
 
     /** Seeds the 27 once and keeps the in-memory catalog in step with the table. */
     fun start(scope: CoroutineScope): Job = scope.launch {
@@ -68,7 +79,7 @@ class CategoryRepository(
         shownName: (CategoryEntry) -> String,
     ): TransactionCategory {
         val clean = CategoryCatalog.validateName(name, shownName = shownName).getOrThrow()
-        val live = dao.getAll().filter { !it.isDeleted }
+        val live = dao.getAll(space.groupId).filter { !it.isDeleted }
         if (live.count { BuiltInCategory.of(it.key) == null } >= CategoryCatalog.MAX_CUSTOM) {
             throw CategoryWriteException.LimitReached()
         }
@@ -76,7 +87,8 @@ class CategoryRepository(
         val key = TransactionCategory.CUSTOM_PREFIX + uuid
         val stamp = now()
         dao.insert(
-            CategoryEntity(
+            space = space,
+            row = CategoryEntity(
                 key = key, uuid = uuid, name = clean, nameLanguage = language, iconAsset = iconAsset,
                 colorIndex = colorIndex, sortOrder = (live.maxOfOrNull { it.sortOrder } ?: -1) + 1,
                 createdAt = stamp, updatedAt = stamp,
@@ -118,15 +130,15 @@ class CategoryRepository(
 
     /** Writes a new order. [order] is the full list; only the relative order matters. */
     suspend fun reorder(order: List<TransactionCategory>) {
-        val rows = dao.getAll().associateBy { it.key }
+        val rows = dao.getAll(space.groupId).associateBy { it.key }
         val changed = order.mapIndexedNotNull { index, category ->
             rows[category.key]?.takeIf { it.sortOrder != index }?.let { stamped(it.copy(sortOrder = index)) }
         }
-        if (changed.isNotEmpty()) dao.updateAll(changed)
+        if (changed.isNotEmpty()) dao.updateAll(changed, space)
     }
 
     suspend fun usageCount(category: TransactionCategory): Int =
-        runCatching { dao.usageCount(category.key) }.getOrDefault(1) // a failed count counts as "in use"
+        runCatching { dao.usageCount(category.key, space.groupId) }.getOrDefault(1) // a failed count counts as "in use"
 
     /**
      * Deletes a user-made category that nothing uses. A used one throws [CategoryWriteException.InUse]
@@ -144,14 +156,15 @@ class CategoryRepository(
 
     /** Debug seed only: a custom category with a fixed key, brought back shown and undeleted. */
     suspend fun upsertSeeded(category: TransactionCategory, name: String, iconAsset: String?, colorIndex: Int?, language: String) {
-        val existing = dao.getAll()
+        val existing = dao.getAll(space.groupId)
         val row = existing.firstOrNull { it.key == category.key }
         if (row != null) {
             write(row.copy(name = name, nameLanguage = language, iconAsset = iconAsset, colorIndex = colorIndex, isHidden = false, isDeleted = false))
         } else {
             val stamp = now()
             dao.insert(
-                CategoryEntity(
+                space = space,
+                row = CategoryEntity(
                     key = category.key, uuid = UUID.randomUUID().toString().lowercase(), name = name,
                     nameLanguage = language, iconAsset = iconAsset, colorIndex = colorIndex,
                     sortOrder = (existing.maxOfOrNull { it.sortOrder } ?: -1) + 1, createdAt = stamp, updatedAt = stamp,
@@ -161,9 +174,9 @@ class CategoryRepository(
     }
 
     private suspend fun find(category: TransactionCategory): CategoryEntity =
-        dao.getAll().firstOrNull { it.key == category.key && !it.isDeleted } ?: throw CategoryWriteException.NotFound()
+        dao.getAll(space.groupId).firstOrNull { it.key == category.key && !it.isDeleted } ?: throw CategoryWriteException.NotFound()
 
-    private suspend fun write(row: CategoryEntity) = dao.update(stamped(row))
+    private suspend fun write(row: CategoryEntity) = dao.update(stamped(row), space)
 
     private fun stamped(row: CategoryEntity) = row.copy(updatedAt = now(), syncStatus = "pending", rev = row.rev + 1)
 }

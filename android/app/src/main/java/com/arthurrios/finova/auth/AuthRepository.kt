@@ -37,7 +37,11 @@ class AuthRepository(private val context: Context) {
         return FirebaseAuth.getInstance().currentUser?.toAuthUser()
     }
 
+    /** Runs before every sign-out with the leaving account (the container resets its active space). */
+    var beforeSignOut: (uid: String) -> Unit = {}
+
     fun signOut() {
+        currentUser()?.firebaseUid?.let { runCatching { beforeSignOut(it) } }
         // Reminders in the shade belong to the account leaving: the next account's rows can reuse
         // the same ids, so the sweep could not tell them apart.
         runCatching { com.arthurrios.finova.notifications.FinovaNotifier(context).cancelAllReminders() }

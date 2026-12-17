@@ -99,6 +99,13 @@ fun Transaction.toEntity() = TransactionEntity(
 )
 
 fun BudgetEntity.toDomain() = Budget(month, amount)
-/** [accountId]: the signed-in account. The uuid is the one every device derives for (account, month). */
-fun Budget.toEntity(accountId: String) =
-    BudgetEntity(month, amount, uuid = com.arthurrios.finova.domain.importer.DeterministicIdentity.budget(accountId, "", month))
+/**
+ * [accountId]: the signed-in account. The uuid is the one every device derives for (account, month);
+ * in a family group ([groupId]) for (group, month), with no account, so every member's phone makes
+ * the same row (iOS `DBHelper.saveBudget`).
+ */
+fun Budget.toEntity(accountId: String, groupId: String? = null) =
+    BudgetEntity(
+        month, amount,
+        uuid = com.arthurrios.finova.domain.importer.DeterministicIdentity.budget(if (groupId == null) accountId else "", groupId ?: "", month),
+    )

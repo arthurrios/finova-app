@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.sqlite.db.SupportSQLiteDatabase
 import java.io.File
+import com.arthurrios.finova.domain.sync.SyncSpace
 import java.security.SecureRandom
 
 /**
@@ -118,6 +119,20 @@ object SyncFieldClocks {
             DeleteAct.WIRE, DeleteAct.LOCAL,
             same("rows", "made_ms", "device", "first_clock", "last_clock") + mapOf("is_deleted" to DELETED_FIELD),
         ),
+        // Family groups (Room version 12): synced only in a group space, never in the personal one
+        // (`SyncSpace.includes`). The same wire fields as iOS `SyncFieldClocks.swift`.
+        Table(
+            SyncSpace.GROUPS_TABLE, "FamilyGroups",
+            same("name", "currency", "owner_uid", "created_at", "balance_offset", "moved_to", "notice_key") +
+                mapOf("is_deleted" to DELETED_FIELD),
+        ),
+        Table(
+            SyncSpace.MEMBERS_TABLE, "FamilyGroupMembers",
+            same(
+                "uid", "name", "role", "permissions", "publishes", "device_ids", "cloud_id", "is_removed",
+                "joined_at", "move_account", "moved_for", "push_tokens", "device_keys",
+            ) + mapOf("is_deleted" to DELETED_FIELD),
+        ),
     )
 
     /** The wire table of the synced settings, and its local table. */
@@ -210,6 +225,8 @@ object SyncFieldClocks {
 
     /** Every trigger of one table, one statement per entry (Android runs one statement per call). */
     fun triggers(table: Table, existingColumns: Set<String>): List<String> {
+        // A table this database does not have (yet): no triggers.
+        if (existingColumns.isEmpty()) return emptyList()
         val columns = table.columns.filterKeys { it in existingColumns }
         val n = triggerNames(table)
         val anyChanged = columns.keys.joinToString(" OR ") { "NEW.$it IS NOT OLD.$it" }
@@ -271,6 +288,7 @@ object SyncFieldClocks {
      */
     fun install(db: SupportSQLiteDatabase, deviceId: String) {
         (createTables + DeleteAct.createTables).forEach(db::execSQL)
+        DeleteAct.addSpaceColumns(db)
         db.execSQL("UPDATE SyncClock SET device = ?, applying = 0 WHERE id = 1", arrayOf(deviceId))
 
         val statements = tables.flatMap { table ->
@@ -283,7 +301,7 @@ object SyncFieldClocks {
             buildSet { while (c.moveToNext()) add(c.getString(0)) }
         }
         val wanted = tables.flatMap { table ->
-            triggerNames(table) + DeleteAct.triggerNames(table).takeIf { "is_deleted" in columnNames(db, table.local) }.orEmpty()
+            triggerNames(table).takeIf { columnNames(db, table.local).isNotEmpty() }.orEmpty() + DeleteAct.triggerNames(table).takeIf { "is_deleted" in columnNames(db, table.local) }.orEmpty()
         }
         if (stored == hash && present.containsAll(wanted)) return
 

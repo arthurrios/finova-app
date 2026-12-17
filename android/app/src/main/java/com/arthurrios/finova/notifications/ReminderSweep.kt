@@ -34,7 +34,7 @@ class ReminderSweep(private val context: Context, private val container: AppCont
     suspend fun run(): Int = lock.withLock {
         val notifier = FinovaNotifier(context)
         if (!notifier.hasShownReminders()) return 0
-        val repo = container.financeRepository()
+        val repo = container.financeRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL)
         val rows = repo.ledgerRows.first()
         val statements = repo.statements.first()
         val cards = repo.allCards.first()
