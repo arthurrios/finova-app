@@ -118,7 +118,7 @@ fun SpaceSwitcherList(rows: List<SpaceRow>, activeGroupId: String?, onPick: (Str
             }
             HorizontalDivider()
             ListItem(
-                headlineContent = { Text(stringResource(R.string.groups_switcher_create), color = FinovaColors.MainMagenta) },
+                headlineContent = { Text(stringResource(R.string.groups_switcher_create), style = FinovaType.TextSMBold, color = FinovaColors.MainMagenta) },
                 leadingContent = { Icon(Icons.Outlined.AddCircle, null, tint = FinovaColors.MainMagenta) },
                 modifier = Modifier.clickable(onClick = onCreate),
             )
