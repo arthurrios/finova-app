@@ -126,17 +126,17 @@ class FinanceRepository(
         linked.forEach { delete(it.id, SeriesDeleteOption.ThisOnly) }
     }
 
+    /** Main-ledger legs of the split parts of [incomeIds] (live parts only). */
+    private suspend fun splitPartLegIds(incomeIds: Collection<Long>, rows: List<Transaction>): Set<Long> =
+        if (incomeIds.isEmpty()) emptySet()
+        else SplitDelete.partLegIds(incomeIds.toSet(), db.wallets().entries(g).map { SplitDelete.Part(it.splitOfTransactionId, it.transferUuid, it.isDeleted) }, rows)
+
     /**
      * Rows about to be deleted: a wallet transfer's main leg takes its wallet leg with it (deleting
      * either leg deletes both). A deleted split income's parts were added to the delete by the caller
      * ([SplitDelete]); parts the user chose to keep were unlinked before.
      * Call inside the delete's DB transaction.
      */
-    /** Main-ledger legs of the split parts of [incomeIds] (live parts only). */
-    private suspend fun splitPartLegIds(incomeIds: Collection<Long>, rows: List<Transaction>): Set<Long> =
-        if (incomeIds.isEmpty()) emptySet()
-        else SplitDelete.partLegIds(incomeIds.toSet(), db.wallets().entries(g).map { SplitDelete.Part(it.splitOfTransactionId, it.transferUuid, it.isDeleted) }, rows)
-
     private suspend fun releaseWalletLinks(rows: List<Transaction>) {
         val transfers = rows.mapNotNull { it.walletTransferUuid }
         if (transfers.isNotEmpty()) db.wallets().deleteTransferEntries(transfers, g)
