@@ -19,6 +19,7 @@ import com.arthurrios.finova.data.sync.GoogleDriveAuth
 import com.arthurrios.finova.data.sync.PrefsSeqStore
 import com.arthurrios.finova.domain.groups.DriveGroupCloud
 import com.arthurrios.finova.domain.groups.GroupActivityNotifier
+import com.arthurrios.finova.domain.groups.GroupActivityText
 import com.arthurrios.finova.domain.groups.GroupDriveRunner
 import com.arthurrios.finova.domain.groups.GroupNoticeIncoming
 import com.arthurrios.finova.domain.groups.IncomingNotice
@@ -66,8 +67,21 @@ class GroupRuntime(private val context: Context, private val container: AppConta
             seqStore = { target, login -> PrefsSeqStore(seqPrefs, "${DriveGroupCloud.space(target.groupId)}.$login", deviceId) },
             backup = { tag -> runCatching { container.backupService().createBackup(database, tag) }.isSuccess },
             log = { Log.i(TAG, it) },
-            notices = GroupNoticeRun(local, pushTokens::get, ::alertsOn, log = { Log.i(TAG, it) }),
+            notices = GroupNoticeRun(
+                local, pushTokens::get, ::alertsOn, log = { Log.i(TAG, it) }, sender = sender,
+                text = { java.util.Locale.getDefault().let { GroupActivityText.forLanguage(it.toLanguageTag(), it) } },
+                lookup = RoomRowLookup(database),
+            ),
         )
+    }
+
+    // Sending (plan step 7d)
+
+    private val secrets by lazy { SealedNoticeSecrets(SealedGroupKeyStore.appValues(context, "group_notice_secrets")) }
+
+    /** The relay calls: groupNotice, registerNoticeGroup, deleteNoticeGroup (App Check, no sign-in). */
+    val sender: GroupNoticeSender by lazy {
+        GroupNoticeSender(NoticeRelayTransport::call, secrets, secrets, PrefsStringStore(noticePrefs), log = { Log.i(TAG, it) })
     }
 
     // Push address (plan step 7a)

@@ -40,6 +40,10 @@ class GroupNoticeRun(
     private val alertsOn: (groupId: String, account: String) -> Boolean = { _, _ -> true },
     private val data: GroupNoticeData = GroupNoticeData(local),
     private val log: (String) -> Unit = {},
+    private val sender: GroupNoticeSending = GroupNoticeSending.NONE,
+    /** The maker's language (this phone's): the other phones show the text as written here. */
+    private val text: () -> GroupActivityText = { GroupActivityText.en },
+    private val lookup: GroupActivityNotifier.RowLookup = GroupActivityNotifier.RowLookup { _, _, _ -> null },
 ) : GroupNoticeSteps {
     override fun prepare(target: GroupZoneTarget, account: String): Boolean {
         val groupId = target.groupId
@@ -54,5 +58,31 @@ class GroupNoticeRun(
         val token = if (alertsOn(groupId, account)) pushed else ""
         if (!data.isViewOnly(groupId, account) && data.setMyToken(token, groupId, account, local.deviceId)) wrote = true
         return wrote
+    }
+
+    /**
+     * iOS `GroupSyncController.sendNotices`: one call for the whole run, only for what THIS phone
+     * sent, to the other members' phones only. The owner's phone also keeps the group on the relay.
+     * Nothing without a notice key.
+     */
+    override fun afterRun(
+        target: GroupZoneTarget,
+        account: String,
+        sent: List<SyncChange>,
+        sentFields: Map<SyncRowKey, Set<String>>,
+        store: SyncLocalStore,
+    ) {
+        val groupId = target.groupId
+        val key = data.noticeKey(groupId) ?: return
+        if (target.ownedHere) sender.registerOwner(groupId, key)
+        if (sent.isEmpty()) return
+        val group = local.load(groupId) ?: return
+        val mine = data.myTokens(groupId, account)
+        val tokens = data.otherMembersTokens(groupId, account).filter { it !in mine }
+        if (tokens.isEmpty()) return
+        val run = GroupNoticeOutgoing.run(groupId, sent, account, sentFields) { store.row(it) }
+        val notices = GroupActivityNotifier.notices(run, group, text(), lookup)
+        if (notices.isEmpty()) return
+        sender.send(groupId, notices, run.changed, key, tokens)
     }
 }

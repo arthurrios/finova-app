@@ -135,6 +135,9 @@ dependencies {
     implementation(libs.firebase.auth)
     implementation(libs.firebase.config)
     implementation(libs.firebase.messaging)
+    // App Check for the notice relay: Play Integrity in release, the debug provider in debug builds only.
+    implementation(libs.firebase.appcheck.playintegrity)
+    debugImplementation(libs.firebase.appcheck.debug)
     implementation(libs.play.services.ads)
     implementation(libs.user.messaging.platform)
     implementation(libs.androidx.credentials)

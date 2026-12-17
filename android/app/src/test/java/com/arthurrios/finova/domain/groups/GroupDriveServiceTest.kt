@@ -29,7 +29,20 @@ class GroupDriveServiceTest {
         override fun groupChanged(groupId: String) { calls += "changed $groupId" }
     }
 
+    private class SpySender : GroupNoticeSending {
+        data class Sent(val groupId: String, val notices: List<GroupActivityNotice>, val rows: Set<SyncRowKey>, val key: ByteArray, val tokens: List<String>)
+        val sent = mutableListOf<Sent>()
+        val registered = mutableListOf<String>()
+        override fun send(groupId: String, notices: List<GroupActivityNotice>, rows: Set<SyncRowKey>, noticeKey: ByteArray, tokens: List<String>) {
+            sent += Sent(groupId, notices, rows, noticeKey, tokens)
+        }
+        override fun registerOwner(groupId: String, noticeKey: ByteArray) { registered += groupId }
+        override fun retryPendingDeletes() {}
+        override fun deleteOwner(groupId: String) {}
+    }
+
     private inner class Phone(device: String, val account: String, val google: FakeDriveUser) {
+        val noticeSpy = SpySender()
         val local = MemoryGroupLocalSpace(device, account)
         val keys = MemoryGroupKeyStore()
         val relay = SpyRelay()
@@ -51,7 +64,7 @@ class GroupDriveServiceTest {
         init {
             runner.onMembersChanged = { groupId, account -> service.applyFolderPermissions(groupId, account) }
             runner.onSent = relay::groupChanged
-            runner.notices = GroupNoticeRun(local, { pushToken }, { _, _ -> alertsOn })
+            runner.notices = GroupNoticeRun(local, { pushToken }, { _, _ -> alertsOn }, sender = noticeSpy)
         }
 
         fun sync(groupId: String) = runner.run(local.zone(groupId, account)!!, account)
@@ -345,5 +358,48 @@ class GroupDriveServiceTest {
         ana.sync(group.id)
         assertEquals("a reader can write no file: the old address stays", mapOf("0000000c" to "token-of-0000000c-0000000000"),
             tokens(ana, group.id, carla.account))
+    }
+
+    // Sending (plan step 7d)
+
+    @Test fun theFifthChangeSendsOneAlertNotFive() {
+        val (group, groceries) = casaWithMembers(bruno)
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        bruno.sync(group.id)
+        ana.noticeSpy.sent.clear()
+        for (number in 1..5) {
+            ana.local.write(group.id, SyncRowKey("transactions", groceries), mapOf("title" to SyncValue.Text("Groceries $number")))
+            ana.sync(group.id)
+            assertEquals("change $number", number, ana.noticeSpy.sent.size)
+            assertEquals("one call to the relay, change $number", 1, ana.noticeSpy.sent.last().notices.size)
+        }
+        ana.sync(group.id)
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        assertEquals("nothing new, nothing told", 5, ana.noticeSpy.sent.size)
+    }
+
+    @Test fun anAlertGoesToTheOtherMembersPhonesWithTheRealText() {
+        val (group, _) = casaWithMembers(bruno)
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        bruno.sync(group.id)
+        ana.noticeSpy.sent.clear()
+        bruno.noticeSpy.sent.clear()
+        val pharmacy = bruno.addTransaction("Pharmacy", group.id)
+        bruno.sync(group.id)
+        val sent = bruno.noticeSpy.sent.single()
+        assertEquals("never the maker's own phones", listOf("token-of-0000000a-0000000000"), sent.tokens)
+        assertTrue(sent.key.contentEquals(GroupNoticeData(bruno.local).noticeKey(group.id)!!))
+        assertEquals(setOf(SyncRowKey("transactions", pharmacy)), sent.rows)
+        val content = GroupNoticeOutgoing.contents(group.id, sent.notices, sent.rows).first()
+        val opened = GroupNoticeBox.open(GroupNoticeBox.seal(content, sent.key), sent.key)
+        assertTrue("real text: ${opened.b}", opened.b.contains("Pharmacy"))
+        assertTrue("the owner's phone keeps the group on the relay", ana.noticeSpy.registered.contains(group.id))
+        assertTrue("a member never registers", bruno.noticeSpy.registered.isEmpty())
+        // Ana's own pull of Bruno's change tells nobody.
+        ana.sync(group.id)
+        assertTrue(ana.noticeSpy.sent.isEmpty())
     }
 }

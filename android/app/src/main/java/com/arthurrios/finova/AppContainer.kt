@@ -280,8 +280,12 @@ class FinovaApplication : Application() {
         // Subscriptions (2.0): purchases + Founder flag from launch, so no ad shows to a payer.
         container.startEntitlements()
         com.arthurrios.finova.notifications.DailyNotificationWorker.schedule(this)
+        // App Check proves calls to the notice relay come from this app (no sign-in is sent).
+        com.arthurrios.finova.debug.AppCheckSetup.install()
         // Family group alerts: make sure the groups know this phone's current push address.
         container.groups.refreshPushToken()
+        // A deleted group's relay entry that could not be removed yet: try again.
+        container.groups.sender.retryPendingDeletes()
         // A Drive copy an account delete could not remove: try again, quietly, off the main thread.
         Thread {
             runCatching { container.sync.retryPendingCloudErase() }
