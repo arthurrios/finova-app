@@ -92,4 +92,89 @@ class GroupNoticeDataTest {
         assertEquals(emptyMap<String, String>(), GroupNoticeData.decodeTokens("not json"))
         assertNotNull(Base64.getDecoder())
     }
+
+    // View only members' addresses (plan step 7e): this phone is the owner's (uid-ana).
+
+    private val keys = MemoryGroupDeviceKeys()
+    private val now = 1_766_000_000L
+
+    private fun ownedWithKey() {
+        local.registerZone(GroupZoneTarget.drive("G1", "f1", null), "uid-ana")
+        data.ensureNoticeKey("G1")
+    }
+
+    private fun box(address: GroupNoticeAddress, group: String = "G1", key: ByteArray = data.noticeKey("G1")!!) =
+        com.arthurrios.finova.data.groups.GroupNoticeSender.addressBox(group, address, key)
+
+    private fun carlaSigned(device: String = "0000000c", token: String = "token-c-new-00000000000", at: Long = now) =
+        GroupDeviceKeys.signed(GroupNoticeAddress(u = "uid-carla", d = device, t = token), "G1", keys.signer("G1", "uid-carla:$device"), at)
+
+    private fun carlaKeyInRow(device: String = "0000000c") =
+        local.setMemberText("G1", "uid-carla", GroupWire.DEVICE_KEYS,
+            GroupNoticeData.encodeTokens(data.deviceKeys("G1", "uid-carla") + (device to keys.signer("G1", "uid-carla:$device").publicKeyText)))
+
+    @Test fun anAddressSignedByTheKeyInTheRowIsWritten() {
+        ownedWithKey()
+        carlaKeyInRow()
+        assertEquals(GroupNoticeData.AddressOutcome.Written("G1"), data.acceptAddress(box(carlaSigned()), "uid-ana", now))
+        assertEquals("token-c-new-00000000000", GroupNoticeData.decodeTokens(local.memberText("G1", "uid-carla", GroupWire.PUSH_TOKENS))["0000000c"])
+        assertEquals(GroupNoticeData.AddressOutcome.Unchanged, data.acceptAddress(box(carlaSigned()), "uid-ana", now))
+    }
+
+    @Test fun forgedOldOrForeignAddressesAreRefused() {
+        ownedWithKey()
+        carlaKeyInRow()
+        val other = MemoryGroupDeviceKeys().signer("G1", "x")
+        val forged = GroupDeviceKeys.signed(GroupNoticeAddress(u = "uid-carla", d = "0000000c", t = "token-evil-000000000000"), "G1", other, now)
+        assertEquals("another key than the row's", GroupNoticeData.AddressOutcome.Refused, data.acceptAddress(box(forged), "uid-ana", now))
+        assertEquals("too old", GroupNoticeData.AddressOutcome.Refused, data.acceptAddress(box(carlaSigned(at = now - 25 * 3600)), "uid-ana", now))
+        assertEquals("a changed address", GroupNoticeData.AddressOutcome.Refused, data.acceptAddress(box(carlaSigned().copy(t = "token-other-00000000000")), "uid-ana", now))
+        assertEquals("another group's key", GroupNoticeData.AddressOutcome.Refused, data.acceptAddress(box(carlaSigned(), key = ByteArray(32) { 99 }), "uid-ana", now))
+        local.saveMember(casa.members[2].copy(isRemoved = true), "G1", "uid-ana")
+        assertEquals("not a member any more", GroupNoticeData.AddressOutcome.Refused, data.acceptAddress(box(carlaSigned()), "uid-ana", now))
+        assertEquals("a group this login does not own", GroupNoticeData.AddressOutcome.Refused, data.acceptAddress(box(carlaSigned()), "uid-bruno", now))
+    }
+
+    @Test fun aNewPhoneWaitsForTheCodeAndTheOwnerConfirmsIt() {
+        ownedWithKey()
+        val address = carlaSigned(device = "0000000f")
+        assertEquals(GroupNoticeData.AddressOutcome.WaitingForOwner("G1", "uid-carla"), data.acceptAddress(box(address), "uid-ana", now))
+        assertTrue("never trusted on first arrival", data.deviceKeys("G1", "uid-carla").isEmpty())
+        val request = data.addressRequests("G1", now).single()
+        assertEquals(GroupDeviceKeys.confirmCode("G1", "uid-carla", "0000000f", address.k!!), request.code)
+        assertTrue(data.confirmAddress(request))
+        assertTrue("0000000f" in local.load("G1")!!.activeMember("uid-carla")!!.deviceIds)
+        assertEquals(address.k, data.deviceKeys("G1", "uid-carla")["0000000f"])
+        assertEquals("token-c-new-00000000000", GroupNoticeData.decodeTokens(local.memberText("G1", "uid-carla", GroupWire.PUSH_TOKENS))["0000000f"])
+        assertTrue(data.addressRequests("G1", now).isEmpty())
+        // From now on the same phone is trusted by its key.
+        assertEquals(GroupNoticeData.AddressOutcome.Written("G1"),
+            data.acceptAddress(box(carlaSigned(device = "0000000f", token = "token-c-newer-000000000")), "uid-ana", now))
+    }
+
+    @Test fun aWaitingPhoneExpiresOrGoesWithItsMember() {
+        ownedWithKey()
+        data.acceptAddress(box(carlaSigned(device = "0000000f")), "uid-ana", now)
+        assertEquals(1, data.addressRequests("G1", now + GroupDeviceKeys.MAX_AGE_SECONDS).size)
+        assertTrue(data.addressRequests("G1", now + GroupDeviceKeys.MAX_AGE_SECONDS + 1).isEmpty())
+        data.acceptAddress(box(carlaSigned(device = "0000000f")), "uid-ana", now)
+        local.saveMember(casa.members[2].copy(isRemoved = true), "G1", "uid-ana")
+        assertTrue(data.addressRequests("G1", now).isEmpty())
+        assertTrue(local.stateKeys("address_request|").isEmpty())
+    }
+
+    @Test fun theAddressIsSentAgainOnlyWhenNewOrAfterSixHours() {
+        assertTrue(data.addressDue("G1", "t1", now))
+        data.noteAddressSent("G1", "t1", now)
+        assertFalse(data.addressDue("G1", "t1", now + 60))
+        assertTrue("a new address", data.addressDue("G1", "t2", now + 60))
+        assertTrue(data.addressDue("G1", "t1", now + GroupNoticeData.ADDRESS_RESEND_SECONDS))
+    }
+
+    @Test fun aPhoneWritesItsPublicKeyOnlyForItselfInTheList() {
+        assertTrue(data.setMyDeviceKey("KEY-A", "G1", "uid-ana", "0000000a"))
+        assertFalse(data.setMyDeviceKey("KEY-A", "G1", "uid-ana", "0000000a"))
+        assertFalse("not in the device list", data.setMyDeviceKey("KEY-Z", "G1", "uid-ana", "0000000z"))
+        assertEquals(mapOf("0000000a" to "KEY-A"), data.deviceKeys("G1", "uid-ana"))
+    }
 }

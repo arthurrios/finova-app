@@ -44,6 +44,9 @@ class GroupNoticeRun(
     /** The maker's language (this phone's): the other phones show the text as written here. */
     private val text: () -> GroupActivityText = { GroupActivityText.en },
     private val lookup: GroupActivityNotifier.RowLookup = GroupActivityNotifier.RowLookup { _, _, _ -> null },
+    /** This phone's signing keys for addresses (plan step 7e). Null: none (no key, no address box). */
+    private val deviceKeys: GroupDeviceKeyStore? = null,
+    private val nowSeconds: () -> Long = { System.currentTimeMillis() / 1000 },
 ) : GroupNoticeSteps {
     override fun prepare(target: GroupZoneTarget, account: String): Boolean {
         val groupId = target.groupId
@@ -54,10 +57,33 @@ class GroupNoticeRun(
             wrote = true
             log("[Notices] ${groupId.take(8)}: new notice key, a member left")
         }
+        val viewOnly = data.isViewOnly(groupId, account)
+        // While this phone can write: its public signing key on its own row, so the owner can trust
+        // its signed address later, if this member becomes View only.
+        if (!viewOnly) {
+            val signer = deviceKeys?.signer(groupId, account)
+            if (signer != null && data.setMyDeviceKey(signer.publicKeyText, groupId, account, local.deviceId)) wrote = true
+        }
         val pushed = pushToken() ?: return wrote
         val token = if (alertsOn(groupId, account)) pushed else ""
-        if (!data.isViewOnly(groupId, account) && data.setMyToken(token, groupId, account, local.deviceId)) wrote = true
+        if (viewOnly) sendAddressToOwner(token, groupId, account)
+        else if (data.setMyToken(token, groupId, account, local.deviceId)) wrote = true
         return wrote
+    }
+
+    /**
+     * A View only member's phone: its address goes to the owner's phones (the owner writes it), once
+     * per new address and again after 6 hours while it is not on the row.
+     */
+    private fun sendAddressToOwner(token: String, groupId: String, account: String) {
+        val now = nowSeconds()
+        if (data.hasToken(token, groupId, account, local.deviceId) || !data.addressDue(groupId, token, now)) return
+        val key = data.noticeKey(groupId) ?: return
+        val signer = deviceKeys?.signer(groupId, account) ?: return
+        val owners = data.ownerTokens(groupId).takeIf { it.isNotEmpty() } ?: return
+        val address = GroupDeviceKeys.signed(GroupNoticeAddress(u = account, d = local.deviceId, t = token), groupId, signer, now)
+        sender.sendAddress(groupId, address, key, owners)
+        data.noteAddressSent(groupId, token, now)
     }
 
     /**

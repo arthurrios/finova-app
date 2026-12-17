@@ -118,7 +118,133 @@ class GroupNoticeData(
     /** This member is View only: they can not write to the group. */
     fun isViewOnly(groupId: String, uid: String): Boolean = local.load(groupId)?.activeMember(uid)?.isViewOnly ?: false
 
+    // Device keys (`GroupDeviceKeys`)
+
+    fun deviceKeys(groupId: String, uid: String): Map<String, String> =
+        decodeTokens(local.memberText(groupId, uid, GroupWire.DEVICE_KEYS))
+
+    /** This phone's public key on this login's member row (only for a phone in the row's device list). */
+    fun setMyDeviceKey(publicKey: String, groupId: String, uid: String, deviceId: String): Boolean {
+        val member = local.load(groupId)?.activeMember(uid) ?: return false
+        if (deviceId !in member.deviceIds) return false
+        val current = deviceKeys(groupId, uid)
+        val map = current.filterKeys { it in member.deviceIds } + (deviceId to publicKey)
+        if (map == current) return false
+        return local.setMemberText(groupId, uid, GroupWire.DEVICE_KEYS, encodeTokens(map))
+    }
+
+    // View only members' addresses, through the owner
+
+    /** Sent again only for a new address, or 6 hours later while the owner has not written it. */
+    fun addressDue(groupId: String, token: String, nowSeconds: Long): Boolean {
+        val parts = local.state("notice_address:$groupId")?.split("|") ?: return true
+        val at = parts.getOrNull(1)?.toLongOrNull()
+        if (parts.size != 2 || at == null || parts[0] != GroupNoticeBox.sha256Hex(token)) return true
+        return nowSeconds - at >= ADDRESS_RESEND_SECONDS
+    }
+
+    fun noteAddressSent(groupId: String, token: String, nowSeconds: Long) =
+        local.setState("notice_address:$groupId", "${GroupNoticeBox.sha256Hex(token)}|$nowSeconds")
+
+    sealed interface AddressOutcome {
+        /** Signed by the key in the member's row: written (the caller runs the group). */
+        data class Written(val groupId: String) : AddressOutcome
+        /** Same address as the row already has. */
+        data object Unchanged : AddressOutcome
+        /** A phone with no key in the row: waits for the owner to compare the codes. */
+        data class WaitingForOwner(val groupId: String, val uid: String) : AddressOutcome
+        /** Not for a group this login owns, a bad or old signature, another key, a non-member. */
+        data object Refused : AddressOutcome
+    }
+
+    /** A phone the owner has not confirmed yet (on the owner's phone only, in SyncState). */
+    data class AddressRequest(val groupId: String, val uid: String, val device: String, val key: String, val token: String, val at: Long) {
+        val code: String get() = GroupDeviceKeys.confirmCode(groupId, uid, device, key)
+        internal fun stateKey() = "$REQUEST_PREFIX$groupId|$uid|$device"
+        internal fun encode() = com.arthurrios.finova.domain.sync.SyncJson.write(
+            mapOf("groupId" to groupId, "uid" to uid, "device" to device, "key" to key, "token" to token, "at" to at),
+        )
+    }
+
+    /**
+     * Owner's phone: a quiet push brought an address. Opens it with the key of each group this login
+     * owns. It must be signed by a member of that group; when the member's row has a key for that
+     * phone, by that key. A phone with no key waits for the owner (never trusted on first arrival).
+     */
+    fun acceptAddress(box: String, account: String, nowSeconds: Long): AddressOutcome {
+        for (zone in local.registeredZones(account)) {
+            val groupId = zone.groupId
+            val group = local.load(groupId)?.takeIf { it.ownerUid == account } ?: continue
+            val key = noticeKey(groupId) ?: continue
+            val content = runCatching { GroupNoticeBox.open(box, key) }.getOrNull() ?: continue
+            val address = content.a?.takeIf { content.g == groupId } ?: continue
+            val publicKey = address.k
+            if (address.u == account || group.activeMember(address.u) == null || publicKey == null ||
+                !GroupAddressSignature.verify(address, groupId, nowSeconds)
+            ) return AddressOutcome.Refused
+            return when (deviceKeys(groupId, address.u)[address.d]) {
+                publicKey -> when {
+                    setToken(address.t, groupId, address.u, address.d, knownDeviceOnly = true) -> AddressOutcome.Written(groupId)
+                    hasToken(address.t, groupId, address.u, address.d) -> AddressOutcome.Unchanged
+                    else -> AddressOutcome.Refused
+                }
+                null -> {
+                    // A phone with no key that wants no alerts: nothing to confirm.
+                    if (address.t.isEmpty()) return AddressOutcome.Unchanged
+                    val request = AddressRequest(groupId, address.u, address.d, publicKey, address.t, nowSeconds)
+                    local.setState(request.stateKey(), request.encode())
+                    AddressOutcome.WaitingForOwner(groupId, address.u)
+                }
+                else -> AddressOutcome.Refused
+            }
+        }
+        return AddressOutcome.Refused
+    }
+
+    /** Owner's phone: the phones waiting for the code check in this group (expired ones and non-members go). */
+    @Suppress("UNCHECKED_CAST")
+    fun addressRequests(groupId: String, nowSeconds: Long): List<AddressRequest> {
+        val members = activeMemberUids(groupId)
+        return local.stateKeys("$REQUEST_PREFIX$groupId|").mapNotNull { stateKey ->
+            val map = runCatching { com.arthurrios.finova.domain.sync.SyncJson.parse(local.state(stateKey)!!) as Map<String, Any?> }.getOrNull()
+            val request = map?.let {
+                runCatching {
+                    AddressRequest(it["groupId"] as String, it["uid"] as String, it["device"] as String, it["key"] as String,
+                        it["token"] as String, (it["at"] as? Number)?.toLong() ?: 0)
+                }.getOrNull()
+            }
+            if (request != null && request.uid in members && nowSeconds - request.at <= GroupDeviceKeys.MAX_AGE_SECONDS) request
+            else { local.setState(stateKey, null); null }
+        }
+    }
+
+    /**
+     * Owner's phone, after the owner saw the same code on both phones: the phone joins the member's
+     * device list with its key and address. True when the row changed (the caller runs the group).
+     */
+    fun confirmAddress(request: AddressRequest): Boolean {
+        try {
+            val group = local.load(request.groupId) ?: return false
+            val member = group.activeMember(request.uid) ?: return false
+            if (request.device !in member.deviceIds &&
+                !local.saveMember(member.copy(deviceIds = member.deviceIds + request.device), request.groupId, group.ownerUid)
+            ) return false
+            val keys = deviceKeys(request.groupId, request.uid) + (request.device to request.key)
+            local.setMemberText(request.groupId, request.uid, GroupWire.DEVICE_KEYS, encodeTokens(keys))
+            setToken(request.token, request.groupId, request.uid, request.device, knownDeviceOnly = true)
+            return true
+        } finally {
+            refuseAddress(request)
+        }
+    }
+
+    /** Owner's phone: the codes did not match, or not now. */
+    fun refuseAddress(request: AddressRequest) = local.setState(request.stateKey(), null)
+
     companion object {
+        const val ADDRESS_RESEND_SECONDS = 6L * 60 * 60
+        private const val REQUEST_PREFIX = "address_request|"
+
         @Suppress("UNCHECKED_CAST")
         fun decodeTokens(json: String?): Map<String, String> {
             if (json == null) return emptyMap()

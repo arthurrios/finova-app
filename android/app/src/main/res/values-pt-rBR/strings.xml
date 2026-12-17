@@ -1525,4 +1525,11 @@
     <!-- iOS groups.push.alert.body: an alert whose box does not open. -->
     <string name="groups_push_alert_body">Alguém atualizou seu grupo familiar.</string>
     <string name="groups_push_running">Atualizando seu grupo familiar…</string>
+    <!-- View only member's new phone: the owner compares the 16-digit code (iOS groups.alerts.*) -->
+    <string name="groups_alerts_confirm_title">Um celular pediu alertas do grupo</string>
+    <string name="groups_alerts_confirm_message">%1$s pediu alertas do grupo em um celular. Confirme só se o celular de %1$s mostrar este código: %2$s</string>
+    <string name="groups_alerts_confirm_ok">Os códigos batem</string>
+    <string name="groups_alerts_confirm_no">Recusar</string>
+    <string name="groups_alerts_confirm_later">Agora não</string>
+    <string name="groups_alerts_code_member">Alertas do grupo neste celular: mostre este código ao dono do grupo, que confirma no próprio celular: %s</string>
 </resources>

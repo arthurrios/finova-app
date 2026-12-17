@@ -33,6 +33,10 @@ class GroupDriveServiceTest {
         data class Sent(val groupId: String, val notices: List<GroupActivityNotice>, val rows: Set<SyncRowKey>, val key: ByteArray, val tokens: List<String>)
         val sent = mutableListOf<Sent>()
         val registered = mutableListOf<String>()
+        val addresses = mutableListOf<Pair<GroupNoticeAddress, List<String>>>()
+        override fun sendAddress(groupId: String, address: GroupNoticeAddress, noticeKey: ByteArray, tokens: List<String>) {
+            addresses += address to tokens
+        }
         override fun send(groupId: String, notices: List<GroupActivityNotice>, rows: Set<SyncRowKey>, noticeKey: ByteArray, tokens: List<String>) {
             sent += Sent(groupId, notices, rows, noticeKey, tokens)
         }
@@ -43,6 +47,7 @@ class GroupDriveServiceTest {
 
     private inner class Phone(device: String, val account: String, val google: FakeDriveUser) {
         val noticeSpy = SpySender()
+        val deviceKeys = MemoryGroupDeviceKeys()
         val local = MemoryGroupLocalSpace(device, account)
         val keys = MemoryGroupKeyStore()
         val relay = SpyRelay()
@@ -64,7 +69,7 @@ class GroupDriveServiceTest {
         init {
             runner.onMembersChanged = { groupId, account -> service.applyFolderPermissions(groupId, account) }
             runner.onSent = relay::groupChanged
-            runner.notices = GroupNoticeRun(local, { pushToken }, { _, _ -> alertsOn }, sender = noticeSpy)
+            runner.notices = GroupNoticeRun(local, { pushToken }, { _, _ -> alertsOn }, sender = noticeSpy, deviceKeys = deviceKeys)
         }
 
         fun sync(groupId: String) = runner.run(local.zone(groupId, account)!!, account)
@@ -401,6 +406,35 @@ class GroupDriveServiceTest {
         // Ana's own pull of Bruno's change tells nobody.
         ana.sync(group.id)
         assertTrue(ana.noticeSpy.sent.isEmpty())
+    }
+
+    // View only addresses (plan step 7e)
+
+    @Test fun aViewOnlyPhoneSendsASignedAddressThatTheOwnerWrites() {
+        val (group, _) = casaWithMembers(bruno, carla)
+        carla.sync(group.id)
+        ana.sync(group.id)
+        bruno.sync(group.id)
+        val carlaKey = GroupNoticeData(ana.local).deviceKeys(group.id, carla.account)["0000000c"]
+        assertEquals("written while Carla could write", carla.deviceKeys.signer(group.id, carla.account).publicKeyText, carlaKey)
+
+        ana.service.updatePermissions(group.id, carla.account, GroupPermissions.viewOnly, ana.account)
+        carla.sync(group.id)
+        carla.pushToken = "token-new-carla-0000000000"
+        carla.sync(group.id)
+        val (address, tokens) = carla.noticeSpy.addresses.single()
+        assertEquals("to the owner's phones only", listOf("token-of-0000000a-0000000000"), tokens)
+        carla.sync(group.id)
+        assertEquals("not again before 6 hours", 1, carla.noticeSpy.addresses.size)
+
+        val box = com.arthurrios.finova.data.groups.GroupNoticeSender.addressBox(group.id, address, GroupNoticeData(carla.local).noticeKey(group.id)!!)
+        assertEquals(GroupNoticeData.AddressOutcome.Written(group.id),
+            GroupNoticeData(ana.local).acceptAddress(box, ana.account, System.currentTimeMillis() / 1000))
+        ana.sync(group.id)
+        bruno.sync(group.id)
+        assertEquals(mapOf("0000000c" to "token-new-carla-0000000000"), tokens(bruno, group.id, carla.account))
+        assertTrue("Bruno's alerts now reach Carla's new address",
+            GroupNoticeData(bruno.local).otherMembersTokens(group.id, bruno.account).contains("token-new-carla-0000000000"))
     }
 
     @Test fun anEarlierMemberSeesALaterOneEvenWhenTheOwnersFileComesFirst() {

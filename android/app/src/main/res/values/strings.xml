@@ -1523,4 +1523,11 @@
     <!-- iOS groups.push.alert.body: an alert whose box does not open. -->
     <string name="groups_push_alert_body">Someone updated your family group.</string>
     <string name="groups_push_running">Updating your family group…</string>
+    <!-- View only member's new phone: the owner compares the 16-digit code (iOS groups.alerts.*) -->
+    <string name="groups_alerts_confirm_title">A phone asks for group alerts</string>
+    <string name="groups_alerts_confirm_message">%1$s asks for group alerts on a phone. Confirm only if %1$s\'s phone shows this code: %2$s</string>
+    <string name="groups_alerts_confirm_ok">The codes match</string>
+    <string name="groups_alerts_confirm_no">Refuse</string>
+    <string name="groups_alerts_confirm_later">Not now</string>
+    <string name="groups_alerts_code_member">Group alerts on this phone: show this code to the group owner, who confirms it on their phone: %s</string>
 </resources>

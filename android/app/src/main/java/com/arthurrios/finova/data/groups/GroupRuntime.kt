@@ -20,6 +20,8 @@ import com.arthurrios.finova.data.sync.PrefsSeqStore
 import com.arthurrios.finova.domain.groups.DriveGroupCloud
 import com.arthurrios.finova.domain.groups.GroupActivityNotifier
 import com.arthurrios.finova.domain.groups.GroupActivityText
+import com.arthurrios.finova.domain.groups.GroupDeviceKeyStore
+import com.arthurrios.finova.domain.groups.GroupDeviceKeys
 import com.arthurrios.finova.domain.groups.GroupDriveRunner
 import com.arthurrios.finova.domain.groups.GroupNoticeIncoming
 import com.arthurrios.finova.domain.groups.IncomingNotice
@@ -71,6 +73,7 @@ class GroupRuntime(private val context: Context, private val container: AppConta
                 local, pushTokens::get, ::alertsOn, log = { Log.i(TAG, it) }, sender = sender,
                 text = { java.util.Locale.getDefault().let { GroupActivityText.forLanguage(it.toLanguageTag(), it) } },
                 lookup = RoomRowLookup(database),
+                deviceKeys = deviceKeys,
             ),
         )
     }
@@ -82,6 +85,45 @@ class GroupRuntime(private val context: Context, private val container: AppConta
     /** The relay calls: groupNotice, registerNoticeGroup, deleteNoticeGroup (App Check, no sign-in). */
     val sender: GroupNoticeSender by lazy {
         GroupNoticeSender(NoticeRelayTransport::call, secrets, secrets, PrefsStringStore(noticePrefs), log = { Log.i(TAG, it) })
+    }
+
+    // View only members' addresses (plan step 7e)
+
+    val deviceKeys: GroupDeviceKeyStore by lazy { KeystoreGroupDeviceKeys() }
+
+    /**
+     * Owner's phone: a View only member's sealed address arrived. Written when signed by the key in
+     * the member's row; a new phone waits for the code check (a local notice tells the owner).
+     */
+    fun onAddress(box: String, account: String) {
+        val local = local(account)
+        when (val outcome = GroupNoticeData(local).acceptAddress(box, account, System.currentTimeMillis() / 1000)) {
+            is GroupNoticeData.AddressOutcome.Written -> requestPull("address")
+            is GroupNoticeData.AddressOutcome.WaitingForOwner -> {
+                val name = local.load(outcome.groupId)?.activeMember(outcome.uid)?.name ?: return
+                val text = java.util.Locale.getDefault().let { GroupActivityText.forLanguage(it.toLanguageTag(), it) }
+                val notice = GroupActivityNotifier.addressRequest(outcome.groupId, outcome.uid, name, text)
+                poster.local(outcome.groupId, "address-${outcome.groupId}-${outcome.uid}", notice.body)
+            }
+            GroupNoticeData.AddressOutcome.Unchanged, GroupNoticeData.AddressOutcome.Refused -> {}
+        }
+    }
+
+    /** Owner's phone: the phones waiting for the code check in one group. */
+    fun addressRequests(groupId: String, account: String): List<GroupNoticeData.AddressRequest> =
+        GroupNoticeData(local(account)).addressRequests(groupId, System.currentTimeMillis() / 1000)
+
+    /** Owner's phone: the codes matched. The group run sends the new phone's key and address. */
+    fun confirmAddress(request: GroupNoticeData.AddressRequest, account: String) {
+        if (GroupNoticeData(local(account)).confirmAddress(request)) requestPull("address-confirmed")
+    }
+
+    fun refuseAddress(request: GroupNoticeData.AddressRequest, account: String) = GroupNoticeData(local(account)).refuseAddress(request)
+
+    /** A View only member's phone: the code it shows the owner. Null before its key exists. */
+    fun myAddressCode(groupId: String, account: String): String? {
+        val signer = deviceKeys.signer(groupId, account) ?: return null
+        return GroupDeviceKeys.confirmCode(groupId, account, deviceId, signer.publicKeyText)
     }
 
     // Push address (plan step 7a)
@@ -141,7 +183,9 @@ class GroupRuntime(private val context: Context, private val container: AppConta
         when (val incoming = GroupNoticeIncoming.classify(data, keys.values, shown, System.currentTimeMillis() / 1000)) {
             is IncomingNotice.Show -> if (account == null || alertsOn(incoming.groupId, account)) poster.show(incoming)
             IncomingNotice.Generic -> poster.generic()
-            is IncomingNotice.Address, IncomingNotice.Duplicate, IncomingNotice.Ignore -> {}
+            is IncomingNotice.Address -> if (account != null) runCatching { onAddress(incoming.box, account) }
+                .onFailure { Log.w(TAG, "Address not handled", it) }
+            IncomingNotice.Duplicate, IncomingNotice.Ignore -> {}
         }
         if (data["type"] == GroupNoticeIncoming.TYPE_NOTICE && account != null) requestPull("group-notice")
     }
