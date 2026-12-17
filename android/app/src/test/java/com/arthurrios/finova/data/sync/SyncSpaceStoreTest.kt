@@ -91,6 +91,16 @@ class SyncSpaceStoreTest {
         assertEquals(setOf("transactions/G2", "groups/g2", "group_members/M-g2"), unsent(g2))
     }
 
+    /** iOS `GroupCategoriesTests.testThePersonalStoreNeverSendsAGroupCategory`. */
+    @Test fun thePersonalStoreNeverSendsAGroupCategory() {
+        val cat = "INSERT INTO categories (`key`, uuid, name, sort_order, is_hidden, is_deleted, created_at, updated_at, sync_status, rev, shared_group_id) VALUES "
+        sql.exec("$cat ('custom_pets', 'cat-personal', 'Pets', 1, 0, 0, 1, 1, 'pending', 0, NULL)")
+        sql.exec("$cat ('custom_pets', 'cat-group', 'Pets', 1, 0, 0, 1, 1, 'pending', 0, 'g1')")
+        assertEquals(setOf("categories/cat-personal"), unsent(SyncSpace.Personal))
+        assertEquals(setOf("categories/cat-group"), unsent(g1))
+        assertEquals(setOf("cat-personal"), live(SyncSpace.Personal, "categories"))
+    }
+
     @Test fun rowsAreReadOnlyInTheirOwnSpace() {
         seed()
         assertEquals(setOf("P1"), live(SyncSpace.Personal, "transactions"))

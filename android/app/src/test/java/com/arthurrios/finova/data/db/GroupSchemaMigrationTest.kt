@@ -232,6 +232,26 @@ class GroupSchemaMigrationTest {
         assertUniquePerSpace()
     }
 
+    /**
+     * iOS `CategoriesIndexReopenTests`: once a group copy shares a personal category's key, the next
+     * open must still work (iOS re-made the old unique index, it failed, and the app opened empty).
+     */
+    @Test fun theDatabaseStillOpensWhenAGroupCopySharesAPersonalCategoryKey() {
+        buildVersion11()
+        Migration11To12(account).migrate(sql.db)
+        SyncFieldClocks.install(sql.db, "0000abcd")
+        sql.exec(
+            "INSERT INTO categories (`key`, uuid, name, sort_order, is_hidden, is_deleted, created_at, updated_at, sync_status, rev, shared_group_id) VALUES " +
+                "('custom_pets', 'cat-personal', 'Pets', 1, 0, 0, 1, 1, 'pending', 0, NULL), " +
+                "('custom_pets', 'cat-group', 'Pets', 1, 0, 0, 1, 1, 'pending', 0, 'group-1')",
+        )
+        // The next open: the same callback steps a phone runs.
+        SpaceIndexes.ensure(sql.db)
+        SyncFieldClocks.install(sql.db, "0000abcd")
+        assertEquals(2L, sql.one("SELECT COUNT(*) FROM categories WHERE `key` = 'custom_pets'"))
+        assertMatchesVersion12()
+    }
+
     private fun assertUniquePerSpace() {
         sql.exec("INSERT INTO budgets (month, amount, uuid) VALUES (202701, 1, 'B-P')")
         sql.exec("INSERT INTO budgets (month, amount, uuid, shared_group_id) VALUES (202701, 2, 'B-G1', 'g1')")
