@@ -228,6 +228,11 @@ object GroupChangeGuard {
         savedByZoneOwner: Boolean,
     ): Map<String, GroupChangeRefusal> {
         val refused = mutableMapOf<String, GroupChangeRefusal>()
+        // A member row this phone knows only from the owner's endorsement (its device list, sent in
+        // an owner's Drive file read before the member's own join file) is still a join: without
+        // this, the member's own file was judged as an edit by an unknown phone and refused for good
+        // (2026-12-17, an earlier member never saw a later one). iOS has the same gap.
+        val isNewRow = isNewRow || text(local?.values?.get(GroupWire.UID)) == null
         val rowUid = text(change.values[GroupWire.UID]) ?: text(local?.values?.get(GroupWire.UID))
         val rowCloudId = text(local?.values?.get(GroupWire.CLOUD_ID))
             ?: if (isNewRow) text(change.values[GroupWire.CLOUD_ID]) else null

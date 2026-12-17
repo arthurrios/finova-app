@@ -402,4 +402,19 @@ class GroupDriveServiceTest {
         ana.sync(group.id)
         assertTrue(ana.noticeSpy.sent.isEmpty())
     }
+
+    @Test fun anEarlierMemberSeesALaterOneEvenWhenTheOwnersFileComesFirst() {
+        // Bruno reads Ana's endorsement of Carla's phone (device "0000000a" sorts first) before
+        // Carla's own join file, in one pull.
+        val (group, _) = casaWithMembers(bruno, carla)
+        bruno.sync(group.id)
+        val seen = bruno.local.load(group.id)!!.activeMember(carla.account)
+        assertNotNull("Bruno sees Carla", seen)
+        assertEquals(setOf("0000000c"), seen!!.deviceIds)
+        assertEquals("g-carla", seen.cloudId)
+        val rent = carla.addTransaction("Rent", group.id)
+        carla.sync(group.id)
+        bruno.sync(group.id)
+        assertEquals("and accepts her changes", "Rent", bruno.title(group.id, rent))
+    }
 }
