@@ -355,4 +355,87 @@ extension WalletService {
   func splitParentId(ofLegTransactionId transactionId: Int) -> Int? {
     transferEntry(forTransactionId: transactionId)?.splitOfTransactionId
   }
+
+  // MARK: Leftover split parts (Arthur 2026-12-17)
+
+  /// How long a leg must stay orphaned, between two passes, before it is removed. A sync that is
+  /// still on its way (the leg here, its wallet entry in a later page) never meets it twice.
+  static let orphanConfirmSeconds = 600
+
+  /// Off until Arthur approves deletes (2026-12-17): the pass only logs what it would remove.
+  static var orphanRepairDeletes = false
+
+  /// Main-ledger legs of split parts whose split is gone: the part's income is deleted or missing,
+  /// or the part's wallet side was deleted while this leg stayed. Each still took money out of the
+  /// main balance as "To <wallet>" (Arthur saw them months and years ahead and deleted them by hand).
+  /// A row the user made is never one of them: a plain expense has no transfer, and a plain
+  /// transfer has no split link on any of its wallet entries.
+  func orphanSplitLegs() -> [(id: Int, uuid: String)] {
+    db.queryRows("""
+      SELECT t.id AS id, t.uuid AS uuid FROM Transactions t
+       WHERE (t.is_deleted IS NULL OR t.is_deleted = 0) AND t.wallet_transfer_uuid IS NOT NULL
+         AND (
+           EXISTS (SELECT 1 FROM WalletEntries e
+                    WHERE e.transfer_uuid = t.wallet_transfer_uuid AND e.is_deleted = 0
+                      AND COALESCE(e.split_of_tx_uuid, '') != ''
+                      AND NOT EXISTS (SELECT 1 FROM Transactions i
+                                       WHERE i.uuid = e.split_of_tx_uuid AND (i.is_deleted IS NULL OR i.is_deleted = 0)))
+           OR (NOT EXISTS (SELECT 1 FROM WalletEntries e WHERE e.transfer_uuid = t.wallet_transfer_uuid AND e.is_deleted = 0)
+               AND EXISTS (SELECT 1 FROM WalletEntries e WHERE e.transfer_uuid = t.wallet_transfer_uuid
+                                                         AND COALESCE(e.split_of_tx_uuid, '') != ''))
+         );
+      """, []).compactMap { row in
+      guard let id = row["id"] as? Int, let uuid = row["uuid"] as? String else { return nil }
+      return (id, uuid)
+    }
+  }
+
+  /// Removes leftover split legs (both sides of each transfer). A leg goes only when it was seen
+  /// orphaned on an earlier pass at least `orphanConfirmSeconds` ago, and only on a phone that moves
+  /// that row (`skipping`: other members' group rows). Returns the ids removed.
+  @discardableResult
+  func repairOrphanSplitLegs(skipping others: Set<Int>) -> [Int] {
+    let now = nowEpochValue
+    let prefix = "split_orphan_seen:"
+    let found = orphanSplitLegs().filter { !others.contains($0.id) }
+    let foundKeys = Set(found.map { prefix + $0.uuid })
+    // Legs that are fine again (their income or wallet side arrived) lose their mark.
+    for row in db.queryRows("SELECT key FROM SyncState WHERE key LIKE ?;", [prefix + "%"]) {
+      if let key = row["key"] as? String, !foundKeys.contains(key) {
+        db.runStatement("DELETE FROM SyncState WHERE key = ?;", [key])
+      }
+    }
+    var due: [Int] = []
+    for leg in found {
+      let key = prefix + leg.uuid
+      if let seen = db.queryRows("SELECT value FROM SyncState WHERE key = ?;", [key]).first?["value"] as? String,
+         let at = Int(seen) {
+        if now - at >= Self.orphanConfirmSeconds { due.append(leg.id) }
+      } else {
+        db.runStatement("INSERT OR REPLACE INTO SyncState (key, value) VALUES (?, ?);", [key, String(now)])
+      }
+    }
+    guard !due.isEmpty else { return [] }
+    guard Self.orphanRepairDeletes else {
+      let uuids = found.filter { due.contains($0.id) }.map(\.uuid)
+      logWarning("[Split] \(due.count) leftover split part(s) found, not removed (log-only): \(uuids.prefix(50))")
+      return []
+    }
+    let repo = TransactionRepository(db: db)
+    var removed: [Int] = []
+    if (try? repo.deleteBatch(ids: due)) != nil {
+      removed = due
+    } else {
+      // A group refused one of them: the others still go.
+      for id in due where (try? repo.deleteBatch(ids: [id])) != nil { removed.append(id) }
+    }
+    for leg in found where removed.contains(leg.id) {
+      db.runStatement("DELETE FROM SyncState WHERE key = ?;", [prefix + leg.uuid])
+    }
+    if !removed.isEmpty {
+      logInfo("[Split] Removed \(removed.count) leftover split part(s)")
+      notifyChanged(mainLedger: true)
+    }
+    return removed
+  }
 }

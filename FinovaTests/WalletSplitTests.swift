@@ -84,6 +84,86 @@ final class WalletSplitTests: XCTestCase {
     db.fetchSingleInt("SELECT fx_amount FROM Transactions WHERE id = ?;", intBindings: [id])
   }
 
+  // MARK: Leftover split parts (Arthur 2026-12-17)
+
+  /// Arthur's July: "To BTG Internacional" rows stayed after their split income was gone. Only
+  /// those go, and only when seen twice 10 minutes apart. A plain transfer, a plain expense named
+  /// like a part, and a live split all stay.
+  func testLeftoverSplitPartsGoOnlyOnASecondPassAndNothingTheUserMadeGoes() throws {
+    WalletService.orphanRepairDeletes = true
+    defer { WalletService.orphanRepairDeletes = false }
+    var clock = Date()
+    wallets = WalletService(db: db, mainCurrency: { "BRL" }, defaults: defaults, now: { clock })
+    let btg = try wallets.createWallet(name: "BTG Internacional", currency: "USD", openingBalanceMinor: 0)
+    let gone = try addUSDSalary(on: day(2))
+    try wallets.saveSplit(incomeId: gone, parts: [IncomeSplitPart(walletUuid: btg.uuid, sourceMinor: 50_000)])
+    let kept = try addUSDSalary(on: day(3))
+    try wallets.saveSplit(incomeId: kept, parts: [IncomeSplitPart(walletUuid: btg.uuid, sourceMinor: 50_000)])
+    _ = try wallets.transfer(from: .main, to: .wallet(btg.uuid), sentMinor: 10_000, receivedMinor: 1_800, date: day(4))
+    try txRepo.insertTransaction(TransactionModel(
+      title: "To BTG Internacional", category: TransactionCategory.travel.key, amount: 280_293, type: "expense",
+      dateTimestamp: Int(day(5).timeIntervalSince1970), budgetMonthDate: day(5).monthAnchor))
+    let rowsBefore = db.fetchSingleInt("SELECT COUNT(*) FROM Transactions WHERE (is_deleted IS NULL OR is_deleted = 0);") ?? 0
+
+    // The income goes on another phone; this phone gets the income's delete without its parts.
+    XCTAssertTrue(db.runStatement("UPDATE Transactions SET is_deleted = 1 WHERE id = ?;", [gone]))
+    let orphans = wallets.orphanSplitLegs()
+    XCTAssertEqual(orphans.count, 1, "only the dead income's part")
+
+    XCTAssertEqual(wallets.repairOrphanSplitLegs(skipping: []), [], "first pass only marks it")
+    clock = clock.addingTimeInterval(TimeInterval(WalletService.orphanConfirmSeconds - 5))
+    XCTAssertEqual(wallets.repairOrphanSplitLegs(skipping: []), [], "still too soon")
+    clock = clock.addingTimeInterval(10)
+    XCTAssertEqual(wallets.repairOrphanSplitLegs(skipping: []), orphans.map(\.id))
+
+    XCTAssertTrue(wallets.orphanSplitLegs().isEmpty)
+    XCTAssertEqual(db.fetchSingleInt("SELECT COUNT(*) FROM Transactions WHERE (is_deleted IS NULL OR is_deleted = 0);"),
+                   rowsBefore - 2, "the income (deleted above) and its leftover leg; nothing else")
+    XCTAssertEqual(db.fetchSingleInt("""
+      SELECT COUNT(*) FROM WalletEntries WHERE is_deleted = 0 AND split_of_tx_id = ?;
+      """, intBindings: [gone]), 0, "the part's wallet side goes too")
+    XCTAssertFalse(wallets.splitEntries(incomeId: kept).isEmpty, "a live split stays")
+  }
+
+  /// The wallet side of a part was deleted and its main leg stayed: the leg goes. Another member's
+  /// group row is left to that member's phones.
+  func testALegWithoutItsWalletSideGoesUnlessItIsAnotherMembersRow() throws {
+    WalletService.orphanRepairDeletes = true
+    defer { WalletService.orphanRepairDeletes = false }
+    var clock = Date()
+    wallets = WalletService(db: db, mainCurrency: { "BRL" }, defaults: defaults, now: { clock })
+    let btg = try wallets.createWallet(name: "BTG Internacional", currency: "USD", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+    try wallets.saveSplit(incomeId: income, parts: [IncomeSplitPart(walletUuid: btg.uuid, sourceMinor: 50_000)])
+    XCTAssertTrue(db.runStatement("UPDATE WalletEntries SET is_deleted = 1 WHERE split_of_tx_id = ?;", [income]))
+    let leg = try XCTUnwrap(wallets.orphanSplitLegs().first)
+
+    XCTAssertEqual(wallets.repairOrphanSplitLegs(skipping: [leg.id]), [])
+    clock = clock.addingTimeInterval(TimeInterval(WalletService.orphanConfirmSeconds + 1))
+    XCTAssertEqual(wallets.repairOrphanSplitLegs(skipping: [leg.id]), [], "not this phone's row")
+    XCTAssertEqual(wallets.repairOrphanSplitLegs(skipping: []), [], "a skipped leg was never marked")
+    clock = clock.addingTimeInterval(TimeInterval(WalletService.orphanConfirmSeconds + 1))
+    XCTAssertEqual(wallets.repairOrphanSplitLegs(skipping: []), [leg.id])
+  }
+
+  /// Log-only (the default until Arthur approves deletes): a due leftover is found and kept.
+  func testLogOnlyModeFindsALeftoverAndDeletesNothing() throws {
+    XCTAssertFalse(WalletService.orphanRepairDeletes, "deletes are off by default")
+    var clock = Date()
+    wallets = WalletService(db: db, mainCurrency: { "BRL" }, defaults: defaults, now: { clock })
+    let btg = try wallets.createWallet(name: "BTG Internacional", currency: "USD", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+    try wallets.saveSplit(incomeId: income, parts: [IncomeSplitPart(walletUuid: btg.uuid, sourceMinor: 50_000)])
+    XCTAssertTrue(db.runStatement("UPDATE Transactions SET is_deleted = 1 WHERE id = ?;", [income]))
+    XCTAssertEqual(wallets.orphanSplitLegs().count, 1)
+    let before = legSum()
+    XCTAssertEqual(wallets.repairOrphanSplitLegs(skipping: []), [])
+    clock = clock.addingTimeInterval(TimeInterval(WalletService.orphanConfirmSeconds + 1))
+    XCTAssertEqual(wallets.repairOrphanSplitLegs(skipping: []), [], "log-only: nothing removed")
+    XCTAssertEqual(legSum(), before)
+    XCTAssertEqual(wallets.orphanSplitLegs().count, 1, "still there for a later approved pass")
+  }
+
   /// Arthur's bug (TestFlight 58): US$ 2.000 of the salary went to a USD wallet, US$ 3.000 stayed
   /// and the bank paid R$ 16.350,00 for them. The amount received is for that share only: the
   /// US$ 5.000 and the wallet's US$ 2.000 stay, and the main account keeps exactly R$ 16.350,00.

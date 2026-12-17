@@ -370,6 +370,10 @@ final class ForeignCurrencyService {
     let rows: [FxRowPlanner.Row] = await MainActor.run {
       guard !isRunning else { return [] }
       isRunning = true
+      // Split parts whose income is gone (left by older builds and one-sided deletes). Same gate
+      // as the pass: never during a first download, only rows this login's phones move.
+      WalletService.shared.repairOrphanSplitLegs(skipping: Self.groupRowsOfOthers(
+        me: UIDUserDefaultsManager.shared.currentUserUID ?? "", db: db, foreignOnly: false))
       repairReceivedOnSplits()
       return pendingRows()
     }

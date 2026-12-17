@@ -454,6 +454,13 @@ final class DatabaseSyncStore: SyncLocalStore {
                            AND EXISTS (SELECT 1 FROM Transactions t WHERE t.uuid = WalletEntries.split_of_tx_uuid)
                            AND split_of_tx_id IS NOT (SELECT t.id FROM Transactions t WHERE t.uuid = WalletEntries.split_of_tx_uuid);
                         """, [])
+                    // Another phone unlinked a part (its income was deleted but the part kept): the
+                    // local integer link goes too, or this phone kept hiding the part and would delete
+                    // it with an income it no longer belongs to.
+                    db.runStatement("""
+                        UPDATE WalletEntries SET split_of_tx_id = NULL
+                         WHERE split_of_tx_id IS NOT NULL AND COALESCE(split_of_tx_uuid, '') = '';
+                        """, [])
                 }
                 advanceLocalClock(past: batch.filter { !$0.cloudClocksOnly }.flatMap { $0.row.clocks.values })
                 if let pullToken { try setState(placeKey("pull_token", place), pullToken) }
