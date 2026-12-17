@@ -8,30 +8,32 @@ import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
+import com.arthurrios.finova.domain.groups.GroupDataKind
 import java.time.YearMonth
 
 /*
- * Every DAO here serves the personal screens: reads and bulk writes see only personal rows
- * (`shared_group_id IS NULL`). A family group's rows live on the same tables (version 12) and are
- * read through the group's own store. Writes by local row id need no filter: the ids come from
- * these personal reads.
+ * Every read takes the space it reads (`space`: null = personal, else a family group's id; the
+ * filter is `shared_group_id IS :space`, so personal reads are the old `IS NULL` reads). Every write
+ * takes the whole [DataSpace]: new rows are stamped with the group and their maker, a stored row
+ * keeps its own space and maker, and in a group every write asks `GroupRules` first. The `...Row`
+ * methods are the raw Room writes: only the wrappers here call them.
  */
 @Dao
 interface TransactionDao {
     // Every read hides tombstones (`is_deleted = 1`, sync plan step 3d). Only the sync code and the
     // series rules below read them.
-    @Query("SELECT * FROM transactions WHERE is_deleted = 0 AND shared_group_id IS NULL ORDER BY date DESC, id DESC")
-    fun observeAll(): Flow<List<TransactionEntity>>
+    @Query("SELECT * FROM transactions WHERE is_deleted = 0 AND shared_group_id IS :space ORDER BY date DESC, id DESC")
+    fun observeAll(space: String?): Flow<List<TransactionEntity>>
 
-    @Query("SELECT * FROM transactions WHERE is_deleted = 0 AND shared_group_id IS NULL")
-    suspend fun getAll(): List<TransactionEntity>
+    @Query("SELECT * FROM transactions WHERE is_deleted = 0 AND shared_group_id IS :space")
+    suspend fun getAll(space: String?): List<TransactionEntity>
 
-    @Query("SELECT * FROM transactions WHERE id = :id AND is_deleted = 0 AND shared_group_id IS NULL")
-    suspend fun getById(id: Long): TransactionEntity?
+    @Query("SELECT * FROM transactions WHERE id = :id AND is_deleted = 0 AND shared_group_id IS :space")
+    suspend fun getById(id: Long, space: String?): TransactionEntity?
 
     /** The (series, slot) of every deleted occurrence: the series must not generate it again. */
-    @Query("SELECT parent_transaction_id AS parentId, COALESCE(series_period, budget_month) AS slot FROM transactions WHERE is_deleted = 1 AND parent_transaction_id IS NOT NULL AND shared_group_id IS NULL")
-    suspend fun deletedSlots(): List<DeletedSlot>
+    @Query("SELECT parent_transaction_id AS parentId, COALESCE(series_period, budget_month) AS slot FROM transactions WHERE is_deleted = 1 AND parent_transaction_id IS NOT NULL AND shared_group_id IS :space")
+    suspend fun deletedSlots(space: String?): List<DeletedSlot>
 
     /** A row's uuid, tombstones too. */
     @Query("SELECT uuid FROM transactions WHERE id = :id")
@@ -41,27 +43,62 @@ interface TransactionDao {
     @Query("UPDATE transactions SET uuid = :uuid WHERE id = :id AND NOT EXISTS (SELECT 1 FROM transactions WHERE uuid = :uuid AND id <> :id)")
     suspend fun setUuid(id: Long, uuid: String)
 
-    @Insert
-    suspend fun insert(entity: TransactionEntity): Long
+    /** A row's space and maker. */
+    @Query("SELECT shared_group_id AS groupId, created_by_uid AS createdBy FROM transactions WHERE id = :id")
+    suspend fun ownerOf(id: Long): RowOwner?
 
     @Insert
-    suspend fun insertAll(entities: List<TransactionEntity>): List<Long>
+    suspend fun insertRow(entity: TransactionEntity): Long
 
     @Update
-    suspend fun update(entity: TransactionEntity)
+    suspend fun updateRow(entity: TransactionEntity)
 
-    @Update
-    suspend fun updateAll(entities: List<TransactionEntity>)
+    suspend fun insert(entity: TransactionEntity, space: DataSpace): Long {
+        space.requireCreate(GroupDataKind.TRANSACTIONS)
+        return insertRow(entity.copy(sharedGroupId = space.groupId ?: entity.sharedGroupId, createdByUid = space.creator(entity.createdByUid)))
+    }
+
+    suspend fun insertAll(entities: List<TransactionEntity>, space: DataSpace): List<Long> = entities.map { insert(it, space) }
+
+    /** Writes the row's fields; its space and maker stay as stored. */
+    suspend fun update(entity: TransactionEntity, space: DataSpace) {
+        val owner = ownerOf(entity.id)
+        space.requireRow(owner, GroupDataKind.TRANSACTIONS, delete = false)
+        updateRow(if (owner == null) entity else entity.copy(sharedGroupId = owner.groupId, createdByUid = owner.createdBy))
+    }
+
+    suspend fun updateAll(entities: List<TransactionEntity>, space: DataSpace) = entities.forEach { update(it, space) }
+
+    /** Checks every row before the first write, so a refused batch writes nothing. */
+    suspend fun requireRows(ids: List<Long>, space: DataSpace, delete: Boolean) {
+        if (!space.isGroup && ids.isEmpty()) return
+        ids.forEach { space.requireRow(ownerOf(it), GroupDataKind.TRANSACTIONS, delete) }
+    }
 
     /** Deletes by leaving tombstones: the row stays, hidden, so the delete can reach other devices. */
+    suspend fun deleteByIds(ids: List<Long>, space: DataSpace) {
+        requireRows(ids, space, delete = true)
+        deleteRows(ids)
+    }
+
     @Query("UPDATE transactions SET is_deleted = 1 WHERE id IN (:ids)")
-    suspend fun deleteByIds(ids: List<Long>)
+    suspend fun deleteRows(ids: List<Long>)
+
+    suspend fun setParent(id: Long, parentId: Long, space: DataSpace) {
+        requireRows(listOf(id), space, delete = false)
+        setParentRow(id, parentId)
+    }
 
     @Query("UPDATE transactions SET parent_transaction_id = :parentId WHERE id = :id")
-    suspend fun setParent(id: Long, parentId: Long)
+    suspend fun setParentRow(id: Long, parentId: Long)
+
+    suspend fun setRecurring(ids: List<Long>, recurring: Boolean, space: DataSpace) {
+        requireRows(ids, space, delete = false)
+        setRecurringRows(ids, recurring)
+    }
 
     @Query("UPDATE transactions SET is_recurring = :recurring WHERE id IN (:ids)")
-    suspend fun setRecurring(ids: List<Long>, recurring: Boolean)
+    suspend fun setRecurringRows(ids: List<Long>, recurring: Boolean)
 
     /** Writes a row's conversion and the app-currency amount it gives, nothing else. */
     @Query(
@@ -71,25 +108,39 @@ interface TransactionDao {
         fx_is_received = :isReceived, fx_rate_source = :rateSource, fx_fee_bps = :feeBps,
         fx_spread_micros = :spreadMicros WHERE id = :id"""
     )
-    suspend fun updateForeign(
+    suspend fun updateForeignRow(
         id: Long, amount: Long, currency: String?, fxAmount: Long?, rateMicros: Long?, rateDate: Long?,
         lockedAt: Long?, entryRateMicros: Long?, entryRateDate: Long?, isReceived: Boolean,
         rateSource: String?, feeBps: Long?, spreadMicros: Long?,
     ): Int
 
-    /** A transfer leg's main amount, nothing else (a repriced split part keeps its row). */
-    @Query("UPDATE transactions SET amount = :amount WHERE id = :id AND amount <> :amount")
-    suspend fun setAmount(id: Long, amount: Long)
+    suspend fun updateForeign(
+        id: Long, amount: Long, currency: String?, fxAmount: Long?, rateMicros: Long?, rateDate: Long?,
+        lockedAt: Long?, entryRateMicros: Long?, entryRateDate: Long?, isReceived: Boolean,
+        rateSource: String?, feeBps: Long?, spreadMicros: Long?, space: DataSpace,
+    ): Int {
+        requireRows(listOf(id), space, delete = false)
+        return updateForeignRow(id, amount, currency, fxAmount, rateMicros, rateDate, lockedAt, entryRateMicros, entryRateDate, isReceived, rateSource, feeBps, spreadMicros)
+    }
 
-    @Query("SELECT COUNT(*) FROM transactions WHERE is_deleted = 0 AND shared_group_id IS NULL")
-    suspend fun count(): Int
+    /** A transfer leg's main amount, nothing else (a repriced split part keeps its row). */
+    suspend fun setAmount(id: Long, amount: Long, space: DataSpace) {
+        requireRows(listOf(id), space, delete = false)
+        setAmountRow(id, amount)
+    }
+
+    @Query("UPDATE transactions SET amount = :amount WHERE id = :id AND amount <> :amount")
+    suspend fun setAmountRow(id: Long, amount: Long)
+
+    @Query("SELECT COUNT(*) FROM transactions WHERE is_deleted = 0 AND shared_group_id IS :space")
+    suspend fun count(space: String?): Int
 }
 
 @Dao
 interface BudgetDao {
     /** Personal budgets only: a group's budgets live in its own space (version 12). */
-    @Query("SELECT * FROM budgets WHERE is_deleted = 0 AND shared_group_id IS NULL")
-    fun observeAll(): Flow<List<BudgetEntity>>
+    @Query("SELECT * FROM budgets WHERE is_deleted = 0 AND shared_group_id IS :space")
+    fun observeAll(space: String?): Flow<List<BudgetEntity>>
 
     /**
      * Also brings a deleted month back: the entity's `is_deleted` is false. Matched by month, as
@@ -97,18 +148,32 @@ interface BudgetDao {
      * is still updated, not doubled.
      */
     @Transaction
-    suspend fun upsert(entity: BudgetEntity) {
-        if (updatePersonal(entity.month, entity.amount, entity.uuid, entity.isDeleted) == 0) insert(entity)
+    suspend fun upsert(entity: BudgetEntity, space: DataSpace) {
+        val owner = ownerOf(entity.month, space.groupId)
+        if (owner == null) space.requireCreate(GroupDataKind.BUDGETS)
+        else space.requireRow(owner, GroupDataKind.BUDGETS, delete = false)
+        if (updateIn(entity.month, entity.amount, entity.uuid, entity.isDeleted, space.groupId) == 0) {
+            insertRow(entity.copy(sharedGroupId = space.groupId ?: entity.sharedGroupId, createdByUid = space.creator(entity.createdByUid)))
+        }
     }
 
-    @Query("UPDATE budgets SET amount = :amount, uuid = :uuid, is_deleted = :isDeleted WHERE month = :month AND shared_group_id IS NULL")
-    suspend fun updatePersonal(month: YearMonth, amount: Long, uuid: String, isDeleted: Boolean): Int
+    /** The maker of one month's budget in a space (a deleted one too: an upsert brings it back). */
+    @Query("SELECT shared_group_id AS groupId, created_by_uid AS createdBy FROM budgets WHERE month = :month AND shared_group_id IS :space ORDER BY is_deleted LIMIT 1")
+    suspend fun ownerOf(month: YearMonth, space: String?): RowOwner?
+
+    @Query("UPDATE budgets SET amount = :amount, uuid = :uuid, is_deleted = :isDeleted WHERE month = :month AND shared_group_id IS :space")
+    suspend fun updateIn(month: YearMonth, amount: Long, uuid: String, isDeleted: Boolean, space: String?): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insert(entity: BudgetEntity)
+    suspend fun insertRow(entity: BudgetEntity)
 
-    @Query("UPDATE budgets SET is_deleted = 1 WHERE month = :month AND shared_group_id IS NULL")
-    suspend fun delete(month: YearMonth)
+    suspend fun delete(month: YearMonth, space: DataSpace) {
+        space.requireRow(ownerOf(month, space.groupId), GroupDataKind.BUDGETS, delete = true)
+        deleteIn(month, space.groupId)
+    }
+
+    @Query("UPDATE budgets SET is_deleted = 1 WHERE month = :month AND shared_group_id IS :space")
+    suspend fun deleteIn(month: YearMonth, space: String?)
 }
 
 @Dao
@@ -141,48 +206,78 @@ interface UserSettingsDao {
 @Dao
 interface CreditCardDao {
     /** Live cards, newest first, as iOS `getCreditCards` orders them. */
-    @Query("SELECT * FROM credit_cards WHERE is_deleted = 0 AND shared_group_id IS NULL ORDER BY created_at DESC, id DESC")
-    fun observeActive(): Flow<List<CreditCardEntity>>
+    @Query("SELECT * FROM credit_cards WHERE is_deleted = 0 AND shared_group_id IS :space ORDER BY created_at DESC, id DESC")
+    fun observeActive(space: String?): Flow<List<CreditCardEntity>>
 
     /** Every card, deleted ones too: their statements still charge the balance. */
-    @Query("SELECT * FROM credit_cards WHERE shared_group_id IS NULL")
-    suspend fun getAll(): List<CreditCardEntity>
+    @Query("SELECT * FROM credit_cards WHERE shared_group_id IS :space")
+    suspend fun getAll(space: String?): List<CreditCardEntity>
 
-    @Query("SELECT * FROM credit_cards WHERE shared_group_id IS NULL")
-    fun observeAll(): Flow<List<CreditCardEntity>>
+    @Query("SELECT * FROM credit_cards WHERE shared_group_id IS :space")
+    fun observeAll(space: String?): Flow<List<CreditCardEntity>>
 
-    @Query("SELECT * FROM credit_cards WHERE id = :id AND shared_group_id IS NULL")
-    suspend fun getById(id: Long): CreditCardEntity?
+    @Query("SELECT * FROM credit_cards WHERE id = :id AND shared_group_id IS :space")
+    suspend fun getById(id: Long, space: String?): CreditCardEntity?
+
+    @Query("SELECT shared_group_id AS groupId, created_by_uid AS createdBy FROM credit_cards WHERE id = :id")
+    suspend fun ownerOf(id: Long): RowOwner?
 
     @Query("SELECT uuid FROM credit_cards WHERE id = :id")
     suspend fun uuidOf(id: Long): String?
 
     @Insert
-    suspend fun insert(card: CreditCardEntity): Long
+    suspend fun insertRow(card: CreditCardEntity): Long
 
     @Update
-    suspend fun update(card: CreditCardEntity)
+    suspend fun updateRow(card: CreditCardEntity)
 
-    @Query("UPDATE credit_cards SET is_default = 0, updated_at = :now WHERE is_default = 1 AND shared_group_id IS NULL")
-    suspend fun clearDefault(now: Long = System.currentTimeMillis())
+    suspend fun insert(card: CreditCardEntity, space: DataSpace): Long {
+        space.requireCreate(GroupDataKind.CARDS)
+        return insertRow(card.copy(sharedGroupId = space.groupId ?: card.sharedGroupId, createdByUid = space.creator(card.createdByUid)))
+    }
+
+    suspend fun update(card: CreditCardEntity, space: DataSpace) {
+        val owner = ownerOf(card.id)
+        space.requireRow(owner, GroupDataKind.CARDS, delete = false)
+        updateRow(if (owner == null) card else card.copy(sharedGroupId = owner.groupId, createdByUid = owner.createdBy))
+    }
+
+    @Query("SELECT id FROM credit_cards WHERE is_default = 1 AND shared_group_id IS :space")
+    suspend fun defaultIds(space: String?): List<Long>
+
+    suspend fun clearDefault(space: DataSpace, now: Long = System.currentTimeMillis()) {
+        if (space.isGroup) defaultIds(space.groupId).forEach { space.requireRow(ownerOf(it), GroupDataKind.CARDS, delete = false) }
+        clearDefaultIn(space.groupId, now)
+    }
+
+    @Query("UPDATE credit_cards SET is_default = 0, updated_at = :now WHERE is_default = 1 AND shared_group_id IS :space")
+    suspend fun clearDefaultIn(space: String?, now: Long)
+
+    suspend fun softDelete(id: Long, space: DataSpace, now: Long = System.currentTimeMillis()) {
+        space.requireRow(ownerOf(id), GroupDataKind.CARDS, delete = true)
+        softDeleteRow(id, now)
+    }
 
     @Query("UPDATE credit_cards SET is_deleted = 1, is_default = 0, updated_at = :now WHERE id = :id")
-    suspend fun softDelete(id: Long, now: Long = System.currentTimeMillis())
+    suspend fun softDeleteRow(id: Long, now: Long)
 }
 
 @Dao
 abstract class StatementDao(private val database: androidx.room.RoomDatabase) {
-    @Query("SELECT * FROM credit_card_statements WHERE is_deleted = 0 AND shared_group_id IS NULL")
-    abstract fun observeAll(): Flow<List<StatementEntity>>
+    @Query("SELECT * FROM credit_card_statements WHERE is_deleted = 0 AND shared_group_id IS :space")
+    abstract fun observeAll(space: String?): Flow<List<StatementEntity>>
 
-    @Query("SELECT * FROM credit_card_statements WHERE is_deleted = 0 AND shared_group_id IS NULL")
-    abstract suspend fun getAll(): List<StatementEntity>
+    @Query("SELECT * FROM credit_card_statements WHERE is_deleted = 0 AND shared_group_id IS :space")
+    abstract suspend fun getAll(space: String?): List<StatementEntity>
 
-    @Query("SELECT * FROM credit_card_statements WHERE credit_card_id = :cardId AND is_deleted = 0 AND shared_group_id IS NULL ORDER BY closing_date")
-    abstract suspend fun forCard(cardId: Long): List<StatementEntity>
+    @Query("SELECT * FROM credit_card_statements WHERE credit_card_id = :cardId AND is_deleted = 0 AND shared_group_id IS :space ORDER BY closing_date")
+    abstract suspend fun forCard(cardId: Long, space: String?): List<StatementEntity>
 
-    @Query("SELECT * FROM credit_card_statements WHERE id = :id AND is_deleted = 0 AND shared_group_id IS NULL")
-    abstract suspend fun getById(id: Long): StatementEntity?
+    @Query("SELECT * FROM credit_card_statements WHERE id = :id AND is_deleted = 0 AND shared_group_id IS :space")
+    abstract suspend fun getById(id: Long, space: String?): StatementEntity?
+
+    @Query("SELECT shared_group_id AS groupId, created_by_uid AS createdBy FROM credit_card_statements WHERE id = :id")
+    abstract suspend fun ownerOf(id: Long): RowOwner?
 
     /** A guarded write: a uuid another live statement holds is never given twice. */
     @Query("UPDATE credit_card_statements SET uuid = :uuid WHERE id = :id AND NOT EXISTS (SELECT 1 FROM credit_card_statements WHERE uuid = :uuid AND id <> :id)")
@@ -200,8 +295,9 @@ abstract class StatementDao(private val database: androidx.room.RoomDatabase) {
      * one became a tombstone takes that tombstone's uuid over.
      */
     @Transaction
-    open suspend fun insert(statement: StatementEntity): Long {
-        val id = insertRow(statement)
+    open suspend fun insert(statement: StatementEntity, space: DataSpace): Long {
+        space.requireCreate(GroupDataKind.CARDS)
+        val id = insertRow(statement.copy(sharedGroupId = space.groupId ?: statement.sharedGroupId, createdByUid = space.creator(statement.createdByUid)))
         val card = cardUuid(statement.creditCardId) ?: return id
         val derived = com.arthurrios.finova.domain.importer.DeterministicIdentity.statement(card, YearMonth.from(statement.closingDate))
         SyncFieldClocks.dropTombstone(database.openHelper.writableDatabase, "credit_card_statements", derived, id)
@@ -210,26 +306,47 @@ abstract class StatementDao(private val database: androidx.room.RoomDatabase) {
     }
 
     @Update
-    abstract suspend fun update(statement: StatementEntity)
+    abstract suspend fun updateRow(statement: StatementEntity)
+
+    open suspend fun update(statement: StatementEntity, space: DataSpace) {
+        val owner = ownerOf(statement.id)
+        space.requireRow(owner, GroupDataKind.CARDS, delete = false)
+        updateRow(if (owner == null) statement else statement.copy(sharedGroupId = owner.groupId, createdByUid = owner.createdBy))
+    }
 
     /** Deletes by leaving a tombstone. */
+    open suspend fun delete(id: Long, space: DataSpace, now: Long = System.currentTimeMillis()) {
+        space.requireRow(ownerOf(id), GroupDataKind.CARDS, delete = true)
+        deleteRow(id, now)
+    }
+
     @Query("UPDATE credit_card_statements SET is_deleted = 1, updated_at = :now WHERE id = :id")
-    abstract suspend fun delete(id: Long, now: Long = System.currentTimeMillis())
+    abstract suspend fun deleteRow(id: Long, now: Long)
 }
 
 @Dao
 interface AllocationDao {
-    @Query("SELECT * FROM budget_allocations WHERE shared_group_id IS NULL")
-    fun observeAll(): Flow<List<BudgetAllocationEntity>>
+    @Query("SELECT * FROM budget_allocations WHERE shared_group_id IS :space")
+    fun observeAll(space: String?): Flow<List<BudgetAllocationEntity>>
 
-    @Query("SELECT * FROM budget_allocations WHERE shared_group_id IS NULL")
-    suspend fun getAll(): List<BudgetAllocationEntity>
+    @Query("SELECT * FROM budget_allocations WHERE shared_group_id IS :space")
+    suspend fun getAll(space: String?): List<BudgetAllocationEntity>
+
+    @Query("SELECT shared_group_id AS groupId, created_by_uid AS createdBy FROM budget_allocations WHERE id = :id")
+    suspend fun ownerOf(id: Long): RowOwner?
 
     @Insert
-    suspend fun insert(allocation: BudgetAllocationEntity): Long
+    suspend fun insertRow(allocation: BudgetAllocationEntity): Long
 
-    @Insert
-    suspend fun insertAll(allocations: List<BudgetAllocationEntity>): List<Long>
+    suspend fun insert(allocation: BudgetAllocationEntity, space: DataSpace): Long {
+        space.requireCreate(GroupDataKind.BUDGETS)
+        return insertRow(allocation.copy(sharedGroupId = space.groupId ?: allocation.sharedGroupId, createdByUid = space.creator(allocation.createdByUid)))
+    }
+
+    suspend fun insertAll(allocations: List<BudgetAllocationEntity>, space: DataSpace): List<Long> = allocations.map { insert(it, space) }
+
+    suspend fun requireRows(ids: List<Long>, space: DataSpace, delete: Boolean) =
+        ids.forEach { space.requireRow(ownerOf(it), GroupDataKind.BUDGETS, delete) }
 
     @Query("SELECT uuid FROM budget_allocations WHERE id = :id")
     suspend fun uuidOf(id: Long): String?
@@ -237,48 +354,90 @@ interface AllocationDao {
     @Query("UPDATE budget_allocations SET uuid = :uuid WHERE id = :id AND NOT EXISTS (SELECT 1 FROM budget_allocations WHERE uuid = :uuid AND id <> :id)")
     suspend fun setUuid(id: Long, uuid: String)
 
-    @Query("UPDATE budget_allocations SET amount = :amount WHERE id IN (:ids)")
-    suspend fun setAmount(ids: List<Long>, amount: Long)
+    suspend fun setAmount(ids: List<Long>, amount: Long, space: DataSpace) {
+        requireRows(ids, space, delete = false)
+        setAmountRows(ids, amount)
+    }
 
-    @Query("UPDATE budget_allocations SET is_deleted = 1 WHERE id IN (:ids)")
-    suspend fun tombstone(ids: List<Long>)
+    @Query("UPDATE budget_allocations SET amount = :amount WHERE id IN (:ids)")
+    suspend fun setAmountRows(ids: List<Long>, amount: Long)
+
+    suspend fun tombstone(ids: List<Long>, space: DataSpace) = delete(ids, space)
+
+    suspend fun setRecurring(id: Long, recurring: Boolean, space: DataSpace) {
+        requireRows(listOf(id), space, delete = false)
+        setRecurringRow(id, recurring)
+    }
 
     @Query("UPDATE budget_allocations SET is_recurring = :recurring WHERE id = :id")
-    suspend fun setRecurring(id: Long, recurring: Boolean)
+    suspend fun setRecurringRow(id: Long, recurring: Boolean)
 
     /** A one-off is a tombstone too (sync plan step 3d); every rule reads `Allocations.live`. */
+    suspend fun delete(ids: List<Long>, space: DataSpace) {
+        requireRows(ids, space, delete = true)
+        deleteRows(ids)
+    }
+
     @Query("UPDATE budget_allocations SET is_deleted = 1 WHERE id IN (:ids)")
-    suspend fun delete(ids: List<Long>)
+    suspend fun deleteRows(ids: List<Long>)
 }
 
 @Dao
 interface CategoryDao {
-    /** Personal categories only: a group's copies live in its own space (version 12). */
-    @Query("SELECT * FROM categories WHERE shared_group_id IS NULL ORDER BY sort_order, `key`")
-    fun observeAll(): Flow<List<CategoryEntity>>
+    /**
+     * Personal: the personal rows, as before. A group (iOS `CategoryCatalog.entries`): this phone's
+     * built-ins (every member has them) and the group's own custom categories; personal custom
+     * categories are not offered in a group.
+     */
+    @Query("SELECT * FROM categories WHERE $SPACE_CATEGORIES ORDER BY sort_order, `key`")
+    fun observeAll(space: String?): Flow<List<CategoryEntity>>
 
-    @Query("SELECT * FROM categories WHERE shared_group_id IS NULL ORDER BY sort_order, `key`")
-    suspend fun getAll(): List<CategoryEntity>
+    @Query("SELECT * FROM categories WHERE $SPACE_CATEGORIES ORDER BY sort_order, `key`")
+    suspend fun getAll(space: String?): List<CategoryEntity>
+
+    @Query("SELECT shared_group_id AS groupId, created_by_uid AS createdBy FROM categories WHERE uuid = :uuid")
+    suspend fun ownerOf(uuid: String): RowOwner?
 
     /** The seed: never overwrites a row that is already there (a rename, a hide, a new order). */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfMissing(rows: List<CategoryEntity>): List<Long>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insert(row: CategoryEntity)
+    suspend fun insertRow(row: CategoryEntity)
 
     @Update
-    suspend fun update(row: CategoryEntity)
+    suspend fun updateRow(row: CategoryEntity)
 
-    @Update
-    suspend fun updateAll(rows: List<CategoryEntity>)
+    /** A new category of the space (a group's custom one is a group row). */
+    suspend fun insert(row: CategoryEntity, space: DataSpace) {
+        space.requireCreate(GroupDataKind.TRANSACTIONS)
+        insertRow(row.copy(sharedGroupId = space.groupId ?: row.sharedGroupId, createdByUid = space.creator(row.createdByUid)))
+    }
+
+    /** A built-in is personal: in a group it can not be renamed, hidden or moved from here. */
+    suspend fun update(row: CategoryEntity, space: DataSpace) {
+        val owner = ownerOf(row.uuid)
+        space.requireRow(owner, GroupDataKind.TRANSACTIONS, delete = false)
+        updateRow(if (owner == null) row else row.copy(sharedGroupId = owner.groupId, createdByUid = owner.createdBy))
+    }
+
+    suspend fun updateAll(rows: List<CategoryEntity>, space: DataSpace) {
+        rows.forEach { space.requireRow(ownerOf(it.uuid), GroupDataKind.TRANSACTIONS, delete = false) }
+        rows.forEach { update(it, space) }
+    }
 
     /** Live rows that point at a key, across every table that stores one. */
     @Query(
-        "SELECT (SELECT COUNT(*) FROM transactions WHERE category = :key AND is_deleted = 0 AND shared_group_id IS NULL) + " +
-            "(SELECT COUNT(*) FROM budget_allocations WHERE category = :key AND is_deleted = 0 AND shared_group_id IS NULL)"
+        "SELECT (SELECT COUNT(*) FROM transactions WHERE category = :key AND is_deleted = 0 AND shared_group_id IS :space) + " +
+            "(SELECT COUNT(*) FROM budget_allocations WHERE category = :key AND is_deleted = 0 AND shared_group_id IS :space)"
     )
-    suspend fun usageCount(key: String): Int
+    suspend fun usageCount(key: String, space: String?): Int
+
+    companion object {
+        const val SPACE_CATEGORIES =
+            "((:space IS NULL AND shared_group_id IS NULL) OR " +
+                "(:space IS NOT NULL AND ((shared_group_id IS NULL AND `key` NOT LIKE 'custom_%') OR shared_group_id = :space)))"
+    }
 }
 
 /** A deleted occurrence of a series (see `TransactionDao.deletedSlots`). */

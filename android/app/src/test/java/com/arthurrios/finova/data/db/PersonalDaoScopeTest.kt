@@ -10,8 +10,9 @@ import java.io.File
 
 /**
  * The personal screens must never show a family group's rows (version 12 keeps both on the same
- * tables). Checks every `@Query` of the app DAOs, and runs the list reads on a real SQLite that
- * holds one personal and one group row in each table.
+ * tables). Every `@Query` of the app DAOs takes the space (`shared_group_id IS :space`, null =
+ * personal) or picks rows by local row id; run with the personal space on a real SQLite that holds
+ * one personal and one group row in each table, the reads show personal rows only.
  */
 class PersonalDaoScopeTest {
     private val sql = JdbcSupportDb()
@@ -35,8 +36,12 @@ class PersonalDaoScopeTest {
             Regex("\"\"\"(.*?)\"\"\"|\"((?:[^\"\\\\]|\\\\.)*)\"", RegexOption.DOT_MATCHES_ALL).findAll(span)
                 .joinToString("") { it.groupValues[1].ifEmpty { it.groupValues[2] } }
                 .replace(Regex("\\s+"), " ")
+                .replace("\$SPACE_CATEGORIES", CategoryDao.SPACE_CATEGORIES)
         }.toList()
     }
+
+    /** A query as the personal space runs it. */
+    private fun personal(q: String) = q.replace(":space", "NULL")
 
     @Suppress("UNCHECKED_CAST")
     private val entities: List<Map<String, Any?>> by lazy {
@@ -58,11 +63,11 @@ class PersonalDaoScopeTest {
         assertTrue("found ${queries.size}", queries.size > 40)
     }
 
-    /** A read or bulk write of a space table is scoped to personal, or picks rows by local row id. */
+    /** A read or bulk write of a space table takes the space, or picks rows by local row id or uuid. */
     @Test fun everyQueryOnASpaceTableIsPersonalOrByRowId() {
-        val byRowId = Regex("\\bWHERE id (= :\\w+|IN \\(:\\w+\\))")
+        val byRowId = Regex("\\bWHERE (id|uuid) (= :\\w+|IN \\(:\\w+\\))")
         val open = queries.filter { q ->
-            touches(q).isNotEmpty() && !q.contains("shared_group_id IS NULL") && !byRowId.containsMatchIn(q)
+            touches(q).isNotEmpty() && !q.contains("shared_group_id IS :space") && !q.contains(":space IS NULL") && !byRowId.containsMatchIn(q)
         }
         assertEquals("queries that can reach group rows", emptyList<String>(), open)
     }
@@ -70,7 +75,7 @@ class PersonalDaoScopeTest {
     /** `usageCount` counts every table it reads in personal only. */
     @Test fun aQueryWithSubqueriesScopesEachOne() {
         for (q in queries.filter { it.contains("(SELECT COUNT(*)") }) {
-            assertEquals(q, Regex("FROM ").findAll(q).count(), Regex("shared_group_id IS NULL").findAll(q).count())
+            assertEquals(q, Regex("FROM ").findAll(q).count(), Regex("shared_group_id IS :space").findAll(q).count())
         }
     }
 
@@ -99,7 +104,7 @@ class PersonalDaoScopeTest {
             insert(t, null)
             insert(t, "G1")
         }
-        val reads = queries.filter { it.startsWith("SELECT *") && !it.contains(":") && touches(it).isNotEmpty() }
+        val reads = queries.filter { it.startsWith("SELECT *") && !it.replace(":space", "").contains(":") && touches(it).isNotEmpty() }.map(::personal)
         assertTrue("found ${reads.size}", reads.size >= 12)
         for (q in reads) {
             val spaces = sql.rows("SELECT shared_group_id FROM ($q)").map { it[0] }
@@ -115,11 +120,11 @@ class PersonalDaoScopeTest {
         }
         sql.exec("UPDATE transactions SET category = 'market', is_deleted = 0")
         sql.exec("UPDATE budget_allocations SET category = 'market', is_deleted = 0")
-        val usage = queries.first { it.contains("(SELECT COUNT(*)") }.replace(":key", "'market'")
+        val usage = personal(queries.first { it.contains("(SELECT COUNT(*)") }).replace(":key", "'market'")
         assertEquals(2L, (sql.one(usage) as Number).toLong())
 
         sql.exec("UPDATE credit_cards SET is_default = 1")
-        sql.exec(queries.first { it.contains("SET is_default = 0") }.replace(":now", "1"))
+        sql.exec(personal(queries.first { it.contains("SET is_default = 0") }).replace(":now", "1"))
         assertEquals(listOf<Any?>(1), sql.rows("SELECT is_default FROM credit_cards WHERE shared_group_id = 'G1'").map { (it[0] as Number).toInt() })
     }
 }

@@ -284,7 +284,7 @@ class SyncController(private val context: Context, private val container: AppCon
                 ))
                 if (report.status == SyncRunStatus.Ok && store.skippedRows.isEmpty() && report.changed.isNotEmpty()) {
                     // Card statement totals are a local cache: bring them up to date for what arrived.
-                    runBlocking { container.financeRepository().settle() }
+                    runBlocking { container.financeRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL).settle() }
                 }
                 val line = "${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())} · ${report.status.wire} · " +
                     "received ${report.pulledChanges}, sent ${report.pushedChanges}" +

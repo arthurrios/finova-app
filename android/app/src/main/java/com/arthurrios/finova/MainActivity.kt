@@ -55,7 +55,7 @@ class MainActivity : FragmentActivity() {
         // A debug route opens a screen without signing in: start the local account's catalog too.
         if (debugStartRoute() != null) appContainer.categoryRepository()
         if (isDebuggable() && intent.getBooleanExtra("finova.debug.seed", false)) {
-            lifecycleScope.launch { restoreJob?.join(); DebugSeeder.seedIfEmpty(appContainer.financeRepository(), appContainer.allocationRepository(), fx = appContainer.fx, categories = appContainer.categoryRepository()) }
+            lifecycleScope.launch { restoreJob?.join(); DebugSeeder.seedIfEmpty(appContainer.financeRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL), appContainer.allocationRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL), fx = appContainer.fx, categories = appContainer.categoryRepository()) }
         }
         if (isDebuggable() && intent.getBooleanExtra("finova.debug.wallets", false)) {
             lifecycleScope.launch { DebugSeeder.seedWallets(appContainer.wallets, appContainer.fx) }

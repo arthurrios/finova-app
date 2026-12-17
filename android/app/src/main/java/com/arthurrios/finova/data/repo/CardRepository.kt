@@ -12,31 +12,36 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 /** Port of CreditCardRepository plus AddCreditCardViewModel's save rules. */
-class CardRepository(private val db: FinovaDatabase) {
+class CardRepository(
+    private val db: FinovaDatabase,
+    /** The space this repository reads and writes (personal unless a screen gives the active group). */
+    val space: com.arthurrios.finova.data.db.DataSpace = com.arthurrios.finova.data.db.DataSpace.PERSONAL,
+) {
+    private val g get() = space.groupId
     private val cards = db.creditCards()
 
     /** The cards the user can pick from: not deleted, newest first. */
-    val activeCards: Flow<List<CreditCard>> = cards.observeActive().map { list -> list.map { it.toModel() } }
+    val activeCards: Flow<List<CreditCard>> = cards.observeActive(g).map { list -> list.map { it.toModel() } }
 
-    suspend fun card(id: Long): CreditCard? = cards.getById(id)?.toModel()
+    suspend fun card(id: Long): CreditCard? = cards.getById(id, g)?.toModel()
 
     /**
      * Adds or updates a card. At most one card is the default, so making this one the default
      * clears the others first, as iOS does.
      */
     suspend fun save(card: CreditCard): Long = db.withTransaction {
-        if (card.isDefault) cards.clearDefault()
+        if (card.isDefault) cards.clearDefault(space)
         if (card.id == 0L) {
-            cards.insert(card.toEntity())
+            cards.insert(card.toEntity(), space)
         } else {
-            val stored = cards.getById(card.id) ?: return@withTransaction card.id
-            cards.update(card.toEntity(createdAt = stored.createdAt))
+            val stored = cards.getById(card.id, g) ?: return@withTransaction card.id
+            cards.update(card.toEntity(createdAt = stored.createdAt), space)
             card.id
         }
     }
 
     /** Soft delete: the card leaves every list, its purchases and statements stay. */
-    suspend fun delete(id: Long) = cards.softDelete(id)
+    suspend fun delete(id: Long) = cards.softDelete(id, space)
 }
 
 internal fun CreditCardEntity.toModel() = CreditCard(

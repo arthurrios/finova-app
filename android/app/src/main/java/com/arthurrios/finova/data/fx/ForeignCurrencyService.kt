@@ -84,6 +84,8 @@ class ForeignCurrencyService(
     private val provider: FxRateProvider = FallbackRateProvider(AwesomeRateProvider(), FrankfurterRateProvider()),
     private val nowSeconds: () -> Long = { System.currentTimeMillis() / 1000 },
     private val today: () -> LocalDate = { LocalDate.now() },
+    /** The active space, for a row the user saves. The automatic pass changes personal rows only. */
+    private val activeSpace: () -> com.arthurrios.finova.data.db.DataSpace = { com.arthurrios.finova.data.db.DataSpace.PERSONAL },
 ) {
     val appCurrency: String get() = appCurrencyCode()
 
@@ -192,7 +194,7 @@ class ForeignCurrencyService(
         if (!com.arthurrios.finova.data.sync.SyncedSettings.allowsAutomaticConversion(db.openHelper.writableDatabase, app)) return
         repairReceivedOnSplits(db, app)
         // Foreign rows the pass may still change: live ones in another currency than the app's.
-        val rows = db.transactions().getAll().map { it.toDomain() }
+        val rows = db.transactions().getAll(null).map { it.toDomain() }
             .filter { row -> row.foreign?.let { !it.isLocked && it.currency != app } == true }
         if (rows.isEmpty()) return
 
@@ -223,7 +225,7 @@ class ForeignCurrencyService(
             )
         }
         if (changes.isEmpty()) return
-        db.withTransaction { changes.forEach { write(db, it.id, it.foreign, it.amount) } }
+        db.withTransaction { changes.forEach { write(db, it.id, it.foreign, it.amount, com.arthurrios.finova.data.db.DataSpace.PERSONAL) } }
         // A split income's parts follow its new rate (iOS ForeignCurrencyService.apply).
         afterRowsWritten?.invoke(changes.map { it.id })
 
@@ -236,7 +238,7 @@ class ForeignCurrencyService(
 
     /** Saves one row's conversion (an "amount received", for one). */
     suspend fun save(id: Long, foreign: ForeignAmount?, amount: Long) = withContext(Dispatchers.IO) {
-        write(database(), id, foreign, amount)
+        write(database(), id, foreign, amount, activeSpace())
         afterRowsWritten?.invoke(listOf(id))
     }
 
@@ -244,24 +246,24 @@ class ForeignCurrencyService(
     private suspend fun repairReceivedOnSplits(db: FinovaDatabase, app: String) {
         val partsOf = splitPartsOf ?: return
         val repaired = mutableListOf<Long>()
-        for (row in db.transactions().getAll().map { it.toDomain() }) {
+        for (row in db.transactions().getAll(null).map { it.toDomain() }) {
             val fx = row.foreign ?: continue
             if (!fx.isReceivedAmount) continue
             val parts = partsOf(row.id)
             if (parts.isEmpty()) continue
             val result = FxEditPlanner.repairReceivedOnSplit(fx, row.amount, parts, app) ?: continue
-            write(db, row.id, result.foreign, result.amount)
+            write(db, row.id, result.foreign, result.amount, com.arthurrios.finova.data.db.DataSpace.PERSONAL)
             repaired += row.id
         }
         if (repaired.isNotEmpty()) afterRowsWritten?.invoke(repaired)
     }
 
-    private suspend fun write(db: FinovaDatabase, id: Long, fx: ForeignAmount?, amount: Long) {
+    private suspend fun write(db: FinovaDatabase, id: Long, fx: ForeignAmount?, amount: Long, space: com.arthurrios.finova.data.db.DataSpace) {
         db.transactions().updateForeign(
             id = id, amount = amount, currency = fx?.currency, fxAmount = fx?.amount, rateMicros = fx?.rateMicros,
             rateDate = fx?.rateDate, lockedAt = fx?.lockedAt, entryRateMicros = fx?.entryRateMicros,
             entryRateDate = fx?.entryRateDate, isReceived = fx?.isReceivedAmount ?: false,
-            rateSource = fx?.rateSource, feeBps = fx?.feeBps, spreadMicros = fx?.spreadMicros,
+            rateSource = fx?.rateSource, feeBps = fx?.feeBps, spreadMicros = fx?.spreadMicros, space = space,
         )
     }
 

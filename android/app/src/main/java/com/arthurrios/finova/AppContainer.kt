@@ -31,13 +31,17 @@ class AppContainer(private val context: Context) {
     /** The signed-in account, or the local one in a build without Firebase. */
     fun currentUid(): String = authRepository.currentUser()?.firebaseUid ?: UserDatabaseProvider.LOCAL_UID
 
-    /** The money data of whoever is signed in (or the local account in a build without Firebase). */
-    fun financeRepository(): FinanceRepository =
+    /**
+     * The money data of whoever is signed in (or the local account in a build without Firebase), in
+     * [space]. Background work (reminders, sync repairs, seeding) always uses [DataSpace.PERSONAL].
+     */
+    fun financeRepository(space: com.arthurrios.finova.data.db.DataSpace = com.arthurrios.finova.data.db.DataSpace.PERSONAL): FinanceRepository =
         FinanceRepository(
             currentDatabase(),
             defaultRule = { settings.defaultBusinessDayRule },
             fxLatestMicros = fx::cachedLatestMicros,
             appCurrency = { settings.currencyCode },
+            space = space,
         )
 
     /** "Budget follows income" (1.7.0): settings per account and the recompute. */
@@ -77,12 +81,12 @@ class AppContainer(private val context: Context) {
         )
     }
 
-    fun cardRepository(): CardRepository = CardRepository(currentDatabase())
+    fun cardRepository(space: com.arthurrios.finova.data.db.DataSpace = com.arthurrios.finova.data.db.DataSpace.PERSONAL): CardRepository = CardRepository(currentDatabase(), space)
 
-    fun allocationRepository(): AllocationRepository = AllocationRepository(currentDatabase())
+    fun allocationRepository(space: com.arthurrios.finova.data.db.DataSpace = com.arthurrios.finova.data.db.DataSpace.PERSONAL): AllocationRepository = AllocationRepository(currentDatabase(), space)
 
-    fun importRepository(): com.arthurrios.finova.data.repo.ImportRepository =
-        com.arthurrios.finova.data.repo.ImportRepository(currentDatabase(), financeRepository())
+    fun importRepository(space: com.arthurrios.finova.data.db.DataSpace = com.arthurrios.finova.data.db.DataSpace.PERSONAL): com.arthurrios.finova.data.repo.ImportRepository =
+        com.arthurrios.finova.data.repo.ImportRepository(currentDatabase(), financeRepository(space))
 
     fun currentDatabase() = databases.forUser(currentUid())
 

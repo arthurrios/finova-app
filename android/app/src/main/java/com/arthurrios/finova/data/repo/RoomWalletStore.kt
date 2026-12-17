@@ -25,43 +25,78 @@ import java.time.YearMonth
 /**
  * The app's [WalletStore]: the signed-in account's Room file, plus per-currency follow settings in
  * preferences keyed by uid (as the main follow settings are). [database] is read on every call, so
- * a sign-in with another account reads that account's file.
+ * a sign-in with another account reads that account's file. [space] is read on every call too: the
+ * active space (personal, or a family group; see `DataSpace`). In a group, wallets are the owner's
+ * to manage (`GroupAction.ManageWallets`); entries follow the transaction switches.
  */
 class RoomWalletStore(
     private val database: () -> FinovaDatabase,
     private val prefs: SharedPreferences,
     private val uid: () -> String,
+    private val space: () -> com.arthurrios.finova.data.db.DataSpace = { com.arthurrios.finova.data.db.DataSpace.PERSONAL },
 ) : WalletStore {
+    private val g get() = space().groupId
     override suspend fun <T> inTransaction(block: suspend () -> T): T = database().withTransaction { block() }
     override suspend fun <T> deleteAct(block: suspend () -> T): T = com.arthurrios.finova.data.db.DeleteAct.run(database()) { block() }
 
-    override suspend fun wallets() = database().wallets().wallets().map { it.toDomain() }
-    override suspend fun upsertWallet(wallet: Wallet) = database().wallets().upsertWallet(wallet.toEntity())
+    override suspend fun wallets() = database().wallets().wallets(g).map { it.toDomain() }
 
-    override suspend fun entries() = database().wallets().entries().map { it.toDomain() }
-    override suspend fun upsertEntries(entries: List<WalletEntry>) = database().wallets().upsertEntries(entries.map { it.toEntity() })
+    override suspend fun upsertWallet(wallet: Wallet) {
+        val s = space()
+        val dao = database().wallets()
+        val owner = dao.walletOwner(wallet.uuid)
+        if (owner != null && owner.groupId != s.groupId) s.requireRow(owner, com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS, delete = false)
+        s.require(com.arthurrios.finova.domain.groups.GroupAction.ManageWallets)
+        dao.upsertWallet(wallet.toEntity().copy(sharedGroupId = owner?.groupId ?: s.groupId, createdByUid = owner?.createdBy ?: s.creator(null)))
+    }
 
-    override suspend fun currencyBudgets() = database().wallets().budgets().map {
+    override suspend fun entries() = database().wallets().entries(g).map { it.toDomain() }
+
+    override suspend fun upsertEntries(entries: List<WalletEntry>) {
+        val s = space()
+        val dao = database().wallets()
+        val rows = entries.map { entry ->
+            val owner = dao.entryOwner(entry.uuid)
+            if (owner == null) s.requireCreate(com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS)
+            else s.requireRow(owner, com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS, delete = entry.isDeleted)
+            entry.toEntity().copy(sharedGroupId = owner?.groupId ?: s.groupId, createdByUid = owner?.createdBy ?: s.creator(null))
+        }
+        dao.upsertEntries(rows)
+    }
+
+    override suspend fun currencyBudgets() = database().wallets().budgets(g).map {
         CurrencyBudgetRow(it.currency, it.month, it.amount, it.uuid, it.isDeleted)
     }
 
-    override suspend fun upsertCurrencyBudget(row: CurrencyBudgetRow) =
-        database().wallets().upsertBudget(CurrencyBudgetEntity(row.uuid, row.currency, row.month, row.amount, row.isDeleted))
+    override suspend fun upsertCurrencyBudget(row: CurrencyBudgetRow) {
+        val s = space()
+        val dao = database().wallets()
+        val owner = dao.budgetOwner(row.uuid)
+        if (owner == null) s.requireCreate(com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS)
+        else s.requireRow(owner, com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS, delete = row.isDeleted)
+        dao.upsertBudget(
+            CurrencyBudgetEntity(row.uuid, row.currency, row.month, row.amount, row.isDeleted)
+                .copy(sharedGroupId = owner?.groupId ?: s.groupId, createdByUid = owner?.createdBy ?: s.creator(null)),
+        )
+    }
 
-    override suspend fun currencyAllocations() = database().wallets().allocations().map {
+    override suspend fun currencyAllocations() = database().wallets().allocations(g).map {
         CurrencyAllocationRow(it.id, it.uuid, it.currency, it.month, it.categoryKey, it.amount, it.isRecurring, it.isDeleted)
     }
 
     override suspend fun insertCurrencyAllocation(row: CurrencyAllocationRow) {
+        val s = space()
+        s.requireCreate(com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS)
         database().wallets().insertAllocation(
             CurrencyBudgetAllocationEntity(0, row.uuid, row.currency, row.month, row.categoryKey, row.amount, row.isRecurring, row.isDeleted)
+                .copy(sharedGroupId = s.groupId, createdByUid = s.creator(null)),
         )
     }
 
-    override suspend fun insertMainRow(row: Transaction): Long = database().transactions().insert(row.toEntity())
-    override suspend fun mainRows(): List<Transaction> = database().transactions().getAll().map { it.toDomain() }
-    override suspend fun deleteMainRows(ids: List<Long>) = database().transactions().deleteByIds(ids)
-    override suspend fun setMainRowAmount(id: Long, amount: Long) = database().transactions().setAmount(id, amount)
+    override suspend fun insertMainRow(row: Transaction): Long = database().transactions().insert(row.toEntity(), space())
+    override suspend fun mainRows(): List<Transaction> = database().transactions().getAll(g).map { it.toDomain() }
+    override suspend fun deleteMainRows(ids: List<Long>) = database().transactions().deleteByIds(ids, space())
+    override suspend fun setMainRowAmount(id: Long, amount: Long) = database().transactions().setAmount(id, amount, space())
 
     private fun key(currency: String, name: String) = "walletFollowsIncome.$currency.$name.${uid()}"
 
