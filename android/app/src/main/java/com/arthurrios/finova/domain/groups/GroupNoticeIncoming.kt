@@ -20,9 +20,31 @@ sealed interface IncomingNotice {
         /** Empty for one change: the app name goes there. */
         val title: String,
         val body: String,
+        /** An older maker's summary: one sentence per change. */
         val details: List<String>,
         val rows: List<String>,
-    ) : IncomingNotice
+        /** When the change was made (Unix seconds); null from older makers. */
+        val time: Long? = null,
+        /** A stacked notice: the in-app row's first line (the summary with the group) ... */
+        val headline: String? = null,
+        /** ... the counts and examples under it ... */
+        val stack: List<String> = emptyList(),
+        /** ... and its sublist grouped by kind. */
+        val lines: List<GroupNoticeLine> = emptyList(),
+        /** Over 7 days old: no phone alert, only the in-app list (under its real date). */
+        val listOnly: Boolean = false,
+    ) : IncomingNotice {
+        /** The in-app list's title and text: the summary over the counts and the sublist. */
+        val listEntry: Pair<String, String>
+            get() = if (headline != null) {
+                headline to (stack.take(if (lines.isEmpty()) 2 else 1) + lines.map { if (it.isHeader) it.x else "  ${it.x}" })
+                    .joinToString("\n")
+            } else if (details.isNotEmpty()) {
+                (title.ifEmpty { body }) to details.joinToString("\n") { "• $it" }
+            } else {
+                body to ""
+            }
+    }
 
     /** Show the generic text. */
     data object Generic : IncomingNotice
@@ -38,7 +60,14 @@ object GroupNoticeIncoming {
     const val TYPE_NOTICE = "group-notice"
     const val TYPE_ADDRESS = "group-address"
 
-    fun classify(data: Map<String, String>, keys: Collection<ByteArray>, shown: ShownNotices, nowSeconds: Long): IncomingNotice {
+    /**
+     * [text] and [zone]: this phone's language and time zone, for the edit time after line 1
+     * ("(yesterday, 10:04 PM)") when the change is over an hour old.
+     */
+    fun classify(
+        data: Map<String, String>, keys: Collection<ByteArray>, shown: ShownNotices, nowSeconds: Long,
+        text: GroupActivityText = GroupActivityText.en, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    ): IncomingNotice {
         val box = data["nb"]
         return when (data["type"]) {
             TYPE_ADDRESS -> if (box.isNullOrEmpty()) IncomingNotice.Ignore else IncomingNotice.Address(box)
@@ -47,8 +76,13 @@ object GroupNoticeIncoming {
                 if (content == null || content.a != null || content.b.isEmpty()) return IncomingNotice.Generic
                 if (shown.contains(content.id, nowSeconds)) return IncomingNotice.Duplicate
                 shown.record(content.id, content.r, nowSeconds)
-                val (title, body) = content.display
-                IncomingNotice.Show(content.g, content.id, title, body, content.d, content.r)
+                val (title, body) = content.shown(GroupNoticeTime.suffix(content.t, nowSeconds, zone, text))
+                val stacked = content.w != null
+                IncomingNotice.Show(
+                    content.g, content.id, title, body, if (stacked) emptyList() else content.d, content.r,
+                    time = content.t, headline = if (stacked) content.b else null, stack = if (stacked) content.d else emptyList(),
+                    lines = content.e ?: emptyList(), listOnly = GroupNoticeTime.isStale(content.t, nowSeconds),
+                )
             }
             else -> IncomingNotice.Ignore
         }
