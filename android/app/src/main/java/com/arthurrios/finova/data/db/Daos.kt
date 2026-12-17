@@ -81,14 +81,27 @@ interface TransactionDao {
 
 @Dao
 interface BudgetDao {
-    @Query("SELECT * FROM budgets WHERE is_deleted = 0")
+    /** Personal budgets only: a group's budgets live in its own space (version 12). */
+    @Query("SELECT * FROM budgets WHERE is_deleted = 0 AND shared_group_id IS NULL")
     fun observeAll(): Flow<List<BudgetEntity>>
 
-    /** Also brings a deleted month back: the entity's `is_deleted` is false. */
-    @Upsert
-    suspend fun upsert(entity: BudgetEntity)
+    /**
+     * Also brings a deleted month back: the entity's `is_deleted` is false. Matched by month, as
+     * before version 12 (when the month was the key), so a row whose uuid came from another device
+     * is still updated, not doubled.
+     */
+    @Transaction
+    suspend fun upsert(entity: BudgetEntity) {
+        if (updatePersonal(entity.month, entity.amount, entity.uuid, entity.isDeleted) == 0) insert(entity)
+    }
 
-    @Query("UPDATE budgets SET is_deleted = 1 WHERE month = :month")
+    @Query("UPDATE budgets SET amount = :amount, uuid = :uuid, is_deleted = :isDeleted WHERE month = :month AND shared_group_id IS NULL")
+    suspend fun updatePersonal(month: YearMonth, amount: Long, uuid: String, isDeleted: Boolean): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(entity: BudgetEntity)
+
+    @Query("UPDATE budgets SET is_deleted = 1 WHERE month = :month AND shared_group_id IS NULL")
     suspend fun delete(month: YearMonth)
 }
 
@@ -234,10 +247,11 @@ interface AllocationDao {
 
 @Dao
 interface CategoryDao {
-    @Query("SELECT * FROM categories ORDER BY sort_order, `key`")
+    /** Personal categories only: a group's copies live in its own space (version 12). */
+    @Query("SELECT * FROM categories WHERE shared_group_id IS NULL ORDER BY sort_order, `key`")
     fun observeAll(): Flow<List<CategoryEntity>>
 
-    @Query("SELECT * FROM categories ORDER BY sort_order, `key`")
+    @Query("SELECT * FROM categories WHERE shared_group_id IS NULL ORDER BY sort_order, `key`")
     suspend fun getAll(): List<CategoryEntity>
 
     /** The seed: never overwrites a row that is already there (a rename, a hide, a new order). */

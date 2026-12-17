@@ -51,7 +51,7 @@ class WalletSchemaMigrationTest {
         val source = listOf("src/main/java", "app/src/main/java").map { File(it, "com/arthurrios/finova/data/db/FinovaDatabase.kt") }.first { it.exists() }.readText()
         assertTrue(source.contains("Migration9To10(uid)"))
         assertTrue(source.contains("Migration10To11"))
-        assertTrue(source.contains("const val VERSION = 11"))
+        // The version moves on (12: family groups, GroupSchemaMigrationTest).
     }
 
     /** Version 11 only adds the nullable balance start to `user_settings` (Migration10To11). */
