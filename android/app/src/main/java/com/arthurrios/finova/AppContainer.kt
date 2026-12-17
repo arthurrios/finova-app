@@ -102,8 +102,13 @@ class AppContainer(private val context: Context) {
             appCurrencyCode = { settings.currencyCode },
             activeSpace = ::spaceNow,
         ).also { service ->
-            service.afterRowsWritten = { ids -> wallets.resyncSplits(ids, service::cachedLatestMicros) }
-            service.splitPartsOf = { id -> wallets.splitParts(id).map { it.sourceMinor } }
+            // The pass changes personal rows only, so their split parts are read and written in the
+            // personal space, even while a group is open (the open group's space has none of them).
+            service.afterRowsWritten = { ids ->
+                personalWallets.resyncSplits(ids, service::cachedLatestMicros)
+                wallets.markChanged()
+            }
+            service.splitPartsOf = { id -> personalWallets.splitParts(id).map { it.sourceMinor } }
         }
     }
 
@@ -112,13 +117,20 @@ class AppContainer(private val context: Context) {
      * database on every call, and its [com.arthurrios.finova.domain.wallet.WalletService.changes]
      * tells every screen to read again.
      */
-    val wallets: com.arthurrios.finova.domain.wallet.WalletService by lazy {
+    val wallets: com.arthurrios.finova.domain.wallet.WalletService by lazy { walletService(::spaceNow) }
+
+    /** The same wallets, always in the personal space: for the rate pass, which changes personal rows only. */
+    private val personalWallets: com.arthurrios.finova.domain.wallet.WalletService by lazy {
+        walletService { com.arthurrios.finova.data.db.DataSpace(null, currentUid()) }
+    }
+
+    private fun walletService(space: () -> com.arthurrios.finova.data.db.DataSpace) =
         com.arthurrios.finova.domain.wallet.WalletService(
             store = com.arthurrios.finova.data.repo.RoomWalletStore(
                 database = { currentDatabase() },
                 prefs = context.getSharedPreferences("finova_wallets", Context.MODE_PRIVATE),
                 uid = ::currentUid,
-                space = ::spaceNow,
+                space = space,
             ),
             mainCurrencyProvider = { settings.currencyCode },
             savedDefaults = { code -> fx.store.providerDiffMicros(code) to fx.store.providerFeeBps(code) },
@@ -126,7 +138,6 @@ class AppContainer(private val context: Context) {
                 context.getString(if (toWallet) R.string.wallet_leg_to else R.string.wallet_leg_from, name)
             },
         )
-    }
 
     fun cardRepository(space: com.arthurrios.finova.data.db.DataSpace = spaceNow()): CardRepository = CardRepository(currentDatabase(), space)
 

@@ -68,6 +68,12 @@ class RoomWalletStore(
         CurrencyBudgetRow(it.currency, it.month, it.amount, it.uuid, it.isDeleted)
     }
 
+    override suspend fun derivedCurrencyBudgetUuid(currency: String, month: java.time.YearMonth): String? {
+        val owner = space().groupId?.let { "group:$it" } ?: uid()
+        val uuid = com.arthurrios.finova.domain.importer.DeterministicIdentity.currencyBudget(owner, currency, month)
+        return uuid.takeIf { database().wallets().budgetOwner(it) == null }
+    }
+
     override suspend fun upsertCurrencyBudget(row: CurrencyBudgetRow) {
         val s = space()
         val dao = database().wallets()

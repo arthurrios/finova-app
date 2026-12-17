@@ -53,6 +53,12 @@ interface WalletStore {
     suspend fun upsertEntries(entries: List<WalletEntry>)
 
     suspend fun currencyBudgets(): List<CurrencyBudgetRow>
+
+    /**
+     * The uuid every device derives for this space's (currency, month) budget, or null when another
+     * row already holds it (that month then keeps a random uuid, as on iOS).
+     */
+    suspend fun derivedCurrencyBudgetUuid(currency: String, month: java.time.YearMonth): String? = null
     suspend fun upsertCurrencyBudget(row: CurrencyBudgetRow)
 
     suspend fun currencyAllocations(): List<CurrencyAllocationRow>

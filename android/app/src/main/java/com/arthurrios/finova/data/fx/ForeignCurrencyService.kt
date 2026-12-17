@@ -243,7 +243,6 @@ class ForeignCurrencyService(
         afterRowsWritten?.invoke(listOf(id))
     }
 
-    /** Rows saved by tester builds with the amount received on the whole split income. */
     /** Personal ledger only, like the rest of this pass. Deletes nothing (log-only first). */
     private suspend fun logOrphanSplitLegs(db: FinovaDatabase) {
         runCatching {
@@ -256,6 +255,7 @@ class ForeignCurrencyService(
         }
     }
 
+    /** Rows saved by tester builds with the amount received on the whole split income. */
     private suspend fun repairReceivedOnSplits(db: FinovaDatabase, app: String) {
         val partsOf = splitPartsOf ?: return
         val repaired = mutableListOf<Long>()

@@ -44,6 +44,9 @@ class WalletService(
 
     private fun changed() { _changes.value = _changes.value + 1 }
 
+    /** Another service wrote wallet rows (the rate pass, in the personal space): screens read again. */
+    fun markChanged() = changed()
+
     /** The store now reads another space (family groups): every wallet screen reads again. */
     fun spaceChanged() = changed()
 
@@ -386,7 +389,10 @@ class WalletService(
     /** Sets the budget from [month] on (later months keep it until another amount is set). */
     suspend fun setBudget(currency: String, month: YearMonth, amount: Long) {
         val existing = store.currencyBudgets().firstOrNull { it.currency == currency && it.month == month }
-        store.upsertCurrencyBudget(CurrencyBudgetRow(currency, month, amount, existing?.uuid?.takeIf { it.isNotEmpty() } ?: newUuid(), isDeleted = false))
+        // Every device derives the same uuid for (account, currency, month), in a group for (group,
+        // currency, month) (iOS `WalletBudgets.setBudget`): two members setting one month write one row.
+        val uuid = existing?.uuid?.takeIf { it.isNotEmpty() } ?: store.derivedCurrencyBudgetUuid(currency, month) ?: newUuid()
+        store.upsertCurrencyBudget(CurrencyBudgetRow(currency, month, amount, uuid, isDeleted = false))
         changed()
     }
 
