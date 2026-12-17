@@ -1,4 +1,9 @@
-# Drive family groups: Android port plan (2026-12-14)
+# Drive family groups: Android port plan (2026-12-14, alerts added 2026-12-17)
+
+**2026-12-17 Arthur: Android groups AND their alerts must work for release ("Yes, plan all").** This
+reverses the 2026-12-15 call "Family iPhone-only in 2.0, Drive groups hidden, Android 2.0 Plus only".
+Android can only be in a **Drive** group (iCloud is Apple only), so Drive groups must also be shown
+again on iOS for mixed iPhone + Android families. An iCloud group can never hold an Android phone.
 
 Status: PLAN. Nothing is built on Android. iOS is built on branch `claude/drive-groups-1a0042`
 (how it works: `docs/drive-groups-build.md`). Android must behave the same, so an iPhone and an
@@ -37,14 +42,72 @@ Add a shared fixture: one sealed change file + one key file made on iOS, checked
 | 4 | Drive transport: `DriveGroupCloud` (folder check → gone; key files; sealed folder wrapper), `DriveRestClient` folder mode with `owners(permissionId)`, folder/permission calls | 2 days |
 | 5 | `GroupDriveService`: create, invite (e-mail → writer), join (owner check, full pull first, member row), View only = reader, remove → key change, leave, delete (trash), account delete | 2 days |
 | 6 | Picker: Android has a native Drive Picker flow for `drive.file`; the member picks the group folder once on join | 1 day + 2-account test |
-| 7 | FCM: add `firebase-messaging`, a `FirebaseMessagingService` that starts an expedited WorkManager group pull on `group-wake` / `account-wake`; register on login and token refresh (`registerAccountDevice`, `registerGroupDevice`); call `groupChanged` / `accountChanged` after a send | 1.5 days |
+| 7 | FCM + sealed alerts: see "Alerts" below (7a–7f). Replaces the old wake-only step | 4 days |
 | 8 | UI: space switcher, create (place = Drive only on Android), group screen, permissions, invite share sheet, join screen, leave/delete, notices | 4 days |
 | 9 | Device tests G1–G20 between Android and iPhone in one Drive group (G14) | 2 days + devices |
 
-About 3.5 weeks. Steps 1–3 can start now; 4–7 need the 2-account Picker test first.
+About 4 weeks of work (2026-12-14 sizes, step 7 now 4 days); device waits come on top. Steps 1–3 and 7b can start now; 4–6 need the 2-account Picker test first.
+
+## Alerts (added 2026-12-17)
+
+iOS now sends end-to-end sealed alerts for EVERY group run, Drive groups included
+(`GroupSyncController.sendNotices`, no `isDrive` guard; called after each run at about line 520).
+So an iPhone in a Drive group already sends to every member's push address, Android ones included,
+once Android writes its address in the group. Checked 2026-12-17:
+
+- Server: ready, no change. `functions/notice.js` `groupNotice` takes plain FCM addresses
+  (`checkTokens`, line ~84) and already sends an Android part: high priority, data only,
+  `{type: "group-notice", nb: <box>}` (line ~122); `{type: "group-address", nb}` for addresses (~143).
+- Android today: Firebase BOM + `google-services` plugin present (`android/app/build.gradle.kts`
+  134–136, `gradle/libs.versions.toml`); `POST_NOTIFICATIONS` in the manifest; NO `firebase-messaging`,
+  no messaging service, no group code on any branch (0 files on `claude/group-add-alert`,
+  `claude/drive-groups-testers`, `claude/drive-groups-1a0042`).
+
+Wire to match byte for byte (all in `Finova/Sources/Core/Groups/`):
+
+- Notice key: `FamilyGroups.notice_key`, 32 random bytes base64, made by the owner's phone, owner-only
+  field (`GroupNoticeData.ensureNoticeKey`). Key change when a member leaves (`rotateIfMemberLeft`).
+- Box (`GroupNoticeBox`): box key = HKDF-SHA256(notice key, info `nituva-notice-v1`, 32 bytes, no salt).
+  Plain = 2-byte length (big end first) + JSON + zero fill to 1,536 bytes. AES-256-GCM, base64 of
+  `nonce(12)|text|tag(16)` = 2,088 characters. Too long: drop `r`, then `d`, then cut `b` (`fitted`).
+- Content JSON `{v, g, id, b, d, r, a}` (`GroupNoticeContent`). Shown: no `d` → body `b`;
+  with `d` → title `b`, body = `d` joined by new lines. `a` set = an address box, not an alert.
+- Relay proof: join secret = HMAC-SHA256(notice key, "wake-join") hex (`joinSecret`).
+- Addresses: `FamilyGroupMembers.push_tokens` = JSON `{sync device id: FCM address}`, each member
+  writes their own row (`GroupNoticeData.setMyToken`). View only members can not write: they send
+  a signed address box to the owner (`GroupNoticeAddress {u,d,t,k,ts,s}`).
+- Device keys (`GroupDeviceKeys`): P-256 per group + login, never leaves the phone; public key =
+  raw 64 bytes base64 in `FamilyGroupMembers.device_keys`. Signed text:
+  `nituva-address-v1|<groupId>|<u>|<d>|<t>|<time>`. New phone with no key in the row: owner confirms a
+  16-digit code (`GroupNoticeData.confirmAddress`).
+- Text: in the MAKER's language, one notice per maker, series collapse into one, membership lines
+  (`GroupActivityNotifier.notices`, `GroupNoticeOutgoing`). Title is the app name "Nituva".
+
+Work:
+
+| # | Work | Size |
+|---|---|---|
+| 7a | Add `firebase-messaging`; `NituvaMessagingService` (manifest, `exported=false`); save the FCM address; on `onNewToken` write it to every group (`setMyToken`) and resend addresses | 0.5 day |
+| 7b | Port `GroupNoticeBox` (javax.crypto AES/GCM, HKDF by hand with `Mac("HmacSHA256")`), `GroupNoticeContent`, join secret. Fixture test: a box sealed on iOS opens on Android, and the reverse (`sync-fixtures/`) | 1 day |
+| 7c | Receive: `onMessageReceived` for `group-notice` → open with the keys of the groups this login holds → post on channel "Family group" with the real text; on any failure post the generic text `groups.push.alert.body` (same as iOS). Then start an expedited group pull. Skip a notice whose `id` the app already showed (`r` rows) | 1 day |
+| 7d | Send: port `GroupNoticeOutgoing` + `GroupActivityNotifier` text rules (en + pt-BR strings), call `groupNotice` after each group run that sent rows, one call per run (iOS test `testTheFifthChangeSendsOneAlertNotFive`) | 1 day |
+| 7e | Addresses for View only members: device key in Android Keystore (P-256, not exportable), signed address box, owner side accept + 16-digit code screen | 1 day |
+| 7f | Android 13+: ask for the notification permission when the person joins or makes a group, not on first launch | 0.25 day |
+
+How to test alerts on the emulator (after 7a–7c), with no second phone: a unit test seals a box with
+a test key; an instrumented test hands that data to the service and checks the shown text. Real end
+to end needs step 9 (an iPhone and an Android phone in one Drive group).
 
 ## Open before Android starts
 
 1. The 2-account Drive test (plan section 1): does picking the folder once give access to files
    other members add LATER? If not, Drive groups need another design. Not yet run.
 2. Android test accounts: never use emulator `Finova_Play_API_36` (Arthur's real Google account).
+   Since 2026-12-14 `Pixel_9_Pro_API_36` also has a real account: ask Arthur before launching Nituva.
+3. (2026-12-17) Drive groups on iOS are hidden for 2.0 and were tested only with a fake Drive
+   (`docs/drive-groups-build.md` line 46). They must pass the iOS-only device tests before the
+   Android work can be tested against them.
+4. (2026-12-17) Google verification of the Drive scope is still pending: new users see Google's
+   "unverified app" warning on both phones until it passes.
+5. (2026-12-17) Release order: steps 1–3 and 7b can start now (no Drive or device needed); 4–6 wait
+   for open item 1.
