@@ -197,4 +197,22 @@ class RoomGroupLocalSpaceTest {
         space.forgetPullPosition("G1", account)
         assertNull(sql.one("SELECT value FROM SyncState WHERE key = ?", key))
     }
+
+    @Test fun noticeFieldsAreLocalEditsThatGetClocks() {
+        space.save(casa(), account)
+        sql.exec("UPDATE SyncFieldState SET dirty = 0")
+        val data = com.arthurrios.finova.domain.groups.GroupNoticeData(space) { ByteArray(32) { 5 } }
+        assertTrue(data.ensureNoticeKey("G1"))
+        assertEquals(1L, sql.one("SELECT dirty FROM SyncFieldState WHERE uuid = 'G1' AND field = 'notice_key'"))
+        assertTrue(data.setMyToken("token-a-0000000000000000", "G1", account, "0000000a"))
+        val row = GroupWire.memberRowUuid("G1", account)
+        assertEquals("{\"0000000a\":\"token-a-0000000000000000\"}", sql.one("SELECT push_tokens FROM FamilyGroupMembers WHERE uuid = ?", row))
+        assertEquals(1L, sql.one("SELECT dirty FROM SyncFieldState WHERE uuid = ? AND field = 'push_tokens'", row))
+        assertTrue(space.setMemberText("G1", "uid-bruno", GroupWire.DEVICE_KEYS, "{}"))
+        assertTrue(runCatching { space.setMemberText("G1", "uid-bruno", "name", "x") }.isFailure)
+        space.setState("notice_address:G1", "a|1")
+        assertEquals(listOf("notice_address:G1"), space.stateKeys("notice_address:"))
+        space.setState("notice_address:G1", null)
+        assertNull(space.state("notice_address:G1"))
+    }
 }

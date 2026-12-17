@@ -1518,4 +1518,7 @@
     <string name="founder_ok">Great</string>
     <string name="paywall_legal_android">Payment is charged to your Google Play account. A subscription renews automatically at the same price until you cancel it. Cancel any time in Google Play → Payments and subscriptions → Subscriptions.</string>
     <string name="paywall_restore_none">We found no purchases for this Google account.</string>
+    <!-- Family group alerts (plan step 7) -->
+    <string name="groups_push_channel">Family group</string>
+    <string name="groups_push_running">Updating your family group…</string>
 </resources>

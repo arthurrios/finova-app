@@ -25,6 +25,9 @@ class AppContainer(private val context: Context) {
     /** Google Drive sync (test logins only in this build). */
     val sync: com.arthurrios.finova.data.sync.SyncController by lazy { com.arthurrios.finova.data.sync.SyncController(context, this) }
 
+    /** Family groups on Google Drive: keys, push address, alerts, group runs. */
+    val groups: com.arthurrios.finova.data.groups.GroupRuntime by lazy { com.arthurrios.finova.data.groups.GroupRuntime(context, this) }
+
     /** The signed-in account, or the local one in a build without Firebase. */
     fun currentUid(): String = authRepository.currentUser()?.firebaseUid ?: UserDatabaseProvider.LOCAL_UID
 
@@ -277,6 +280,8 @@ class FinovaApplication : Application() {
         // Subscriptions (2.0): purchases + Founder flag from launch, so no ad shows to a payer.
         container.startEntitlements()
         com.arthurrios.finova.notifications.DailyNotificationWorker.schedule(this)
+        // Family group alerts: make sure the groups know this phone's current push address.
+        container.groups.refreshPushToken()
         // A Drive copy an account delete could not remove: try again, quietly, off the main thread.
         Thread {
             runCatching { container.sync.retryPendingCloudErase() }

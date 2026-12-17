@@ -1,0 +1,168 @@
+package com.arthurrios.finova.data.groups
+
+import android.content.Context
+import android.util.Log
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import com.arthurrios.finova.AppContainer
+import com.arthurrios.finova.appContainer
+import com.arthurrios.finova.data.db.SyncDeviceId
+import com.arthurrios.finova.data.sync.GoogleDriveAuth
+import com.arthurrios.finova.data.sync.PrefsSeqStore
+import com.arthurrios.finova.domain.groups.DriveGroupCloud
+import com.arthurrios.finova.domain.groups.GroupActivityNotifier
+import com.arthurrios.finova.domain.groups.GroupDriveRunner
+import com.arthurrios.finova.domain.groups.GroupKeyStore
+import com.arthurrios.finova.domain.groups.GroupNoticeData
+import com.arthurrios.finova.domain.groups.GroupNoticeRun
+import com.google.firebase.messaging.FirebaseMessaging
+
+/**
+ * The app's family group pieces on Google Drive, for the signed-in login: the sealed key store, the
+ * push address, alerts, and group runs (in [GroupPullWorker]). Screens come in plan step 8.
+ */
+class GroupRuntime(private val context: Context, private val container: AppContainer) {
+    private val noticePrefs = context.getSharedPreferences("group_notices", Context.MODE_PRIVATE)
+    private val seqPrefs = context.getSharedPreferences("sync_drive_group_seq", Context.MODE_PRIVATE)
+    private val activityPrefs = context.getSharedPreferences("group_activity", Context.MODE_PRIVATE)
+
+    val pushTokens = PushTokenStore(PrefsStringStore(noticePrefs))
+    val keys: GroupKeyStore by lazy { SealedGroupKeyStore.forApp(context) }
+    val auth: GoogleDriveAuth by lazy { GoogleDriveAuth.forGroups(context) }
+    val deviceId: String by lazy { SyncDeviceId.current(context) }
+
+    /** The login group runs are for (the same as personal sync). */
+    fun account(): String? = container.sync.syncAccount()
+
+    fun local(account: String): RoomGroupLocalSpace {
+        val database = container.databases.forUser(account)
+        return RoomGroupLocalSpace.forDatabase(database, deviceId) { tag -> container.backupService().createBackup(database, tag) }
+    }
+
+    /** "Notify me about changes" for one group (default on). */
+    fun alertsOn(groupId: String, account: String): Boolean {
+        val key = GroupActivityNotifier.enabledKey(groupId, account)
+        return GroupActivityNotifier.isEnabled(if (activityPrefs.contains(key)) activityPrefs.getBoolean(key, true) else null)
+    }
+
+    fun runner(account: String): GroupDriveRunner {
+        val local = local(account)
+        val database = container.databases.forUser(account)
+        return GroupDriveRunner(
+            local = local,
+            backend = auth::groupBackend,
+            keys = keys,
+            seqStore = { target, login -> PrefsSeqStore(seqPrefs, "${DriveGroupCloud.space(target.groupId)}.$login", deviceId) },
+            backup = { tag -> runCatching { container.backupService().createBackup(database, tag) }.isSuccess },
+            log = { Log.i(TAG, it) },
+            notices = GroupNoticeRun(local, pushTokens::get, ::alertsOn, log = { Log.i(TAG, it) }),
+        )
+    }
+
+    // Push address (plan step 7a)
+
+    /** Asks Firebase for the current address; a new one goes to every group. */
+    fun refreshPushToken() {
+        runCatching {
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+                if (!token.isNullOrEmpty() && token != pushTokens.get()) onNewToken(token)
+            }
+        }.onFailure { Log.w(TAG, "No push address", it) }
+    }
+
+    /**
+     * Firebase gave this phone a new address: saved, written on this login's member row of every
+     * group this phone can write to (iOS `GroupNoticeData.setMyToken`), then a group run sends it
+     * (a View only member's run sends it to the owner instead).
+     */
+    fun onNewToken(token: String) {
+        pushTokens.save(token)
+        Thread {
+            runCatching {
+                val account = account() ?: return@runCatching
+                val local = local(account)
+                val data = GroupNoticeData(local)
+                val zones = local.registeredZones(account).filter { it.isDrive }
+                for (zone in zones) {
+                    if (data.isViewOnly(zone.groupId, account)) continue
+                    data.setMyToken(if (alertsOn(zone.groupId, account)) token else "", zone.groupId, account, deviceId)
+                }
+                if (zones.isNotEmpty()) requestPull("push-address")
+            }.onFailure { Log.w(TAG, "Push address not written", it) }
+        }.start()
+    }
+
+    /** A message from the notice relay (plan step 7c). */
+    fun onMessage(data: Map<String, String>) {}
+
+    /** Runs every Drive group of this login soon (expedited when the system allows it). */
+    fun requestPull(reason: String) = GroupPullWorker.enqueue(context, reason)
+
+    companion object {
+        const val TAG = "NituvaGroups"
+    }
+}
+
+/** The FCM address Firebase last gave this phone (iOS `GroupNoticeData.savedPushToken`). */
+class PushTokenStore(private val store: StringStore) {
+    fun get(): String? = store.get(KEY)?.takeIf { it.isNotEmpty() }
+    fun save(token: String) = store.put(KEY, token)
+
+    private companion object {
+        const val KEY = "groups.notice.pushToken"
+    }
+}
+
+/** One run of every Drive group of the signed-in login. */
+class GroupPullWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    /** Expedited work on Android 11 and older runs as a short foreground job: it needs a notice. */
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        GroupNoticeChannel.ensure(applicationContext)
+        val notice = androidx.core.app.NotificationCompat.Builder(applicationContext, GroupNoticeChannel.ID)
+            .setSmallIcon(com.arthurrios.finova.R.drawable.ic_bell)
+            .setContentTitle(applicationContext.getString(com.arthurrios.finova.R.string.groups_push_running))
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_LOW)
+            .setSilent(true)
+            .build()
+        return if (android.os.Build.VERSION.SDK_INT >= 29) {
+            ForegroundInfo(NOTIFICATION_ID, notice, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(NOTIFICATION_ID, notice)
+        }
+    }
+
+    override suspend fun doWork(): Result {
+        val groups = applicationContext.appContainer.groups
+        val account = groups.account() ?: return Result.success()
+        if (groups.auth.groupBackend() == null) return Result.success()
+        val runner = groups.runner(account)
+        for (zone in groups.local(account).registeredZones(account).filter { it.isDrive }) {
+            runCatching { runner.run(zone, account) }
+                .onFailure { Log.w(GroupRuntime.TAG, "Group ${zone.groupId.take(8)} run failed (${inputData.getString(REASON)})", it) }
+        }
+        return Result.success()
+    }
+
+    companion object {
+        private const val NAME = "nituva-group-pull"
+        private const val NOTIFICATION_ID = 4711
+        private const val REASON = "reason"
+
+        fun enqueue(context: Context, reason: String) {
+            val request = OneTimeWorkRequestBuilder<GroupPullWorker>()
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setInputData(workDataOf(REASON to reason))
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        }
+    }
+}

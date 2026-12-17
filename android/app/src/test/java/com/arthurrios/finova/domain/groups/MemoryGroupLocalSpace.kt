@@ -109,4 +109,29 @@ class MemoryGroupLocalSpace(override val deviceId: String, private val account: 
     }
 
     override fun tombstonePublishedCopies(groupId: String, account: String): Int = 0
+
+    private fun liveRow(groupId: String, key: SyncRowKey) = stores[groupId]?.rows?.get(key)?.takeIf { !it.isDeleted }
+
+    private fun text(row: SyncRowState?, column: String) = (row?.values?.get(column) as? SyncValue.Text)?.value
+
+    private fun setText(groupId: String, key: SyncRowKey, column: String, value: String?): Boolean {
+        val row = liveRow(groupId, key) ?: return false
+        if (text(row, column) == value) return false
+        write(groupId, key, mapOf(column to (value?.let(SyncValue::Text) ?: SyncValue.Null)))
+        return true
+    }
+
+    override fun groupText(groupId: String, column: String) = text(liveRow(groupId, SyncRowKey(GroupWire.GROUPS_TABLE, groupId)), column)
+    override fun setGroupText(groupId: String, column: String, value: String?) =
+        setText(groupId, SyncRowKey(GroupWire.GROUPS_TABLE, groupId), column, value)
+
+    private fun memberKey(groupId: String, uid: String) = SyncRowKey(GroupWire.MEMBERS_TABLE, GroupWire.memberRowUuid(groupId, uid))
+    override fun memberText(groupId: String, uid: String, column: String) = text(liveRow(groupId, memberKey(groupId, uid)), column)
+    override fun setMemberText(groupId: String, uid: String, column: String, value: String?) =
+        setText(groupId, memberKey(groupId, uid), column, value)
+
+    val states = sortedMapOf<String, String>()
+    override fun state(key: String) = states[key]
+    override fun setState(key: String, value: String?) { if (value == null) states.remove(key) else states[key] = value }
+    override fun stateKeys(prefix: String) = states.keys.filter { it.startsWith(prefix) }
 }

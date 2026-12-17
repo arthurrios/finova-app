@@ -63,6 +63,8 @@ firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.r
 firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
 # Remote on/off switch for ads (ads_enabled).
 firebase-config = { group = "com.google.firebase", name = "firebase-config" }
+# Family group alerts: the push address (FCM) and App Check for the notice relay (functions/notice.js).
+firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging" }
 play-services-ads = { group = "com.google.android.gms", name = "play-services-ads", version.ref = "playServicesAds" }
 user-messaging-platform = { group = "com.google.android.ump", name = "user-messaging-platform", version.ref = "ump" }
 kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "coroutinesPlayServices" }

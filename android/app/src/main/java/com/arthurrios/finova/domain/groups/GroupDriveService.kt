@@ -53,6 +53,22 @@ interface GroupLocalSpace {
     fun removeGroupLocally(groupId: String, account: String, backup: (String) -> Boolean, reason: String): Set<SyncRowKey>
     /** Marks deleted (sent) every Transparent Mode copy this login published into the group. */
     fun tombstonePublishedCopies(groupId: String, account: String): Int
+
+    // Fields of encrypted notices (iOS `GroupNoticeData` reads and writes them with plain SQL): a
+    // write is a local edit, so the clock triggers stamp it and the next group run sends it.
+
+    /** A text column of the group row ([GroupWire.NOTICE_KEY]). Null for no row or no value. */
+    fun groupText(groupId: String, column: String): String?
+    /** True when the value changed. */
+    fun setGroupText(groupId: String, column: String, value: String?): Boolean
+    /** A text column of a member row ([GroupWire.PUSH_TOKENS], [GroupWire.DEVICE_KEYS]). */
+    fun memberText(groupId: String, uid: String, column: String): String?
+    fun setMemberText(groupId: String, uid: String, column: String, value: String?): Boolean
+
+    /** This phone's own notes (the SyncState table; never synced). */
+    fun state(key: String): String?
+    fun setState(key: String, value: String?)
+    fun stateKeys(prefix: String): List<String>
 }
 
 fun GroupLocalSpace.isHydrated(groupId: String, account: String): Boolean = syncStore(groupId, account).firstPullDone
@@ -122,6 +138,8 @@ class GroupDriveRunner(
     var onRemoved: (groupId: String, rows: Set<SyncRowKey>) -> Unit = { _, _ -> },
     /** The rows a run wrote: the same follow-ups as a local edit (notifications, caches). */
     var onApplied: (Set<SyncRowKey>) -> Unit = {},
+    /** Encrypted notices: keys, push addresses, and the alert for what this phone sent. */
+    var notices: GroupNoticeSteps = GroupNoticeSteps.NONE,
 ) {
     private val lock = Any()
 
@@ -160,6 +178,10 @@ class GroupDriveRunner(
                 restamped = local.saveMember(me.copy(deviceIds = me.deviceIds + local.deviceId), groupId, account) || restamped
             }
         }
+        if (store.firstPullDone) {
+            restamped = runCatching { notices.prepare(target, account) }
+                .onFailure { log("Notice data not written: $it") }.getOrDefault(false) || restamped
+        }
         if (guarded.needsRepull) local.forgetPullPosition(groupId, account)
         if (restamped || guarded.needsRepull) {
             val second = SyncSession(store, guarded, clock, onApplied = onApplied).run()
@@ -171,6 +193,9 @@ class GroupDriveRunner(
             runCatching { onMembersChanged(groupId, account) }.onFailure { log("Folder access not updated: $it") }
         }
         if (report.pushedChanges > 0) onSent(groupId)
+        // One alert for the whole run (both sessions), never one per change.
+        runCatching { notices.afterRun(target, account, guarded.sent.toList(), guarded.sentFields.mapValues { it.value.toSet() }, store) }
+            .onFailure { log("Notice not sent: $it") }
         report
     }
 }

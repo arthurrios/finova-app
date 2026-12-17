@@ -37,6 +37,8 @@ class GroupDriveServiceTest {
         val noticeDeletes = mutableListOf<String>()
         private val seqs = mutableMapOf<String, MemoryDriveSeqStore>()
         var canOwn = true
+        var pushToken: String? = "token-of-${device}-0000000000"
+        var alertsOn = true
         val runner = GroupDriveRunner(
             local, { google }, keys, { target, _ -> seqs.getOrPut(target.groupId) { MemoryDriveSeqStore() } },
             backup = { backups += it; true },
@@ -49,6 +51,7 @@ class GroupDriveServiceTest {
         init {
             runner.onMembersChanged = { groupId, account -> service.applyFolderPermissions(groupId, account) }
             runner.onSent = relay::groupChanged
+            runner.notices = GroupNoticeRun(local, { pushToken }, { _, _ -> alertsOn })
         }
 
         fun sync(groupId: String) = runner.run(local.zone(groupId, account)!!, account)
@@ -306,5 +309,41 @@ class GroupDriveServiceTest {
         assertTrue(drive.folders.getValue(folder).trashed)
         assertEquals(0, ana.groupRows(group.id))
         assertTrue(ana.relay.calls.contains("delete ${group.id}"))
+    }
+
+    // Notices (plan step 7a)
+
+    private fun tokens(phone: Phone, group: String, uid: String) =
+        GroupNoticeData.decodeTokens(phone.local.memberText(group, uid, GroupWire.PUSH_TOKENS))
+
+    @Test fun eachPhonesPushAddressReachesTheOthersAndTheOwnerMakesTheNoticeKey() {
+        val (group, _) = casaWithMembers(bruno)
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        val key = GroupNoticeData(ana.local).noticeKey(group.id)
+        assertNotNull("the owner's phone made the notice key", key)
+        assertTrue(key!!.contentEquals(GroupNoticeData(bruno.local).noticeKey(group.id)!!))
+        assertEquals(mapOf("0000000b" to "token-of-0000000b-0000000000"), tokens(ana, group.id, bruno.account))
+        assertEquals(mapOf("0000000a" to "token-of-0000000a-0000000000"), tokens(bruno, group.id, ana.account))
+        assertEquals(listOf("token-of-0000000b-0000000000"), GroupNoticeData(ana.local).otherMembersTokens(group.id, ana.account))
+    }
+
+    @Test fun theSwitchOffTakesThePhonesAddressOutAndAViewOnlyPhoneWritesNothing() {
+        val (group, _) = casaWithMembers(bruno, carla)
+        bruno.sync(group.id)
+        carla.sync(group.id)
+        ana.sync(group.id)
+        bruno.alertsOn = false
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        assertEquals(emptyMap<String, String>(), tokens(ana, group.id, bruno.account))
+
+        ana.service.updatePermissions(group.id, carla.account, GroupPermissions.viewOnly, ana.account)
+        carla.sync(group.id)
+        carla.pushToken = "token-new-carla-0000000000"
+        carla.sync(group.id)
+        ana.sync(group.id)
+        assertEquals("a reader can write no file: the old address stays", mapOf("0000000c" to "token-of-0000000c-0000000000"),
+            tokens(ana, group.id, carla.account))
     }
 }

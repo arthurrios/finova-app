@@ -244,7 +244,47 @@ class RoomGroupLocalSpace(
     private fun live(table: String, groupId: String): Int =
         (rows("SELECT COUNT(*) AS n FROM $table WHERE shared_group_id = ? AND is_deleted = 0", groupId).first()["n"] as Long).toInt()
 
+    // Notice fields: plain SQL, like iOS `GroupNoticeData`. The column names come from a fixed list.
+
+    private fun column(name: String, allowed: Set<String>): String = name.also { require(it in allowed) { "column $it" } }
+
+    override fun groupText(groupId: String, column: String): String? =
+        rows("SELECT ${column(column, GROUP_TEXT)} AS v FROM FamilyGroups WHERE uuid = ? AND is_deleted = 0", groupId)
+            .firstOrNull()?.get("v") as? String
+
+    override fun setGroupText(groupId: String, column: String, value: String?): Boolean {
+        if (rows("SELECT 1 FROM FamilyGroups WHERE uuid = ? AND is_deleted = 0", groupId).isEmpty()) return false
+        if (groupText(groupId, column) == value) return false
+        exec("UPDATE FamilyGroups SET ${column(column, GROUP_TEXT)} = ? WHERE uuid = ?", value, groupId)
+        return true
+    }
+
+    override fun memberText(groupId: String, uid: String, column: String): String? =
+        rows("SELECT ${column(column, MEMBER_TEXT)} AS v FROM FamilyGroupMembers WHERE uuid = ? AND is_deleted = 0",
+            GroupWire.memberRowUuid(groupId, uid)).firstOrNull()?.get("v") as? String
+
+    override fun setMemberText(groupId: String, uid: String, column: String, value: String?): Boolean {
+        val uuid = GroupWire.memberRowUuid(groupId, uid)
+        if (rows("SELECT 1 FROM FamilyGroupMembers WHERE uuid = ? AND is_deleted = 0", uuid).isEmpty()) return false
+        if (memberText(groupId, uid, column) == value) return false
+        exec("UPDATE FamilyGroupMembers SET ${column(column, MEMBER_TEXT)} = ? WHERE uuid = ?", value, uuid)
+        return true
+    }
+
+    override fun state(key: String): String? = rows("SELECT value FROM SyncState WHERE key = ?", key).firstOrNull()?.get("value") as? String
+
+    override fun setState(key: String, value: String?) {
+        if (value == null) exec("DELETE FROM SyncState WHERE key = ?", key)
+        else exec("INSERT OR REPLACE INTO SyncState (key, value) VALUES (?, ?)", key, value)
+    }
+
+    override fun stateKeys(prefix: String): List<String> =
+        rows("SELECT key FROM SyncState WHERE substr(key, 1, ?) = ? ORDER BY key", prefix.length, prefix).mapNotNull { it["key"] as? String }
+
     companion object {
+        private val GROUP_TEXT = setOf(GroupWire.NOTICE_KEY)
+        private val MEMBER_TEXT = setOf(GroupWire.PUSH_TOKENS, GroupWire.DEVICE_KEYS)
+
         /** The app: the account's Room database, and a group sync store per space. */
         fun forDatabase(database: FinovaDatabase, deviceId: String, backup: (String) -> Unit = {}) = RoomGroupLocalSpace(
             db = { database.openHelper.writableDatabase },

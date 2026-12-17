@@ -1520,4 +1520,7 @@
     <string name="founder_ok">Ótimo</string>
     <string name="paywall_legal_android">O pagamento é cobrado na sua conta do Google Play. A assinatura renova automaticamente pelo mesmo preço até você cancelar. Cancele quando quiser em Google Play → Pagamentos e assinaturas → Assinaturas.</string>
     <string name="paywall_restore_none">Não encontramos compras para esta conta Google.</string>
+    <!-- Family group alerts (plan step 7) -->
+    <string name="groups_push_channel">Grupo familiar</string>
+    <string name="groups_push_running">Atualizando seu grupo familiar…</string>
 </resources>
