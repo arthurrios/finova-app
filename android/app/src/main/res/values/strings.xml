@@ -1520,5 +1520,7 @@
     <string name="paywall_restore_none">We found no purchases for this Google account.</string>
     <!-- Family group alerts (plan step 7) -->
     <string name="groups_push_channel">Family group</string>
+    <!-- iOS groups.push.alert.body: an alert whose box does not open. -->
+    <string name="groups_push_alert_body">Someone updated your family group.</string>
     <string name="groups_push_running">Updating your family group…</string>
 </resources>

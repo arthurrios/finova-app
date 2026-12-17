@@ -20,6 +20,9 @@ import com.arthurrios.finova.data.sync.PrefsSeqStore
 import com.arthurrios.finova.domain.groups.DriveGroupCloud
 import com.arthurrios.finova.domain.groups.GroupActivityNotifier
 import com.arthurrios.finova.domain.groups.GroupDriveRunner
+import com.arthurrios.finova.domain.groups.GroupNoticeIncoming
+import com.arthurrios.finova.domain.groups.IncomingNotice
+import com.arthurrios.finova.domain.groups.ShownNotices
 import com.arthurrios.finova.domain.groups.GroupKeyStore
 import com.arthurrios.finova.domain.groups.GroupNoticeData
 import com.arthurrios.finova.domain.groups.GroupNoticeRun
@@ -100,14 +103,41 @@ class GroupRuntime(private val context: Context, private val container: AppConta
         }.start()
     }
 
-    /** A message from the notice relay (plan step 7c). */
-    fun onMessage(data: Map<String, String>) {}
+    // Alerts (plan step 7c)
+
+    val shown = ShownNotices({ noticePrefs.getString(SHOWN_KEY, null) }, { noticePrefs.edit().putString(SHOWN_KEY, it).commit() })
+    private val poster by lazy { GroupNoticePoster(context) }
+
+    /** The notice keys of this login's groups on this phone (none when signed out). */
+    fun noticeKeys(account: String?): Map<String, ByteArray> {
+        account ?: return emptyMap()
+        val local = local(account)
+        val data = GroupNoticeData(local)
+        return local.registeredZones(account).mapNotNull { zone -> data.noticeKey(zone.groupId)?.let { zone.groupId to it } }.toMap()
+    }
+
+    /**
+     * A message from the notice relay (called on FCM's own background thread). An alert is shown
+     * with the real text, or the generic text when its box does not open; then a group run pulls
+     * the change. A group whose "Notify me about changes" switch is off shows nothing.
+     */
+    fun onMessage(data: Map<String, String>) {
+        val account = runCatching { account() }.getOrNull()
+        val keys = runCatching { noticeKeys(account) }.getOrDefault(emptyMap())
+        when (val incoming = GroupNoticeIncoming.classify(data, keys.values, shown, System.currentTimeMillis() / 1000)) {
+            is IncomingNotice.Show -> if (account == null || alertsOn(incoming.groupId, account)) poster.show(incoming)
+            IncomingNotice.Generic -> poster.generic()
+            is IncomingNotice.Address, IncomingNotice.Duplicate, IncomingNotice.Ignore -> {}
+        }
+        if (data["type"] == GroupNoticeIncoming.TYPE_NOTICE && account != null) requestPull("group-notice")
+    }
 
     /** Runs every Drive group of this login soon (expedited when the system allows it). */
     fun requestPull(reason: String) = GroupPullWorker.enqueue(context, reason)
 
     companion object {
         const val TAG = "NituvaGroups"
+        private const val SHOWN_KEY = "shown"
     }
 }
 
