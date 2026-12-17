@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.IntentSender
 import android.util.Log
+import com.arthurrios.finova.domain.groups.DriveGroupBackend
+import com.arthurrios.finova.domain.sync.DriveAccess
 import com.google.android.gms.auth.GoogleAuthUtil
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
@@ -13,19 +15,23 @@ import com.google.android.gms.tasks.Tasks
 import kotlinx.coroutines.tasks.await
 
 /**
- * The Google account sync uses, with ONE permission: the Drive app data folder (`drive.appdata`).
- * It can not see the user's own Drive files. The same Google Cloud project as the iPhone app, so both
- * see the same hidden folder.
+ * The Google account sync uses, with ONE permission each ([DriveAccess]):
+ * - personal sync ([DriveAccess.PERSONAL], the default): the Drive app data folder (`drive.appdata`).
+ *   It can not see the user's own Drive files. The same Google Cloud project as the iPhone app, so
+ *   both see the same hidden folder.
+ * - family groups ([DriveAccess.GROUPS], [forGroups]): the full `drive` scope, asked only when the
+ *   user makes or joins a Drive group. Its own saved state: connecting groups never changes personal
+ *   sync, and the personal token never carries the full scope.
  *
  * Android's `AuthorizationClient` (Google Identity Services) is the Material/Android counterpart of
  * the iOS `GIDSignIn.addScopes`: the first time it shows Google's own account + permission sheet;
  * after that it hands out a fresh access token with no screen.
  */
-class GoogleDriveAuth(private val context: Context) {
-    private val prefs = context.getSharedPreferences("sync_drive", Context.MODE_PRIVATE)
+class GoogleDriveAuth(private val context: Context, val access: DriveAccess = DriveAccess.PERSONAL) {
+    private val prefs = context.getSharedPreferences(access.prefsName, Context.MODE_PRIVATE)
 
     private fun request() = AuthorizationRequest.builder()
-        .setRequestedScopes(listOf(Scope(SCOPE)))
+        .setRequestedScopes(listOf(Scope(access.scope)))
         .build()
 
     /** The user connected Google Drive on this device (and did not disconnect). */
@@ -53,7 +59,7 @@ class GoogleDriveAuth(private val context: Context) {
     }
 
     private fun save(result: AuthorizationResult): String? {
-        if (result.accessToken == null || !result.grantedScopes.contains(SCOPE)) throw DriveNotConnected()
+        if (result.accessToken == null || !access.isGranted(result.grantedScopes)) throw DriveNotConnected()
         val email = result.toGoogleSignInAccount()?.email
         prefs.edit().putBoolean(KEY_CONNECTED, true).putString(KEY_EMAIL, email).apply()
         return email
@@ -106,10 +112,24 @@ class GoogleDriveAuth(private val context: Context) {
         return (result.accessToken ?: throw DriveNotConnected()).also { lastToken = it }
     }
 
+    /**
+     * The folder and sharing calls of family groups, signed with this login's group token. Null until
+     * the user gave the group permission (then the screens show Google's sheet with [connect]).
+     */
+    fun groupBackend(): DriveGroupBackend? {
+        if (access != DriveAccess.GROUPS || !isConnected) return null
+        return com.arthurrios.finova.data.sync.DriveGroupRestBackend(::accessToken, ::rejected)
+    }
+
     class DriveNotConnected : Exception("Google Drive is not connected on this device")
 
     companion object {
         const val SCOPE = "https://www.googleapis.com/auth/drive.appdata"
+        /** Family groups only (iOS `DriveRESTClient.groupScope`). */
+        const val GROUP_SCOPE = "https://www.googleapis.com/auth/drive"
+
+        /** The group sign-in: asks the full `drive` scope, kept apart from personal sync. */
+        fun forGroups(context: Context) = GoogleDriveAuth(context, DriveAccess.GROUPS)
         private const val KEY_CONNECTED = "connected"
         private const val KEY_EMAIL = "email"
     }
