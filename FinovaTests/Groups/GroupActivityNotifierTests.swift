@@ -256,6 +256,124 @@ final class GroupActivityNotifierTests: XCTestCase {
         XCTAssertEqual(b.poster.posted.map(\.memberUid), [a.account], "B hears of A's amount")
     }
 
+    // MARK: - The app's own follow-up writes (Arthur 2026-12-17: 69 "Julia edited" lines)
+
+    /// B made a US$ row. A's phone applies it, then a rate move by B (amount and rate only) is not
+    /// news on A, and A's own rate pass leaves B's row alone, so A sends nothing under its name.
+    func testARateMoveIsNotNewsAndOnlyTheMakersPhonesMoveTheRate() throws {
+        try startGroup()
+        let uuid = try b.addTransaction("Chargeblast", amount: 1_700_000, group: g1)
+        XCTAssertTrue(b.db.runStatement("""
+            UPDATE Transactions SET fx_currency = 'USD', fx_amount = 325000, fx_rate_micros = 5230000
+             WHERE uuid = ?;
+            """, [uuid]))
+        try b.sync(g1)
+        try a.sync(g1)
+        a.poster.clear()
+
+        let onA = try XCTUnwrap(a.db.queryRows("SELECT id FROM Transactions WHERE uuid = ?;", [uuid]).first?["id"] as? Int)
+        XCTAssertTrue(ForeignCurrencyService.groupRowsOfOthers(me: a.account, db: a.db).contains(onA),
+                      "A's rate pass skips B's row: no write, so nothing goes out under A's name")
+        let onB = try XCTUnwrap(b.db.queryRows("SELECT id FROM Transactions WHERE uuid = ?;", [uuid]).first?["id"] as? Int)
+        XCTAssertFalse(ForeignCurrencyService.groupRowsOfOthers(me: b.account, db: b.db).contains(onB),
+                       "the maker's phone moves its own row")
+
+        XCTAssertTrue(b.db.runStatement("""
+            UPDATE Transactions SET amount = 1760000, fx_rate_micros = 5415000, fx_rate_date = '2026-12-17'
+             WHERE uuid = ?;
+            """, [uuid]))
+        try b.sync(g1)
+        let pushedByA = try a.sync(g1).pushedChanges
+        XCTAssertTrue(a.poster.posted.isEmpty, "a new rate is not news: \(a.poster.posted.map(\.body))")
+        XCTAssertEqual(pushedByA, 0, "A applies B's row and sends nothing back")
+
+        XCTAssertTrue(b.db.runStatement(
+            "UPDATE Transactions SET fx_amount = 350000, amount = 1895250 WHERE uuid = ?;", [uuid]))
+        try b.sync(g1)
+        try a.sync(g1)
+        XCTAssertEqual(a.poster.posted.map(\.memberUid), [b.account], "a new typed US$ amount is still news")
+    }
+
+    /// The legs of a split follow their income: only the income is news. A plain transfer still is.
+    func testSplitLegsAreNotNewsButAPlainTransferIs() throws {
+        try startGroup()
+        let leg = try b.addTransaction("To BTG Internacional", amount: 277_025, group: g1)
+        let plain = try b.addTransaction("To Nomad", amount: 100_000, group: g1)
+        XCTAssertTrue(b.db.runStatement("UPDATE Transactions SET wallet_transfer_uuid = 't-split' WHERE uuid = ?;", [leg]))
+        XCTAssertTrue(b.db.runStatement("UPDATE Transactions SET wallet_transfer_uuid = 't-plain' WHERE uuid = ?;", [plain]))
+        try b.sync(g1)
+        try a.sync(g1)
+        XCTAssertTrue(a.db.runStatement("""
+            INSERT INTO WalletEntries (uuid, wallet_uuid, kind, amount_minor, date, transfer_uuid, split_of_tx_uuid)
+            VALUES ('e-split', 'w-btg', 'transferIn', 50000, 0, 't-split', 'income-uuid'),
+                   ('e-plain', 'w-nomad', 'transferIn', 18000, 0, 't-plain', NULL);
+            """, []))
+        a.poster.clear()
+
+        XCTAssertTrue(b.db.runStatement("UPDATE Transactions SET amount = 280293 WHERE uuid = ?;", [leg]))
+        XCTAssertTrue(b.db.runStatement("UPDATE Transactions SET amount = 120000 WHERE uuid = ?;", [plain]))
+        try b.sync(g1)
+        try a.sync(g1)
+
+        let bodies = a.poster.posted.map(\.body)
+        XCTAssertEqual(bodies.count, 1, "\(bodies)")
+        XCTAssertTrue(bodies.first?.contains("To Nomad") == true, "the plain transfer is told: \(bodies)")
+        XCTAssertFalse(bodies.joined().contains("BTG"), "the split leg is not")
+    }
+
+    /// After a series edit, A's phone re-prices the split parts of its own incomes and of the series
+    /// A edited, never another member's other incomes (a write there would go out as A's).
+    func testASeriesEditResyncsOnlyMyIncomesAndTheEditedSeries() throws {
+        try startGroup()
+        let bOther = try b.addTransaction("Chargeblast", group: g1)
+        let bEdited = try b.addTransaction("Bonus", group: g1)
+        try b.sync(g1)
+        try a.sync(g1)
+        let mine = try a.addTransaction("Salary", group: g1)
+        func id(_ uuid: String) throws -> Int {
+            try XCTUnwrap(a.db.queryRows("SELECT id FROM Transactions WHERE uuid = ?;", [uuid]).first?["id"] as? Int)
+        }
+        let result = ForeignCurrencyService.splitIncomesToResync(
+            all: [try id(bOther), try id(bEdited), try id(mine)], editedId: try id(bEdited), db: a.db, me: a.account)
+        XCTAssertEqual(result, [try id(bEdited), try id(mine)].sorted())
+    }
+
+    func testOnlyARateChangeCountsAsARateMove() {
+        let before = SyncRowState(values: ["fx_currency": .text("USD"), "fx_amount": .int(325000),
+                                           "amount": .int(1_700_000), "fx_rate_micros": .int(5_230_000)])
+        var moved = before
+        moved.values["amount"] = .int(1_760_000)
+        moved.values["fx_rate_micros"] = .int(5_415_000)
+        XCTAssertTrue(GroupActivityNotifier.onlyRateMoved(before: before, after: moved))
+
+        var typed = moved
+        typed.values["fx_amount"] = .int(350000)
+        XCTAssertFalse(GroupActivityNotifier.onlyRateMoved(before: before, after: typed), "the person typed a new amount")
+
+        var local = before
+        local.values["fx_currency"] = nil
+        var localMoved = local
+        localMoved.values["amount"] = .int(1)
+        XCTAssertFalse(GroupActivityNotifier.onlyRateMoved(before: local, after: localMoved), "a BRL row's amount is news")
+        XCTAssertFalse(GroupActivityNotifier.onlyRateMoved(before: before, after: before), "nothing changed")
+    }
+
+    func testTheMakerOrElseTheOwnerMovesAGroupRowsRate() {
+        var group = FamilyGroup(id: g1, name: "Casa", ownerUid: "ana", ownerName: "Ana",
+                                createdAt: Date(timeIntervalSince1970: 1_790_000_000))
+        group.members.append(GroupMember(uid: "bruno", name: "Bruno", joinedAt: Date(timeIntervalSince1970: 1_790_000_100),
+                                         deviceIds: [], cloudId: nil))
+        XCTAssertTrue(ForeignCurrencyService.movesRates(me: "bruno", maker: "bruno", group: group))
+        XCTAssertFalse(ForeignCurrencyService.movesRates(me: "ana", maker: "bruno", group: group),
+                       "the owner leaves an active member's row to that member")
+        XCTAssertFalse(ForeignCurrencyService.movesRates(me: "bruno", maker: "ana", group: group))
+        XCTAssertTrue(ForeignCurrencyService.movesRates(me: "ana", maker: "carla", group: group),
+                      "a maker who left: the owner's phones take over")
+        XCTAssertFalse(ForeignCurrencyService.movesRates(me: "bruno", maker: "carla", group: group))
+        XCTAssertTrue(ForeignCurrencyService.movesRates(me: "ana", maker: nil, group: group))
+        XCTAssertFalse(ForeignCurrencyService.movesRates(me: "ana", maker: "ana", group: nil), "no group on this phone yet")
+    }
+
     func testEditAndDeleteAreWordedAsSuch() throws {
         try startGroup()
         let uuid = try b.addTransaction("Groceries", group: g1)

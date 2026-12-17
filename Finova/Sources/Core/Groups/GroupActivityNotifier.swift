@@ -264,7 +264,9 @@ final class GroupActivityNotifier {
     /// Wallet and card names by uuid, custom category names by key.
     static func lookup(_ db: DBHelper) -> RowLookup {
         { table, column, value in
-            guard ["Wallets", "CreditCards", "Categories"].contains(table), ["uuid", "key"].contains(column) else { return nil }
+            let allowed = (["Wallets", "CreditCards", "Categories"].contains(table) && ["uuid", "key"].contains(column))
+                || (table == "WalletEntries" && column == "transfer_uuid")
+            guard allowed else { return nil }
             return db.queryRows("SELECT * FROM \(table) WHERE \(column) = ? LIMIT 1;", [value]).first
         }
     }
@@ -303,6 +305,12 @@ final class GroupActivityNotifier {
             }
             guard let kind = kind(before: before, after: after) else { continue }
             let row = after ?? before ?? SyncRowState()
+            // The app's own follow-up writes are not news: a foreign row moved to a new rate, and
+            // the legs of a split that follow their income (Arthur 2026-12-17: 69 "Julia edited"
+            // lines for his own rows, each phone repricing them under its own name).
+            if key.table == "transactions", kind == .edited, onlyRateMoved(before: before, after: after) { continue }
+            if key.table == "transactions", kind == .edited, onlyAmountChanged(before: before, after: after),
+               isSplitLeg(row, lookup: lookup) { continue }
             if key.table == "transactions", let series = seriesKey(id: key.id, row: row) {
                 let slot = maker + "|" + series.key
                 if seriesSlot[slot] == nil { seriesSlot[slot] = items.count; items.append(nil) }
@@ -355,6 +363,36 @@ final class GroupActivityNotifier {
         case (true, false): return .deleted
         case (false, false): return nil
         }
+    }
+
+    /// The fields the rate pass writes on a foreign row (`ForeignCurrencyService.refresh`): the
+    /// converted amount and the rate. What the person typed (`fx_amount`, `fx_currency`) is not here.
+    static let rateFields: Set<String> = ["amount", "fx_rate_micros", "fx_rate_date", "fx_locked_at", "fx_rate_source"]
+
+    /// A foreign row where only the conversion changed: the app moved it to a newer rate or locked
+    /// it on payday. Nobody edited it.
+    static func onlyRateMoved(before: SyncRowState?, after: SyncRowState?) -> Bool {
+        guard let before, let after, text(after.values["fx_currency"]) != nil else { return false }
+        let fields = Set(before.values.keys).union(after.values.keys)
+        let changed = fields.filter { before.values[$0] != after.values[$0] }
+        return !changed.isEmpty && changed.isSubset(of: rateFields)
+    }
+
+    /// Only the amount changed (a split leg re-priced with its income). An added or deleted part is
+    /// still news.
+    static func onlyAmountChanged(before: SyncRowState?, after: SyncRowState?) -> Bool {
+        guard let before, let after else { return false }
+        let fields = Set(before.values.keys).union(after.values.keys)
+        let changed = fields.filter { before.values[$0] != after.values[$0] }
+        return changed == ["amount"]
+    }
+
+    /// A main-ledger leg of a split part. The person sees and edits the income; its parts follow it.
+    static func isSplitLeg(_ row: SyncRowState, lookup: RowLookup) -> Bool {
+        guard let transfer = text(row.values["wallet_transfer_uuid"]),
+              let entry = lookup("WalletEntries", "transfer_uuid", transfer) else { return false }
+        return entry["split_of_tx_uuid"].flatMap { $0 as? String }.map { !$0.isEmpty } == true
+            || entry["split_of_tx_id"].flatMap { $0 as? Int } != nil
     }
 
     /// Rows the app makes by itself from another row. Their maker did not do anything new.

@@ -458,7 +458,11 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
           }
           // A series edit updates each month's row in place; a month that was split gets its
           // parts re-priced if its amount changed.
-          WalletService.shared.resyncSplits(incomeIds: Array(WalletService.shared.splitIncomeIds()))
+          // Other members' group incomes are left alone (their phones keep them), except the series
+          // this person just edited: a write here would go out under this login's name.
+          WalletService.shared.resyncSplits(incomeIds: ForeignCurrencyService.splitIncomesToResync(
+            all: WalletService.shared.splitIncomeIds(), editedId: id, db: DBHelper.shared,
+            me: UIDUserDefaultsManager.shared.currentUserUID ?? ""))
           self?.dismissModal()
           self?.flowDelegate?.didUpdateTransaction()
         case .failure(let error):

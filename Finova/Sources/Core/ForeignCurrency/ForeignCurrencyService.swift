@@ -450,9 +450,10 @@ final class ForeignCurrencyService {
       logWarning("[FX] App currency \(app) is not the account's: no automatic conversion")
       return []
     }
+    let others = Self.groupRowsOfOthers(me: UIDUserDefaultsManager.shared.currentUserUID ?? "", db: db)
     let transactions = TransactionRepository(db: db).fetchAllTransactions()
     return transactions.compactMap { tx in
-      guard let id = tx.id, let fx = tx.foreign, !fx.isLocked, fx.currency != app else {
+      guard let id = tx.id, !others.contains(id), let fx = tx.foreign, !fx.isLocked, fx.currency != app else {
         return nil
       }
       return FxRowPlanner.Row(id: id, dateTimestamp: tx.dateTimestamp, amount: tx.amount, foreign: fx)
@@ -515,6 +516,47 @@ final class ForeignCurrencyService {
     return (try? requireRight(.edit(.transactions, createdBy: row["created_by_uid"] as? String), groupId)) != nil
   }
 
+  /// Foreign group rows this login's phones leave alone in the automatic passes (rate moves, payday
+  /// locks, received-amount repair). Each group row is moved by ONE person's phones: its maker's,
+  /// or the owner's when the maker is no longer in the group. Before, every member's phone fetched
+  /// its own rate and wrote it under its own name: the others were told "Julia edited" for rows
+  /// Arthur made, and the other way around (Arthur 2026-12-17: 69 changes at once).
+  static func groupRowsOfOthers(me: String, db: DBHelper, foreignOnly: Bool = true) -> Set<Int> {
+    var groups: [String: FamilyGroup] = [:]
+    var others = Set<Int>()
+    for row in db.queryRows("""
+      SELECT id, shared_group_id, created_by_uid FROM Transactions
+       WHERE shared_group_id IS NOT NULL AND shared_group_id != ''\(foreignOnly ? " AND fx_currency IS NOT NULL" : "");
+      """, []) {
+      guard let id = row["id"] as? Int, let groupId = row["shared_group_id"] as? String else { continue }
+      if groups[groupId] == nil, let group = GroupSpaceStore.load(groupId: groupId, db: db) { groups[groupId] = group }
+      if !movesRates(me: me, maker: row["created_by_uid"] as? String, group: groups[groupId]) { others.insert(id) }
+    }
+    return others
+  }
+
+  /// The split incomes a series edit re-prices on this phone: every income except other members'
+  /// group incomes, but always the edited series (the person changed it, so its parts follow).
+  static func splitIncomesToResync(all: Set<Int>, editedId: Int, db: DBHelper, me: String) -> [Int] {
+    let others = groupRowsOfOthers(me: me, db: db, foreignOnly: false)
+    let series = Set(db.queryRows("""
+      SELECT id FROM Transactions
+       WHERE id = ? OR id = (SELECT parent_transaction_id FROM Transactions WHERE id = ?)
+          OR parent_transaction_id = (SELECT COALESCE(parent_transaction_id, id) FROM Transactions WHERE id = ?);
+      """, [editedId, editedId, editedId]).compactMap { $0["id"] as? Int })
+    return all.filter { !others.contains($0) || series.contains($0) }.sorted()
+  }
+
+  /// Whether this login's phones move the rate of a group row made by `maker`.
+  static func movesRates(me: String, maker: String?, group: FamilyGroup?) -> Bool {
+    guard !me.isEmpty, let group else { return false }
+    if let maker, !maker.isEmpty {
+      if maker == me { return true }
+      if group.activeMember(maker) != nil { return false }
+    }
+    return group.isOwner(me)
+  }
+
   /// Runs `FxEditPlanner.repairReceivedOnSplit` on every pass (rows from TestFlight ≤ 58). It is
   /// safe to repeat: a repaired row's rate is near the entry rate, so it is left alone. Every pass,
   /// not once: a row or its split may arrive by sync after the first pass. Same rule as the pass:
@@ -525,8 +567,9 @@ final class ForeignCurrencyService {
     let app = appCurrency
     guard SyncedSettings.allowsAutomaticConversion(appCurrency: app, uid: uid, db: db) else { return }
     let wallets = WalletService.shared
+    let others = Self.groupRowsOfOthers(me: uid ?? "", db: db)
     var repaired: [Int] = []
-    for (id, fx) in db.fetchForeignAmounts() where fx.isReceivedAmount {
+    for (id, fx) in db.fetchForeignAmounts() where fx.isReceivedAmount && !others.contains(id) {
       let parts = wallets.splitParts(incomeId: id).map(\.sourceMinor)
       guard !parts.isEmpty,
         let amount = db.fetchSingleInt(
