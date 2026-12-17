@@ -462,4 +462,14 @@ class GroupDriveServiceTest {
         ana.service.rename(group.id, "x".repeat(60), ana.account)
         assertEquals(GroupDriveService.MAX_NAME_LENGTH, ana.local.load(group.id)!!.name.length)
     }
+
+    @Test fun anAccountDeleteDeletesOwnedGroupsAndLeavesJoinedOnes() {
+        val (casa, _) = casaWithMembers(bruno)
+        val exits = ana.service.accountExits(ana.account)
+        assertEquals(listOf(casa.id to true), exits.map { it.groupId to it.deletes })
+        assertEquals(listOf("Casa" to 1), ana.service.ownedGroupsWithOtherMembers(ana.account))
+        val brunoExits = bruno.service.accountExits(bruno.account)
+        assertEquals("Bruno leaves, never deletes", listOf(casa.id to false), brunoExits.map { it.groupId to it.deletes })
+        assertTrue(bruno.service.ownedGroupsWithOtherMembers(bruno.account).isEmpty())
+    }
 }

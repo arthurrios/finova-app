@@ -126,6 +126,65 @@ class GroupRuntime(private val context: Context, private val container: AppConta
         )
     }
 
+    // Account delete (iOS `PendingGroupExits`, this phone only)
+
+    private val exitPrefs = context.getSharedPreferences("group_account_exits", Context.MODE_PRIVATE)
+
+    /** BEFORE the account is deleted: decide and keep what each group needs. Throws offline. */
+    fun prepareAccountDeletion(account: String) {
+        // With a group on this phone and no group Drive access, this throws: the delete waits.
+        val exits = service(account).accountExits(account)
+        saveExits(account, exits)
+    }
+
+    /**
+     * AFTER the account is gone: deletes owned groups for everyone and leaves joined ones. What
+     * fails stays stored, and [retryAccountExits] tries again at the next app start.
+     */
+    fun finishAccountDeletion(account: String): Throwable? {
+        val exits = loadExits(account)
+        if (exits.isEmpty()) return null
+        val service = service(account)
+        var first: Throwable? = null
+        val left = exits.filter { exit ->
+            runCatching { service.finish(exit, account) }.onFailure {
+                Log.w(TAG, "Account delete: group ${exit.groupId.take(8)} not done", it)
+                if (first == null) first = it
+            }.isFailure
+        }
+        saveExits(account, left)
+        notifyChanged()
+        return first
+    }
+
+    /** App start: account deletes whose group part did not finish (offline). */
+    fun retryAccountExits() {
+        val accounts = exitPrefs.all.keys.toList()
+        if (accounts.isEmpty()) return
+        Thread { accounts.forEach { runCatching { finishAccountDeletion(it) } } }.start()
+    }
+
+    private fun saveExits(account: String, exits: List<com.arthurrios.finova.domain.groups.GroupExit>) {
+        if (exits.isEmpty()) { exitPrefs.edit().remove(account).commit(); return }
+        val json = com.arthurrios.finova.domain.sync.SyncJson.write(exits.map {
+            mapOf("g" to it.groupId, "z" to it.target.zoneOwner, "d" to it.deletes, "c" to it.cloudUser)
+        })
+        exitPrefs.edit().putString(account, json).commit()
+    }
+
+    private fun loadExits(account: String): List<com.arthurrios.finova.domain.groups.GroupExit> {
+        val json = exitPrefs.getString(account, null) ?: return emptyList()
+        return runCatching {
+            (com.arthurrios.finova.domain.sync.SyncJson.parse(json) as List<*>).map { item ->
+                val m = item as Map<*, *>
+                val groupId = m["g"] as String
+                com.arthurrios.finova.domain.groups.GroupExit(
+                    groupId, com.arthurrios.finova.domain.groups.GroupZoneTarget(groupId, m["z"] as String), m["d"] as Boolean, m["c"] as String,
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
     // When group runs start (the group sync worker)
 
     /** The sync clock when the running group run started; null while none runs. */

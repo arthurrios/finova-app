@@ -476,6 +476,32 @@ class GroupDriveService(
 
     // Account deletion
 
+    /**
+     * Runs BEFORE the Nituva account is deleted (iOS `prepareForAccountDeletion`, Drive part): it
+     * changes nothing, it only decides per group what [finish] does once the account is gone. An
+     * owned group is deleted for everyone; a joined one is left. Throws when Google can not be
+     * reached: the account deletion waits.
+     */
+    fun accountExits(account: String): List<GroupExit> {
+        val zones = local.registeredZones(account).filter { it.isDrive }
+        if (zones.isEmpty()) return emptyList()
+        val cloudUser = cloudUser()
+        return zones.mapNotNull { target ->
+            val group = local.load(target.groupId)
+            val owns = group?.isOwner(account) == true
+            val joined = !target.ownedHere && group != null
+            if (owns || joined) GroupExit(target.groupId, target, deletes = owns && target.ownedHere, cloudUser = cloudUser) else null
+        }
+    }
+
+    /** Owned groups with other members, by name: the account-delete warning (iOS `AccountDeletionGroupWarning`). */
+    fun ownedGroupsWithOtherMembers(account: String): List<Pair<String, Int>> =
+        local.registeredZones(account).mapNotNull { target ->
+            val group = local.load(target.groupId)?.takeIf { it.isOwner(account) } ?: return@mapNotNull null
+            val others = group.activeMembers.count { it.uid != account }
+            if (others > 0) group.name to others else null
+        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.first })
+
     /** This Google account's id, the `cloudUser` of an account-delete plan for Drive groups. */
     fun cloudUser(): String = backend().myPermissionId()
 

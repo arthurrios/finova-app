@@ -286,6 +286,7 @@ class FinovaApplication : Application() {
         container.groups.refreshPushToken()
         // A deleted group's relay entry that could not be removed yet: try again.
         container.groups.sender.retryPendingDeletes()
+        container.groups.retryAccountExits()
         // A Drive copy an account delete could not remove: try again, quietly, off the main thread.
         Thread {
             runCatching { container.sync.retryPendingCloudErase() }

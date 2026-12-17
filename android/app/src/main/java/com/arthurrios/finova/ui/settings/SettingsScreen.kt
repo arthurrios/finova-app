@@ -275,7 +275,7 @@ fun SettingsScreen(
         )
         SettingsDialog.DeleteConfirm -> SimpleDialog(
             title = stringResource(R.string.settings_delete_account),
-            text = stringResource(R.string.settings_delete_warning),
+            text = stringResource(R.string.settings_delete_warning) + groupDeleteWarning(state.groupWarning),
             confirm = stringResource(R.string.settings_delete_confirm),
             danger = true,
             onConfirm = viewModel::deleteAccount,
@@ -406,4 +406,15 @@ private fun SimpleDialog(
         },
         dismissButton = onDismiss?.let { dismiss -> { TextButton(onClick = dismiss) { Text(stringResource(R.string.alert_cancel)) } } },
     )
+}
+
+/** "Casa has 2 other members. It will be deleted for them too." per owned group (iOS `AccountDeletionGroupWarning`). */
+@Composable
+private fun groupDeleteWarning(owned: List<Pair<String, Int>>): String {
+    if (owned.isEmpty()) return ""
+    val lines = owned.map { (name, others) ->
+        if (others == 1) stringResource(R.string.groups_deleteAccount_line_one, name)
+        else stringResource(R.string.groups_deleteAccount_line_other, name, others)
+    }
+    return "\n\n" + lines.joinToString("\n") + "\n\n" + stringResource(R.string.groups_deleteAccount_footer_drive)
 }
