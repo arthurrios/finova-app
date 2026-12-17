@@ -47,6 +47,12 @@ interface SyncLocalStore {
     fun takeBackup(reason: String)
     /** After a local restore to all devices: every field gets a new clock and is sent; the next pull starts over. */
     fun restampAll(newClock: () -> HybridLogicalClock)
+    /**
+     * The fields of one row this store's cloud does not hold yet ("*" = the whole row is new to it).
+     * Null when the store can not tell. Read BEFORE a push: [dirtyChanges] sends whole rows.
+     * Family group notices use it (iOS `SyncLocalStore.unsentFields`).
+     */
+    fun unsentFields(key: SyncRowKey): Set<String>? = null
     /** The delete notes this device already holds (`DeleteActCover`). */
     fun deleteNotes(): List<DeleteActCover> = emptyList()
 }
