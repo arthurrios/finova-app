@@ -49,6 +49,39 @@ class GroupActivityNotifierTest {
         return Row(SyncRowKey("transactions", id), maker, before, SyncRowState(values))
     }
 
+    // ---- The app's own follow-up writes (iOS d7817168; Arthur 2026-12-17: 69 "Julia edited" lines)
+
+    private fun usd(amount: Long, rate: Long, typed: Long = 325000) = SyncRowState(mapOf(
+        "title" to text("Chargeblast"), "amount" to int(amount), "fx_currency" to text("USD"),
+        "fx_amount" to int(typed), "fx_rate_micros" to int(rate), GroupWire.CREATED_BY to text(b)))
+
+    @Test fun aRateMoveIsNotNewsButATypedAmountIs() {
+        val before = usd(1_700_000, 5_230_000)
+        val moved = Row(SyncRowKey("transactions", "t1"), b, before, usd(1_760_000, 5_415_000))
+        assertTrue(GroupActivityNotifier.notices(run(listOf(moved)), casa(), en).isEmpty())
+        val typed = Row(SyncRowKey("transactions", "t1"), b, before, usd(1_895_250, 5_415_000, typed = 350000))
+        assertEquals(1, GroupActivityNotifier.notices(run(listOf(typed)), casa(), en).size)
+        assertFalse("a BRL row's amount is news", GroupActivityNotifier.onlyRateMoved(
+            SyncRowState(mapOf("amount" to int(1))), SyncRowState(mapOf("amount" to int(2)))))
+    }
+
+    @Test fun aSplitLegsAmountIsNotNewsButAPlainTransferAndAnAddedPartAre() {
+        val lookup = GroupActivityNotifier.RowLookup { table, column, value ->
+            if (table != "WalletEntries" || column != "transfer_uuid") null
+            else mapOf("split_of_transaction_id" to (if (value == "t-split") "income-uuid" else null))
+        }
+        fun leg(id: String, transfer: String, amount: Long) = SyncRowState(mapOf(
+            "title" to text("To BTG Internacional"), "amount" to int(amount),
+            "wallet_transfer_uuid" to text(transfer), GroupWire.CREATED_BY to text(b)))
+        val split = Row(SyncRowKey("transactions", "l1"), b, leg("l1", "t-split", 277025), leg("l1", "t-split", 280293))
+        assertTrue(GroupActivityNotifier.notices(run(listOf(split)), casa(), en, lookup).isEmpty())
+        val plain = Row(SyncRowKey("transactions", "l2"), b, leg("l2", "t-plain", 100000), leg("l2", "t-plain", 120000))
+        assertEquals(1, GroupActivityNotifier.notices(run(listOf(plain)), casa(), en, lookup).size)
+        val added = Row(SyncRowKey("transactions", "l3"), b, null, leg("l3", "t-split", 277025))
+        assertEquals("an added part is still news", 1,
+            GroupActivityNotifier.notices(run(listOf(added)), casa(), en, lookup).size)
+    }
+
     // ---- Twins of the iOS database tests
 
     @Test fun otherMembersAddGivesOneNoticeWithTheFullText() {

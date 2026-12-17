@@ -124,8 +124,33 @@ object GroupActivityNotifier {
     private val noLookup = RowLookup { _, _, _ -> null }
 
     /** Which local tables and columns a [RowLookup] is asked about (iOS `lookup(_:)` refuses the rest). */
-    val LOOKUP_TABLES: Set<String> = setOf("Wallets", "CreditCards", "Categories")
-    val LOOKUP_COLUMNS: Set<String> = setOf("uuid", "key")
+    val LOOKUP_TABLES: Set<String> = setOf("Wallets", "CreditCards", "Categories", "WalletEntries")
+    val LOOKUP_COLUMNS: Set<String> = setOf("uuid", "key", "transfer_uuid")
+
+    /** The fields the rate pass writes on a foreign row. What the person typed (`fx_amount`) is not here. */
+    val RATE_FIELDS: Set<String> = setOf("amount", "fx_rate_micros", "fx_rate_date", "fx_locked_at", "fx_rate_source")
+
+    private fun changedFields(before: SyncRowState, after: SyncRowState): Set<String> =
+        (before.values.keys + after.values.keys).filter { before.values[it] != after.values[it] }.toSet()
+
+    /** A foreign row where only the conversion changed: the app moved it to a newer rate or locked it. */
+    fun onlyRateMoved(before: SyncRowState?, after: SyncRowState?): Boolean {
+        if (before == null || after == null || text(after.values["fx_currency"]) == null) return false
+        val changed = changedFields(before, after)
+        return changed.isNotEmpty() && RATE_FIELDS.containsAll(changed)
+    }
+
+    /** Only the amount changed (a split leg re-priced with its income). */
+    fun onlyAmountChanged(before: SyncRowState?, after: SyncRowState?): Boolean =
+        before != null && after != null && changedFields(before, after) == setOf("amount")
+
+    /** A main-ledger leg of a split part: the person edits the income; its parts follow it. */
+    fun isSplitLeg(row: SyncRowState, lookup: RowLookup): Boolean {
+        val transfer = text(row.values["wallet_transfer_uuid"]) ?: return false
+        val entry = lookup.row("WalletEntries", "transfer_uuid", transfer) ?: return false
+        return listOf("split_of_transaction_id", "split_of_tx_uuid", "split_of_tx_id")
+            .any { (entry[it]?.toString() ?: "").isNotEmpty() }
+    }
 
     /** The run without the rows the maker's encrypted notice already showed on this phone. */
     fun withoutShown(run: GroupRunChanges, shown: Set<String>): GroupRunChanges {
@@ -253,6 +278,11 @@ object GroupActivityNotifier {
             }
             val kind = kind(before, after) ?: continue
             val row = after ?: before ?: SyncRowState()
+            // The app's own follow-up writes are not news (iOS d7817168): a foreign row moved to a new
+            // rate, and a split leg whose amount followed its income. Added or deleted parts still are.
+            if (key.table == "transactions" && kind == Kind.EDITED && onlyRateMoved(before, after)) continue
+            if (key.table == "transactions" && kind == Kind.EDITED && onlyAmountChanged(before, after) &&
+                isSplitLeg(row, lookup)) continue
             if (key.table == "transactions") {
                 val series = seriesKey(key.id, row)
                 if (series != null) {

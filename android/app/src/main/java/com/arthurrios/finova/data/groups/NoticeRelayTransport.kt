@@ -67,6 +67,7 @@ class RoomRowLookup(private val database: RoomDatabase) : GroupActivityNotifier.
     }
 
     private companion object {
-        val TABLES = mapOf("Wallets" to "wallets", "CreditCards" to "credit_cards", "Categories" to "categories")
+        val TABLES = mapOf("Wallets" to "wallets", "CreditCards" to "credit_cards", "Categories" to "categories",
+            "WalletEntries" to "wallet_entries")
     }
 }
