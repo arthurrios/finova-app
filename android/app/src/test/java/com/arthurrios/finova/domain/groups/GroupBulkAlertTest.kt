@@ -262,4 +262,13 @@ class GroupBulkAlertTest {
         val notice = body(added + deleted, lookup).single()
         assertTrue(notice.stack[1], notice.stack[1].contains("To BTG Internacional ×12"))
     }
+
+    @Test fun rowsLeftFromASeriesTheBoxToldGiveNoSecondNotice() {
+        val changes = listOf(Change("head", month(0, "Investimento", parent = "head", recurring = true),
+            month(0, "Investimento", 2_000_000, parent = "head", recurring = true))) +
+            (4..12).map { Change("m$it", month(it, "Investimento", 1_500_000), month(it)) } +
+            Change("rent", null, mapOf("title" to t("Rent"), "amount" to i(100_000)))
+        val left = GroupActivityNotifier.withoutShown(run(changes), (4..12).map { "transactions|m$it" }.toSet())
+        assertEquals(listOf("rent"), left.changed.map { it.id }.sorted())
+    }
 }

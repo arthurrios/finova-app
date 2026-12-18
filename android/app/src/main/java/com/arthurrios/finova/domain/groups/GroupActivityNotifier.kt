@@ -193,7 +193,13 @@ object GroupActivityNotifier {
     /** The run without the rows the maker's encrypted notice already showed on this phone. */
     fun withoutShown(run: GroupRunChanges, shown: Set<String>): GroupRunChanges {
         if (shown.isEmpty()) return run
-        val keep = run.changed.filter { "${it.table}|${it.id}" !in shown }.toSet()
+        // A transaction left over from a series whose other rows the box told goes too (iOS twin).
+        fun links(key: SyncRowKey): Set<String> {
+            if (key.table != "transactions") return emptySet()
+            return setOf(key.id) + listOfNotNull(run.after[key], run.before[key]).mapNotNull { text(it.values["parent_transaction_uuid"]) }
+        }
+        val shownSeries = run.changed.filter { "${it.table}|${it.id}" in shown }.flatMap { links(it) }.toSet()
+        val keep = run.changed.filter { "${it.table}|${it.id}" !in shown && links(it).none { l -> l in shownSeries } }.toSet()
         if (keep.size == run.changed.size) return run
         return run.copy(
             changed = keep,
