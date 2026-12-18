@@ -211,11 +211,14 @@ fun AddTransactionSheet(
     var splitTouched by remember { mutableStateOf(!editing?.split.isNullOrEmpty()) }
     var splitEdited by remember { mutableStateOf(false) }
     var showSplit by remember { mutableStateOf(false) }
+    // A new income splits in every mode (Arthur 2026-12-18): a repeating one copies the parts to
+    // every month, installments to every installment. An edit still splits all but installments.
     val splitAvailable = allowForeignAndCards && hasWallets && type == TransactionType.Income &&
-        (if (editing != null) editing.mode != AddMode.Installments else mode == AddMode.Normal)
+        (editing == null || editing.mode != AddMode.Installments)
     val splitIncome = com.arthurrios.finova.domain.wallet.SplitIncome(
         currency = selectedCurrency,
-        sourceMinor = amount,
+        // Installments: the parts go to each installment, so they must fit the smallest one.
+        sourceMinor = SplitAmounts.perMonth(amount, if (editing == null && mode == AddMode.Installments) installments.toIntOrNull() else null),
         rateMicros = if (!isForeign) null else editingForeign?.takeIf { it.currency == selectedCurrency }?.rateMicros
             ?: manualRate ?: fx.cachedLatest(selectedCurrency)?.rateMicros,
         date = date ?: LocalDate.now(),
@@ -771,4 +774,10 @@ private fun SplitRow(summary: String?, invalid: Boolean, onClick: () -> Unit) {
         }
         Icon(painterResource(R.drawable.ic_chevron_right), null, tint = FinovaColors.Gray400, modifier = Modifier.size(12.dp))
     }
+}
+
+/** The amount one month of a new income has, for the split (iOS `AddTransactionModalView.splitIncomeAmount`). */
+object SplitAmounts {
+    /** Installments: the smallest installment (the total split evenly, the remainder on the first). Else [amount]. */
+    fun perMonth(amount: Long, installments: Int?): Long = if (installments != null && installments > 1) amount / installments else amount
 }

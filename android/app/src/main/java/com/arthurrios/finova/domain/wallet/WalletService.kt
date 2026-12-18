@@ -872,6 +872,44 @@ class WalletService(
         changed()
     }
 
+    /**
+     * Months the rolling top-up just made (`FinanceRepository.materializeRecurring`) take the parts
+     * of the month before them in their series, so a split repeating income stays split as the
+     * series grows (plan `docs/wallet-series-plan.md`, Q2 "Left 2"). A month that already has parts,
+     * or whose previous month has none, is left alone. A month that cannot take the parts (a smaller
+     * amount, a rate not known) keeps none, and the others still get theirs. Returns the months split.
+     */
+    suspend fun copySplitToNewMonths(
+        newIds: Collection<Long>,
+        cachedRate: (String) -> Long?,
+        dayRate: (String, LocalDate) -> Long? = { _, _ -> null },
+    ): List<Long> {
+        if (newIds.isEmpty()) return emptyList()
+        val rows = store.mainRows()
+        val wanted = newIds.toSet()
+        fun slot(t: Transaction) = t.seriesPeriod ?: t.budgetMonth
+        val made = rows.filter { it.id in wanted && it.type == TransactionType.Income && it.parentTransactionId != null }
+            .sortedBy(::slot)
+        val split = mutableListOf<Long>()
+        for (month in made) {
+            val parent = month.parentTransactionId ?: continue
+            if (splitEntries(month.id).isNotEmpty()) continue
+            val previous = rows.filter {
+                (it.parentTransactionId == parent || it.id == parent) && it.id != month.id &&
+                    it.type == TransactionType.Income && slot(it) < slot(month)
+            }.maxByOrNull(::slot) ?: continue
+            val parts = splitParts(previous.id)
+            if (parts.isEmpty()) continue
+            val template = parts.map { part ->
+                val currency = wallet(part.walletUuid)?.currency
+                part.copy(transferUuid = null, rateMicros = currency?.let { dayRate(it, month.date) } ?: part.rateMicros)
+            }
+            runCatching { saveSplit(month.id, template, dayRate = dayRate, cachedRate = cachedRate) }
+                .onSuccess { split += month.id }
+        }
+        return split
+    }
+
     /** Deleting a split income: [deleteParts] removes every part; otherwise the parts stay as plain transfers. */
     suspend fun releaseSplit(incomeId: Long, deleteParts: Boolean) {
         val parts = splitEntries(incomeId)

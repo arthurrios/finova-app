@@ -44,6 +44,8 @@ class FinanceRepository(
     private val appCurrency: () -> String = { "BRL" },
     /** The space this repository reads and writes (personal unless a screen gives the active group). */
     val space: com.arthurrios.finova.data.db.DataSpace = com.arthurrios.finova.data.db.DataSpace.PERSONAL,
+    /** Months [materializeRecurring] just made (their ids): a split series copies its parts to them. */
+    private val onMonthsMade: suspend (List<Long>) -> Unit = {},
 ) {
     private val g get() = space.groupId
 
@@ -167,6 +169,11 @@ class FinanceRepository(
         parentId
     }
 
+    /** The first installment of the series [parentId] (the parent itself is hidden, amount 0). */
+    suspend fun firstInstallmentId(parentId: Long): Long? =
+        db.transactions().getAll(g).filter { it.parentTransactionId == parentId && it.id != parentId && !it.isDeleted }
+            .minByOrNull { it.installmentNumber ?: Int.MAX_VALUE }?.id
+
     /**
      * Puts installments on consecutive statements, as iOS does: the first routed by its picked
      * date, each next one on the cycle after. An installment is charged when its invoice is due,
@@ -240,7 +247,9 @@ class FinanceRepository(
     /** Fills in recurring months missing from the horizon. iOS runs this after every dashboard load. */
     suspend fun materializeRecurring(today: LocalDate = LocalDate.now()): Int = if (space.isGroup && !(space.mayGenerateRows &&
             space.allows(com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS)))) 0
-    else db.withTransaction {
+    else materializeRecurringNow(today).also { ids -> if (ids.isNotEmpty()) onMonthsMade(ids) }.size
+
+    private suspend fun materializeRecurringNow(today: LocalDate): List<Long> = db.withTransaction {
         val rows = db.transactions().getAll(g).map { it.toDomain() }
         // A deleted month is a tombstone row now (sync plan step 3d); the stored exclusions still
         // cover the months deleted before, and a series head's own month.
@@ -249,11 +258,11 @@ class FinanceRepository(
         val missing = SeriesRules.missingOccurrences(rows, excluded, today) { fx ->
             fxLatestMicros(fx.currency)?.let { com.arthurrios.finova.domain.fx.FxConversion.convert(fx, it, appCurrency()) }
         }
-        if (missing.isNotEmpty()) {
-            identity.assignTransactions(db.transactions().insertAll(missing.map { it.toEntity() }, space), missing)
-            settleCardRows()
-        }
-        missing.size
+        if (missing.isEmpty()) return@withTransaction emptyList()
+        val ids = db.transactions().insertAll(missing.map { it.toEntity() }, space)
+        identity.assignTransactions(ids, missing)
+        settleCardRows()
+        ids
     }
 
     /** Saves an edited one-off. */
