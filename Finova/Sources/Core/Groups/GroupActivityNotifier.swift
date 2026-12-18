@@ -200,8 +200,12 @@ final class GroupActivityNotifier {
         guard !run.changed.isEmpty else { return }
         var notices = Self.notices(for: run, group: group, lookup: Self.lookup(db))
         guard !notices.isEmpty else { return }
-        let rows = run.changed.map { "\($0.table)|\($0.id)" }.sorted()
-        for index in notices.indices { notices[index].rows = rows }
+        // Each notice carries only its maker's rows: the extension removes it when that maker's box
+        // shares a row with it (`GroupNoticeShared.localNoticeIsCovered`).
+        for index in notices.indices {
+            let own = run.changed.filter { run.makers[$0] == notices[index].memberUid }
+            notices[index].rows = (own.isEmpty ? Array(run.changed) : Array(own)).map { "\($0.table)|\($0.id)" }.sorted()
+        }
         // Older than 7 days (a phone that was off, a late pull): only the in-app list.
         let stale = notices.filter { GroupNoticeTime.isStale($0.time, now: now()) }
         let fresh = notices.filter { !GroupNoticeTime.isStale($0.time, now: now()) }
@@ -211,9 +215,24 @@ final class GroupActivityNotifier {
     }
 
     /// The run without the rows the maker's encrypted notice already showed on this phone.
+    /// A transaction left over from a series whose other rows the box told (its first row, a month
+    /// sent in the maker's next push) goes too: the series was told once (Arthur 2026-12-18 08:19:
+    /// a lone "edited Investimento" next to the series alert).
     static func withoutShown(_ run: GroupRunChanges, shown: Set<String>) -> GroupRunChanges {
         guard !shown.isEmpty else { return run }
-        let keep = run.changed.filter { !shown.contains("\($0.table)|\($0.id)") }
+        func links(_ key: SyncRowKey) -> Set<String> {
+            guard key.table == "transactions" else { return [] }
+            var found: Set<String> = [key.id]
+            for state in [run.after[key], run.before[key] ?? nil] {
+                if let parent = text(state?.values["parent_transaction_uuid"]) { found.insert(parent) }
+            }
+            return found
+        }
+        let shownSeries = run.changed.filter { shown.contains("\($0.table)|\($0.id)") }
+            .reduce(into: Set<String>()) { $0.formUnion(links($1)) }
+        let keep = run.changed.filter {
+            !shown.contains("\($0.table)|\($0.id)") && links($0).isDisjoint(with: shownSeries)
+        }
         guard keep.count != run.changed.count else { return run }
         var trimmed = GroupRunChanges(groupId: run.groupId, account: run.account, changed: keep,
                                       makers: run.makers.filter { keep.contains($0.key) }, wasFirstPull: run.wasFirstPull)
@@ -398,6 +417,9 @@ final class GroupActivityNotifier {
         // told as ONE change: the rows of one series by one person collect here, in run order.
         var seriesSlot: [String: Int] = [:]
         var seriesRows: [String: [SeriesRow]] = [:]
+        var loose: [Loose] = []
+        var allocSlot: [String: Int] = [:]
+        var allocRows: [String: [(kind: Kind, row: SyncRowState, before: SyncRowState?, time: Int?)]] = [:]
         // "maker|title" of each first row of a series in this run.
         let headTitles: Set<String> = Set(run.changed.compactMap { key in
             guard key.table == "transactions", let maker = run.makers[key],
@@ -425,6 +447,7 @@ final class GroupActivityNotifier {
             // the legs of a split that follow their income (Arthur 2026-12-17: 69 "Julia edited"
             // lines for his own rows, each phone repricing them under its own name).
             if key.table == "transactions", kind == .edited, onlyRateMoved(before: before, after: after) { continue }
+            if kind == .edited, onlyBookkeeping(before: before, after: after) { continue }
             if key.table == "transactions", kind == .edited, onlyAmountChanged(before: before, after: after),
                isSplitLeg(row, lookup: lookup) { continue }
             let time = editTime(before: before, after: after)
@@ -436,9 +459,26 @@ final class GroupActivityNotifier {
                                                                key: "\(key.table)|\(key.id)", time: time))
                 continue
             }
-            // A new month added with its series' first row, but without the link (older builds).
-            if key.table == "transactions", kind == .added, headTitles.contains(maker + "|" + baseTitle(row)) { continue }
+            // A month with no link in the same run as its series' first row (older builds): part of
+            // that series, not a thing of its own.
+            if key.table == "transactions", headTitles.contains(maker + "|" + baseTitle(row)) {
+                if kind != .added {
+                    loose.append(Loose(maker: maker, title: baseTitle(row),
+                                       row: SeriesRow(kind: kind, row: row, isHead: false, orphanTitle: nil,
+                                                      key: "\(key.table)|\(key.id)", time: time)))
+                }
+                continue
+            }
             if isGenerated(table: key.table, id: key.id, row: row, kind: kind, changedIds: changedIds) { continue }
+            // The months of a repeating budget line changed "from here on" (their first row not in
+            // the run): one thing, like a transaction series.
+            if ["budget_allocations", "currency_budget_allocations"].contains(key.table),
+               let parent = text(row.values["parent_allocation_uuid"]), parent != key.id {
+                let slot = "\(maker)|\(key.table)|\(parent)"
+                if allocSlot[slot] == nil { allocSlot[slot] = items.count; items.append(nil) }
+                allocRows[slot, default: []].append((kind, row, before, time))
+                continue
+            }
             guard let sentence = sentence(table: key.table, kind: kind, row: row, before: before, maker: maker,
                                           group: group, lookup: lookup) else { continue }
             var item = example(table: key.table, row: row, maker: maker, sentence: sentence, kind: kind,
@@ -448,19 +488,43 @@ final class GroupActivityNotifier {
             items.append(item)
         }
 
+        mergeLooseSeries(slots: &seriesSlot, rows: &seriesRows, loose: loose)
+
+        for (slot, index) in allocSlot {
+            guard let rows = allocRows[slot], !rows.isEmpty else { continue }
+            let parts = slot.split(separator: "|").map(String.init)
+            let maker = parts[0], table = parts[1]
+            let kind: Kind = rows.allSatisfy { $0.kind == .deleted } ? .deleted
+                : rows.allSatisfy { $0.kind == .added } ? .added : .edited
+            let first = rows.first { $0.kind == kind } ?? rows[0]
+            guard let sentence = sentence(table: table, kind: kind, row: first.row, before: first.before, maker: maker,
+                                          group: group, lookup: lookup) else { continue }
+            var one = example(table: table, row: first.row, maker: maker, sentence: sentence, kind: kind,
+                              group: group, lookup: lookup, words: words)
+            if rows.count > 1 {
+                one = Item(maker: maker, sentence: sentence, kind: kind,
+                           label: words("groups.activity.example.recurring", one.label, String(rows.count)),
+                           amount: one.amount, currency: one.currency)
+            }
+            one.groupable = true
+            one.time = rows.compactMap(\.time).max()
+            items[index] = one
+        }
+
         // Installments with no link to their first row (older builds) are covered by a first row of
         // the same title in this run.
         for (slot, index) in seriesSlot {
             let rows = seriesRows[slot] ?? []
             let maker = String(slot.split(separator: "|").first ?? "")
-            if let orphan = rows.first?.orphanTitle, headTitles.contains(maker + "|" + orphan) { continue }
+            if let orphan = rows.first?.orphanTitle, !rows.contains(where: \.isHead),
+               headTitles.contains(maker + "|" + orphan) { continue }
             guard let kind = seriesKind(rows),
                   let sentence = seriesSentence(rows, maker: maker, group: group) else { continue }
             let head = rows.first(where: \.isHead) ?? rows[0]
             // In a list a series reads like any other item: its name, then one month's amount.
             items[index] = Item(maker: maker, sentence: sentence, kind: kind, label: seriesLabel(rows, words: words),
                                 amount: int(head.row.values["amount"]).map(abs), currency: group.currency,
-                                row: head.key, time: rows.compactMap(\.time).max())
+                                groupable: true, row: head.key, time: rows.compactMap(\.time).max())
         }
 
         var notices: [GroupActivityNotice] = []
@@ -480,6 +544,46 @@ final class GroupActivityNotifier {
             }
         }
         return notices + lines
+    }
+
+    /// A transaction row with no series link that belongs to a series in the same run (by title).
+    private struct Loose {
+        let maker: String
+        let title: String
+        let row: SeriesRow
+    }
+
+    /// A series is ONE thing, also when its rows lost their link (Arthur 2026-12-18): a slot made of
+    /// one row that is its own first row, or of unlinked installments, joins the linked series of the
+    /// same person and title in this run, else the other such slots of that title. Linked series of
+    /// the same title stay apart (two "Gym" series are two things, shown "×2").
+    private static func mergeLooseSeries(slots: inout [String: Int], rows: inout [String: [SeriesRow]], loose: [Loose]) {
+        func maker(_ slot: String) -> String { String(slot.split(separator: "|", maxSplits: 1).first ?? "") }
+        func title(_ slot: String) -> String {
+            guard let list = rows[slot], let first = list.first else { return "" }
+            return baseTitle((list.first(where: \.isHead) ?? first).row)
+        }
+        func isLoose(_ slot: String) -> Bool {
+            guard let list = rows[slot] else { return false }
+            let key = slot.split(separator: "|", maxSplits: 1).dropFirst().first.map(String.init) ?? ""
+            return key.hasPrefix("orphan:") || (list.count == 1 && list[0].isHead)
+        }
+        let ordered = slots.sorted { $0.value < $1.value }.map(\.key)
+        var target: [String: String] = [:]
+        for slot in ordered where !isLoose(slot) && target[maker(slot) + "|" + title(slot)] == nil {
+            target[maker(slot) + "|" + title(slot)] = slot
+        }
+        for slot in ordered where isLoose(slot) {
+            let id = maker(slot) + "|" + title(slot)
+            guard let keep = target[id] else { target[id] = slot; continue }
+            guard keep != slot else { continue }
+            rows[keep, default: []] += rows.removeValue(forKey: slot) ?? []
+            slots.removeValue(forKey: slot)
+        }
+        for item in loose {
+            guard let keep = target[item.maker + "|" + item.title] else { continue }
+            rows[keep, default: []].append(item.row)
+        }
     }
 
     // MARK: - Stacked alert
@@ -668,6 +772,20 @@ final class GroupActivityNotifier {
         let fields = Set(before.values.keys).union(after.values.keys)
         let changed = fields.filter { before.values[$0] != after.values[$0] }
         return changed == ["amount"]
+    }
+
+    /// Fields the app keeps by itself (`GroupRowHistory.bookkeepingFields`): links, slots, the
+    /// statement a row sits on.
+    static let bookkeepingFields: Set<String> = GroupRowHistory.bookkeepingFields
+
+    /// Only bookkeeping fields changed: the app's own follow-up (a relink, a series repair, a
+    /// statement move), never a person's edit (Arthur 2026-12-18: 12 "edited" months a minute after
+    /// his edit).
+    static func onlyBookkeeping(before: SyncRowState?, after: SyncRowState?) -> Bool {
+        guard let before, let after else { return false }
+        let fields = Set(before.values.keys).union(after.values.keys)
+        let changed = fields.filter { before.values[$0] != after.values[$0] }
+        return !changed.isEmpty && changed.isSubset(of: bookkeepingFields)
     }
 
     /// A main-ledger leg of a split part. The person sees and edits the income; its parts follow it.

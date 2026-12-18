@@ -1356,4 +1356,96 @@ final class GroupCloudSyncTests: XCTestCase {
         XCTAssertEqual(poster.posted.map(\.groupId), [g1])
         XCTAssertEqual(poster.posted.first?.body, "groups.activity.group.gone".localized("Casa"))
     }
+
+    // MARK: - Series edits, end to end (Arthur 2026-12-18, Rios Family 08:18-08:19)
+
+    /// A in the group space, with a monthly series of `months` rows made the app's way.
+    private func groupSeries(_ title: String, amount: Int) throws -> (manager: RecurringTransactionManager, parentId: Int) {
+        UIDUserDefaultsManager.shared.currentUserUID = a.account
+        let repo = TransactionRepository(db: a.db)
+        let manager = RecurringTransactionManager(transactionRepo: repo, db: a.db)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .current
+        var parts = cal.dateComponents([.year, .month], from: Date())
+        parts.day = 5
+        parts.hour = 12
+        let start = try XCTUnwrap(cal.date(from: parts))
+        let id = try repo.insertTransactionAndGetId(TransactionModel(
+            title: title, category: "utilities", amount: amount, type: "expense",
+            dateTimestamp: Int(start.timeIntervalSince1970), budgetMonthDate: start.monthAnchor, isRecurring: true,
+            unadjustedDateTimestamp: Int(start.timeIntervalSince1970), seriesPeriod: start.monthAnchor))
+        try repo.updateParentTransactionId(transactionId: id, parentId: id)
+        manager.materializeSeries(parentId: id)
+        TransactionRepository.invalidateCache()
+        return (manager, id)
+    }
+
+    func testSeriesEditThisAndFutureReachesTheOtherPhoneAsOneThing() throws {
+        try assertSeriesEditIsOneThing(orphans: 0)
+    }
+
+    /// Months that lost their link on the maker's phone (a cross-device id mismatch): the edit
+    /// relinks them inside the same write (`RecurringSeriesLinker`, before the scoped update).
+    func testSeriesEditWithOrphanMonthsReachesTheOtherPhoneAsOneThing() throws {
+        try assertSeriesEditIsOneThing(orphans: 4)
+    }
+
+    /// A makes a monthly series in the group, B gets it, then A edits "this and future" from the
+    /// fourth month (title Investimento -> Investments). What A pushes, and what B's own pull would
+    /// tell, must be ONE series edit.
+    private func assertSeriesEditIsOneThing(orphans: Int, file: StaticString = #filePath, line: UInt = #line) throws {
+        a.pushToken = "token-of-ana-phone-000000"
+        b.pushToken = "token-of-bruno-phone-0000"
+        _ = try sharedGroup()
+        try b.sync(g1)
+        try a.sync(g1)
+        try b.sync(g1)
+        let previous = ActiveSpace.shared
+        defer { ActiveSpace.shared = previous }
+        let phoneDb = a.db
+        let suite = "series-edit-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        ActiveSpace.shared = ActiveSpace(db: phoneDb, defaults: UserDefaults(suiteName: suite)!,
+                                         account: { [account = self.a.account] in account }, isHydrated: { _, _ in true })
+        XCTAssertTrue(ActiveSpace.shared.switchTo(.group(g1)))
+        let (manager, parentId) = try groupSeries("Investimento", amount: 1_900_000)
+        let repo = TransactionRepository(db: a.db)
+        let rows = repo.fetchAllTransactions()
+            .filter { $0.parentTransactionId == parentId || $0.id == parentId }.sorted { $0.seriesPeriod < $1.seriesPeriod }
+        // Break the link of some later months the way another phone's id leaves it: a parent id that
+        // does not exist here and no parent uuid.
+        for row in rows.dropFirst(5).prefix(orphans) {
+            let id = try XCTUnwrap(row.id)
+            try repo.updateParentTransactionId(transactionId: id, parentId: 999_999)
+            XCTAssertTrue(a.db.runStatement("UPDATE Transactions SET parent_transaction_uuid = NULL WHERE id = ?;", [id]))
+        }
+        TransactionRepository.invalidateCache()
+        try a.sync(g1)
+        try b.sync(g1)
+        a.noticeSpy.sent.removeAll()
+        var bRuns: [GroupRunChanges] = []
+        b.controller.onChanges = { bRuns.append($0) }
+
+        let pick = rows[3]
+        try manager.editRecurringTransactionsFromDate(
+            parentTransactionId: parentId, selectedTransactionDate: pick.unadjustedDate, editOption: .futureOnly,
+            newData: TransactionModel(id: pick.id, title: "Investments", category: "utilities", amount: 1_900_000,
+                                      type: "expense", dateTimestamp: pick.dateTimestamp, budgetMonthDate: pick.budgetMonthDate,
+                                      isRecurring: true, hasInstallments: false, parentTransactionId: parentId,
+                                      originalAmount: 1_900_000, seriesPeriod: pick.seriesPeriod))
+        var told: [GroupActivityNotice] = []
+        for _ in 1...3 {
+            try a.sync(g1)
+            try b.sync(g1)
+            told += a.noticeSpy.sent.flatMap(\.notices)
+            a.noticeSpy.sent.removeAll()
+        }
+        let group = try XCTUnwrap(GroupSpaceStore.load(groupId: g1, db: b.db))
+        // One series edit = one alert with the series sentence, and no second push of "N edited".
+        XCTAssertEqual(told.map(\.body), ["groups.activity.recurring.edited".localized("Ana", "Investments", "Casa")],
+                       file: file, line: line)
+        let local = bRuns.flatMap { GroupActivityNotifier.notices(for: $0, group: group) }
+        XCTAssertEqual(local.map(\.body), ["groups.activity.recurring.edited".localized("Ana", "Investments", "Casa")],
+                       file: file, line: line)
+    }
 }

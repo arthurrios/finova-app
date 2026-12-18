@@ -114,6 +114,14 @@ enum GroupNoticeShared {
         if let data = try? JSONEncoder().encode(list) { try? data.write(to: file, options: .atomic) }
     }
 
+    /// The app's own local notice (`localRows`, one maker's rows) tells nothing the box that just
+    /// arrived (`boxRows`) does not: every row of it is in the box. A local notice with rows the box
+    /// does not hold stays: it may be the only report of a push whose own box failed (the fallback
+    /// in `GroupNoticeSender`).
+    static func localNoticeIsCovered(localRows: [String], boxRows: Set<String>) -> Bool {
+        !localRows.isEmpty && Set(localRows).isSubset(of: boxRows)
+    }
+
     /// Row keys ("table|id") a shown notice already covered.
     static func shownRows(file: URL?, now: Date = Date()) -> Set<String> {
         Set(shown(file: file, now: now).flatMap(\.rows))

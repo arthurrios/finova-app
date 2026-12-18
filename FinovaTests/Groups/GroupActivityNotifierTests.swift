@@ -487,6 +487,20 @@ final class GroupActivityNotifierTests: XCTestCase {
         XCTAssertTrue(bodies.contains("groups.activity.summary".localized("Carla", "2", "Casa")))
     }
 
+    /// Arthur 2026-12-18 08:18: one notice carried every row of the run, so a box from one maker
+    /// never "covered" it. Each notice now carries only its maker's rows.
+    func testEachNoticeCarriesOnlyItsMakersRows() throws {
+        try startGroup(withC: true)
+        let groceries = try b.addTransaction("Groceries", group: g1)
+        try b.sync(g1)
+        let gas = try c.addTransaction("Gas", group: g1)
+        try c.sync(g1)
+        try a.sync(g1)
+        let byMaker = Dictionary(uniqueKeysWithValues: a.poster.posted.map { ($0.memberUid, $0.rows) })
+        XCTAssertEqual(byMaker[b.account], ["transactions|\(groceries)"])
+        XCTAssertEqual(byMaker[c.account], ["transactions|\(gas)"])
+    }
+
     func testSwitchOffGivesNoNotice() throws {
         try startGroup()
         XCTAssertTrue(GroupActivityNotifier.isEnabled(groupId: g1, account: a.account, defaults: a.defaults), "default ON")
@@ -979,4 +993,280 @@ final class GroupStackedAlertTests: XCTestCase {
     func testSixtyNineChangesFitTheBox() throws { try assertFits(69) }
 
     func testFiveHundredChangesFitTheBox() throws { try assertFits(500) }
+}
+
+/// Bulk changes read as one thing per act (Arthur 2026-12-18, "Rios Family" 08:18-08:19: a repeating
+/// edit "this and future" became "made 12 changes" with 12 identical "Investments, R$ 19.000,00"
+/// lines). Each run has the row shape the real edit, delete or import path writes. Android twin:
+/// `GroupBulkAlertTest.kt`.
+final class GroupBulkAlertTests: XCTestCase {
+    private let maker = "uid-arthur"
+    private let me = "uid-julia"
+    private let t0 = 1_797_000_000
+
+    private var group: FamilyGroup {
+        var group = FamilyGroup(id: "g-rios", name: "Rios Family", ownerUid: me, ownerName: "Julia")
+        group.members.append(GroupMember(uid: maker, name: "Arthur Rios"))
+        return group
+    }
+
+    struct Change {
+        let id: String
+        let before: [String: SyncValue]?
+        let after: [String: SyncValue]?   // nil = deleted
+        var table = "transactions"
+        var maker = "uid-arthur"
+    }
+
+    private func clocks(_ values: [String: SyncValue], at time: Int) -> [String: HybridLogicalClock] {
+        values.mapValues { _ in HybridLogicalClock(millis: Int64(time) * 1000, counter: 0, device: "0000000b") }
+    }
+
+    private func run(_ changes: [Change]) -> GroupRunChanges {
+        var keys: Set<SyncRowKey> = []
+        var makers: [SyncRowKey: String] = [:]
+        var before: [SyncRowKey: SyncRowState?] = [:]
+        var after: [SyncRowKey: SyncRowState] = [:]
+        for change in changes {
+            let key = SyncRowKey(table: change.table, id: change.id)
+            keys.insert(key)
+            makers[key] = change.maker
+            before[key] = .some(change.before.map { SyncRowState(values: $0, clocks: clocks($0, at: t0 - 600)) })
+            var now = change.after ?? (change.before ?? [:])
+            if change.after == nil { now[syncDeletedField] = .bool(true) }
+            after[key] = SyncRowState(values: now, clocks: clocks(now, at: t0))
+        }
+        return GroupRunChanges(groupId: "g-rios", account: me, changed: keys, makers: makers, wasFirstPull: false,
+                               before: before, after: after)
+    }
+
+    /// One month of a repeating transaction as the app keeps it.
+    private func month(_ n: Int, _ title: String = "Investments", _ amount: Int = 1_900_000, parent: String? = "head",
+                       recurring: Bool? = nil) -> [String: SyncValue] {
+        let slot = Int64(1_796_000_000 + n * 2_592_000)
+        var values: [String: SyncValue] = [
+            "title": .text(title), "amount": .int(Int64(amount)), "category": .text("investments"),
+            "type": .text("expense"), "date": .int(slot), "series_period": .int(slot), "budget_month_date": .int(slot)]
+        if let parent { values["parent_transaction_uuid"] = .text(parent) }
+        if let recurring { values["is_recurring"] = .bool(recurring) }
+        return values
+    }
+
+    private func notices(_ changes: [Change]) -> [GroupActivityNotice] {
+        GroupActivityNotifier.notices(for: run(changes), group: group)
+    }
+
+    private var seriesEdited: String {
+        "groups.activity.recurring.edited".localized("Arthur Rios", "Investments", "Rios Family")
+    }
+
+    // MARK: Repeating transaction edits
+
+    func testThisAndFutureFromALaterMonthIsOneThing() {
+        // `editRecurringTransactionsFromDateSync`: the first row stays, months 4..12 are rewritten in
+        // place and keep their link.
+        let found = notices((4...12).map { Change(id: "m\($0)", before: month($0, "Investimento", 1_500_000), after: month($0)) })
+        XCTAssertEqual(found.map(\.body), [seriesEdited])
+    }
+
+    func testEditAllWithTheFirstRowRenamedIsOneThing() {
+        let head = Change(id: "head", before: month(0, "Investimento", 1_500_000, parent: "head", recurring: true),
+                          after: month(0, parent: "head", recurring: true))
+        let found = notices([head] + (1...11).map { Change(id: "m\($0)", before: month($0, "Investimento", 1_500_000), after: month($0)) })
+        XCTAssertEqual(found.map(\.body), [seriesEdited])
+    }
+
+    func testAndroidThisAndLaterSplitIsOneThing() {
+        // Android `SeriesRules.editRecurring`: the old first row stops repeating, month 4 becomes the
+        // first row of a new series and months 5..12 point at it.
+        let oldHead = Change(id: "head", before: month(0, "Investimento", parent: "head", recurring: true),
+                             after: month(0, "Investimento", parent: "head", recurring: false))
+        let newHead = Change(id: "m4", before: month(4, "Investimento", 1_500_000), after: month(4, parent: "m4", recurring: true))
+        let rest = (5...12).map { Change(id: "m\($0)", before: month($0, "Investimento", 1_500_000), after: month($0, parent: "m4")) }
+        XCTAssertEqual(notices([oldHead, newHead] + rest).map(\.body), [seriesEdited])
+    }
+
+    func testMonthsWithNoLinkEditedTogetherAreOneThing() {
+        let found = notices((1...12).map {
+            Change(id: "m\($0)", before: month($0, "Investimento", 1_500_000, parent: nil, recurring: true),
+                   after: month($0, parent: nil, recurring: true))
+        })
+        XCTAssertEqual(found.map(\.body), [seriesEdited])
+    }
+
+    func testPlainMonthsEditedWithTheirFirstRowAreOneThing() {
+        let head = Change(id: "head", before: month(0, "Investimento", 1_500_000, parent: nil, recurring: true),
+                          after: month(0, parent: nil, recurring: true))
+        let months = (1...11).map { Change(id: "m\($0)", before: month($0, "Investimento", 1_500_000, parent: nil), after: month($0, parent: nil)) }
+        XCTAssertEqual(notices([head] + months).map(\.body), [seriesEdited])
+    }
+
+    func testTheAppRelinkingMonthsIsNotNews() {
+        XCTAssertTrue(notices((1...12).map { Change(id: "m\($0)", before: month($0, parent: "old-head"), after: month($0)) }).isEmpty)
+        var moved = month(1)
+        moved["statement_uuid"] = .text("s2")
+        var was = month(1)
+        was["statement_uuid"] = .text("s1")
+        XCTAssertTrue(notices([Change(id: "x", before: was, after: moved)]).isEmpty, "a statement move is the app's")
+    }
+
+    // MARK: Same label and amount: one line "×N", in the examples AND in the in-app sublist
+
+    func testTwoSeriesWithTheSameNameAndAmountMakeOneLineTimesTwo() throws {
+        let a = (1...3).map { Change(id: "a\($0)", before: month($0, "Gym", 9_000, parent: "ha"), after: month($0, "Gym", 9_900, parent: "ha")) }
+        let b = (1...3).map { Change(id: "b\($0)", before: month($0, "Gym", 9_000, parent: "hb"), after: month($0, "Gym", 9_900, parent: "hb")) }
+        let rent = Change(id: "rent", before: nil, after: month(1, "Rent", 100_000, parent: nil))
+        let notice = try XCTUnwrap(notices(a + b + [rent]).first)
+        let gym = "groups.activity.example.recurring".localized("Gym", "3")
+        XCTAssertEqual(notice.details.filter { $0.k != "h" }.map(\.x),
+                       ["\(gym) ×2, \(19_800.currencyString(in: "BRL"))", "Rent, \(100_000.currencyString(in: "BRL"))"])
+        XCTAssertTrue(notice.stack[1].hasPrefix("\(gym) ×2"), notice.stack[1])
+    }
+
+    func testIdenticalOneTimeRowsAreOneSublistLine() throws {
+        let rows = (1...12).map { Change(id: "r\($0)", before: month($0, parent: nil), after: month($0, "Investments", 2_000_000, parent: nil)) }
+        let notice = try XCTUnwrap(notices(rows).first)
+        XCTAssertEqual(notice.details.count, 2)
+        XCTAssertTrue(notice.details[1].x.hasPrefix("Investments ×12, "), notice.details[1].x)
+    }
+
+    // MARK: Audit of the other bulk changes (Arthur 2026-12-18): one thing per act
+
+    private func notices(_ changes: [Change], lookup: @escaping GroupActivityNotifier.RowLookup) -> [GroupActivityNotice] {
+        GroupActivityNotifier.notices(for: run(changes), group: group, lookup: lookup)
+    }
+
+    func testSeriesDeleteThisAndFutureAndAllAreOneThing() {
+        let deleted = "groups.activity.recurring.deleted".localized("Arthur Rios", "Investments", "Rios Family")
+        XCTAssertEqual(notices((4...12).map { Change(id: "m\($0)", before: month($0), after: nil) }).map(\.body), [deleted])
+        let head = Change(id: "head", before: month(0, parent: "head", recurring: true), after: nil)
+        XCTAssertEqual(notices([head] + (1...11).map { Change(id: "m\($0)", before: month($0), after: nil) }).map(\.body), [deleted])
+    }
+
+    private func installment(_ n: Int, _ amount: Int = 10_000) -> [String: SyncValue] {
+        ["title": .text("TV"), "amount": .int(Int64(amount)), "parent_transaction_uuid": .text("tv"),
+         "installment_number": .int(Int64(n)), "total_installments": .int(10)]
+    }
+
+    func testInstallmentsEditAndDeleteAreOneThingEach() {
+        let head: [String: SyncValue] = ["title": .text("TV - Installment Parent"), "amount": .int(0),
+                                         "has_installments": .bool(true), "original_amount": .int(100_000),
+                                         "total_installments": .int(10)]
+        var changed = head
+        changed["original_amount"] = .int(120_000)
+        let edit = [Change(id: "tv", before: head, after: changed)]
+            + (1...10).map { Change(id: "tv\($0)", before: installment($0), after: installment($0, 12_000)) }
+        XCTAssertEqual(notices(edit).map(\.body),
+                       ["groups.activity.installments.edited".localized("Arthur Rios", "TV", "Rios Family")])
+        let deleted = "groups.activity.installments.deleted".localized("Arthur Rios", "TV", "Rios Family")
+        let all = [Change(id: "tv", before: head, after: nil)] + (1...10).map { Change(id: "tv\($0)", before: installment($0), after: nil) }
+        XCTAssertEqual(notices(all).map(\.body), [deleted])
+        XCTAssertEqual(notices((6...10).map { Change(id: "tv\($0)", before: installment($0), after: nil) }).map(\.body), [deleted],
+                       "this and later")
+    }
+
+    private func allocation(_ n: Int, _ amount: Int) -> [String: SyncValue] {
+        ["category_key": .text("food"), "allocated_amount": .int(Int64(amount)),
+         "month_date": .int(Int64(1_796_000_000 + n * 2_592_000)), "parent_allocation_uuid": .text("food")]
+    }
+
+    func testRepeatingBudgetMonthsEditedOrDeletedAreOneThing() {
+        var edit = (4...12).map { Change(id: "f\($0)", before: allocation($0, 50_000), after: allocation($0, 60_000)) }
+        for index in edit.indices { edit[index].table = "budget_allocations" }
+        let edited = notices(edit)
+        XCTAssertEqual(edited.count, 1)
+        XCTAssertNil(edited.first?.headline, edited.first?.body ?? "")
+        var delete = (4...12).map { Change(id: "f\($0)", before: allocation($0, 50_000), after: nil) }
+        for index in delete.indices { delete[index].table = "budget_allocations" }
+        XCTAssertNil(notices(delete).first?.headline)
+        XCTAssertEqual(notices(delete).count, 1)
+    }
+
+    func testAStatementPaymentIsThePaidStatementAndThePaymentRow() {
+        var statement = Change(id: "s1", before: ["credit_card_uuid": .text("c1"), "is_paid": .bool(false)],
+                               after: ["credit_card_uuid": .text("c1"), "is_paid": .bool(true)])
+        statement.table = "credit_card_statements"
+        let payment = Change(id: "p1", before: nil, after: ["title": .text("Card payment"), "amount": .int(250_000),
+                                                            "is_statement_payment": .bool(true)])
+        XCTAssertEqual(notices([statement, payment]).first?.headline,
+                       "groups.activity.stack.made".localized("Arthur Rios", "2"))
+    }
+
+    func testAPdfImportIsOneStackedAlertWithEachPurchaseOnce() throws {
+        let purchases = (1...10).map { Change(id: "p\($0)", before: nil, after: ["title": .text("Shop \($0)"),
+                                                                                "amount": .int(Int64(1_000 + $0)), "import_batch_uuid": .text("b")]) }
+        let ubers = (1...5).map { Change(id: "u\($0)", before: nil, after: ["title": .text("Uber"), "amount": .int(2_500),
+                                                                           "import_batch_uuid": .text("b")]) }
+        let tvHead = Change(id: "tv", before: nil, after: ["title": .text("TV - Installment Parent"), "amount": .int(0),
+                                                           "has_installments": .bool(true), "original_amount": .int(100_000),
+                                                           "total_installments": .int(10), "import_batch_uuid": .text("b")])
+        let tv = (1...10).map { Change(id: "tv\($0)", before: nil, after: installment($0)) }
+        let notice = try XCTUnwrap(notices(purchases + ubers + [tvHead] + tv).first)
+        XCTAssertEqual(notice.headline, "groups.activity.stack.made".localized("Arthur Rios", "16"))
+        XCTAssertTrue(notice.details.contains { $0.x.hasPrefix("Uber ×5, ") })
+        let tvLabel = "groups.activity.example.installments".localized("TV", "10")
+        XCTAssertTrue(notice.details.contains { $0.x.hasPrefix(tvLabel) }, notice.details.map(\.x).joined(separator: " | "))
+    }
+
+    func testAMultiRowDeleteTellsIdenticalRowsOnce() throws {
+        let rows = (1...5).map { Change(id: "u\($0)", before: ["title": .text("Uber"), "amount": .int(2_500)], after: nil) }
+            + [Change(id: "g", before: ["title": .text("Gym"), "amount": .int(9_000)], after: nil)]
+        let notice = try XCTUnwrap(notices(rows).first)
+        XCTAssertTrue(notice.stack[1].contains("Uber ×5"), notice.stack[1])
+    }
+
+    func testAWalletTransferIsOneThing() {
+        let leg = Change(id: "leg", before: nil, after: ["title": .text("To BTG"), "amount": .int(100_000),
+                                                         "wallet_transfer_uuid": .text("tr")])
+        var entry = Change(id: "e1", before: nil, after: ["title": .text("From main"), "amount_minor": .int(18_000),
+                                                          "transfer_uuid": .text("tr"), "wallet_uuid": .text("w")])
+        entry.table = "wallet_entries"
+        let found = notices([leg, entry])
+        XCTAssertEqual(found.count, 1)
+        XCTAssertNil(found.first?.headline)
+    }
+
+    func testTheRatePassIsSilent() {
+        func usd(_ rate: Int) -> [String: SyncValue] {
+            ["title": .text("Salary"), "amount": .int(Int64(5 * rate / 1_000)), "fx_currency": .text("USD"),
+             "fx_amount": .int(100_000), "fx_rate_micros": .int(Int64(rate)), "parent_transaction_uuid": .text("sal")]
+        }
+        XCTAssertTrue(notices((1...12).map { Change(id: "s\($0)", before: usd(5_200_000), after: usd(5_400_000)) }).isEmpty)
+    }
+
+    func testASplitAppliedToASeriesShowsEachSideOnce() throws {
+        let lookup: GroupActivityNotifier.RowLookup = { table, column, _ in
+            table == "WalletEntries" && column == "transfer_uuid" ? ["split_of_tx_uuid": "salary"] : nil
+        }
+        func leg(_ n: Int, _ amount: Int) -> [String: SyncValue] {
+            ["title": .text("To BTG Internacional"), "amount": .int(Int64(amount)), "wallet_transfer_uuid": .text("t\(n)-\(amount)")]
+        }
+        let changes = (1...12).map { Change(id: "new\($0)", before: nil, after: leg($0, 30_000)) }
+            + (1...12).map { Change(id: "old\($0)", before: leg($0, 20_000), after: nil) }
+        let notice = try XCTUnwrap(notices(changes, lookup: lookup).first)
+        XCTAssertTrue(notice.stack[1].contains("To BTG Internacional ×12"), notice.stack[1])
+    }
+
+    // MARK: The same change told twice (Arthur 2026-12-18 08:18, pt + en)
+
+    func testABoxRemovesOnlyALocalNoticeItFullyCovers() {
+        XCTAssertTrue(GroupNoticeShared.localNoticeIsCovered(localRows: ["transactions|m1", "transactions|m2"],
+                                                             boxRows: ["transactions|m1", "transactions|m2", "transactions|m3"]))
+        // Box A told row 1; box B (rows 2..10) failed. The local notice is the only report of 2..10.
+        XCTAssertFalse(GroupNoticeShared.localNoticeIsCovered(localRows: (1...10).map { "transactions|m\($0)" },
+                                                              boxRows: ["transactions|m1"]),
+                       "never drop the only report of rows whose box failed")
+        XCTAssertFalse(GroupNoticeShared.localNoticeIsCovered(localRows: [], boxRows: ["transactions|m1"]))
+    }
+
+    func testRowsLeftFromASeriesTheBoxToldGiveNoSecondNotice() {
+        // The box told months 4..12; this pull also holds the first row (sent in the next push).
+        let changes = [Change(id: "head", before: month(0, "Investimento", parent: "head", recurring: true),
+                              after: month(0, "Investimento", 2_000_000, parent: "head", recurring: true))]
+            + (4...12).map { Change(id: "m\($0)", before: month($0, "Investimento", 1_500_000), after: month($0)) }
+            + [Change(id: "rent", before: nil, after: ["title": .text("Rent"), "amount": .int(100_000)])]
+        let shown = Set((4...12).map { "transactions|m\($0)" })
+        let left = GroupActivityNotifier.withoutShown(run(changes), shown: shown)
+        XCTAssertEqual(left.changed.map(\.id).sorted(), ["rent"], "the series' first row goes with its months")
+    }
 }

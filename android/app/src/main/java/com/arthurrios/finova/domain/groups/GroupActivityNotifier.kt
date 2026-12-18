@@ -164,6 +164,24 @@ object GroupActivityNotifier {
     fun onlyAmountChanged(before: SyncRowState?, after: SyncRowState?): Boolean =
         before != null && after != null && changedFields(before, after) == setOf("amount")
 
+    /**
+     * Fields the app keeps by itself (iOS `GroupRowHistory.bookkeepingFields`): links, slots, the
+     * statement a row sits on. A change to only these is the app's own follow-up (a relink, a series
+     * repair, a statement move), never a person's edit.
+     */
+    val BOOKKEEPING_FIELDS: Set<String> = setOf(
+        GroupWire.CREATED_BY, "budget_month_date", "unadjusted_date", "statement_uuid", "parent_transaction_uuid",
+        "settled_by_transaction_uuid", "cancelled_by_transaction_uuid", "statement_payment_uuid", "series_period",
+        "import_batch_uuid", "created_at",
+    )
+
+    /** Only bookkeeping fields changed (Arthur 2026-12-18: 12 "edited" months a minute after his edit). */
+    fun onlyBookkeeping(before: SyncRowState?, after: SyncRowState?): Boolean {
+        if (before == null || after == null) return false
+        val changed = changedFields(before, after)
+        return changed.isNotEmpty() && BOOKKEEPING_FIELDS.containsAll(changed)
+    }
+
     /** A main-ledger leg of a split part: the person edits the income; its parts follow it. */
     fun isSplitLeg(row: SyncRowState, lookup: RowLookup): Boolean {
         val transfer = text(row.values["wallet_transfer_uuid"]) ?: return false
@@ -175,7 +193,13 @@ object GroupActivityNotifier {
     /** The run without the rows the maker's encrypted notice already showed on this phone. */
     fun withoutShown(run: GroupRunChanges, shown: Set<String>): GroupRunChanges {
         if (shown.isEmpty()) return run
-        val keep = run.changed.filter { "${it.table}|${it.id}" !in shown }.toSet()
+        // A transaction left over from a series whose other rows the box told goes too (iOS twin).
+        fun links(key: SyncRowKey): Set<String> {
+            if (key.table != "transactions") return emptySet()
+            return setOf(key.id) + listOfNotNull(run.after[key], run.before[key]).mapNotNull { text(it.values["parent_transaction_uuid"]) }
+        }
+        val shownSeries = run.changed.filter { "${it.table}|${it.id}" in shown }.flatMap { links(it) }.toSet()
+        val keep = run.changed.filter { "${it.table}|${it.id}" !in shown && links(it).none { l -> l in shownSeries } }.toSet()
         if (keep.size == run.changed.size) return run
         return run.copy(
             changed = keep,
@@ -319,6 +343,9 @@ object GroupActivityNotifier {
         // A repeating or installment transaction is many rows. It is told as ONE change: the rows of
         // one series by one person collect here, in run order.
         val seriesSlot = mutableMapOf<String, Int>()
+        val loose = mutableListOf<Loose>()
+        val allocSlot = mutableMapOf<String, Int>()
+        val allocRows = mutableMapOf<String, MutableList<Triple<Kind, SyncRowState, SyncRowState?>>>()
         val seriesRows = mutableMapOf<String, MutableList<SeriesRow>>()
         // "maker|title" of each first row of a series in this run.
         val headTitles: Set<String> = run.changed.mapNotNull { key ->
@@ -345,6 +372,7 @@ object GroupActivityNotifier {
             // The app's own follow-up writes are not news (iOS d7817168): a foreign row moved to a new
             // rate, and a split leg whose amount followed its income. Added or deleted parts still are.
             if (key.table == "transactions" && kind == Kind.EDITED && onlyRateMoved(before, after)) continue
+            if (kind == Kind.EDITED && onlyBookkeeping(before, after)) continue
             if (key.table == "transactions" && kind == Kind.EDITED && onlyAmountChanged(before, after) &&
                 isSplitLeg(row, lookup)) continue
             val time = editTime(before, after)
@@ -361,12 +389,42 @@ object GroupActivityNotifier {
                     continue
                 }
             }
-            // A new month added with its series' first row, but without the link (older builds).
-            if (key.table == "transactions" && kind == Kind.ADDED && (maker + "|" + baseTitle(row)) in headTitles) continue
+            // A month with no link in the same run as its series' first row (older builds): part of
+            // that series, not a thing of its own.
+            if (key.table == "transactions" && (maker + "|" + baseTitle(row)) in headTitles) {
+                if (kind != Kind.ADDED) loose += Loose(maker, baseTitle(row), SeriesRow(kind, row, false, null, "${key.table}|${key.id}", time))
+                continue
+            }
             if (isGenerated(key.table, key.id, row, kind, changedIds)) continue
+            // The months of a repeating budget line changed "from here on" (their first row not in
+            // the run): one thing, like a transaction series.
+            val allocParent = if (key.table in ALLOCATION_TABLES) text(row.values["parent_allocation_uuid"]) else null
+            if (allocParent != null && allocParent != key.id) {
+                val slot = "$maker|${key.table}|$allocParent"
+                if (slot !in allocSlot) { allocSlot[slot] = items.size; items += null }
+                allocRows.getOrPut(slot) { mutableListOf() } += Triple(kind, row, before)
+                continue
+            }
             val sentence = sentence(key.table, kind, row, before, maker, group, text, lookup) ?: continue
             items += example(key.table, row, maker, sentence, kind, group, text, lookup).copy(
                 time = time, row = if (key.table == "transactions") "${key.table}|${key.id}" else null)
+        }
+
+        mergeLooseSeries(seriesSlot, seriesRows, loose)
+
+        for ((slot, index) in allocSlot) {
+            val rows = allocRows[slot] ?: continue
+            val (maker, table) = slot.split("|").let { it[0] to it[1] }
+            val kind = when {
+                rows.all { it.first == Kind.DELETED } -> Kind.DELETED
+                rows.all { it.first == Kind.ADDED } -> Kind.ADDED
+                else -> Kind.EDITED
+            }
+            val (_, row, before) = rows.firstOrNull { it.first == kind } ?: rows[0]
+            val sentence = sentence(table, kind, row, before, maker, group, text, lookup) ?: continue
+            val one = example(table, row, maker, sentence, kind, group, text, lookup)
+            val label = if (rows.size > 1) text.format("groups.activity.example.recurring", one.label, rows.size.toString()) else one.label
+            items[index] = one.copy(label = label, groupable = true, time = rows.mapNotNull { editTime(it.third, it.second) }.maxOrNull())
         }
 
         // Installments with no link to their first row (older builds) are covered by a first row of
@@ -375,14 +433,14 @@ object GroupActivityNotifier {
             val rows = seriesRows[slot] ?: emptyList()
             val maker = slot.split("|").firstOrNull() ?: ""
             val orphan = rows.firstOrNull()?.orphanTitle
-            if (orphan != null && (maker + "|" + orphan) in headTitles) continue
+            if (orphan != null && rows.none { it.isHead } && (maker + "|" + orphan) in headTitles) continue
             val kind = seriesKind(rows) ?: continue
             val sentence = seriesSentence(rows, maker, group, text) ?: continue
             val head = rows.firstOrNull { it.isHead } ?: rows[0]
             // In a list a series reads like any other item: its name, then one month's amount.
             items[index] = Item(maker, sentence, kind, seriesLabel(rows, text),
                 amount = int(head.row.values["amount"])?.let { kotlin.math.abs(it) }, currency = group.currency,
-                row = head.key, time = rows.mapNotNull { it.time }.maxOrNull())
+                groupable = true, row = head.key, time = rows.mapNotNull { it.time }.maxOrNull())
         }
 
         val order = mutableListOf<String>()
@@ -397,6 +455,46 @@ object GroupActivityNotifier {
             else stacked(made, maker, run, group, text)
         }
         return notices + lines
+    }
+
+    private val ALLOCATION_TABLES = setOf("budget_allocations", "currency_budget_allocations")
+
+    /** A transaction row with no series link that belongs to a series in the same run (by title). */
+    private data class Loose(val maker: String, val title: String, val row: SeriesRow)
+
+    /**
+     * A series is ONE thing, also when its rows lost their link (Arthur 2026-12-18): a slot made of
+     * one row that is its own first row, or of unlinked installments, joins the linked series of the
+     * same person and title in this run, else the other such slots of that title. Linked series of
+     * the same title stay apart (two "Gym" series are two things, shown "×2").
+     */
+    private fun mergeLooseSeries(
+        seriesSlot: MutableMap<String, Int>,
+        seriesRows: MutableMap<String, MutableList<SeriesRow>>,
+        loose: List<Loose>,
+    ) {
+        fun makerOf(slot: String) = slot.substringBefore("|")
+        fun titleOf(slot: String) = seriesRows[slot]?.let { rows -> baseTitle((rows.firstOrNull { it.isHead } ?: rows[0]).row) } ?: ""
+        fun isLoose(slot: String): Boolean {
+            val rows = seriesRows[slot] ?: return false
+            return slot.substringAfter("|").startsWith("orphan:") || (rows.size == 1 && rows[0].isHead)
+        }
+        val ordered = seriesSlot.entries.sortedBy { it.value }.map { it.key }
+        val target = mutableMapOf<String, String>()   // "maker|title" -> the slot that keeps the rows
+        for (slot in ordered) if (!isLoose(slot)) target.putIfAbsent(makerOf(slot) + "|" + titleOf(slot), slot)
+        for (slot in ordered) {
+            if (!isLoose(slot)) continue
+            val id = makerOf(slot) + "|" + titleOf(slot)
+            val keep = target[id]
+            if (keep == null) { target[id] = slot; continue }
+            if (keep == slot) continue
+            seriesRows.getOrPut(keep) { mutableListOf() } += seriesRows.remove(slot) ?: emptyList()
+            seriesSlot.remove(slot)
+        }
+        for (item in loose) {
+            val keep = target[item.maker + "|" + item.title] ?: continue
+            seriesRows.getOrPut(keep) { mutableListOf() } += item.row
+        }
     }
 
     // ---- Stacked alert ---------------------------------------------------------------------------
