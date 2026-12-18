@@ -81,8 +81,8 @@ final class NotificationService: UNNotificationServiceExtension {
         let center = UNUserNotificationCenter.current()
         center.getDeliveredNotifications { delivered in
             let ids = delivered.compactMap { note -> String? in
-                guard let own = note.request.content.userInfo["groupRows"] as? [String], !own.isEmpty,
-                      Set(own).isSubset(of: rows) else { return nil }
+                guard let own = note.request.content.userInfo["groupRows"] as? [String],
+                      GroupNoticeShared.localNoticeIsCovered(localRows: own, boxRows: rows) else { return nil }
                 return note.request.identifier
             }
             if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }

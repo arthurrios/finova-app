@@ -114,6 +114,14 @@ enum GroupNoticeShared {
         if let data = try? JSONEncoder().encode(list) { try? data.write(to: file, options: .atomic) }
     }
 
+    /// The app's own local notice (`localRows`, one maker's rows) tells the same change as a box
+    /// that just arrived (`boxRows`): any shared row. It used to need ALL its rows in the box, so a
+    /// pull that held two of the maker's pushes kept both alerts, one in each phone's language
+    /// (Arthur 2026-12-18 08:18: "editou a recorrência" and "edited the repeating").
+    static func localNoticeIsCovered(localRows: [String], boxRows: Set<String>) -> Bool {
+        !localRows.isEmpty && !boxRows.isDisjoint(with: localRows)
+    }
+
     /// Row keys ("table|id") a shown notice already covered.
     static func shownRows(file: URL?, now: Date = Date()) -> Set<String> {
         Set(shown(file: file, now: now).flatMap(\.rows))
