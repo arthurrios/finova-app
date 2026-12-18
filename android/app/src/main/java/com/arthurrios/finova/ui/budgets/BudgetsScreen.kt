@@ -215,10 +215,16 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
                         onChange = { endMonth = it },
                         noEndLabel = stringResource(R.string.budgets_repeat_this_month_only),
                     )
+                    val addBudgetLock = com.arthurrios.finova.ui.groups.rememberGroupLock(
+                        com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS),
+                    )
                     FinovaButton(
                         text = stringResource(R.string.budgets_save),
                         onClick = {
                             focusManager.clearFocus()
+                            // Family groups (layer 1, iOS didTapAddBudgetButton): adding a budget needs
+                            // "add budgets". The reason shows at once; the form keeps what was typed.
+                            if (!com.arthurrios.finova.ui.groups.GroupLocks.ensure(addBudgetLock)) return@FinovaButton
                             showErrors = true
                             val saved = when (val add = BudgetForm.add(follow.isEnabled, month, amount, followAmount)) {
                                 BudgetForm.Add.NeedMonth, BudgetForm.Add.NeedAmount, BudgetForm.Add.NoIncome -> false

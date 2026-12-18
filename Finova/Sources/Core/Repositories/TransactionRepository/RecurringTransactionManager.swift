@@ -938,6 +938,7 @@ final class RecurringTransactionManager {
 
       var newInstancesCreated = 0
       var touchedSeriesIds = Set<Int>()
+      var insertedIds: [Int] = []
 
       // Batch every insert/update in this generation pass into ONE transaction (one fsync)
       // instead of one per row. Inner per-row do/catch still logs and continues, so a single
@@ -1049,6 +1050,7 @@ final class RecurringTransactionManager {
           do {
             let insertedId = try self.transactionRepo.insertTransactionAndGetId(instanceModel)
             newInstancesCreated += 1
+            insertedIds.append(insertedId)
             if let seriesKey = seriesKey {
               occupiedSlots[seriesKey, default: []].insert(targetAnchor)
             }
@@ -1090,6 +1092,14 @@ final class RecurringTransactionManager {
       // month materialized after creation was silently reminder-less.
       for parentId in touchedSeriesIds {
         RecurringNotificationManager.shared.rescheduleNotifications(parentTransactionId: parentId)
+      }
+
+      // WALLET SPLITS: a repeating income split across wallets repeats its parts (Arthur Q2,
+      // 2026-12-08). A month made here copies the parts of the month before it in its series.
+      // Outside the DB transaction, like the notifications: it writes wallet rows and posts change
+      // notices, and every observer of those notices moves to the main thread itself.
+      if !insertedIds.isEmpty {
+        WalletService.shared.copySplitToNewMonths(ids: insertedIds)
       }
 
       return newInstancesCreated

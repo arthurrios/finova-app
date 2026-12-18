@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arthurrios.finova.domain.card.StatementPeriod
 import com.arthurrios.finova.R
+import com.arthurrios.finova.appContainer
 import com.arthurrios.finova.domain.model.StatementStatus
 import com.arthurrios.finova.ui.components.FinovaAccentOutlinedButton
 import com.arthurrios.finova.ui.components.FinovaButton
@@ -77,6 +78,13 @@ fun StatementDetailsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<TransactionRowUi?>(null) }
+    // Family groups (layer 1, iOS didRequestDeleteTransaction): a refused delete says why, before any question.
+    val lockContainer = androidx.compose.ui.platform.LocalContext.current.appContainer
+    val lockScope = androidx.compose.runtime.rememberCoroutineScope()
+    fun requestDelete(row: TransactionRowUi) = com.arthurrios.finova.ui.groups.GroupLocks.ensureRow(
+        lockScope, lockContainer, com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS, delete = true,
+        owner = { currentDatabase().transactions().ownerOf(row.id) },
+    ) { pendingDelete = row }
     var confirmPaid by rememberSaveable { mutableStateOf(false) }
 
     // iOS closes the screen once its last transaction is deleted (the statement goes with it).
@@ -168,7 +176,7 @@ fun StatementDetailsScreen(
                                     currencyCode = state.currencyCode,
                                     valuesHidden = state.valuesHidden,
                                     onClick = { onOpenTransaction(row.id) },
-                                    onDelete = { pendingDelete = row },
+                                    onDelete = { requestDelete(row) },
                                 )
                             }
                         }

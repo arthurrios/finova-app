@@ -167,6 +167,7 @@ fun FinovaNavHost(
         navController.navigate(Routes.group(id))
     }
     com.arthurrios.finova.ui.groups.GroupRefusalDialog()
+    com.arthurrios.finova.ui.wallets.SeriesSplitFailedDialog()
     // An invite link opens the join screen once the user is past the splash and signed in.
     var pendingJoinLink by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
     LaunchedEffect(joinLink, currentEntry) {
@@ -836,13 +837,20 @@ fun FinovaNavHost(
     if (currentTab != null) androidx.compose.runtime.CompositionLocalProvider(
         com.arthurrios.finova.ui.coachmarks.LocalCoachMarkScreen provides currentEntry,
     ) {
+        // Family groups (layer 1): the + adds a transaction, so it is locked like the dashboard's.
+        val addLock = com.arthurrios.finova.ui.groups.rememberGroupLock(
+            com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS),
+        )
         FinovaTabBar(
             current = currentTab,
             onSelect = ::selectTab,
             onAdd = {
-                // Like iOS (nav.onPlus): on another tab the add sheet opens over that tab.
-                if (currentTab == FinovaTab.Home) addRequests++ else addOverTab = true
+                // Like iOS (nav.onPlus): on another tab the add sheet opens over that tab. On Home the
+                // dashboard checks the lock itself (its budget side adds an allocation instead).
+                if (currentTab == FinovaTab.Home) addRequests++
+                else if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addLock)) addOverTab = true
             },
+            addLocked = addLock != null,
         )
     }
     if (addOverTab) {

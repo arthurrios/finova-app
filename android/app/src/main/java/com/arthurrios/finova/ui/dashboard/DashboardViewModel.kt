@@ -208,14 +208,38 @@ class DashboardViewModel(
                             .onFailure { android.util.Log.w("Wallet", "Split parts not saved", it) }
                     }
                 }
-                AddMode.Recurring -> repository.addRecurring(draft, today())
-                AddMode.Installments -> repository.addInstallments(draft, request.installments)
+                AddMode.Recurring -> {
+                    // The series' first month is its parent row; the parts go to every month made.
+                    val parentId = repository.addRecurring(draft, today())
+                    saveSeriesSplit(parentId, request)
+                }
+                AddMode.Installments -> {
+                    // The parent is hidden (amount 0): the parts go on the first installment and every
+                    // other one.
+                    val parentId = repository.addInstallments(draft, request.installments)
+                    saveSeriesSplit(repository.firstInstallmentId(parentId), request)
+                }
             }
             // A foreign income dated today or earlier locks right away, not at the next launch.
             if (draft.foreign != null) fx?.refresh()
             // Open the month the new transaction lands in, as iOS scrolls the carousel there.
             val index = SeriesMonths.carouselMonths(YearMonth.from(today())).indexOf(YearMonth.from(draft.date))
             if (index >= 0) selectedMonth.value = index
+        }
+    }
+
+    /** A new repeating or installment income split across wallets: every month gets the parts, or none does. */
+    private suspend fun saveSeriesSplit(firstMonthId: Long?, request: AddTransactionRequest) {
+        val parts = request.split
+        if (parts.isNullOrEmpty() || request.draft.type != com.arthurrios.finova.domain.model.TransactionType.Income) return
+        com.arthurrios.finova.ui.wallets.SeriesSplitFailures.saveForNewSeries(
+            firstMonthId, log = { android.util.Log.w("Wallet", "Series split not saved", it) },
+        ) { id ->
+            val wallets = wallets ?: error("No wallet service")
+            wallets.applySplitToSeries(
+                id, parts, futureOnly = false, cachedRate = { fx?.cachedLatestMicros(it) },
+                dayRate = { currency, day -> fx?.cachedClose(currency, day.toString())?.rateMicros },
+            )
         }
     }
 

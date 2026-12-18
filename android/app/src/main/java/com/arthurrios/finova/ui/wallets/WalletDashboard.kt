@@ -8,7 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -227,8 +227,15 @@ fun WalletMonthPage(
         if (rows.isEmpty()) {
             TransactionEmptyState()
         } else {
-            TransactionListBox(modifier = Modifier.weight(1f)) {
-                LazyColumn(contentPadding = PaddingValues(bottom = 72.dp), modifier = Modifier.fillMaxSize()) {
+            // Like the main list (and iOS): the box is as tall as its rows, up to the rest of the
+            // page. It does not stretch to the bottom under a short list.
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            TransactionListBox(modifier = Modifier.weight(1f, fill = false)) {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = com.arthurrios.finova.ui.dashboard.addButtonClearance(listState),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
                         if (index > 0) HorizontalDivider(color = FinovaColors.Gray300)
                         TransactionRow(

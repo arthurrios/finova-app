@@ -32,11 +32,20 @@ class DataSpace(
 
     fun allows(action: GroupAction): Boolean = decide(action).isAllowed
 
+    /**
+     * The refusal [action] would meet here, or null when allowed (personal: always null). Never
+     * throws: the screens use it to lock a control before any form opens (iOS `GroupLockedAction`,
+     * layer 1). [require] throws the same refusal at the write (layer 2).
+     */
+    fun refusalOf(action: GroupAction): GroupWriteDenied? {
+        val groupId = groupId ?: return null
+        val decision = decide(action)
+        return if (decision is GroupDecision.Denied) GroupWriteDenied(action, decision.denial, groupId) else null
+    }
+
     /** Throws [GroupWriteDenied] when the space's rules refuse [action]. Personal: never. */
     fun require(action: GroupAction) {
-        val groupId = groupId ?: return
-        val decision = decide(action)
-        if (decision is GroupDecision.Denied) throw GroupWriteDenied(action, decision.denial, groupId)
+        refusalOf(action)?.let { throw it }
     }
 
     /** A new row of [kind]: the rules allow it. */
@@ -47,13 +56,16 @@ class DataSpace(
      * (it is never moved or changed from here); in a group the own/all switches decide.
      */
     fun requireRow(owner: RowOwner?, kind: GroupDataKind, delete: Boolean) {
-        owner ?: return // not stored: the write changes nothing
-        if (owner.groupId != groupId) {
-            val action = if (delete) GroupAction.Delete(kind, owner.createdBy) else GroupAction.Edit(kind, owner.createdBy)
-            throw GroupWriteDenied(action, GroupDenial.NOT_A_MEMBER, owner.groupId ?: groupId ?: "")
-        }
-        if (groupId == null) return
-        require(if (delete) GroupAction.Delete(kind, owner.createdBy) else GroupAction.Edit(kind, owner.createdBy))
+        refusalOfRow(owner, kind, delete)?.let { throw it }
+    }
+
+    /** The refusal editing or deleting a stored row would meet, or null when allowed. Never throws. */
+    fun refusalOfRow(owner: RowOwner?, kind: GroupDataKind, delete: Boolean): GroupWriteDenied? {
+        owner ?: return null // not stored: the write changes nothing
+        val action = if (delete) GroupAction.Delete(kind, owner.createdBy) else GroupAction.Edit(kind, owner.createdBy)
+        if (owner.groupId != groupId) return GroupWriteDenied(action, GroupDenial.NOT_A_MEMBER, owner.groupId ?: groupId ?: "")
+        if (groupId == null) return null
+        return refusalOf(action)
     }
 
     /** `created_by_uid` for a new row: this login in a group, the row's own value when personal. */

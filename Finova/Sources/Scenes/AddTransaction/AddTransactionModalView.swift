@@ -629,7 +629,7 @@ final class AddTransactionModalView: UIView {
   private var currentSplitIncome: SplitIncome {
     let app = AppConfig.currencyCode
     guard selectedCurrency != app else {
-      return SplitIncome(currency: app, sourceMinor: moneyTextField.centsValue, rateMicros: nil)
+      return SplitIncome(currency: app, sourceMinor: splitSourceMinor, rateMicros: nil)
     }
     let locked = editingTransaction?.foreign.flatMap { $0.currency == selectedCurrency ? $0.rateMicros : nil }
     return SplitIncome(
@@ -637,13 +637,29 @@ final class AddTransactionModalView: UIView {
       rateMicros: locked ?? currentRateMicros()?.micros)
   }
 
+  /// The amount one month of the split comes from. A new installment income splits each
+  /// installment, so the parts must fit the smallest one: the total divided by the count.
+  private var splitSourceMinor: Int {
+    let typed = moneyTextField.centsValue
+    guard !isEditMode, transactionModelControl.getSelectedMode() == .installments else { return typed }
+    return Self.splitPerMonth(total: typed, installments: Int(installmentsInputWithSuffix.textField.text ?? ""))
+  }
+
+  /// One month's share of a typed amount: the whole amount, or for installments the total divided
+  /// by the count (installment 1 also takes the remainder, so this is the smallest installment).
+  static func splitPerMonth(total: Int, installments: Int?) -> Int {
+    guard let count = installments, count > 1 else { return total }
+    return total / count
+  }
+
   private var splitAvailable: Bool {
     guard lockedWalletCurrency == nil, receiveWalletUuid == nil,
           incomeSelectorButton.variant == .selected, !WalletService.shared.wallets().isEmpty else { return false }
-    // A new income splits only when it is a single one. Editing also splits one occurrence of a
-    // recurring income (the edit is then saved for "this month only").
+    // A new income splits in every mode: one-off, repeating (every month gets the parts) and
+    // installments (every installment gets them). Editing splits a single or a repeating income;
+    // editing installments has no split.
     if isEditMode { return editingTransaction.map { $0.mode == .normal || $0.mode == .recurring } ?? false }
-    return transactionModelControl.getSelectedMode() == .normal
+    return true
   }
 
   private var splitRemainder: Int {
@@ -873,6 +889,7 @@ final class AddTransactionModalView: UIView {
     moneyTextField.addDoneButtonToolbar()
     totalValueTextField.addDoneButtonToolbar()
     installmentsInputWithSuffix.addDoneButtonToolbar()
+    installmentsInputWithSuffix.textField.addTarget(self, action: #selector(fxInputsChanged), for: .editingChanged)
 
     setupTransactionModeControl()
     setupInstallmentsConstraints()
@@ -1488,11 +1505,12 @@ final class AddTransactionModalView: UIView {
         )
       case .installments:
         let installmentsCount = Int(installmentsInputWithSuffix.textField.text ?? "1") ?? 1
-        delegate?.sendInstallmentTransactionData(
-          InstallmentTransactionData(
-            title: title, totalAmount: amount, date: date, category: categoryKey,
-            transactionType: typeKey, installments: installmentsCount, creditCardId: creditCardId,
-            businessDayRule: selectedBusinessDayRule))
+        var installmentData = InstallmentTransactionData(
+          title: title, totalAmount: amount, date: date, category: categoryKey,
+          transactionType: typeKey, installments: installmentsCount, creditCardId: creditCardId,
+          businessDayRule: selectedBusinessDayRule)
+        installmentData.splitParts = splitToSave
+        delegate?.sendInstallmentTransactionData(installmentData)
       }
     }
   }

@@ -75,6 +75,8 @@ fun WalletAccountScreen(
     val balances by viewModel.balances.collectAsStateWithLifecycle()
     LaunchedEffect(gone) { if (gone) onBack() }
     var sheet by remember { mutableStateOf<AccountSheet?>(null) }
+    // Family groups (layer 1, iOS didTapEdit): only the owner edits the group's wallets.
+    val manageLock = com.arthurrios.finova.ui.groups.rememberGroupLock(com.arthurrios.finova.domain.groups.GroupAction.ManageWallets)
     val ui = account?.takeIf { it.wallet.uuid == walletUuid }
     val hidden = balances.hidden
     val main = balances.mainCurrency
@@ -142,7 +144,11 @@ fun WalletAccountScreen(
                     WalletEntryRow(e, wallet.currency, main, hidden) { onOpenEntry(e.uuid) }
                 }
             }
-            WalletGhostButton(stringResource(R.string.wallet_screen_edit), { sheet = AccountSheet.Edit })
+            WalletGhostButton(
+                stringResource(R.string.wallet_screen_edit),
+                { if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(manageLock)) sheet = AccountSheet.Edit },
+                locked = manageLock != null,
+            )
         }
         when (val s = sheet) {
             AccountSheet.Transfer -> WalletTransferSheet(viewModel, WalletTransferSide.Of(walletUuid), WalletTransferSide.Main, onDismiss = { sheet = null })

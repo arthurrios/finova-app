@@ -87,6 +87,11 @@ class AppContainer(private val context: Context) {
             fxLatestMicros = fx::cachedLatestMicros,
             appCurrency = { settings.currencyCode },
             space = space,
+            onMonthsMade = { ids ->
+                runCatching {
+                    wallets.copySplitToNewMonths(ids, fx::cachedLatestMicros) { currency, day -> fx.cachedClose(currency, day.toString())?.rateMicros }
+                }.onFailure { android.util.Log.w("Wallet", "Split not copied to new months", it) }
+            },
         )
 
     /** "Budget follows income" (1.7.0): settings per account and the recompute. */

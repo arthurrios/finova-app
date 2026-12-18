@@ -295,6 +295,90 @@ extension WalletService {
     }
   }
 
+  // MARK: Split on a new series (Arthur 2026-12-18)
+
+  /// The newest transaction id now. The add sheet reads it before it creates a series, so it can
+  /// find the series' first month after.
+  func lastTransactionId() -> Int {
+    db.fetchSingleInt("SELECT MAX(id) FROM Transactions;") ?? 0
+  }
+
+  /// The first month of a series just created: the oldest income with this title made after
+  /// `createdAfter`. Installments skip their hidden parent row (it has another title anyway).
+  func newSeriesFirstMonth(title: String, installments: Bool, createdAfter: Int) -> Int? {
+    db.queryRows("""
+      SELECT id FROM Transactions
+       WHERE id > ? AND type = 'income' AND title = ? AND (is_deleted IS NULL OR is_deleted = 0)
+         \(installments ? "AND parent_transaction_id IS NOT NULL AND parent_transaction_id != id" : "")
+       ORDER BY id LIMIT 1;
+      """, [createdAfter, title]).first?["id"] as? Int
+  }
+
+  /// A new repeating or installment income split across wallets: every month of the series gets
+  /// the parts. Nothing is written if one month cannot take them.
+  func applySplitToNewSeries(title: String, installments: Bool, createdAfter: Int, parts: [IncomeSplitPart]) throws {
+    guard !parts.isEmpty else { return }
+    guard let first = newSeriesFirstMonth(title: title, installments: installments, createdAfter: createdAfter) else {
+      throw WalletError.notFound
+    }
+    // A new row may join an older series with the same title: then only this month and the later
+    // ones get the parts, never the months before it.
+    try applySplitToSeries(editedIncomeId: first, parts: parts, futureOnly: !installments)
+  }
+
+  /// Months the rolling top-up adds to a repeating income copy the parts of the month before them
+  /// in the same series. A month that already has parts, or whose previous month has none, is
+  /// left alone. Returns the ids that got parts.
+  @discardableResult
+  func copySplitToNewMonths(ids: [Int]) -> [Int] {
+    guard !ids.isEmpty else { return [] }
+    // Most people split nothing: one cheap read, and the top-up costs nothing more.
+    guard db.fetchSingleInt(
+      "SELECT 1 FROM WalletEntries WHERE split_of_tx_id IS NOT NULL AND is_deleted = 0 LIMIT 1;") != nil
+    else { return [] }
+    var months: [(id: Int, parent: Int, period: Int, date: Int)] = []
+    for id in ids {
+      guard let row = db.queryRows("""
+        SELECT parent_transaction_id AS parent, COALESCE(series_period, budget_month_date) AS period, date
+          FROM Transactions
+         WHERE id = ? AND type = 'income' AND parent_transaction_id IS NOT NULL
+           AND (is_deleted IS NULL OR is_deleted = 0);
+        """, [id]).first, let parent = row["parent"] as? Int else { continue }
+      months.append((id, parent, row["period"] as? Int ?? 0, row["date"] as? Int ?? 0))
+    }
+    months.sort { $0.period < $1.period }
+    var done: [Int] = []
+    batchingChanges {
+      for month in months where splitEntries(incomeId: month.id).isEmpty {
+        guard let previous = db.queryRows("""
+          SELECT id FROM Transactions
+           WHERE parent_transaction_id = ? AND id != ? AND type = 'income'
+             AND (is_deleted IS NULL OR is_deleted = 0)
+             AND COALESCE(series_period, budget_month_date) < ?
+           ORDER BY COALESCE(series_period, budget_month_date) DESC LIMIT 1;
+          """, [month.parent, month.id, month.period]).first?["id"] as? Int else { continue }
+        let parts = splitParts(incomeId: previous)
+        guard !parts.isEmpty else { continue }
+        let day = Date(timeIntervalSince1970: TimeInterval(month.date))
+        let copy = parts.map { part -> IncomeSplitPart in
+          var part = part
+          part.transferUuid = nil
+          if let wallet = wallet(uuid: part.walletUuid), let rate = dayRate(wallet.currency, on: day) {
+            part.rateMicros = rate
+          }
+          return part
+        }
+        do {
+          try saveSplit(incomeId: month.id, parts: copy)
+          done.append(month.id)
+        } catch {
+          logError("Split not copied to new month \(month.id): \(error)")
+        }
+      }
+    }
+    return done
+  }
+
   /// The closing rate of `date` for `currency`, when it is cached (main per 1 unit × 1,000,000).
   func dayRate(_ currency: String, on date: Date) -> Int? {
     db.cachedFxRate(base: currency, quote: mainCurrency, requested: "close:" + FxDay.string(from: date))?.quote.rateMicros

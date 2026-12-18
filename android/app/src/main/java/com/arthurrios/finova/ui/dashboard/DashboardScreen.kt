@@ -6,6 +6,7 @@ import com.arthurrios.finova.domain.coachmarks.CoachMarkTarget
 import com.arthurrios.finova.ui.coachmarks.LocalCoachMarks
 import com.arthurrios.finova.ui.coachmarks.coachMarkTarget
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -149,6 +150,15 @@ fun DashboardScreen(
     var filterFor by remember { mutableStateOf<MonthPageUi?>(null) }
     fun filtersFor(page: MonthPageUi) = dayFiltered?.takeIf { it.first == page.month }?.second ?: globalFilters
     val coachMarks = LocalCoachMarks.current
+    // Family groups (layer 1, iOS GroupLockedAction): a member who may not add gets a lock on the +
+    // and the reason on a tap, before any form opens. The personal space never locks.
+    val addLock = com.arthurrios.finova.ui.groups.rememberGroupLock(
+        com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS),
+    )
+    val addBudgetLock = com.arthurrios.finova.ui.groups.rememberGroupLock(
+        com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS),
+    )
+    val container = androidx.compose.ui.platform.LocalContext.current.appContainer
     val coachSession = coachMarks?.session?.collectAsStateWithLifecycle()
     val reminder = coachMarks?.reminder?.collectAsStateWithLifecycle()
 
@@ -199,7 +209,7 @@ fun DashboardScreen(
                 spaceTitle = spaceTitle,
                 onSpaceTitle = onSpaceTitle,
             )
-            if (state.months.isNotEmpty()) {
+            if (state.months.isNotEmpty()) HomePullToRefresh(Modifier.weight(1f)) {
                 Spacer(Modifier.height(Spacing.S3))
                 MonthTabs(
                     months = state.months.map { it.month },
@@ -207,7 +217,7 @@ fun DashboardScreen(
                     onSelect = { scope.launch { pagerState.animateScrollToPage(it) } },
                     modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardMonthSelector),
                 )
-                HorizontalPager(state = pagerState, modifier = Modifier.weight(1f)) { index ->
+                HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).pullAnywhere()) { index ->
                     if (walletPage != null) {
                         walletPage(state.months[index].month, showingBudget) { showingBudget = !showingBudget }
                         return@HorizontalPager
@@ -219,10 +229,16 @@ fun DashboardScreen(
                         filters = filtersFor(state.months[index]),
                         onOpenFilter = { filterFor = it },
                         onRequestDelete = { row ->
-                            // A split one-time income asks about its parts instead (iOS SplitDeleteAlert).
-                            if (row.isIncome && row.seriesKind == SeriesKind.Simple) {
-                                actions.checkSplit(row.id) { split -> if (split) pendingSplitDelete = row to SeriesDeleteOption.ThisOnly else pendingDelete = row }
-                            } else pendingDelete = row
+                            // Family groups: a refused delete says why, before any question (iOS).
+                            com.arthurrios.finova.ui.groups.GroupLocks.ensureRow(
+                                scope, container, com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS, delete = true,
+                                owner = { currentDatabase().transactions().ownerOf(row.id) },
+                            ) {
+                                // A split one-time income asks about its parts instead (iOS SplitDeleteAlert).
+                                if (row.isIncome && row.seriesKind == SeriesKind.Simple) {
+                                    actions.checkSplit(row.id) { split -> if (split) pendingSplitDelete = row to SeriesDeleteOption.ThisOnly else pendingDelete = row }
+                                } else pendingDelete = row
+                            }
                         },
                         onAdjustBalance = { adjustFrom = actions.currentBalanceToday() },
                         onOpenBudgets = onOpenBudgets,
@@ -243,8 +259,9 @@ fun DashboardScreen(
         // On the budget face the add button adds an allocation, as on iOS.
         val onAdd = {
             if (onAddToWallet != null) onAddToWallet(showingBudget, state.months.getOrNull(pagerState.currentPage)?.month)
-            else if (showingBudget) addAllocationFor = state.months.getOrNull(pagerState.currentPage)?.month
-            else showAddSheet = true
+            else if (showingBudget) {
+                if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addBudgetLock)) addAllocationFor = state.months.getOrNull(pagerState.currentPage)?.month
+            } else if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addLock)) showAddSheet = true
         }
         // Each + tap opens the form once. The count lives above this screen, so coming back here
         // must not count an old tap again: remember which taps this screen already handled.
@@ -267,7 +284,9 @@ fun DashboardScreen(
                 .padding(bottom = Spacing.S2)
                 .coachMarkTarget(CoachMarkTarget.DashboardAdd),
         ) {
-            Icon(painterResource(R.drawable.ic_plus), contentDescription = stringResource(R.string.dashboard_add_transaction))
+            com.arthurrios.finova.ui.groups.LockBadged(locked = addLock != null && onAddToWallet == null && !showingBudget) {
+                Icon(painterResource(R.drawable.ic_plus), contentDescription = stringResource(R.string.dashboard_add_transaction))
+            }
         }
         reminder?.value?.let { guide ->
             com.arthurrios.finova.ui.coachmarks.CoachMarkReminderBanner(
@@ -359,6 +378,56 @@ fun DashboardScreen(
         )
     }
 }
+
+/**
+ * Pull to refresh on Home (iOS `DashboardView.pullToRefreshControl`): a pull runs sync for the
+ * personal space and every group ([HomeRefresh]). Like iOS, the spinner shows above the month bar.
+ * It stops when the runs end (at most [HomeRefresh.MAX_WAIT_MILLIS]). The wallet view on Home is a
+ * page of the same pager, so it gets the pull too.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun HomePullToRefresh(modifier: Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
+    val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            refreshing = true
+            scope.launch {
+                try {
+                    com.arthurrios.finova.data.sync.HomeRefresh.run(context, context.appContainer)
+                } finally {
+                    refreshing = false
+                }
+            }
+        },
+        state = pullState,
+        modifier = modifier,
+        indicator = {
+            androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
+                state = pullState,
+                isRefreshing = refreshing,
+                color = FinovaColors.MainMagenta,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        },
+    ) {
+        Column(Modifier.fillMaxSize(), content = content)
+    }
+}
+
+/**
+ * The card, the search bar and an empty list do not scroll. This hands a vertical drag on them to
+ * the pull to refresh above, as iOS pulls from anywhere on the month page. It scrolls nothing itself.
+ */
+@Composable
+internal fun Modifier.pullAnywhere(): Modifier = this.scrollable(
+    state = androidx.compose.foundation.gestures.rememberScrollableState { 0f },
+    orientation = androidx.compose.foundation.gestures.Orientation.Vertical,
+)
 
 @Composable
 private fun MonthPage(

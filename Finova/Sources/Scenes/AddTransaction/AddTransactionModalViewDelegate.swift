@@ -53,6 +53,8 @@ public struct InstallmentTransactionData {
   let installments: Int
   let creditCardId: Int?
   let businessDayRule: BusinessDayRule
+  /// "Dividir entre carteiras" on a new installment income: the parts every installment gets.
+  var splitParts: [IncomeSplitPart]? = nil
 
   init(title: String, totalAmount: Int, date: String, category: String, transactionType: String, installments: Int, creditCardId: Int? = nil, businessDayRule: BusinessDayRule = .exact) {
     self.title = title

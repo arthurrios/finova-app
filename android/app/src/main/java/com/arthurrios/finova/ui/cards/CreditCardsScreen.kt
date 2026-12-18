@@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.arthurrios.finova.R
+import com.arthurrios.finova.appContainer
 import com.arthurrios.finova.domain.model.CreditCard
 import com.arthurrios.finova.ui.components.RoundIconButton
 import com.arthurrios.finova.ui.components.ScreenHeader
@@ -63,6 +64,15 @@ fun CreditCardsScreen(
     val cards by viewModel.list.collectAsState()
     val hidden by viewModel.valuesHidden.collectAsState()
     var pendingDelete by remember { mutableStateOf<CreditCard?>(null) }
+    // Family groups (layer 1, iOS CreditCardsViewController): a member who may not add, edit or
+    // delete cards gets a lock on the + and the reason on a tap, before any form or question.
+    val cardKind = com.arthurrios.finova.domain.groups.GroupDataKind.CARDS
+    val addLock = com.arthurrios.finova.ui.groups.rememberGroupLock(com.arthurrios.finova.domain.groups.GroupAction.Create(cardKind))
+    val container = androidx.compose.ui.platform.LocalContext.current.appContainer
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun ensureCard(id: Long, delete: Boolean, then: () -> Unit) = com.arthurrios.finova.ui.groups.GroupLocks.ensureRow(
+        scope, container, cardKind, delete, owner = { currentDatabase().creditCards().ownerOf(id) }, then = then,
+    )
 
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         ScreenHeader(
@@ -81,12 +91,17 @@ fun CreditCardsScreen(
                         )
                     }
                     Spacer(Modifier.width(Spacing.S2))
-                    IconButton(onClick = onAdd, modifier = Modifier.coachMarkTarget(CoachMarkTarget.CreditCardsAdd)) {
-                        Icon(
-                            painterResource(R.drawable.ic_plus),
-                            contentDescription = stringResource(R.string.credit_cards_add),
-                            tint = FinovaColors.MainMagenta,
-                        )
+                    IconButton(
+                        onClick = { if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addLock)) onAdd() },
+                        modifier = Modifier.coachMarkTarget(CoachMarkTarget.CreditCardsAdd),
+                    ) {
+                        com.arthurrios.finova.ui.groups.LockBadged(locked = addLock != null) {
+                            Icon(
+                                painterResource(R.drawable.ic_plus),
+                                contentDescription = stringResource(R.string.credit_cards_add),
+                                tint = FinovaColors.MainMagenta,
+                            )
+                        }
                     }
                 }
             },
@@ -107,8 +122,8 @@ fun CreditCardsScreen(
                             card = card,
                             currencyCode = viewModel.currencyCode,
                             valuesHidden = hidden,
-                            onClick = { onEdit(card.id) },
-                            onLongClick = { pendingDelete = card },
+                            onClick = { ensureCard(card.id, delete = false) { onEdit(card.id) } },
+                            onLongClick = { ensureCard(card.id, delete = true) { pendingDelete = card } },
                         )
                     }
                 }

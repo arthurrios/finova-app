@@ -172,6 +172,7 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
   func sendInstallmentTransactionData(_ data: InstallmentTransactionData) {
     // Show loading state
     contentView.saveButton.startLoading()
+    let lastIdBefore = WalletService.shared.lastTransactionId()
 
     // Use async version
     viewModel.addTransactionWithInstallmentsAsync(data) { [weak self] result in
@@ -180,6 +181,9 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
 
         switch result {
         case .success:
+          self?.saveNewSeriesSplit(
+            parts: data.splitParts, type: data.transactionType, title: data.title,
+            installments: true, lastIdBefore: lastIdBefore)
           self?.dismissModal()
           self?.flowDelegate?.didAddTransaction()
         case .failure(let error):
@@ -304,6 +308,7 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
   private func performRecurringCreate(_ data: AddTransactionData) {
     // Show loading state
     contentView.saveButton.startLoading()
+    let lastIdBefore = WalletService.shared.lastTransactionId()
 
     // Use async version that waits for instance generation
     viewModel.addRecurringTransactionAsync(
@@ -322,6 +327,9 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
         switch result {
         case .success:
           Self.refreshForeignIfNeeded(data)
+          self?.saveNewSeriesSplit(
+            parts: data.splitParts, type: data.transactionType, title: data.title,
+            installments: false, lastIdBefore: lastIdBefore)
           self?.dismissModal()
           self?.flowDelegate?.didAddTransaction()
         case .failure(let error):
@@ -571,6 +579,31 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
       presentation.preferredCornerRadius = CornerRadius.bottomSheet
     }
     present(nav, animated: true)
+  }
+
+  /// A new repeating or installment income with a split: every month (or installment) gets the
+  /// parts. The income is already saved; if a month cannot take the parts, nothing is written and
+  /// the user is told.
+  private func saveNewSeriesSplit(
+    parts: [IncomeSplitPart]?, type: String, title: String, installments: Bool, lastIdBefore: Int
+  ) {
+    guard let parts, !parts.isEmpty, type == String(describing: TransactionType.income) else { return }
+    do {
+      try WalletService.shared.applySplitToNewSeries(
+        title: title, installments: installments, createdAfter: lastIdBefore, parts: parts)
+    } catch {
+      logError("New series split not saved: \(error)")
+      // The sheet closes (the income is saved; a second Save would add it twice), so the screen
+      // under it shows the message.
+      let host = presentingViewController
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+        let alert = UIAlertController(
+          title: "wallet.split.seriesFailedTitle".localized, message: "wallet.split.seriesFailedBody".localized,
+          preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "alert.ok".localized, style: .default))
+        (host?.presentedViewController == nil ? host : host?.presentedViewController)?.present(alert, animated: true)
+      }
+    }
   }
 
   /// Writes the parts of a split income after the income itself is saved. A new income is found by

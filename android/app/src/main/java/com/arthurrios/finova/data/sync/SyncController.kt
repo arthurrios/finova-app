@@ -132,10 +132,10 @@ class SyncController(private val context: Context, private val container: AppCon
         }.onFailure { Log.w(TAG, "Sync before reminders failed", it) }
     }
 
-    /** Asks for a run (it waits for the one going on, if any). */
-    fun requestSync(reason: String, confirmDeletes: Boolean = false) {
-        if (syncAccount() == null || !auth.isConnected) return
-        SyncWorker.enqueue(context, reason, confirmDeletes)
+    /** Asks for a run (it waits for the one going on, if any). Returns the run's id; null when this login does not sync. */
+    fun requestSync(reason: String, confirmDeletes: Boolean = false): java.util.UUID? {
+        if (syncAccount() == null || !auth.isConnected) return null
+        return SyncWorker.enqueue(context, reason, confirmDeletes)
     }
 
     private var watched: Pair<String, InvalidationTracker.Observer>? = null

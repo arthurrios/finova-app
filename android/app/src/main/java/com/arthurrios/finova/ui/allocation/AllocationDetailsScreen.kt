@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arthurrios.finova.R
+import com.arthurrios.finova.appContainer
 import com.arthurrios.finova.domain.allocation.AllocationEditScope
 import com.arthurrios.finova.domain.allocation.AllocationStatus
 import com.arthurrios.finova.ui.budget.AllocationSheet
@@ -87,6 +88,13 @@ fun AllocationDetailsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<TransactionRowUi?>(null) }
+    // Family groups (layer 1, iOS didRequestDeleteTransaction): a refused delete says why, before any question.
+    val lockContainer = androidx.compose.ui.platform.LocalContext.current.appContainer
+    val lockScope = androidx.compose.runtime.rememberCoroutineScope()
+    fun requestDelete(row: TransactionRowUi) = com.arthurrios.finova.ui.groups.GroupLocks.ensureRow(
+        lockScope, lockContainer, com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS, delete = true,
+        owner = { if (viewModel.wallet != null) null else currentDatabase().transactions().ownerOf(row.id) },
+    ) { pendingDelete = row }
     var confirmDelete by remember { mutableStateOf(false) }
     var showSheet by remember { mutableStateOf(false) }
 
@@ -147,7 +155,7 @@ fun AllocationDetailsScreen(
                                     currencyCode = state.currencyCode,
                                     valuesHidden = state.valuesHidden,
                                     onClick = { onOpenTransaction(row.id) },
-                                    onDelete = { pendingDelete = row },
+                                    onDelete = { requestDelete(row) },
                                 )
                             }
                         }

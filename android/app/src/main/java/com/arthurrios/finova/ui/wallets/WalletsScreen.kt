@@ -45,6 +45,10 @@ fun WalletsScreen(
     onOpenWallet: (String) -> Unit,
     onNewWallet: () -> Unit,
 ) {
+    // Family groups (layer 1, iOS newWallet): only the owner makes the group's wallets. A lock on
+    // the button, and the reason on a tap, before any form opens.
+    val manageLock = com.arthurrios.finova.ui.groups.rememberGroupLock(com.arthurrios.finova.domain.groups.GroupAction.ManageWallets)
+    val newWallet = { if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(manageLock)) onNewWallet() }
     val state by viewModel.balances.collectAsStateWithLifecycle()
     var transferFrom by remember { mutableStateOf<String?>(null) }
     val hidden = state.hidden
@@ -101,7 +105,7 @@ fun WalletsScreen(
                 state.income?.let { MonthIncomeCard(it, hidden, onShift = viewModel::shiftIncomeMonth) }
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S2)) {
                     WalletGhostButton(stringResource(R.string.wallet_screen_transfer), { transferFrom = state.groups.first().wallets.first().first.uuid }, Modifier.weight(1f))
-                    WalletGhostButton(stringResource(R.string.wallet_balances_new_wallet), onNewWallet, Modifier.weight(1f))
+                    WalletGhostButton(stringResource(R.string.wallet_balances_new_wallet), newWallet, Modifier.weight(1f), locked = manageLock != null)
                 }
             } else {
                 WalletCard {
@@ -110,7 +114,7 @@ fun WalletsScreen(
                     Text(stringResource(R.string.wallet_intro_body2), style = FinovaType.TextSM, color = FinovaColors.Gray500)
                     Text(stringResource(R.string.wallet_intro_body3), style = FinovaType.TextSM, color = FinovaColors.Gray500)
                 }
-                WalletGhostButton(stringResource(R.string.wallet_balances_new_wallet), onNewWallet)
+                WalletGhostButton(stringResource(R.string.wallet_balances_new_wallet), newWallet, locked = manageLock != null)
             }
         }
     }
