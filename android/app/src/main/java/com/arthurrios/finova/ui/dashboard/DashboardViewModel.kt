@@ -217,9 +217,7 @@ class DashboardViewModel(
                     // The parent is hidden (amount 0): the parts go on the first installment and every
                     // other one.
                     val parentId = repository.addInstallments(draft, request.installments)
-                    val first = repository.firstInstallmentId(parentId)
-                    if (first != null) saveSeriesSplit(first, request)
-                    else if (!request.split.isNullOrEmpty()) com.arthurrios.finova.ui.wallets.SeriesSplitFailures.report()
+                    saveSeriesSplit(repository.firstInstallmentId(parentId), request)
                 }
             }
             // A foreign income dated today or earlier locks right away, not at the next launch.
@@ -231,15 +229,15 @@ class DashboardViewModel(
     }
 
     /** A new repeating or installment income split across wallets: every month gets the parts, or none does. */
-    private suspend fun saveSeriesSplit(firstMonthId: Long, request: AddTransactionRequest) {
+    private suspend fun saveSeriesSplit(firstMonthId: Long?, request: AddTransactionRequest) {
         val parts = request.split
         if (parts.isNullOrEmpty() || request.draft.type != com.arthurrios.finova.domain.model.TransactionType.Income) return
-        val wallets = wallets ?: return
-        com.arthurrios.finova.ui.wallets.SeriesSplitFailures.saveOrReport(
-            log = { android.util.Log.w("Wallet", "Series split not saved", it) },
-        ) {
+        com.arthurrios.finova.ui.wallets.SeriesSplitFailures.saveForNewSeries(
+            firstMonthId, log = { android.util.Log.w("Wallet", "Series split not saved", it) },
+        ) { id ->
+            val wallets = wallets ?: error("No wallet service")
             wallets.applySplitToSeries(
-                firstMonthId, parts, futureOnly = false, cachedRate = { fx?.cachedLatestMicros(it) },
+                id, parts, futureOnly = false, cachedRate = { fx?.cachedLatestMicros(it) },
                 dayRate = { currency, day -> fx?.cachedClose(currency, day.toString())?.rateMicros },
             )
         }
