@@ -39,6 +39,8 @@ fun FinovaButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     loading: Boolean = false,
+    /** Family groups: a lock before the label (the button stays enabled: a tap explains). */
+    locked: Boolean = false,
 ) {
     Button(
         onClick = { if (!loading) onClick() },
@@ -53,13 +55,13 @@ fun FinovaButton(
         ),
         modifier = modifier.fillMaxWidth().height(Spacing.ButtonHeight),
     ) {
-        ButtonContent(text = text, loading = loading, style = FinovaType.ButtonMD, spinner = FinovaColors.TextOnColor)
+        LockedLabel(locked) { ButtonContent(text = text, loading = loading, style = FinovaType.ButtonMD, spinner = FinovaColors.TextOnColor) }
     }
 }
 
 /** Button.swift `.outlined`: magenta text and border on a faint magenta fill (e.g. Delete). */
 @Composable
-fun FinovaAccentOutlinedButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun FinovaAccentOutlinedButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, locked: Boolean = false) {
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
@@ -71,7 +73,18 @@ fun FinovaAccentOutlinedButton(text: String, onClick: () -> Unit, modifier: Modi
         ),
         modifier = modifier.fillMaxWidth().height(Spacing.ButtonHeight),
     ) {
-        Text(text = text, style = FinovaType.ButtonMD)
+        LockedLabel(locked) { Text(text = text, style = FinovaType.ButtonMD) }
+    }
+}
+
+/** The label with the group lock before it, in the label's colour (iOS `GroupLockedAction.applyLock`). */
+@Composable
+private fun LockedLabel(locked: Boolean, label: @Composable () -> Unit) {
+    if (!locked) return label()
+    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+        com.arthurrios.finova.ui.groups.GroupLockIcon()
+        androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
+        label()
     }
 }
 

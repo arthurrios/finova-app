@@ -173,8 +173,19 @@ fun TransactionDetailsScreen(
                 .padding(Spacing.S4),
             verticalArrangement = Arrangement.spacedBy(Spacing.S3),
         ) {
-            FinovaButton(text = stringResource(R.string.details_edit), onClick = { showEdit = true })
-            FinovaAccentOutlinedButton(text = stringResource(R.string.details_delete), onClick = {
+            // Family groups (layer 1, iOS TransactionDetailsView.setGroupLocks): a lock on Edit or
+            // Delete when this member may not do it, and the reason on a tap, before any form opens.
+            val kind = com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS
+            val id = viewModel.transactionId
+            val owner: suspend com.arthurrios.finova.AppContainer.() -> com.arthurrios.finova.data.db.RowOwner? =
+                { if (viewModel.isWallet) null else currentDatabase().transactions().ownerOf(id) }
+            val editLock = com.arthurrios.finova.ui.groups.rememberRowLock(kind, false, id, owner = owner)
+            val deleteLock = com.arthurrios.finova.ui.groups.rememberRowLock(kind, true, id, owner = owner)
+            FinovaButton(text = stringResource(R.string.details_edit), locked = editLock != null, onClick = {
+                if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(editLock)) showEdit = true
+            })
+            FinovaAccentOutlinedButton(text = stringResource(R.string.details_delete), locked = deleteLock != null, onClick = {
+                if (!com.arthurrios.finova.ui.groups.GroupLocks.ensure(deleteLock)) return@FinovaAccentOutlinedButton
                 // A split one-time income asks about its parts instead (iOS SplitDeleteAlert).
                 if (state.kind == SeriesKind.Simple && state.splitCount > 0) splitDelete = com.arthurrios.finova.domain.series.SeriesDeleteOption.ThisOnly
                 else showDelete = true

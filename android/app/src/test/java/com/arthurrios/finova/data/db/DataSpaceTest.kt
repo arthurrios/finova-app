@@ -122,4 +122,40 @@ class DataSpaceTest {
         assertFalse(dao.rows.getValue(groupRow).isDeleted)
         assertEquals(100L, dao.rows[groupRow]?.amount)
     }
+
+    // --- Layer 1: the screens lock a control with the same decision, before any form opens
+
+    @Test fun refusalOfIsTheDecisionTheWriteMeets() {
+        assertEquals(null, DataSpace(null, "carla").refusalOf(com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS)))
+        val create = com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS)
+        val locked = space("carla").refusalOf(create)
+        assertEquals("View only: the + is locked", GroupDenial.NO_PERMISSION, locked?.denial)
+        assertEquals("G1", locked?.groupId)
+        assertEquals(create, locked?.action)
+        assertEquals("Bruno may add", null, space("bruno").refusalOf(create))
+        assertEquals("Bruno may not add cards", GroupDenial.NO_PERMISSION,
+            space("bruno").refusalOf(com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.CARDS))?.denial)
+    }
+
+    @Test fun refusalOfRowFollowsTheOwnAndAllSwitches() {
+        val kind = com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS
+        val anas = RowOwner("G1", "ana")
+        val brunos = RowOwner("G1", "bruno")
+        assertEquals(null, space("bruno").refusalOfRow(brunos, kind, delete = true))
+        assertEquals(null, space("bruno").refusalOfRow(brunos, kind, delete = false))
+        val locked = space("bruno").refusalOfRow(anas, kind, delete = true)
+        assertEquals(GroupDenial.NO_PERMISSION, locked?.denial)
+        assertEquals(com.arthurrios.finova.domain.groups.GroupAction.Delete(kind, "ana"), locked?.action)
+        assertEquals("the owner may", null, space("ana").refusalOfRow(brunos, kind, delete = true))
+        assertEquals("not stored: nothing to lock", null, space("carla").refusalOfRow(null, kind, delete = true))
+        hydrated = false
+        assertEquals(GroupDenial.NOT_HYDRATED, space("ana").refusalOfRow(brunos, kind, delete = true)?.denial)
+    }
+
+    @Test fun thePersonalSpaceNeverLocks() {
+        val kind = com.arthurrios.finova.domain.groups.GroupDataKind.CARDS
+        val personal = DataSpace(null, "carla")
+        assertEquals(null, personal.refusalOfRow(RowOwner(null, null), kind, delete = true))
+        assertEquals(null, personal.refusalOf(com.arthurrios.finova.domain.groups.GroupAction.ManageWallets))
+    }
 }

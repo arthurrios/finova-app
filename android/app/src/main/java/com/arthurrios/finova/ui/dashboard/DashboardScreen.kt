@@ -150,6 +150,15 @@ fun DashboardScreen(
     var filterFor by remember { mutableStateOf<MonthPageUi?>(null) }
     fun filtersFor(page: MonthPageUi) = dayFiltered?.takeIf { it.first == page.month }?.second ?: globalFilters
     val coachMarks = LocalCoachMarks.current
+    // Family groups (layer 1, iOS GroupLockedAction): a member who may not add gets a lock on the +
+    // and the reason on a tap, before any form opens. The personal space never locks.
+    val addLock = com.arthurrios.finova.ui.groups.rememberGroupLock(
+        com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS),
+    )
+    val addBudgetLock = com.arthurrios.finova.ui.groups.rememberGroupLock(
+        com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS),
+    )
+    val container = androidx.compose.ui.platform.LocalContext.current.appContainer
     val coachSession = coachMarks?.session?.collectAsStateWithLifecycle()
     val reminder = coachMarks?.reminder?.collectAsStateWithLifecycle()
 
@@ -220,10 +229,16 @@ fun DashboardScreen(
                         filters = filtersFor(state.months[index]),
                         onOpenFilter = { filterFor = it },
                         onRequestDelete = { row ->
-                            // A split one-time income asks about its parts instead (iOS SplitDeleteAlert).
-                            if (row.isIncome && row.seriesKind == SeriesKind.Simple) {
-                                actions.checkSplit(row.id) { split -> if (split) pendingSplitDelete = row to SeriesDeleteOption.ThisOnly else pendingDelete = row }
-                            } else pendingDelete = row
+                            // Family groups: a refused delete says why, before any question (iOS).
+                            com.arthurrios.finova.ui.groups.GroupLocks.ensureRow(
+                                scope, container, com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS, delete = true,
+                                owner = { currentDatabase().transactions().ownerOf(row.id) },
+                            ) {
+                                // A split one-time income asks about its parts instead (iOS SplitDeleteAlert).
+                                if (row.isIncome && row.seriesKind == SeriesKind.Simple) {
+                                    actions.checkSplit(row.id) { split -> if (split) pendingSplitDelete = row to SeriesDeleteOption.ThisOnly else pendingDelete = row }
+                                } else pendingDelete = row
+                            }
                         },
                         onAdjustBalance = { adjustFrom = actions.currentBalanceToday() },
                         onOpenBudgets = onOpenBudgets,
@@ -244,8 +259,9 @@ fun DashboardScreen(
         // On the budget face the add button adds an allocation, as on iOS.
         val onAdd = {
             if (onAddToWallet != null) onAddToWallet(showingBudget, state.months.getOrNull(pagerState.currentPage)?.month)
-            else if (showingBudget) addAllocationFor = state.months.getOrNull(pagerState.currentPage)?.month
-            else showAddSheet = true
+            else if (showingBudget) {
+                if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addBudgetLock)) addAllocationFor = state.months.getOrNull(pagerState.currentPage)?.month
+            } else if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addLock)) showAddSheet = true
         }
         // Each + tap opens the form once. The count lives above this screen, so coming back here
         // must not count an old tap again: remember which taps this screen already handled.
@@ -268,7 +284,9 @@ fun DashboardScreen(
                 .padding(bottom = Spacing.S2)
                 .coachMarkTarget(CoachMarkTarget.DashboardAdd),
         ) {
-            Icon(painterResource(R.drawable.ic_plus), contentDescription = stringResource(R.string.dashboard_add_transaction))
+            com.arthurrios.finova.ui.groups.LockBadged(locked = addLock != null && onAddToWallet == null && !showingBudget) {
+                Icon(painterResource(R.drawable.ic_plus), contentDescription = stringResource(R.string.dashboard_add_transaction))
+            }
         }
         reminder?.value?.let { guide ->
             com.arthurrios.finova.ui.coachmarks.CoachMarkReminderBanner(

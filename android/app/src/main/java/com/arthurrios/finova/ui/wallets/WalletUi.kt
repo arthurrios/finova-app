@@ -232,14 +232,21 @@ fun WalletEntryRow(entry: WalletEntry, currency: String, mainCurrency: String, h
 
 /** The outlined button iOS calls "ghost" (WalletViews.ghostButton). */
 @Composable
-fun WalletGhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun WalletGhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, locked: Boolean = false) {
     OutlinedButton(
         onClick = onClick,
         shape = RoundedCornerShape(CornerRadius.Large),
         border = BorderStroke(1.dp, FinovaColors.Gray300),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = FinovaColors.Gray100, contentColor = FinovaColors.Gray700),
         modifier = modifier.fillMaxWidth().height(Spacing.ButtonHeight),
-    ) { Text(text, style = FinovaType.ButtonSM, maxLines = 1) }
+    ) {
+        // Family groups: a lock before the label; the button stays enabled, a tap explains.
+        if (locked) {
+            com.arthurrios.finova.ui.groups.GroupLockIcon()
+            androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+        }
+        Text(text, style = FinovaType.ButtonSM, maxLines = 1)
+    }
 }
 
 /** Used against budget, green under, red over (WalletViews.progress). */

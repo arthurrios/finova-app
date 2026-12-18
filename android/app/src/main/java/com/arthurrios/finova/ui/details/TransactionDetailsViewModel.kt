@@ -105,7 +105,8 @@ class TransactionDetailsViewModel(
 
     /** A wallet entry is in its own currency and never on a card or a statement. */
     val isWallet: Boolean get() = wallet != null
-    private val transactionId: Long = wallet?.openedId ?: rowId
+    /** The row this screen shows (a wallet entry: its opened row). */
+    val transactionId: Long = wallet?.openedId ?: rowId
 
     val state: StateFlow<TransactionDetailsUiState> = combine(
         wallet?.rows ?: repository.transactions,

@@ -40,7 +40,13 @@ enum class FinovaTab(val route: String, val label: Int, val icon: ImageVector) {
  * Material 3 NavigationBar with the + in the middle slot.
  */
 @Composable
-fun FinovaTabBar(current: FinovaTab?, onSelect: (FinovaTab) -> Unit, onAdd: () -> Unit) {
+fun FinovaTabBar(
+    current: FinovaTab?,
+    onSelect: (FinovaTab) -> Unit,
+    onAdd: () -> Unit,
+    /** Family groups: this member may not add transactions in the group (a lock on the +). */
+    addLocked: Boolean = false,
+) {
     NavigationBar(containerColor = FinovaColors.Gray100, tonalElevation = 0.dp) {
         val colors = NavigationBarItemDefaults.colors(
             selectedIconColor = FinovaColors.MainMagenta,
@@ -68,7 +74,9 @@ fun FinovaTabBar(current: FinovaTab?, onSelect: (FinovaTab) -> Unit, onAdd: () -
                 elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp),
                 modifier = Modifier.size(52.dp).coachMarkTarget(CoachMarkTarget.DashboardAdd, enabled = current == FinovaTab.Home),
             ) {
-                Icon(painterResource(R.drawable.ic_plus), contentDescription = stringResource(R.string.dashboard_add_transaction))
+                com.arthurrios.finova.ui.groups.LockBadged(locked = addLocked) {
+                    Icon(painterResource(R.drawable.ic_plus), contentDescription = stringResource(R.string.dashboard_add_transaction))
+                }
             }
         }
         item(FinovaTab.Wallets)
