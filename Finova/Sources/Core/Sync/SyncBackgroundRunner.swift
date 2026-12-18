@@ -51,6 +51,9 @@ struct SyncBackgroundOutcome: Equatable {
     var stoppedEarly = false
     /// The run ended with an error (offline, iCloud busy, Drive 5xx...).
     var failed = false
+    /// A cloud (or a family group) failed because there was no internet. `failed` is set too.
+    /// SyncNetworkWaiter then waits for the network to come back.
+    var offline = false
     /// After the run: unsent changes, or the first full download not done. False when sync is off,
     /// paused, signed out or not a test login: a later run could do nothing either.
     var workLeft = false

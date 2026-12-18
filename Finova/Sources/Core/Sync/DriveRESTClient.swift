@@ -157,6 +157,13 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
         GIDSignIn.sharedInstance.restorePreviousSignIn { _, _ in completion() }
     }
 
+    /// `restore` only when no Google account is loaded yet (a launch in the background). A run
+    /// going on keeps the account it reads. Main thread.
+    static func restoreIfNeeded(completion: @escaping () -> Void) {
+        if GIDSignIn.sharedInstance.currentUser != nil { completion(); return }
+        restore(completion: completion)
+    }
+
     /// Asks the user for the Drive app folder permission (adds it to a Google account already signed
     /// in, or signs one in). Main thread.
     static func connect(presenting: UIViewController, completion: @escaping (Result<String, Error>) -> Void) {

@@ -214,6 +214,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     subscribeToAppUpdatesTopic()
   }
 
+  /// Cloud sync: iOS woke (or launched) the app because the network came back after an offline
+  /// edit (SyncNetworkWaiter). The edit goes out now; iOS is told when the run ends.
+  func application(
+    _ application: UIApplication,
+    handleEventsForBackgroundURLSession identifier: String,
+    completionHandler: @escaping () -> Void
+  ) {
+    SyncController.shared.handleBackgroundSessionEvents(identifier: identifier, completion: completionHandler)
+  }
+
   /// Silent pushes. Cloud sync (Debug, step 6): iCloud says another device changed the data.
   func application(
     _ application: UIApplication,
