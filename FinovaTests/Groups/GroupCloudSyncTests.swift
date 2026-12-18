@@ -1381,6 +1381,19 @@ final class GroupCloudSyncTests: XCTestCase {
     }
 
     func testSeriesEditThisAndFutureReachesTheOtherPhoneAsOneThing() throws {
+        try assertSeriesEditIsOneThing(orphans: 0)
+    }
+
+    /// Months that lost their link on the maker's phone (a cross-device id mismatch): the edit
+    /// relinks them inside the same write (`RecurringSeriesLinker`, before the scoped update).
+    func testSeriesEditWithOrphanMonthsReachesTheOtherPhoneAsOneThing() throws {
+        try assertSeriesEditIsOneThing(orphans: 4)
+    }
+
+    /// A makes a monthly series in the group, B gets it, then A edits "this and future" from the
+    /// fourth month (title Investimento -> Investments). What A pushes, and what B's own pull would
+    /// tell, must be ONE series edit.
+    private func assertSeriesEditIsOneThing(orphans: Int, file: StaticString = #filePath, line: UInt = #line) throws {
         a.pushToken = "token-of-ana-phone-000000"
         b.pushToken = "token-of-bruno-phone-0000"
         _ = try sharedGroup()
@@ -1396,15 +1409,23 @@ final class GroupCloudSyncTests: XCTestCase {
                                          account: { [account = self.a.account] in account }, isHydrated: { _, _ in true })
         XCTAssertTrue(ActiveSpace.shared.switchTo(.group(g1)))
         let (manager, parentId) = try groupSeries("Investimento", amount: 1_900_000)
+        let repo = TransactionRepository(db: a.db)
+        let rows = repo.fetchAllTransactions()
+            .filter { $0.parentTransactionId == parentId || $0.id == parentId }.sorted { $0.seriesPeriod < $1.seriesPeriod }
+        // Break the link of some later months the way another phone's id leaves it: a parent id that
+        // does not exist here and no parent uuid.
+        for row in rows.dropFirst(5).prefix(orphans) {
+            let id = try XCTUnwrap(row.id)
+            try repo.updateParentTransactionId(transactionId: id, parentId: 999_999)
+            XCTAssertTrue(a.db.runStatement("UPDATE Transactions SET parent_transaction_uuid = NULL WHERE id = ?;", [id]))
+        }
+        TransactionRepository.invalidateCache()
         try a.sync(g1)
         try b.sync(g1)
         a.noticeSpy.sent.removeAll()
         var bRuns: [GroupRunChanges] = []
         b.controller.onChanges = { bRuns.append($0) }
 
-        let rows = TransactionRepository(db: a.db).fetchAllTransactions()
-            .filter { $0.parentTransactionId == parentId || $0.id == parentId }.sorted { $0.seriesPeriod < $1.seriesPeriod }
-        print("SERIES-DIAG rows in series: \(rows.count)")
         let pick = rows[3]
         try manager.editRecurringTransactionsFromDate(
             parentTransactionId: parentId, selectedTransactionDate: pick.unadjustedDate, editOption: .futureOnly,
@@ -1413,34 +1434,18 @@ final class GroupCloudSyncTests: XCTestCase {
                                       isRecurring: true, hasInstallments: false, parentTransactionId: parentId,
                                       originalAmount: 1_900_000, seriesPeriod: pick.seriesPeriod))
         var told: [GroupActivityNotice] = []
-        for round in 1...3 {
+        for _ in 1...3 {
             try a.sync(g1)
             try b.sync(g1)
             told += a.noticeSpy.sent.flatMap(\.notices)
-            for sent in a.noticeSpy.sent {
-                for n in sent.notices {
-                    print("SERIES-DIAG round \(round) A sent rows=\(sent.rows.count) body=\(n.body) stack=\(n.stack) details=\(n.details.map(\.x))")
-                }
-            }
             a.noticeSpy.sent.removeAll()
         }
         let group = try XCTUnwrap(GroupSpaceStore.load(groupId: g1, db: b.db))
-        // One series edit = one alert with the series sentence, and no second push of "12 edited".
-        XCTAssertEqual(told.map(\.body), ["groups.activity.recurring.edited".localized("Ana", "Investments", "Casa")])
+        // One series edit = one alert with the series sentence, and no second push of "N edited".
+        XCTAssertEqual(told.map(\.body), ["groups.activity.recurring.edited".localized("Ana", "Investments", "Casa")],
+                       file: file, line: line)
         let local = bRuns.flatMap { GroupActivityNotifier.notices(for: $0, group: group) }
-        XCTAssertLessThanOrEqual(local.count, 1, local.map(\.body).joined(separator: " | "))
-        XCTAssertTrue(local.allSatisfy { $0.headline == nil }, "never a stacked 'made N changes'")
-        for run in bRuns {
-            for n in GroupActivityNotifier.notices(for: run, group: group) {
-                print("SERIES-DIAG B local rows=\(run.changed.count) body=\(n.body) details=\(n.details.map(\.x))")
-            }
-            for key in run.changed.sorted(by: { $0.id < $1.id }) {
-                let before = run.before[key] ?? nil
-                let after = run.after[key]
-                let fields = Set((before?.values.keys).map(Array.init) ?? []).union(after?.values.keys.map { $0 } ?? [])
-                    .filter { before?.values[$0] != after?.values[$0] }.sorted()
-                print("SERIES-DIAG B row \(key.id.prefix(6)) maker=\(run.makers[key] == a.account ? "A" : "?") changed=\(fields) parent=\(String(describing: after?.values["parent_transaction_uuid"])) rec=\(String(describing: after?.values["is_recurring"]))")
-            }
-        }
+        XCTAssertEqual(local.map(\.body), ["groups.activity.recurring.edited".localized("Ana", "Investments", "Casa")],
+                       file: file, line: line)
     }
 }

@@ -1249,11 +1249,13 @@ final class GroupBulkAlertTests: XCTestCase {
 
     // MARK: The same change told twice (Arthur 2026-12-18 08:18, pt + en)
 
-    func testABoxRemovesTheLocalNoticeThatSharesARow() {
-        XCTAssertTrue(GroupNoticeShared.localNoticeIsCovered(localRows: ["transactions|m1", "transactions|m9"],
-                                                             boxRows: ["transactions|m1", "transactions|m2"]),
-                      "the pull held two of the maker's pushes: one box is enough to remove it")
-        XCTAssertFalse(GroupNoticeShared.localNoticeIsCovered(localRows: ["transactions|x"], boxRows: ["transactions|m1"]))
+    func testABoxRemovesOnlyALocalNoticeItFullyCovers() {
+        XCTAssertTrue(GroupNoticeShared.localNoticeIsCovered(localRows: ["transactions|m1", "transactions|m2"],
+                                                             boxRows: ["transactions|m1", "transactions|m2", "transactions|m3"]))
+        // Box A told row 1; box B (rows 2..10) failed. The local notice is the only report of 2..10.
+        XCTAssertFalse(GroupNoticeShared.localNoticeIsCovered(localRows: (1...10).map { "transactions|m\($0)" },
+                                                              boxRows: ["transactions|m1"]),
+                       "never drop the only report of rows whose box failed")
         XCTAssertFalse(GroupNoticeShared.localNoticeIsCovered(localRows: [], boxRows: ["transactions|m1"]))
     }
 
