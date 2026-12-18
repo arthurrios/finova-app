@@ -62,9 +62,11 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 .build()
 
         /** A run now; one that is already waiting or running is followed by this one (APPEND_OR_REPLACE). */
-        fun enqueue(context: Context, reason: String, confirmDeletes: Boolean = false) {
-            WorkManager.getInstance(context)
-                .enqueueUniqueWork(NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request(reason, confirmDeletes, 0))
+        /** Returns the new run's id (pull to refresh waits for it). */
+        fun enqueue(context: Context, reason: String, confirmDeletes: Boolean = false): java.util.UUID {
+            val request = request(reason, confirmDeletes, 0)
+            WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            return request.id
         }
 
         /** A local edit: one run a few seconds later, however many edits come in between. */

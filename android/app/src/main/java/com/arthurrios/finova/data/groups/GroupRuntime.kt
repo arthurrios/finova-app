@@ -441,13 +441,15 @@ class GroupPullWorker(context: Context, params: WorkerParameters) : CoroutineWor
         private const val NOTIFICATION_ID = 4711
         private const val REASON = "reason"
 
-        fun enqueue(context: Context, reason: String) {
+        /** Returns the new run's id (pull to refresh waits for it). */
+        fun enqueue(context: Context, reason: String): java.util.UUID {
             val request = OneTimeWorkRequestBuilder<GroupPullWorker>()
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setInputData(workDataOf(REASON to reason))
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            return request.id
         }
 
         /** A group edit: one run a few seconds later, however many edits come in between. */
