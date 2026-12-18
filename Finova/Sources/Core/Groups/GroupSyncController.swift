@@ -33,6 +33,9 @@ struct GroupSyncStatus: Equatable {
     var lastRun: Date?
     var lastStatus: SyncRunStatus?
     var lastError: String?
+    /// The kind of the last failure (nil after a run that ended). `.offline` asks the network
+    /// waiter (SyncNetworkWaiter) to run again when the internet comes back.
+    var lastProblem: SyncCloudProblem?
     var hydrated = false
     var pulled = 0
     var sent = 0
@@ -253,6 +256,7 @@ final class GroupSyncController {
                 logError("[Groups] \(target.groupId.prefix(8)) run failed: \(error)")
                 statusByGroup[target.groupId, default: GroupSyncStatus()].lastRun = Date()
                 statusByGroup[target.groupId, default: GroupSyncStatus()].lastError = "\(error)"
+                statusByGroup[target.groupId, default: GroupSyncStatus()].lastProblem = SyncCloudProblem.classify(error)
             }
             if !target.ownedHere { memberMoveStep(target, account: account) }
         }
@@ -540,6 +544,7 @@ final class GroupSyncController {
         status.lastRun = Date()
         status.lastStatus = report.status
         status.lastError = nil
+        status.lastProblem = nil
         status.hydrated = store.firstPullDone
         status.pulled = report.pulledChanges
         status.sent = report.pushedChanges

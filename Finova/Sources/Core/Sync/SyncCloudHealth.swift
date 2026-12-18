@@ -90,6 +90,12 @@ enum SyncCloudProblem: Equatable {
             }
         default:
             let ns = error as NSError
+            // A Google token refresh with no internet (the token is older than about 1 h): the
+            // sign-in library wraps the network error. That is offline, not a lost login.
+            if let under = ns.userInfo[NSUnderlyingErrorKey] as? NSError, under.domain == NSURLErrorDomain,
+               classify(under) == .offline {
+                return .offline
+            }
             // Google sign-in could not refresh the account (revoked, password changed).
             if ns.domain.hasPrefix("com.google.GIDSignIn") || ns.domain == "org.openid.appauth.oauth_token" {
                 return .signedOut

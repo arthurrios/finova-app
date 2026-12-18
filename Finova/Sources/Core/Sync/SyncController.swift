@@ -96,6 +96,8 @@ final class SyncController {
     private let backgroundRunner: SyncBackgroundRunner
     /// What the last run left behind, for the background runner. Sync queue only.
     private var lastOutcome = SyncBackgroundOutcome()
+    /// Waits for the internet after an offline run, then wakes the app to run (SyncNetworkWaiter).
+    let networkWaiter = SyncNetworkWaiter()
 
     private(set) var status: Status = .off
     private(set) var lastError: String?
@@ -365,12 +367,19 @@ final class SyncController {
     /// resume task.
     private func runGroupsForPush(account: String, refreshList: Bool, completion: PushCompletion) {
         let runner = backgroundRunner
-        runner.protect(title: "Nituva groups", userStarted: false) {
+        let outcome = runner.protect(title: "Nituva groups", userStarted: false) {
+            let started = Date()
             GroupSyncController.shared.runAll(account: account, refreshList: refreshList,
                                               shouldStop: { runner.shouldStop || completion.isFinished })
             let stopped = runner.shouldStop || completion.isFinished
-            return SyncBackgroundOutcome(stoppedEarly: stopped, failed: false, workLeft: stopped)
+            let found = Self.groupFailures(statuses: GroupSyncController.shared.statuses, since: started)
+            let unsent = GroupSyncController.shared.hasUnsentChanges(account: account)
+            return SyncBackgroundOutcome(stoppedEarly: stopped, failed: found.failed, offline: found.offline,
+                                         workLeft: stopped || unsent)
         }
+        // Only groups ran: this run can start a network wait, never drop one (the personal ledger
+        // may still wait for the network).
+        if outcome.offline { networkWaiter.update(after: outcome) }
     }
 
     /// The relay's push address for this phone: once, and again when the token, the Drive groups
@@ -409,22 +418,55 @@ final class SyncController {
     /// iOS requires it before the app finishes launching.
     func registerBackgroundTasks() {
         backgroundTasks.registerResume { [weak self] task in self?.handleResumeTask(task) }
+        // The background session must exist from launch: iOS delivers a finished wait to it.
+        networkWaiter.onNetworkBack = { [weak self] in self?.handleNetworkBack() }
+        let identifier = SyncNetworkWaitPolicy.sessionIdentifier(bundleID: Bundle.main.bundleIdentifier ?? "nituva")
+        networkWaiter.attach(SystemNetworkWaitSession(identifier: identifier, waiter: networkWaiter))
+    }
+
+    /// `application(_:handleEventsForBackgroundURLSession:completionHandler:)`. iOS launched or woke
+    /// the app because the network came back. The completion goes when the run ends.
+    func handleBackgroundSessionEvents(identifier: String, completion: @escaping () -> Void) {
+        let ours = SyncNetworkWaitPolicy.sessionIdentifier(bundleID: Bundle.main.bundleIdentifier ?? "nituva")
+        guard identifier == ours else { completion(); return }
+        networkWaiter.holdEventsCompletion(completion) { delay, work in
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
+    }
+
+    /// The internet is back after an offline run: run now, like a resume task (no screen needed
+    /// when the app last showed a signed-in one). With the app in front, this only runs sooner
+    /// than the next 30 s check.
+    private func handleNetworkBack() {
+        networkWaiter.wakeRunStarted()
+        let release = backgroundRunner.hold(name: "Nituva sync · network back")
+        runScreenless(reason: "network back") { [weak self] _ in
+            release()
+            self?.networkWaiter.wakeRunEnded()
+        }
     }
 
     /// iOS launched (or woke) the app to finish a run that did not end. The run itself goes to the sync queue.
     private func handleResumeTask(_ task: BGTask) {
         task.expirationHandler = { [weak self] in self?.backgroundRunner.requestStop() }
-        // Google Drive needs the Google account back first (the access token).
+        runScreenless(reason: "resume task") { outcome in
+            task.setTaskCompleted(success: outcome.map { !$0.failed && !$0.stoppedEarly } ?? false)
+        }
+    }
+
+    /// A run with no screen of its own (resume task, network back): the Google account first (the
+    /// access token, refreshed by the run itself when it is old), then one run on the sync queue.
+    /// `done` gets nil when the controller is gone.
+    private func runScreenless(reason: String, done: @escaping (SyncBackgroundOutcome?) -> Void) {
         DispatchQueue.main.async {
-            DriveRESTClient.restore { [weak self] in
-                guard let self else { task.setTaskCompleted(success: false); return }
+            DriveRESTClient.restoreIfNeeded { [weak self] in
+                guard let self else { done(nil); return }
                 self.queue.async {
                     self.inResumeTask = true
                     defer { self.inResumeTask = false }
                     self.pendingRun?.cancel()
                     self.pendingRun = nil
-                    let outcome = self.runNow(reason: "resume task")
-                    task.setTaskCompleted(success: !outcome.failed && !outcome.stoppedEarly)
+                    done(self.runNow(reason: reason))
                 }
             }
         }
@@ -617,13 +659,39 @@ final class SyncController {
     @discardableResult
     private func runNow(reason: String) -> SyncBackgroundOutcome {
         let title = "Nituva sync · " + places.map(\.displayName).joined(separator: " + ")
-        return backgroundRunner.protect(title: title, userStarted: mayContinueInBackground(reason: reason)) {
+        let outcome = backgroundRunner.protect(title: title, userStarted: mayContinueInBackground(reason: reason)) {
             Thread.current.threadDictionary[Self.runThreadKey] = true
             defer { Thread.current.threadDictionary[Self.runThreadKey] = nil }
             lastOutcome = SyncBackgroundOutcome()
             runOnce(reason: reason)
             return lastOutcome
         }
+        // Offline with changes left: wait for the network. Nothing left: stop waiting.
+        networkWaiter.update(after: outcome)
+        return outcome
+    }
+
+    /// Runs every group and notes on `lastOutcome` any group that failed (offline or not), so the
+    /// resume task and the network wait cover group edits too (before 2026-12-18 a group that
+    /// failed offline left `failed` false: no resume task, nothing until the app opened).
+    @discardableResult
+    private func runAllGroups(account: String, refreshList: Bool = false,
+                              shouldStop: @escaping () -> Bool) -> [String: SyncRunReport] {
+        let started = Date()
+        let reports = GroupSyncController.shared.runAll(account: account, refreshList: refreshList, shouldStop: shouldStop)
+        let found = Self.groupFailures(statuses: GroupSyncController.shared.statuses, since: started)
+        if found.failed { lastOutcome.failed = true }
+        if found.offline { lastOutcome.offline = true }
+        return reports
+    }
+
+    /// Groups that ran since `start` and failed; `offline` when one failed for lack of internet.
+    static func groupFailures(statuses: [String: GroupSyncStatus], since start: Date) -> (failed: Bool, offline: Bool) {
+        let failed = statuses.values.filter { status in
+            guard let run = status.lastRun, run >= start else { return false }
+            return status.lastError != nil
+        }
+        return (!failed.isEmpty, failed.contains { $0.lastProblem == .offline })
     }
 
     /// A resume task or a push run has no screen: it may run when the app last showed a signed-in
@@ -657,7 +725,7 @@ final class SyncController {
         guard groupsRunAlone, sessionOpen || mayRunWithoutScreen, let account = syncAccount() else { return }
         let runner = backgroundRunner
         runShownGroupFirst(reason: reason, account: account)
-        let reports = GroupSyncController.shared.runAll(account: account, shouldStop: { runner.shouldStop })
+        let reports = runAllGroups(account: account, shouldStop: { runner.shouldStop })
         reports.values.forEach { tellUpdated($0.changed) }
         lastOutcome.workLeft = GroupSyncController.shared.hasUnsentChanges(account: account)
     }
@@ -788,7 +856,7 @@ final class SyncController {
         }
         // Family groups: each group zone syncs as its own space, after the personal pass.
         if !skippedByStop {
-            let reports = GroupSyncController.shared.runAll(account: account, shouldStop: { runner.shouldStop })
+            let reports = runAllGroups(account: account, shouldStop: { runner.shouldStop })
             reports.values.forEach { tellUpdated($0.changed) }
         }
         registerWakeRelay(account: account, personalDrive: runList.contains(.drive))
@@ -1033,6 +1101,7 @@ final class SyncController {
             let problem = (error as? SimulatedCloudFailure)?.problem ?? SyncCloudProblem.classify(error)
             failure = "\(error)"
             lastOutcome.failed = true
+            if problem == .offline { lastOutcome.offline = true }
             logError("[Sync] \(cloud.placeName) run (\(reason)) failed (\(problem.code)): \(error)")
             // Failed runs go to the `runs` log too: a Live Activity that showed "failed" for a moment
             // (real app, first iCloud upload, 2026-12-11) left no trace there.
@@ -1476,7 +1545,7 @@ final class SyncController {
     func summary(done: @escaping (String) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
-            var text = "status \(self.status.rawValue), background \(self.backgroundRunner.lastPath), places \(self.place)"
+            var text = "status \(self.status.rawValue), background \(self.backgroundRunner.lastPath), network wait \(self.networkWaiter.lastEvent), places \(self.place)"
             if let account = self.syncAccount() {
                 let store = DatabaseSyncStore(db: .shared, account: account)
                 let rows = self.dumpRows(store)
