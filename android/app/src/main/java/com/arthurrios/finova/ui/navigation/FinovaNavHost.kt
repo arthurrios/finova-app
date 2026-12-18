@@ -167,6 +167,7 @@ fun FinovaNavHost(
         navController.navigate(Routes.group(id))
     }
     com.arthurrios.finova.ui.groups.GroupRefusalDialog()
+    com.arthurrios.finova.ui.wallets.SeriesSplitFailedDialog()
     // An invite link opens the join screen once the user is past the splash and signed in.
     var pendingJoinLink by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
     LaunchedEffect(joinLink, currentEntry) {

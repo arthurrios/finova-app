@@ -219,6 +219,7 @@ class DashboardViewModel(
                     val parentId = repository.addInstallments(draft, request.installments)
                     val first = repository.firstInstallmentId(parentId)
                     if (first != null) saveSeriesSplit(first, request)
+                    else if (!request.split.isNullOrEmpty()) com.arthurrios.finova.ui.wallets.SeriesSplitFailures.report()
                 }
             }
             // A foreign income dated today or earlier locks right away, not at the next launch.
@@ -233,12 +234,15 @@ class DashboardViewModel(
     private suspend fun saveSeriesSplit(firstMonthId: Long, request: AddTransactionRequest) {
         val parts = request.split
         if (parts.isNullOrEmpty() || request.draft.type != com.arthurrios.finova.domain.model.TransactionType.Income) return
-        runCatching {
-            wallets?.applySplitToSeries(
+        val wallets = wallets ?: return
+        com.arthurrios.finova.ui.wallets.SeriesSplitFailures.saveOrReport(
+            log = { android.util.Log.w("Wallet", "Series split not saved", it) },
+        ) {
+            wallets.applySplitToSeries(
                 firstMonthId, parts, futureOnly = false, cachedRate = { fx?.cachedLatestMicros(it) },
                 dayRate = { currency, day -> fx?.cachedClose(currency, day.toString())?.rateMicros },
             )
-        }.onFailure { android.util.Log.w("Wallet", "Series split not saved", it) }
+        }
     }
 
     override fun createTag(name: String): String? = tagRepository?.create(name)?.id

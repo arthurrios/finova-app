@@ -8,6 +8,7 @@ import com.arthurrios.finova.domain.series.SeriesDeleteOption
 import com.arthurrios.finova.domain.series.SeriesRules
 import com.arthurrios.finova.domain.series.TransactionDraft
 import com.arthurrios.finova.ui.addtransaction.SplitAmounts
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -80,6 +81,44 @@ class NewIncomeSplitTest {
         assertEquals(37 * 300_000L, wallets.balance(nubank.uuid))
         assertEquals("each income counts once, whole; its part moves money to the wallet",
             37 * 1_000_000L - 37 * 300_000L, store.mainBalance())
+    }
+
+    /** A part bigger than the income: no month gets parts, and the app shows "split saved for no other month". */
+    @Test fun aSplitTooBigForTheIncomeWritesNothingAndTellsTheUser() = runBlocking {
+        val nubank = wallets.createWallet("Nubank", "BRL", 0)
+        val parentId = addRecurring(1_000_000)
+        val reports = mutableListOf<Unit>()
+        val collector = launch(kotlinx.coroutines.Dispatchers.Unconfined) {
+            com.arthurrios.finova.ui.wallets.SeriesSplitFailures.failed.collect { reports += it }
+        }
+        var logged: Throwable? = null
+
+        // What DashboardViewModel.saveSeriesSplit does.
+        val saved = com.arthurrios.finova.ui.wallets.SeriesSplitFailures.saveOrReport(log = { logged = it }) {
+            wallets.applySplitToSeries(parentId, listOf(IncomeSplitPart(nubank.uuid, 2_000_000)), futureOnly = false, cachedRate = { null })
+        }
+        collector.cancel()
+
+        assertEquals(false, saved)
+        assertTrue("the failure is logged", logged != null)
+        assertEquals("the user is told once", 1, reports.size)
+        assertTrue("no month got a part", incomeMonths(parentId).all { wallets.splitEntries(it.id).isEmpty() })
+        assertEquals(0L, wallets.balance(nubank.uuid))
+    }
+
+    @Test fun aSplitThatFitsIsSavedWithoutAMessage() = runBlocking {
+        val nubank = wallets.createWallet("Nubank", "BRL", 0)
+        val parentId = addRecurring(1_000_000)
+        val reports = mutableListOf<Unit>()
+        val collector = launch(kotlinx.coroutines.Dispatchers.Unconfined) {
+            com.arthurrios.finova.ui.wallets.SeriesSplitFailures.failed.collect { reports += it }
+        }
+        val saved = com.arthurrios.finova.ui.wallets.SeriesSplitFailures.saveOrReport {
+            wallets.applySplitToSeries(parentId, listOf(IncomeSplitPart(nubank.uuid, 300_000)), futureOnly = false, cachedRate = { null })
+        }
+        collector.cancel()
+        assertEquals(true, saved)
+        assertEquals(0, reports.size)
     }
 
     @Test fun deletingThisAndLaterTakesThoseMonthsParts() = runBlocking {
