@@ -227,6 +227,66 @@ final class PastMonthBudgetEditTests: XCTestCase {
         XCTAssertEqual(budget(current), 400_000)
     }
 
+    // MARK: - Months saved before links existed
+
+    @discardableResult
+    private func addIncome(_ amount: Int, month anchor: Int, title: String) throws -> Int {
+        try txRepo.insertTransaction(incomeModel(amount, month: anchor, title: title))
+        return try XCTUnwrap(db.fetchSingleInt("SELECT id FROM Transactions WHERE title = ?;", textBinding: title))
+    }
+
+    private func incomeModel(_ amount: Int, month anchor: Int, title: String, id: Int? = nil) -> TransactionModel {
+        TransactionModel(
+            id: id, title: title, category: TransactionCategory.salary.key, amount: amount, type: "income",
+            dateTimestamp: Int(Date.fromMonthAnchor(anchor).addingTimeInterval(9 * 86_400).timeIntervalSince1970),
+            budgetMonthDate: anchor, creditCardId: nil, foreign: nil)
+    }
+
+    func testAnOlderMonthSavedFromIncomeFollowsEditsMovesAndDeletesWithNoNewSave() throws {
+        let past = month(-1)
+        let id = try addIncome(500_000, month: past, title: "salary")
+        try addIncome(300_000, month: month(-2), title: "older")
+        try budgetRepo.insert(budget: BudgetModel(monthDate: past, amount: 500_000))
+        try budgetRepo.insert(budget: BudgetModel(monthDate: month(-2), amount: 700_000))
+        service.recomputeIfEnabled()  // the dashboard does this at launch
+        XCTAssertEqual(service.settings.linkedMonths, [past], "only the budget that equals its income")
+        XCTAssertEqual(budget(past), 500_000)
+        service.start()
+
+        try txRepo.updateTransactionDirectly(incomeModel(650_000, month: past, title: "salary", id: id))
+        XCTAssertEqual(budget(past), 650_000, "edited")
+        let extra = try addIncome(50_000, month: past, title: "extra")
+        XCTAssertEqual(budget(past), 700_000, "added")
+        try txRepo.updateTransactionDirectly(incomeModel(50_000, month: current, title: "extra", id: extra))
+        XCTAssertEqual(budget(past), 650_000, "moved to another month")
+        try addIncome(10_000, month: past, title: "third")
+        try txRepo.deleteBatch(ids: [id])
+        XCTAssertEqual(budget(past), 10_000, "deleted")
+        XCTAssertEqual(budget(month(-2)), 700_000, "a typed budget is never touched")
+    }
+
+    func testTurningTheSwitchOffLeavesFixedBudgets() throws {
+        try addIncome(500_000, month: current, title: "salary")
+        service.enable(percent: 100, includePastMonths: false)
+        service.disable()
+        try addIncome(100_000, month: current, title: "more")
+        service.recomputeIfEnabled()
+        XCTAssertEqual(budget(current), 500_000)
+    }
+
+    func testAnAmountTypedOnAnotherDeviceIsNotWrittenOver() throws {
+        let past = month(-1)
+        try addIncome(500_000, month: past, title: "salary")
+        service.link(month: past)
+        // What an inbound sync does: the row changes, this device's settings do not.
+        try budgetRepo.update(budget: BudgetModel(monthDate: past, amount: 900_000))
+        service.recomputeIfEnabled()
+        XCTAssertEqual(budget(past), 900_000)
+        try addIncome(100_000, month: past, title: "more")
+        service.recomputeIfEnabled()
+        XCTAssertEqual(budget(past), 900_000)
+    }
+
     // MARK: - After the correction
 
     func testCorrectingAPastMonthMovesTheRunningTotalAndSyncs() throws {

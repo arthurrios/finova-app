@@ -17,6 +17,10 @@
 //  - Turning it off leaves the rows as they are (they become fixed budgets).
 //  - One month can follow on its own, with the switch off or before its start month (Arthur,
 //    2026-12-26): saving a month with "Use income" links it to 100% of its income.
+//  - Months saved from income before links existed are linked once, without a new save: their
+//    budget equals their income to the cent (`linkMonthsSavedFromIncome`).
+//  - A linked month whose budget was changed elsewhere (typed on another device, a restore) is
+//    unlinked, never written over.
 //
 
 import Foundation
@@ -73,7 +77,30 @@ final class BudgetFollowsIncomeService {
     /// Linked months are kept per space: a month linked in a group must not write over the same
     /// month of the personal space, or the other way round.
     private var linkedKey: String {
-        key("linked") + (transactionRepo.scope.groupId.map { ".\($0)" } ?? "")
+        spaceKey("linked")
+    }
+
+    private func spaceKey(_ name: String) -> String {
+        key(name) + (transactionRepo.scope.groupId.map { ".\($0)" } ?? "")
+    }
+
+    /// The budget each linked month had after the last recompute, by month anchor.
+    private var linkedAmounts: [Int: Int] {
+        get {
+            let stored = defaults.dictionary(forKey: spaceKey("linkedAmounts")) as? [String: Int] ?? [:]
+            return stored.reduce(into: [:]) { out, entry in Int(entry.key).map { out[$0] = entry.value } }
+        }
+        set {
+            defaults.set(
+                Dictionary(uniqueKeysWithValues: newValue.map { (String($0.key), $0.value) }),
+                forKey: spaceKey("linkedAmounts"))
+        }
+    }
+
+    /// Whether this space's older months were already looked at (`linkMonthsSavedFromIncome`).
+    private var didLinkOlderMonths: Bool {
+        get { defaults.bool(forKey: spaceKey("didLinkOlderMonths")) }
+        set { defaults.set(newValue, forKey: spaceKey("didLinkOlderMonths")) }
     }
 
     var settings: Settings {
@@ -141,6 +168,7 @@ final class BudgetFollowsIncomeService {
         // The switch, with its percent, takes over the months it covers.
         s.linkedMonths = s.linkedMonths.filter { !s.switchCovers($0) }
         settings = s
+        didLinkOlderMonths = true
         recomputeIfEnabled(today: today)
     }
 
@@ -149,6 +177,8 @@ final class BudgetFollowsIncomeService {
         var s = settings
         s.isEnabled = false
         settings = s
+        // The rows it leaves equal their income, but the user just asked for fixed budgets.
+        didLinkOlderMonths = true
     }
 
     func setPercent(_ percent: Int) {
@@ -172,6 +202,7 @@ final class BudgetFollowsIncomeService {
         s.linkedMonths.insert(month)
         s.optedOutMonths.remove(month)
         settings = s
+        linkedAmounts[month] = nil  // the user asked for income: nothing older to protect
         recomputeIfEnabled()
     }
 
@@ -211,8 +242,8 @@ final class BudgetFollowsIncomeService {
     /// Brings every following month's budget in line with its income. Returns the months changed.
     @discardableResult
     func recomputeIfEnabled(today: Date = Date()) -> [Int] {
-        let s = settings
-        guard s.isEnabled || !s.linkedMonths.isEmpty else { return [] }
+        var s = settings
+        guard s.isEnabled || !s.linkedMonths.isEmpty || !didLinkOlderMonths else { return [] }
         lock.lock()
         defer { lock.unlock() }
         guard !isRecomputing else { return [] }
@@ -226,10 +257,15 @@ final class BudgetFollowsIncomeService {
         lastIncomeByMonth = WalletService.netAvailable(inflow: Self.incomeByMonth(income), outflow: outflow)
         let existing = Dictionary(
             budgetRepo.fetchBudgets().map { ($0.monthDate, $0.amount) }, uniquingKeysWith: { a, _ in a })
+        linkMonthsSavedFromIncome(&s, existing: existing, income: lastIncomeByMonth)
+        unlinkMonthsChangedElsewhere(&s, existing: existing, income: lastIncomeByMonth)
         let targets = Self.targets(
             income: income, settings: s, existing: existing, currentMonth: today.monthAnchor,
             outflowsByMonth: outflow)
-        guard !targets.isEmpty else { return [] }
+        guard !targets.isEmpty else {
+            rememberLinkedAmounts(s, budgets: existing)
+            return []
+        }
 
         do {
             try budgetRepo.setBudgetAmounts(targets)
@@ -237,11 +273,51 @@ final class BudgetFollowsIncomeService {
             logError("[BudgetFollowsIncome] Could not write budgets: \(error)")
             return []
         }
+        rememberLinkedAmounts(s, budgets: existing.merging(targets) { _, new in new })
         // Balance warnings read budgets; re-check them with the new values.
         DispatchQueue.global(qos: .utility).async {
             BalanceMonitorManager.shared.forceTriggerBalanceMonitoring()
         }
         return targets.keys.sorted()
+    }
+
+    /// Once per space: links the months whose budget is their income to the cent. No amount changes
+    /// here. It waits until the space has budgets and income, so an empty first launch does not use
+    /// up the one time.
+    private func linkMonthsSavedFromIncome(_ s: inout Settings, existing: [Int: Int], income: [Int: Int]) {
+        guard !didLinkOlderMonths, !existing.isEmpty, !income.isEmpty else { return }
+        didLinkOlderMonths = true
+        let saved = Self.monthsSavedFromIncome(existing: existing, income: income, settings: s)
+        guard !saved.isEmpty else { return }
+        s.linkedMonths.formUnion(saved)
+        settings = s
+    }
+
+    static func monthsSavedFromIncome(existing: [Int: Int], income: [Int: Int], settings s: Settings) -> Set<Int> {
+        Set(existing.filter { month, amount in
+            amount > 0 && income[month] == amount && !s.switchCovers(month)
+                && !(s.isEnabled && s.optedOutMonths.contains(month))
+        }.keys)
+    }
+
+    /// A linked month that no longer holds what the last recompute left, nor its income, was set by
+    /// something else: that amount stays.
+    private func unlinkMonthsChangedElsewhere(_ s: inout Settings, existing: [Int: Int], income: [Int: Int]) {
+        let last = linkedAmounts
+        let changed = s.linkedMonths.filter { month in
+            guard let left = last[month] else { return false }
+            return existing[month] != left
+                && existing[month] != Self.budget(income: income[month] ?? 0, percent: s.percent(forMonth: month))
+        }
+        guard !changed.isEmpty else { return }
+        s.linkedMonths.subtract(changed)
+        if s.isEnabled { s.optedOutMonths.formUnion(changed) }
+        settings = s
+    }
+
+    private func rememberLinkedAmounts(_ s: Settings, budgets: [Int: Int]) {
+        let amounts = budgets.filter { s.linkedMonths.contains($0.key) }
+        if linkedAmounts != amounts { linkedAmounts = amounts }
     }
 
     // MARK: - Pure rules (unit tested in BudgetFollowsIncomeTests)
