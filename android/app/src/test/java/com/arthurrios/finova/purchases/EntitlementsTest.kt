@@ -148,34 +148,65 @@ class EntitlementsTest {
         assertFalse(e.isFounder)
     }
 
-    // ---- Family on Android (Arthur 2026-12-15: iPhone only; Android 2.0 sells Plus only) ----
+    // ---- Family on Android (on since 2026-12-26; selling it needs Remote Config too) ----
 
-    @Test fun familyIsOffOnAndroidAndRemoteConfigCannotTurnItOn() {
-        assertFalse(com.arthurrios.finova.domain.purchases.AndroidPlans.FAMILY_OFFERED)
-        val e = make()
-        runBlocking { e.refreshStore() }
-        e.applyRemote(Entitlements.Remote(familyOfferEnabled = true))
-        assertFalse(e.showsFamilyOffer)
+    private fun sub(product: String, token: String = "t") = StorePurchase(listOf(product), purchased = true, acknowledged = true, token = token)
+
+    private fun onSale(gateway: BillingGateway = FakeGateway(), created: Long? = newAccount) = make(gateway, created = created).also {
+        runBlocking { it.refreshStore() }
+        it.applyRemote(Entitlements.Remote(familyOfferEnabled = true))
     }
 
-    @Test fun aFamilyRequestOpensNoPaywallOnAndroid() {
+    @Test fun familyNeedsTheCodeSwitchAndRemoteConfig() {
+        assertTrue(com.arthurrios.finova.domain.purchases.AndroidPlans.FAMILY_OFFERED)
+        assertTrue(onSale().showsFamilyOffer)
+        assertFalse("Remote Config never answered", make().showsFamilyOffer)
+        val off = Entitlements(FakeGateway(), MapStore(), { "u1" }, { newAccount }, clock = { now }, familyOffered = false)
+        off.applyRemote(Entitlements.Remote(familyOfferEnabled = true))
+        assertFalse(off.showsFamilyOffer)
+    }
+
+    @Test fun createGroupOpensThePaywallForEveryoneWithoutFamily() {
+        val buyers = mapOf(
+            "free" to onSale(),
+            "Plus" to onSale(FakeGateway(listOf(sub(PlayProducts.PLUS)))),
+            "lifetime" to onSale(FakeGateway(listOf(sub(PlayProducts.PLUS_LIFETIME)))),
+            "Founder" to onSale(created = install17),
+        )
+        for ((who, e) in buyers) {
+            assertFalse(who, e.canOwnGroup)
+            assertTrue(who, e.showPaywall(PaidFeature.FAMILY_GROUP))
+            assertEquals(who, PaidFeature.FAMILY_GROUP, e.paywallRequest.value)
+        }
+    }
+
+    @Test fun aFamilyBuyerOwnsAGroupEvenWhenTheOfferIsHidden() {
+        val e = make(FakeGateway(listOf(sub(PlayProducts.FAMILY))))
+        runBlocking { e.refreshStore() }
+        assertFalse(e.showsFamilyOffer)
+        assertTrue(e.canOwnGroup)
+        assertTrue(e.requirePlus(PaidFeature.FAMILY_GROUP, e.canOwnGroup))
+    }
+
+    @Test fun aHiddenFamilyOfferTellsTheCallerInsteadOfOpeningNothing() {
         val e = make()
         runBlocking { e.refreshStore() }
-        assertFalse(e.requirePlus(PaidFeature.FAMILY_GROUP, e.canOwnGroup))
-        e.showPaywall(PaidFeature.FAMILY_GROUP)
-        assertNull("no Family upsell on Android", e.paywallRequest.value)
+        assertFalse("the Create button must show its message", e.showPaywall(PaidFeature.FAMILY_GROUP))
+        assertNull(e.paywallRequest.value)
         // Plus features still open the Plus paywall.
-        assertFalse(e.requirePlus(PaidFeature.CLOUD_SYNC, e.canSync))
+        assertTrue(e.showPaywall(PaidFeature.CLOUD_SYNC))
         assertEquals(PaidFeature.CLOUD_SYNC, e.paywallRequest.value)
     }
 
-    @Test fun theSwitchBringsFamilyBack() {
-        val e = Entitlements(FakeGateway(), MapStore(), { "u1" }, { newAccount }, clock = { now }, familyOffered = true)
+    @Test fun whenFamilyEndsOnlyOwningANewGroupStops() {
+        val gateway = FakeGateway(listOf(sub(PlayProducts.FAMILY), sub(PlayProducts.PLUS_LIFETIME)))
+        val e = make(gateway)
         runBlocking { e.refreshStore() }
-        e.applyRemote(Entitlements.Remote(familyOfferEnabled = true))
-        assertTrue(e.showsFamilyOffer)
-        e.requirePlus(PaidFeature.FAMILY_GROUP, e.canOwnGroup)
-        assertEquals(PaidFeature.FAMILY_GROUP, e.paywallRequest.value)
+        assertTrue(e.canOwnGroup)
+        gateway.purchases = listOf(sub(PlayProducts.PLUS_LIFETIME))
+        runBlocking { e.refreshStore() }
+        assertFalse(e.canOwnGroup)
+        assertEquals("lifetime Plus counts again", PlanTier.PLUS, e.tier)
     }
 
     // ---- Gift list (docs/gift-list.md) ----
@@ -202,6 +233,20 @@ class EntitlementsTest {
         answer = com.arthurrios.finova.data.purchases.GiftFetchResult.None
         runBlocking { e.refreshGift() }
         assertFalse(e.hasPlus); assertFalse(e.planFromGift)
+    }
+
+    @Test fun aFamilyGiftOwnsAGroupUntilItIsRemoved() {
+        var answer: com.arthurrios.finova.data.purchases.GiftFetchResult =
+            com.arthurrios.finova.data.purchases.GiftList.interpret(200, """{"fields": {"tier": {"stringValue": "family"}}}""", now)
+        // Someone who also pays for Plus: the gift is higher.
+        val e = gifted(MapStore(), FakeGateway(listOf(sub(PlayProducts.PLUS)))) { answer }
+        runBlocking { e.refreshStore(); e.refreshGift() }
+        assertEquals(PlanTier.FAMILY_OWNER, e.tier)
+        assertTrue(e.canOwnGroup); assertTrue(e.planFromGift)
+        answer = com.arthurrios.finova.data.purchases.GiftFetchResult.None
+        runBlocking { e.refreshGift() }
+        assertFalse(e.canOwnGroup)
+        assertEquals(PlanTier.PLUS, e.tier)
     }
 
     @Test fun aRememberedGiftEndsAfterTheOfflineLimit() {

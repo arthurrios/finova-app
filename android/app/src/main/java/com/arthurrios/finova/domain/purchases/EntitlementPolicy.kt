@@ -62,27 +62,27 @@ data class StorePurchase(
 data class CachedTier(val tier: PlanTier, val expiresAtMillis: Long?)
 
 /**
- * THE switch for Family on Android. Off in 2.0 (Arthur, 2026-12-15: Family on iPhone only, Android
- * 2.0 sells Plus only). Off: no Family product on the paywall, no Family upsell, and Remote Config
- * `family_offer_enabled` cannot turn it on. The Play product `nituva_family` stays active.
- * To bring Family back, set this to true (the paywall then still needs a Family tab: never built).
+ * THE code switch for Family on Android. On since 2026-12-26 (Arthur): Android groups live in Google
+ * Drive, a Family gift owns a group, and the paywall has a Family choice. Selling it also needs Remote
+ * Config `family_offer_enabled` (shared with iOS). Off: no Family on the paywall whatever Remote
+ * Config says, and a Family gift gives Plus.
  */
 object AndroidPlans {
-    const val FAMILY_OFFERED = false
+    const val FAMILY_OFFERED = true
 }
 
 object PlayProducts {
     const val PLUS = "nituva_plus"
     const val PLUS_LIFETIME = "nituva_plus_lifetime"
-    /** Created in Play Console, not offered in 2.0 (Decision 10: Family on iPhone only). */
     const val FAMILY = "nituva_family"
     const val BASE_MONTHLY = "monthly"
     const val BASE_YEARLY = "yearly"
 
     const val PRIVACY_URL = "https://nituva.com/privacy"
     const val TERMS_URL = "https://play.google.com/about/play-terms/"
-    fun manageUrl(packageName: String) =
-        "https://play.google.com/store/account/subscriptions?sku=$PLUS&package=$packageName"
+    /** Play's page of the subscription [tier] comes from. */
+    fun manageUrl(packageName: String, tier: PlanTier? = PlanTier.PLUS) =
+        "https://play.google.com/store/account/subscriptions?sku=${if (tier == PlanTier.FAMILY_OWNER) FAMILY else PLUS}&package=$packageName"
 }
 
 object EntitlementPolicy {
@@ -120,6 +120,16 @@ object EntitlementPolicy {
     fun toAcknowledge(purchases: List<StorePurchase>, verified: (StorePurchase) -> Boolean = { true }): List<String> =
         purchases.filter { it.purchased && !it.acknowledged && verified(it) && it.products.any { p -> tier(p) != null } }.map { it.token }
 
+    /**
+     * The purchase token that buying [productId] must replace, or null for a plain purchase. Family
+     * takes the place of a Plus SUBSCRIPTION, so nobody pays for two plans. Lifetime Plus is a one-time
+     * product: nothing to replace, it stays and counts again when Family ends. A gift or a Founder
+     * has no Play purchase, so there is nothing to replace either.
+     */
+    fun tokenToReplace(productId: String, purchases: List<StorePurchase>): String? =
+        if (productId != PlayProducts.FAMILY) null
+        else purchases.firstOrNull { it.purchased && PlayProducts.PLUS in it.products }?.token
+
     /** The tier when the store has not answered yet: the fresh cache, else FREE. null = nothing known. */
     fun effectiveTier(store: PlanTier?, cache: CachedTier?, nowMillis: Long): PlanTier? {
         if (store != null) return store
@@ -156,7 +166,7 @@ object EntitlementPolicy {
     /** Ongoing sync. Also on while another device's "plus until" record is valid. Restore is never gated. */
     fun canSync(s: State): Boolean = hasPlus(s) || (s.syncSpacePlusUntilMillis?.let { s.nowMillis < it } ?: false)
 
-    /** Only the buyer of Family (not Founders, not the kill switch). */
+    /** Only the buyer of Family or a Family gift (not Founders, not the kill switch). */
     fun canOwnGroup(s: State): Boolean = s.tier == PlanTier.FAMILY_OWNER
 
     fun canCreateWallet(s: State, existing: Int): Boolean = hasPlus(s) || existing < s.limits.extraWallets

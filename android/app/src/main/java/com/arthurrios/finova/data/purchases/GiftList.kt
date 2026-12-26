@@ -6,7 +6,7 @@ import com.arthurrios.finova.domain.purchases.PlanTier
 /**
  * Subscriptions (2.0): Arthur's gift list. Firestore `gifts/<lowercased sign-in email>` (or
  * `gifts/<Firebase uid>`, for Apple "Hide My Email" and email+password accounts) gives a
- * person Plus (or Family on iPhone) with no purchase. Fields: tier ("plus" | "family"), until
+ * person Plus or Family with no purchase. Fields: tier ("plus" | "family"), until
  * (timestamp, optional = no end), note (optional, never read). Read through the Firestore REST
  * address with the user's Firebase ID token, so no Firestore SDK is needed. firestore.rules lets
  * a signed-in user read only the doc of their own uid or their own verified email. See docs/gift-list.md.
@@ -57,8 +57,8 @@ object GiftList {
 
     /**
      * A Firestore REST document → Gift. null for an unknown tier, a broken date or a gift that has
-     * already ended. Family is not sold on Android ([AndroidPlans.FAMILY_OFFERED] off), so a "family"
-     * gift gives Plus here.
+     * already ended. A gifted Family may own a group, like a buyer; with the code switch
+     * [AndroidPlans.FAMILY_OFFERED] off it gives Plus.
      */
     fun parse(body: String, checkedAtMillis: Long, familyOffered: Boolean = AndroidPlans.FAMILY_OFFERED): Gift? {
         if (!body.contains("\"fields\"")) return null

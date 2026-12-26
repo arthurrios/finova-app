@@ -177,7 +177,11 @@ fun CreateGroupScreen(onBack: () -> Unit, onCreated: (String) -> Unit) {
         currency = currency, currencyMenu = currencyMenu, onCurrencyMenu = { currencyMenu = it }, onCurrency = { currency = it; currencyMenu = false },
         canOwn = canOwn, busy = busy.value, onBack = onBack,
         onCreate = {
-            if (!canOwn) { entitlements.showPaywall(PaidFeature.FAMILY_GROUP); return@CreateGroupContent }
+            if (!canOwn) {
+                // Never a dead button: with Family not on sale, say so.
+                if (!entitlements.showPaywall(PaidFeature.FAMILY_GROUP)) message.value = familyNotOnSaleMessage()
+                return@CreateGroupContent
+            }
             val account = groups.account() ?: return@CreateGroupContent
             val trimmed = CreateGroupRules.trimmed(name)
             work.run {
@@ -226,7 +230,8 @@ fun CreateGroupContent(
         Spacer(Modifier.size(Spacing.S2))
         Button(
             onClick = onCreate,
-            enabled = !busy && CreateGroupRules.isValid(name, canOwn = true),
+            // Without Family the button opens the paywall, so it needs no name.
+            enabled = !busy && (!canOwn || CreateGroupRules.isValid(name, canOwn = true)),
             colors = ButtonDefaults.buttonColors(containerColor = FinovaColors.MainMagenta),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.budgetGroups_create_button)) }

@@ -32,11 +32,11 @@ class GiftListTest {
         assertEquals(Gift(PlanTier.PLUS, null, now), g)
     }
 
-    @Test fun familyGivesPlusOnAndroid() {
+    @Test fun familyOwnsAGroupLikeOnIphone() {
         val body = doc(""""tier": { "stringValue": " Family " }""")
-        assertEquals(PlanTier.PLUS, GiftList.parse(body, now)?.tier)
-        // The one switch brings Family back.
-        assertEquals(PlanTier.FAMILY_OWNER, GiftList.parse(body, now, familyOffered = true)?.tier)
+        assertEquals(PlanTier.FAMILY_OWNER, GiftList.parse(body, now)?.tier)
+        // With the code switch off it falls back to Plus.
+        assertEquals(PlanTier.PLUS, GiftList.parse(body, now, familyOffered = false)?.tier)
     }
 
     @Test fun untilWithAndWithoutFraction() {
