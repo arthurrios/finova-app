@@ -239,6 +239,25 @@ final class BudgetsView: UIView {
     /// still sees what Add will save, in the same place a typed amount sits.
     private(set) var isFollowingIncome = false
 
+    /// A closed month is corrected by hand, so its amount is typed even with the switch on (Arthur,
+    /// 2026-12-26). The view controller keeps a typed month fixed, so the switch never writes over it.
+    private var locksAmount: Bool { isFollowingIncome && !isPastMonthPicked }
+
+    private var isPastMonthPicked: Bool {
+        dateInput.textField.text
+            .flatMap { DateFormatter.monthYearFormatter.date(from: $0) }
+            .map { DateUtils.isPastMonth(date: $0) } ?? false
+    }
+
+    /// Locks or unlocks the amount for the picked month.
+    private func refreshAmountLock() {
+        guard budgetValueInput.isReadOnly != locksAmount else { return }
+        // The field held income × percent (locked) or a typed amount: neither carries over.
+        budgetValueInput.textField.text = ""
+        budgetValueInput.setError(false)
+        budgetValueInput.setReadOnly(locksAmount)
+    }
+
     /// Income × percent for the month typed in the form, from the view controller.
     var followIncomeAmount: ((String) -> Int)?
     private var followIncomeCents = 0
@@ -259,13 +278,7 @@ final class BudgetsView: UIView {
 
     /// Shows the switch state and percent. Called by the view controller.
     func setFollowIncome(enabled: Bool, percent: Int) {
-        if isFollowingIncome != enabled {
-            isFollowingIncome = enabled
-            // The field held income × percent (on) or a typed amount (off): neither carries over.
-            budgetValueInput.textField.text = ""
-            budgetValueInput.setError(false)
-            budgetValueInput.setReadOnly(enabled)
-        }
+        isFollowingIncome = enabled
         followIncomeSwitch.isOn = enabled
         followIncomePercentRowStackView.isHidden = !enabled
         followIncomeHintLabel.isHidden = !enabled
@@ -558,6 +571,8 @@ final class BudgetsView: UIView {
         suggestionButton.addTarget(self, action: #selector(didTapSuggestion), for: .touchUpInside)
         manageTagsButton.addTarget(self, action: #selector(didTapManageTags), for: .touchUpInside)
         refreshRepeatRow()
+        // The month wheel reports its pick this way.
+        dateInput.textField.addTarget(self, action: #selector(refreshSuggestion), for: .editingChanged)
         followIncomeSwitch.addTarget(self, action: #selector(followIncomeSwitchChanged), for: .valueChanged)
         
         setupConstraints()
@@ -722,8 +737,13 @@ final class BudgetsView: UIView {
         refreshSuggestion()
     }
 
-    private func refreshSuggestion() {
-        guard !isFollowingIncome else {
+    @objc private func refreshSuggestion() {
+        refreshAmountLock()
+        // A typed past month is saved alone: with the switch on, a range would also fix later months.
+        let typesPastMonth = isFollowingIncome && !locksAmount
+        if typesPastMonth { repeatChoice = .thisMonthOnly }
+        repeatRowStackView.isHidden = typesPastMonth
+        guard !locksAmount else {
             refreshFollowIncomeAmount()
             refreshRepeatRow()
             return
@@ -765,8 +785,8 @@ final class BudgetsView: UIView {
     /// For tests: types a month and an amount as the user would.
     func fillForm(monthYearDate: String, cents: Int?) {
         dateInput.textField.text = monthYearDate
-        if let cents { budgetValueInput.setCentsValue(cents) }
         refreshSuggestion()
+        if let cents { budgetValueInput.setCentsValue(cents) }
     }
 
     /// For tests: the Add button.
@@ -794,7 +814,7 @@ final class BudgetsView: UIView {
     
     @objc
     private func didTapAddBudgetButton() {
-        if isFollowingIncome {
+        if locksAmount {
             guard dateInput.textField.hasText, let date = dateInput.textField.text else {
                 dateInput.setError(true)
                 return

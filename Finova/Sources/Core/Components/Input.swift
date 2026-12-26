@@ -383,6 +383,7 @@ class Input: UIView {
       picker.delegate = self
       datePicker = nil
       textField.inputView = picker
+      textField.addTarget(self, action: #selector(showTypedMonthOnWheel), for: .editingDidBegin)
       textField.addTarget(self, action: #selector(commitMonthYear), for: .editingDidEnd)
     case .fullDate:
       let picker = UIDatePicker()
@@ -454,14 +455,15 @@ class Input: UIView {
 
   private let calendar = Calendar.current
   private let currentYear = Calendar.current.component(.year, from: Date())
-  private let currentMonth = Calendar.current.component(.month, from: Date())
 
   private lazy var allMonths: [String] = {
     DateFormatter().monthSymbols ?? []
   }()
 
+  /// Past years are here too, so a closed month's budget can be corrected (Arthur, 2026-12-26). As
+  /// far back as the budget history reads.
   private lazy var years: [Int] = {
-    let range = currentYear...currentYear + 5
+    let range = (currentYear - BudgetHistory.maximumWindowMonths / 12)...(currentYear + 5)
     return Array(range)
   }()
 
@@ -560,11 +562,18 @@ class Input: UIView {
   }
   private var selectedYear = Calendar.current.component(.year, from: Date())
 
-  private func monthOptionsCount() -> Int {
-    if selectedYear == currentYear {
-      return allMonths.count - (currentMonth - 1)
-    } else {
-      return allMonths.count
+  /// Opens the wheel on the month in the field, or on this month when the field is empty. Closing
+  /// the wheel writes the row it stands on, so without this a look at a filled-in past month would
+  /// change it to another one.
+  @objc private func showTypedMonthOnWheel() {
+    guard let picker = textField.inputView as? UIPickerView else { return }
+    let shown = textField.text.flatMap { DateFormatter.monthYearFormatter.date(from: $0) } ?? Date()
+    selectedMonth = calendar.component(.month, from: shown)
+    selectedYear = calendar.component(.year, from: shown)
+    picker.reloadAllComponents()
+    picker.selectRow(selectedMonth - 1, inComponent: 0, animated: false)
+    if let yearRow = years.firstIndex(of: selectedYear) {
+      picker.selectRow(yearRow, inComponent: 1, animated: false)
     }
   }
 
@@ -574,9 +583,8 @@ class Input: UIView {
     else { return }
     let monthRow = picker.selectedRow(inComponent: 0)
     let yearRow = picker.selectedRow(inComponent: 1)
-    let month = (selectedYear == currentYear) ? (currentMonth + monthRow) : (monthRow + 1)
     let year = years[yearRow]
-    dateValue = calendar.date(from: DateComponents(year: year, month: month))
+    dateValue = calendar.date(from: DateComponents(year: year, month: monthRow + 1))
     if let date = dateValue {
       textField.text = DateFormatter.monthYearFormatter.string(from: date)
       textField.sendActions(for: .editingChanged)
@@ -826,7 +834,7 @@ extension Input: UIPickerViewDataSource, UIPickerViewDelegate {
 
     switch component {
     case 0:
-      return monthOptionsCount()
+      return allMonths.count
     case 1:
       return years.count
     default:
@@ -847,8 +855,7 @@ extension Input: UIPickerViewDataSource, UIPickerViewDelegate {
 
     switch component {
     case 0:
-      let index = (selectedYear == currentYear) ? (currentMonth - 1 + row) : row
-      return allMonths[index]
+      return allMonths[row]
     case 1:
       return String(years[row])
     default:
@@ -881,16 +888,8 @@ extension Input: UIPickerViewDataSource, UIPickerViewDelegate {
     switch component {
     case 1:
       selectedYear = years[row]
-      if selectedYear == currentYear && selectedMonth < currentMonth {
-        selectedMonth = currentMonth
-      }
-      pickerView.reloadComponent(0)
-
     case 0:
-      selectedMonth =
-        (selectedYear == currentYear)
-        ? (currentMonth + row)
-        : (row + 1)
+      selectedMonth = row + 1
     default:
       break
     }
@@ -901,7 +900,7 @@ extension Input: UIPickerViewDataSource, UIPickerViewDelegate {
     dateValue = Calendar.current.date(from: comps)
 
     if let date = dateValue {
-      textField.text = DateFormatter.monthFormatter.string(from: date)
+      textField.text = DateFormatter.monthYearFormatter.string(from: date)
     }
   }
 }
