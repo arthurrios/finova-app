@@ -156,7 +156,7 @@ Why these lines:
 **Upgrade paths**
 - Plus → Family: same Apple subscription group, Family = level 1, so the upgrade is instant with a
   prorated refund [13]. Play: replace `nituva_plus` with `nituva_family` using a subscription
-  replacement (proration) mode, e.g. charge the prorated price now (see 5b).
+  replacement mode (see 5b).
 - Plus lifetime owner → Family: buys the Family subscription; lifetime stays and returns when
   Family ends.
 
@@ -179,6 +179,8 @@ Why these lines:
   **app data folder**, and Google's docs say files there **cannot be shared** with other users
   (error `notSupportedForAppDataFolderFiles`) [35]. A group would need a normal shared Drive
   folder (a different scope and Google review), and an iPhone member on iCloud could not see it.
+- **Update 2026-12-26: Family is on Android too** (Arthur reversed option A on 2026-12-17). Android groups
+  live only in Google Drive. The rest of this section is history.
 - **If Android groups slip** — **Decided: A** (Arthur, 2026-12-10). Options were:
   - A. **Ship Family in 2.0 on iPhone only.** Play shows no Family product; Android users can
     still buy Plus. Add Android to Family later. (it keeps Arthur's 2.0 date and
@@ -340,9 +342,15 @@ purchases.
 ### 5b. Android — Google Play Billing
 - Products: subscription `nituva_plus` with base plans `monthly`, `yearly` (+ free-trial offer on
   yearly); one-time product `nituva_plus_lifetime`; subscription `nituva_family` with base plans
-  `monthly`, `yearly` (+ free-trial offer on yearly). Plus → Family uses a subscription
-  replacement mode with proration. If Android groups slip (2b option A), `nituva_family` is
-  created but **not offered** in the app until groups work on Android.
+  `monthly`, `yearly` (+ free-trial offer on yearly). The app sells both since
+  2026-12-26; Family also needs Remote Config `family_offer_enabled`.
+- Plus → Family is a subscription replacement with `CHARGE_FULL_PRICE`: Plus ends at once, the Family
+  price is charged at once, and the unused Plus time is added to Family. Google suggests
+  `CHARGE_PRORATED_PRICE` for a higher tier, but only allows it when the price per unit of time goes up.
+  The app cannot see if the old plan is monthly or yearly, and Plus monthly → Family yearly is almost
+  the same price per month, so that mode could fail in some countries [28]. No second free trial.
+- Lifetime Plus, Founders and gifts have no subscription to replace: a normal Family purchase.
+- Family ends: no new group can be made. Groups that exist stay, sync and keep their data (same on iOS).
 - `EntitlementRepository`: `BillingClient` + `queryPurchasesAsync` on start and in
   `onPurchasesUpdated`; **acknowledge** every purchase within 3 days or Google refunds it.
 - No server means no Real-time Developer Notifications. Google's guide says to call
@@ -499,7 +507,8 @@ Full research, fees, tax, link-out rules by country, entitlement tools and priva
 8. Founders and Family (2b, A): Founders pay the normal Family price.
 9. Apple Family Sharing (2b, A): off for Plus and Plus lifetime, on for Family.
 10. If Android groups slip (2b, A): Family ships on iPhone only in 2.0; Android shows no Family
-    product (`nituva_family` created in Play Console but not offered).
+    product (`nituva_family` created in Play Console but not offered). **Reversed 2026-12-17: Family is
+    on Android too.**
 11. Family prices: R$ 14,90/mês, R$ 119,90/ano with a 7-day trial on yearly; US$ 7.99 / US$ 59.99 (raised 2026-12-15);
     no lifetime.
 

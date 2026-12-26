@@ -49,8 +49,8 @@ Prices and decisions: `docs/subscription-plan.md`.
    - Offer on `yearly`: id `yearly-trial`, eligibility "New customer acquisition — never had this
      subscription", phase "Free trial 7 days". Keep "one free trial per app" on.
 3. Create subscription `nituva_family` ("Nituva Família") with base plans `monthly` R$ 14,90 /
-   US$ 7.99 and `yearly` R$ 119,90 / US$ 59.99 (+ 7-day trial offer). **Do not** activate it for
-   2.0 (Decision 10: Family is iPhone-only in 2.0). The app does not show it.
+   US$ 7.99 and `yearly` R$ 119,90 / US$ 59.99 (+ 7-day trial offer). Active. The app
+   sells it when Remote Config `family_offer_enabled` is `true` (Decision 10 was reversed 2026-12-17).
 4. Monetize → Products → **In-app products** → `nituva_plus_lifetime` ("Nituva Plus Lifetime"),
    R$ 199,90 / US$ 79.99, active.
 5. Monetize → Monetization setup → **Licensing**: copy the base64 public key. Put it in
@@ -66,7 +66,7 @@ Prices and decisions: `docs/subscription-plan.md`.
 | `founder_cutoff` | String | **the 2.0 release date**, e.g. `2027-01-20` | accounts made before it are Founders (Plus forever) |
 | `paywall_enabled` | Boolean | `true` | `false` = kill switch: everybody gets Plus (use if purchases break) |
 | `founder_uids` | String | empty | comma list of UIDs that are Founders by hand (support cases) |
-| `family_offer_enabled` | Boolean | `false` | shows the Family tab on the iOS paywall. Turn on only when family groups ship |
+| `family_offer_enabled` | Boolean | `false` | shows the Family tab on the paywall of BOTH apps (Android from the build after versionCode 26). Turn on only when family groups ship |
 | `free_extra_wallets` | Number | not used: the app does not read it (removed 2026-12-15) | free extra wallets. Plus only since 2026-12-15 |
 | `free_custom_categories` | Number | not used: the app does not read it (removed 2026-12-15) | free own categories. Plus only since 2026-12-15 |
 | `free_pdf_imports_per_month` | Number | not used: the app does not read it (removed 2026-12-15) | free PDF imports a month. Plus only since 2026-12-15 |

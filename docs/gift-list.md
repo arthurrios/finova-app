@@ -10,7 +10,8 @@ store. Code: iOS `Finova/Sources/Core/Purchases/GiftList.swift`, Android
 - One document per person. **Document ID = the person's sign-in email, all lower case**, or their
   **Account ID** (Firebase uid, exact case). The app reads both and uses the better gift.
 - Fields:
-  - `tier` (string): `plus` or `family`. On Android, `family` gives Plus (Family is iPhone only).
+  - `tier` (string): `plus` or `family`. `family` may own a group on iPhone and Android.
+    (Android builds up to versionCode 26 still give Plus for `family`.)
   - `until` (timestamp, optional): the gift ends at this moment. No field = no end.
   - `note` (string, optional): for Arthur only. The app never reads it.
   - `driveGroups` (boolean, optional, iPhone only): `true` = this person sees Google Drive family
@@ -18,7 +19,7 @@ store. Code: iOS `Finova/Sources/Core/Purchases/GiftList.swift`, Android
 - A doc needs `tier`, `driveGroups: true`, or both. A doc with only `driveGroups: true` gives NO
   plan: only the Drive groups switch.
 - The app reads the doc at launch, at sign-in and when it comes back to the screen.
-- A gift works like a paid plan: no ads, all Plus features. A Family gift on iPhone may own a group.
+- A gift works like a paid plan: no ads, all Plus features. A Family gift may own a group (iPhone and Android).
 - A person who also buys keeps the higher plan. Settings shows "Gift" ("Presente") when the gift is
   the higher one.
 - Offline, the app trusts the last answer for at most 14 days (or until `until`, if sooner).
@@ -95,7 +96,8 @@ Rules:
   they come from. A network error on one doc does not turn Drive groups off.
 - First launch: the app reads the doc a moment after it starts. A Drive invite link that opens the
   app before that check shows "Not available yet". Then open the link again.
-- Android has no family group screens: the field does nothing there.
+- Android shows Google Drive groups to everyone, so it does not read this field. An Android OWNER needs only
+  `tier` = `family`; an Android member needs nothing. An iPhone in the same group still needs the field.
 
 ### How to guide a tester
 
