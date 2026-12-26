@@ -484,6 +484,23 @@ final class WalletTests: XCTestCase {
     XCTAssertEqual(WalletService.netAvailable(inflow: [1: 5], outflow: [:]), [1: 5], "no wallets: no change")
   }
 
+  /// A wallet month saved with "Use income" keeps following it with the switch off.
+  func testALinkedWalletMonthFollowsLaterIncomeWithTheSwitchOff() throws {
+    let w = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    func income(_ minor: Int) throws {
+      try wallets.addEntry(walletUuid: w.uuid, kind: .income, amountMinor: minor, date: day(0, 5),
+                           title: "Salary", category: TransactionCategory.salary.key)
+    }
+    let store = WalletBudgetsStore(currency: "USD", service: wallets)
+    let viewModel = BudgetsViewModel(budgetRepo: store, followIncome: store)
+    try income(100_000)
+    try store.insert(budget: BudgetModel(monthDate: month(0), amount: 100_000))
+    viewModel.settle(months: [month(0)], pickedMonth: month(0), usesIncome: true)
+    try income(25_000)
+    XCTAssertFalse(store.settings.isEnabled)
+    XCTAssertEqual(wallets.budgetAmount(currency: "USD", month: month(0)), 125_000)
+  }
+
   func testUSDFollowsIncomeIsNetOfTransfersOut() throws {
     let w = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
     try wallets.addEntry(walletUuid: w.uuid, kind: .income, amountMinor: 100_000, date: day(0, 5),
