@@ -130,8 +130,22 @@ final class SyncController {
     private func makeCloud(_ place: SyncPlace, account: String) -> any SyncTransport {
         switch place {
         case .drive: return DriveSyncCloud(api: DriveRESTClient(), space: account, device: DBHelper.shared.syncDeviceId)
-        case .icloud: return CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared), account: account)
+        case .icloud:
+            #if DEMO
+            return DemoNoICloudCloud()
+            #else
+            return CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared), account: account)
+            #endif
         }
+    }
+
+    /// The real iCloud space, for the debug dumps. The Demo build has none.
+    private func realICloud(account: String) throws -> CloudKitSyncCloud {
+        #if DEMO
+        throw DemoNoICloud.error
+        #else
+        return CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared), account: account)
+        #endif
     }
 
     private func currentCloud(_ place: SyncPlace, account: String) -> any SyncTransport {
@@ -1372,11 +1386,16 @@ final class SyncController {
     }
 
     /// The account-delete side of one cloud. iCloud only when this device synced with it: a build
-    /// whose entitlements lack the sync container (Release before 2.0, Demo) crashes on
-    /// `CKContainer(identifier:)`.
+    /// whose entitlements lack the sync container crashes on `CKContainer(identifier:)`. The Demo
+    /// build has no container and gets `DemoNoICloudEraser`.
     private func spaceEraser(_ place: SyncPlace, account: String) -> CloudSpaceEraser {
         switch place {
-        case .icloud: return CloudKitSpaceEraser(account: account)
+        case .icloud:
+            #if DEMO
+            return DemoNoICloudEraser()
+            #else
+            return CloudKitSpaceEraser(account: account)
+            #endif
         case .drive:
             return DriveSpaceEraser(api: DriveRESTClient(), space: account,
                                     connected: { DriveRESTClient.connectedEmail != nil },
@@ -1985,7 +2004,7 @@ final class SyncController {
         let store = DatabaseSyncStore(db: .shared, account: account)
         let rows = dumpRows(store)
         var icloud = "unknown"
-        if let status = try? CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared), account: account).accountStatus() {
+        if let status = try? realICloud(account: account).accountStatus() {
             icloud = status == .available ? "available" : "not available (\(status.rawValue))"
         }
         let dump: [String: Any] = [
@@ -2028,7 +2047,7 @@ final class SyncController {
                 let token = DatabaseSyncStore(db: .shared, account: account, place: .drive).pullToken ?? "none"
                 return (true, "\(try drive.fileSummary())\nread up to: \(token)")
             }
-            let records = try CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: .shared), account: account).allRecords()
+            let records = try realICloud(account: account).allRecords()
             let rows = records.sorted { ($0.table, $0.id) < ($1.table, $1.id) }.map {
                 Self.json(table: $0.table, id: $0.id, row: SyncRowState(values: $0.values, clocks: $0.clocks))
             }

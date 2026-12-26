@@ -63,7 +63,11 @@ final class GroupSyncController {
         // Screenshot demo on a simulator with no iCloud (`-GroupsDemo`, never in Release).
         if GroupsDemo.isOn { return GroupsDemo.backend }
         #endif
+        #if DEMO
+        return DemoNoICloudGroupBackend()
+        #else
         return CloudKitGroupBackend()
+        #endif
     }()
     /// Drive groups' Google calls. Nil in the demo (no Google there).
     static let defaultDriveBackend: DriveGroupBackend? = {
@@ -186,7 +190,11 @@ final class GroupSyncController {
                                        seqStore: UserDefaultsDriveSeqStore(space: DriveGroupCloud.space(groupId: target.groupId),
                                                                            device: device))
             }
+            #if DEMO
+            return DemoNoICloudCloud()
+            #else
             return CloudKitSyncCloud(systemFields: SyncSystemFieldsCache(db: db), scope: target.scope, zoneID: target.zoneID)
+            #endif
         }
     }
 

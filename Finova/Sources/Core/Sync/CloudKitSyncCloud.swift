@@ -135,6 +135,9 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
     /// The iCloud account changed or signed out. Sync stops; local data stays (case C20).
     private(set) var accountChanged = false
 
+    #if DEMO
+    @available(*, unavailable, message: "The Demo build has no iCloud: see DemoNoICloud.swift")
+    #endif
     init(systemFields: SyncSystemFieldsCache, account: String) {
         zoneID = CKRecordZone.ID(zoneName: SyncCloudRecordFormat.zoneName(account: account))
         container = CKContainer(identifier: SyncCloudRecordFormat.containerId)
@@ -148,6 +151,9 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
     /// (owner name = the group owner). The same engine code runs; only a member never saves the
     /// zone (a shared zone can not be made by a participant). The per-account owner marker does not
     /// apply in a group (several accounts write the zone): `GroupGuardedCloud` hides it.
+    #if DEMO
+    @available(*, unavailable, message: "The Demo build has no iCloud: see DemoNoICloud.swift")
+    #endif
     init(systemFields: SyncSystemFieldsCache, scope: CKDatabase.Scope, zoneID: CKRecordZone.ID) {
         self.zoneID = zoneID
         container = CKContainer(identifier: SyncCloudRecordFormat.containerId)
