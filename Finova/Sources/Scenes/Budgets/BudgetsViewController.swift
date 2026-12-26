@@ -144,6 +144,8 @@ extension BudgetsViewController: BudgetsViewDelegate {
         // Family groups (layer 1): adding a budget needs "add budgets" (the repository checks
         // "edit" again when a month is replaced).
         guard GroupLockedAction.ensure(.create(.budgets), from: self) else { return }
+        let picked = BudgetsViewModel.monthAnchor(of: monthYearDate)
+        let usesIncome = contentView.amountIsSuggestedIncome
         let result = viewModel.addBudget(
             amount: budgetAmount,
             monthYearDate: monthYearDate
@@ -151,7 +153,7 @@ extension BudgetsViewController: BudgetsViewDelegate {
         
         switch result {
         case .success:
-            viewModel.keepFixed(months: BudgetsViewModel.monthAnchor(of: monthYearDate).map { [$0] } ?? [])
+            viewModel.settle(months: picked.map { [$0] } ?? [], pickedMonth: picked, usesIncome: usesIncome)
             loadData()
             contentView.budgetsTableView.reloadData()
             contentView.clearTextFields()
@@ -173,8 +175,8 @@ extension BudgetsViewController: BudgetsViewDelegate {
                     
                     switch updateResult {
                     case .success:
-                        self.viewModel.keepFixed(
-                            months: BudgetsViewModel.monthAnchor(of: monthYearDate).map { [$0] } ?? [])
+                        self.viewModel.settle(
+                            months: picked.map { [$0] } ?? [], pickedMonth: picked, usesIncome: usesIncome)
                         self.loadData()
                         self.contentView.budgetsTableView.reloadData()
                         self.contentView.clearTextFields()
@@ -240,7 +242,9 @@ extension BudgetsViewController: BudgetsViewDelegate {
             amount: amount, monthYearDate: monthYearDate, endMonth: endMonth, replaceExisting: replaceExisting)
         {
         case .success(let written):
-            viewModel.keepFixed(months: written)
+            viewModel.settle(
+                months: written, pickedMonth: BudgetsViewModel.monthAnchor(of: monthYearDate),
+                usesIncome: contentView.amountIsSuggestedIncome)
             loadData()
             contentView.budgetsTableView.reloadData()
             contentView.clearTextFields()
@@ -426,7 +430,7 @@ extension BudgetsViewController: UITableViewDataSource, UITableViewDelegate, Bud
         ) {
             // Deleting a month that follows income keeps it empty: without the opt-out the next
             // recompute would write it straight back.
-            if follow.follows(month: anchor) { follow.optOut(month: anchor) }
+            if follow.follows(month: anchor) || settings.linkedMonths.contains(anchor) { follow.optOut(month: anchor) }
             self.performDelete(monthDate: monthDate, at: ip, completion: completion)
         } onCancel: {
             completion(false)

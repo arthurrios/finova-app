@@ -32,6 +32,7 @@ protocol FollowIncomeControlling: AnyObject {
     func setPercent(_ percent: Int)
     func optOut(month: Int)
     func optIn(month: Int)
+    func link(month: Int)
     func follows(month: Int, today: Date) -> Bool
     @discardableResult func recomputeIfEnabled(today: Date) -> [Int]
     /// The money each month has to budget, the same figure the switch multiplies by its percent.
@@ -116,7 +117,9 @@ final class WalletBudgetsStore: BudgetsStoring, FollowIncomeControlling {
 
     var settings: BudgetFollowsIncomeService.Settings {
         let s = service.followSettings(currency: currency)
-        return .init(isEnabled: s.isEnabled, percent: s.percent, startMonth: s.startMonth, optedOutMonths: s.optedOutMonths)
+        return .init(
+            isEnabled: s.isEnabled, percent: s.percent, startMonth: s.startMonth,
+            optedOutMonths: s.optedOutMonths, linkedMonths: s.linkedMonths)
     }
 
     private func update(_ change: (inout WalletService.FollowSettings) -> Void) {
@@ -134,6 +137,8 @@ final class WalletBudgetsStore: BudgetsStoring, FollowIncomeControlling {
             $0.startMonth = includePastMonths ? min(current, first) : current
             let start = $0.startMonth
             $0.optedOutMonths = $0.optedOutMonths.filter { $0 >= start }
+            let fixed = $0.optedOutMonths
+            $0.linkedMonths = $0.linkedMonths.filter { $0 < start || fixed.contains($0) }
         }
         recomputeIfEnabled(today: today)
     }
@@ -146,18 +151,31 @@ final class WalletBudgetsStore: BudgetsStoring, FollowIncomeControlling {
     }
 
     func optOut(month: Int) {
-        guard settings.isEnabled else { return }
-        update { $0.optedOutMonths.insert(month) }
+        update {
+            $0.linkedMonths.remove(month)
+            if $0.isEnabled { $0.optedOutMonths.insert(month) }
+        }
+    }
+
+    func link(month: Int) {
+        update {
+            $0.linkedMonths.insert(month)
+            $0.optedOutMonths.remove(month)
+        }
+        recomputeIfEnabled(today: Date())
     }
 
     func optIn(month: Int) {
-        update { $0.optedOutMonths.remove(month) }
+        update {
+            $0.optedOutMonths.remove(month)
+            $0.linkedMonths.remove(month)
+        }
         recomputeIfEnabled(today: Date())
     }
 
     func follows(month: Int, today: Date) -> Bool {
         let s = settings
-        guard s.isEnabled, month >= s.startMonth, !s.optedOutMonths.contains(month) else { return false }
+        guard s.linkedMonths.contains(month) || s.switchCovers(month) else { return false }
         return BudgetFollowsIncomeService.follows(
             month: month, incomeByMonth: service.availableByMonth(currency: currency),
             currentMonth: today.monthAnchor)
@@ -170,7 +188,7 @@ final class WalletBudgetsStore: BudgetsStoring, FollowIncomeControlling {
     @discardableResult
     func recomputeIfEnabled(today: Date) -> [Int] {
         let s = settings
-        guard s.isEnabled else { return [] }
+        guard s.isEnabled || !s.linkedMonths.isEmpty else { return [] }
         let available = service.availableByMonth(currency: currency)
         let current = today.monthAnchor
         let last = max(current, available.keys.max() ?? current)
@@ -178,9 +196,10 @@ final class WalletBudgetsStore: BudgetsStoring, FollowIncomeControlling {
         let stored = Dictionary(
             service.budgetRows(currency: currency).map { ($0.month, $0.amount) }, uniquingKeysWith: { a, _ in a })
         var changed: [Int] = []
-        for month in BudgetsViewModel.monthAnchors(from: start, through: last)
+        let covered = s.isEnabled ? BudgetsViewModel.monthAnchors(from: start, through: last) : []
+        for month in s.linkedMonths.union(covered).sorted()
         where follows(month: month, today: today) {
-            let amount = BudgetFollowsIncomeService.budget(income: available[month] ?? 0, percent: s.percent)
+            let amount = BudgetFollowsIncomeService.budget(income: available[month] ?? 0, percent: s.percent(forMonth: month))
             guard stored[month] != amount else { continue }
             guard (try? service.setBudget(currency: currency, month: month, amount: amount)) != nil else { break }
             changed.append(month)

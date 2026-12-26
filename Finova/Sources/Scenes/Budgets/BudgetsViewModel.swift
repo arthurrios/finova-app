@@ -33,12 +33,19 @@ final class BudgetsViewModel {
     func note(forMonth anchor: Int, amount: Int) -> String? {
         guard followIncome.follows(month: anchor) else { return nil }
         if amount == 0 { return "budgets.followIncome.noIncome".localized }
-        return String(format: "budgets.followIncome.rowNote".localized, followIncome.settings.percent)
+        return String(format: "budgets.followIncome.rowNote".localized, followIncome.settings.percent(forMonth: anchor))
     }
 
     /// A budget typed by hand while the switch is on keeps that month fixed.
     func keepFixed(months: [Int]) {
         months.forEach { followIncome.optOut(month: $0) }
+    }
+
+    /// After a save: the months keep the amount as typed, except the picked month when its amount
+    /// came from "Use income": that one stays linked to its income.
+    func settle(months: [Int], pickedMonth: Int?, usesIncome: Bool) {
+        keepFixed(months: months)
+        if usesIncome, let pickedMonth, months.contains(pickedMonth) { followIncome.link(month: pickedMonth) }
     }
 
     static func monthAnchor(of monthYearDate: String) -> Int? {

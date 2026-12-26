@@ -152,6 +152,81 @@ final class PastMonthBudgetEditTests: XCTestCase {
         XCTAssertEqual(budget(past), 900_000, "typed by hand: it stays")
     }
 
+    // MARK: - "Use income" links the month to its income
+
+    private func saveWithUseIncome(_ anchor: Int) {
+        form.fillForm(monthYearDate: monthYear(anchor), cents: nil)
+        form.tapSuggestion()
+        form.tapAdd()
+    }
+
+    /// The controller's suggestion reads the shared database; these tests read their own.
+    private func loadForm() {
+        controller.loadViewIfNeeded()
+        form.suggestedAmount = { [service] in
+            BudgetsViewModel.monthAnchor(of: $0).flatMap { service?.availableIncomeByMonth()[$0] } ?? 0
+        }
+    }
+
+    func testAMonthSavedWithUseIncomeFollowsLaterIncomeWithTheSwitchOff() throws {
+        service.start()
+        loadForm()
+        for anchor in [month(-1), current, month(1)] {
+            try add(500_000, type: "income", month: anchor)
+            saveWithUseIncome(anchor)
+            XCTAssertEqual(budget(anchor), 500_000)
+            try add(120_000, type: "income", month: anchor)
+            XCTAssertEqual(budget(anchor), 620_000, "the income grew: the budget follows")
+        }
+        XCTAssertFalse(service.settings.isEnabled)
+        XCTAssertNil(budget(month(-2)), "only the linked months are written")
+    }
+
+    func testAPastMonthSavedWithUseIncomeKeepsFollowingWithTheSwitchOn() throws {
+        let past = month(-1)
+        try add(500_000, type: "income", month: past)
+        service.enable(percent: 80, includePastMonths: false)
+        loadForm()
+        saveWithUseIncome(past)
+        try add(100_000, type: "income", month: past)
+        service.recomputeIfEnabled()
+        XCTAssertEqual(budget(past), 600_000)
+        XCTAssertEqual(service.settings.percent(forMonth: past), 100)
+    }
+
+    func testAnAmountChangedAfterUseIncomeStaysFixed() throws {
+        try add(500_000, type: "income", month: current)
+        loadForm()
+        form.fillForm(monthYearDate: monthYear(current), cents: nil)
+        form.tapSuggestion()
+        form.fillForm(monthYearDate: monthYear(current), cents: 700_000)
+        form.tapAdd()
+        try add(100_000, type: "income", month: current)
+        service.recomputeIfEnabled()
+        XCTAssertEqual(budget(current), 700_000)
+    }
+
+    func testTypingANewAmountUnlinksTheMonth() throws {
+        try add(500_000, type: "income", month: current)
+        service.link(month: current)
+        XCTAssertEqual(budget(current), 500_000)
+        try budgetRepo.delete(monthDate: current)  // so Add saves with no "replace?" alert
+        loadForm()
+        try budgetRepo.delete(monthDate: current)
+        form.fillForm(monthYearDate: monthYear(current), cents: 700_000)
+        form.tapAdd()
+        service.recomputeIfEnabled()
+        XCTAssertEqual(budget(current), 700_000)
+        XCTAssertTrue(service.settings.linkedMonths.isEmpty)
+    }
+
+    func testTheSwitchTakesOverALinkedMonthItCovers() throws {
+        try add(500_000, type: "income", month: current)
+        service.link(month: current)
+        service.enable(percent: 80, includePastMonths: false)
+        XCTAssertEqual(budget(current), 400_000)
+    }
+
     // MARK: - After the correction
 
     func testCorrectingAPastMonthMovesTheRunningTotalAndSyncs() throws {

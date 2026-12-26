@@ -15,6 +15,8 @@
 //  - A single month can opt out: it then keeps a fixed budget, typed as before.
 //  - A month with no income gets a budget of 0.
 //  - Turning it off leaves the rows as they are (they become fixed budgets).
+//  - One month can follow on its own, with the switch off or before its start month (Arthur,
+//    2026-12-26): saving a month with "Use income" links it to 100% of its income.
 //
 
 import Foundation
@@ -32,6 +34,15 @@ final class BudgetFollowsIncomeService {
         var startMonth = 0
         /// Months that keep a fixed budget while the switch is on.
         var optedOutMonths: Set<Int> = []
+        /// Months linked to their income one by one (at 100%), whatever the switch says.
+        var linkedMonths: Set<Int> = []
+
+        /// Whether the switch itself covers this month.
+        func switchCovers(_ month: Int) -> Bool {
+            isEnabled && month >= startMonth && !optedOutMonths.contains(month)
+        }
+        /// The percent of income this month's budget gets.
+        func percent(forMonth month: Int) -> Int { linkedMonths.contains(month) ? 100 : percent }
     }
 
     static let percentRange = 1...200
@@ -59,6 +70,12 @@ final class BudgetFollowsIncomeService {
 
     private func key(_ name: String) -> String { "budgetFollowsIncome.\(name).\(userKey())" }
 
+    /// Linked months are kept per space: a month linked in a group must not write over the same
+    /// month of the personal space, or the other way round.
+    private var linkedKey: String {
+        key("linked") + (transactionRepo.scope.groupId.map { ".\($0)" } ?? "")
+    }
+
     var settings: Settings {
         get {
             var s = Settings()
@@ -67,6 +84,7 @@ final class BudgetFollowsIncomeService {
             s.percent = Self.percentRange.contains(percent) ? percent : 100
             s.startMonth = defaults.integer(forKey: key("startMonth"))
             s.optedOutMonths = Set((defaults.array(forKey: key("optedOut")) as? [Int]) ?? [])
+            s.linkedMonths = Set((defaults.array(forKey: linkedKey) as? [Int]) ?? [])
             return s
         }
         set {
@@ -75,6 +93,7 @@ final class BudgetFollowsIncomeService {
                          forKey: key("percent"))
             defaults.set(newValue.startMonth, forKey: key("startMonth"))
             defaults.set(newValue.optedOutMonths.sorted(), forKey: key("optedOut"))
+            defaults.set(newValue.linkedMonths.sorted(), forKey: linkedKey)
         }
     }
 
@@ -119,6 +138,8 @@ final class BudgetFollowsIncomeService {
             : current
         // Months typed by hand before keep their opt-out only from here on.
         s.optedOutMonths = s.optedOutMonths.filter { $0 >= s.startMonth }
+        // The switch, with its percent, takes over the months it covers.
+        s.linkedMonths = s.linkedMonths.filter { !s.switchCovers($0) }
         settings = s
         recomputeIfEnabled(today: today)
     }
@@ -140,15 +161,25 @@ final class BudgetFollowsIncomeService {
     /// The month keeps a fixed budget (the user typed one, or deleted its budget).
     func optOut(month: Int) {
         var s = settings
-        guard s.isEnabled else { return }
-        s.optedOutMonths.insert(month)
+        s.linkedMonths.remove(month)
+        if s.isEnabled { s.optedOutMonths.insert(month) }
         settings = s
+    }
+
+    /// Links one month to its income: its budget changes each time that income changes.
+    func link(month: Int) {
+        var s = settings
+        s.linkedMonths.insert(month)
+        s.optedOutMonths.remove(month)
+        settings = s
+        recomputeIfEnabled()
     }
 
     /// The month follows income again.
     func optIn(month: Int) {
         var s = settings
         s.optedOutMonths.remove(month)
+        s.linkedMonths.remove(month)
         settings = s
         recomputeIfEnabled()
     }
@@ -158,7 +189,7 @@ final class BudgetFollowsIncomeService {
     /// this month and the last month with income. Neither counts as following.
     func follows(month: Int, today: Date = Date()) -> Bool {
         let s = settings
-        guard s.isEnabled, month >= s.startMonth, !s.optedOutMonths.contains(month) else { return false }
+        guard s.linkedMonths.contains(month) || s.switchCovers(month) else { return false }
         lock.lock()
         let byMonth = lastIncomeByMonth
         lock.unlock()
@@ -181,7 +212,7 @@ final class BudgetFollowsIncomeService {
     @discardableResult
     func recomputeIfEnabled(today: Date = Date()) -> [Int] {
         let s = settings
-        guard s.isEnabled else { return [] }
+        guard s.isEnabled || !s.linkedMonths.isEmpty else { return [] }
         lock.lock()
         defer { lock.unlock() }
         guard !isRecomputing else { return [] }
@@ -248,16 +279,18 @@ final class BudgetFollowsIncomeService {
         income rows: [Transaction], settings s: Settings, existing: [Int: Int], currentMonth: Int,
         outflowsByMonth: [Int: Int] = [:]
     ) -> [Int: Int] {
-        guard s.isEnabled else { return [:] }
+        guard s.isEnabled || !s.linkedMonths.isEmpty else { return [:] }
         let byMonth = WalletService.netAvailable(inflow: incomeByMonth(rows), outflow: outflowsByMonth)
         let lastMonth = max(currentMonth, byMonth.keys.max() ?? currentMonth)
         let start = s.startMonth > 0 ? s.startMonth : currentMonth
         var out: [Int: Int] = [:]
-        for month in BudgetsViewModel.monthAnchors(from: start, through: lastMonth)
-        where !s.optedOutMonths.contains(month) {
+        let covered = s.isEnabled
+            ? BudgetsViewModel.monthAnchors(from: start, through: lastMonth).filter { !s.optedOutMonths.contains($0) }
+            : []
+        for month in s.linkedMonths.union(covered) {
             let income = byMonth[month] ?? 0
             if month < currentMonth, income <= 0 { continue }
-            let target = budget(income: income, percent: s.percent)
+            let target = budget(income: income, percent: s.percent(forMonth: month))
             if existing[month] != target { out[month] = target }
         }
         return out

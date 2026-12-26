@@ -445,6 +445,15 @@ final class BudgetsView: UIView {
     /// The income of the month typed in the form, from the view controller.
     var suggestedAmount: ((String) -> Int)?
     private var suggestedCents = 0
+    /// The month whose income "Use income" put in the amount field.
+    private var suggestionTakenFor: String?
+
+    /// The amount to save is the picked month's income, taken with "Use income" and not changed
+    /// after. The view controller then links the month to its income.
+    var amountIsSuggestedIncome: Bool {
+        suggestionTakenFor != nil && suggestionTakenFor == dateInput.textField.text
+            && suggestedCents > 0 && budgetValueInput.centsValue == suggestedCents
+    }
     
     private let budgetsTableHeaderView = CardHeader(
         headerTitle: "budgets.table.header.title".localized)
@@ -733,6 +742,7 @@ final class BudgetsView: UIView {
     func clearTextFields() {
         dateInput.textField.text = ""
         budgetValueInput.textField.text = ""
+        suggestionTakenFor = nil
         repeatChoice = .thisMonthOnly
         refreshSuggestion()
     }
@@ -795,7 +805,11 @@ final class BudgetsView: UIView {
     @objc
     private func didTapSuggestion() {
         budgetValueInput.setCentsValue(suggestedCents)
+        suggestionTakenFor = dateInput.textField.text
     }
+
+    /// For tests: the "Use income" button.
+    func tapSuggestion() { didTapSuggestion() }
     
     func toggleEmptyState(_ show: Bool) {
         budgetsTableView.isHidden = show

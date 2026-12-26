@@ -18,6 +18,8 @@ extension WalletService {
     var startMonth = 0
     /// Months that keep a fixed budget while the switch is on (typed by hand, or deleted).
     var optedOutMonths: Set<Int> = []
+    /// Months linked to their income one by one (at 100%), whatever the switch says.
+    var linkedMonths: Set<Int> = []
   }
 
   private func followKey(_ currency: String, _ field: String) -> String {
@@ -32,6 +34,7 @@ extension WalletService {
     s.percent = BudgetFollowsIncomeService.percentRange.contains(percent) ? percent : 100
     s.startMonth = defaults.integer(forKey: followKey(currency, "startMonth"))
     s.optedOutMonths = Set(defaults.array(forKey: followKey(currency, "optedOut")) as? [Int] ?? [])
+    s.linkedMonths = Set(defaults.array(forKey: followKey(currency, "linked")) as? [Int] ?? [])
     return s
   }
 
@@ -40,6 +43,7 @@ extension WalletService {
     defaults.set(s.percent, forKey: followKey(currency, "percent"))
     defaults.set(s.startMonth, forKey: followKey(currency, "startMonth"))
     defaults.set(s.optedOutMonths.sorted(), forKey: followKey(currency, "optedOut"))
+    defaults.set(s.linkedMonths.sorted(), forKey: followKey(currency, "linked"))
     NotificationCenter.default.post(name: .walletDataChanged, object: nil)
   }
 
@@ -49,9 +53,10 @@ extension WalletService {
   /// otherwise the amount set for that month or, if none, the last amount set before it.
   func budgetAmount(currency: String, month: Int) -> Int? {
     let s = followSettings(currency: currency)
-    if s.isEnabled, month >= s.startMonth, !s.optedOutMonths.contains(month) {
+    let isLinked = s.linkedMonths.contains(month)
+    if isLinked || (s.isEnabled && month >= s.startMonth && !s.optedOutMonths.contains(month)) {
       let available = availableByMonth(currency: currency)[month] ?? 0
-      return BudgetFollowsIncomeService.budget(income: available, percent: s.percent)
+      return BudgetFollowsIncomeService.budget(income: available, percent: isLinked ? 100 : s.percent)
     }
     return db.queryRows("""
       SELECT amount FROM CurrencyBudgets
