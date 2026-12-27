@@ -266,15 +266,31 @@ final class PastMonthBudgetEditTests: XCTestCase {
     }
 
     func testAMonthTypedByHandIsNotLinkedEvenIfItEqualsItsIncome() {
-        for isEnabled in [true, false] {
-            let settings = BudgetFollowsIncomeService.Settings(
-                isEnabled: isEnabled, startMonth: month(-1), optedOutMonths: [current])
-            XCTAssertEqual(
-                BudgetFollowsIncomeService.monthsSavedFromIncome(
-                    existing: [month(-2): 500, current: 500], income: [month(-2): 500, current: 500],
-                    settings: settings),
-                [month(-2)])
-        }
+        let settings = BudgetFollowsIncomeService.Settings(
+            isEnabled: true, startMonth: month(-1), optedOutMonths: [current])
+        XCTAssertEqual(
+            BudgetFollowsIncomeService.monthsSavedFromIncome(
+                existing: [month(-2): 500, current: 500], income: [month(-2): 500, current: 500],
+                settings: settings),
+            [month(-2)])
+    }
+
+    /// Someone who turned the switch off in an older version, then updates the app.
+    func testNothingIsLinkedForAUserWhoTurnedTheSwitchOffBefore() throws {
+        let past = month(-1)
+        try addIncome(500_000, month: past, title: "salary")
+        try budgetRepo.insert(budget: BudgetModel(monthDate: past, amount: 500_000))
+        defaults.set(false, forKey: "budgetFollowsIncome.enabled.test")
+        defaults.set(month(-1), forKey: "budgetFollowsIncome.startMonth.test")
+        service.recomputeIfEnabled()
+        try addIncome(100_000, month: past, title: "more")
+        service.recomputeIfEnabled()
+        XCTAssertEqual(budget(past), 500_000)
+        XCTAssertTrue(service.settings.linkedMonths.isEmpty)
+
+        // "Use income" still links a month they ask for.
+        service.link(month: past)
+        XCTAssertEqual(budget(past), 600_000)
     }
 
     func testTurningTheSwitchOffLeavesFixedBudgets() throws {

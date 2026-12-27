@@ -18,7 +18,8 @@
 //  - One month can follow on its own, with the switch off or before its start month (Arthur,
 //    2026-12-26): saving a month with "Use income" links it to 100% of its income.
 //  - Months saved from income before links existed are linked once, without a new save: their
-//    budget equals their income to the cent (`linkMonthsSavedFromIncome`).
+//    budget equals their income to the cent (`linkMonthsSavedFromIncome`). Not for a user who
+//    turned the switch off.
 //  - A linked month whose budget was changed elsewhere (typed on another device, a restore) is
 //    unlinked, never written over.
 //
@@ -294,8 +295,11 @@ final class BudgetFollowsIncomeService {
     }
 
     static func monthsSavedFromIncome(existing: [Int: Int], income: [Int: Int], settings s: Settings) -> Set<Int> {
-        Set(existing.filter { month, amount in
-            // An opted-out month was typed by hand: it stays fixed, also after the switch went off.
+        // Turned off after being used (`enable` always sets the start month): the user chose fixed
+        // budgets, so nothing starts to follow again on its own (Arthur, 2026-12-26).
+        guard s.isEnabled || s.startMonth == 0 else { return [] }
+        return Set(existing.filter { month, amount in
+            // An opted-out month was typed by hand: it stays fixed.
             amount > 0 && income[month] == amount && !s.switchCovers(month) && !s.optedOutMonths.contains(month)
         }.keys)
     }
