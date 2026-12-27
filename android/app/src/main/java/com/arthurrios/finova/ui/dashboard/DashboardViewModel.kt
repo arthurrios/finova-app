@@ -113,6 +113,7 @@ class DashboardViewModel(
                     deferredCardSpending = commitments[summary.month]?.outstandingCard
                         ?: Allocations.deferredCardSpending(stored, statements, summary.month),
                     reservedPlan = commitments[summary.month]?.reservedPlan,
+                    commitment = commitments[summary.month],
                     transactions = listed[summary.month].orEmpty()
                         .sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.id })
                         .map { tx -> tx.toRowUi().let { if (tx.id in splitSent) it.copy(isSplit = true) else it } },
@@ -141,8 +142,8 @@ class DashboardViewModel(
         }
         // Every add, edit, delete, recurring top-up and rate move changes the stored rows; the
         // months that follow income take their new budget from them (a no-op when it is off).
-        // "Budget follows income" is a personal setting: never in a family group.
-        followIncome?.takeIf { !repository.space.isGroup }?.let { service ->
+        // In a family group too, as on iOS: the switch is the user's, the linked months are the group's.
+        followIncome?.let { service ->
             service.reload()
             viewModelScope.launch {
                 repository.transactions.collect { service.recompute(repository, today()) }

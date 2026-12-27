@@ -486,6 +486,14 @@
     <string name="alloc_warning_hidden">Acima do orçamento</string>
     <string name="projection_open">Como a projeção é calculada</string>
     <string name="projection_title">Como isto é calculado</string>
+    <string name="icons_picker_search">Buscar ícones</string>
+    <string name="icons_picker_empty">Nenhum ícone encontrado</string>
+    <string name="projection_formula_card_bill">Fatura que vence em %1$s</string>
+    <string name="projection_formula_card_no_bill">Sem fatura</string>
+    <string name="projection_formula_unspent_month">Planejado para %1$s</string>
+    <string name="projection_formula_unspent_credit_card">Disto, o plano de Cartão de crédito. Compras no cartão também estão nas suas categorias</string>
+    <string name="projection_formula_unallocated">Não alocado: não é descontado, fica no seu saldo</string>
+    <string name="projection_tap_hint">Mostra como este valor é calculado</string>
     <string name="projection_formula_header">Se usar tudo</string>
     <string name="projection_formula_balance">Saldo até %1$s</string>
     <string name="projection_formula_card">Gastos no cartão ainda não faturados</string>

@@ -56,6 +56,10 @@ final class ProjectionExplainerViewModel {
     /// The parts behind the card and plan lines. Shown only when they add up to the lines exactly;
     /// a breakdown that disagreed with its own total would be worse than none.
     private let breakdown: BalanceCommitments.Month?
+    /// A wallet's currency. Nil = the main currency.
+    let currencyCode: String?
+    /// Where the closed months come from when it is not the main ledger (a wallet), by category key.
+    private let walletHistories: (() -> [String: CategorySpendHistory])?
 
     /// - Parameter breakdown: defaults to the dashboard's own table for an open month, the one the
     ///   card's figure was built from. A closed month has none: its terms are its own month's.
@@ -66,8 +70,12 @@ final class ProjectionExplainerViewModel {
         monthAnchor: Int,
         ledgerScope: LedgerScope,
         allocationService: BudgetAllocationService = BudgetAllocationService(),
-        breakdown: BalanceCommitments.Month?? = nil
+        breakdown: BalanceCommitments.Month?? = nil,
+        currencyCode: String? = nil,
+        walletHistories: (() -> [String: CategorySpendHistory])? = nil
     ) {
+        self.currencyCode = currencyCode
+        self.walletHistories = walletHistories
         self.breakdown = breakdown ?? (projection.tense == .projected
             ? BalanceCommitmentsCache.shared.commitments(in: ledgerScope)[monthAnchor] : nil)
         self.projection = projection
@@ -185,7 +193,7 @@ final class ProjectionExplainerViewModel {
     lazy var historyRows: [ProjectionExplainerHistoryRow] = {
         guard !allocations.isEmpty else { return [] }
 
-        let histories = allocationService.spendHistories(
+        let histories = walletHistories?() ?? allocationService.spendHistories(
             for: allocations.map(\.category), before: monthAnchor, in: ledgerScope)
 
         return allocations.map { allocation in

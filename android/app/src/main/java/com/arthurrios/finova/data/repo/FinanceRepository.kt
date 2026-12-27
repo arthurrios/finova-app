@@ -83,9 +83,10 @@ class FinanceRepository(
     /**
      * The starting balance every running balance begins from. When the balance starts at a fixed
      * month (a start synced from an iPhone, iOS `BalanceHistoryStart`), the rows before it do not
-     * count: their net is taken out here, so every balance in the app follows the same rule.
+     * count: their net is taken out here, so every balance in the app follows the same rule. A group
+     * counts all of its own rows, from the start its owner set.
      */
-    val balanceOffset: Flow<Long> = if (space.isGroup) kotlinx.coroutines.flow.flowOf(0L) else combine(db.userSettings().observe(), ledgerRows) { settings, rows ->
+    val balanceOffset: Flow<Long> = space.groupId?.let { group -> db.groupBalances().observeOffset(group).map { it ?: 0L } } ?: combine(db.userSettings().observe(), ledgerRows) { settings, rows ->
         (settings?.balanceOffset ?: 0) - LedgerCalculator.netBefore(rows, settings?.balanceHistoryStart?.let(::yearMonth))
     }
 
@@ -489,11 +490,14 @@ class FinanceRepository(
      * seeder is not a user edit: it writes no synced row.
      */
     suspend fun setBalanceOffset(value: Long, userEdit: Boolean = true) {
-        // The personal setting: a group's balance starts at zero (its own start is not ported yet).
-        if (space.isGroup) throw com.arthurrios.finova.data.db.GroupWriteDenied(
-            com.arthurrios.finova.domain.groups.GroupAction.ManageWallets,
-            com.arthurrios.finova.domain.groups.GroupDenial.ONLY_OWNER, space.groupId ?: "",
-        )
+        val group = g
+        if (group != null) {
+            // The group's own start (iOS AdjustBalance in a group): its owner only, once the group is
+            // downloaded. The personal one is left alone.
+            space.refusalOf(com.arthurrios.finova.domain.groups.GroupAction.ManageWallets)?.let { throw it }
+            db.groupBalances().setOffset(group, value)
+            return
+        }
         val rows = ledgerRows.first()
         db.withTransaction {
             val current = db.userSettings().observe().first() ?: UserSettingsEntity()

@@ -147,8 +147,14 @@ object Allocations {
         }
     }
 
-    private fun outstandingCard(cardRows: List<CardRow>, month: YearMonth): Long =
-        cardRows.filter { it.countsFrom <= month && (it.settles == null || it.settles > month) }.sumOf { it.owed }
+    private fun outstandingCard(cardRows: List<CardRow>, month: YearMonth): Long = cardBySettlement(cardRows, month).sumOf { it.second }
+
+    /** The same money by the month its statement falls due, oldest first; null (on no bill) last. */
+    private fun cardBySettlement(cardRows: List<CardRow>, month: YearMonth): List<Pair<YearMonth?, Long>> =
+        cardRows.filter { it.countsFrom <= month && (it.settles == null || it.settles > month) }
+            .groupBy { it.settles }.map { (settles, rows) -> settles to rows.sumOf { it.owed } }
+            .filter { it.second != 0L }
+            .sortedWith(compareBy(nullsLast()) { it.first })
 
     /** Statement amounts per month they fall due. [ledgerRows] are the rows the balance is built from. */
     fun statementsDue(ledgerRows: List<Transaction>): Map<YearMonth, Long> =
@@ -178,15 +184,37 @@ object Allocations {
             .groupBy { it.budgetMonth }
             .mapValues { (_, list) -> list.sumOf { it.amount } }
         val commitments = linkedMapOf<YearMonth, BalanceCommitment>()
-        var reserved = 0L
+        val plan = PlanSoFar()
         var month = current
         while (month <= through) {
             val bills = (statementsDue[month] ?: 0) + (paid[month] ?: 0)
-            reserved += AllocationBalanceProjection.reservedPlan(withUsage(allocations, rows, month), bills)
-            commitments[month] = BalanceCommitment(outstandingCard(cardRows, month), reserved)
+            plan.add(month, withUsage(allocations, rows, month), bills)
+            commitments[month] = plan.commitment(cardBySettlement(cardRows, month))
             month = month.plusMonths(1)
         }
         return commitments
+    }
+
+    /**
+     * The plan left unspent, added up month by month from the current one. The main account and a
+     * wallet's currency both build their [BalanceCommitment]s with it, so the rule is in one place.
+     */
+    class PlanSoFar {
+        private var reserved = 0L
+        private var creditCardPlan = 0L
+        private val byMonth = mutableListOf<Pair<YearMonth, Long>>()
+
+        fun add(month: YearMonth, allocations: List<BudgetAllocation>, bills: Long = 0) {
+            val own = AllocationBalanceProjection.reservedPlan(allocations, bills)
+            reserved += own
+            creditCardPlan += AllocationBalanceProjection.reservedPlan(allocations.filter { it.category == TransactionCategory.CreditCard }, bills)
+            if (own != 0L) byMonth += month to own
+        }
+
+        fun commitment(cardBySettlement: List<Pair<YearMonth?, Long>> = emptyList()) = BalanceCommitment(
+            outstandingCard = cardBySettlement.sumOf { it.second }, reservedPlan = reserved,
+            planByMonth = byMonth.toList(), cardBySettlement = cardBySettlement, creditCardPlan = creditCardPlan,
+        )
     }
 
     /** Categories that can get a new allocation in [month]. */
@@ -311,6 +339,12 @@ data class BalanceCommitment(
     val outstandingCard: Long,
     /** The plan left unspent from the current month through this one. */
     val reservedPlan: Long,
+    /** [reservedPlan] by the month each part was planned in, oldest first. Zero months left out. */
+    val planByMonth: List<Pair<YearMonth, Long>> = emptyList(),
+    /** [outstandingCard] by the month its bill falls due, oldest first; null last, for rows on no bill. */
+    val cardBySettlement: List<Pair<YearMonth?, Long>> = emptyList(),
+    /** The part of [reservedPlan] that Credit Card allocations hold (iOS `creditCardPlan`). */
+    val creditCardPlan: Long = 0,
 )
 
 /**

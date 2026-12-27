@@ -25,6 +25,32 @@ internal data class CategoryIconGroup(val id: String, @StringRes val title: Int,
  */
 object CategoryIconLibrary {
     internal val groups: List<CategoryIconGroup> get() = categoryIconGroups
+
+    /**
+     * The groups with only the icons that match every typed word (iOS `CategoryIconLibrary.search`).
+     * A typed word matches the start of a search word ("car" finds "car" and "cart", not "scar"), or a
+     * whole word of the group's title. Accents and case are ignored. Empty text: every group.
+     */
+    internal fun search(text: String, titleOf: (CategoryIconGroup) -> String): List<CategoryIconGroup> {
+        val typed = words(text)
+        if (typed.isEmpty()) return groups
+        return groups.mapNotNull { group ->
+            val title = words(titleOf(group)).toSet()
+            val found = group.icons.filter { icon ->
+                val keywords = words(icon.keywords)
+                typed.all { word -> word in title || keywords.any { it.startsWith(word) } }
+            }
+            if (found.isEmpty()) null else group.copy(icons = found)
+        }
+    }
+
+    private fun words(text: String): List<String> =
+        java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(MARKS, "").split(SEPARATORS).filter { it.isNotEmpty() }
+
+    private val MARKS = Regex("\\p{M}+")
+    private val SEPARATORS = Regex("[^\\p{L}\\p{N}]+")
+
     val icons: List<Pair<String, Int>> = categoryIconGroups.flatMap { group -> group.icons.map { it.asset to it.drawable } }
     private val byAsset = icons.toMap()
 

@@ -305,7 +305,10 @@ final class ViewControllersFactory: ViewControllersFactoryProtocol {
         balanceDay: Int,
         allocations: [BudgetAllocation],
         monthAnchor: Int,
-        ledgerScope: LedgerScope
+        ledgerScope: LedgerScope,
+        breakdown: BalanceCommitments.Month?? = nil,
+        currencyCode: String? = nil,
+        walletHistories: (() -> [String: CategorySpendHistory])? = nil
     ) -> ProjectionExplainerViewController {
         return ProjectionExplainerViewController(
             contentView: ProjectionExplainerView(),
@@ -314,7 +317,10 @@ final class ViewControllersFactory: ViewControllersFactoryProtocol {
                 balanceDay: balanceDay,
                 allocations: allocations,
                 monthAnchor: monthAnchor,
-                ledgerScope: ledgerScope))
+                ledgerScope: ledgerScope,
+                breakdown: breakdown,
+                currencyCode: currencyCode,
+                walletHistories: walletHistories))
     }
 
     // MARK: - Family groups (step 6b)

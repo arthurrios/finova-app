@@ -1302,15 +1302,14 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     budgetCard.translatesAutoresizingMaskIntoConstraints = false
     budgetCard.delegate = self
     budgetCard.currencyCode = currency
-    budgetCard.showsProjection = false
+    budgetCard.onProjectionTapped = { [weak self] in self?.explainProjectionTapped() }
     budgetCard.isHidden = true
     addSubview(budgetCard)
 
     allocHeader.isHidden = true
     allocHeader.layer.borderWidth = 1
     allocHeader.dynamicBorderColor = Colors.gray300
-    // A wallet card has no projected balance, so there is nothing for the (?) to explain.
-    allocHeader.explainButton.isHidden = true
+    allocHeader.explainButton.addTarget(self, action: #selector(explainProjectionTapped), for: .touchUpInside)
     allocHeader.tagsButton.addTarget(self, action: #selector(manageTagsTapped), for: .touchUpInside)
     addSubview(allocHeader)
     tagStrip.delegate = self
@@ -1423,10 +1422,16 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       tags: book.orderedTags, categoryTagIds: book.categoryTagIds)
     if let id = selectedTagId, tagBreakdown.arc(id: id) == nil { selectedTagId = nil }
     budgetCard.currencyCode = currency
+    // The plan is the currency's, so its figures start from every wallet of the currency.
+    let history = WalletBudgetHistoryService(currency: currency, wallets: service)
+    projectionBreakdown = history.commitments(through: month)[month]
+    var model = model
+    model.finalBalance = history.closingBalance(month: month) ?? model.finalBalance
     budgetCard.configure(
       month: model.month, year: String(Calendar.current.component(.year, from: start)),
       allocations: allocations, unallocatedSummary: summary, unallocatedSpending: spending,
-      monthAnchor: month, monthData: model, tagBreakdown: tagBreakdown)
+      monthAnchor: month, monthData: model, tagBreakdown: tagBreakdown,
+      reservedPlan: projectionBreakdown?.reservedPlan)
     budgetCard.setSelectedTag(selectedTagId)
     tagStrip.currencyCode = currency
     let hasStrip = tagStrip.configure(
@@ -1440,6 +1445,21 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
 
   private var budgetAllocations: [BudgetAllocation] = []
   private var budgetSpending: [UnallocatedCategorySpending] = []
+  /// The parts of the plan the projection takes off, for "How this is worked out".
+  private var projectionBreakdown: BalanceCommitments.Month?
+
+  /// The main account's explainer, in this currency and with this currency's closed months.
+  @objc private func explainProjectionTapped() {
+    guard let host, let projection = budgetCard.projection, let basis = budgetCard.balanceBasis else { return }
+    let history = WalletBudgetHistoryService(currency: currency, wallets: service)
+    let month = month
+    let sheet = ViewControllersFactory.makeProjectionExplainerViewController(
+      projection: projection, balanceDay: basis.dayOfMonth, allocations: budgetAllocations, monthAnchor: month,
+      ledgerScope: .active, breakdown: .some(projectionBreakdown), currencyCode: currency,
+      walletHistories: { history.spendHistories(before: month) })
+    sheet.modalPresentationStyle = .pageSheet
+    host.present(sheet, animated: true)
+  }
 
   /// The rows the chosen tag chip keeps, like the main list. No refetch.
   private func applyTagFilter() {

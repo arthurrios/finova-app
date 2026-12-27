@@ -4,6 +4,7 @@ import com.arthurrios.finova.domain.coachmarks.CoachMarkTarget
 import com.arthurrios.finova.ui.coachmarks.coachMarkTarget
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -93,6 +94,8 @@ fun BudgetCard(
     onTagSelected: (String?) -> Unit = {},
     /** Null hides the history button (a wallet: history reads the main ledger only). */
     onHistory: (() -> Unit)? = {},
+    /** Tapping the "If fully used" block opens the list that explains it (iOS onProjectionTapped). */
+    onProjection: () -> Unit = {},
 ) {
     val monthNames = stringArrayResource(R.array.month_short)
     val summary = page.unallocated
@@ -160,7 +163,7 @@ fun BudgetCard(
             Box(Modifier.fillMaxWidth()) {
                 Donut(page, currencyCode, valuesHidden, onOpenCategory, Modifier.align(Alignment.Center).size(170.dp),
                     breakdown ?: untaggedBreakdown(page), selectedTagId, onTagSelected)
-                page.finalBalance?.let { balance ->
+                page.budgetSideBalance?.let { balance ->
                     CornerBlock(
                         caption = stringResource(R.string.budget_by_day, monthDay(page.month.atEndOfMonth())),
                         value = Money.compactMasked(balance, currencyCode, valuesHidden),
@@ -187,7 +190,8 @@ fun BudgetCard(
                             else -> FinovaColors.BrightGreen
                         },
                         alignEnd = true,
-                        modifier = Modifier.align(Alignment.TopEnd),
+                        modifier = Modifier.align(Alignment.TopEnd)
+                            .clickable(onClickLabel = stringResource(R.string.projection_tap_hint), onClick = onProjection),
                         // Under the projected value, as on iOS: the bar explains that figure.
                         bar = { ProjectionBar(p) },
                     )
@@ -466,7 +470,7 @@ private fun CenterValue(text: String) = Text(text, fontSize = 14.sp, fontWeight 
  * The card's projection, from the month's closing balance. Null when the month has no balance to
  * project from; then the card hides the block and there is nothing to explain.
  */
-fun MonthPageUi.projection(): AllocationBalanceProjection? = finalBalance?.let { base ->
+fun MonthPageUi.projection(): AllocationBalanceProjection? = budgetSideBalance?.let { base ->
     AllocationBalanceProjection.forMonth(
         base = base,
         allocations = allocations,

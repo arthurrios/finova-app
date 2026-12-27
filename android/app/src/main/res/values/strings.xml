@@ -495,6 +495,14 @@
     <string name="alloc_warning_hidden">Over budget</string>
     <string name="projection_open">How the projection is worked out</string>
     <string name="projection_title">How this is worked out</string>
+    <string name="icons_picker_search">Search icons</string>
+    <string name="icons_picker_empty">No icons found</string>
+    <string name="projection_formula_card_bill">Bill due %1$s</string>
+    <string name="projection_formula_card_no_bill">On no bill</string>
+    <string name="projection_formula_unspent_month">Planned for %1$s</string>
+    <string name="projection_formula_unspent_credit_card">Of this, the Credit Card plan. Card purchases are also in their own categories</string>
+    <string name="projection_formula_unallocated">Unallocated: not taken off, it stays in your balance</string>
+    <string name="projection_tap_hint">Shows how this figure is made</string>
     <string name="projection_formula_header">If fully used</string>
     <string name="projection_formula_balance">Balance by %1$s</string>
     <string name="projection_formula_card">Card spending not yet billed</string>

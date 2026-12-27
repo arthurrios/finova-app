@@ -1,6 +1,9 @@
 package com.arthurrios.finova.domain.wallet
 
 import com.arthurrios.finova.domain.allocation.AllocationRow
+import com.arthurrios.finova.domain.allocation.Allocations
+import com.arthurrios.finova.domain.allocation.BalanceCommitment
+import com.arthurrios.finova.domain.allocation.CategorySpendHistory
 import com.arthurrios.finova.domain.allocation.BudgetAllocation
 import com.arthurrios.finova.domain.allocation.UnallocatedSpending
 import com.arthurrios.finova.domain.allocation.UnallocatedSummary
@@ -83,8 +86,8 @@ class WalletBudgetHistory(private val currency: String, private val wallets: Wal
      * at the month's last day, future entries included.
      */
     suspend fun forecast(today: LocalDate): BudgetForecast {
-        val uuids = wallets.wallets(includeArchived = true).filter { it.currency == currency }.map { it.uuid }
         val current = YearMonth.from(today)
+        val commitments = commitments(today, current.plusMonths(BudgetForecast.MONTHS_AHEAD.toLong()))
         return BudgetForecast((1..BudgetForecast.MONTHS_AHEAD).map { offset ->
             val month = current.plusMonths(offset.toLong())
             val lines = wallets.categoryLines(currency, month)
@@ -95,9 +98,56 @@ class WalletBudgetHistory(private val currency: String, private val wallets: Wal
             val summary = UnallocatedSummary(
                 month, wallets.budgetAmount(currency, month) ?: 0, allocations.sumOf { it.allocated }, outside.sumOf { it.spent },
             )
-            val closing = if (uuids.isEmpty()) null else uuids.sumOf { wallets.balance(it, month.atEndOfMonth()) }
-            BudgetForecastMonth.of(month, allocations, summary, outside, closing, deferredCardSpending = 0, statementsDue = 0)
+            BudgetForecastMonth.of(
+                month, allocations, summary, outside, closingBalance(month), deferredCardSpending = 0, statementsDue = 0,
+                reservedPlan = commitments[month]?.reservedPlan,
+            )
         })
+    }
+
+    // ---- The card's projection -----------------------------------------------------------------
+
+    /**
+     * What the currency's plan takes off its balance, for every month from the current one through
+     * [through]: like the main account, a month ahead carries the plans of the months before it.
+     * Wallets have no cards. No entry for a closed month.
+     */
+    suspend fun commitments(today: LocalDate, through: YearMonth): Map<YearMonth, BalanceCommitment> {
+        val rows = wallets.allocationRows(currency)
+        val entries = wallets.currencyEntries(currency)
+        val plan = Allocations.PlanSoFar()
+        val out = linkedMapOf<YearMonth, BalanceCommitment>()
+        var month = YearMonth.from(today)
+        while (month <= through) {
+            plan.add(month, WalletMath.categoryLines(month, rows, entries).filter { it.allocated > 0 }.map {
+                BudgetAllocation(0, month, WalletMath.category(it.categoryKey, false), it.allocated, true, null, it.used)
+            })
+            out[month] = plan.commitment()
+            month = month.plusMonths(1)
+        }
+        return out
+    }
+
+    /**
+     * The balance at the end of [month] of every wallet of the currency. The budget is the
+     * currency's, so its projection starts from all of the currency's money, not from one wallet's.
+     */
+    suspend fun closingBalance(month: YearMonth): Long? {
+        val uuids = wallets.wallets(includeArchived = true).filter { it.currency == currency }.map { it.uuid }
+        return if (uuids.isEmpty()) null else uuids.sumOf { wallets.balance(it, month.atEndOfMonth()) }
+    }
+
+    /** Used / allocated per category over the closed months before [month], as the main account's explainer reads them. */
+    suspend fun spendHistories(month: YearMonth, today: LocalDate): Map<TransactionCategory, CategorySpendHistory> {
+        val current = YearMonth.from(today)
+        val rows = wallets.allocationRows(currency)
+        val entries = wallets.currencyEntries(currency)
+        val ratios = mutableMapOf<TransactionCategory, MutableMap<YearMonth, Double>>()
+        (1..CategorySpendHistory.SAMPLE_WINDOW).map { current.minusMonths(it.toLong()) }.filter { it < month }.forEach { closed ->
+            WalletMath.categoryLines(closed, rows, entries).filter { it.allocated > 0 }
+                .forEach { ratios.getOrPut(WalletMath.category(it.categoryKey, false)) { mutableMapOf() }[closed] = it.used.toDouble() / it.allocated }
+        }
+        return ratios.mapValues { CategorySpendHistory(it.value) }
     }
 
     /** Months with a budget or an allocation set, and the month follows-income starts. */

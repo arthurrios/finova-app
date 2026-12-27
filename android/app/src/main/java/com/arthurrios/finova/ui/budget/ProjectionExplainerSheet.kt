@@ -22,8 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import com.arthurrios.finova.R
 import com.arthurrios.finova.domain.allocation.AllocationBalanceProjection
+import com.arthurrios.finova.domain.allocation.BalanceCommitment
 import com.arthurrios.finova.domain.allocation.BudgetAllocation
 import com.arthurrios.finova.domain.allocation.CategorySpendHistory
 import com.arthurrios.finova.ui.dashboard.displayName
@@ -48,6 +50,8 @@ fun ProjectionExplainerSheet(
     histories: Map<TransactionCategory, CategorySpendHistory>,
     currencyCode: String,
     valuesHidden: Boolean,
+    /** The parts behind the card and plan lines. Null on a closed month. */
+    breakdown: BalanceCommitment?,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -75,10 +79,26 @@ fun ProjectionExplainerSheet(
                     val sign = if (projection.deferredCardSpending > 0) "-" else "+"
                     FormulaRow(stringResource(R.string.projection_formula_card),
                         sign + Money.formatMasked(kotlin.math.abs(projection.deferredCardSpending), currencyCode, valuesHidden), subtraction = true)
+                    // Shown only when they add up to the line exactly: a list that disagreed would be worse than none.
+                    breakdown?.cardBySettlement?.takeIf { parts -> parts.sumOf { it.second } == projection.deferredCardSpending }?.forEach { (due, amount) ->
+                        DetailRow(
+                            due?.let { stringResource(R.string.projection_formula_card_bill, monthYear(it)) } ?: stringResource(R.string.projection_formula_card_no_bill),
+                            Money.formatMasked(amount, currencyCode, valuesHidden),
+                        )
+                    }
                 }
                 if (projection.reservedPlan > 0) {
                     FormulaRow(stringResource(R.string.projection_formula_unspent),
                         "-" + Money.formatMasked(projection.reservedPlan, currencyCode, valuesHidden), subtraction = true)
+                    breakdown?.takeIf { b -> b.planByMonth.sumOf { it.second } == projection.reservedPlan }?.let { b ->
+                        b.planByMonth.forEach { (month, amount) ->
+                            DetailRow(stringResource(R.string.projection_formula_unspent_month, monthYear(month)), Money.formatMasked(amount, currencyCode, valuesHidden))
+                        }
+                        // Not one of the parts above: the share of them a Credit Card plan holds.
+                        if (b.creditCardPlan > 0) {
+                            DetailRow(stringResource(R.string.projection_formula_unspent_credit_card), Money.formatMasked(b.creditCardPlan, currencyCode, valuesHidden), indented = false)
+                        }
+                    }
                 }
                 HorizontalDivider(color = FinovaColors.Gray300)
                 FormulaRow(
@@ -88,6 +108,11 @@ fun ProjectionExplainerSheet(
                     // No red while masked: a red row of dots still tells of an overdraft.
                     negative = !valuesHidden && projection.projected < 0,
                 )
+                // Budget given to no category is not taken off; said here, because the card shows it beside the figure.
+                if (projection.tense == AllocationBalanceProjection.Tense.Projected && projection.unallocatedHeadroom > 0) {
+                    Spacer(Modifier.height(Spacing.S1))
+                    DetailRow(stringResource(R.string.projection_formula_unallocated), Money.formatMasked(projection.unallocatedHeadroom, currencyCode, valuesHidden), indented = false)
+                }
             }
             Spacer(Modifier.height(Spacing.S2))
             Text(stringResource(R.string.projection_formula_note), style = FinovaType.TextXS, color = FinovaColors.Gray500)
@@ -128,6 +153,20 @@ private fun FormulaRow(label: String, value: String, subtraction: Boolean = fals
         )
     }
 }
+
+/** A part of the line above it (indented), or a note that is not in the sum. Never a sign. */
+@Composable
+private fun DetailRow(label: String, value: String, indented: Boolean = true) {
+    Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(start = if (indented) Spacing.S4 else 0.dp)) {
+        Text(label, style = FinovaType.TextXS, color = FinovaColors.Gray500, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(Spacing.S3))
+        Text(value, style = FinovaType.TextXS, color = FinovaColors.Gray500, textAlign = TextAlign.End)
+    }
+}
+
+/** "Jan 2027", in the phone's language (iOS `setLocalizedDateFormatFromTemplate("MMMyyyy")`). */
+private fun monthYear(month: java.time.YearMonth, locale: java.util.Locale = java.util.Locale.getDefault()): String =
+    month.format(java.time.format.DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMyyyy"), locale))
 
 @Composable
 private fun HistoryRow(category: TransactionCategory, history: CategorySpendHistory) {

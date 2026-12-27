@@ -107,7 +107,8 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
     /// cards, so nothing is deferred and no statement falls due. The balance is every wallet of the
     /// currency at the month's last second, future-dated entries included.
     func forecast(in scope: LedgerScope, asOf reference: Date = Date()) -> BudgetForecast {
-        let uuids = wallets.wallets(includeArchived: true).filter { $0.currency == currency }.map(\.uuid)
+        let commitments = commitments(
+            through: reference.monthAnchor(offsetByMonths: BudgetForecast.monthsAhead), asOf: reference)
         let months = (1...BudgetForecast.monthsAhead).map { offset -> BudgetForecastMonth in
             let anchor = reference.monthAnchor(offsetByMonths: offset)
             let lines = wallets.categoryLines(currency: currency, month: anchor)
@@ -125,16 +126,55 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
                 monthDate: anchor, totalBudget: budget,
                 totalAllocated: allocations.reduce(0) { $0 + $1.allocatedAmount },
                 totalUsedInUnallocatedCategories: outside.reduce(0) { $0 + $1.spentAmount })
-            let monthEnd = Date.fromMonthAnchor(reference.monthAnchor(offsetByMonths: offset + 1))
-                .addingTimeInterval(-1)
-            let closing = uuids.isEmpty
-                ? nil : uuids.reduce(0) { $0 + wallets.balance(walletUuid: $1, asOf: monthEnd) }
             return BudgetForecastMonth(
                 monthAnchor: anchor, allocations: allocations, summary: summary,
-                unallocatedSpending: outside, closingBalance: closing, deferredCardSpending: 0,
-                statementsDue: 0)
+                unallocatedSpending: outside, closingBalance: closingBalance(month: anchor), deferredCardSpending: 0,
+                statementsDue: 0, reservedPlan: commitments[anchor]?.reservedPlan)
         }
         return BudgetForecast(months: months)
+    }
+
+    // MARK: - The card's projection
+
+    /// The balance at the end of `month` of every wallet of the currency. The budget is the
+    /// currency's, so its projection starts from all of the currency's money, not from one wallet's.
+    func closingBalance(month: Int) -> Int? {
+        let uuids = wallets.wallets(includeArchived: true).filter { $0.currency == currency }.map(\.uuid)
+        guard !uuids.isEmpty else { return nil }
+        let monthEnd = Date.fromMonthAnchor(BudgetsViewModel.monthAnchor(month, plusMonths: 1)).addingTimeInterval(-1)
+        return uuids.reduce(0) { $0 + wallets.balance(walletUuid: $1, asOf: monthEnd) }
+    }
+
+    /// What the currency's plan takes off its balance, for every month from the current one through
+    /// `last`: like the main account, a month ahead carries the plans of the months before it.
+    /// Wallets have no cards. No entry for a closed month.
+    func commitments(through last: Int, asOf reference: Date = Date()) -> BalanceCommitments {
+        let current = reference.monthAnchor
+        guard last >= current else { return .none }
+        let anchors = (0...Self.months(from: current, to: last)).map { reference.monthAnchor(offsetByMonths: $0) }
+        let allocations = Dictionary(uniqueKeysWithValues: anchors.map { anchor in
+            (anchor, wallets.categoryLines(currency: currency, month: anchor).filter { $0.allocated > 0 }.map {
+                BudgetAllocation(
+                    monthDate: anchor, category: Self.category($0.categoryKey), allocatedAmount: $0.allocated,
+                    usedAmount: $0.used)
+            })
+        })
+        return BalanceCommitments(anchors: anchors, cardRows: [], allocations: allocations, statementsDue: [:])
+    }
+
+    /// Used / allocated per category over the closed months before `month`, by category key: what
+    /// `BudgetAllocationService.spendHistories` reads for the main account's explainer.
+    func spendHistories(before month: Int, asOf reference: Date = Date()) -> [String: CategorySpendHistory] {
+        let closed = DateUtils.closedMonthAnchors(count: CategorySpendHistory.sampleWindow, asOf: reference)
+            .filter { $0 < month }
+        var ratios: [String: [Int: Double]] = [:]
+        for anchor in closed {
+            for line in wallets.categoryLines(currency: currency, month: anchor) where line.allocated > 0 {
+                ratios[Self.category(line.categoryKey).key, default: [:]][anchor] =
+                    Double(line.used) / Double(line.allocated)
+            }
+        }
+        return ratios.mapValues(CategorySpendHistory.init(ratiosByMonth:))
     }
 
     // MARK: - Helpers

@@ -92,6 +92,49 @@ final class WalletBudgetHistoryTests: XCTestCase {
     XCTAssertEqual(history.outside?.month(month(-1))?.spent, 12_000, "meals had no allocation")
   }
 
+  // MARK: - The card's projection
+
+  func testAMonthAheadCarriesThePlansBeforeIt() throws {
+    try fixture()  // travel: 40.000 a month, 9.990 spent this month, 7.500 dated in two months
+    let service = WalletBudgetHistoryService(currency: "USD", wallets: wallets)
+    let table = service.commitments(through: month(2))
+    XCTAssertEqual(table[current]?.reservedPlan, 30_010)
+    XCTAssertEqual(table[month(1)]?.reservedPlan, 70_010)
+    XCTAssertEqual(table[month(2)]?.reservedPlan, 102_510)
+    XCTAssertEqual(table[month(1)]?.planByMonth.map(\.month), [current, month(1)])
+    XCTAssertEqual(table[current]?.outstandingCard, 0)
+    XCTAssertNil(table[month(-1)], "a closed month keeps its own figures")
+
+    // The history screen's months ahead read the same figures.
+    let next = try XCTUnwrap(service.forecast(in: scope).months.first)
+    let base = try XCTUnwrap(service.closingBalance(month: month(1)))
+    XCTAssertEqual(next.projection?.projected, base - 70_010)
+  }
+
+  func testTheClosingBalanceIsEveryWalletOfTheCurrency() throws {
+    let (a, b) = try fixture()
+    let service = WalletBudgetHistoryService(currency: "USD", wallets: wallets)
+    XCTAssertEqual(
+      service.closingBalance(month: month(2)),
+      wallets.balance(walletUuid: a.uuid) + wallets.balance(walletUuid: b.uuid))
+    XCTAssertEqual(
+      (service.closingBalance(month: month(1)) ?? 0) - (service.closingBalance(month: month(2)) ?? 0), 7_500,
+      "a dated expense comes off in its own month")
+    XCTAssertNil(WalletBudgetHistoryService(currency: "EUR", wallets: wallets).closingBalance(month: current))
+  }
+
+  func testClosedMonthsSayHowMuchOfThePlanWasUsed() throws {
+    let w = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 500_000, date: day(-5, 1))
+    let travel = TransactionCategory.travel.key
+    try wallets.setAllocation(currency: "USD", month: month(-4), categoryKey: travel, amount: 10_000)
+    for offset in -4...0 {
+      try wallets.addEntry(walletUuid: w.uuid, kind: .expense, amountMinor: offset == 0 ? 99_000 : 8_000,
+                           date: day(offset, 3), title: "Trip", category: travel)
+    }
+    let histories = WalletBudgetHistoryService(currency: "USD", wallets: wallets).spendHistories(before: current)
+    XCTAssertEqual(histories[travel]?.verdict, .consistent(low: 0.8, high: 0.8, months: 4))
+  }
+
   func testInvestmentsAreSplitFromWhatWasLeft() throws {
     let a = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0, date: day(-3, 1))
     let investments = TransactionCategory.investments.key

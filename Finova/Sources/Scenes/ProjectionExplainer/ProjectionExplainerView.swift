@@ -144,7 +144,8 @@ final class ProjectionExplainerView: UIView {
         historyHeader: String,
         historyRows: [ProjectionExplainerHistoryRow],
         historyEmptyText: String?,
-        isValuesHidden: Bool
+        isValuesHidden: Bool,
+        currencyCode: String? = nil
     ) {
         titleLabel.text = title
         titleLabel.applyStyle()
@@ -157,7 +158,8 @@ final class ProjectionExplainerView: UIView {
 
         formulaStackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for line in formulaLines {
-            formulaStackView.addArrangedSubview(Self.makeFormulaRow(line, isValuesHidden: isValuesHidden))
+            formulaStackView.addArrangedSubview(Self.makeFormulaRow(
+                line, isValuesHidden: isValuesHidden, currencyCode: currencyCode))
         }
 
         historyStackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -189,7 +191,7 @@ final class ProjectionExplainerView: UIView {
     /// The result line is separated by a hairline rule and set bold: it is the figure the card shows,
     /// and everything above it is working.
     private static func makeFormulaRow(
-        _ line: ProjectionExplainerLine, isValuesHidden: Bool
+        _ line: ProjectionExplainerLine, isValuesHidden: Bool, currencyCode: String?
     ) -> UIView {
         let container = UIStackView()
         container.axis = .vertical
@@ -221,19 +223,19 @@ final class ProjectionExplainerView: UIView {
         // negative balance still reads as negative rather than as something taken away.
         switch line.kind {
         case .subtraction:
-            value.text = "-" + line.amount.maskedCurrencyString(hidden: isValuesHidden)
+            value.text = "-" + line.amount.maskedCurrencyString(hidden: isValuesHidden, in: currencyCode)
             value.textColor = Colors.gray500
         case .addition:
-            value.text = "+" + line.amount.maskedCurrencyString(hidden: isValuesHidden)
+            value.text = "+" + line.amount.maskedCurrencyString(hidden: isValuesHidden, in: currencyCode)
             value.textColor = Colors.gray500
         case .base:
-            value.text = line.amount.maskedSignedCurrencyString(hidden: isValuesHidden)
+            value.text = line.amount.maskedSignedCurrencyString(hidden: isValuesHidden, in: currencyCode)
             value.textColor = Colors.gray700
         case .detail, .info:
-            value.text = line.amount.maskedCurrencyString(hidden: isValuesHidden)
+            value.text = line.amount.maskedCurrencyString(hidden: isValuesHidden, in: currencyCode)
             value.textColor = Colors.gray500
         case .result:
-            value.text = line.amount.maskedSignedCurrencyString(hidden: isValuesHidden)
+            value.text = line.amount.maskedSignedCurrencyString(hidden: isValuesHidden, in: currencyCode)
             // Colour suppressed while masked, matching the card: a red row of bullets would still
             // announce an overdraft.
             value.textColor =

@@ -92,6 +92,8 @@ fun MonthCard(
     onSettings: () -> Unit,
     onDefineBudget: () -> Unit,
     modifier: Modifier = Modifier,
+    /** False in a group for everyone but its owner: the button and the long press go (iOS `canAdjustBalance`). */
+    canAdjustBalance: Boolean = true,
     onHistory: () -> Unit = {},
     /** Set while a search or filter is on: the card shows the shown rows' total instead. */
     filteredTotal: Long? = null,
@@ -211,7 +213,7 @@ fun MonthCard(
                         style = FinovaType.TitleLG,
                         color = FinovaColors.OnDark.Text,
                         // Holding the balance adjusts it, as on iOS (the button next to it does too).
-                        modifier = Modifier
+                        modifier = if (!canAdjustBalance) Modifier.weight(1f) else Modifier
                             .weight(1f)
                             .pointerInput(onAdjustBalance) {
                                 detectTapGestures(onLongPress = {
@@ -221,7 +223,7 @@ fun MonthCard(
                             }
                             .semantics { onLongClick(label = adjustLabel) { onAdjustBalance(); true } },
                     )
-                    AdjustBalanceButton(onAdjustBalance)
+                    if (canAdjustBalance) AdjustBalanceButton(onAdjustBalance)
                     HideValuesButton(valuesHidden, onToggleValues)
                 }
                 Spacer(Modifier.height(Spacing.S3))

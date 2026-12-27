@@ -32,8 +32,7 @@ class BudgetsViewModel(
         /** "Budget follows income"; null in previews and tests. */
         followIncome: com.arthurrios.finova.data.BudgetFollowsIncomeService? = null,
     ) : this(
-        // "Budget follows income" is a personal setting: never in a family group.
-        MainBudgetsSource(repository, settings, followIncome?.takeIf { !repository.space.isGroup }), settings, initialMonth,
+        MainBudgetsSource(repository, settings, followIncome), settings, initialMonth,
     )
 
     val followSettings: StateFlow<BudgetFollowsIncome.Settings> =

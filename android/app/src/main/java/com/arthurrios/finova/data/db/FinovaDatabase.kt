@@ -59,6 +59,7 @@ abstract class FinovaDatabase : RoomDatabase() {
     abstract fun budgets(): BudgetDao
     abstract fun recurringExclusions(): RecurringExclusionDao
     abstract fun userSettings(): UserSettingsDao
+    abstract fun groupBalances(): GroupBalanceDao
     abstract fun creditCards(): CreditCardDao
     abstract fun statements(): StatementDao
     abstract fun allocations(): AllocationDao

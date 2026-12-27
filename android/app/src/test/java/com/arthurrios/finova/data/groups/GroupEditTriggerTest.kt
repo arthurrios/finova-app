@@ -1,10 +1,12 @@
 package com.arthurrios.finova.data.groups
 
+import com.arthurrios.finova.data.db.GroupBalanceDao
 import com.arthurrios.finova.data.db.JdbcSupportDb
 import com.arthurrios.finova.data.db.SpaceIndexes
 import com.arthurrios.finova.data.db.SyncFieldClocks
 import com.arthurrios.finova.domain.sync.SyncJson
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -62,6 +64,19 @@ class GroupEditTriggerTest {
         assertFalse("sent: nothing left", GroupEditTrigger.edited(sql.db, null))
         insert("FamilyGroups", "G2", null)
         assertTrue("a group's own row", GroupEditTrigger.edited(sql.db, null))
+    }
+
+    @Test fun theOwnersStartingBalanceIsKeptOnTheGroupAndSent() {
+        insert("FamilyGroups", "G1", null)
+        insert("FamilyGroups", "G2", null)
+        sendAll()
+        // The DAO's own SQL, with its names as the values in the order SQLite reads them.
+        sql.exec(GroupBalanceDao.SET_OFFSET.replace(Regex(":\\w+"), "?"), listOf(125_000L, "G1"))
+        fun offset(group: String) = (sql.one(GroupBalanceDao.OFFSET.replace(Regex(":\\w+"), "?"), group) as Number?)?.toLong()
+        assertEquals(125_000L, offset("G1"))
+        assertEquals("another group is not touched", null, offset("G2"))
+        assertEquals("G1", sql.one("SELECT uuid FROM SyncFieldState WHERE dirty = 1 AND field = 'balance_offset'"))
+        assertTrue(GroupEditTrigger.edited(sql.db, null))
     }
 
     @Test fun duringARunOnlyANewerEditCounts() {

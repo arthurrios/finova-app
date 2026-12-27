@@ -87,6 +87,7 @@ fun CategoryEditSheet(
     var iconAsset by rememberSaveable {
         mutableStateOf(entry?.iconAsset ?: builtIn?.let(CategoryIconLibrary::defaultAsset))
     }
+    var iconSearch by rememberSaveable { mutableStateOf("") }
     var colorIndex by rememberSaveable { mutableStateOf(entry?.colorIndex) }
     var error by remember { mutableStateOf<String?>(null) }
     var hiddenTwin by remember { mutableStateOf<TransactionCategory?>(null) }
@@ -168,7 +169,17 @@ fun CategoryEditSheet(
                 Text(stringResource(R.string.categories_edit_defaultName_format, defaultName), style = FinovaType.TextXS, color = FinovaColors.Gray500)
             }
             Label(R.string.categories_edit_icon)
-            CategoryIconLibrary.groups.forEach { group ->
+            FinovaTextField(
+                value = iconSearch,
+                onValueChange = { iconSearch = it },
+                placeholder = stringResource(R.string.icons_picker_search),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            val iconGroups = remember(iconSearch, context) { CategoryIconLibrary.search(iconSearch) { context.getString(it.title) } }
+            if (iconGroups.isEmpty()) {
+                Text(stringResource(R.string.icons_picker_empty), style = FinovaType.TextSM, color = FinovaColors.Gray500)
+            }
+            iconGroups.forEach { group ->
             Text(stringResource(group.title), style = FinovaType.TextXS, color = FinovaColors.Gray500)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.S2), verticalArrangement = Arrangement.spacedBy(Spacing.S2)) {
                 group.icons.forEach { (asset, drawable) ->

@@ -59,6 +59,7 @@ final class ProjectionExplainerViewController: UIViewController {
             historyHeader: viewModel.historyHeader,
             historyRows: viewModel.historyRows,
             historyEmptyText: viewModel.historyEmptyText,
-            isValuesHidden: ValueVisibilityStore.shared.isHidden)
+            isValuesHidden: ValueVisibilityStore.shared.isHidden,
+            currencyCode: viewModel.currencyCode)
     }
 }

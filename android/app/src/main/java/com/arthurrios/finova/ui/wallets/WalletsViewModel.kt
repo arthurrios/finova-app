@@ -47,6 +47,8 @@ data class WalletDashboardPage(
     val page: com.arthurrios.finova.ui.dashboard.MonthPageUi,
     val daily: List<Long>,
     val entries: Map<Long, WalletEntry>,
+    /** What closed months say about each planned category, for "How this is worked out". */
+    val histories: Map<com.arthurrios.finova.domain.model.TransactionCategory, com.arthurrios.finova.domain.allocation.CategorySpendHistory> = emptyMap(),
 )
 
 data class WalletAccountUi(
@@ -274,6 +276,8 @@ class WalletsViewModel(
         val daily = (1..month.lengthOfMonth()).map { service.balance(walletUuid, month.atDay(it)) }
         val budget = service.budgetAmount(wallet.currency, month)
         val plan = WalletBudgetFace.of(month, service.categoryLines(wallet.currency, month), budget)
+        val history = com.arthurrios.finova.domain.wallet.WalletBudgetHistory(wallet.currency, service)
+        val commitment = history.commitments(day, month)[month]
         val page = com.arthurrios.finova.ui.dashboard.MonthPageUi(
             month = month,
             isCurrentMonth = month == current,
@@ -286,8 +290,11 @@ class WalletsViewModel(
             allocations = plan.allocations,
             unallocated = plan.unallocated,
             offPlan = plan.offPlan,
+            reservedPlan = commitment?.reservedPlan,
+            commitment = commitment,
+            budgetBalance = history.closingBalance(month),
         )
-        return WalletDashboardPage(wallet, page, daily, ids)
+        return WalletDashboardPage(wallet, page, daily, ids, history.spendHistories(month, day))
     }
 
     /** "Adjust balance" on a wallet's card: one adjustment entry today for the difference. */

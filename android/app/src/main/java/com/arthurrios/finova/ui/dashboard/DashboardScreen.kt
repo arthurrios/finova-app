@@ -481,6 +481,7 @@ private fun MonthPage(
             dailyBalances = { actions.dailyBalances(page) },
             onToggleValues = actions::onToggleValues,
             onAdjustBalance = onAdjustBalance,
+            canAdjustBalance = com.arthurrios.finova.ui.groups.rememberGroupLock(com.arthurrios.finova.domain.groups.GroupAction.ManageWallets) == null,
             onBudgetView = onFlip,
             onHistory = { onOpenHistory(page.month) },
             // The gear opens every budget, "Set budget" opens this month's (as on iOS).
@@ -587,6 +588,7 @@ internal fun BudgetFace(
             breakdown = breakdown,
             selectedTagId = selectedTag,
             onTagSelected = { chosenTag = it },
+            onProjection = { explaining = true },
         )
         Spacer(Modifier.height(Spacing.S4))
         // The count beside a filtered list is the filtered count, as on iOS.
@@ -619,6 +621,7 @@ internal fun BudgetFace(
                 histories = remember(page) { spendHistories(page) },
                 currencyCode = state.currencyCode,
                 valuesHidden = state.valuesHidden,
+                breakdown = page.commitment,
                 onDismiss = { explaining = false },
             )
         }

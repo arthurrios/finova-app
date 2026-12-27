@@ -177,7 +177,7 @@ fun WalletMonthPage(
             onOpenTags = onOpenTags,
             onEditTag = onEditTag,
             onOpenHistory = null,
-            spendHistories = { emptyMap() },
+            spendHistories = { d.histories },
             createTag = createTag,
         )
         return

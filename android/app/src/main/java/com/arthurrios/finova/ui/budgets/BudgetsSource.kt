@@ -69,6 +69,7 @@ class MainBudgetsSource(
     /** "Budget follows income"; null in previews and tests. */
     private val followIncome: BudgetFollowsIncomeService? = null,
 ) : BudgetsSource {
+    private val space: String? = repository.space.groupId
     private val noFollow = MutableStateFlow(BudgetFollowsIncome.Settings())
     override val currencyCode: String get() = settings.currencyCode
     override val budgets: Flow<List<Budget>> = repository.budgets
@@ -78,8 +79,8 @@ class MainBudgetsSource(
             // Money sent to wallets is not the main account's to spend, as for "follows income".
             month?.let { (BudgetSuggestion.monthlyIncome(rows, it) - (WalletMath.mainTransfersOutByMonth(rows)[it] ?: 0L)).coerceAtLeast(0) } ?: 0L
         }
-    override val followSettings: Flow<BudgetFollowsIncome.Settings> = followIncome?.settings ?: noFollow
-    override fun currentFollow(): BudgetFollowsIncome.Settings = followIncome?.settings?.value ?: noFollow.value
+    override val followSettings: Flow<BudgetFollowsIncome.Settings> = followIncome?.settings(space) ?: noFollow
+    override fun currentFollow(): BudgetFollowsIncome.Settings = followIncome?.current(space) ?: noFollow.value
 
     override suspend fun start() {
         followIncome?.reload()
@@ -91,10 +92,10 @@ class MainBudgetsSource(
     override suspend fun enableFollow(percent: Int, includePastMonths: Boolean) {
         followIncome?.enable(repository, percent, includePastMonths)
     }
-    override fun disableFollow() { followIncome?.disable() }
+    override fun disableFollow() { followIncome?.disable(space) }
     override suspend fun setFollowPercent(percent: Int) { followIncome?.setPercent(repository, percent) }
     override suspend fun optIn(month: YearMonth) { followIncome?.optIn(repository, month) }
-    override fun optOut(months: Collection<YearMonth>) { followIncome?.optOut(months) }
+    override fun optOut(months: Collection<YearMonth>) { followIncome?.optOut(months, space) }
     override suspend fun link(month: YearMonth) { followIncome?.link(repository, month) }
 }
 

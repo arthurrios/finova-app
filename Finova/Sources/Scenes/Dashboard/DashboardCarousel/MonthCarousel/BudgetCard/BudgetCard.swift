@@ -34,8 +34,6 @@ final class BudgetCard: UIView {
     var onProjectionTapped: (() -> Void)?
     /// A foreign wallet's currency. Nil = the main currency.
     var currencyCode: String?
-    /// A wallet has no ledger balance to project from, so its card hides the two corner blocks.
-    var showsProjection = true
     private let gradientLayer = Colors.gradientBlack
     private var chartHostingController: UIViewController?
     private var currentMonthAnchor: Int = 0
@@ -644,7 +642,7 @@ final class BudgetCard: UIView {
         // The closing balance is meaningful for any month, so the leading block follows only the
         // ledger row's availability. A nil row hides it rather than rendering a zero, which would
         // read as a real balance of nothing.
-        self.balanceBasis = !showsProjection ? nil : monthData.flatMap { balanceBasis(for: $0, monthAnchor: monthAnchor) }
+        self.balanceBasis = monthData.flatMap { balanceBasis(for: $0, monthAnchor: monthAnchor) }
 
         // The trailing block reports a forecast while the month is open and what the allocations
         // actually consumed once it has closed - `base - unspentAllocations` would be a

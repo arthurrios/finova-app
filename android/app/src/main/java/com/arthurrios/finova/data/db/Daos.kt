@@ -194,6 +194,21 @@ interface RecurringExclusionDao {
     suspend fun deleteForParents(parentIds: List<Long>)
 }
 
+/** A group's own starting balance, set by its owner (iOS `GroupSpaceStore.balanceOffset`). Synced with the group. */
+@Dao
+interface GroupBalanceDao {
+    @Query(OFFSET)
+    fun observeOffset(groupId: String): Flow<Long?>
+
+    @Query(SET_OFFSET)
+    suspend fun setOffset(groupId: String, value: Long): Int
+
+    companion object {
+        const val OFFSET = "SELECT balance_offset FROM FamilyGroups WHERE uuid = :groupId AND is_deleted = 0"
+        const val SET_OFFSET = "UPDATE FamilyGroups SET balance_offset = :value WHERE uuid = :groupId AND is_deleted = 0"
+    }
+}
+
 @Dao
 interface UserSettingsDao {
     @Query("SELECT * FROM user_settings WHERE id = 0")
