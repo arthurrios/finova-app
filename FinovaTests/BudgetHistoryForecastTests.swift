@@ -512,6 +512,27 @@ final class BudgetForecastDashboardParityTests: XCTestCase {
                 budgetMonthDate: month, creditCardId: onCard ? cardId : nil, statementId: statementId))
     }
 
+    /// A closed month read from the database: the money invested and the rescue its budget holds.
+    func testTheServiceSplitsInvestmentsFromWhatWasLeft() throws {
+        let past = reference.monthAnchor(offsetByMonths: -1)
+        try add(300_000, .salary, month: past, type: "income")
+        try add(145_000, .investments, month: past, type: "income")
+        try add(115_000, .investments, month: past)
+        try add(310_000, .groceries, month: past)
+        try budgetRepo.insert(budget: BudgetModel(monthDate: past, amount: 445_000))
+        TransactionRepository.invalidateCache()
+
+        let service = BudgetHistoryService(
+            allocationRepo: allocationRepo, transactionRepo: txRepo, budgetRepo: budgetRepo,
+            statementRepo: StatementRepository(db: db))
+        let history = service.history(in: LedgerScope(groupId: nil, localUid: userUID), asOf: reference)
+        XCTAssertEqual(history.investments[past], .init(invested: 115_000, rescued: 145_000))
+        // Earned 3.000, lived on 3.100: 100 short, however the money moved.
+        let left = history.wholeMonth.savings(from: past, through: past).net
+        XCTAssertEqual(left, 20_000)
+        XCTAssertEqual(left + history.investmentMove(from: past, through: past).net, -10_000)
+    }
+
     func testTheServiceReadsTheMonthTheDashboardCardBuilds() throws {
         let month = nextMonth
         try budgetRepo.insert(budget: BudgetModel(monthDate: month, amount: 100_000))

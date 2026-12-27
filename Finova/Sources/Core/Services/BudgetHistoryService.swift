@@ -160,9 +160,31 @@ final class BudgetHistoryService: BudgetHistoryReading {
         let range = -(count - 1)...0
         let months = ledger.calculateMonthlyData(for: range, referenceDate: reference)
 
+        // By date, like `usedValue`: what leaves "used" must be what is added to "in investments".
+        let invested = transactionRepo.fetchAllTransactions()
+            .filter { $0.type == .expense && $0.category == .investments && $0.isCreditCardStatement != true }
+            .excludingEarlyPaidInstallments()
+            .excludingStatementPayments(transactionRepo.statementPaymentDebitIds())
+            .reduce(into: [Int: Int]()) {
+                let date = Date(timeIntervalSince1970: TimeInterval($1.dateTimestamp))
+                $0[date.monthAnchor, default: 0] += $1.amount
+            }
+        // By budget month, like the income a budget follows.
+        let follows = BudgetFollowsIncomeService(budgetRepo: budgetRepo, transactionRepo: transactionRepo)
+        let income = follows.countedIncome()
+        let rescued = BudgetFollowsIncomeService.incomeByMonth(income.filter { $0.category == .investments })
+        let available = rescued.isEmpty
+            ? [:]
+            : WalletService.netAvailable(
+                inflow: BudgetFollowsIncomeService.incomeByMonth(income),
+                outflow: follows.walletTransfersOutByMonth())
+
         return months.reduce(into: [:]) { totals, month in
-            totals[month.date.monthAnchor] = BudgetHistory.MonthTotal(
-                budget: month.budgetLimit, used: month.usedValue)
+            let anchor = month.date.monthAnchor
+            totals[anchor] = BudgetHistory.MonthTotal(
+                budget: month.budgetLimit, used: month.usedValue, invested: invested[anchor] ?? 0,
+                rescued: BudgetHistory.rescueInBudget(
+                    budget: month.budgetLimit, income: available[anchor] ?? 0, rescued: rescued[anchor] ?? 0))
         }
     }
 }

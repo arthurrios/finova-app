@@ -7495,6 +7495,91 @@
         }
       }
     },
+    "budgetHistory.savings.investments": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In investments"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em investimentos"
+          }
+        }
+      }
+    },
+    "budgetHistory.savings.investments.in": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invested"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Investido"
+          }
+        }
+      }
+    },
+    "budgetHistory.savings.investments.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Investments minus the rescues your budget used."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Investimentos menos os resgates usados no orçamento."
+          }
+        }
+      }
+    },
+    "budgetHistory.savings.investments.out": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rescued"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resgatado"
+          }
+        }
+      }
+    },
+    "budgetHistory.savings.leftOver": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left over from the budget"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sobra do orçamento"
+          }
+        }
+      }
+    },
     "budgetHistory.savings.title": {
       "comment": "Header of the card with what was saved in closed months.",
       "extractionState": "manual",

@@ -92,6 +92,20 @@ final class WalletBudgetHistoryTests: XCTestCase {
     XCTAssertEqual(history.outside?.month(month(-1))?.spent, 12_000, "meals had no allocation")
   }
 
+  func testInvestmentsAreSplitFromWhatWasLeft() throws {
+    let a = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0, date: day(-3, 1))
+    let investments = TransactionCategory.investments.key
+    try wallets.addEntry(walletUuid: a.uuid, kind: .income, amountMinor: 100_000, date: day(-1, 3), title: "Pay",
+                         category: TransactionCategory.salary.key)
+    try wallets.addEntry(walletUuid: a.uuid, kind: .income, amountMinor: 20_000, date: day(-1, 4),
+                         title: "Rescue", category: investments)
+    try wallets.addEntry(walletUuid: a.uuid, kind: .expense, amountMinor: 50_000, date: day(-1, 5),
+                         title: "ETF", category: investments)
+    try wallets.setBudget(currency: "USD", month: month(-1), amount: 120_000)
+    let history = WalletBudgetHistoryService(currency: "USD", wallets: wallets).history(in: scope)
+    XCTAssertEqual(history.investments[month(-1)], .init(invested: 50_000, rescued: 20_000))
+  }
+
   func testFollowsIncomeMonthUsesTheIncome() throws {
     let w = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0, date: day(-1, 1))
     try wallets.addEntry(walletUuid: w.uuid, kind: .income, amountMinor: 100_000, date: day(-1, 5),

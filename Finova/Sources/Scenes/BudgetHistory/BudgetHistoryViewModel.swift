@@ -288,6 +288,28 @@ final class BudgetHistoryViewModel: ObservableObject {
         return countedHistory.series(for: filter)?.savings(from: countedStart, through: savingsEnd) ?? .none
     }
 
+    /// The Saved figure in two: what went to investments and what the budget had left over. The two
+    /// always add up to `total`, so money already invested never reads as money free to spend.
+    struct SavedSplit: Equatable {
+        let investments: BudgetHistory.InvestmentMove
+        let leftOver: Int
+
+        var total: Int { investments.net + leftOver }
+    }
+
+    /// Nil for a category, and when nothing moved to or from investments: then Saved is one figure.
+    var savedSplit: SavedSplit? {
+        guard filter == .wholeMonth else { return nil }
+        return wholeMonthSplit
+    }
+
+    /// The same split whatever filter is chosen, for the picker's list.
+    var wholeMonthSplit: SavedSplit? {
+        let move = countedHistory.investmentMove(from: countedStart, through: savingsEnd)
+        guard !move.isEmpty else { return nil }
+        return SavedSplit(investments: move, leftOver: savings(for: .wholeMonth).net)
+    }
+
     /// A month's budget and what its categories were given - the subtraction behind outside figures.
     func budgetSplit(_ anchor: Int) -> (budget: Int, inCategories: Int) {
         (history.wholeMonth.month(anchor)?.planned ?? 0,

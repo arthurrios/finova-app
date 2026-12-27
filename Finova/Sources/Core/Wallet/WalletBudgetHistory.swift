@@ -41,6 +41,12 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
         var allocations: [BudgetAllocation] = []
         var spentByCategory: [String: [Int: Int]] = [:]
         var totals: [Int: BudgetHistory.MonthTotal] = [:]
+        let rescues = includeWholeMonth
+            ? wallets.entries(currency: currency)
+                .filter { $0.kind == .income && $0.category == TransactionCategory.investments.key }
+                .reduce(into: [Int: Int]()) { $0[$1.monthAnchor, default: 0] += $1.amountMinor }
+            : [:]
+        let available = rescues.isEmpty ? [:] : wallets.availableByMonth(currency: currency)
         for anchor in anchors {
             for line in wallets.categoryLines(currency: currency, month: anchor) {
                 let category = Self.category(line.categoryKey)
@@ -54,9 +60,13 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
                 }
             }
             if includeWholeMonth {
+                let budget = wallets.budgetAmount(currency: currency, month: anchor)
                 totals[anchor] = BudgetHistory.MonthTotal(
-                    budget: wallets.budgetAmount(currency: currency, month: anchor),
-                    used: wallets.usedTotal(currency: currency, month: anchor))
+                    budget: budget,
+                    used: wallets.usedTotal(currency: currency, month: anchor),
+                    invested: spentByCategory[TransactionCategory.investments.key]?[anchor] ?? 0,
+                    rescued: BudgetHistory.rescueInBudget(
+                        budget: budget, income: available[anchor] ?? 0, rescued: rescues[anchor] ?? 0))
             }
         }
         return BudgetHistory(

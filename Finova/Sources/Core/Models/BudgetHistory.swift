@@ -171,6 +171,8 @@ struct SavingsContributors {
         case category(TransactionCategory)
         case outsideAllocations
         case month(Int)
+        /// Money moved to investments, minus the rescues the budget used. Whole month only.
+        case investments
         /// A part of the Outside allocations figure that is not a month of its own series.
         case difference(BudgetHistory.OutsideDifference.Reason)
     }
@@ -234,6 +236,32 @@ struct BudgetHistory: Equatable {
     struct MonthTotal: Equatable {
         let budget: Int?
         let used: Int
+        /// The part of `used` that went into investments.
+        var invested: Int = 0
+        /// Rescued investment money that is part of `budget` - see `rescueInBudget`.
+        var rescued: Int = 0
+    }
+
+    /// Money that moved between the user's account and their investments. It is not spent: the Saved
+    /// figure counts it apart from what the budget had left over.
+    struct InvestmentMove: Equatable {
+        let invested: Int
+        let rescued: Int
+
+        var net: Int { invested - rescued }
+        var isEmpty: Bool { invested == 0 && rescued == 0 }
+
+        static let none = InvestmentMove(invested: 0, rescued: 0)
+    }
+
+    /// How much of a month's rescues its budget holds. A budget that follows income holds all of them;
+    /// one typed at or under what was earned holds none, and taking them off Saved would count money
+    /// the budget never planned to spend.
+    ///
+    /// - Parameter income: all the month's income, rescues included.
+    static func rescueInBudget(budget: Int?, income: Int, rescued: Int) -> Int {
+        guard let budget, rescued > 0 else { return 0 }
+        return min(rescued, max(0, budget - max(0, income - rescued)))
     }
 
     let monthAnchors: [Int]
@@ -244,6 +272,17 @@ struct BudgetHistory: Equatable {
     /// Unallocated budget against unplanned spending. Nil when no category was ever planned - then the
     /// whole month is all there is.
     let outside: BudgetHistorySeries?
+    /// Per month, what moved to and from investments. Months with none are left out.
+    let investments: [Int: InvestmentMove]
+
+    /// What moved to and from investments over the months the whole month's Saved figure counts.
+    func investmentMove(from start: Int?, through end: Int?) -> InvestmentMove {
+        let moves = wholeMonth.scoredMonths
+            .filter { (start == nil || $0.monthAnchor >= start!) && (end == nil || $0.monthAnchor <= end!) }
+            .compactMap { investments[$0.monthAnchor] }
+        return InvestmentMove(
+            invested: moves.reduce(0) { $0 + $1.invested }, rescued: moves.reduce(0) { $0 + $1.rescued })
+    }
 
     var filters: [BudgetHistoryFilter] {
         [.wholeMonth] + categories.map(\.filter)
@@ -294,9 +333,10 @@ struct BudgetHistory: Equatable {
             (start == nil || $0.monthAnchor >= start!) && (end == nil || $0.monthAnchor <= end!)
         }
         guard !counted.isEmpty else { return nil }
-        let total = series.savings(from: start, through: end).net
+        let moved = filter == .wholeMonth ? investmentMove(from: start, through: end).net : 0
+        let total = series.savings(from: start, through: end).net + moved
 
-        let items: [SavingsContributors.Item]
+        var items: [SavingsContributors.Item]
         if filter == .wholeMonth && !categories.isEmpty {
             // Categories plus the remainder no category holds, which is exactly what makes them sum to
             // the whole month - see `outsideAllocations`.
@@ -312,6 +352,7 @@ struct BudgetHistory: Equatable {
         } else {
             items = counted.map { SavingsContributors.Item(part: .month($0.monthAnchor), net: $0.difference) }
         }
+        if moved != 0 { items.append(SavingsContributors.Item(part: .investments, net: moved)) }
         return SavingsContributors(
             items: items, total: total,
             firstMonth: counted.first?.monthAnchor, lastMonth: counted.last?.monthAnchor)
@@ -466,13 +507,15 @@ struct BudgetHistory: Equatable {
 
     init(
         monthAnchors: [Int], currentAnchor: Int, wholeMonth: BudgetHistorySeries,
-        categories: [BudgetHistorySeries], outside: BudgetHistorySeries? = nil
+        categories: [BudgetHistorySeries], outside: BudgetHistorySeries? = nil,
+        investments: [Int: InvestmentMove] = [:]
     ) {
         self.monthAnchors = monthAnchors
         self.currentAnchor = currentAnchor
         self.wholeMonth = wholeMonth
         self.categories = categories
         self.outside = outside
+        self.investments = investments
     }
 
     /// The same history with the open month counted as if it closed today: what it has left, or is
@@ -496,10 +539,17 @@ struct BudgetHistory: Equatable {
                 return BudgetHistoryMonth(monthAnchor: $0.monthAnchor, planned: $0.planned, spent: spent, isCurrent: false)
             })
         }
+        // Rescues stay whole: the open month's budget already holds the whole month's income.
+        var moves = investments
+        if let open = investments[currentAnchor] {
+            let invested = transactions(for: .wholeMonth, month: currentAnchor, in: upToToday)
+                .filter { $0.category == .investments }.reduce(0) { $0 + $1.amount }
+            moves[currentAnchor] = InvestmentMove(invested: invested, rescued: open.rescued)
+        }
         // No anchor is zero, so with it as the open month every month in the window counts as closed.
         return BudgetHistory(
             monthAnchors: monthAnchors, currentAnchor: 0, wholeMonth: closed(wholeMonth),
-            categories: categories.map(closed), outside: outside.map(closed))
+            categories: categories.map(closed), outside: outside.map(closed), investments: moves)
     }
 
     /// - Parameters:
@@ -587,6 +637,9 @@ struct BudgetHistory: Equatable {
 
         self.init(
             monthAnchors: monthAnchors, currentAnchor: currentAnchor, wholeMonth: wholeMonth,
-            categories: categories, outside: outside)
+            categories: categories, outside: outside,
+            investments: monthTotals
+                .mapValues { InvestmentMove(invested: $0.invested, rescued: $0.rescued) }
+                .filter { window.contains($0.key) && !$0.value.isEmpty })
     }
 }

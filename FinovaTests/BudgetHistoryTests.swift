@@ -135,6 +135,56 @@ final class BudgetHistoryTests: XCTestCase {
         XCTAssertEqual(savings.months, 3)
     }
 
+    // MARK: - Saved in two: investments and left over
+
+    /// Budget, used, invested and rescued per month, the last month open.
+    private func investing(_ rows: [(Int, Int, Int, Int)]) -> BudgetHistory {
+        var totals: [Int: BudgetHistory.MonthTotal] = [:]
+        for (index, row) in rows.enumerated() {
+            totals[anchors[index]] = .init(budget: row.0, used: row.1, invested: row.2, rescued: row.3)
+        }
+        return BudgetHistory(
+            monthAnchors: Array(anchors.prefix(rows.count)), currentAnchor: anchors[rows.count - 1],
+            allocations: [], spentByCategory: [:], monthTotals: totals)
+    }
+
+    func testInvestmentsAreCountedOverTheMonthsSavedCounts() {
+        // The open month's 70 and the month with no budget never count.
+        let history = investing([(100, 90, 30, 0), (0, 50, 50, 0), (100, 120, 40, 25), (100, 80, 70, 0)])
+        let all = history.investmentMove(from: nil, through: nil)
+        XCTAssertEqual(all, .init(invested: 70, rescued: 25))
+        XCTAssertEqual(all.net, 45)
+        XCTAssertEqual(history.investmentMove(from: anchors[2], through: anchors[2]).net, 15)
+    }
+
+    func testTheWhyCardAddsUpToSavedWithInvestments() throws {
+        let history = investing([(100, 90, 30, 0), (100, 120, 40, 25), (100, 80, 70, 0)])
+        let why = try XCTUnwrap(history.contributors(for: .wholeMonth, from: nil, through: nil))
+        // Left over 10 - 20, investments 30 + 40 - 25.
+        XCTAssertEqual(why.total, 35)
+        XCTAssertEqual(why.savers.first, .init(part: .investments, net: 45))
+        XCTAssertEqual((why.savers + why.overspenders).reduce(why.others) { $0 + $1.net }, 35)
+    }
+
+    func testNoInvestmentsLeavesTheWhyCardAsItWas() throws {
+        let why = try XCTUnwrap(
+            investing([(100, 90, 0, 0), (100, 80, 0, 0)]).contributors(for: .wholeMonth, from: nil, through: nil))
+        XCTAssertEqual(why.total, 10)
+        XCTAssertFalse(why.savers.contains { $0.part == .investments })
+    }
+
+    func testARescueCountsOnlyAsFarAsTheBudgetHoldsIt() {
+        // Follows income: earned 300 and rescued 145.
+        XCTAssertEqual(BudgetHistory.rescueInBudget(budget: 445, income: 445, rescued: 145), 145)
+        // Typed at what was earned, or under it: the rescue was never in the budget.
+        XCTAssertEqual(BudgetHistory.rescueInBudget(budget: 300, income: 445, rescued: 145), 0)
+        XCTAssertEqual(BudgetHistory.rescueInBudget(budget: 200, income: 445, rescued: 145), 0)
+        // Typed between the two, and typed above both.
+        XCTAssertEqual(BudgetHistory.rescueInBudget(budget: 350, income: 445, rescued: 145), 50)
+        XCTAssertEqual(BudgetHistory.rescueInBudget(budget: 900, income: 445, rescued: 145), 145)
+        XCTAssertEqual(BudgetHistory.rescueInBudget(budget: nil, income: 445, rescued: 145), 0)
+    }
+
     func testSavingsSkipMonthsWithoutAPlan() {
         // Unplanned spending is not an overspend of anything.
         let savings = series([(0, 500), (100, 40), (100, 10)]).savings()

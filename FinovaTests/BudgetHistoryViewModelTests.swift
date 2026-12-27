@@ -252,6 +252,33 @@ final class BudgetHistoryViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.savings.months, 12)
     }
 
+    func testSavedSplitsInTwoAndAlwaysAddsUp() throws {
+        let anchors = anchors(endingAt: reference)
+        var totals: [Int: BudgetHistory.MonthTotal] = [:]
+        for anchor in anchors { totals[anchor] = .init(budget: 1_000, used: 900) }
+        totals[anchors[11]] = .init(budget: 1_500, used: 1_800, invested: 700, rescued: 500)
+        totals[anchors[12]] = .init(budget: 1_000, used: 600, invested: 600)
+        let reader = StubReader(BudgetHistory(
+            monthAnchors: anchors, currentAnchor: anchors[12], allocations: [], spentByCategory: [:],
+            monthTotals: totals))
+        let viewModel = makeViewModel(reader, monthAnchor: anchors[11])
+
+        // Eleven months left 100 each, this one is 300 over: 800 left over, 200 in investments.
+        XCTAssertEqual(viewModel.savedSplit?.leftOver, 800)
+        XCTAssertEqual(viewModel.savedSplit?.investments.net, 200)
+        XCTAssertEqual(viewModel.savedSplit?.total, 1_000)
+        XCTAssertEqual(viewModel.contributors?.total, 1_000)
+
+        viewModel.select(savingsScope: .only)
+        XCTAssertEqual(viewModel.savedSplit?.total, -100)
+        viewModel.select(month: anchors[10])
+        XCTAssertNil(viewModel.savedSplit, "nothing moved: Saved stays one figure")
+
+        // The open month counts only what is dated up to today: the investment dated later is not in.
+        viewModel.select(month: anchors[12])
+        XCTAssertEqual(viewModel.savedSplit?.investments.net ?? 0, 0)
+    }
+
     func testTheScreenOpensOnUpToEveryTime() {
         let months = anchors(endingAt: reference)
         makeViewModel(StubReader(history(anchors: months))).select(savingsScope: .only)

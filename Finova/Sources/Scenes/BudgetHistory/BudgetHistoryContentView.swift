@@ -611,6 +611,8 @@ struct BudgetHistoryContentView: View {
     /// selected month, or the selected month alone. The start menu only applies to the first.
     private var savingsCard: some View {
         let savings = viewModel.savings
+        let saved = viewModel.savedSplit
+        let total = saved?.total ?? savings.net
         return SectionCard(title: "budgetHistory.savings.title".localized, accessory: {
             if viewModel.savingsScope == .upTo { savingsStartMenu }
         }) {
@@ -624,20 +626,22 @@ struct BudgetHistoryContentView: View {
                     .font(Font(Fonts.textSM.font))
                     .foregroundStyle(Color(Colors.gray500))
             } else {
-                Text(savings.net.maskedSignedCurrencyString(hidden: hidden, in: code))
+                Text(total.maskedSignedCurrencyString(hidden: hidden, in: code))
                     .font(.custom(Fonts.titleLG.font.fontName, size: 24))
-                    .foregroundStyle(Color(amountTint(savings.net)))
+                    .foregroundStyle(Color(amountTint(total)))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .contentTransition(.numericText())
                 VStack(alignment: .leading, spacing: 2) {
-                    if let split = savingsSplit(savings) {
+                    // With money in investments the two lines below explain the figure instead.
+                    if saved == nil, let split = savingsSplit(savings) {
                         Text(split)
                     }
                     Text(savingsPeriod(savings))
                 }
                 .font(Font(Fonts.textXS.font))
                 .foregroundStyle(Color(Colors.gray500))
+                if let saved { savedSplitLines(saved) }
             }
           }
           .padding(Metrics.spacing5)
@@ -645,6 +649,25 @@ struct BudgetHistoryContentView: View {
         }
         .padding(.horizontal, Metrics.spacing4)
         .accessibilityElement(children: .contain)
+    }
+
+    /// The Saved figure in two, always shown with it: money in investments is saved but not free to
+    /// spend, so it is never read as what the budget had left.
+    private func savedSplitLines(_ split: BudgetHistoryViewModel.SavedSplit) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Separator().padding(.vertical, Metrics.spacing2)
+            detailLine(
+                "budgetHistory.savings.investments".localized,
+                split.investments.net.maskedSignedCurrencyString(hidden: hidden, in: code),
+                tint: Colors.gray700)
+            detailLine(
+                "budgetHistory.savings.leftOver".localized,
+                split.leftOver.maskedSignedCurrencyString(hidden: hidden, in: code),
+                tint: amountTint(split.leftOver))
+            if split.investments.rescued > 0 {
+                note("budgetHistory.savings.investments.note".localized)
+            }
+        }
     }
 
     /// Green for saved and red for over. What the open month has left so far is grey: it is not saved
@@ -878,6 +901,22 @@ struct BudgetHistoryContentView: View {
             }
             if isOpen, let difference {
                 differenceDetail(difference)
+            }
+        case .investments:
+            let isOpen = expandedPart == item.part
+            ContributorRow(icon: FilterIcon(filter: .category(.investments)),
+                title: "budgetHistory.savings.investments".localized, amount: amount,
+                tint: Colors.gray700, accessory: isOpen ? "chevron.up" : "chevron.down") {
+                withAnimation(.easeInOut(duration: 0.2)) { expandedPart = isOpen ? nil : item.part }
+            }
+            if isOpen, let move = viewModel.wholeMonthSplit?.investments {
+                VStack(alignment: .leading, spacing: 0) {
+                    detailLine("budgetHistory.savings.investments.in".localized,
+                        move.invested.maskedSignedCurrencyString(hidden: hidden, in: code))
+                    detailLine("budgetHistory.savings.investments.out".localized,
+                        (-move.rescued).maskedSignedCurrencyString(hidden: hidden, in: code))
+                }
+                .modifier(DetailBand())
             }
         case .month(let anchor):
             let isOpen = expandedPart == item.part
@@ -1507,6 +1546,10 @@ private struct FilterPickerSheet: View {
                         outsideRow(outside)
                         Separator()
                     }
+                    if let split = viewModel.wholeMonthSplit {
+                        investmentsRow(split.investments.net)
+                        Separator()
+                    }
                 }
             }
         }
@@ -1558,9 +1601,36 @@ private struct FilterPickerSheet: View {
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
+    /// Money moved to investments: the last part of the whole month's figure. Not a filter - it has no
+    /// plan of its own to chart - so it takes no tap.
+    private func investmentsRow(_ amount: Int) -> some View {
+        let hidden = viewModel.isValuesHidden
+        return HStack(spacing: Metrics.spacing3) {
+            IconBox { FilterIcon(filter: .category(.investments)) }
+            Text("budgetHistory.savings.investments".localized)
+                .font(Font(Fonts.textSMBold.font))
+                .foregroundStyle(Color(Colors.gray700))
+                .lineLimit(1)
+            Spacer(minLength: Metrics.spacing2)
+            Text(amount.maskedSignedCurrencyString(hidden: hidden, in: code))
+                .font(Font(Fonts.textSMBold.font))
+                .foregroundStyle(Color(hidden ? Colors.gray500 : Colors.gray700))
+                .lineLimit(1)
+                .fixedSize()
+            // Keeps the amount in line with the rows above, which end in a checkmark.
+            Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).hidden()
+        }
+        .padding(.horizontal, Metrics.spacing5)
+        .padding(.vertical, Metrics.spacing3)
+        .frame(minHeight: ContributorRow<EmptyView>.rowHeight)
+        .accessibilityElement(children: .combine)
+    }
+
     private func row(for filter: BudgetHistoryFilter) -> some View {
         let isSelected = filter == viewModel.filter
         let savings = viewModel.savings(for: filter)
+        // The whole month's row is the Saved card's figure, investments included.
+        let net = (filter == .wholeMonth ? viewModel.wholeMonthSplit?.total : nil) ?? savings.net
         let hidden = viewModel.isValuesHidden
         return SwiftUI.Button {
             onPick(filter)
@@ -1574,11 +1644,11 @@ private struct FilterPickerSheet: View {
                 Spacer(minLength: Metrics.spacing2)
                 Text(savings.months == 0
                     ? "budgetHistory.insight.none".localized
-                    : savings.net.maskedSignedCurrencyString(hidden: hidden, in: code))
+                    : net.maskedSignedCurrencyString(hidden: hidden, in: code))
                     .font(Font(Fonts.textSMBold.font))
                     .foregroundStyle(
                         savings.months == 0 || hidden ? Color(Colors.gray500)
-                            : savings.net < 0 ? Color(Colors.mainRed)
+                            : net < 0 ? Color(Colors.mainRed)
                             : Color(viewModel.isSoFar ? Colors.gray700 : Colors.mainGreen))
                     .lineLimit(1)
                     .fixedSize()
