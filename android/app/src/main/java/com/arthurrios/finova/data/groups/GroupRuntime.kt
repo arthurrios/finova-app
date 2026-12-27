@@ -14,12 +14,14 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.arthurrios.finova.AppContainer
 import com.arthurrios.finova.appContainer
+import com.arthurrios.finova.data.db.DataSpace
 import com.arthurrios.finova.data.db.SyncDeviceId
 import com.arthurrios.finova.data.sync.GoogleDriveAuth
 import com.arthurrios.finova.data.sync.PrefsSeqStore
 import com.arthurrios.finova.domain.groups.DriveGroupCloud
 import com.arthurrios.finova.domain.groups.GroupActivityNotifier
 import com.arthurrios.finova.domain.groups.GroupActivityText
+import com.arthurrios.finova.domain.groups.GroupDenial
 import com.arthurrios.finova.domain.groups.GroupDeviceKeyStore
 import com.arthurrios.finova.domain.groups.GroupDeviceKeys
 import com.arthurrios.finova.domain.groups.GroupDriveRunner
@@ -30,7 +32,12 @@ import com.arthurrios.finova.domain.groups.ShownNotices
 import com.arthurrios.finova.domain.groups.GroupKeyStore
 import com.arthurrios.finova.domain.groups.GroupNoticeData
 import com.arthurrios.finova.domain.groups.GroupNoticeRun
+import com.arthurrios.finova.domain.groups.GroupServiceException
+import com.arthurrios.finova.domain.ledger.LedgerCalculator
 import com.google.firebase.messaging.FirebaseMessaging
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 /**
  * The app's family group pieces on Google Drive, for the signed-in login: the sealed key store, the
@@ -85,6 +92,7 @@ class GroupRuntime(private val context: Context, private val container: AppConta
                 lookup = RoomRowLookup(database),
                 deviceKeys = deviceKeys,
             ),
+            onChanged = { run -> GroupChangeLogStore.record(database.openHelper.writableDatabase, run) },
         )
     }
 
@@ -127,6 +135,77 @@ class GroupRuntime(private val context: Context, private val container: AppConta
             log = { Log.i(TAG, it) },
             changed = ::notifyChanged,
         )
+    }
+
+    /** Who added this row and who changed what since. Null for a personal row. */
+    fun history(table: String, uuid: String): com.arthurrios.finova.domain.groups.GroupRowHistory? {
+        val account = account() ?: return null
+        return GroupChangeLogStore.load(container.databases.forUser(account).openHelper.writableDatabase, table, uuid, account, local(account)::load)
+    }
+
+    // Personal data in and out of a group (iOS `GroupPersonalCopy.run` and `GroupPersonalMerge.run`)
+
+    /** The owner can start this group from their personal data: it is downloaded and still empty. */
+    fun canCopyPersonal(group: com.arthurrios.finova.domain.groups.FamilyGroup, account: String): Boolean =
+        group.isOwner(account) && isHydrated(group.id, account) &&
+            runCatching { GroupPersonalCopy.isAvailable(container.databases.forUser(account).openHelper.writableDatabase, group.id) }.getOrDefault(false)
+
+    /**
+     * Copies the personal rows into the group, opens the group, and sets its starting balance so
+     * today's balance is the personal one. Not cancelled halfway: rows without their balance are wrong.
+     */
+    suspend fun copyPersonal(groupId: String, account: String): GroupPersonalCopy.Summary = withContext(NonCancellable) {
+        requireDownloaded(groupId, account, ownerOnly = true)
+        val space = container.activeSpace()
+        space.switchTo(null)
+        val balance = balanceToday(DataSpace(null, account))
+        val database = container.databases.forUser(account)
+        val summary = database.runInTransaction(java.util.concurrent.Callable {
+            GroupPersonalCopy.copyRows(database.openHelper.writableDatabase, groupId, account)
+        })
+        if (!space.switchTo(groupId)) throw GroupCopyException("the group can not be opened")
+        val difference = balance - balanceToday(space.current())
+        if (difference != 0L) {
+            val repository = container.financeRepository(space.current())
+            repository.setBalanceOffset(repository.balanceOffset.first() + difference)
+        }
+        container.wallets.markChanged()
+        notifyChanged()
+        Log.i(TAG, "Group ${groupId.take(8)}: started from personal, ${summary.transactions} transactions")
+        summary
+    }
+
+    /** A backup, then the group's rows into personal, which is the open space afterwards. */
+    suspend fun copyToPersonal(groupId: String, account: String): GroupPersonalMerge.Summary = withContext(NonCancellable) {
+        requireDownloaded(groupId, account, ownerOnly = false)
+        val database = container.databases.forUser(account)
+        runCatching { container.backupService().createBackup(database, "pre-group-merge") }
+            .onFailure { throw GroupServiceException.BackupFailed() }
+        container.activeSpace().switchTo(null)
+        val summary = database.runInTransaction(java.util.concurrent.Callable {
+            GroupPersonalMerge.mergeRows(database.openHelper.writableDatabase, groupId, account)
+        })
+        container.wallets.markChanged()
+        notifyChanged()
+        Log.i(TAG, "Group ${groupId.take(8)}: copied to personal, ${summary.updated} updated, ${summary.added} added")
+        summary
+    }
+
+    private fun requireDownloaded(groupId: String, account: String, ownerOnly: Boolean) {
+        val group = local(account).load(groupId)
+        val denial = when {
+            group?.activeMember(account) == null -> GroupDenial.NOT_A_MEMBER
+            ownerOnly && !group.isOwner(account) -> GroupDenial.ONLY_OWNER
+            // Before the first full download a part of the group would be read as the whole.
+            !isHydrated(groupId, account) -> GroupDenial.NOT_HYDRATED
+            else -> return
+        }
+        throw GroupServiceException.NotAllowed(denial)
+    }
+
+    private suspend fun balanceToday(space: DataSpace): Long {
+        val repository = container.financeRepository(space)
+        return LedgerCalculator.balanceOn(repository.ledgerRows.first(), repository.balanceOffset.first(), java.time.LocalDate.now())
     }
 
     // Account delete (iOS `PendingGroupExits`, this phone only)

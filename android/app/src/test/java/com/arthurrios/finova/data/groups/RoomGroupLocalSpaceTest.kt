@@ -51,6 +51,7 @@ class RoomGroupLocalSpaceTest {
         }
         SpaceIndexes.ensure(sql.db)
         SyncFieldClocks.install(sql.db, "0000000a")
+        GroupChangeLogStore.install(sql.db)
     }
 
     /** One row with every NOT NULL column filled. */

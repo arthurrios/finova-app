@@ -6,6 +6,7 @@ import com.arthurrios.finova.data.db.SyncFieldClocks
 import com.arthurrios.finova.data.sync.RoomSyncStore
 import com.arthurrios.finova.data.sync.SyncSpaceSql
 import com.arthurrios.finova.domain.groups.FamilyGroup
+import com.arthurrios.finova.domain.groups.GroupChangeLog
 import com.arthurrios.finova.domain.groups.GroupIdentity
 import com.arthurrios.finova.domain.groups.GroupLocalSpace
 import com.arthurrios.finova.domain.groups.GroupMember
@@ -205,6 +206,7 @@ class RoomGroupLocalSpace(
                 for (key in removed) {
                     exec("DELETE FROM SyncFieldState WHERE tbl = ? AND uuid = ?", key.table, key.id)
                     for (side in hasSide) exec("DELETE FROM $side WHERE tbl = ? AND uuid = ?", key.table, key.id)
+                    if (key.table == GroupChangeLog.TABLE) GroupChangeLogStore.forget(sql, key.id)
                 }
                 // State of this group's space (pull position, first pull), every place.
                 val suffix = "${SyncSpace.Group(groupId).stateSuffix}:$account"
@@ -213,6 +215,7 @@ class RoomGroupLocalSpace(
                     if (key.endsWith(suffix)) exec("DELETE FROM SyncState WHERE key = ?", key)
                 }
                 runCatching { exec("DELETE FROM DeleteActCounts WHERE space = ?", groupId) }
+                GroupCopyLinks.forget(sql, groupId)
                 unregisterZone(groupId, account)
             } finally {
                 exec("UPDATE SyncClock SET applying = 0 WHERE id = 1")

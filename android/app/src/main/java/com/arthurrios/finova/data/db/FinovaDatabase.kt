@@ -96,6 +96,7 @@ abstract class FinovaDatabase : RoomDatabase() {
             override fun onOpen(db: SupportSQLiteDatabase) {
                 SpaceIndexes.ensure(db)
                 SyncFieldClocks.install(db, deviceId)
+                com.arthurrios.finova.data.groups.GroupChangeLogStore.install(db)
             }
         }
 

@@ -118,7 +118,11 @@ object CreateGroupRules {
 }
 
 /** The group screen (iOS `GroupDetailsViewModel`). */
-class GroupDetailsModel(val group: FamilyGroup, val account: String, private val hydrated: Boolean) {
+class GroupDetailsModel(
+    val group: FamilyGroup, val account: String, private val hydrated: Boolean,
+    /** The owner can still start the group from their personal data (it is empty). */
+    val canCopyPersonal: Boolean = false,
+) {
     data class MemberRow(
         val uid: String,
         val name: String,

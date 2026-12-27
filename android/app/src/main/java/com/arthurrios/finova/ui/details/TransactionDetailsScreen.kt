@@ -163,6 +163,13 @@ fun TransactionDetailsScreen(
                 onCancel = { confirmCancel = true },
                 onUndo = { confirmUndo = true },
             )
+            // Who added it and who changed what: only for a row of a family group.
+            (if (viewModel.isWallet) viewModel.walletEntryUuid(viewModel.transactionId) else row.uuid)?.let { uuid ->
+                com.arthurrios.finova.ui.groups.GroupHistoryCard(
+                    table = if (viewModel.isWallet) "wallet_entries" else "transactions", uuid = uuid, amount = row.amount, version = row,
+                    money = { Money.formatMasked(it, state.currencyCode, state.valuesHidden) },
+                )
+            }
         }
         // Edit and Delete stay at the bottom, like the iOS footer.
         Column(

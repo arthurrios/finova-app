@@ -12,13 +12,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.AddCircle
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonAdd
@@ -52,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -166,6 +170,7 @@ fun CreateGroupScreen(onBack: () -> Unit, onCreated: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     var currency by remember { mutableStateOf(container.settings.currencyCode) }
     var currencyMenu by remember { mutableStateOf(false) }
+    var copyPersonal by remember { mutableStateOf(false) }
     val busy = remember { mutableStateOf(false) }
     val message = remember { mutableStateOf<GroupMessage?>(null) }
     val work = rememberGroupWork(busy, message)
@@ -176,6 +181,7 @@ fun CreateGroupScreen(onBack: () -> Unit, onCreated: (String) -> Unit) {
         name = name, onName = { name = it.take(CreateGroupRules.MAX_NAME_LENGTH) },
         currency = currency, currencyMenu = currencyMenu, onCurrencyMenu = { currencyMenu = it }, onCurrency = { currency = it; currencyMenu = false },
         canOwn = canOwn, busy = busy.value, onBack = onBack,
+        copyPersonal = copyPersonal, onCopyPersonal = { copyPersonal = it },
         onCreate = {
             if (!canOwn) {
                 // Never a dead button: with Family not on sale, say so.
@@ -186,6 +192,11 @@ fun CreateGroupScreen(onBack: () -> Unit, onCreated: (String) -> Unit) {
             val trimmed = CreateGroupRules.trimmed(name)
             work.run {
                 val group = groups.service(account).createGroup(trimmed, currency, account, groups.myName())
+                if (copyPersonal) {
+                    // The group exists either way: a failed copy can be run again from its screen.
+                    runCatching { groups.copyPersonal(group.id, account) }
+                        .onFailure { android.util.Log.w("NituvaGroups", "Starting copy failed", it) }
+                }
                 scope.launch { askAlerts(); onCreated(group.id) }
             }
         },
@@ -198,6 +209,7 @@ fun CreateGroupScreen(onBack: () -> Unit, onCreated: (String) -> Unit) {
 fun CreateGroupContent(
     name: String, onName: (String) -> Unit, currency: String, currencyMenu: Boolean, onCurrencyMenu: (Boolean) -> Unit,
     onCurrency: (String) -> Unit, canOwn: Boolean, busy: Boolean, onBack: () -> Unit, onCreate: () -> Unit,
+    copyPersonal: Boolean = false, onCopyPersonal: (Boolean) -> Unit = {},
 ) {
     GroupPage(stringResource(R.string.budgetGroups_create_title), onBack = onBack, busy = busy) {
         Text(stringResource(R.string.groups_create_heading), style = FinovaType.TitleSM, color = FinovaColors.Gray700)
@@ -225,6 +237,21 @@ fun CreateGroupContent(
         GroupSectionTitle(stringResource(R.string.groups_create_place_title))
         Text(stringResource(R.string.groups_create_place_drive), style = FinovaType.TextSM, color = FinovaColors.Gray700, modifier = Modifier.padding(horizontal = Spacing.S4))
         GroupFooter(stringResource(R.string.groups_create_footnote_drive))
+        GroupCard {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.groups_copy_switch), style = FinovaType.TextSM, color = FinovaColors.Gray700) },
+                trailingContent = {
+                    Switch(
+                        checked = copyPersonal,
+                        onCheckedChange = null,
+                        colors = SwitchDefaults.colors(checkedTrackColor = FinovaColors.MainMagenta),
+                    )
+                },
+                colors = rowColors,
+                modifier = Modifier.toggleable(copyPersonal, enabled = !busy, role = Role.Switch, onValueChange = onCopyPersonal),
+            )
+        }
+        GroupFooter(stringResource(R.string.groups_copy_confirmMessage))
         if (!canOwn) GroupFooter(stringResource(R.string.groups_create_gate))
         GroupFooter(stringResource(R.string.groups_privacy_syncAndAlerts))
         Spacer(Modifier.size(Spacing.S2))
@@ -252,7 +279,7 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
     val loaded by produceState<Pair<GroupDetailsModel, List<com.arthurrios.finova.domain.groups.GroupNoticeData.AddressRequest>>?>(null, version) {
         value = withContext(Dispatchers.IO) {
             val group = groups.local(account).load(groupId) ?: return@withContext null
-            val model = GroupDetailsModel(group, account, groups.isHydrated(groupId, account))
+            val model = GroupDetailsModel(group, account, groups.isHydrated(groupId, account), groups.canCopyPersonal(group, account))
             model to if (model.isOwner) groups.addressRequests(groupId, account) else emptyList()
         }
     }
@@ -286,8 +313,10 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
         onMember = { uid -> if (!locked(GroupAction.EditPermissions(uid))) onOpenMember(uid) },
         onInvite = { if (!locked(GroupAction.Invite)) dialog = DetailsDialog.Invite },
         onRename = { if (!locked(GroupAction.Rename)) dialog = DetailsDialog.Rename },
-        onDelete = { if (!locked(GroupAction.DeleteGroup)) dialog = DetailsDialog.Delete },
-        onLeave = { if (!locked(GroupAction.Leave)) dialog = DetailsDialog.Leave },
+        onDelete = { if (!locked(GroupAction.DeleteGroup)) dialog = DetailsDialog.CopyFirst(DetailsDialog.Delete) },
+        onLeave = { if (!locked(GroupAction.Leave)) dialog = DetailsDialog.CopyFirst(DetailsDialog.Leave) },
+        onCopyPersonal = { dialog = DetailsDialog.CopyPersonal },
+        onMerge = { dialog = DetailsDialog.Merge },
     )
     GroupDetailsDialogs(groupId, account, model, owner, requests, dialog, { dialog = it }, work, onBack)
     GroupMessageDialog(message)
@@ -298,7 +327,7 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
 fun GroupDetailsContent(
     model: GroupDetailsModel, code: String?, alertsOn: Boolean, busy: Boolean, onBack: () -> Unit,
     onAlerts: (Boolean) -> Unit, onMember: (String) -> Unit, onInvite: () -> Unit, onRename: () -> Unit,
-    onDelete: () -> Unit, onLeave: () -> Unit,
+    onDelete: () -> Unit, onLeave: () -> Unit, onCopyPersonal: () -> Unit = {}, onMerge: () -> Unit = {},
 ) {
     val owner = GroupText.ownerName(model.group)
     val subtitle = stringResource(
@@ -348,6 +377,10 @@ fun GroupDetailsContent(
             if (model.isOwner) {
                 ActionRow(stringResource(R.string.groupDetails_rename_title), Icons.Outlined.Edit, onClick = onRename)
             }
+            if (model.canCopyPersonal) {
+                ActionRow(stringResource(R.string.groups_copy_row), Icons.Outlined.ContentCopy, onClick = onCopyPersonal)
+            }
+            ActionRow(stringResource(R.string.groups_merge_row), Icons.Outlined.FileDownload, onClick = onMerge)
         }
         GroupFooter(stringResource(R.string.groups_transparent_footer))
 
@@ -383,7 +416,59 @@ private fun GroupDetailsDialogs(
         )
     }
 
+    // Copies the group into personal, says what it did, then goes on with [next] (leave or delete).
+    fun merge(next: DetailsDialog?) {
+        setDialog(null)
+        work.run(owner) {
+            val done = groups.copyToPersonal(groupId, account)
+            withContext(Dispatchers.Main) {
+                setDialog(DetailsDialog.Done(context.getString(R.string.groups_merge_done, done.updated, done.added), next))
+            }
+        }
+    }
+
     when (dialog) {
+        DetailsDialog.CopyPersonal -> ConfirmDialog(
+            title = stringResource(R.string.groups_copy_confirmTitle),
+            message = stringResource(R.string.groups_copy_confirmMessage),
+            confirm = stringResource(R.string.groups_copy_confirm),
+            onDismiss = { setDialog(null) },
+            onConfirm = {
+                setDialog(null)
+                work.run(owner) {
+                    val done = groups.copyPersonal(groupId, account)
+                    withContext(Dispatchers.Main) {
+                        setDialog(DetailsDialog.Done(context.getString(R.string.groups_copy_done, done.transactions), null))
+                    }
+                }
+            },
+            destructive = false,
+        )
+        DetailsDialog.Merge -> ConfirmDialog(
+            title = stringResource(R.string.groups_merge_confirmTitle),
+            message = stringResource(R.string.groups_merge_confirmMessage),
+            confirm = stringResource(R.string.groups_merge_confirm),
+            onDismiss = { setDialog(null) },
+            onConfirm = { merge(null) },
+            destructive = false,
+        )
+        is DetailsDialog.CopyFirst -> AlertDialog(
+            onDismissRequest = { setDialog(null) },
+            title = { Text(stringResource(R.string.groups_merge_beforeTitle)) },
+            text = { Text(stringResource(R.string.groups_merge_beforeMessage)) },
+            confirmButton = {
+                Column {
+                    TextButton(onClick = { merge(dialog.next) }) { Text(stringResource(R.string.groups_merge_beforeCopy)) }
+                    TextButton(onClick = { setDialog(dialog.next) }) { Text(stringResource(R.string.groups_merge_beforeSkip)) }
+                    TextButton(onClick = { setDialog(null) }) { Text(stringResource(R.string.alert_cancel)) }
+                }
+            },
+        )
+        is DetailsDialog.Done -> AlertDialog(
+            onDismissRequest = { setDialog(dialog.next) },
+            text = { Text(dialog.message) },
+            confirmButton = { TextButton(onClick = { setDialog(dialog.next) }) { Text(stringResource(android.R.string.ok)) } },
+        )
         DetailsDialog.Invite -> InviteDialog(
             onDismiss = { setDialog(null) },
             onNext = { email ->
@@ -434,7 +519,17 @@ private fun GroupDetailsDialogs(
     }
 }
 
-private enum class DetailsDialog { Invite, Rename, Leave, Delete }
+private sealed interface DetailsDialog {
+    data object Invite : DetailsDialog
+    data object Rename : DetailsDialog
+    data object Leave : DetailsDialog
+    data object Delete : DetailsDialog
+    data object CopyPersonal : DetailsDialog
+    data object Merge : DetailsDialog
+    /** Before leave or delete: "copy to your personal account first?" */
+    data class CopyFirst(val next: DetailsDialog) : DetailsDialog
+    data class Done(val message: String, val next: DetailsDialog?) : DetailsDialog
+}
 
 /** The invite link goes to one person only (it holds the group key): Android's share sheet. */
 private fun shareInvite(context: android.content.Context, invite: DriveGroupInvite) {
@@ -467,12 +562,12 @@ private fun InviteDialog(onDismiss: () -> Unit, onNext: (String) -> Unit) {
 }
 
 @Composable
-private fun ConfirmDialog(title: String, message: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+private fun ConfirmDialog(title: String, message: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit, destructive: Boolean = true) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(message) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(confirm, color = FinovaColors.MainRed) } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(confirm, color = if (destructive) FinovaColors.MainRed else FinovaColors.AccentText) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.alert_cancel)) } },
     )
 }

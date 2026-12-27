@@ -140,6 +140,8 @@ class GroupDriveRunner(
     var onApplied: (Set<SyncRowKey>) -> Unit = {},
     /** Encrypted notices: keys, push addresses, and the alert for what this phone sent. */
     var notices: GroupNoticeSteps = GroupNoticeSteps.NONE,
+    /** The rows this run changed on this phone, before and after it (the change log). */
+    private val onChanged: (GroupRunChanges) -> Unit = {},
 ) {
     private val lock = Any()
 
@@ -155,6 +157,7 @@ class GroupDriveRunner(
             zoneOwnerCloudId = target.cloudOwner, store = store, clock = clock, log = log,
             loadGroup = { local.load(groupId) },
         )
+        val wasFirstPull = !store.firstPullDone
         val report = SyncSession(store, guarded, clock, onApplied = onApplied).run()
 
         if (zone.zoneWasDeleted) {
@@ -191,6 +194,17 @@ class GroupDriveRunner(
         }
         if (target.ownedHere && report.changed.any { it.table == GroupWire.MEMBERS_TABLE }) {
             runCatching { onMembersChanged(groupId, account) }.onFailure { log("Folder access not updated: $it") }
+        }
+        if (report.changed.isNotEmpty()) {
+            runCatching {
+                onChanged(
+                    GroupRunChanges(
+                        groupId, account, report.changed.toSet(), guarded.makers.filterKeys { it in report.changed }, wasFirstPull,
+                        before = guarded.before.filterKeys { it in report.changed },
+                        after = report.changed.mapNotNull { key -> store.row(key)?.let { key to it } }.toMap(),
+                    ),
+                )
+            }.onFailure { log("Changes not logged: $it") }
         }
         if (report.pushedChanges > 0) onSent(groupId)
         // One alert for the whole run (both sessions), never one per change.
