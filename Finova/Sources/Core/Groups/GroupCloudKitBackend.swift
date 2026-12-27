@@ -113,6 +113,11 @@ final class CloudKitGroupBackend: GroupCloudBackend, @unchecked Sendable {
     private var cachedUserRecordName: String?
     private var subscribed = false
 
+    #if DEMO
+    @available(*, unavailable, message: "The Demo build has no iCloud: see DemoNoICloud.swift")
+    #endif
+    init() {}
+
     private func database(_ scope: CKDatabase.Scope) -> CKDatabase {
         scope == .shared ? container.sharedCloudDatabase : container.privateCloudDatabase
     }

@@ -193,6 +193,9 @@ final class CloudKitSpaceEraser: CloudSpaceEraser, @unchecked Sendable {
     private let database: CKDatabase
     let zoneID: CKRecordZone.ID
 
+    #if DEMO
+    @available(*, unavailable, message: "The Demo build has no iCloud: see DemoNoICloud.swift")
+    #endif
     init(account: String) {
         container = CKContainer(identifier: SyncCloudRecordFormat.containerId)
         database = container.privateCloudDatabase
