@@ -1224,7 +1224,13 @@
     <string name="sync_step_failed">O Nituva tenta de novo depois.</string>
     <string name="sync_place_drive">Google Drive</string>
     <string name="sync_settings_title">Sincronização</string>
-    <string name="sync_settings_subtitle">Google Drive · só logins de teste</string>
+    <string name="sync_settings_subtitle">Google Drive</string>
+    <plurals name="sync_deletes_waiting">
+        <item quantity="one">Outro aparelho apagou %1$d item. Um backup foi feito.</item>
+        <item quantity="other">Outro aparelho apagou %1$d itens. Um backup foi feito.</item>
+        <item quantity="many">Outro aparelho apagou %1$d itens. Um backup foi feito.</item>
+    </plurals>
+    <string name="sync_deletes_apply">Aplicar as exclusões</string>
     <string name="sync_settings_explainer">Seus dados vão para uma pasta oculta no seu próprio Google Drive. O Nituva não vê os outros arquivos do seu Drive. Um iPhone com o mesmo login lê a mesma pasta.</string>
     <string name="sync_drive_connect">Conectar Google Drive</string>
     <string name="sync_drive_disconnect">Desconectar</string>

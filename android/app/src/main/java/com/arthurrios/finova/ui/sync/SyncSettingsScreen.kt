@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -79,6 +81,9 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
     var connected by remember { mutableStateOf(sync.auth.isConnected) }
     var email by remember { mutableStateOf(sync.auth.connectedEmail) }
     var message by remember { mutableStateOf<String?>(null) }
+    /** News that is not an error ("the copy is being replaced"): it goes away when the next run ends. */
+    var note by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(status.lastResult) { note = null }
     var files by remember { mutableStateOf<String?>(null) }
     /** "Start the cloud fresh": 0 = not asked, 1 = first question, 2 = "is this device's data correct?". */
     var freshStep by remember { mutableStateOf(0) }
@@ -130,7 +135,13 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
             onConfirm = {
                 if (freshStep == 1) freshStep = 2 else {
                     freshStep = 0
-                    scope.launch { message = context.getString(withContext(Dispatchers.IO) { sync.startFresh() }) }
+                    message = null
+                    scope.launch {
+                        val answer = withContext(Dispatchers.IO) { sync.startFresh() }
+                        // The new run may have ended already: then its result line says it all.
+                        if (answer != R.string.sync_fresh_started) message = context.getString(answer)
+                        else if (sync.status.value.lastResult == status.lastResult) note = context.getString(answer)
+                    }
                 }
             },
             onCancel = { freshStep = 0 },
@@ -234,12 +245,13 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
                 }
                 Text(status.lastResult ?: stringResource(R.string.sync_status_never), style = FinovaType.TextSM, color = FinovaColors.Gray600)
                 status.lastError?.let { Text(it, style = FinovaType.TextSM, color = FinovaColors.MainRed) }
-                (message)?.let { Text(it, style = FinovaType.TextSM, color = FinovaColors.MainRed) }
+                note?.let { Text(it, style = FinovaType.TextSM, color = FinovaColors.Gray600) }
+                message?.let { Text(it, style = FinovaType.TextSM, color = FinovaColors.MainRed) }
                 if (status.deletesWaiting > 0) {
                     Spacer(Modifier.size(Spacing.S2))
-                    Text("Another device deleted ${status.deletesWaiting} items. A backup was taken.", style = FinovaType.TextSM, color = FinovaColors.Gray700)
+                    Text(pluralStringResource(R.plurals.sync_deletes_waiting, status.deletesWaiting, status.deletesWaiting), style = FinovaType.TextSM, color = FinovaColors.Gray700)
                     TextButton(onClick = { sync.requestSync("confirm-deletes", confirmDeletes = true) }) {
-                        Text("Apply the deletes", color = FinovaColors.MainMagenta)
+                        Text(stringResource(R.string.sync_deletes_apply), color = FinovaColors.MainMagenta)
                     }
                 }
             }
