@@ -405,7 +405,13 @@ with last:
 - A device with no sync state for the place (never connected, or disconnected): records it and
   joins like a new device (iOS asks "use the cloud's data" or "add mine").
 - A device that synced before: iOS takes a backup, drops its own synced rows, and reads every
-  cloud from the start. Android (not built yet) stops syncing Drive and says so.
+  cloud from the start. Android (2026-12-27) does the same, but downloads the whole copy first and
+  drops its rows only then.
+
+Android as the resetting device writes the generation (`ready=0`) BEFORE it deletes the change files,
+keeps the owner and "plus until" files, and goes on with the delete at the next run if it stopped.
+Readers need no change: `ready=0` already means "wait". Older Android builds (up to versionCode 28)
+stop syncing Drive after a fresh start by another device.
 
 Safety rules (review, 2026-12-12):
 - One reset uses ONE generation id for every cloud it resets. It refuses to start if a cloud

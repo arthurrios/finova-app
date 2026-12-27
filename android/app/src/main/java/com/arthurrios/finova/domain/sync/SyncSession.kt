@@ -55,6 +55,29 @@ interface SyncLocalStore {
     fun unsentFields(key: SyncRowKey): Set<String>? = null
     /** The delete notes this device already holds (`DeleteActCover`). */
     fun deleteNotes(): List<DeleteActCover> = emptyList()
+
+    /** The user's answer for joining a space that already has data; null before they answer. */
+    val joinChoice: SyncJoinChoice? get() = null
+    fun setJoinChoice(choice: SyncJoinChoice?) {}
+    /** This device holds data the user made (transactions, budgets, cards, wallet entries). */
+    val hasOwnData: Boolean get() = false
+    /**
+     * The cloud's copy takes the place of this device's: in ONE transaction removes this login's
+     * synced rows and their clocks (no delete to send), forgets the pull position, and notes the
+     * join question as answered. [generation]: the fresh copy this device takes, if that is why.
+     * Built-in categories and settings stay (settings lose their clocks: the cloud's win).
+     */
+    fun dropLocalDataForCloud(generation: String?): Set<SyncRowKey> = emptySet()
+}
+
+/** The answer to "This device already has data" (asked once per device; iOS `SyncJoinChoice`). */
+enum class SyncJoinChoice(val wire: String) {
+    /** This device takes the cloud's data. Its own rows go (after a backup), none of them is sent. */
+    UseCloud("cloud"),
+    /** This device's rows are added to the cloud's (the merge). */
+    AddMine("merge"),
+    /** [UseCloud] was applied. Later runs are normal runs. */
+    Done("done"),
 }
 
 enum class SyncRunStatus(val wire: String) {
@@ -65,6 +88,11 @@ enum class SyncRunStatus(val wire: String) {
     NeedsConfirmation("needsConfirmation"),
     /** The cloud space belongs to another account: nothing was read or sent. */
     AccountMismatch("accountMismatch"),
+    /**
+     * This device has its own data and joins a space that already holds this login's data. The user
+     * picks first. Nothing was written or sent (Arthur, 2026-12-11).
+     */
+    NeedsJoinChoice("needsJoinChoice"),
 }
 
 data class SyncRunOptions(
@@ -77,6 +105,8 @@ data class SyncRunOptions(
     val shouldStop: () -> Boolean = { false },
     /** Download only: nothing is sent and Drive is not claimed ([SyncPlusGate.Mode.RESTORE_ONLY]). */
     val pullOnly: Boolean = false,
+    /** Take another device's fresh copy ([FreshStart.Gate.TakeCopy]): its generation. */
+    val freshCopy: String? = null,
 )
 
 /** Where a run is, for the progress notification (iOS `SyncProgress`). */
@@ -136,7 +166,7 @@ class SyncSession(
             return report
         }
 
-        onProgress(SyncProgress.Started(firstSync = !store.firstPullDone))
+        onProgress(SyncProgress.Started(firstSync = !store.firstPullDone || options.freshCopy != null))
         try {
             runSteps(options, marker, report)
         } finally {
@@ -148,7 +178,8 @@ class SyncSession(
     private fun runSteps(options: SyncRunOptions, marker: String?, report: SyncRunReport) {
         // 1. Fetch every page first, so the checks below see the whole inbound batch.
         val pages = mutableListOf<SyncPullPage>()
-        var token = store.pullToken
+        // A fresh copy is read from the start. This device's old position stays until it is all here.
+        var token = if (options.freshCopy != null) null else store.pullToken
         var received = 0
         do {
             val page = cloud.pull(token, pageSize)
@@ -164,6 +195,31 @@ class SyncSession(
         } while (page.hasMore)
         report.pulledPages = pages.size
         report.pulledChanges = received
+
+        // A device that never synced, with its own data, joins a space whose download holds user data
+        // (not only built-in categories or settings): ask first. A download that stopped half saved
+        // has a pull position: its rows came from the cloud, so nothing is asked.
+        val joining = !store.firstPullDone && store.pullToken == null
+        val cloudHasData = joining && pages.any { page -> page.changes.any(::isUserData) }
+        if (cloudHasData && options.freshCopy == null && store.joinChoice == null && store.hasOwnData) {
+            report.status = SyncRunStatus.NeedsJoinChoice
+            return
+        }
+        // This device's rows give way to the cloud's. Only now: the whole copy is downloaded, so a
+        // lost connection never leaves the device empty (iOS drops before the download).
+        var dropped = false
+        if (options.freshCopy != null) {
+            store.takeBackup("pre-fresh-cloud")
+            report.changed += store.dropLocalDataForCloud(options.freshCopy)
+            dropped = true
+        } else if (cloudHasData && store.joinChoice == SyncJoinChoice.UseCloud) {
+            store.takeBackup("pre-use-cloud")
+            report.changed += store.dropLocalDataForCloud(null)
+            dropped = true
+        } else if (joining && store.joinChoice == SyncJoinChoice.UseCloud) {
+            // The cloud was emptied after the question: nothing takes the place of this device's data.
+            store.setJoinChoice(SyncJoinChoice.Done)
+        }
 
         // 2. Merge in memory, page by page.
         val working = mutableMapOf<SyncRowKey, SyncRowState>()
@@ -215,7 +271,9 @@ class SyncSession(
             return
         }
         val changedRows = pageChanged.flatten().toSet().size
-        if (!store.firstPullDone && liveRows > 0) {
+        if (dropped) {
+            // A backup with the real data was taken just now.
+        } else if (!store.firstPullDone && liveRows > 0) {
             store.takeBackup("pre-first-sync")
         } else if (SyncBigChange.needsBackup(changedRows, liveRows)) {
             store.takeBackup("pre-big-change")
@@ -268,6 +326,10 @@ class SyncSession(
         }
     }
 
+    /** A live row the user made: the tables [SyncLocalStore.hasOwnData] counts. */
+    private fun isUserData(change: SyncChange): Boolean =
+        change.table in USER_DATA_TABLES && !SyncRowState(change.values, change.clocks).isDeleted
+
     /**
      * Pulls what the cloud holds after this run's upload and keeps only pages that change nothing
      * here. A page with a real change from another device is left unsaved, so the next run takes it
@@ -301,4 +363,8 @@ class SyncSession(
 
     /** After the user restored a backup and chose "All devices": the restored rows win everywhere. */
     fun prepareRestoreForAllDevices() = store.restampAll(clock::next)
+
+    private companion object {
+        val USER_DATA_TABLES = setOf("transactions", "budgets", "credit_cards", "budget_allocations", "wallet_entries")
+    }
 }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -48,6 +49,7 @@ import com.arthurrios.finova.R
 import com.arthurrios.finova.appContainer
 import com.arthurrios.finova.data.sync.GoogleDriveAuth
 import com.arthurrios.finova.domain.purchases.PaidFeature
+import com.arthurrios.finova.domain.sync.SyncJoinChoice
 import com.arthurrios.finova.domain.sync.SyncProgress
 import com.arthurrios.finova.ui.components.ScreenHeader
 import com.arthurrios.finova.ui.theme.CornerRadius
@@ -78,6 +80,8 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
     var email by remember { mutableStateOf(sync.auth.connectedEmail) }
     var message by remember { mutableStateOf<String?>(null) }
     var files by remember { mutableStateOf<String?>(null) }
+    /** "Start the cloud fresh": 0 = not asked, 1 = first question, 2 = "is this device's data correct?". */
+    var freshStep by remember { mutableStateOf(0) }
 
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val googleSheet = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
@@ -102,6 +106,35 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
                 }
                 .onFailure { message = it.message }
         }
+    }
+
+    // "This device already has data" (iOS 2026-12-11). The first answer keeps the cloud's data: a phone
+    // with old data must not bring old rows back to every device.
+    if (connected && status.needsJoinChoice && !status.running) {
+        val drive = stringResource(R.string.sync_place_drive)
+        fun answer(choice: SyncJoinChoice) = scope.launch(Dispatchers.IO) { sync.chooseJoin(choice) }
+        Question(
+            title = stringResource(R.string.sync_join_title), body = stringResource(R.string.sync_join_message, drive),
+            confirm = stringResource(R.string.sync_join_use_cloud, drive), destructive = false,
+            onConfirm = { answer(SyncJoinChoice.UseCloud) },
+            second = stringResource(R.string.sync_join_add_mine) to { answer(SyncJoinChoice.AddMine) },
+            onCancel = { sync.disconnect(); connected = false; email = null },
+        )
+    }
+    // Two questions: it deletes the copy every device syncs with.
+    if (freshStep > 0) {
+        Question(
+            title = stringResource(if (freshStep == 1) R.string.sync_fresh_title else R.string.sync_fresh_sure_title),
+            body = stringResource(if (freshStep == 1) R.string.sync_fresh_message else R.string.sync_fresh_sure_message),
+            confirm = stringResource(R.string.sync_fresh_confirm), destructive = true,
+            onConfirm = {
+                if (freshStep == 1) freshStep = 2 else {
+                    freshStep = 0
+                    scope.launch { message = context.getString(withContext(Dispatchers.IO) { sync.startFresh() }) }
+                }
+            },
+            onCancel = { freshStep = 0 },
+        )
     }
 
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
@@ -211,6 +244,15 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
                 }
             }
 
+            if (connected) {
+                OutlinedButton(
+                    // It sends this phone's data: ongoing sync, so Plus.
+                    onClick = { if (entitlements.requirePlus(PaidFeature.CLOUD_SYNC, sync.plusAllowsSync)) freshStep = 1 },
+                    enabled = !status.running,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.sync_fresh_button), color = FinovaColors.MainRed) }
+            }
+
             // Test tools: Debug builds only.
             if (connected && com.arthurrios.finova.BuildConfig.DEBUG) {
                 Card {
@@ -233,6 +275,24 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
             }
         }
     }
+}
+
+/** One question with a main answer, maybe a second one, and Cancel. */
+@Composable
+private fun Question(title: String, body: String, confirm: String, destructive: Boolean, onConfirm: () -> Unit, onCancel: () -> Unit, second: Pair<String, () -> Unit>? = null) {
+    AlertDialog(
+        // An answer is needed: a tap outside does not choose.
+        onDismissRequest = {},
+        title = { Text(title) },
+        text = { Text(body) },
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                TextButton(onClick = onConfirm) { Text(confirm, color = if (destructive) FinovaColors.MainRed else FinovaColors.MainMagenta) }
+                second?.let { (label, action) -> TextButton(onClick = action) { Text(label, color = FinovaColors.MainMagenta) } }
+                TextButton(onClick = onCancel) { Text(stringResource(R.string.alert_cancel), color = FinovaColors.Gray600) }
+            }
+        },
+    )
 }
 
 @Composable

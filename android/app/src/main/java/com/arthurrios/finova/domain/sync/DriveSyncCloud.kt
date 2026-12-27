@@ -100,6 +100,43 @@ class DriveSyncCloud(
         return SyncSpaceGeneration(id, device, p["ready"] == "1")
     }
 
+    /** Written first, the old ones removed after: a reader always finds one (the newest wins). */
+    fun writeGeneration(generation: SyncSpaceGeneration) {
+        val old = api.list(mapOf("space" to space, "kind" to "generation"))
+        api.create(
+            "$space.generation.json",
+            mapOf(
+                "space" to space, "kind" to "generation", "generation" to generation.id, "device" to generation.device,
+                "ready" to if (generation.ready) "1" else "0", "at" to System.currentTimeMillis().toString(),
+            ),
+            "{}".toByteArray(),
+        )
+        old.forEach { file -> runCatching { api.delete(file.id) } }
+    }
+
+    /**
+     * "Start the cloud fresh": deletes every change file of this space. The owner, the generation
+     * and the "plus until" records stay. Listed again until nothing is left (Drive's list lags).
+     */
+    fun deleteOldCopy() {
+        repeat(MAX_WIPE_ROUNDS) {
+            val old = api.list(mapOf("space" to space)).filter { it.appProperties?.get("kind") !in KEPT_BY_FRESH_START }
+            if (old.isEmpty()) {
+                nextSeq = null
+                seqStore?.save(0)
+                return
+            }
+            for (file in old) {
+                try {
+                    api.delete(file.id)
+                } catch (e: DriveSyncException) {
+                    if (e.code != 404) throw e // 404: gone already
+                }
+            }
+        }
+        throw DriveSyncException("Drive still lists files of the old copy", 0)
+    }
+
     // "Plus until" record ([SyncPlusRecord])
 
     /** Every device's record: device id → until. Not a change file: [pull] never reads it. */
@@ -274,6 +311,9 @@ class DriveSyncCloud(
     }
 
     companion object {
+        private const val MAX_WIPE_ROUNDS = 5
+        private val KEPT_BY_FRESH_START = setOf("owner", "generation", "plus")
+
         private const val TAG = "DriveSyncCloud"
         const val MAX_CHANGES_PER_FILE = 500
         /** Files downloaded at the same time during a receive. */

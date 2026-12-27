@@ -1732,4 +1732,18 @@
     <string name="groups_history_value_oneTime">Única</string>
     <string name="groups_history_value_repeats">Repete</string>
     <string name="groups_history_you">Você</string>
+    <string name="sync_join_title">Este aparelho já tem dados</string>
+    <string name="sync_join_message">Seu %1$s já tem seus dados do Nituva de outro aparelho. Usar esses dados, ou juntar os dados deste aparelho a eles? Um backup deste aparelho é guardado nos dois casos.</string>
+    <string name="sync_join_use_cloud">Usar dados do %1$s</string>
+    <string name="sync_join_add_mine">Juntar dados deste aparelho</string>
+    <string name="sync_fresh_button">Recomeçar a nuvem a partir deste aparelho</string>
+    <string name="sync_fresh_title">Recomeçar a nuvem?</string>
+    <string name="sync_fresh_message">O Nituva apaga a cópia de sincronização no Google Drive e envia os dados deste aparelho como a nova cópia. Seus outros aparelhos trocam os dados deles por ela. Antes, um backup deste aparelho é feito.</string>
+    <string name="sync_fresh_sure_title">Os dados deste aparelho estão certos?</string>
+    <string name="sync_fresh_sure_message">Mudanças feitas só nos outros aparelhos serão perdidas. Eles guardam um backup.</string>
+    <string name="sync_fresh_confirm">Recomeçar</string>
+    <string name="sync_fresh_started">A cópia antiga no Google Drive está sendo trocada pelos dados deste aparelho.</string>
+    <string name="sync_fresh_unreachable">Não dá para recomeçar o Google Drive agora. Nada foi apagado. Confira a conexão e tente de novo.</string>
+    <string name="sync_fresh_no_backup">O backup falhou, então nada foi apagado.</string>
+    <string name="sync_fresh_waits">Outro aparelho está recomeçando o Google Drive. A sincronização espera até terminar.</string>
 </resources>

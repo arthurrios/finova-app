@@ -1730,4 +1730,18 @@
     <string name="groups_history_value_oneTime">One time</string>
     <string name="groups_history_value_repeats">Repeats</string>
     <string name="groups_history_you">You</string>
+    <string name="sync_join_title">This device already has data</string>
+    <string name="sync_join_message">Your %1$s already has your Nituva data from another device. Use it, or add this device\'s data to it? A backup of this device is kept either way.</string>
+    <string name="sync_join_use_cloud">Use %1$s data</string>
+    <string name="sync_join_add_mine">Add this device\'s data</string>
+    <string name="sync_fresh_button">Start the cloud fresh from this device</string>
+    <string name="sync_fresh_title">Start the cloud fresh?</string>
+    <string name="sync_fresh_message">Nituva deletes its sync copy in Google Drive, then sends this device\'s data as the new copy. Your other devices replace their data with it. A backup of this device is made first.</string>
+    <string name="sync_fresh_sure_title">Is this device\'s data correct?</string>
+    <string name="sync_fresh_sure_message">Changes made only on your other devices will be lost. They keep a backup.</string>
+    <string name="sync_fresh_confirm">Start fresh</string>
+    <string name="sync_fresh_started">The old copy in Google Drive is being replaced with this device\'s data.</string>
+    <string name="sync_fresh_unreachable">Google Drive cannot be started fresh now. Nothing was deleted. Check the connection and try again.</string>
+    <string name="sync_fresh_no_backup">The backup failed, so nothing was deleted.</string>
+    <string name="sync_fresh_waits">Another device is starting Google Drive fresh. Sync waits until it ends.</string>
 </resources>

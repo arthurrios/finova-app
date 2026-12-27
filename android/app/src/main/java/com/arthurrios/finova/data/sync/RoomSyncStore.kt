@@ -8,11 +8,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.arthurrios.finova.data.db.FinovaDatabase
 import com.arthurrios.finova.data.db.DeleteAct
 import com.arthurrios.finova.data.db.SyncFieldClocks
+import com.arthurrios.finova.domain.sync.FreshStartStore
 import com.arthurrios.finova.domain.sync.HybridLogicalClock
 import com.arthurrios.finova.domain.sync.HybridLogicalClockGenerator
 import com.arthurrios.finova.domain.sync.SYNC_DELETED_FIELD
 import com.arthurrios.finova.domain.sync.SyncChange
-import com.arthurrios.finova.domain.sync.SyncLocalStore
+import com.arthurrios.finova.domain.sync.SyncJoinChoice
 import com.arthurrios.finova.domain.sync.SyncRowKey
 import com.arthurrios.finova.domain.sync.SyncRowState
 import com.arthurrios.finova.domain.sync.SyncRowWrite
@@ -56,7 +57,7 @@ class RoomSyncStore(
     private val currency: CurrencySetting? = null,
     /** The personal space of [account], or one family group. */
     val space: SyncSpace = SyncSpace.Personal,
-) : SyncLocalStore {
+) : FreshStartStore {
     interface CurrencySetting {
         /** The code the app uses now (a pick, or the phone's). */
         val effective: String
@@ -652,14 +653,55 @@ class RoomSyncStore(
     }
 
     /** The Drive space generation this phone last synced with (iOS `knownGeneration`). */
-    var knownGeneration: String?
+    override var knownGeneration: String?
         get() = state("space_generation")
         set(value) = setState("space_generation", value)
 
     /** No Drive state here: never connected, or forgotten. It joins the space like a new device. */
-    val isNewToPlace: Boolean get() = !firstPullDone && pullToken == null
+    override val isNewToPlace: Boolean get() = !firstPullDone && pullToken == null
 
-    /** Test screen: forget the Drive read position and the "read in full" mark of this space. Data stays. */
+    override val freshUploadPending: Boolean get() = state("fresh_pending") == "1"
+    override val freshWipePending: Boolean get() = state("fresh_wipe") == "1"
+
+    override fun beginFresh(generation: String) = database.runInTransaction {
+        forgetPlace()
+        setState("space_generation", generation)
+        setState("fresh_pending", "1")
+        setState("fresh_wipe", "1")
+    }
+
+    override fun freshWipeDone() = setState("fresh_wipe", null)
+    override fun freshUploadDone() = setState("fresh_pending", null)
+
+    // Joining a space that already has data. A group has no join choice: joining it is its own flow.
+
+    override val joinChoice: SyncJoinChoice?
+        get() = if (space != SyncSpace.Personal) null else state("join_choice")?.let { v -> SyncJoinChoice.entries.firstOrNull { it.wire == v } }
+
+    override fun setJoinChoice(choice: SyncJoinChoice?) {
+        if (space == SyncSpace.Personal) setState("join_choice", choice?.wire)
+    }
+
+    override val hasOwnData: Boolean get() = space == SyncSpace.Personal && LocalDataDrop.hasOwnData(db)
+
+    override fun dropLocalDataForCloud(generation: String?): Set<SyncRowKey> {
+        check(space == SyncSpace.Personal) { "Only the personal space gives way to its cloud copy" }
+        var dropped = emptySet<SyncRowKey>()
+        database.runInTransaction {
+            dropped = LocalDataDrop.drop(db, spaceTables.map { SyncSpaceSql.Table(it.wire, it.local, hasGroupColumn(it.local)) })
+            forgetPlace()
+            setJoinChoice(SyncJoinChoice.Done)
+            if (generation != null) {
+                setState("space_generation", generation)
+                setState("fresh_pending", null)
+                setState("fresh_wipe", null)
+            }
+        }
+        Log.w(TAG, "The cloud's copy takes over: removed ${dropped.size} rows of this phone (backup taken)")
+        return dropped
+    }
+
+    /** Disconnected, or started fresh: forget the Drive read position and the "read in full" mark of this space. Data stays. */
     fun forgetPlace() {
         database.runInTransaction {
             val filter = clockFilter

@@ -219,4 +219,29 @@ class SyncSpaceStoreTest {
     }
 
     private fun iosFile(path: String) = listOf("../../Finova", "../Finova", "Finova").map { File(it, path) }.first { it.exists() }.readText()
+
+    /** iOS `dropLocalDataForCloud`: the personal rows and all that is kept beside them go; groups stay. */
+    @Test fun droppingLocalDataForTheCloudKeepsGroupsBuiltInCategoriesAndSettings() {
+        seed()
+        for (side in listOf("SyncExtraFields (tbl TEXT, uuid TEXT, field TEXT, value TEXT)", "SyncWireOriginals (tbl TEXT, uuid TEXT, field TEXT, wire INTEGER, local INTEGER)")) sql.exec("CREATE TABLE $side")
+        val cat = "INSERT INTO categories (`key`, uuid, name, sort_order, is_hidden, is_deleted, created_at, updated_at, sync_status, rev, shared_group_id) VALUES "
+        sql.exec("$cat ('market', 'builtin.market', 'M', 1, 0, 0, 1, 1, 'pending', 0, NULL)")
+        sql.exec("$cat ('custom_pets', 'cat-personal', 'Pets', 1, 0, 0, 1, 1, 'pending', 0, NULL)")
+        sql.exec("INSERT INTO SyncExtraFields VALUES ('transactions', 'P1', 'x', '[1]'), ('transactions', 'G1', 'x', '[1]'), ('from_the_future', 'F1', 'x', '[1]')")
+        sql.exec("INSERT INTO SyncWireOriginals VALUES ('transactions', 'P1', 'date', 1, 1)")
+        assertTrue(LocalDataDrop.hasOwnData(sql.db))
+
+        val dropped = LocalDataDrop.drop(sql.db, tables())
+
+        assertEquals(setOf("transactions/P1", "categories/cat-personal"), dropped.map { "${it.table}/${it.id}" }.toSet())
+        assertFalse(LocalDataDrop.hasOwnData(sql.db))
+        assertEquals(emptySet<String>(), live(SyncSpace.Personal, "transactions"))
+        assertEquals(setOf("builtin.market"), live(SyncSpace.Personal, "categories"))
+        assertEquals(setOf("G1"), live(g1, "transactions"))
+        assertEquals("no delete is sent", setOf("categories/builtin.market"), unsent(SyncSpace.Personal))
+        assertEquals(setOf("transactions/G1", "groups/g1", "group_members/M-g1"), unsent(g1))
+        assertEquals(listOf("G1"), sql.rows("SELECT uuid FROM SyncExtraFields").map { it[0] })
+        assertEquals(0, sql.rows("SELECT uuid FROM SyncWireOriginals").size)
+        assertEquals(0L, (sql.one("SELECT applying FROM SyncClock WHERE id = 1") as Number).toLong())
+    }
 }

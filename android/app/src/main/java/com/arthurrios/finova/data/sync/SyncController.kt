@@ -11,7 +11,9 @@ import com.arthurrios.finova.domain.sync.DriveFileCache
 import com.arthurrios.finova.domain.sync.DriveSeqStore
 import com.arthurrios.finova.domain.sync.DriveAccountEraser
 import com.arthurrios.finova.domain.sync.DriveSyncCloud
+import com.arthurrios.finova.domain.sync.FreshStart
 import com.arthurrios.finova.domain.sync.HybridLogicalClockGenerator
+import com.arthurrios.finova.domain.sync.SyncJoinChoice
 import com.arthurrios.finova.domain.sync.SyncNotificationPlan
 import com.arthurrios.finova.domain.sync.SyncPlusGate
 import com.arthurrios.finova.domain.sync.SyncPlusRecord
@@ -19,6 +21,7 @@ import com.arthurrios.finova.domain.sync.SyncProgress
 import com.arthurrios.finova.domain.sync.SyncRunOptions
 import com.arthurrios.finova.domain.sync.SyncRunStatus
 import com.arthurrios.finova.domain.sync.SyncSession
+import com.arthurrios.finova.domain.sync.SyncSpaceGeneration
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,6 +55,8 @@ class SyncController(private val context: Context, private val container: AppCon
         val deletesWaiting: Int = 0,
         /** No Nituva Plus: sync is paused ([SyncPlusGate]). Local data and the Drive copy stay. */
         val needsPlus: Boolean = false,
+        /** This phone has its own data and Drive has this login's data: the Sync screen asks what to keep. */
+        val needsJoinChoice: Boolean = false,
     )
 
     private val _status = MutableStateFlow(Status(lastResult = prefs.getString(KEY_LAST_RESULT, null)))
@@ -201,17 +206,10 @@ class SyncController(private val context: Context, private val container: AppCon
             try {
                 val db = container.databases.forUser(account)
                 runStartClock = clock(db)
-                val store = RoomSyncStore(
-                    db, account, backup = { tag -> container.backupService().createBackup(db, tag) },
-                    currency = object : RoomSyncStore.CurrencySetting {
-                        override val effective get() = container.settings.currencyCode
-                        override val stored get() = container.settings.currencySetting
-                        override fun adopt(code: String) { container.settings.currencySetting = code }
-                    },
-                )
+                val store = personalStore(db, account)
                 val device = SyncDeviceId.current(context)
-                val api = DriveRestClient(token = auth::accessToken, shouldKeepWaiting = { !shouldStop() }, onRejected = auth::rejected)
-                val cloud = DriveSyncCloud(api, account, device, DriveDiskCache(context.cacheDir, account), PrefsSeqStore(seqPrefs, account, device))
+                val api = driveApi(shouldStop)
+                val cloud = driveCloud(api, account, device)
                 // Sync is part of Nituva Plus. Without it, Drive downloads once (restore) and then
                 // pauses: no sync call to Drive (only the small plus-record read below), nothing deleted
                 // here or there, unsent changes wait for Plus.
@@ -241,21 +239,21 @@ class SyncController(private val context: Context, private val container: AppCon
                     onAccountDeletedElsewhere(account)
                     return true
                 }
-                // An iPhone started the Drive space fresh (2026-12-12). This phone must not send its
-                // old rows into the new copy. Taking the new copy is not built on Android yet, so a
-                // phone that synced before stops; a new phone joins like any space.
-                cloud.readGeneration()?.takeIf { it.id != store.knownGeneration }?.let { remote ->
-                    val mine = remote.device == device
-                    val stop = when {
-                        !remote.ready && !mine -> "Another device is starting Google Drive fresh. Sync waits until it ends."
-                        mine || store.isNewToPlace -> { store.knownGeneration = remote.id; null }
-                        else -> "Google Drive was started fresh on another device. This phone stopped syncing, so its old data is not sent. Taking the new copy on Android is not built yet."
-                    }
-                    if (stop != null) {
-                        Log.w(TAG, "Sync: $stop")
-                        _status.update { it.copy(running = false, progress = null, lastError = stop) }
+                // "Start the cloud fresh" on some device (2026-12-12): wait for its copy, or take it.
+                val freshCopy = when (val gate = FreshStart.gate(cloud.readGeneration(), store, device)) {
+                    FreshStart.Gate.Wait -> {
+                        Log.w(TAG, "Sync waits: another device is starting Google Drive fresh")
+                        _status.update { it.copy(running = false, progress = null, lastError = context.getString(com.arthurrios.finova.R.string.sync_fresh_waits)) }
                         return true
                     }
+                    is FreshStart.Gate.TakeCopy -> gate.generation
+                    FreshStart.Gate.Proceed -> null
+                }
+                if (freshCopy != null) {
+                    Log.w(TAG, "Google Drive was started fresh by another device: taking its copy")
+                    DriveDiskCache.removeAll(context.cacheDir)
+                } else {
+                    FreshStart.finishWipe(cloud, store) // this phone's own fresh start, stopped in the middle
                 }
                 // "Plus until": read on every run, the free first download included, so a new phone
                 // can sync on another device's Plus; written when this phone's own Plus changed.
@@ -280,8 +278,11 @@ class SyncController(private val context: Context, private val container: AppCon
                 val started = System.currentTimeMillis()
                 val report = session.run(SyncRunOptions(
                     confirmDeletes = confirmDeletes, shouldStop = shouldStop,
-                    pullOnly = mode == SyncPlusGate.Mode.RESTORE_ONLY,
+                    pullOnly = mode == SyncPlusGate.Mode.RESTORE_ONLY, freshCopy = freshCopy,
                 ))
+                if (report.status == SyncRunStatus.Ok && plusAllowed && FreshStart.markReadyIfComplete(cloud, store, device)) {
+                    Log.i(TAG, "Fresh copy complete: the other devices may take it")
+                }
                 if (report.status == SyncRunStatus.Ok && store.skippedRows.isEmpty() && report.changed.isNotEmpty()) {
                     // Card statement totals are a local cache: bring them up to date for what arrived.
                     runBlocking { container.financeRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL).settle() }
@@ -296,6 +297,7 @@ class SyncController(private val context: Context, private val container: AppCon
                     it.copy(
                         running = false, progress = null, lastResult = line, needsPlus = !plusAllowed,
                         deletesWaiting = if (report.status == SyncRunStatus.NeedsConfirmation) report.deletesAwaitingConfirmation else 0,
+                        needsJoinChoice = report.status == SyncRunStatus.NeedsJoinChoice,
                         lastError = if (report.status == SyncRunStatus.AccountMismatch) "This Drive space belongs to another account. Nothing was read or sent." else null,
                     )
                 }
@@ -307,6 +309,78 @@ class SyncController(private val context: Context, private val container: AppCon
                 return false
             }
         }
+    }
+
+    private fun personalStore(db: FinovaDatabase, account: String) = RoomSyncStore(
+        db, account, backup = { tag -> container.backupService().createBackup(db, tag) },
+        currency = object : RoomSyncStore.CurrencySetting {
+            override val effective get() = container.settings.currencyCode
+            override val stored get() = container.settings.currencySetting
+            override fun adopt(code: String) { container.settings.currencySetting = code }
+        },
+    )
+
+    private fun driveApi(shouldStop: () -> Boolean = { false }) =
+        DriveRestClient(token = auth::accessToken, shouldKeepWaiting = { !shouldStop() }, onRejected = auth::rejected)
+
+    private fun driveCloud(api: DriveRestClient, account: String, device: String) =
+        DriveSyncCloud(api, account, device, DriveDiskCache(context.cacheDir, account), PrefsSeqStore(seqPrefs, account, device))
+
+    // ---- Joining a space that already has data (iOS `chooseJoin`) --------------------------------
+
+    /** The user's answer. Sync goes on at once. Background thread. */
+    fun chooseJoin(choice: SyncJoinChoice) {
+        val account = syncAccount() ?: return
+        synchronized(this) { personalStore(container.databases.forUser(account), account).setJoinChoice(choice) }
+        _status.update { it.copy(needsJoinChoice = false) }
+        requestSync("join ${choice.wire}")
+    }
+
+    // ---- Start the cloud fresh (iOS `startFresh`) ------------------------------------------------
+
+    /**
+     * Empties this login's Drive space and sends this phone's data as the new copy. The user said yes
+     * twice on the screen. A backup is taken first. Returns the message to show. Background thread.
+     */
+    fun startFresh(): Int {
+        val account = syncAccount() ?: return com.arthurrios.finova.R.string.sync_fresh_unreachable
+        // It sends this phone's data: ongoing sync, so Plus (the screen shows the paywall first).
+        if (!plusAllowsSync) return com.arthurrios.finova.R.string.sync_plus_paused_title
+        synchronized(this) {
+            _status.update { it.copy(running = true, progress = null, lastError = null) }
+            try {
+                val db = container.databases.forUser(account)
+                val store = personalStore(db, account)
+                val device = SyncDeviceId.current(context)
+                val api = driveApi()
+                val cloud = driveCloud(api, account, device)
+                val usable = runCatching {
+                    val owner = cloud.accountMarker()
+                    (owner == null || owner == account) && !DriveAccountEraser.accountWasDeleted(api, account)
+                }.onFailure { Log.w(TAG, "Start fresh: Drive not reachable", it) }.getOrDefault(false)
+                if (!auth.isConnected || !usable) return com.arthurrios.finova.R.string.sync_fresh_unreachable
+                try {
+                    store.takeBackup("pre-start-fresh")
+                } catch (error: Exception) {
+                    Log.e(TAG, "Start fresh: no backup, nothing deleted", error)
+                    return com.arthurrios.finova.R.string.sync_fresh_no_backup
+                }
+                val generation = SyncSpaceGeneration(java.util.UUID.randomUUID().toString().uppercase(), device, ready = false)
+                try {
+                    FreshStart.start(cloud, store, generation)
+                } catch (error: Exception) {
+                    Log.e(TAG, "Start fresh stopped in the middle", error)
+                    // Before the marker nothing was deleted; after it the next run goes on.
+                    if (store.knownGeneration != generation.id) return com.arthurrios.finova.R.string.sync_fresh_unreachable
+                }
+                DriveDiskCache.removeAll(context.cacheDir)
+                Log.w(TAG, "Google Drive started fresh from this phone")
+            } finally {
+                _status.update { it.copy(running = false, progress = null, needsJoinChoice = false) }
+            }
+        }
+        requestSync("start fresh")
+        return com.arthurrios.finova.R.string.sync_fresh_started
     }
 
     /** Test screen: what the Drive space holds. Background thread. */
@@ -408,8 +482,18 @@ class SyncController(private val context: Context, private val container: AppCon
     val accountDeletedElsewhere: StateFlow<Boolean> = _accountDeletedElsewhere.asStateFlow()
     fun clearAccountDeletedElsewhere() { _accountDeletedElsewhere.value = false }
 
+    /**
+     * Stops syncing with Drive. Local data and the Drive copy stay. This phone forgets its read
+     * position, so a later connect (maybe with another Google account) reads Drive from the start and
+     * sends what it lacks (iOS `disconnect`).
+     */
     fun disconnect() {
         auth.disconnect()
+        val account = syncAccount()
+        plusScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { if (account != null) synchronized(this@SyncController) { personalStore(container.databases.forUser(account), account).forgetPlace() } }
+                .onFailure { Log.e(TAG, "Disconnect: the read position was not cleared", it) }
+        }
         DriveDiskCache.removeAll(context.cacheDir)
         _status.update { Status() }
         prefs.edit().remove(KEY_LAST_RESULT).apply()

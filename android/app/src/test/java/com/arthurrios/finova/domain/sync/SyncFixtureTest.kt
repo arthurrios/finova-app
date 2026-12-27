@@ -33,7 +33,7 @@ class SyncFixtureTest {
 
 // ---- Device and cloud in memory ------------------------------------------------------------------
 
-class InMemorySyncStore(override val account: String, override var firstPullDone: Boolean, override var pullToken: String?) : SyncLocalStore {
+class InMemorySyncStore(override val account: String, override var firstPullDone: Boolean, override var pullToken: String?) : FreshStartStore {
     val rows = mutableMapOf<SyncRowKey, SyncRowState>()
     val dirty = mutableMapOf<SyncRowKey, MutableSet<String>>()
     val automaticBackups = mutableListOf<String>()
@@ -82,6 +82,49 @@ class InMemorySyncStore(override val account: String, override var firstPullDone
             dirty[key] = row.values.keys.toMutableSet()
         }
         pullToken = null
+    }
+
+    override var knownGeneration: String? = null
+    override val isNewToPlace get() = !firstPullDone && pullToken == null
+    override var freshUploadPending = false
+        private set
+    override var freshWipePending = false
+        private set
+    override var joinChoice: SyncJoinChoice? = null
+        private set
+    override fun setJoinChoice(choice: SyncJoinChoice?) { joinChoice = choice }
+    /** Off for the merge tests: two devices with data join without the question. */
+    var asksToJoin = false
+    override val hasOwnData get() = asksToJoin && rows.any { (key, row) -> key.table == "transactions" && !row.isDeleted }
+
+    fun forgetPlace() {
+        pullToken = null
+        firstPullDone = false
+        for ((key, row) in rows) dirty[key] = row.values.keys.toMutableSet()
+    }
+
+    override fun beginFresh(generation: String) {
+        forgetPlace()
+        knownGeneration = generation
+        freshUploadPending = true
+        freshWipePending = true
+    }
+
+    override fun freshWipeDone() { freshWipePending = false }
+    override fun freshUploadDone() { freshUploadPending = false }
+
+    override fun dropLocalDataForCloud(generation: String?): Set<SyncRowKey> {
+        val gone = rows.keys.toSet()
+        rows.clear()
+        dirty.clear()
+        forgetPlace()
+        joinChoice = SyncJoinChoice.Done
+        if (generation != null) {
+            knownGeneration = generation
+            freshUploadPending = false
+            freshWipePending = false
+        }
+        return gone
     }
 }
 
