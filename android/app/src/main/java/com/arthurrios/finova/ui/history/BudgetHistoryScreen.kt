@@ -96,6 +96,7 @@ import com.arthurrios.finova.domain.history.BudgetHistoryMonth
 import com.arthurrios.finova.domain.history.BudgetHistorySeries
 import com.arthurrios.finova.domain.history.SavingsContributors
 import com.arthurrios.finova.domain.model.Transaction
+import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.model.TransactionType
 import com.arthurrios.finova.ui.components.RoundIconButton
 import com.arthurrios.finova.ui.components.ScreenHeader
@@ -945,6 +946,8 @@ private fun ForecastPlanLine(state: BudgetHistoryUiState, figures: BudgetForecas
 @Composable
 private fun SavingsCard(state: BudgetHistoryUiState, onStart: (YearMonth?) -> Unit, onScope: (SavingsScope) -> Unit) {
     val savings = state.savings
+    val saved = state.savedSplit
+    val total = saved?.total ?: savings.net
     val hidden = state.valuesHidden
     val accessory: (@Composable () -> Unit)? =
         if (state.savingsScope == SavingsScope.UpTo) ({ SavingsStartMenu(state, onStart) }) else null
@@ -962,12 +965,13 @@ private fun SavingsCard(state: BudgetHistoryUiState, onStart: (YearMonth?) -> Un
                 Text(none, style = FinovaType.TextSM, color = FinovaColors.Gray500)
             } else {
                 Text(
-                    Money.formatMasked(savings.net, state.currencyCode, hidden),
-                    style = FinovaType.TitleLG.copy(fontSize = 24.sp), color = outcomeTint(savings.net, hidden, state.isSoFar), maxLines = 1,
+                    Money.formatMasked(total, state.currencyCode, hidden),
+                    style = FinovaType.TitleLG.copy(fontSize = 24.sp), color = outcomeTint(total, hidden, state.isSoFar), maxLines = 1,
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     // Both sides only when both have something; the net above already says one side.
-                    if (!hidden && savings.saved > 0 && savings.overspent > 0) {
+                    // With money in investments the two lines below explain the figure instead.
+                    if (saved == null && !hidden && savings.saved > 0 && savings.overspent > 0) {
                         Text(
                             stringResource(if (state.isSoFar) R.string.history_savings_so_far_detail_format else R.string.history_savings_detail_format, Money.format(savings.saved, state.currencyCode), Money.format(savings.overspent, state.currencyCode)),
                             style = FinovaType.TextXS, color = FinovaColors.Gray500,
@@ -975,8 +979,30 @@ private fun SavingsCard(state: BudgetHistoryUiState, onStart: (YearMonth?) -> Un
                     }
                     Text(savingsPeriod(state, savings), style = FinovaType.TextXS, color = FinovaColors.Gray500)
                 }
+                saved?.let { SavedSplitLines(it, state) }
             }
         }
+    }
+}
+
+/**
+ * The Saved figure in two, always shown with it: money in investments is saved but not free to
+ * spend, so it is never read as what the budget had left.
+ */
+@Composable
+private fun SavedSplitLines(split: BudgetHistoryUiState.SavedSplit, state: BudgetHistoryUiState) {
+    val hidden = state.valuesHidden
+    Column {
+        Box(Modifier.padding(vertical = Spacing.S2)) { Separator() }
+        DetailLine(
+            stringResource(R.string.history_savings_investments),
+            Money.formatMasked(split.investments.net, state.currencyCode, hidden), tint = FinovaColors.Gray700,
+        )
+        DetailLine(
+            stringResource(R.string.history_savings_left_over),
+            Money.formatMasked(split.leftOver, state.currencyCode, hidden), tint = outcomeTint(split.leftOver, hidden, state.isSoFar),
+        )
+        if (split.investments.rescued > 0) Note(stringResource(R.string.history_savings_investments_note))
     }
 }
 
@@ -1159,6 +1185,18 @@ private fun ContributorItem(
             )
             if (isOpen && difference != null) DifferenceDetail(state, difference, onOpenTransaction)
         }
+        SavingsContributors.Part.Investments -> {
+            ContributorRow(
+                icon = { FilterIcon(BudgetHistoryFilter.Category(TransactionCategory.Investments), FinovaColors.MainMagenta, 16.dp) },
+                title = stringResource(R.string.history_savings_investments), amount = amount, tint = FinovaColors.Gray700,
+                accessory = toggleIcon, onClick = onToggle,
+            )
+            val move = state.wholeMonthSplit?.investments
+            if (isOpen && move != null) DetailBand {
+                DetailLine(stringResource(R.string.history_savings_investments_in), Money.formatMasked(move.invested, state.currencyCode, hidden))
+                DetailLine(stringResource(R.string.history_savings_investments_out), Money.formatMasked(-move.rescued, state.currencyCode, hidden))
+            }
+        }
         is SavingsContributors.Part.Month -> {
             ContributorRow(
                 icon = { Icon(Icons.Outlined.CalendarMonth, null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(16.dp)) },
@@ -1337,6 +1375,12 @@ private fun FilterPickerSheet(state: BudgetHistoryUiState, onDismiss: () -> Unit
                     Separator()
                 }
             }
+            state.wholeMonthSplit?.let { split ->
+                item {
+                    InvestmentsRow(split.investments.net, state)
+                    Separator()
+                }
+            }
         }
     } }
 }
@@ -1345,6 +1389,8 @@ private fun FilterPickerSheet(state: BudgetHistoryUiState, onDismiss: () -> Unit
 private fun FilterRow(state: BudgetHistoryUiState, filter: BudgetHistoryFilter, onPick: (BudgetHistoryFilter) -> Unit) {
     val isSelected = filter == state.filter
     val savings = state.savings(filter)
+    // The whole month's row is the Saved card's figure, investments included.
+    val net = (if (filter == BudgetHistoryFilter.WholeMonth) state.wholeMonthSplit?.total else null) ?: savings.net
     val hidden = state.valuesHidden
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1354,9 +1400,9 @@ private fun FilterRow(state: BudgetHistoryUiState, filter: BudgetHistoryFilter, 
         IconBox { FilterIcon(filter, FinovaColors.MainMagenta, 16.dp) }
         Text(filter.title(), style = FinovaType.TextSMBold, color = FinovaColors.Gray700, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text(
-            if (savings.months == 0) stringResource(R.string.history_insight_none) else Money.formatMasked(savings.net, state.currencyCode, hidden),
+            if (savings.months == 0) stringResource(R.string.history_insight_none) else Money.formatMasked(net, state.currencyCode, hidden),
             style = FinovaType.TextSMBold, maxLines = 1,
-            color = if (savings.months == 0 || hidden) FinovaColors.Gray500 else outcomeTint(savings.net, false, state.isSoFar),
+            color = if (savings.months == 0 || hidden) FinovaColors.Gray500 else outcomeTint(net, false, state.isSoFar),
         )
         Icon(Icons.Filled.Check, null, tint = if (isSelected) FinovaColors.MainMagenta else Color.Transparent, modifier = Modifier.size(16.dp))
     }
@@ -1387,6 +1433,29 @@ private fun OutsideRow(amount: Long, state: BudgetHistoryUiState, onPick: (Budge
             color = if (hidden) FinovaColors.Gray500 else outcomeTint(amount, false, state.isSoFar),
         )
         Icon(Icons.Filled.Check, null, tint = if (isSelected) FinovaColors.MainMagenta else Color.Transparent, modifier = Modifier.size(16.dp))
+    }
+}
+
+/**
+ * Money moved to investments: the last part of the whole month's figure. Not a filter - it has no
+ * plan of its own to chart - so it takes no tap.
+ */
+@Composable
+private fun InvestmentsRow(amount: Long, state: BudgetHistoryUiState) {
+    val hidden = state.valuesHidden
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.S3),
+        modifier = Modifier.fillMaxWidth().heightIn(min = RowHeight).padding(horizontal = Spacing.S5, vertical = Spacing.S3),
+    ) {
+        IconBox { FilterIcon(BudgetHistoryFilter.Category(TransactionCategory.Investments), FinovaColors.MainMagenta, 16.dp) }
+        Text(stringResource(R.string.history_savings_investments), style = FinovaType.TextSMBold, color = FinovaColors.Gray700, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(
+            Money.formatMasked(amount, state.currencyCode, hidden),
+            style = FinovaType.TextSMBold, color = if (hidden) FinovaColors.Gray500 else FinovaColors.Gray700, maxLines = 1,
+        )
+        // Keeps the amount in line with the rows above, which end in a check.
+        Spacer(Modifier.size(16.dp))
     }
 }
 

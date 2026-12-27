@@ -72,8 +72,20 @@ class BudgetsViewModel(
         return s.isEnabled && month >= (s.startMonth ?: YearMonth.now()) && month in s.optedOutMonths
     }
 
-    /** A budget typed by hand while the switch is on keeps that month fixed. */
+    /** A budget typed by hand keeps that month fixed: the switch and an earlier link let go of it. */
     private fun keepFixed(months: Collection<YearMonth>) = source.optOut(months)
+
+    /**
+     * Saves the months as typed. When the amount came from "Use this amount", the picked month
+     * ([linkedMonth]) then stays linked to its income.
+     */
+    private fun write(months: List<YearMonth>, amount: Long, linkedMonth: YearMonth?) {
+        keepFixed(months)
+        viewModelScope.launch {
+            if (months.size == 1) source.setBudget(months.single(), amount) else source.setBudgets(months, amount)
+            if (linkedMonth != null && linkedMonth in months) source.link(linkedMonth)
+        }
+    }
 
     /** Newest month first, as the iOS table lists them. */
     val budgets: StateFlow<List<Budget>> = source.budgets
@@ -90,25 +102,24 @@ class BudgetsViewModel(
 
     /** A save that would overwrite a month's budget, waiting for "Update". */
     private val _pendingOverwrite = MutableStateFlow<Budget?>(null)
+    private var overwriteUsesIncome = false
     val pendingOverwrite: StateFlow<Budget?> = _pendingOverwrite.asStateFlow()
 
     /** Returns true when saved straight away (the form can clear). */
-    fun save(month: YearMonth, amount: Long): Boolean {
-        val budget = Budget(month, amount)
+    fun save(month: YearMonth, amount: Long, usesIncome: Boolean = false): Boolean {
         if (budgets.value.any { it.month == month }) {
-            _pendingOverwrite.value = budget
+            overwriteUsesIncome = usesIncome
+            _pendingOverwrite.value = Budget(month, amount)
             return false
         }
-        keepFixed(listOf(month))
-        viewModelScope.launch { source.setBudget(budget.month, budget.amount) }
+        write(listOf(month), amount, month.takeIf { usesIncome })
         return true
     }
 
     fun confirmOverwrite() {
         val budget = _pendingOverwrite.value ?: return
         _pendingOverwrite.value = null
-        keepFixed(listOf(budget.month))
-        viewModelScope.launch { source.setBudget(budget.month, budget.amount) }
+        write(listOf(budget.month), budget.amount, budget.month.takeIf { overwriteUsesIncome })
     }
 
     fun cancelOverwrite() {
@@ -116,7 +127,7 @@ class BudgetsViewModel(
     }
 
     /** A many-month save that meets months with a budget, waiting for "Replace" or "Keep". */
-    data class PendingRange(val start: YearMonth, val end: YearMonth, val amount: Long, val existing: List<YearMonth>)
+    data class PendingRange(val start: YearMonth, val end: YearMonth, val amount: Long, val existing: List<YearMonth>, val usesIncome: Boolean = false)
 
     private val _pendingRange = MutableStateFlow<PendingRange?>(null)
     val pendingRange: StateFlow<PendingRange?> = _pendingRange.asStateFlow()
@@ -126,13 +137,13 @@ class BudgetsViewModel(
      * away (the form can clear); false when some months already have a budget and the user must
      * pick "Replace them" or "Keep existing" first.
      */
-    fun saveRange(start: YearMonth, end: YearMonth, amount: Long): Boolean {
+    fun saveRange(start: YearMonth, end: YearMonth, amount: Long, usesIncome: Boolean = false): Boolean {
         val existing = BudgetRange.existingIn(budgets.value.map { it.month }, start, end)
         if (existing.isNotEmpty()) {
-            _pendingRange.value = PendingRange(start, end, amount, existing)
+            _pendingRange.value = PendingRange(start, end, amount, existing, usesIncome)
             return false
         }
-        writeRange(start, end, amount, replaceExisting = true)
+        writeRange(start, end, amount, replaceExisting = true, usesIncome)
         return true
     }
 
@@ -142,17 +153,16 @@ class BudgetsViewModel(
      */
     fun resolveRange(pending: PendingRange, replaceExisting: Boolean) {
         _pendingRange.value = null
-        writeRange(pending.start, pending.end, pending.amount, replaceExisting)
+        writeRange(pending.start, pending.end, pending.amount, replaceExisting, pending.usesIncome)
     }
 
     fun cancelRange() {
         _pendingRange.value = null
     }
 
-    private fun writeRange(start: YearMonth, end: YearMonth, amount: Long, replaceExisting: Boolean) {
+    private fun writeRange(start: YearMonth, end: YearMonth, amount: Long, replaceExisting: Boolean, usesIncome: Boolean) {
         val months = BudgetRange.monthsToWrite(budgets.value.map { it.month }, start, end, replaceExisting)
-        keepFixed(months)
-        viewModelScope.launch { source.setBudgets(months, amount) }
+        write(months, amount, start.takeIf { usesIncome })
     }
 
     // Adding months while the budget follows income: the amount is not typed (Arthur, 2026-12-11).
@@ -202,7 +212,7 @@ class BudgetsViewModel(
     fun delete(month: YearMonth) {
         // Deleting a month that follows income keeps it empty: without the opt-out the next
         // recompute would write it straight back.
-        if (follows(month)) keepFixed(listOf(month))
+        if (follows(month) || month in followSettings.value.linkedMonths) keepFixed(listOf(month))
         viewModelScope.launch { source.deleteBudget(month) }
     }
 

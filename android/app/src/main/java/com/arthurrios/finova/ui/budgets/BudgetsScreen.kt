@@ -2,7 +2,6 @@ package com.arthurrios.finova.ui.budgets
 
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.heightIn
-import com.arthurrios.finova.domain.coachmarks.CoachMarkGuideId
 import com.arthurrios.finova.domain.coachmarks.CoachMarkEvent
 import com.arthurrios.finova.domain.coachmarks.CoachMarkTarget
 import com.arthurrios.finova.ui.coachmarks.LocalCoachMarks
@@ -86,8 +85,6 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
     var showPicker by rememberSaveable { mutableStateOf(false) }
     var pendingDelete by rememberSaveable { mutableStateOf<YearMonth?>(null) }
     val coachMarks = LocalCoachMarks.current
-    val coachSession = coachMarks?.session?.collectAsStateWithLifecycle()
-    val guideRuns = coachSession?.value?.guide == CoachMarkGuideId.FirstBudget
     val income by remember(month) { viewModel.incomeOf(month) }.collectAsStateWithLifecycle(0L)
     val follow by viewModel.followSettings.collectAsStateWithLifecycle()
     val incomeByMonth by viewModel.incomeByMonth.collectAsStateWithLifecycle()
@@ -95,12 +92,19 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
     var askPercent by rememberSaveable { mutableStateOf(false) }
     val pendingFollow by viewModel.pendingFollow.collectAsStateWithLifecycle()
     // With the switch on the amount is not typed: it is income × percent for the picked month.
+    // A closed month is the exception: its amount is typed (Arthur, 2026-12-26).
+    val locksAmount = BudgetForm.locksAmount(follow.isEnabled, month, YearMonth.now())
+    // A typed past month is saved alone: with the switch on, a range would also fix later months.
+    val typesPastMonth = follow.isEnabled && !locksAmount
+    /** The month whose income "Use this amount" put in the field. */
+    var suggestionTakenFor by rememberSaveable { mutableStateOf<YearMonth?>(null) }
     val followAmount = BudgetFollowsIncome.budget(month?.let { incomeByMonth[it] } ?: 0L, follow.percent)
     fun clearForm() {
         month = null
         amount = 0
         endMonth = null
         showErrors = false
+        suggestionTakenFor = null
         coachMarks?.post(CoachMarkEvent.BudgetSaved)
     }
 
@@ -165,7 +169,7 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
                             },
                             modifier = Modifier.weight(1f),
                         )
-                        if (follow.isEnabled) {
+                        if (locksAmount) {
                             // Locked, and in the card's colour: a value the app works out, not a box
                             // to fill. Shown rather than hidden, so the user sees what Add saves.
                             FinovaTextField(
@@ -187,7 +191,7 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
                             )
                         }
                     }
-                    if (follow.isEnabled && month != null && followAmount <= 0) {
+                    if (locksAmount && month != null && followAmount <= 0) {
                         // The same words the list shows for a following month with no income yet.
                         Text(
                             stringResource(R.string.budgets_follow_income_no_income),
@@ -195,9 +199,10 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
                             color = if (showErrors) FinovaColors.MainRed else FinovaColors.Gray500,
                         )
                     }
-                    if (!follow.isEnabled && guideRuns && income > 0) {
-                        // A suggestion only: it fills the field, and saving stays the user's act.
-                        TextButton(onClick = { amount = income }, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
+                    if (!locksAmount && income > 0) {
+                        // It fills the field, and saving stays the user's act. Saved unchanged, the
+                        // month keeps following its income (iOS "Use income").
+                        TextButton(onClick = { amount = income; suggestionTakenFor = month }, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
                             Text(
                                 stringResource(R.string.budgets_suggestion_income, Money.formatMasked(income, viewModel.currencyCode, hidden)),
                                 style = FinovaType.TextSMBold,
@@ -209,12 +214,16 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
                     // earlier start month that is no longer after the start falls back to one month.
                     val repeatStart = month ?: YearMonth.now()
                     if (endMonth?.let { it <= repeatStart } == true) endMonth = null
-                    DurationPicker(
-                        start = repeatStart,
-                        endMonth = endMonth,
-                        onChange = { endMonth = it },
-                        noEndLabel = stringResource(R.string.budgets_repeat_this_month_only),
-                    )
+                    if (typesPastMonth) {
+                        endMonth = null
+                    } else {
+                        DurationPicker(
+                            start = repeatStart,
+                            endMonth = endMonth,
+                            onChange = { endMonth = it },
+                            noEndLabel = stringResource(R.string.budgets_repeat_this_month_only),
+                        )
+                    }
                     val addBudgetLock = com.arthurrios.finova.ui.groups.rememberGroupLock(
                         com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS),
                     )
@@ -226,13 +235,14 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
                             // "add budgets". The reason shows at once; the form keeps what was typed.
                             if (!com.arthurrios.finova.ui.groups.GroupLocks.ensure(addBudgetLock)) return@FinovaButton
                             showErrors = true
-                            val saved = when (val add = BudgetForm.add(follow.isEnabled, month, amount, followAmount)) {
+                            val saved = when (val add = BudgetForm.add(locksAmount, month, amount, followAmount)) {
                                 BudgetForm.Add.NeedMonth, BudgetForm.Add.NeedAmount, BudgetForm.Add.NoIncome -> false
                                 is BudgetForm.Add.FollowingIncome -> viewModel.saveFollowingIncome(add.month, endMonth)
                                 is BudgetForm.Add.Typed -> {
                                     val end = endMonth
-                                    if (end != null && end > add.month) viewModel.saveRange(add.month, end, add.amount)
-                                    else viewModel.save(add.month, add.amount)
+                                    val usesIncome = BudgetForm.usesIncome(suggestionTakenFor, add.month, add.amount, income)
+                                    if (end != null && end > add.month) viewModel.saveRange(add.month, end, add.amount, usesIncome)
+                                    else viewModel.save(add.month, add.amount, usesIncome)
                                 }
                             }
                             if (saved) clearForm()
@@ -275,7 +285,7 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
                                 // "80% of income", or the hint for a following month with no income yet.
                                 val note = if (BudgetFollowsIncome.follows(budget.month, follow, incomeByMonth, YearMonth.now())) {
                                     if (budget.amount == 0L) stringResource(R.string.budgets_follow_income_no_income)
-                                    else stringResource(R.string.budgets_follow_income_row_note, follow.percent)
+                                    else stringResource(R.string.budgets_follow_income_row_note, follow.percentFor(budget.month))
                                 } else null
                                 BudgetRow(budget, viewModel.currencyCode, hidden, note = note, onDelete = { pendingDelete = budget.month })
                             }
@@ -290,6 +300,11 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
         MonthYearPickerDialog(
             initial = month ?: YearMonth.now(),
             onPick = {
+                // The field held income × percent (locked) or a typed amount: neither carries over.
+                if (BudgetForm.locksAmount(follow.isEnabled, it, YearMonth.now()) != locksAmount) {
+                    amount = 0
+                    showErrors = false
+                }
                 month = it
                 showPicker = false
             },
@@ -304,10 +319,7 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.confirmOverwrite()
-                    month = null
-                    amount = 0
-                    showErrors = false
-                    coachMarks?.post(CoachMarkEvent.BudgetSaved)
+                    clearForm()
                 }) { Text(stringResource(R.string.alert_update)) }
             },
             dismissButton = { TextButton(onClick = viewModel::cancelOverwrite) { Text(stringResource(R.string.alert_cancel)) } },
@@ -319,11 +331,7 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, onManageTags:
         val list = shown.take(3).joinToString(", ") + if (shown.size > 3) " (+${shown.size - 3})" else ""
         fun resolved(replace: Boolean) {
             viewModel.resolveRange(range, replace)
-            month = null
-            amount = 0
-            endMonth = null
-            showErrors = false
-            coachMarks?.post(CoachMarkEvent.BudgetSaved)
+            clearForm()
         }
         ChoiceDialog(
             title = stringResource(R.string.budgets_multi_conflict_title),

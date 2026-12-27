@@ -31,6 +31,8 @@ data class WalletFollowSettings(
     val startMonth: YearMonth? = null,
     /** Months that keep a fixed budget while the switch is on. */
     val optedOutMonths: Set<YearMonth> = emptySet(),
+    /** Months linked to their income one by one (at 100%), whatever the switch says. */
+    val linkedMonths: Set<YearMonth> = emptySet(),
 )
 
 /**

@@ -108,11 +108,13 @@ class RoomWalletStore(
 
     override fun followSettings(currency: String): WalletFollowSettings {
         fun month(v: Int) = YearMonth.of(v / 100, v % 100)
+        fun months(name: String) = prefs.getStringSet(key(currency, name), emptySet()).orEmpty().mapNotNull { it.toIntOrNull()?.let(::month) }.toSet()
         return WalletFollowSettings(
             isEnabled = prefs.getBoolean(key(currency, "enabled"), false),
             percent = prefs.getInt(key(currency, "percent"), 100),
             startMonth = prefs.getInt(key(currency, "startMonth"), 0).takeIf { it > 0 }?.let(::month),
-            optedOutMonths = prefs.getStringSet(key(currency, "optedOut"), emptySet()).orEmpty().mapNotNull { it.toIntOrNull()?.let(::month) }.toSet(),
+            optedOutMonths = months("optedOut"),
+            linkedMonths = months("linked"),
         )
     }
 
@@ -122,6 +124,7 @@ class RoomWalletStore(
             putInt(key(currency, "percent"), settings.percent)
             putInt(key(currency, "startMonth"), settings.startMonth?.let { it.year * 100 + it.monthValue } ?: 0)
             putStringSet(key(currency, "optedOut"), settings.optedOutMonths.map { (it.year * 100 + it.monthValue).toString() }.toSet())
+            putStringSet(key(currency, "linked"), settings.linkedMonths.map { (it.year * 100 + it.monthValue).toString() }.toSet())
         }
     }
 }

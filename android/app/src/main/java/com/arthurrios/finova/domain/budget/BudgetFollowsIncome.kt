@@ -15,6 +15,12 @@ import java.time.YearMonth
  * - A current or future month with no income gets a budget of 0; a PAST month with no income
  *   keeps its old budget.
  * - Turning it off leaves the rows as they are (they become fixed budgets).
+ * - One month can follow on its own, with the switch off or before its start month (Arthur,
+ *   2026-12-26): saving a month with "Use this amount" links it to 100% of its income.
+ * - Months saved from income before links existed are linked once, without a new save: their budget
+ *   equals their income to the cent ([monthsSavedFromIncome]). Not for a user who turned the switch off.
+ * - A linked month whose budget was changed elsewhere (typed on another device, a restore) is
+ *   unlinked, never written over ([monthsChangedElsewhere]).
  *
  * The budgets it sets are ordinary budget rows, so every reader sees them with no change.
  */
@@ -28,7 +34,27 @@ object BudgetFollowsIncome {
         val startMonth: YearMonth? = null,
         /** Months that keep a fixed budget while the switch is on. */
         val optedOutMonths: Set<YearMonth> = emptySet(),
-    )
+        /** Months linked to their income one by one (at 100%), whatever the switch says. */
+        val linkedMonths: Set<YearMonth> = emptySet(),
+    ) {
+        /** Whether the switch itself covers this month. */
+        fun switchCovers(month: YearMonth, currentMonth: YearMonth): Boolean =
+            isEnabled && month >= (startMonth ?: currentMonth) && month !in optedOutMonths
+
+        /** The percent of income this month's budget gets. */
+        fun percentFor(month: YearMonth): Int = if (month in linkedMonths) 100 else percent
+
+        /** The month keeps the amount the user typed, or stays empty after a delete. */
+        fun fixed(months: Collection<YearMonth>): Settings = copy(
+            linkedMonths = linkedMonths - months.toSet(),
+            optedOutMonths = if (isEnabled) optedOutMonths + months else optedOutMonths,
+        )
+
+        fun linked(month: YearMonth): Settings = copy(linkedMonths = linkedMonths + month, optedOutMonths = optedOutMonths - month)
+
+        /** Back to what the switch says for the month. */
+        fun rejoined(month: YearMonth): Settings = copy(linkedMonths = linkedMonths - month, optedOutMonths = optedOutMonths - month)
+    }
 
     val PERCENT_RANGE = 1..200
     val PERCENT_PRESETS = listOf(50, 60, 70, 80, 90, 100)
@@ -72,16 +98,16 @@ object BudgetFollowsIncome {
         existing: Map<YearMonth, Long>,
         currentMonth: YearMonth,
     ): Map<YearMonth, Long> {
-        if (!settings.isEnabled) return emptyMap()
+        if (!settings.isEnabled && settings.linkedMonths.isEmpty()) return emptyMap()
         val byMonth = availableByMonth(rows)
         val last = maxOf(currentMonth, byMonth.keys.maxOrNull() ?: currentMonth)
         val start = settings.startMonth ?: currentMonth
         val out = linkedMapOf<YearMonth, Long>()
-        for (month in BudgetRange.months(start, last)) {
-            if (month in settings.optedOutMonths) continue
+        val covered = if (settings.isEnabled) BudgetRange.months(start, last).filter { it !in settings.optedOutMonths } else emptyList()
+        for (month in (settings.linkedMonths + covered).sorted()) {
             val income = byMonth[month] ?: 0
             if (month < currentMonth && income <= 0) continue
-            val target = budget(income, settings.percent)
+            val target = budget(income, settings.percentFor(month))
             if (existing[month] != target) out[month] = target
         }
         return out
@@ -93,11 +119,64 @@ object BudgetFollowsIncome {
      * month and the last month with income. Neither counts as following.
      */
     fun follows(month: YearMonth, settings: Settings, incomeByMonth: Map<YearMonth, Long>, currentMonth: YearMonth): Boolean {
-        val start = settings.startMonth ?: currentMonth
-        if (!settings.isEnabled || month < start || month in settings.optedOutMonths) return false
+        if (month !in settings.linkedMonths && !settings.switchCovers(month, currentMonth)) return false
         if (month < currentMonth) return (incomeByMonth[month] ?: 0) > 0
         val lastMonth = maxOf(currentMonth, incomeByMonth.keys.maxOrNull() ?: currentMonth)
         return month <= lastMonth
+    }
+
+    /**
+     * The months whose budget is their income to the cent, saved before links existed. Turned off
+     * after being used ([enabled] always sets the start month): the user chose fixed budgets, so
+     * nothing starts to follow again on its own. An opted-out month was typed by hand: it stays fixed.
+     */
+    fun monthsSavedFromIncome(
+        existing: Map<YearMonth, Long>, income: Map<YearMonth, Long>, settings: Settings, currentMonth: YearMonth,
+    ): Set<YearMonth> {
+        if (!settings.isEnabled && settings.startMonth != null) return emptySet()
+        return existing.filter { (month, amount) ->
+            amount > 0 && income[month] == amount && !settings.switchCovers(month, currentMonth) && month !in settings.optedOutMonths
+        }.keys.toSet()
+    }
+
+    /**
+     * Linked months that hold neither what the last recompute left ([lastAmounts]) nor their income:
+     * something else set them, so that amount stays.
+     */
+    fun monthsChangedElsewhere(
+        settings: Settings, lastAmounts: Map<YearMonth, Long>, existing: Map<YearMonth, Long>, income: Map<YearMonth, Long>,
+    ): Set<YearMonth> = settings.linkedMonths.filter { month ->
+        val left = lastAmounts[month] ?: return@filter false
+        existing[month] != left && existing[month] != budget(income[month] ?: 0, settings.percentFor(month))
+    }.toSet()
+
+    /** What a recompute remembers between runs, next to the settings. */
+    data class LinkMemory(
+        /** The budget each linked month had after the last recompute. */
+        val amounts: Map<YearMonth, Long> = emptyMap(),
+        /** Whether the older months were already looked at ([monthsSavedFromIncome]). */
+        val didLinkOlderMonths: Boolean = false,
+    )
+
+    data class Recompute(val settings: Settings, val targets: Map<YearMonth, Long>, val memory: LinkMemory)
+
+    /**
+     * One recompute: links older months once, lets go of months changed elsewhere, then finds what to
+     * write. The one look waits until there are budgets and income, so an empty first launch does not
+     * use it up.
+     */
+    fun recompute(
+        rows: List<Transaction>, settings: Settings, memory: LinkMemory, existing: Map<YearMonth, Long>, currentMonth: YearMonth,
+    ): Recompute {
+        val income = availableByMonth(rows)
+        val looksBack = !memory.didLinkOlderMonths && existing.isNotEmpty() && income.isNotEmpty()
+        var s = settings
+        if (looksBack) s = s.copy(linkedMonths = s.linkedMonths + monthsSavedFromIncome(existing, income, s, currentMonth))
+        val changed = monthsChangedElsewhere(s, memory.amounts, existing, income)
+        if (changed.isNotEmpty()) s = s.fixed(changed)
+        val targets = targets(rows, s, existing, currentMonth)
+        val amounts = (existing + targets).filterKeys { it in s.linkedMonths }
+        return Recompute(s, targets, LinkMemory(amounts, memory.didLinkOlderMonths || looksBack))
     }
 
     /**
@@ -139,6 +218,9 @@ object BudgetFollowsIncome {
             startMonth = start,
             // Months typed by hand before keep their opt-out only from here on.
             optedOutMonths = settings.optedOutMonths.filter { it >= start }.toSet(),
-        )
+        ).withoutCoveredLinks(currentMonth)
     }
+    /** The switch, with its percent, takes over the linked months it covers. */
+    fun Settings.withoutCoveredLinks(currentMonth: YearMonth): Settings =
+        copy(linkedMonths = linkedMonths.filterNot { switchCovers(it, currentMonth) }.toSet())
 }

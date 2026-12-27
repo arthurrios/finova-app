@@ -36,6 +36,10 @@ class WalletBudgetHistory(private val currency: String, private val wallets: Wal
         val allocations = mutableListOf<AllocationRow>()
         val spent = mutableMapOf<TransactionCategory, MutableMap<YearMonth, Long>>()
         val totals = mutableMapOf<YearMonth, BudgetHistory.MonthTotal>()
+        val rescues = if (!includeWholeMonth) emptyMap() else wallets.currencyEntries(currency)
+            .filter { !it.isDeleted && it.kind == WalletEntryKind.Income && it.category == TransactionCategory.Investments.key }
+            .groupBy { it.monthAnchor }.mapValues { (_, list) -> list.sumOf { it.amountMinor } }
+        val available = if (rescues.isEmpty()) emptyMap() else wallets.availableByMonth(currency)
         for (month in months) {
             for (line in wallets.categoryLines(currency, month)) {
                 val category = WalletMath.category(line.categoryKey, isIncome = false)
@@ -45,7 +49,14 @@ class WalletBudgetHistory(private val currency: String, private val wallets: Wal
                     byMonth[month] = (byMonth[month] ?: 0) + line.used
                 }
             }
-            if (includeWholeMonth) totals[month] = BudgetHistory.MonthTotal(wallets.budgetAmount(currency, month), wallets.usedTotal(currency, month))
+            if (includeWholeMonth) {
+                val budget = wallets.budgetAmount(currency, month)
+                totals[month] = BudgetHistory.MonthTotal(
+                    budget, wallets.usedTotal(currency, month),
+                    invested = spent[TransactionCategory.Investments]?.get(month) ?: 0L,
+                    rescued = BudgetHistory.rescueInBudget(budget, available[month] ?: 0L, rescues[month] ?: 0L),
+                )
+            }
         }
         return BudgetHistory.of(months, current, allocations, spent, totals)
     }

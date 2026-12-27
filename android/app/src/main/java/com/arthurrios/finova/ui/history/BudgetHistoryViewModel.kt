@@ -135,6 +135,22 @@ data class BudgetHistoryUiState(
         if (filter == BudgetHistoryFilter.OutsideAllocations) countedHistory.outsideSavings(countedStart, savingsEnd) ?: BudgetHistorySeries.Savings.None
         else countedHistory.series(filter)?.savings(countedStart, savingsEnd) ?: BudgetHistorySeries.Savings.None
 
+    /**
+     * The Saved figure in two: what went to investments and what the budget had left over. The two
+     * always add up to [total], so money already invested never reads as money free to spend.
+     */
+    data class SavedSplit(val investments: BudgetHistory.InvestmentMove, val leftOver: Long) {
+        val total: Long get() = investments.net + leftOver
+    }
+
+    /** Null for a category, and when nothing moved to or from investments: then Saved is one figure. */
+    val savedSplit: SavedSplit? get() = if (filter == BudgetHistoryFilter.WholeMonth) wholeMonthSplit else null
+
+    /** The same split whatever filter is chosen, for the picker's list. */
+    val wholeMonthSplit: SavedSplit?
+        get() = countedHistory.investmentMove(countedStart, savingsEnd).takeUnless { it.isEmpty }
+            ?.let { SavedSplit(it, savings(BudgetHistoryFilter.WholeMonth).net) }
+
     /** What made the Saved figure, over the same months it counts. */
     val contributors: SavingsContributors? get() = countedHistory.contributors(filter, countedStart, savingsEnd)
 

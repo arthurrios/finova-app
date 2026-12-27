@@ -83,7 +83,7 @@ object WalletMath {
             .mapValues { (_, list) -> list.sumOf { it.amountMinor } }
 
     /**
-     * The month's budget: `percent × money available` when follows-income is on for that month,
+     * The month's budget: `percent × money available` when the month follows income (the switch, or its own link),
      * otherwise the amount set for that month or, if none, the last amount set before it.
      */
     fun budgetAmount(
@@ -93,8 +93,9 @@ object WalletMath {
         entries: List<WalletEntry>,
     ): Long? {
         val start = settings.startMonth
-        if (settings.isEnabled && (start == null || month >= start) && month !in settings.optedOutMonths) {
-            return BudgetFollowsIncome.budget(availableByMonth(entries)[month] ?: 0, settings.percent)
+        val isLinked = month in settings.linkedMonths
+        if (isLinked || (settings.isEnabled && (start == null || month >= start) && month !in settings.optedOutMonths)) {
+            return BudgetFollowsIncome.budget(availableByMonth(entries)[month] ?: 0, if (isLinked) 100 else settings.percent)
         }
         return budgets.filter { !it.isDeleted && it.month <= month }.maxByOrNull { it.month }?.amount
     }

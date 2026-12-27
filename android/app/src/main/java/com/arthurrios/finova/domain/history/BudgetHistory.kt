@@ -148,6 +148,8 @@ class SavingsContributors(items: List<Item>, val total: Long, val firstMonth: Ye
         data class Category(val category: TransactionCategory) : Part
         data object OutsideAllocations : Part
         data class Month(val month: YearMonth) : Part
+        /** Money moved to investments, minus the rescues the budget used. Whole month only. */
+        data object Investments : Part
         /** A part of the Outside allocations figure that is not a month of its own series. */
         data class Difference(val reason: BudgetHistory.OutsideDifference.Reason) : Part
     }
@@ -190,9 +192,33 @@ data class BudgetHistory(
     val categories: List<BudgetHistorySeries>,
     /** Unallocated budget against unplanned spending. Null when no category was ever planned. */
     val outside: BudgetHistorySeries? = null,
+    /** Per month, what moved to and from investments. Months with none are left out. */
+    val investments: Map<YearMonth, InvestmentMove> = emptyMap(),
 ) {
     /** The month card's figures for one month: the budget row and the "used" figure. */
-    data class MonthTotal(val budget: Long?, val used: Long)
+    data class MonthTotal(
+        val budget: Long?,
+        val used: Long,
+        /** The part of [used] that went into investments. */
+        val invested: Long = 0,
+        /** Rescued investment money that is part of [budget] - see [rescueInBudget]. */
+        val rescued: Long = 0,
+    )
+
+    /**
+     * Money that moved between the user's account and their investments. It is not spent: the Saved
+     * figure counts it apart from what the budget had left over.
+     */
+    data class InvestmentMove(val invested: Long, val rescued: Long) {
+        val net: Long get() = invested - rescued
+        val isEmpty: Boolean get() = invested == 0L && rescued == 0L
+    }
+
+    /** What moved to and from investments over the months the whole month's Saved figure counts. */
+    fun investmentMove(start: YearMonth?, end: YearMonth?): InvestmentMove {
+        val moves = wholeMonth.scoredMonths.filter { it.month.within(start, end) }.mapNotNull { investments[it.month] }
+        return InvestmentMove(moves.sumOf { it.invested }, moves.sumOf { it.rescued })
+    }
 
     /** Closed months, oldest first: what the savings start can be set to. */
     val closedMonths: List<YearMonth> get() = months.filter { it != current }
@@ -216,10 +242,17 @@ data class BudgetHistory(
                 )
             },
         )
+        // Rescues stay whole: the open month's budget already holds the whole month's income.
+        val moves = investments[current]?.let { open ->
+            val invested = transactions(BudgetHistoryFilter.WholeMonth, current, upToToday)
+                .filter { it.category == TransactionCategory.Investments }.sumOf { it.amount }
+            investments + (current to InvestmentMove(invested, open.rescued))
+        } ?: investments
         // The month before the window is never in it, so as the open month it leaves every month closed.
         return copy(
             current = months.firstOrNull()?.minusMonths(1) ?: current,
             wholeMonth = closed(wholeMonth), categories = categories.map(::closed), outside = outside?.let(::closed),
+            investments = moves,
         )
     }
 
@@ -263,8 +296,9 @@ data class BudgetHistory(
         val series = series(filter) ?: return null
         val counted = series.scoredMonths.filter { it.month.within(start, end) }
         if (counted.isEmpty()) return null
-        val total = series.savings(start, end).net
-        val items = if (filter == BudgetHistoryFilter.WholeMonth && categories.isNotEmpty()) {
+        val moved = if (filter == BudgetHistoryFilter.WholeMonth) investmentMove(start, end).net else 0L
+        val total = series.savings(start, end).net + moved
+        val parts = if (filter == BudgetHistoryFilter.WholeMonth && categories.isNotEmpty()) {
             // Categories plus the remainder no category holds, which is what makes them sum to the
             // whole month (see outsideAllocations).
             categories.mapNotNull { category ->
@@ -274,6 +308,7 @@ data class BudgetHistory(
         } else {
             counted.map { SavingsContributors.Item(SavingsContributors.Part.Month(it.month), it.difference) }
         }
+        val items = if (moved != 0L) parts + SavingsContributors.Item(SavingsContributors.Part.Investments, moved) else parts
         return SavingsContributors(items, total, counted.first().month, counted.last().month)
     }
 
@@ -392,6 +427,18 @@ data class BudgetHistory(
 
     companion object {
         /**
+         * How much of a month's rescues its budget holds. A budget that follows income holds all of
+         * them; one typed at or under what was earned holds none, and taking them off Saved would
+         * count money the budget never planned to spend.
+         *
+         * @param income all the month's income, rescues included.
+         */
+        fun rescueInBudget(budget: Long?, income: Long, rescued: Long): Long {
+            if (budget == null || rescued <= 0) return 0
+            return minOf(rescued, (budget - (income - rescued).coerceAtLeast(0)).coerceAtLeast(0))
+        }
+
+        /**
          * Twelve closed months plus the open one: the most the chart shows. A ledger with older plans
          * gets a longer window, so "saved since the start" counts every month that had a plan.
          */
@@ -469,7 +516,10 @@ data class BudgetHistory(
                     },
                 ),
             )
-            return BudgetHistory(months, current, whole, categories, outside)
+            val investments = monthTotals
+                .mapValues { (_, total) -> InvestmentMove(total.invested, total.rescued) }
+                .filter { (month, move) -> month in window && !move.isEmpty }
+            return BudgetHistory(months, current, whole, categories, outside, investments)
         }
     }
 }

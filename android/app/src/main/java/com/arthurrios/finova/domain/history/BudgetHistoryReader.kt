@@ -2,6 +2,7 @@ package com.arthurrios.finova.domain.history
 
 import com.arthurrios.finova.domain.allocation.AllocationRow
 import com.arthurrios.finova.domain.allocation.Allocations
+import com.arthurrios.finova.domain.budget.BudgetFollowsIncome
 import com.arthurrios.finova.domain.ledger.LedgerCalculator
 import com.arthurrios.finova.domain.model.Budget
 import com.arthurrios.finova.domain.model.CreditCardStatement
@@ -57,9 +58,25 @@ object BudgetHistoryReader {
             byMonth[row.budgetMonth] = (byMonth[row.budgetMonth] ?: 0) + row.amount
         }
 
+        // By date, like the month card's "used": what leaves "used" must be what is added to "in investments".
+        val invested = ledgerRows
+            .filter {
+                it.type == TransactionType.Expense && it.category == TransactionCategory.Investments && !it.isSettledEarly &&
+                    !it.isCreditCardStatement && !it.isStatementPayment && !it.isWalletTransfer
+            }
+            .groupBy { YearMonth.from(it.date) }.mapValues { (_, rows) -> rows.sumOf { it.amount } }
+        // By budget month, like the income a budget follows.
+        val rescued = BudgetFollowsIncome.incomeByMonth(ledgerRows.filter { it.category == TransactionCategory.Investments })
+        val available = if (rescued.isEmpty()) emptyMap() else BudgetFollowsIncome.availableByMonth(ledgerRows)
+
         val totals = if (!includeWholeMonth) emptyMap() else
             LedgerCalculator.monthlySummaries(ledgerRows, budgets, balanceOffset, months, today)
-                .associate { it.month to BudgetHistory.MonthTotal(it.budgetLimit, it.usedValue) }
+                .associate {
+                    it.month to BudgetHistory.MonthTotal(
+                        it.budgetLimit, it.usedValue, invested = invested[it.month] ?: 0L,
+                        rescued = BudgetHistory.rescueInBudget(it.budgetLimit, available[it.month] ?: 0L, rescued[it.month] ?: 0L),
+                    )
+                }
 
         return BudgetHistory.of(months, current, live.filter { it.month in window }, spent, totals)
     }
