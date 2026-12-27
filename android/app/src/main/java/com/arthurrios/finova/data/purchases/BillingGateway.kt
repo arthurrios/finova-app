@@ -41,8 +41,8 @@ data class PaywallOption(
 
 /**
  * Subscriptions (2.0): Google Play Billing. Products: subscription `nituva_plus` (base plans
- * `monthly`, `yearly` + free-trial offer), one-time `nituva_plus_lifetime`; `nituva_family` exists
- * in Play Console but is not offered in 2.0. Per Google's guide: query purchases when connected and
+ * `monthly`, `yearly` + free-trial offer), subscription `nituva_family` (same base plans), one-time
+ * `nituva_plus_lifetime`. Per Google's guide: query purchases when connected and
  * in onResume, grant access only for PURCHASED, acknowledge within 3 days.
  */
 class PlayBillingGateway(context: Context) : BillingGateway {
@@ -101,20 +101,23 @@ class PlayBillingGateway(context: Context) : BillingGateway {
         }
     }
 
-    /** The paywall choices: Plus yearly, Plus monthly, lifetime (and Family when [family]). */
-    suspend fun options(family: Boolean): List<PaywallOption> {
+    /**
+     * The paywall choices: Plus yearly, Plus monthly and lifetime, or Family yearly and monthly when
+     * [family]. [trial] false leaves the free-trial offers out (a Plus subscriber moving to Family:
+     * one trial per person, as on iOS).
+     */
+    suspend fun options(family: Boolean, trial: Boolean = true): List<PaywallOption> {
         if (!connected()) return emptyList()
-        val subsIds = buildList { add(PlayProducts.PLUS); if (family) add(PlayProducts.FAMILY) }
-        val subs = details(subsIds, BillingClient.ProductType.SUBS)
+        val wanted = if (family) PlayProducts.FAMILY else PlayProducts.PLUS
+        val subs = details(listOf(wanted), BillingClient.ProductType.SUBS)
         val inApp = if (family) emptyList() else details(listOf(PlayProducts.PLUS_LIFETIME), BillingClient.ProductType.INAPP)
         val out = mutableListOf<PaywallOption>()
-        val wanted = if (family) PlayProducts.FAMILY else PlayProducts.PLUS
         subs.filter { it.productId == wanted }.forEach { product ->
             for (basePlan in listOf(PlayProducts.BASE_YEARLY, PlayProducts.BASE_MONTHLY)) {
                 val offers = product.subscriptionOfferDetails.orEmpty().filter { it.basePlanId == basePlan }
                 // Play only lists offers this user may still get, so a trial offer here is a real trial.
-                val trial = offers.firstOrNull { o -> o.offerId != null && o.pricingPhases.pricingPhaseList.firstOrNull()?.priceAmountMicros == 0L }
-                val chosen = trial ?: offers.firstOrNull { it.offerId == null } ?: continue
+                val trialOffer = if (!trial) null else offers.firstOrNull { o -> o.offerId != null && o.pricingPhases.pricingPhaseList.firstOrNull()?.priceAmountMicros == 0L }
+                val chosen = trialOffer ?: offers.firstOrNull { it.offerId == null } ?: continue
                 val phases = chosen.pricingPhases.pricingPhaseList
                 val paid = phases.last()
                 out += PaywallOption(
@@ -122,7 +125,7 @@ class PlayBillingGateway(context: Context) : BillingGateway {
                     basePlanId = basePlan,
                     price = paid.formattedPrice,
                     period = paid.billingPeriod,
-                    trialDays = trial?.let { days(phases.first().billingPeriod) },
+                    trialDays = trialOffer?.let { days(phases.first().billingPeriod) },
                     details = product,
                     offerToken = chosen.offerToken,
                 )
@@ -146,20 +149,40 @@ class PlayBillingGateway(context: Context) : BillingGateway {
         }
     }
 
-    /** Opens Google Play's purchase sheet. The result comes through [onPurchasesUpdated]. */
-    fun launch(activity: Activity, option: PaywallOption): BillingResult {
+    /**
+     * Opens Google Play's purchase sheet. The result comes through [onPurchasesUpdated].
+     * [replacesToken]: the Plus subscription this one takes the place of
+     * ([com.arthurrios.finova.domain.purchases.EntitlementPolicy.tokenToReplace]).
+     */
+    fun launch(activity: Activity, option: PaywallOption, replacesToken: String? = null): BillingResult {
         val details = option.details ?: return BillingResult.newBuilder()
             .setResponseCode(BillingClient.BillingResponseCode.ITEM_UNAVAILABLE).build()
         val params = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details)
         option.offerToken?.let(params::setOfferToken)
-        return client.launchBillingFlow(
-            activity,
-            BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(params.build())).build(),
-        )
+        val flow = BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(params.build()))
+        replacesToken?.let {
+            flow.setSubscriptionUpdateParams(
+                BillingFlowParams.SubscriptionUpdateParams.newBuilder()
+                    .setOldPurchaseToken(it)
+                    .setSubscriptionReplacementMode(REPLACEMENT_MODE)
+                    .build(),
+            )
+        }
+        return client.launchBillingFlow(activity, flow.build())
     }
 
     companion object {
         private const val TAG = "PlayBilling"
+
+        /**
+         * Plus → Family: Plus ends now, the price on the card is charged now, and the unused Plus time
+         * is added to Family (developer.android.com/google/play/billing/subscriptions, read
+         * 2026-12-26). Google suggests CHARGE_PRORATED_PRICE for a higher tier, but allows it only
+         * when the price per unit of time goes up. A [Purchase] does not say if the old plan is monthly
+         * or yearly, and Plus monthly → Family yearly costs almost the same per month, so that mode can
+         * fail in some countries. CHARGE_FULL_PRICE has no such limit.
+         */
+        const val REPLACEMENT_MODE = BillingFlowParams.SubscriptionUpdateParams.ReplacementMode.CHARGE_FULL_PRICE
 
         /** "P7D", "P1W", "P1M" → days (a month counts 30). */
         fun days(isoPeriod: String): Int? {

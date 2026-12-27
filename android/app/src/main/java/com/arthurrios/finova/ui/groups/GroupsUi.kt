@@ -100,6 +100,8 @@ fun GroupMessageDialog(message: MutableState<GroupMessage?>) {
 }
 
 fun lockMessage(body: Text) = GroupMessage(Text(R.string.groups_denied_title), body)
+/** Create group with no Family plan while Family is not on sale (Remote Config). */
+fun familyNotOnSaleMessage() = GroupMessage(Text(R.string.groups_create_notOnSale_title), Text(R.string.groups_create_notOnSale_body))
 fun errorMessage(body: Text) = GroupMessage(Text(R.string.groups_error_title), body)
 
 /**

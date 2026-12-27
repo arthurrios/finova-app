@@ -1469,6 +1469,9 @@
 
     <!-- Subscriptions (2.0): paywall, Settings row, Founder note. Same text as iOS. -->
     <string name="paywall_title_plus">Nituva Plus</string>
+    <string name="paywall_title_family">Nituva Family</string>
+    <string name="paywall_plan_plus">Nituva Plus</string>
+    <string name="paywall_plan_family">Family</string>
     <string name="paywall_close">Close</string>
     <string name="paywall_reason_wallet">Wallets in other currencies are part of Nituva Plus.</string>
     <string name="paywall_reason_pdf">PDF statement import is part of Nituva Plus.</string>
@@ -1478,7 +1481,10 @@
     <string name="paywall_reason_family">Share budgets with up to 5 people with Nituva Family.</string>
     <string name="paywall_status_founder">You are a Founder: you have Nituva Plus for free, for good. Thank you!</string>
     <string name="paywall_status_plus">You have Nituva Plus.</string>
+    <string name="paywall_status_family">You have Nituva Family.</string>
     <string name="paywall_feature_no_ads">No ads</string>
+    <string name="paywall_feature_family">Shared family budgets: you + up to 5 people</string>
+    <string name="paywall_feature_family_devices_android">Family groups work on Android and iPhone, in your Google Drive</string>
     <string name="paywall_feature_wallets">Unlimited wallets in other currencies</string>
     <string name="paywall_feature_pdf">Unlimited PDF statement imports</string>
     <string name="paywall_feature_categories">Unlimited custom categories</string>
@@ -1488,13 +1494,13 @@
     <string name="paywall_option_monthly">Monthly</string>
     <string name="paywall_option_lifetime">Lifetime</string>
     <string name="paywall_option_lifetime_detail">Pay once. Does not include Family.</string>
-    <string name="paywall_option_lifetime_detail_plus_only">Pay once.</string>
     <string name="paywall_price_year">%1$s per year</string>
     <string name="paywall_price_month">%1$s per month</string>
     <string name="paywall_price_once">%1$s once</string>
     <string name="paywall_trial">%1$d days free, then %2$s. Cancel any time before the trial ends.</string>
     <string name="paywall_buy">Continue</string>
     <string name="paywall_buy_trial">Start free trial</string>
+    <string name="paywall_family_replaces_plus">Family replaces your Plus subscription, so you never pay for both. You pay the Family price now, and the unused time of Plus is added to Family.</string>
     <string name="paywall_restore">Restore purchases</string>
     <string name="paywall_restore_done">Your purchases are restored.</string>
     <string name="paywall_manage">Manage subscription</string>
@@ -1551,6 +1557,8 @@
     <string name="groups_create_footnote">The group lives in your iCloud. You invite people next, with a private link.</string>
     <string name="groups_create_footnote_drive">The group lives in your Google Drive. You invite people next, by their Google e-mail and a private link.</string>
     <string name="groups_create_gate">Your plan can join groups but not create them. Upgrade to Family to own a group.</string>
+    <string name="groups_create_notOnSale_title">Family is not on sale yet</string>
+    <string name="groups_create_notOnSale_body">To create a group you need the Nituva Family plan, and the app does not sell it yet. You can still join a group with an invite link.</string>
     <string name="groups_create_heading">Share a budget with the people you live with</string>
     <string name="groups_create_message">A group is its own space: shared transactions, budgets, cards and wallets. Your personal data stays private.</string>
     <string name="groups_create_place_drive">Google Drive (iPhone and Android)</string>

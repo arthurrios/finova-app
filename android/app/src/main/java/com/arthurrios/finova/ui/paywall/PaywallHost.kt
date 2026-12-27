@@ -29,11 +29,16 @@ import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.DocumentScanner
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Wallet
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,7 +65,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arthurrios.finova.R
 import com.arthurrios.finova.appContainer
 import com.arthurrios.finova.data.purchases.PaywallOption
+import com.arthurrios.finova.domain.purchases.EntitlementPolicy
 import com.arthurrios.finova.domain.purchases.PaidFeature
+import com.arthurrios.finova.domain.purchases.PaywallPlan
+import com.arthurrios.finova.domain.purchases.PaywallRules
 import com.arthurrios.finova.domain.purchases.PlanTier
 import com.arthurrios.finova.domain.purchases.PlayProducts
 import com.arthurrios.finova.ui.components.FinovaButton
@@ -126,39 +134,61 @@ private fun PaywallDialog(feature: PaidFeature, onClose: () -> Unit) {
     val entitlements = container.entitlements
     val plan by entitlements.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var options by remember { mutableStateOf<List<PaywallOption>?>(null) }
+    val familyOffer = entitlements.showsFamilyOffer
+    var chosenPlan by remember { mutableStateOf(PaywallRules.startPlan(feature, familyOffer)) }
+    val page = if (familyOffer) chosenPlan else PaywallPlan.PLUS
+    // Per page; a page not in the map is still loading.
+    var options by remember { mutableStateOf<Map<PaywallPlan, List<PaywallOption>>>(emptyMap()) }
     var selected by remember { mutableStateOf<PaywallOption?>(null) }
     var message by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var replacesPlus by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        // Android sells Plus only (AndroidPlans.FAMILY_OFFERED is off): never ask Play for Family.
-        val loaded = runCatching { container.billing.options(family = false) }.getOrDefault(emptyList())
-        options = loaded
+    LaunchedEffect(page) {
+        message = null
+        val loaded = options[page] ?: run {
+            // A Plus subscriber moves to Family with no second trial; Play must say who that is first.
+            val family = page == PaywallPlan.FAMILY
+            val owned = if (family) runCatching { container.billing.queryPurchases() }.getOrNull() else emptyList()
+            if (family) replacesPlus = owned != null && EntitlementPolicy.tokenToReplace(PlayProducts.FAMILY, owned) != null
+            val found = if (owned == null) emptyList()
+            else runCatching { container.billing.options(family, trial = !family || !replacesPlus) }.getOrDefault(emptyList())
+            found.also { options = options + (page to it) }
+        }
         selected = loaded.firstOrNull { it.basePlanId == PlayProducts.BASE_YEARLY } ?: loaded.firstOrNull()
-        if (loaded.isEmpty()) message = R.string.paywall_error_load
     }
     // A purchase that went through closes the paywall.
-    val startedFree = remember { !entitlements.hasPlus }
-    LaunchedEffect(plan.tier) { if (startedFree && plan.tier?.hasPlusFeatures == true) onClose() }
-
-    val alreadyPlus = plan.isFounder || plan.tier?.hasPlusFeatures == true
+    var startTier by remember { mutableStateOf(plan.tier) }
+    LaunchedEffect(plan.tier) {
+        if (startTier == null) startTier = plan.tier
+        else if (PaywallRules.bought(page, startTier, plan.tier)) onClose()
+    }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         PaywallContent(
             feature = feature,
+            page = page,
+            familyOffer = familyOffer,
+            tier = plan.tier,
             isFounder = plan.isFounder,
-            alreadyPlus = alreadyPlus,
-            hasPaidPlan = plan.tier?.hasPlusFeatures == true,
-            options = options,
+            replacesPlus = replacesPlus,
+            options = options[page],
             selected = selected,
             busy = busy,
             message = message,
+            onPage = { if (it != page) { selected = null; chosenPlan = it } },
             onSelect = { selected = it },
             onBuy = { option ->
                 activity?.let { host ->
-                    val result = container.billing.launch(host, option)
-                    if (result.responseCode != com.android.billingclient.api.BillingClient.BillingResponseCode.OK) message = R.string.paywall_error_buy
+                    busy = true
+                    scope.launch {
+                        // Asked again at the tap: buying Family beside a live Plus would charge twice.
+                        val owned = if (option.productId == PlayProducts.FAMILY) runCatching { container.billing.queryPurchases() }.getOrNull() else emptyList()
+                        val ok = owned != null && container.billing.launch(host, option, EntitlementPolicy.tokenToReplace(option.productId, owned))
+                            .responseCode == com.android.billingclient.api.BillingClient.BillingResponseCode.OK
+                        busy = false
+                        message = if (ok) null else R.string.paywall_error_buy
+                    }
                 }
             },
             onRestore = {
@@ -169,7 +199,7 @@ private fun PaywallDialog(feature: PaidFeature, onClose: () -> Unit) {
                     message = if (entitlements.hasPlus) R.string.paywall_restore_done else R.string.paywall_restore_none
                 }
             },
-            onManage = { open(context, PlayProducts.manageUrl(context.packageName)) },
+            onManage = { open(context, PlayProducts.manageUrl(context.packageName, plan.tier)) },
             onClose = onClose,
         )
     }
@@ -179,13 +209,19 @@ private fun PaywallDialog(feature: PaidFeature, onClose: () -> Unit) {
 @Composable
 internal fun PaywallContent(
     feature: PaidFeature,
+    page: PaywallPlan,
+    /** Family is on sale: shows the Plus | Family choice. */
+    familyOffer: Boolean,
+    tier: PlanTier?,
     isFounder: Boolean,
-    alreadyPlus: Boolean,
-    hasPaidPlan: Boolean,
+    /** Buying Family ends a Plus subscription: says what happens to the time already paid. */
+    replacesPlus: Boolean,
+    /** null = still loading; empty = Play gave none. */
     options: List<PaywallOption>?,
     selected: PaywallOption?,
     busy: Boolean,
     message: Int?,
+    onPage: (PaywallPlan) -> Unit,
     onSelect: (PaywallOption) -> Unit,
     onBuy: (PaywallOption) -> Unit,
     onRestore: () -> Unit,
@@ -193,6 +229,8 @@ internal fun PaywallContent(
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
+    val family = page == PaywallPlan.FAMILY
+    val alreadyHas = PaywallRules.alreadyHas(page, tier, isFounder)
     Box(Modifier.fillMaxSize().background(FinovaColors.SheetSurface).statusBarsPadding().navigationBarsPadding()) {
         Column(
             verticalArrangement = Arrangement.spacedBy(Spacing.S4),
@@ -204,24 +242,31 @@ internal fun PaywallContent(
                 .padding(horizontal = Spacing.S6, vertical = Spacing.S4)
                 .padding(top = Spacing.S10),
         ) {
-            Text(stringResource(R.string.paywall_title_plus), style = FinovaType.TitleLG, color = FinovaColors.Gray700, modifier = Modifier.semantics { heading() })
+            Text(stringResource(if (family) R.string.paywall_title_family else R.string.paywall_title_plus), style = FinovaType.TitleLG, color = FinovaColors.Gray700, modifier = Modifier.semantics { heading() })
             reasonText(feature)?.let { Text(it, style = FinovaType.TextSM, color = FinovaColors.Gray600) }
             when {
-                isFounder -> Text(stringResource(R.string.paywall_status_founder), style = FinovaType.TextSMBold, color = FinovaColors.AccentText)
-                alreadyPlus -> Text(stringResource(R.string.paywall_status_plus), style = FinovaType.TextSMBold, color = FinovaColors.AccentText)
+                isFounder && !family -> Text(stringResource(R.string.paywall_status_founder), style = FinovaType.TextSMBold, color = FinovaColors.AccentText)
+                alreadyHas -> Text(stringResource(if (family) R.string.paywall_status_family else R.string.paywall_status_plus), style = FinovaType.TextSMBold, color = FinovaColors.AccentText)
             }
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.S3), modifier = Modifier.padding(bottom = Spacing.S2)) {
+                if (family) Feature(Icons.Outlined.Groups, R.string.paywall_feature_family)
                 Feature(Icons.Outlined.Block, R.string.paywall_feature_no_ads)
                 Feature(Icons.Outlined.Wallet, R.string.paywall_feature_wallets)
                 Feature(Icons.Outlined.DocumentScanner, R.string.paywall_feature_pdf)
                 Feature(Icons.Outlined.Category, R.string.paywall_feature_categories)
                 Feature(Icons.Outlined.BarChart, R.string.paywall_feature_budgets)
                 Feature(Icons.Outlined.CloudSync, R.string.paywall_feature_sync)
+                if (family) Feature(Icons.Outlined.PhoneAndroid, R.string.paywall_feature_family_devices_android)
             }
-            if (!alreadyPlus) {
+            if (familyOffer) PlanChoice(page, onPage)
+            if (!alreadyHas) {
                 when (val list = options) {
                     null -> CircularProgressIndicator(color = FinovaColors.MainMagenta, modifier = Modifier.align(Alignment.CenterHorizontally))
                     else -> list.forEach { option -> OptionCard(option, option == selected) { onSelect(option) } }
+                }
+                if (options?.isEmpty() == true && message == null) Message(R.string.paywall_error_load)
+                if (family && replacesPlus && selected != null) {
+                    Text(stringResource(R.string.paywall_family_replaces_plus), style = FinovaType.TextSM, color = FinovaColors.Gray600)
                 }
                 selected?.let { option ->
                     FinovaButton(
@@ -231,9 +276,9 @@ internal fun PaywallContent(
                     )
                 }
             }
-            message?.let { Text(stringResource(it), style = FinovaType.TextSM, color = FinovaColors.Gray600, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
+            message?.let { Message(it) }
             TextButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.paywall_restore), style = FinovaType.TextSMBold, color = FinovaColors.AccentText) }
-            if (hasPaidPlan) {
+            if (alreadyHas && tier?.hasPlusFeatures == true) {
                 TextButton(onClick = onManage, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.paywall_manage), style = FinovaType.TextSMBold, color = FinovaColors.AccentText)
                 }
@@ -251,14 +296,34 @@ internal fun PaywallContent(
 }
 
 @Composable
+private fun Message(text: Int) =
+    Text(stringResource(text), style = FinovaType.TextSM, color = FinovaColors.Gray600, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+
+/** Plus | Family (the iOS segmented control). */
+@Composable
+private fun PlanChoice(page: PaywallPlan, onPage: (PaywallPlan) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        PaywallPlan.entries.forEachIndexed { i, plan ->
+            SegmentedButton(
+                selected = plan == page,
+                onClick = { onPage(plan) },
+                shape = SegmentedButtonDefaults.itemShape(i, PaywallPlan.entries.size),
+                colors = SegmentedButtonDefaults.colors(activeContainerColor = FinovaColors.MainMagenta, activeContentColor = FinovaColors.Gray100),
+            ) {
+                Text(stringResource(if (plan == PaywallPlan.FAMILY) R.string.paywall_plan_family else R.string.paywall_plan_plus), style = FinovaType.TextSMBold)
+            }
+        }
+    }
+}
+
+@Composable
 private fun reasonText(feature: PaidFeature): String? = when (feature) {
     PaidFeature.EXTRA_WALLET -> stringResource(R.string.paywall_reason_wallet)
     PaidFeature.PDF_IMPORT -> stringResource(R.string.paywall_reason_pdf)
     PaidFeature.CUSTOM_CATEGORY -> stringResource(R.string.paywall_reason_categories)
     PaidFeature.ALL_CURRENCY_BUDGETS -> stringResource(R.string.paywall_reason_budgets)
     PaidFeature.CLOUD_SYNC -> stringResource(R.string.paywall_reason_sync)
-    PaidFeature.FAMILY_GROUP ->
-        if (com.arthurrios.finova.domain.purchases.AndroidPlans.FAMILY_OFFERED) stringResource(R.string.paywall_reason_family) else null
+    PaidFeature.FAMILY_GROUP -> stringResource(R.string.paywall_reason_family)
     PaidFeature.NO_ADS, PaidFeature.SETTINGS -> null
 }
 
@@ -288,10 +353,7 @@ private fun OptionCard(option: PaywallOption, selected: Boolean, onClick: () -> 
     }
     val detail = when {
         option.trialDays != null -> stringResource(R.string.paywall_trial, option.trialDays, price)
-        option.productId == PlayProducts.PLUS_LIFETIME -> stringResource(
-            if (com.arthurrios.finova.domain.purchases.AndroidPlans.FAMILY_OFFERED) R.string.paywall_option_lifetime_detail
-            else R.string.paywall_option_lifetime_detail_plus_only,
-        )
+        option.productId == PlayProducts.PLUS_LIFETIME -> stringResource(R.string.paywall_option_lifetime_detail)
         else -> null
     }
     Column(

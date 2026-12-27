@@ -34,7 +34,7 @@ class Entitlements(
     private val installMillis: () -> Long? = { null },
     /** Asks Firebase for the account again (to get its creation date), then calls back. */
     private val reloadAccount: (onDone: () -> Unit) -> Unit = {},
-    /** [AndroidPlans.FAMILY_OFFERED]; a parameter only so tests can turn it on. */
+    /** [AndroidPlans.FAMILY_OFFERED]; a parameter only so tests can turn it off. */
     private val familyOffered: Boolean = com.arthurrios.finova.domain.purchases.AndroidPlans.FAMILY_OFFERED,
     /** Reads the signed-in person's gift doc ([GiftList.fetch]). null = nobody signed in to ask for. */
     private val fetchGift: suspend () -> GiftFetchResult? = { null },
@@ -73,11 +73,11 @@ class Entitlements(
     val hidesAds: Boolean get() = EntitlementPolicy.hidesAds(now())
     /** The sync hook: ongoing cloud sync may run. Restoring an old cloud copy is never gated. */
     val canSync: Boolean get() = EntitlementPolicy.canSync(now())
-    /** The family hook: this account bought Family and may own a group. */
+    /** The family hook: this account bought Family (or has it as a gift) and may own a group. */
     val canOwnGroup: Boolean get() = EntitlementPolicy.canOwnGroup(now())
     val canUseAllCurrencyBudgets: Boolean get() = EntitlementPolicy.canUseAllCurrencyBudgets(now())
     val freeLimits: FreeLimits get() = _state.value.limits
-    /** Family on the paywall. Needs the code switch ([AndroidPlans.FAMILY_OFFERED], off in 2.0) AND Remote Config. */
+    /** Family on the paywall. Needs the code switch ([AndroidPlans.FAMILY_OFFERED]) AND Remote Config `family_offer_enabled`. */
     val showsFamilyOffer: Boolean get() = familyOffered && (remote.familyOfferEnabled ?: false)
 
     fun canCreateWallet(existing: Int) = EntitlementPolicy.canCreateWallet(now(), existing)
@@ -87,16 +87,20 @@ class Entitlements(
     /** Asks the app root for the paywall when [allowed] is false. Returns true when the caller may go on. */
     fun requirePlus(feature: PaidFeature, allowed: Boolean = hasPlus): Boolean {
         if (allowed) return true
-        // Family is not sold on Android: no paywall (buying Plus would not let anyone own a group).
-        if (feature == PaidFeature.FAMILY_GROUP && !familyOffered) return false
         showPaywall(feature)
         return false
     }
 
-    fun showPaywall(feature: PaidFeature) {
-        if (feature == PaidFeature.FAMILY_GROUP && !familyOffered) return
+    /**
+     * Asks the app root for the paywall. false = not shown: Family is not on sale now
+     * ([showsFamilyOffer]), and buying Plus would not let anyone own a group. The caller must then
+     * tell the user, so a button is never dead.
+     */
+    fun showPaywall(feature: PaidFeature): Boolean {
+        if (feature == PaidFeature.FAMILY_GROUP && !showsFamilyOffer) return false
         log("paywall_shown source=${feature.source}")
         _paywallRequest.value = feature
+        return true
     }
 
     fun paywallClosed() { _paywallRequest.value = null }

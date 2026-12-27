@@ -148,6 +148,28 @@ class GroupDriveServiceTest {
         assertTrue(drive.folders.isEmpty())
     }
 
+    /** Same as iOS: the plan is asked only when a group is made. An ended plan takes nothing away. */
+    @Test fun anOwnerWhoseFamilyPlanEndedKeepsTheGroupAndItsData() {
+        val (group, groceries) = casaWithMembers(bruno)
+        ana.canOwn = false
+        val water = ana.addTransaction("Water", group.id)
+        ana.sync(group.id)
+        val rent = bruno.addTransaction("Rent", group.id)
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        assertEquals("Water", bruno.title(group.id, water))
+        assertEquals("Rent", ana.title(group.id, rent))
+        assertEquals("Groceries", ana.title(group.id, groceries))
+        // Still the owner: can rename and invite.
+        ana.service.rename(group.id, "Lar", ana.account)
+        val link = DriveGroupInvite.parse(ana.service.invite(group.id, "carla@gmail.com", ana.account).url)!!
+        carla.service.join(link, carla.account, "Carla")
+        assertEquals("Lar", carla.local.load(group.id)?.name)
+        assertEquals("Water", carla.title(group.id, water))
+        // Only a second group needs the plan again.
+        assertTrue(runCatching { ana.service.createGroup("Praia", "BRL", ana.account, "Ana") }.exceptionOrNull() is GroupServiceException.CannotOwnGroups)
+    }
+
     @Test fun joinNeedsFolderAccessAndTheRealOwner() {
         val group = ana.service.createGroup("Casa", "BRL", ana.account, "Ana")
         val link = ana.service.inviteLink(group.id, ana.account)
