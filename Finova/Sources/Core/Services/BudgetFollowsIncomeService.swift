@@ -295,8 +295,8 @@ final class BudgetFollowsIncomeService {
 
     static func monthsSavedFromIncome(existing: [Int: Int], income: [Int: Int], settings s: Settings) -> Set<Int> {
         Set(existing.filter { month, amount in
-            amount > 0 && income[month] == amount && !s.switchCovers(month)
-                && !(s.isEnabled && s.optedOutMonths.contains(month))
+            // An opted-out month was typed by hand: it stays fixed, also after the switch went off.
+            amount > 0 && income[month] == amount && !s.switchCovers(month) && !s.optedOutMonths.contains(month)
         }.keys)
     }
 

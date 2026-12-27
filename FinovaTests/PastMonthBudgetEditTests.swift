@@ -265,6 +265,18 @@ final class PastMonthBudgetEditTests: XCTestCase {
         XCTAssertEqual(budget(month(-2)), 700_000, "a typed budget is never touched")
     }
 
+    func testAMonthTypedByHandIsNotLinkedEvenIfItEqualsItsIncome() {
+        for isEnabled in [true, false] {
+            let settings = BudgetFollowsIncomeService.Settings(
+                isEnabled: isEnabled, startMonth: month(-1), optedOutMonths: [current])
+            XCTAssertEqual(
+                BudgetFollowsIncomeService.monthsSavedFromIncome(
+                    existing: [month(-2): 500, current: 500], income: [month(-2): 500, current: 500],
+                    settings: settings),
+                [month(-2)])
+        }
+    }
+
     func testTurningTheSwitchOffLeavesFixedBudgets() throws {
         try addIncome(500_000, month: current, title: "salary")
         service.enable(percent: 100, includePastMonths: false)
