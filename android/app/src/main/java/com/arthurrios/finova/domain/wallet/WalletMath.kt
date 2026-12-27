@@ -103,14 +103,14 @@ object WalletMath {
     data class CategoryLine(val categoryKey: String, val allocated: Long, val used: Long)
 
     /**
-     * Allocations that apply to [month]: for each category, the row of that month or the latest
-     * recurring row before it (newest row first on a tie). Plus every category with spending but
-     * no allocation (allocated 0).
+     * Allocations that apply to [month]: for each category, the month's own row, else the latest
+     * repeating row up to it ([WalletAllocationPlan]). Plus every category with spending but no
+     * allocation (allocated 0).
      */
     fun categoryLines(month: YearMonth, allocations: List<CurrencyAllocationRow>, entries: List<WalletEntry>): List<CategoryLine> {
         val allocated = linkedMapOf<String, Long>()
         allocations.filter { !it.isDeleted && it.month <= month }
-            .sortedWith(compareByDescending<CurrencyAllocationRow> { it.month }.thenByDescending { it.id })
+            .sortedWith(compareByDescending<CurrencyAllocationRow> { it.month }.thenBy { it.isRecurring }.thenByDescending { it.id })
             .forEach { row ->
                 if (row.categoryKey in allocated) return@forEach
                 if (row.month == month || row.isRecurring) allocated[row.categoryKey] = row.amount

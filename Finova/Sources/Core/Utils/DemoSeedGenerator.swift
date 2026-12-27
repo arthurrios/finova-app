@@ -314,8 +314,9 @@ private struct Writer {
                 name: dataset.currency == "BRL" ? "Conta em dólar" : "Euro account", currency: currency, openingBalanceMinor: 450_000, date: date(day: 1, monthOffset: -4))
             let start = BudgetsViewModel.monthAnchor(Date().monthAnchor, plusMonths: -3)
             try wallets.setBudget(currency: currency, month: start, amount: 130_000)
-            try wallets.setAllocation(
-                currency: currency, month: start, categoryKey: TransactionCategory.travel.key, amount: 40_000)
+            try wallets.createAllocation(
+                currency: currency, month: start, categoryKey: TransactionCategory.travel.key, amount: 40_000,
+                isRecurring: true)
             let spending: [(Int, Int, Int, String, TransactionCategory)] = [
                 (-3, 6, 25_000, "Hotel", .travel), (-3, 18, 15_000, "Restaurant", .meals),
                 (-2, 4, 38_000, "Flights", .travel), (-2, 20, 27_000, "Groceries", .groceries),

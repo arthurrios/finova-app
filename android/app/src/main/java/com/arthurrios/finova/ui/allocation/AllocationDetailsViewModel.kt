@@ -21,6 +21,7 @@ import com.arthurrios.finova.domain.series.SeriesDeleteOption
 import com.arthurrios.finova.ui.budget.AllocationSheetActions
 import com.arthurrios.finova.ui.dashboard.TransactionRowUi
 import com.arthurrios.finova.ui.dashboard.toRowUi
+import com.arthurrios.finova.ui.wallets.WalletPlans
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -45,8 +46,8 @@ data class AllocationDetailsUiState(
     val gone: Boolean = false,
     /** This category's last six months for the history card; null hides the card. */
     val history: BudgetHistorySeries? = null,
-    /** Set for a wallet currency's plan: the categories a new plan can take (the sheet's list). */
-    val walletCategories: List<TransactionCategory>? = null,
+    /** Set for a wallet currency's plan: what the sheet needs of it. */
+    val walletPlans: WalletPlans? = null,
 ) {
     val isUnallocated: Boolean get() = allocation == null
     val remaining: Long get() = allocation?.remaining ?: -used
@@ -80,7 +81,7 @@ class AllocationDetailsViewModel(
             if (snap.allocation != null) hadAllocation = true
             AllocationDetailsUiState(
                 category = category, month = month, allocation = snap.allocation, used = snap.used, rows = snap.rows,
-                currencyCode = w.currency, valuesHidden = hidden, gone = gone, walletCategories = snap.available,
+                currencyCode = w.currency, valuesHidden = hidden, gone = gone, walletPlans = snap.plans,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AllocationDetailsUiState(category, month, currencyCode = w.currency))
     } ?:
@@ -112,8 +113,7 @@ class AllocationDetailsViewModel(
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AllocationDetailsUiState(category, month))
 
     fun deleteAllocation(scope: AllocationEditScope) {
-        // Zero removes the wallet plan from this month on.
-        wallet?.let { w -> viewModelScope.launch { w.setPlan(0) }; return }
+        wallet?.let { w -> viewModelScope.launch { runCatching { w.deletePlan(scope) } }; return }
         val id = state.value.allocation?.id ?: return
         viewModelScope.launch { allocations.delete(id, scope) }
     }
@@ -128,17 +128,17 @@ class AllocationDetailsViewModel(
 
     override fun createAllocation(
         category: TransactionCategory, amount: Long, month: YearMonth,
-        repeating: Boolean, endMonth: YearMonth?, overwrite: List<Long>,
+        repeating: Boolean, endMonth: YearMonth?, overwrite: Boolean, conflicting: List<Long>,
     ) {
-        wallet?.let { w -> viewModelScope.launch { w.setPlan(amount) }; return }
+        wallet?.let { w -> viewModelScope.launch { runCatching { w.create(amount, repeating, endMonth, overwrite) } }; return }
         viewModelScope.launch {
-            if (overwrite.isNotEmpty()) allocations.deleteEach(overwrite)
+            if (conflicting.isNotEmpty()) allocations.deleteEach(conflicting)
             allocations.create(category, amount, month, repeating, endMonth, today())
         }
     }
 
     override fun editAllocation(id: Long, amount: Long, scope: AllocationEditScope, through: YearMonth?) {
-        wallet?.let { w -> viewModelScope.launch { w.setPlan(amount) }; return }
+        wallet?.let { w -> viewModelScope.launch { runCatching { w.edit(amount, scope, through) } }; return }
         viewModelScope.launch { allocations.edit(id, amount, scope, through) }
     }
 

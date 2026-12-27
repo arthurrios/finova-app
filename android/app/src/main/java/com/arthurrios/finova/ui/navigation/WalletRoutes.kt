@@ -190,10 +190,12 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
         com.arthurrios.finova.ui.budgets.BudgetsScreen(budgets, onBack = { navController.popBackStack() }, onManageTags = { navController.navigate(Routes.TAGS) })
     }
     composable(Routes.WALLET_BUDGET) { entry ->
+        val code = entry.arguments?.getString("currency").orEmpty()
         CurrencyBudgetScreen(
             walletsViewModel(appContext),
-            entry.arguments?.getString("currency").orEmpty(),
+            code,
             onBack = { navController.popBackStack() },
+            onOpenAllocation = { month, category -> navController.navigate(Routes.walletAllocation(code, month, category)) },
         )
     }
 }

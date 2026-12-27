@@ -178,14 +178,12 @@ final class AddAllocationModalView: UIView {
     /// The month this allocation starts in — presets are computed relative to it.
     private var baseMonthAnchor: Int = Date().monthAnchor
 
-    /// Sets the starting month so "6 months" resolves to the right end month.
-    /// A wallet's allocation: the amount types in the wallet's currency. A wallet allocation always
-    /// runs on to the next months (until another amount is set), so the repeat option is hidden.
+    /// A wallet's allocation: the amount types in the wallet's currency.
     func setWalletCurrency(_ code: String) {
         amountTextField.setCurrency(code)
-        recurringSectionStackView.isHidden = true
     }
 
+    /// Sets the starting month so "6 months" resolves to the right end month.
     func setBaseMonth(_ anchor: Int) {
         baseMonthAnchor = anchor
         rebuildDurationMenu()
@@ -341,7 +339,7 @@ final class AddAllocationModalView: UIView {
         }
     }
 
-    func configureForEdit(allocation: BudgetAllocation) {
+    func configureForEdit(allocation: BudgetAllocation, isRecurring: Bool) {
         isEditMode = true
         editingAllocation = allocation
 
@@ -368,7 +366,7 @@ final class AddAllocationModalView: UIView {
         amountTextField.setCentsValue(allocation.allocatedAmount)
 
         // Set recurring switch (disabled in edit mode)
-        recurringSwitch.isOn = allocation.isRecurring || allocation.parentAllocationId != nil
+        recurringSwitch.isOn = isRecurring
         recurringSwitch.isEnabled = false
         recurringLabel.textColor = Colors.gray500
     }

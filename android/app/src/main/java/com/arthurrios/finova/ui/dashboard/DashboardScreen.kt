@@ -72,7 +72,7 @@ import java.time.YearMonth
 
 /** Everything the dashboard can ask its owner to do. */
 interface DashboardActions : com.arthurrios.finova.ui.budget.AllocationSheetActions {
-    override fun createAllocation(category: com.arthurrios.finova.domain.model.TransactionCategory, amount: Long, month: YearMonth, repeating: Boolean, endMonth: YearMonth?, overwrite: List<Long>) {}
+    override fun createAllocation(category: com.arthurrios.finova.domain.model.TransactionCategory, amount: Long, month: YearMonth, repeating: Boolean, endMonth: YearMonth?, overwrite: Boolean, conflicting: List<Long>) {}
     override fun editAllocation(id: Long, amount: Long, scope: com.arthurrios.finova.domain.allocation.AllocationEditScope, through: YearMonth?) {}
     /** What the closed months before the page's month say about each allocated category. */
     /** Creates a tag; returns its id so the caller can open it for editing. */

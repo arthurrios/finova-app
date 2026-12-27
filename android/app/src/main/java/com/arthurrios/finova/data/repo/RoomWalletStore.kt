@@ -99,6 +99,14 @@ class RoomWalletStore(
         )
     }
 
+    override suspend fun updateCurrencyAllocation(row: CurrencyAllocationRow) {
+        requireAllocationRight(row, delete = row.isDeleted)
+        database().wallets().setAllocation(row.id, row.amount, row.isDeleted)
+    }
+
+    override suspend fun requireAllocationRight(row: CurrencyAllocationRow, delete: Boolean) =
+        space().requireRow(database().wallets().allocationOwner(row.id), com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS, delete)
+
     override suspend fun insertMainRow(row: Transaction): Long = database().transactions().insert(row.toEntity(), space())
     override suspend fun mainRows(): List<Transaction> = database().transactions().getAll(g).map { it.toDomain() }
     override suspend fun deleteMainRows(ids: List<Long>) = database().transactions().deleteByIds(ids, space())

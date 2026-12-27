@@ -55,7 +55,7 @@ final class WalletBudgetHistoryTests: XCTestCase {
     let a = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 200_000, date: day(-3, 1))
     let b = try wallets.createWallet(name: "Wise", currency: "USD", openingBalanceMinor: 50_000, date: day(-3, 1))
     try wallets.setBudget(currency: "USD", month: month(-2), amount: 100_000)
-    try wallets.setAllocation(currency: "USD", month: month(-2), categoryKey: TransactionCategory.travel.key, amount: 40_000)
+    try wallets.createAllocation(currency: "USD", month: month(-2), categoryKey: TransactionCategory.travel.key, amount: 40_000, isRecurring: true)
     try wallets.addEntry(walletUuid: a.uuid, kind: .expense, amountMinor: 30_000, date: day(-1, 4),
                          title: "Hotel", category: TransactionCategory.travel.key)
     try wallets.addEntry(walletUuid: b.uuid, kind: .expense, amountMinor: 12_000, date: day(-1, 6),
@@ -126,7 +126,7 @@ final class WalletBudgetHistoryTests: XCTestCase {
   func testClosedMonthsSayHowMuchOfThePlanWasUsed() throws {
     let w = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 500_000, date: day(-5, 1))
     let travel = TransactionCategory.travel.key
-    try wallets.setAllocation(currency: "USD", month: month(-4), categoryKey: travel, amount: 10_000)
+    try wallets.createAllocation(currency: "USD", month: month(-4), categoryKey: travel, amount: 10_000, isRecurring: true)
     for offset in -4...0 {
       try wallets.addEntry(walletUuid: w.uuid, kind: .expense, amountMinor: offset == 0 ? 99_000 : 8_000,
                            date: day(offset, 3), title: "Trip", category: travel)

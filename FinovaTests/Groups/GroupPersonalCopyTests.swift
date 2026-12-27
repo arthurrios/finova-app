@@ -391,7 +391,7 @@ final class GroupPersonalCopyTests: XCTestCase {
         XCTAssertNil(wallets.budgetAmount(currency: "USD", month: month))
         let shared = try wallets.createWallet(name: "Trip", currency: "USD", openingBalanceMinor: 0)
         try wallets.setBudget(currency: "USD", month: month, amount: 222)
-        try wallets.setAllocation(currency: "USD", month: month, categoryKey: "market", amount: 10)
+        try wallets.createAllocation(currency: "USD", month: month, categoryKey: "market", amount: 10, isRecurring: true)
         _ = try wallets.transfer(from: .main, to: .wallet(shared.uuid), sentMinor: 5_000,
                                  receivedMinor: 900, date: Date())
         XCTAssertEqual(wallets.wallets().map(\.name), ["Trip"])

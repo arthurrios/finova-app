@@ -456,7 +456,7 @@ final class WalletTests: XCTestCase {
     let a = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 100_000)
     let b = try wallets.createWallet(name: "Wise", currency: "USD", openingBalanceMinor: 100_000)
     try wallets.setBudget(currency: "USD", month: month(0), amount: 40_000)
-    try wallets.setAllocation(currency: "USD", month: month(0), categoryKey: TransactionCategory.travel.key, amount: 25_000)
+    try wallets.createAllocation(currency: "USD", month: month(0), categoryKey: TransactionCategory.travel.key, amount: 25_000, isRecurring: true)
     try wallets.addEntry(walletUuid: a.uuid, kind: .expense, amountMinor: 5_000, date: day(0, 4),
                          title: "Hotel", category: TransactionCategory.travel.key)
     try wallets.addEntry(walletUuid: b.uuid, kind: .expense, amountMinor: 20_500, date: day(0, 5),

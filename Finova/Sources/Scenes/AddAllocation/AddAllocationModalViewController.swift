@@ -63,7 +63,9 @@ final class AddAllocationModalViewController: UIViewController {
         if let walletCurrency { contentView.setWalletCurrency(walletCurrency) }
 
         if let allocation = allocationToEdit {
-            contentView.configureForEdit(allocation: allocation)
+            let isRecurring = walletPlan(for: allocation.category).map { $0.series(at: monthAnchor) != nil }
+                ?? (allocation.isRecurring || allocation.parentAllocationId != nil)
+            contentView.configureForEdit(allocation: allocation, isRecurring: isRecurring)
         } else {
             configureAvailableCategories()
         }
@@ -154,13 +156,9 @@ extension AddAllocationModalViewController: AddAllocationModalViewDelegate {
         category: TransactionCategory, amount: Int, isRecurring: Bool, recurrenceEndMonth: Int?
     ) {
         if let walletCurrency {
-            do {
-                try WalletService.shared.setAllocation(
-                    currency: walletCurrency, month: monthAnchor, categoryKey: category.key, amount: amount)
-                flowDelegate?.didSaveAllocation()
-            } catch {
-                handleError(title: "allocation.add.error.save.title".localized, message: error.localizedDescription)
-            }
+            saveWalletAllocation(
+                currency: walletCurrency, category: category, amount: amount, isRecurring: isRecurring,
+                recurrenceEndMonth: recurrenceEndMonth)
             return
         }
         if let allocation = allocationToEdit, let allocationId = allocation.dbId {
@@ -169,7 +167,11 @@ extension AddAllocationModalViewController: AddAllocationModalViewDelegate {
             let isRecurringAllocation = allocationService.isPartOfRecurringSeries(allocationId: allocationId)
 
             if isRecurringAllocation {
-                showRecurringEditOptions(allocationId: allocationId, newAmount: amount)
+                showRecurringEditOptions(
+                    months: { [weak self] in self?.seriesMonths(allocationId: allocationId) ?? [] },
+                    apply: { [weak self] option in
+                        self?.performUpdate(allocationId: allocationId, newAmount: amount, option: option)
+                    })
             } else {
                 // Non-recurring allocation - update directly
                 performUpdate(allocationId: allocationId, newAmount: amount, option: .currentOnly)
@@ -182,10 +184,24 @@ extension AddAllocationModalViewController: AddAllocationModalViewDelegate {
                 if !conflicts.months.isEmpty {
                     showRecurringConflictAlert(
                         category: category,
-                        amount: amount,
-                        recurrenceEndMonth: recurrenceEndMonth,
                         conflictingMonths: conflicts.months,
-                        conflictingAllocationIds: conflicts.allocationIds
+                        // Overwrite: delete conflicting future allocations, then create the recurring
+                        // series, keeping the end the user picked (without it the series never stopped).
+                        onOverwrite: { [weak self] in
+                            self?.performCreateAllocation(
+                                category: category, amount: amount, isRecurring: true,
+                                recurrenceEndMonth: recurrenceEndMonth,
+                                deletingConflictingIds: conflicts.allocationIds)
+                        },
+                        // Generation skips months that already have an allocation for this category.
+                        onKeepExisting: { [weak self] in
+                            self?.performCreateAllocation(
+                                category: category, amount: amount, isRecurring: true,
+                                recurrenceEndMonth: recurrenceEndMonth)
+                        },
+                        onThisMonthOnly: { [weak self] in
+                            self?.performCreateAllocation(category: category, amount: amount, isRecurring: false)
+                        }
                     )
                     return
                 }
@@ -259,25 +275,28 @@ extension AddAllocationModalViewController: AddAllocationModalViewDelegate {
         // Collect allocation IDs for deletion
         let allocationIds = futureConflicts.compactMap { $0.dbId }
 
-        // Convert to month names for display, in calendar order: sorting the formatted names put
-        // "April 2027" before "December 2026".
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "MMMM yyyy"
-
-        let conflictingMonths = Set(futureConflicts.map(\.monthDate)).sorted().map { anchor in
-            dateFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(anchor)))
-        }
+        let conflictingMonths = Self.monthNames(futureConflicts.map(\.monthDate))
 
         return (conflictingMonths, allocationIds)
+    }
+
+    /// Month names in calendar order: sorting the formatted names put "April 2027" before
+    /// "December 2026".
+    private static func monthNames(_ anchors: [Int]) -> [String] {
+        let dateFormatter = DateFormatter()
+        dateFormatter.dateFormat = "MMMM yyyy"
+        return Set(anchors).sorted().map {
+            dateFormatter.string(from: Date(timeIntervalSince1970: TimeInterval($0)))
+        }
     }
 
     /// Shows alert when recurring allocation would conflict with existing future allocations
     private func showRecurringConflictAlert(
         category: TransactionCategory,
-        amount: Int,
-        recurrenceEndMonth: Int?,
         conflictingMonths: [String],
-        conflictingAllocationIds: [Int]
+        onOverwrite: @escaping () -> Void,
+        onKeepExisting: @escaping () -> Void,
+        onThisMonthOnly: @escaping () -> Void
     ) {
         let monthsList = conflictingMonths.prefix(3).joined(separator: ", ")
         let additionalCount = conflictingMonths.count > 3 ? " (+\(conflictingMonths.count - 3))" : ""
@@ -294,39 +313,23 @@ extension AddAllocationModalViewController: AddAllocationModalViewDelegate {
             preferredStyle: .alert
         )
 
-        // Option 1: Overwrite future allocations
         alert.addAction(UIAlertAction(
             title: "allocation.recurring.conflict.overwrite".localized,
             style: .destructive
-        ) { [weak self] _ in
-            // Overwrite: delete conflicting future allocations, then create the recurring series,
-            // keeping the end the user picked (without it the series never stopped).
-            self?.performCreateAllocation(
-                category: category, amount: amount, isRecurring: true,
-                recurrenceEndMonth: recurrenceEndMonth,
-                deletingConflictingIds: conflictingAllocationIds)
-        })
+        ) { _ in onOverwrite() })
 
-        // Option 2: Keep existing and create recurring (ignore conflicts)
+        // Keep existing and create recurring (ignore conflicts)
         alert.addAction(UIAlertAction(
             title: "allocation.recurring.conflict.keepExisting".localized,
             style: .default
-        ) { [weak self] _ in
-            // Generation skips months that already have an allocation for this category.
-            self?.performCreateAllocation(
-                category: category, amount: amount, isRecurring: true,
-                recurrenceEndMonth: recurrenceEndMonth)
-        })
+        ) { _ in onKeepExisting() })
 
-        // Option 3: Create as non-recurring (this month only)
+        // Create as non-recurring (this month only)
         alert.addAction(UIAlertAction(
             title: "allocation.recurring.conflict.thisMonthOnly".localized,
             style: .default
-        ) { [weak self] _ in
-            self?.performCreateAllocation(category: category, amount: amount, isRecurring: false)
-        })
+        ) { _ in onThisMonthOnly() })
 
-        // Option 4: Cancel
         alert.addAction(UIAlertAction(
             title: "alert.cancel".localized,
             style: .cancel
@@ -335,9 +338,10 @@ extension AddAllocationModalViewController: AddAllocationModalViewDelegate {
         present(alert, animated: true)
     }
 
-    private func showRecurringEditOptions(allocationId: Int, newAmount: Int) {
-        logDebug("AddAllocationModal: showRecurringEditOptions - allocationId: \(allocationId), newAmount: \(newAmount)")
-
+    /// - Parameter months: the series' months from the edited one on, for "through which month?".
+    private func showRecurringEditOptions(
+        months: @escaping () -> [Int], apply: @escaping (AllocationEditOption) -> Void
+    ) {
         let alert = UIAlertController(
             title: "allocation.edit.recurring.title".localized,
             message: "allocation.edit.recurring.message".localized,
@@ -348,36 +352,27 @@ extension AddAllocationModalViewController: AddAllocationModalViewDelegate {
         alert.addAction(UIAlertAction(
             title: "allocation.edit.recurring.current".localized,
             style: .default
-        ) { [weak self] _ in
-            logDebug("AddAllocationModal: User selected CURRENT ONLY option")
-            self?.performUpdate(allocationId: allocationId, newAmount: newAmount, option: .currentOnly)
-        })
+        ) { _ in apply(.currentOnly) })
 
         // Edit this and all future months
         alert.addAction(UIAlertAction(
             title: "allocation.edit.recurring.future".localized,
             style: .default
-        ) { [weak self] _ in
-            logDebug("AddAllocationModal: User selected FUTURE ONLY option")
-            self?.performUpdate(allocationId: allocationId, newAmount: newAmount, option: .futureOnly)
-        })
+        ) { _ in apply(.futureOnly) })
 
         // Edit this month through a chosen end month (bounded)
         alert.addAction(UIAlertAction(
             title: "allocation.edit.scope.through".localized,
             style: .default
         ) { [weak self] _ in
-            self?.promptForEndMonth(allocationId: allocationId, newAmount: newAmount)
+            self?.promptForEndMonth(months: months(), apply: apply)
         })
 
         // Edit all occurrences (past, present, and future)
         alert.addAction(UIAlertAction(
             title: "allocation.edit.recurring.all".localized,
             style: .default
-        ) { [weak self] _ in
-            logDebug("AddAllocationModal: User selected ALL option")
-            self?.performUpdate(allocationId: allocationId, newAmount: newAmount, option: .all)
-        })
+        ) { _ in apply(.all) })
 
         alert.addAction(UIAlertAction(
             title: "alert.cancel".localized,
@@ -390,18 +385,7 @@ extension AddAllocationModalViewController: AddAllocationModalViewDelegate {
     /// Lets the user pick the last month a bounded edit should apply to. Only offers months that
     /// actually exist in this series from the edited month forward — never a month that would
     /// silently do nothing.
-    private func promptForEndMonth(allocationId: Int, newAmount: Int) {
-        let all = BudgetAllocationRepository().fetchAllAllocations()
-        guard let current = all.first(where: { $0.dbId == allocationId }) else { return }
-        let parentId = current.parentAllocationId ?? allocationId
-
-        let months = all
-            .filter {
-                ($0.dbId == parentId || $0.parentAllocationId == parentId)
-                    && $0.monthDate >= current.monthDate
-            }
-            .map { $0.monthDate }
-        let uniqueMonths = Array(Set(months)).sorted()
+    private func promptForEndMonth(months uniqueMonths: [Int], apply: @escaping (AllocationEditOption) -> Void) {
         guard !uniqueMonths.isEmpty else { return }
 
         let sheet = UIAlertController(
@@ -416,9 +400,8 @@ extension AddAllocationModalViewController: AddAllocationModalViewDelegate {
 
         for anchor in uniqueMonths {
             let title = formatter.string(from: Date(timeIntervalSince1970: TimeInterval(anchor)))
-            sheet.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
-                self?.performUpdate(
-                    allocationId: allocationId, newAmount: newAmount, option: .throughMonth(anchor))
+            sheet.addAction(UIAlertAction(title: title, style: .default) { _ in
+                apply(.throughMonth(anchor))
             })
         }
         sheet.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
@@ -428,6 +411,76 @@ extension AddAllocationModalViewController: AddAllocationModalViewDelegate {
             popover.sourceRect = contentView.saveButton.bounds
         }
         present(sheet, animated: true)
+    }
+
+    /// The months of a main-account series from the edited one on.
+    private func seriesMonths(allocationId: Int) -> [Int] {
+        let all = BudgetAllocationRepository().fetchAllAllocations()
+        guard let current = all.first(where: { $0.dbId == allocationId }) else { return [] }
+        let parentId = current.parentAllocationId ?? allocationId
+        let months = all
+            .filter {
+                ($0.dbId == parentId || $0.parentAllocationId == parentId)
+                    && $0.monthDate >= current.monthDate
+            }
+            .map { $0.monthDate }
+        return Array(Set(months)).sorted()
+    }
+
+    // MARK: - Wallet currency
+
+    /// The stored months of a category in the wallet's currency. Nil on the main account.
+    private func walletPlan(for category: TransactionCategory) -> WalletAllocationPlan? {
+        walletCurrency.map { WalletService.shared.allocationPlan(currency: $0, categoryKey: category.key) }
+    }
+
+    /// The same questions as the main account, answered with the wallet currency's own rows.
+    private func saveWalletAllocation(
+        currency: String, category: TransactionCategory, amount: Int, isRecurring: Bool, recurrenceEndMonth: Int?
+    ) {
+        guard let plan = walletPlan(for: category) else { return }
+        let month = monthAnchor
+        let limit = RecurringTransactionManager.horizonMonths
+
+        if allocationToEdit != nil {
+            let apply: (AllocationEditOption) -> Void = { [weak self] option in
+                self?.performWalletWrite {
+                    try WalletService.shared.editAllocation(
+                        currency: currency, month: month, categoryKey: category.key, amount: amount, option: option)
+                }
+            }
+            if plan.series(at: month) != nil {
+                showRecurringEditOptions(months: { plan.seriesMonths(from: month, limit: limit) }, apply: apply)
+            } else {
+                apply(.currentOnly)
+            }
+            return
+        }
+
+        func create(isRecurring: Bool, overwrite: Bool = false) {
+            performWalletWrite {
+                try WalletService.shared.createAllocation(
+                    currency: currency, month: month, categoryKey: category.key, amount: amount,
+                    isRecurring: isRecurring, through: isRecurring ? recurrenceEndMonth : nil, overwrite: overwrite)
+            }
+        }
+        let conflicts = isRecurring ? plan.conflicts(from: month, through: recurrenceEndMonth, limit: limit) : []
+        guard !conflicts.isEmpty else { return create(isRecurring: isRecurring) }
+        showRecurringConflictAlert(
+            category: category, conflictingMonths: Self.monthNames(conflicts),
+            onOverwrite: { create(isRecurring: true, overwrite: true) },
+            onKeepExisting: { create(isRecurring: true) },
+            onThisMonthOnly: { create(isRecurring: false) })
+    }
+
+    private func performWalletWrite(_ write: () throws -> Void) {
+        do {
+            try write()
+            flowDelegate?.didSaveAllocation()
+        } catch {
+            let title = allocationToEdit == nil ? "allocation.add.error.save.title" : "allocation.edit.error.save.title"
+            handleError(title: title.localized, message: error.localizedDescription)
+        }
     }
 
     private func performUpdate(allocationId: Int, newAmount: Int, option: AllocationEditOption) {

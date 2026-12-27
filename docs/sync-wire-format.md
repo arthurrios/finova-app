@@ -157,6 +157,9 @@ Derived uuid: `currencybudget|<accountId>|<currency>|<yyyymm>`.
 ### currency_budget_allocations (iOS `CurrencyBudgetAllocations`)
 
 Travels: `currency`, `month_date`, `category_key`, `allocated_amount`, `is_recurring`, `created_at`.
+`is_recurring` 1 holds from its month until the next such row, and amount 0 ends it. `is_recurring` 0
+is for its own month only and wins there, and amount 0 leaves that month without a plan. Of two rows
+for one month and kind, the newest counts.
 
 ### categories (iOS `Categories`)
 

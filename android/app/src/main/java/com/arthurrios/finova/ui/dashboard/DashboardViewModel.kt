@@ -253,10 +253,10 @@ class DashboardViewModel(
 
     override fun createAllocation(
         category: com.arthurrios.finova.domain.model.TransactionCategory, amount: Long, month: YearMonth,
-        repeating: Boolean, endMonth: YearMonth?, overwrite: List<Long>,
+        repeating: Boolean, endMonth: YearMonth?, overwrite: Boolean, conflicting: List<Long>,
     ) {
         viewModelScope.launch {
-            if (overwrite.isNotEmpty()) allocationRepository.deleteEach(overwrite)
+            if (conflicting.isNotEmpty()) allocationRepository.deleteEach(conflicting)
             allocationRepository.create(category, amount, month, repeating, endMonth, today())
         }
     }

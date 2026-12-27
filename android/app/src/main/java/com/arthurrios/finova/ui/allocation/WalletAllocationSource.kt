@@ -1,5 +1,6 @@
 package com.arthurrios.finova.ui.allocation
 
+import com.arthurrios.finova.domain.allocation.AllocationEditScope
 import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.series.SeriesDeleteOption
 import com.arthurrios.finova.domain.wallet.WalletEntry
@@ -8,6 +9,7 @@ import com.arthurrios.finova.domain.wallet.WalletService
 import com.arthurrios.finova.ui.dashboard.TransactionRowUi
 import com.arthurrios.finova.ui.dashboard.icon
 import com.arthurrios.finova.ui.wallets.WalletBudgetFace
+import com.arthurrios.finova.ui.wallets.WalletPlans
 import com.arthurrios.finova.ui.wallets.WalletText
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -16,8 +18,8 @@ import java.time.YearMonth
 /**
  * A wallet currency's plan for one category, on the main Allocation Details screen. Port of iOS
  * BudgetAllocationDetailsViewModel with a WalletTransactionRepository: the plan and the month's
- * expenses come from the wallet, and every change goes through [WalletService.setAllocation]
- * (from this month on; 0 removes it). No history: it reads the main ledger only.
+ * expenses come from the wallet, and every change goes through [WalletService], with the main
+ * account's month choices. No history: it reads the main ledger only.
  */
 class WalletAllocationSource(
     private val service: WalletService,
@@ -39,13 +41,15 @@ class WalletAllocationSource(
         val allocation: com.arthurrios.finova.domain.allocation.BudgetAllocation?,
         val used: Long,
         val rows: List<TransactionRowUi>,
-        val available: List<TransactionCategory>,
+        val plans: WalletPlans,
     )
 
     val snapshots: Flow<Snapshot> = service.changes.map {
         val lines = service.categoryLines(currency, month)
         val face = WalletBudgetFace.of(month, lines, null)
+        val plans = WalletPlans.read(service, currency, month)
         val allocation = face.allocations.firstOrNull { it.category == category }
+            ?.copy(isRecurring = plans.of(category).series(month) != null)
         val members = service.currencyEntries(currency).filter {
             !it.isDeleted && it.kind == WalletEntryKind.Expense && it.monthAnchor == month &&
                 WalletText.category(it.category, false) == category
@@ -64,10 +68,16 @@ class WalletAllocationSource(
             )
         }
         val used = lines.firstOrNull { it.categoryKey == category.key }?.used ?: members.sumOf { it.amountMinor }
-        Snapshot(allocation, allocation?.used ?: used, rows, WalletBudgetFace.available(lines))
+        Snapshot(allocation, allocation?.used ?: used, rows, plans)
     }
 
-    suspend fun setPlan(amount: Long) = service.setAllocation(currency, month, category.key, amount)
+    suspend fun create(amount: Long, repeating: Boolean, through: YearMonth?, overwrite: Boolean) =
+        service.createAllocation(currency, month, category.key, amount, repeating, through, overwrite)
+
+    suspend fun edit(amount: Long, scope: AllocationEditScope, through: YearMonth?) =
+        service.editAllocation(currency, month, category.key, amount, scope, through)
+
+    suspend fun deletePlan(scope: AllocationEditScope) = service.deleteAllocation(currency, month, category.key, scope)
 
     suspend fun delete(row: TransactionRowUi, option: SeriesDeleteOption) {
         val e = entry(row.id) ?: return

@@ -1,5 +1,6 @@
 package com.arthurrios.finova.domain.wallet
 
+import com.arthurrios.finova.domain.allocation.AllocationEditScope
 import com.arthurrios.finova.domain.budget.BudgetFollowsIncome
 import com.arthurrios.finova.domain.fx.FxCurrency
 import com.arthurrios.finova.domain.fx.FxMath
@@ -406,11 +407,76 @@ class WalletService(
     suspend fun categoryLines(currency: String, month: YearMonth): List<WalletMath.CategoryLine> =
         WalletMath.categoryLines(month, store.currencyAllocations().filter { it.currency == currency }, currencyEntries(currency))
 
-    /** Sets a category's allocation from [month] on. Amount 0 removes it from that month on. */
-    suspend fun setAllocation(currency: String, month: YearMonth, categoryKey: String, amount: Long) {
-        store.insertCurrencyAllocation(
-            CurrencyAllocationRow(uuid = newUuid(), currency = currency, month = month, categoryKey = categoryKey, amount = amount, isRecurring = true)
-        )
+    /** One category's stored allocations in a currency, with the month rules. */
+    suspend fun allocationPlan(currency: String, categoryKey: String): WalletAllocationPlan =
+        planOf(allocationRows(currency).filter { it.categoryKey == categoryKey })
+
+    /** Every category's stored allocations in a currency, by category key. */
+    suspend fun allocationPlans(currency: String): Map<String, WalletAllocationPlan> =
+        allocationRows(currency).groupBy { it.categoryKey }.mapValues { planOf(it.value) }
+
+    private fun planOf(rows: List<CurrencyAllocationRow>) =
+        WalletAllocationPlan(rows.map { WalletAllocationPlan.Row(it.id, it.month, it.isRecurring, it.amount) })
+
+    /**
+     * A new allocation: for [month] only, or repeating through [through] (null = always). Months that
+     * already have one keep it, unless [overwrite].
+     */
+    suspend fun createAllocation(
+        currency: String, month: YearMonth, categoryKey: String, amount: Long,
+        repeating: Boolean, through: YearMonth? = null, overwrite: Boolean = false,
+    ) {
+        if (amount <= 0) throw WalletException(WalletException.Reason.InvalidAmount)
+        changeAllocations(currency, categoryKey) {
+            if (repeating) it.createRepeating(amount, month, through, overwrite) else it.createOnce(amount, month)
+        }
+    }
+
+    suspend fun editAllocation(
+        currency: String, month: YearMonth, categoryKey: String, amount: Long,
+        scope: AllocationEditScope, through: YearMonth? = null,
+    ) {
+        if (amount <= 0) throw WalletException(WalletException.Reason.InvalidAmount)
+        changeAllocations(currency, categoryKey, source = month) { it.edit(amount, month, scope, through) }
+    }
+
+    suspend fun deleteAllocation(currency: String, month: YearMonth, categoryKey: String, scope: AllocationEditScope) =
+        changeAllocations(currency, categoryKey, source = month, deletes = true) { it.delete(month, scope) }
+
+    /**
+     * Applies a change of one category's rows and writes only what differs, all or nothing. Changing
+     * one month of someone's series writes a new row, so in a group the right is also checked on the
+     * row the allocation of [source] comes from, as on the main account.
+     */
+    private suspend fun changeAllocations(
+        currency: String, categoryKey: String, source: YearMonth? = null, deletes: Boolean = false,
+        change: (WalletAllocationPlan) -> WalletAllocationPlan,
+    ) {
+        store.deleteAct {
+            store.inTransaction {
+                val before = allocationRows(currency).filter { it.categoryKey == categoryKey }
+                if (source != null) {
+                    val from = before.filter { it.month == source && !it.isRecurring }.maxByOrNull { it.id }
+                        ?: before.filter { it.isRecurring && it.month <= source }.maxWithOrNull(compareBy({ it.month }, { it.id }))
+                    if (from != null) store.requireAllocationRight(from, delete = deletes)
+                }
+                val after = change(planOf(before)).rows
+                val kept = after.associateBy { it.id }
+                for (row in before) {
+                    val now = kept[row.id]
+                    if (now == null) store.updateCurrencyAllocation(row.copy(isDeleted = true))
+                    else if (now.amount != row.amount) store.updateCurrencyAllocation(row.copy(amount = now.amount))
+                }
+                for (row in after) if (row.id == 0L) {
+                    store.insertCurrencyAllocation(
+                        CurrencyAllocationRow(
+                            uuid = newUuid(), currency = currency, month = row.month, categoryKey = categoryKey,
+                            amount = row.amount, isRecurring = row.isRecurring,
+                        ),
+                    )
+                }
+            }
+        }
         changed()
     }
 

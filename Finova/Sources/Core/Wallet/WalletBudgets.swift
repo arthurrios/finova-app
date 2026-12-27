@@ -130,13 +130,15 @@ extension WalletService {
     let used: Int
   }
 
-  /// Allocations that apply to `month`: for each category, the row of that month or the latest
-  /// recurring row before it. Plus every category with spending but no allocation (allocated 0).
+  /// Allocations that apply to `month`: for each category, the month's own row, else the latest
+  /// repeating row up to it (`WalletAllocationPlan`). Plus every category with spending but no
+  /// allocation (allocated 0).
   func categoryLines(currency: String, month: Int) -> [CategoryLine] {
+    // At one month its own row (is_recurring 0) comes before the repeating one, on every device.
     let rows = db.queryRows("""
       SELECT category_key, allocated_amount, month_date, is_recurring FROM CurrencyBudgetAllocations
        WHERE currency = ? AND month_date <= ? AND is_deleted = 0 AND \(inSpace.sql)
-       ORDER BY month_date DESC, id DESC;
+       ORDER BY month_date DESC, is_recurring ASC, id DESC;
       """, [currency, month] + inSpace.args)
     var allocated: [String: Int] = [:]
     for r in rows {
@@ -152,17 +154,112 @@ extension WalletService {
       .sorted { ($0.allocated, $0.used) > ($1.allocated, $1.used) }
   }
 
-  /// Sets a category's allocation from `month` on. Amount 0 removes it from that month on.
-  func setAllocation(currency: String, month: Int, categoryKey: String, amount: Int) throws {
-    try requireRight(.create(.budgets), groupId: groupId)
-    let ok = db.runStatement("""
-      INSERT INTO CurrencyBudgetAllocations
-        (uuid, currency, month_date, category_key, allocated_amount, is_recurring, user_id, created_at, updated_at,
-         shared_group_id, created_by_uid)
-      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?);
-      """, [UUID().uuidString, currency, month, categoryKey, amount, user, nowEpochValue, nowEpochValue,
-            groupId, user])
-    guard ok else { throw WalletError.writeFailed }
+  /// One category's stored allocations in a currency, with the month rules.
+  func allocationPlan(currency: String, categoryKey: String) -> WalletAllocationPlan {
+    WalletAllocationPlan(
+      rows: allocationRows(currency: currency, categoryKey: categoryKey).map(\.row),
+      next: { BudgetsViewModel.monthAnchor($0, plusMonths: 1) })
+  }
+
+  /// A new allocation: for `month` only, or repeating through `end` (nil = always). Months that
+  /// already have one keep it, unless `overwrite`.
+  func createAllocation(currency: String, month: Int, categoryKey: String, amount: Int, isRecurring: Bool,
+                        through end: Int? = nil, overwrite: Bool = false) throws {
+    guard amount > 0 else { throw WalletError.invalidAmount }
+    try changeAllocations(currency: currency, categoryKey: categoryKey) { plan in
+      if isRecurring {
+        plan.createRepeating(amount, from: month, through: end, overwrite: overwrite)
+      } else {
+        plan.createOnce(amount, in: month)
+      }
+    }
+  }
+
+  func editAllocation(currency: String, month: Int, categoryKey: String, amount: Int,
+                      option: AllocationEditOption) throws {
+    guard amount > 0 else { throw WalletError.invalidAmount }
+    try requireAllocationRight(currency: currency, month: month, categoryKey: categoryKey, delete: false)
+    try changeAllocations(currency: currency, categoryKey: categoryKey) {
+      $0.edit(amount, at: month, option: option)
+    }
+  }
+
+  func deleteAllocation(currency: String, month: Int, categoryKey: String, option: AllocationDeleteOption) throws {
+    try requireAllocationRight(currency: currency, month: month, categoryKey: categoryKey, delete: true)
+    try changeAllocations(currency: currency, categoryKey: categoryKey) {
+      $0.delete(at: month, option: option)
+    }
+  }
+
+  private func allocationRows(
+    currency: String, categoryKey: String
+  ) -> [(row: WalletAllocationPlan.Row, createdBy: String?)] {
+    db.queryRows("""
+      SELECT id, month_date, is_recurring, allocated_amount, created_by_uid FROM CurrencyBudgetAllocations
+       WHERE currency = ? AND category_key = ? AND is_deleted = 0 AND \(inSpace.sql)
+       ORDER BY id;
+      """, [currency, categoryKey] + inSpace.args).compactMap { r in
+        guard let id = r["id"] as? Int, let month = r["month_date"] as? Int else { return nil }
+        return (WalletAllocationPlan.Row(
+          id: id, month: month, isRecurring: (r["is_recurring"] as? Int ?? 1) == 1,
+          amount: r["allocated_amount"] as? Int ?? 0), r["created_by_uid"] as? String)
+      }
+  }
+
+  /// Changing one month of someone's series writes a new row, so the right is checked on the row the
+  /// month's allocation comes from, as on the main account.
+  private func requireAllocationRight(currency: String, month: Int, categoryKey: String, delete: Bool) throws {
+    guard groupId != nil else { return }
+    let rows = allocationRows(currency: currency, categoryKey: categoryKey)
+    let source = rows.last { $0.row.month == month && !$0.row.isRecurring }
+      ?? rows.filter { $0.row.isRecurring && $0.row.month <= month }
+        .max { ($0.row.month, $0.row.id ?? 0) < ($1.row.month, $1.row.id ?? 0) }
+    guard let source else { return }
+    try requireRight(delete ? .delete(.budgets, createdBy: source.createdBy)
+                            : .edit(.budgets, createdBy: source.createdBy), groupId: groupId)
+  }
+
+  /// Applies a change of one category's rows and writes only what differs, all or nothing.
+  private func changeAllocations(
+    currency: String, categoryKey: String, _ change: (inout WalletAllocationPlan) -> Void
+  ) throws {
+    let before = allocationRows(currency: currency, categoryKey: categoryKey)
+    var plan = allocationPlan(currency: currency, categoryKey: categoryKey)
+    change(&plan)
+    let after = Dictionary(uniqueKeysWithValues: plan.rows.compactMap { row in row.id.map { ($0, row) } })
+    let added = plan.rows.filter { $0.id == nil }
+    let removed = before.filter { after[$0.row.id ?? -1] == nil }
+    let edited = before.filter { old in after[old.row.id ?? -1].map { $0 != old.row } ?? false }
+    // Every right first: a refused row must not leave half of the change behind.
+    if !added.isEmpty { try requireRight(.create(.budgets), groupId: groupId) }
+    for old in edited { try requireRight(.edit(.budgets, createdBy: old.createdBy), groupId: groupId) }
+    for old in removed { try requireRight(.delete(.budgets, createdBy: old.createdBy), groupId: groupId) }
+
+    // One act for the delete brake: the other devices get a note with the row count (`DeleteAct`).
+    try DeleteAct.run(account: DeleteAct.currentAccount, db: db) {
+      try db.inTransaction {
+        for old in removed {
+          guard db.runStatement("""
+            UPDATE CurrencyBudgetAllocations SET is_deleted = 1, updated_at = ?, sync_status = 'pending' WHERE id = ?;
+            """, [nowEpochValue, old.row.id]) else { throw WalletError.writeFailed }
+        }
+        for old in edited {
+          guard let id = old.row.id, let row = after[id], db.runStatement("""
+            UPDATE CurrencyBudgetAllocations SET allocated_amount = ?, updated_at = ?, sync_status = 'pending'
+             WHERE id = ?;
+            """, [row.amount, nowEpochValue, id]) else { throw WalletError.writeFailed }
+        }
+        for row in added {
+          guard db.runStatement("""
+            INSERT INTO CurrencyBudgetAllocations
+              (uuid, currency, month_date, category_key, allocated_amount, is_recurring, user_id, created_at,
+               updated_at, shared_group_id, created_by_uid)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """, [UUID().uuidString, currency, row.month, categoryKey, row.amount, row.isRecurring ? 1 : 0, user,
+                  nowEpochValue, nowEpochValue, groupId, user]) else { throw WalletError.writeFailed }
+        }
+      }
+    }
     NotificationCenter.default.post(name: .walletDataChanged, object: nil)
   }
 

@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +41,6 @@ import com.arthurrios.finova.domain.model.TransactionType
 import com.arthurrios.finova.domain.wallet.CurrencyBudgetRow
 import com.arthurrios.finova.domain.wallet.WalletFollowSettings
 import com.arthurrios.finova.domain.wallet.WalletMath
-import com.arthurrios.finova.ui.categories.CategoryPickerField
 import com.arthurrios.finova.ui.components.CurrencyTextField
 import com.arthurrios.finova.ui.components.FinovaButton
 import com.arthurrios.finova.ui.components.ScreenHeader
@@ -69,12 +69,16 @@ private data class CurrencyBudgetUi(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CurrencyBudgetScreen(viewModel: WalletsViewModel, currency: String, onBack: () -> Unit, embedded: Boolean = false) {
+fun CurrencyBudgetScreen(
+    viewModel: WalletsViewModel, currency: String, onBack: () -> Unit,
+    onOpenAllocation: (YearMonth, TransactionCategory) -> Unit, embedded: Boolean = false,
+) {
     val service = viewModel.service
     val changes by service.changes.collectAsStateWithLifecycle()
     val balances by viewModel.balances.collectAsStateWithLifecycle()
     val hidden = balances.hidden
-    var month by remember { mutableStateOf(YearMonth.now()) }
+    // Saved, so coming back from an allocation lands on the same month.
+    var month by rememberSaveable { mutableStateOf(YearMonth.now()) }
     var ui by remember { mutableStateOf<CurrencyBudgetUi?>(null) }
     LaunchedEffect(currency, month, changes) {
         val entries = service.currencyEntries(currency)
@@ -90,7 +94,6 @@ fun CurrencyBudgetScreen(viewModel: WalletsViewModel, currency: String, onBack: 
         )
     }
     var amount by remember { mutableLongStateOf(0L) }
-    var editLine by remember { mutableStateOf<String?>(null) }
     var addingCategory by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         if (!embedded) ScreenHeader(
@@ -213,7 +216,7 @@ fun CurrencyBudgetScreen(viewModel: WalletsViewModel, currency: String, onBack: 
                         iconRes = category.icon(TransactionType.Expense),
                         amountColor = FinovaColors.MainRed,
                         chevron = true,
-                        onClick = { editLine = line.categoryKey },
+                        onClick = { onOpenAllocation(month, category) },
                     )
                 }
                 Text(
@@ -223,40 +226,6 @@ fun CurrencyBudgetScreen(viewModel: WalletsViewModel, currency: String, onBack: 
                 )
             }
         }
-        val editing = editLine
-        if (editing != null || addingCategory) {
-            AllocationSheet(
-                currency = currency,
-                initialCategory = editing?.let { WalletText.category(it, false) },
-                initialAmount = d.lines.firstOrNull { it.categoryKey == editing }?.allocated ?: 0,
-                onDismiss = { editLine = null; addingCategory = false },
-                onSave = { key, value ->
-                    viewModel.write({ setAllocation(currency, month, key, value) }) { if (it == null) { editLine = null; addingCategory = false } }
-                },
-            )
-        }
-    }
-}
-
-/** A category's monthly plan in a wallet currency. 0 removes it from this month on. */
-@Composable
-private fun AllocationSheet(
-    currency: String,
-    initialCategory: TransactionCategory?,
-    initialAmount: Long,
-    onDismiss: () -> Unit,
-    onSave: (String, Long) -> Unit,
-) {
-    var category by remember { mutableStateOf(initialCategory) }
-    var amount by remember { mutableLongStateOf(initialAmount) }
-    WalletSheet(stringResource(R.string.wallet_budget_by_category), onDismiss) {
-        CategoryPickerField(
-            selected = category,
-            placeholder = R.string.add_transaction_input_category,
-            type = TransactionType.Expense,
-            onSelect = { category = it },
-        )
-        CurrencyTextField(amount, { amount = it }, currency)
-        FinovaButton(stringResource(R.string.wallet_save), onClick = { category?.let { onSave(it.key, amount) } })
+        if (addingCategory) WalletAllocationSheet(viewModel, currency, month, onDismiss = { addingCategory = false })
     }
 }

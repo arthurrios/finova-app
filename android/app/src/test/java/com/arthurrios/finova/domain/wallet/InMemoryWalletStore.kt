@@ -56,6 +56,9 @@ class InMemoryWalletStore : WalletStore {
     override suspend fun insertCurrencyAllocation(row: CurrencyAllocationRow) {
         allocationRows += row.copy(id = nextId++)
     }
+    override suspend fun updateCurrencyAllocation(row: CurrencyAllocationRow) {
+        allocationRows[allocationRows.indexOfFirst { it.id == row.id }] = row
+    }
 
     override suspend fun insertMainRow(row: Transaction): Long {
         val id = nextId++

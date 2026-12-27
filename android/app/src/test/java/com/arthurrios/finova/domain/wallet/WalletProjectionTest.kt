@@ -19,7 +19,7 @@ class WalletProjectionTest {
 
     @Test fun aMonthAheadCarriesThePlansBeforeIt() = runBlocking {
         val w = service.createWallet("Higlobe", "USD", 500_000)
-        service.setAllocation("USD", month, "market", 30_000)
+        service.createAllocation("USD", month, "market", 30_000, repeating = true)
         service.addEntry(w.uuid, WalletEntryKind.Expense, 12_000, today, null, "market")
         val read = history.commitments(today, month.plusMonths(2))
         assertEquals(listOf(18_000L, 48_000L, 78_000L), read.values.map { it.reservedPlan })
@@ -42,7 +42,7 @@ class WalletProjectionTest {
 
     @Test fun closedMonthsSayHowMuchOfThePlanWasUsed() = runBlocking {
         val w = service.createWallet("Higlobe", "USD", 500_000)
-        service.setAllocation("USD", month.minusMonths(4), "market", 10_000)
+        service.createAllocation("USD", month.minusMonths(4), "market", 10_000, repeating = true)
         (1L..4L).forEach { service.addEntry(w.uuid, WalletEntryKind.Expense, 8_000, month.minusMonths(it).atDay(3), null, "market") }
         service.addEntry(w.uuid, WalletEntryKind.Expense, 99_000, today, null, "market")
         val market = history.spendHistories(month, today).getValue(TransactionCategory.Market)

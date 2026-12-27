@@ -158,8 +158,8 @@ object DebugSeeder {
         }
         wallets.setBudget("USD", thisMonth.minusMonths(5), 600_00)
         wallets.setBudget("EUR", thisMonth.minusMonths(2), 200_00)
-        wallets.setAllocation("USD", thisMonth.minusMonths(5), TransactionCategory.Meals.key, 250_00)
-        wallets.setAllocation("USD", thisMonth.minusMonths(5), TransactionCategory.Groceries.key, 180_00)
+        wallets.createAllocation("USD", thisMonth.minusMonths(5), TransactionCategory.Meals.key, 250_00, repeating = true)
+        wallets.createAllocation("USD", thisMonth.minusMonths(5), TransactionCategory.Groceries.key, 180_00, repeating = true)
     }
 
     /** The demo custom category; same key as the iOS demo seed. */

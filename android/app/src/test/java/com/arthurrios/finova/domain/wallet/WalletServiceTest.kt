@@ -241,7 +241,7 @@ class WalletServiceTest {
         val a = wallets.createWallet("Higlobe", "USD", 100_000)
         val b = wallets.createWallet("Wise", "USD", 100_000)
         wallets.setBudget("USD", month(0), 40_000)
-        wallets.setAllocation("USD", month(0), "travel", 25_000)
+        wallets.createAllocation("USD", month(0), "travel", 25_000, repeating = true)
         wallets.addEntry(a.uuid, WalletEntryKind.Expense, 5_000, day(0, 4), "Hotel", "travel")
         wallets.addEntry(b.uuid, WalletEntryKind.Expense, 20_500, day(0, 5), "Hotel 2", "travel")
 
@@ -271,10 +271,10 @@ class WalletServiceTest {
         assertNull(wallets.budgetAmount("USD", month(-1)))
     }
 
-    @Test fun allocationZeroRemovesTheCategoryFromThatMonthOn() = runBlocking {
+    @Test fun deletingLaterMonthsRemovesTheCategoryFromThatMonthOn() = runBlocking {
         wallets.createWallet("Higlobe", "USD", 0)
-        wallets.setAllocation("USD", month(0), "travel", 25_000)
-        wallets.setAllocation("USD", month(2), "travel", 0)
+        wallets.createAllocation("USD", month(0), "travel", 25_000, repeating = true)
+        wallets.deleteAllocation("USD", month(2), "travel", com.arthurrios.finova.domain.allocation.AllocationEditScope.ThisAndLater)
         assertEquals(25_000L, wallets.categoryLines("USD", month(1)).single().allocated)
         assertTrue(wallets.categoryLines("USD", month(2)).isEmpty())
     }

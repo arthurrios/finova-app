@@ -433,25 +433,7 @@ fun FinovaNavHost(
             val planCurrency = accounts.firstOrNull { it.walletUuid == walletUuid }?.currency
             if (planMonth != null && walletUuid != null && planCurrency != null) {
                 // The + on a wallet's budget side: the main allocation sheet, for that currency (iOS walletCurrency).
-                val walletCategories by androidx.compose.runtime.produceState<List<com.arthurrios.finova.domain.model.TransactionCategory>?>(null, planCurrency, planMonth) {
-                    value = com.arthurrios.finova.ui.wallets.WalletBudgetFace.available(appContext.appContainer.wallets.categoryLines(planCurrency, planMonth))
-                }
-                val scope = androidx.compose.runtime.rememberCoroutineScope()
-                walletCategories?.let { available ->
-                    com.arthurrios.finova.ui.budget.AllocationSheet(
-                        month = planMonth,
-                        allocations = emptyList(),
-                        currencyCode = planCurrency,
-                        actions = object : com.arthurrios.finova.ui.budget.AllocationSheetActions {
-                            override fun createAllocation(category: com.arthurrios.finova.domain.model.TransactionCategory, amount: Long, month: java.time.YearMonth, repeating: Boolean, endMonth: java.time.YearMonth?, overwrite: List<Long>) {
-                                scope.launch { appContext.appContainer.wallets.setAllocation(planCurrency, month, category.key, amount) }
-                            }
-                            override fun editAllocation(id: Long, amount: Long, scope: com.arthurrios.finova.domain.allocation.AllocationEditScope, through: java.time.YearMonth?) {}
-                        },
-                        onDismiss = { planForWallet = null },
-                        walletCategories = available,
-                    )
-                }
+                com.arthurrios.finova.ui.wallets.WalletAllocationSheet(wallets, planCurrency, planMonth, onDismiss = { planForWallet = null })
             }
             if (addToWallet && walletUuid != null) {
                 com.arthurrios.finova.ui.wallets.WalletEntrySheet(

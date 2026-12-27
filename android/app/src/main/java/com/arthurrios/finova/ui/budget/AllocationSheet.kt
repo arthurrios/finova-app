@@ -62,14 +62,21 @@ import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaType
 import com.arthurrios.finova.ui.theme.Spacing
+import com.arthurrios.finova.ui.wallets.WalletPlans
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** What the allocation sheet asks its owner to do once every question is answered. */
 interface AllocationSheetActions {
-    /** [overwrite] are allocations to remove first ("Overwrite Future Allocations"). */
-    fun createAllocation(category: TransactionCategory, amount: Long, month: YearMonth, repeating: Boolean, endMonth: YearMonth?, overwrite: List<Long>)
+    /**
+     * [overwrite] is "Overwrite Future Allocations". [conflicting] are then the main account's rows to
+     * remove first; a wallet has no row per month, so it goes by [overwrite] alone.
+     */
+    fun createAllocation(
+        category: TransactionCategory, amount: Long, month: YearMonth, repeating: Boolean, endMonth: YearMonth?,
+        overwrite: Boolean, conflicting: List<Long>,
+    )
     fun editAllocation(id: Long, amount: Long, scope: AllocationEditScope, through: YearMonth?)
 }
 
@@ -94,25 +101,25 @@ fun AllocationSheet(
     onDismiss: () -> Unit,
     editing: BudgetAllocation? = null,
     preselected: TransactionCategory? = null,
-    /**
-     * Set for a wallet currency's plan (iOS setWalletCurrency): the categories it can still plan.
-     * A wallet plan always runs from this month on, so the repeat options hide.
-     */
-    walletCategories: List<TransactionCategory>? = null,
+    /** Set for a wallet currency's plan (iOS setWalletCurrency), in place of [allocations]. */
+    walletPlans: WalletPlans? = null,
 ) {
-    val available = walletCategories ?: remember(allocations, month) { Allocations.availableCategories(allocations, month) }
+    val available = walletPlans?.available ?: remember(allocations, month) { Allocations.availableCategories(allocations, month) }
     var category by rememberSaveable(stateSaver = TransactionCategorySaver) { mutableStateOf(editing?.category ?: preselected) }
     var amount by rememberSaveable { mutableStateOf(editing?.allocated ?: 0L) }
     var repeating by rememberSaveable { mutableStateOf(false) }
     var endMonth by rememberSaveable { mutableStateOf<YearMonth?>(null) }
     var error by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var conflicts by remember { mutableStateOf<List<AllocationRow>>(emptyList()) }
+    var conflicts by remember { mutableStateOf<List<YearMonth>>(emptyList()) }
     var askScope by remember { mutableStateOf(false) }
     var askThrough by remember { mutableStateOf(false) }
     val coachMarks = LocalCoachMarks.current
 
-    fun create(repeat: Boolean, overwrite: List<Long> = emptyList()) {
-        actions.createAllocation(category!!, amount, month, repeat, if (repeat) endMonth else null, overwrite)
+    fun conflictingRows(c: TransactionCategory) = Allocations.conflicts(allocations, c, month, endMonth)
+
+    fun create(repeat: Boolean, overwrite: Boolean = false) {
+        val conflicting = if (overwrite && walletPlans == null) conflictingRows(category!!).map { it.id } else emptyList()
+        actions.createAllocation(category!!, amount, month, repeat, if (repeat) endMonth else null, overwrite, conflicting)
         coachMarks?.post(CoachMarkEvent.AllocationSaved)
         onDismiss()
     }
@@ -121,7 +128,9 @@ fun AllocationSheet(
         val c = category ?: return run { error = R.string.alloc_error_category_title to R.string.alloc_error_category_message }
         if (amount <= 0) return run { error = R.string.alloc_error_amount_title to R.string.alloc_error_amount_message }
         if (editing != null) {
-            if (Allocations.isPartOfSeries(allocations, editing.id)) askScope = true
+            val inSeries = walletPlans?.let { it.of(editing.category).series(month) != null }
+                ?: Allocations.isPartOfSeries(allocations, editing.id)
+            if (inSeries) askScope = true
             else {
                 actions.editAllocation(editing.id, amount, AllocationEditScope.ThisOnly, null)
                 onDismiss()
@@ -129,7 +138,8 @@ fun AllocationSheet(
             return
         }
         if (repeating) {
-            val found = Allocations.conflicts(allocations, c, month, endMonth)
+            val found = walletPlans?.of(c)?.conflicts(month, endMonth, SeriesMonths.HORIZON_MONTHS.toLong())
+                ?: conflictingRows(c).map { it.month }.distinct()
             if (found.isNotEmpty()) return run { conflicts = found }
         }
         create(repeating)
@@ -178,7 +188,7 @@ fun AllocationSheet(
                     .coachMarkTarget(CoachMarkTarget.AllocationAmount)
                     .coachMarkFill(CoachMarkTarget.AllocationAmount) { amount > 0 },
             )
-            if (editing == null && walletCategories == null) {
+            if (editing == null) {
                 // One target, so the guide's ring keeps the duration row in view as it opens.
                 Column(
                     verticalArrangement = Arrangement.spacedBy(Spacing.S3),
@@ -215,13 +225,12 @@ fun AllocationSheet(
         )
     }
     if (conflicts.isNotEmpty()) {
-        val shown = conflicts.map { it.month }.distinct()
-        val list = shown.take(3).joinToString(", ") { it.label() } + if (shown.size > 3) " (+${shown.size - 3})" else ""
+        val list = conflicts.take(3).joinToString(", ") { it.label() } + if (conflicts.size > 3) " (+${conflicts.size - 3})" else ""
         ChoiceDialog(
             title = stringResource(R.string.alloc_conflict_title),
             message = stringResource(R.string.alloc_conflict_message, category!!.displayName(), list),
             choices = listOf(
-                stringResource(R.string.alloc_conflict_overwrite) to { create(true, conflicts.map { it.id }) },
+                stringResource(R.string.alloc_conflict_overwrite) to { create(true, overwrite = true) },
                 stringResource(R.string.alloc_conflict_keep) to { create(true) },
                 stringResource(R.string.alloc_conflict_this_month) to { create(false) },
             ),
@@ -242,7 +251,10 @@ fun AllocationSheet(
         )
     }
     if (askThrough && editing != null) {
-        val months = remember(allocations) { Allocations.laterSeriesMonths(allocations, editing.id) }
+        val months = remember(allocations, walletPlans) {
+            walletPlans?.of(editing.category)?.seriesMonths(month, SeriesMonths.HORIZON_MONTHS.toLong())
+                ?: Allocations.laterSeriesMonths(allocations, editing.id)
+        }
         ChoiceDialog(
             title = stringResource(R.string.alloc_edit_through_title),
             message = null,

@@ -12,7 +12,10 @@ data class CurrencyBudgetRow(
     val isDeleted: Boolean = false,
 )
 
-/** One category's allocation in a wallet currency from [month] on (iOS `CurrencyBudgetAllocations`). */
+/**
+ * One category's allocation in a wallet currency (iOS `CurrencyBudgetAllocations`): from [month] on
+ * when it repeats, else for [month] only. [WalletAllocationPlan] has the rules.
+ */
 data class CurrencyAllocationRow(
     val id: Long = 0,
     val uuid: String = "",
@@ -65,6 +68,10 @@ interface WalletStore {
 
     suspend fun currencyAllocations(): List<CurrencyAllocationRow>
     suspend fun insertCurrencyAllocation(row: CurrencyAllocationRow)
+    /** Writes the amount and the deleted mark of a stored row, by its id. */
+    suspend fun updateCurrencyAllocation(row: CurrencyAllocationRow)
+    /** Throws when this login may not edit or delete [row] (family groups). */
+    suspend fun requireAllocationRight(row: CurrencyAllocationRow, delete: Boolean) {}
 
     /** The main ledger: a transfer's main-currency leg is an ordinary `transactions` row. */
     suspend fun insertMainRow(row: Transaction): Long

@@ -45,7 +45,7 @@ final class BudgetAllocationDetailsViewModel {
 
     /// Set when the screen shows a wallet currency's category (read through
     /// `WalletTransactionRepository`). Every amount is then in this currency, and the plan lives in
-    /// that currency's allocations (one value from its month on), not in the main repository.
+    /// that currency's allocations (`WalletAllocationPlan`), not in the main repository.
     var walletCurrency: String? { (transactionRepository as? WalletTransactionRepository)?.currency }
 
     // MARK: - Initialization
@@ -158,8 +158,10 @@ final class BudgetAllocationDetailsViewModel {
     /// occurrence instead of asking.
     var isRecurring: Bool {
         guard let allocation = allocation else { return false }  // Unallocated mode
-        // A wallet plan is one value from its month on: one delete, no scope to choose.
-        if walletCurrency != nil { return false }
+        if let currency = walletCurrency {
+            return WalletService.shared.allocationPlan(currency: currency, categoryKey: allocation.category.key)
+                .series(at: allocation.monthDate) != nil
+        }
         if let dbId = allocation.dbId {
             return BudgetAllocationService().isPartOfRecurringSeries(allocationId: dbId)
         }
@@ -368,16 +370,7 @@ final class BudgetAllocationDetailsViewModel {
 
     func deleteAllocation() -> Result<Void, Error> {
         if let currency = walletCurrency {
-            // Zero removes the wallet plan from this month on.
-            do {
-                let month = monthDate, key = category.key
-                try WalletLedger.onMain {
-                    try WalletService.shared.setAllocation(currency: currency, month: month, categoryKey: key, amount: 0)
-                }
-                return .success(())
-            } catch {
-                return .failure(error)
-            }
+            return deleteWalletAllocation(currency: currency, option: .currentOnly)
         }
         guard let allocation = allocation, let dbId = allocation.dbId else {
             return .failure(BudgetAllocationError.allocationNotFound)
@@ -391,7 +384,18 @@ final class BudgetAllocationDetailsViewModel {
         }
     }
 
+    private func deleteWalletAllocation(currency: String, option: AllocationDeleteOption) -> Result<Void, Error> {
+        let month = monthDate, key = category.key
+        return Result {
+            try WalletLedger.onMain {
+                try WalletService.shared.deleteAllocation(
+                    currency: currency, month: month, categoryKey: key, option: option)
+            }
+        }
+    }
+
     func deleteRecurringAllocation(option: AllocationDeleteOption) -> Result<Void, Error> {
+        if let currency = walletCurrency { return deleteWalletAllocation(currency: currency, option: option) }
         guard let allocation = allocation, let dbId = allocation.dbId else {
             logError("BudgetAllocationDetailsVM: Cannot delete - allocation is nil or dbId is nil")
             return .failure(BudgetAllocationError.allocationNotFound)

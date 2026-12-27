@@ -1,5 +1,6 @@
 package com.arthurrios.finova.ui.allocation
 
+import com.arthurrios.finova.domain.allocation.AllocationEditScope
 import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.wallet.InMemoryWalletStore
 import com.arthurrios.finova.domain.wallet.WalletEntryKind
@@ -25,7 +26,7 @@ class WalletAllocationSourceTest {
     @Test fun theBudgetSideSplitsPlannedAndUnplannedSpending() = runBlocking {
         val w = service.createWallet("Higlobe", "USD", 0)
         service.setBudget("USD", month, 100_000)
-        service.setAllocation("USD", month, "market", 30_000)
+        service.createAllocation("USD", month, "market", 30_000, repeating = true)
         service.addEntry(w.uuid, WalletEntryKind.Expense, 12_000, today, null, "market")
         service.addEntry(w.uuid, WalletEntryKind.Expense, 5_000, today, null, "travel")
         val face = WalletBudgetFace.of(month, service.categoryLines("USD", month), service.budgetAmount("USD", month))
@@ -39,7 +40,7 @@ class WalletAllocationSourceTest {
         assertFalse(TransactionCategory.Market in WalletBudgetFace.available(service.categoryLines("USD", month)))
     }
 
-    @Test fun aPlanIsSetEditedAndRemovedFromItsMonthOn() = runBlocking {
+    @Test fun aPlanHasTheMainAccountsMonthChoices() = runBlocking {
         val w = service.createWallet("Higlobe", "USD", 0)
         service.addEntry(w.uuid, WalletEntryKind.Expense, 12_000, today, "Lunch", "market")
         val source = WalletAllocationSource(service, "USD", TransactionCategory.Market, month)
@@ -49,12 +50,22 @@ class WalletAllocationSourceTest {
         assertEquals(listOf("Lunch"), snap.rows.map { it.title })
         assertEquals("Lunch", source.entry(snap.rows.single().id)?.title)
 
-        source.setPlan(40_000)
+        fun allocated(ahead: Long) = runBlocking {
+            WalletAllocationSource(service, "USD", TransactionCategory.Market, month.plusMonths(ahead)).snapshots.first().allocation?.allocated
+        }
+        source.create(40_000, repeating = false, through = null, overwrite = false)
         snap = source.snapshots.first()
         assertEquals(40_000L, snap.allocation?.allocated)
-        assertEquals(40_000L, WalletBudgetFace.of(month.plusMonths(1), service.categoryLines("USD", month.plusMonths(1)), null).allocations.single().allocated)
+        assertFalse("one month asks no scope", snap.allocation!!.isPartOfSeries)
+        assertNull(allocated(1))
+        source.deletePlan(AllocationEditScope.ThisOnly)
+        assertNull(source.snapshots.first().allocation)
 
-        source.setPlan(0)
-        assertTrue(source.snapshots.first().allocation == null)
+        source.create(40_000, repeating = true, through = null, overwrite = false)
+        assertTrue(source.snapshots.first().allocation!!.isPartOfSeries)
+        source.edit(50_000, AllocationEditScope.ThisOnly, null)
+        assertEquals(listOf(50_000L, 40_000L), listOf(allocated(0), allocated(1)))
+        source.deletePlan(AllocationEditScope.ThisOnly)
+        assertEquals(listOf(null, 40_000L), listOf(allocated(0), allocated(1)))
     }
 }

@@ -186,7 +186,7 @@ fun AllocationDetailsScreen(
             onDismiss = { showSheet = false },
             editing = state.allocation,
             preselected = state.category,
-            walletCategories = state.walletCategories,
+            walletPlans = state.walletPlans,
         )
     }
     if (confirmDelete) {

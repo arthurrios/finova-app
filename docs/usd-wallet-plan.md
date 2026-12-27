@@ -361,8 +361,14 @@ Where the iOS build differs from the plan above. Android must copy the build, no
 - **"Recebido em: Carteira"** is offered only for a new, one-time, foreign-currency income. A
   recurring or installment income always lands in the main balance (recurring wallet entries are out
   of scope, §7).
-- **Per-currency allocations** are plain carry-forward rows (`CurrencyBudgetAllocations`), with no
-  history screen yet.
+- **Per-currency allocations** (`CurrencyBudgetAllocations`): v1 only had carry-forward rows. Since
+  2026-12-27 they offer the main account's month choices. Create: one month, always, or until a month.
+  Edit: this month, this and later, through a month, all. Delete: this month, this and later, all.
+  The rules are in `WalletAllocationPlan` (Swift and Kotlin, the same cases tested on both):
+  - `is_recurring = 1` holds from its month until the next such row. Amount 0 ends the series.
+  - `is_recurring = 0` is for its own month only, and wins over the repeating row there. Amount 0
+    leaves that month without a plan.
+  - Rows made before this change are all `is_recurring = 1`, so they mean what they always meant.
 - **Not done in v1 iOS:** import duplicate matching and reminders do not skip transfer legs yet
   (§5 rows 4-5). The transfer writes its main leg with `DBHelper.insertTransaction` and schedules no
   reminder itself. Whether a later app-wide reminder pass picks up a future-dated leg was not checked.
