@@ -114,6 +114,8 @@ class DashboardViewModel(
                         ?: Allocations.deferredCardSpending(stored, statements, summary.month),
                     reservedPlan = commitments[summary.month]?.reservedPlan,
                     commitment = commitments[summary.month],
+                    unplanned = if (summary.month < thisMonth) emptyList()
+                    else com.arthurrios.finova.domain.allocation.AllocationDrafts.missing(allocations, stored, summary.month, today()),
                     transactions = listed[summary.month].orEmpty()
                         .sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.id })
                         .map { tx -> tx.toRowUi().let { if (tx.id in splitSent) it.copy(isSplit = true) else it } },
@@ -220,12 +222,14 @@ class DashboardViewModel(
                         return@launch // The form asks for a date that fits before it saves.
                     }
                     saveSeriesSplit(parentId, request)
+                    request.allocation?.let { allocationRepository.saveRepeat(it, today()) }
                 }
                 AddMode.Installments -> {
                     // The parent is hidden (amount 0): the parts go on the first installment and every
                     // other one.
                     val parentId = repository.addInstallments(draft, request.installments)
                     saveSeriesSplit(repository.firstInstallmentId(parentId), request)
+                    request.allocation?.let { allocationRepository.saveRepeat(it, today()) }
                 }
             }
             // A foreign income dated today or earlier locks right away, not at the next launch.
@@ -270,6 +274,13 @@ class DashboardViewModel(
 
     override fun editAllocation(id: Long, amount: Long, scope: com.arthurrios.finova.domain.allocation.AllocationEditScope, through: YearMonth?) {
         viewModelScope.launch { allocationRepository.edit(id, amount, scope, through) }
+    }
+
+    override suspend fun previewRepeat(request: com.arthurrios.finova.domain.allocation.AllocationRepeatRequest) =
+        allocationRepository.previewRepeat(request, today())
+
+    override fun saveRepeat(request: com.arthurrios.finova.domain.allocation.AllocationRepeatRequest) {
+        viewModelScope.launch { allocationRepository.saveRepeat(request, today()) }
     }
 
     override fun onDeleteTransaction(row: TransactionRowUi, option: SeriesDeleteOption) {

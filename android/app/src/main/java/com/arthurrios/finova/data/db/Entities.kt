@@ -206,6 +206,8 @@ data class BudgetAllocationEntity(
     val amount: Long,
     @ColumnInfo(name = "is_recurring") val isRecurring: Boolean = false,
     @ColumnInfo(name = "parent_allocation_id") val parentAllocationId: Long? = null,
+    /** How it repeats (version 14, iOS `repeat_rule`): `RepeatRule` text with an empty lane. Null on every older row. */
+    @ColumnInfo(name = "repeat_rule") val repeatRule: String? = null,
     /** A deleted month of a series, kept so the series does not recreate it. */
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false,
     /** The row's identity on every device (sync plan step 3c). Null only until the insert trigger fills it. */

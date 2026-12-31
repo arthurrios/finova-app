@@ -45,13 +45,15 @@ internal class SyncIdentity(private val db: FinovaDatabase) {
     suspend fun assignTransactions(ids: List<Long>, rows: List<Transaction>) =
         ids.zip(rows).forEach { (id, row) -> assignTransaction(id, row) }
 
-    /** A month of an allocation series gets (series, month). */
+    /** A month of an allocation series gets (series, month), or (repeat, month) with a rule. */
     suspend fun assignAllocations(ids: List<Long>, rows: List<AllocationRow>) {
         val dao = db.allocations()
         ids.zip(rows).forEach { (id, row) ->
-            val parentId = row.parentId ?: return@forEach
-            val parentUuid = dao.uuidOf(parentId) ?: return@forEach
-            val uuid = DeterministicIdentity.allocationInstance(parentUuid, row.month)
+            val group = row.repeat?.group
+            val uuid = if (group != null) DeterministicIdentity.allocationRepeat(group, row.month) else {
+                val parentUuid = dao.uuidOf(row.parentId ?: return@forEach) ?: return@forEach
+                DeterministicIdentity.allocationInstance(parentUuid, row.month)
+            }
             db.withTransaction {
                 SyncFieldClocks.dropTombstone(db.openHelper.writableDatabase, "budget_allocations", uuid, id)
                 dao.setUuid(id, uuid)

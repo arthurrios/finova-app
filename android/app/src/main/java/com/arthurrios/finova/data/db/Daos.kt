@@ -400,6 +400,25 @@ interface AllocationDao {
     @Query("UPDATE budget_allocations SET is_recurring = :recurring WHERE id = :id")
     suspend fun setRecurringRow(id: Long, recurring: Boolean)
 
+    /** Writes a row whose repeat changed (`AllocationRepeats`). */
+    suspend fun setRepeat(row: BudgetAllocationEntity, space: DataSpace) {
+        requireRows(listOf(row.id), space, delete = false)
+        setRepeatRow(row.id, row.amount, row.isRecurring, row.parentAllocationId, row.repeatRule)
+    }
+
+    @Query("UPDATE budget_allocations SET amount = :amount, is_recurring = :recurring, parent_allocation_id = :parent, repeat_rule = :rule WHERE id = :id")
+    suspend fun setRepeatRow(id: Long, amount: Long, recurring: Boolean, parent: Long?, rule: String?)
+
+    /** Rows that leave their repeat for good: a deleted row that still has a rule is never made again. */
+    suspend fun remove(ids: List<Long>, space: DataSpace) {
+        requireRows(ids, space, delete = true)
+        clearRuleRows(ids)
+        deleteRows(ids)
+    }
+
+    @Query("UPDATE budget_allocations SET repeat_rule = NULL WHERE id IN (:ids)")
+    suspend fun clearRuleRows(ids: List<Long>)
+
     /** A one-off is a tombstone too (sync plan step 3d); every rule reads `Allocations.live`. */
     suspend fun delete(ids: List<Long>, space: DataSpace) {
         requireRows(ids, space, delete = true)

@@ -1,6 +1,12 @@
 package com.arthurrios.finova.domain.wallet
 
 import com.arthurrios.finova.domain.allocation.AllocationEditScope
+import com.arthurrios.finova.domain.allocation.AllocationRepeatPlan
+import com.arthurrios.finova.domain.allocation.AllocationRepeatPreview
+import com.arthurrios.finova.domain.allocation.AllocationRepeatRequest
+import com.arthurrios.finova.domain.allocation.AllocationRepeats
+import com.arthurrios.finova.domain.allocation.AllocationRow
+import com.arthurrios.finova.domain.allocation.Allocations
 import com.arthurrios.finova.domain.budget.BudgetFollowsIncome
 import com.arthurrios.finova.domain.fx.FxCurrency
 import com.arthurrios.finova.domain.fx.FxMath
@@ -444,7 +450,7 @@ class WalletService(
         allocationRows(currency).groupBy { it.categoryKey }.mapValues { planOf(it.value) }
 
     private fun planOf(rows: List<CurrencyAllocationRow>) =
-        WalletAllocationPlan(rows.map { WalletAllocationPlan.Row(it.id, it.month, it.isRecurring, it.amount) })
+        WalletAllocationPlan(rows.map { WalletAllocationPlan.Row(it.id, it.month, it.isRecurring, it.amount, it.repeatRule) })
 
     /**
      * A new allocation: for [month] only, or repeating through [through] (null = always). Months that
@@ -465,11 +471,131 @@ class WalletService(
         scope: AllocationEditScope, through: YearMonth? = null,
     ) {
         if (amount <= 0) throw WalletException(WalletException.Reason.InvalidAmount)
-        changeAllocations(currency, categoryKey, source = month) { it.edit(amount, month, scope, through) }
+        changeAllocations(currency, categoryKey, source = month) { plan ->
+            val target = plan.repeatRow(month) ?: return@changeAllocations plan.edit(amount, month, scope, through)
+            val own = plan.ownRows()
+            val ids = Allocations.editTargets(own, target.id, scope, through)
+            val amounts = own.filter { it.id in ids }.associate { it.id to AllocationRepeats.withPerTime(it, amount, scope) }
+            plan.copy(rows = plan.rows.map { row -> amounts[row.id]?.let { row.copy(amount = it.amount, rule = it.repeatRule) } ?: row })
+        }
     }
 
     suspend fun deleteAllocation(currency: String, month: YearMonth, categoryKey: String, scope: AllocationEditScope) =
-        changeAllocations(currency, categoryKey, source = month, deletes = true) { it.delete(month, scope) }
+        changeAllocations(currency, categoryKey, source = month, deletes = true, keepsRule = scope == AllocationEditScope.ThisOnly) { plan ->
+            val target = plan.repeatRow(month) ?: return@changeAllocations plan.delete(month, scope)
+            val gone = Allocations.deletePlan(plan.ownRows(), target.id, scope)
+            plan.copy(rows = plan.rows.filter { it.id !in gone.tombstone && it.id !in gone.remove }.map { row -> gone.rules[row.id]?.let { row.copy(rule = it) } ?: row })
+        }
+
+    // ---- Repeats with a rule (AllocationRepeats) ----
+
+    /** The new repeat's row changes, and the plan without the "from here on" rows it takes over. */
+    private suspend fun repeatPlan(currency: String, request: AllocationRepeatRequest): Pair<AllocationRepeatPlan, WalletAllocationPlan> {
+        val key = request.category.key
+        val stored = store.currencyAllocations().filter { it.currency == currency && it.categoryKey == key }
+        val plan = planOf(stored.filter { !it.isDeleted })
+        val entries = currencyEntries(currency)
+        val series = if (request.editing == null) null else plan.series(request.month)
+        val from = maxOf(request.month, YearMonth.from(today()))
+        val through = request.pattern.until?.let(YearMonth::from)
+        val horizon = from.plusMonths(SeriesMonths.HORIZON_MONTHS)
+        val rest = if (request.overwrite && (through == null || through >= from)) plan.withoutRepeating(from, through, series) else plan
+        // A month of a "from here on" plan has no row of its own: one with id 0 stands for it.
+        val virtual = generateSequence(from) { it.plusMonths(1) }.takeWhile { it <= horizon }
+            .filter { month -> plan.rows.none { it.month == month && !it.isRecurring } && plan.repeating(month) > 0 }
+        val own = (plan.ownRows() + stored.filter { it.isDeleted && it.repeatRule != null }.map {
+            AllocationRow(it.id, it.month, request.category, it.amount, isDeleted = true, repeatRule = it.repeatRule)
+        }).map { it.copy(category = request.category) }
+        val target = if (request.editing == null) null else plan.repeatRow(request.month)?.id
+        val made = AllocationRepeats(today(), newUuid).set(
+            request.copy(editing = target),
+            // A month deleted from the changing series (amount 0) stays without an allocation.
+            own.filterNot { it.amount == 0L && !it.isDeleted } + virtual.map { AllocationRow(VIRTUAL - monthIndex(it), it, request.category, plan.repeating(it)) },
+        ) { month -> WalletMath.usage(entries, month)[key] ?: 0 }
+        val deletedMonths = if (series == null) emptySet() else own.filter { it.amount == 0L && !it.isDeleted && series.covers(it.month) }.map { it.month }.toSet()
+        // The stand-ins are not stored: a changed one is a new row, an erased one is gone with its plan.
+        val inserts = made.inserts + made.updates.filter { it.id <= VIRTUAL }.map { it.copy(id = 0) }
+        fun kept(row: AllocationRow) = row.month !in deletedMonths && (row.month >= from || (request.editing == null && plan.amount(row.month) == 0L))
+        // The changing plan ends with its repeat: its own months after that go too.
+        val tail = if (series == null || through == null) emptyList() else own.filter { !it.isDeleted && it.month > through && it.month >= from && series.covers(it.month) }
+        val erased = if (series == null || through == null) emptyList() else generateSequence(maxOf(through.plusMonths(1), from)) { it.plusMonths(1) }
+            .takeWhile { it <= horizon }.filter { series.covers(it) && plan.amount(it) > 0 }.toList()
+        val zeros = own.filter { it.amount == 0L && !it.isDeleted && it.month >= from && (through == null || it.month <= through) && request.overwrite }.map { it.id }
+        return made.copy(
+            inserts = inserts.filter(::kept),
+            updates = made.updates.filter { it.id > VIRTUAL },
+            removeIds = made.removeIds.filter { it > VIRTUAL }.toSet() + zeros + tail.map { it.id },
+            preview = made.preview.copy(erased = (made.preview.erased + erased).distinct().sorted()),
+        ) to rest
+    }
+
+    private fun monthIndex(month: YearMonth) = month.year * 12L + month.monthValue
+
+    /** What saving [request] would replace or erase. Writes nothing. */
+    suspend fun previewRepeat(currency: String, request: AllocationRepeatRequest): AllocationRepeatPreview =
+        repeatPlan(currency, request).first.preview
+
+    /** Saves a new repeat, or a changed one, in a wallet's currency. The main account's rules. */
+    suspend fun saveRepeat(currency: String, request: AllocationRepeatRequest) {
+        if (request.perTime <= 0) throw WalletException(WalletException.Reason.InvalidAmount)
+        val key = request.category.key
+        if (request.editing == null && AllocationRepeats.isPlain(request.pattern)) {
+            if (!request.overwrite) return createAllocation(currency, request.month, key, request.perTime, repeating = true)
+            return changeAllocations(currency, key) { plan ->
+                val ended = AllocationRepeats(today()).clearLater(request.month, plan.ownRows()).updates.associate { it.id to it.repeatRule }
+                val rows = plan.rows.map { if (it.id in ended) it.copy(rule = ended[it.id]) else it }
+                plan.copy(rows = rows).createRepeating(request.perTime, request.month, null, overwrite = true)
+            }
+        }
+        store.deleteAct {
+            store.inTransaction {
+                val (made, rest) = repeatPlan(currency, request)
+                val stored = store.currencyAllocations().filter { it.currency == currency && it.categoryKey == key }.associateBy { it.id }
+                val steps = rest.rows.filter { it.isRecurring }
+                for (row in stored.values) if (row.isRecurring && !row.isDeleted) {
+                    val now = steps.firstOrNull { it.id == row.id }
+                    if (now == null) store.updateCurrencyAllocation(row.copy(isDeleted = true))
+                    else if (now.amount != row.amount) store.updateCurrencyAllocation(row.copy(amount = now.amount))
+                }
+                for (id in made.removeIds) store.updateCurrencyAllocation(stored.getValue(id).copy(isDeleted = true, repeatRule = null))
+                for (id in made.tombstoneIds) store.updateCurrencyAllocation(stored.getValue(id).copy(isDeleted = true))
+                for (row in made.updates) {
+                    val old = stored.getValue(row.id)
+                    if (old.amount != row.amount || old.repeatRule != row.repeatRule) store.updateCurrencyAllocation(old.copy(amount = row.amount, repeatRule = row.repeatRule))
+                }
+                for (row in steps) if (row.id == 0L) store.insertCurrencyAllocation(
+                    CurrencyAllocationRow(uuid = newUuid(), currency = currency, month = row.month, categoryKey = key, amount = row.amount, isRecurring = true),
+                )
+                for (row in made.inserts) insertRepeat(currency, key, row)
+            }
+        }
+        changed()
+    }
+
+    private suspend fun insertRepeat(currency: String, categoryKey: String, row: AllocationRow) = store.insertCurrencyAllocation(
+        CurrencyAllocationRow(
+            uuid = row.repeat?.let { com.arthurrios.finova.domain.importer.DeterministicIdentity.allocationRepeat(it.group, row.month) } ?: newUuid(),
+            currency = currency, month = row.month, categoryKey = categoryKey, amount = row.amount, isRecurring = false, repeatRule = row.repeatRule,
+        ),
+    )
+
+    /** Makes the months a repeat with a rule gained since the last run. Returns how many. */
+    suspend fun topUpAllocations(): Int {
+        var count = 0
+        store.inTransaction {
+            for ((slot, rows) in store.currencyAllocations().groupBy { it.currency to it.categoryKey }) {
+                val plan = planOf(rows.filter { !it.isDeleted })
+                val category = TransactionCategory.fromKey(slot.second)
+                val own = rows.filter { !it.isRecurring }.map { AllocationRow(it.id, it.month, category, it.amount, isDeleted = it.isDeleted, repeatRule = it.repeatRule) }
+                for (row in AllocationRepeats(today()).topUp(own)) if (plan.amount(row.month) == 0L) {
+                    insertRepeat(slot.first, slot.second, row)
+                    count++
+                }
+            }
+        }
+        if (count > 0) changed()
+        return count
+    }
 
     /**
      * Applies a change of one category's rows and writes only what differs, all or nothing. Changing
@@ -478,6 +604,8 @@ class WalletService(
      */
     private suspend fun changeAllocations(
         currency: String, categoryKey: String, source: YearMonth? = null, deletes: Boolean = false,
+        /** One deleted month of a repeat keeps its rule, so it is not made again. */
+        keepsRule: Boolean = false,
         change: (WalletAllocationPlan) -> WalletAllocationPlan,
     ) {
         store.deleteAct {
@@ -492,8 +620,8 @@ class WalletService(
                 val kept = after.associateBy { it.id }
                 for (row in before) {
                     val now = kept[row.id]
-                    if (now == null) store.updateCurrencyAllocation(row.copy(isDeleted = true))
-                    else if (now.amount != row.amount) store.updateCurrencyAllocation(row.copy(amount = now.amount))
+                    if (now == null) store.updateCurrencyAllocation(row.copy(isDeleted = true, repeatRule = row.repeatRule.takeIf { keepsRule }))
+                    else if (now.amount != row.amount || now.rule != row.repeatRule) store.updateCurrencyAllocation(row.copy(amount = now.amount, repeatRule = now.rule))
                 }
                 for (row in after) if (row.id == 0L) {
                     store.insertCurrencyAllocation(
@@ -1095,6 +1223,9 @@ object SplitRows {
         }
     }
 }
+
+/** Ids at or below this stand for months a "from here on" plan covers without a row. */
+private const val VIRTUAL = -1_000_000L
 
 /** Written with a part's transfer: the income it belongs to. */
 data class SplitLink(val incomeId: Long, val sourceMinor: Long, val title: String)

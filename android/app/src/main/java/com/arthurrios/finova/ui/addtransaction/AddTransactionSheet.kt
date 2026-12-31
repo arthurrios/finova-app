@@ -1,7 +1,11 @@
 package com.arthurrios.finova.ui.addtransaction
 
+import com.arthurrios.finova.domain.allocation.AllocationDrafts
+import com.arthurrios.finova.domain.allocation.AllocationRepeatPreview
+import com.arthurrios.finova.domain.allocation.AllocationRepeatRequest
 import com.arthurrios.finova.domain.coachmarks.CoachMarkEvent
 import com.arthurrios.finova.domain.coachmarks.CoachMarkTarget
+import com.arthurrios.finova.ui.budget.AllocationOverrideDialog
 import com.arthurrios.finova.ui.coachmarks.LocalCoachMarks
 import com.arthurrios.finova.ui.coachmarks.CoachMarkSheet
 import com.arthurrios.finova.ui.coachmarks.coachMarkFill
@@ -28,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Repeat
@@ -46,6 +51,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -67,6 +74,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -104,6 +112,7 @@ import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaType
 import com.arthurrios.finova.ui.theme.Spacing
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -125,6 +134,8 @@ data class AddTransactionRequest(
     val repeat: RepeatPattern? = null,
     /** First rows of other series that become part of this repeat. */
     val joining: Set<Long> = emptySet(),
+    /** "Also create an allocation": saved after the new repeating or installment expense. */
+    val allocation: AllocationRepeatRequest? = null,
 )
 
 // Display only, in the user's own order (en_US 12/20/2026, pt_BR 20/12/2026).
@@ -152,6 +163,10 @@ fun AddTransactionSheet(
     allowForeignAndCards: Boolean = true,
     /** Editing a repeat: other series that look like the same money on another day. */
     joinable: List<JoinableSeries> = emptyList(),
+    /** Can this category get an allocation in this month? Null hides "Also create an allocation". */
+    canAllocate: ((TransactionCategory, YearMonth) -> Boolean)? = null,
+    /** The category's later allocations a new one would change. */
+    previewAllocation: suspend (AllocationRepeatRequest) -> AllocationRepeatPreview = { AllocationRepeatPreview() },
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val focusManager = LocalFocusManager.current
@@ -258,6 +273,18 @@ fun AddTransactionSheet(
     val splitInvalid = splitAvailable && splitParts.isNotEmpty() && splitRest < 0
 
     val installmentCount = installments.toIntOrNull() ?: 0
+    // "Also create an allocation": only while the category has none in its first month.
+    var alsoAllocate by rememberSaveable { mutableStateOf(false) }
+    var confirmingAllocation by remember { mutableStateOf<Pair<AddTransactionRequest, AllocationRepeatPreview>?>(null) }
+    val allocation = category?.takeIf { editing == null && isExpense && canAllocate != null }?.let {
+        when (mode) {
+            AddMode.Normal -> null
+            AddMode.Recurring -> AllocationDrafts.repeating(it, amount, shownRepeat, repeatDate, LocalDate.now())
+            AddMode.Installments -> if (installmentCount < 2) null else AllocationDrafts.installments(it, amount, installmentCount, repeatDate, LocalDate.now())
+        }
+    }
+    val allocationAvailable = allocation != null && canAllocate?.invoke(allocation.category, allocation.month) == true
+    LaunchedEffect(allocationAvailable) { if (!allocationAvailable) alsoAllocate = false }
     val titleError = showErrors && title.isBlank()
     val categoryError = showErrors && category == null
     val amountError = showErrors && amount <= 0
@@ -496,6 +523,10 @@ fun AddTransactionSheet(
                 )
             }
 
+            AnimatedVisibility(visible = allocationAvailable) {
+                AllocationSwitchRow(alsoAllocate) { alsoAllocate = it }
+            }
+
             Spacer(Modifier.height(Spacing.S3))
             HorizontalDivider(color = FinovaColors.Gray300)
             Spacer(Modifier.height(Spacing.S3))
@@ -545,7 +576,7 @@ fun AddTransactionSheet(
                             return@FinovaButton
                         }
                     } else null
-                    onSave(
+                    val request =
                         AddTransactionRequest(
                             draft = TransactionDraft(
                                 title.trim(), category!!, chosenType, result?.amount ?: amount, date!!, rule,
@@ -561,8 +592,14 @@ fun AddTransactionSheet(
                             splitEdited = splitEdited,
                             repeat = pickedRepeat.takeIf { repeatAvailable },
                             joining = joining.takeIf { repeatAvailable && pickedRepeat != null }.orEmpty(),
+                            allocation = allocation.takeIf { alsoAllocate && allocationAvailable },
                         )
-                    )
+                    if (request.allocation == null) onSave(request)
+                    // The new allocation takes the place of later ones: the user sees which before anything is saved.
+                    else if (confirmingAllocation == null) scope.launch {
+                        val preview = previewAllocation(request.allocation)
+                        if (preview.isEmpty) onSave(request) else confirmingAllocation = request to preview
+                    }
                 },
                 modifier = Modifier.coachMarkTarget(CoachMarkTarget.TransactionSave),
             )
@@ -602,6 +639,15 @@ fun AddTransactionSheet(
                 showRepeat = false
             },
             onDismiss = { showRepeat = false },
+        )
+    }
+
+    confirmingAllocation?.let { (request, preview) ->
+        AllocationOverrideDialog(
+            preview,
+            onReplace = { onSave(request) },
+            onKeep = { onSave(request.copy(allocation = request.allocation?.copy(overwrite = false))) },
+            onDismiss = { confirmingAllocation = null },
         )
     }
 
@@ -837,7 +883,7 @@ private fun PaymentMethodSection(
 
 /** "Every month · day 15 ›": how a recurring transaction repeats. */
 @Composable
-private fun RepeatRow(summary: String, onClick: () -> Unit) {
+internal fun RepeatRow(summary: String, onClick: () -> Unit) {
     val title = stringResource(R.string.repeat_title)
     Row(
         Modifier
@@ -855,6 +901,25 @@ private fun RepeatRow(summary: String, onClick: () -> Unit) {
         Icon(Icons.Outlined.Repeat, null, tint = FinovaColors.Gray700, modifier = Modifier.size(18.dp))
         Text(summary, style = FinovaType.TextSM, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
         Icon(painterResource(R.drawable.ic_chevron_right), null, tint = FinovaColors.Gray500, modifier = Modifier.size(12.dp))
+    }
+}
+
+/** "Also create an allocation", off until the user turns it on. */
+@Composable
+private fun AllocationSwitchRow(on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = Spacing.InputHeight)
+            .toggleable(value = on, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.S3),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.alloc_also_create), style = FinovaType.TextSM, color = FinovaColors.Gray700)
+            Text(stringResource(R.string.alloc_also_create_note), style = FinovaType.TextXS, color = FinovaColors.Gray500)
+        }
+        Switch(checked = on, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = FinovaColors.MainMagenta))
     }
 }
 

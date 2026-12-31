@@ -400,7 +400,8 @@ object GroupActivityNotifier {
             if (isGenerated(key.table, key.id, row, kind, changedIds)) continue
             // The months of a repeating budget line changed "from here on" (their first row not in
             // the run): one thing, like a transaction series.
-            val allocParent = if (key.table in ALLOCATION_TABLES) text(row.values["parent_allocation_uuid"]) else null
+            val allocParent = if (key.table in ALLOCATION_TABLES) text(row.values["parent_allocation_uuid"])
+                ?: allocationRule(row)?.group ?: before?.let(::allocationRule)?.group else null
             if (allocParent != null && allocParent != key.id) {
                 val slot = "$maker|${key.table}|$allocParent"
                 if (slot !in allocSlot) { allocSlot[slot] = items.size; items += null }
@@ -638,6 +639,8 @@ object GroupActivityNotifier {
         }
     }
 
+    private fun allocationRule(row: SyncRowState) = com.arthurrios.finova.domain.series.RepeatRule.parse(text(row.values["repeat_rule"]))
+
     /** Rows the app makes by itself from another row. Their maker did not do anything new. */
     private fun isGenerated(table: String, id: String, row: SyncRowState, kind: Kind, changedIds: Map<String, Set<String>>): Boolean =
         when (table) {
@@ -646,9 +649,14 @@ object GroupActivityNotifier {
                 val parent = text(row.values["parent_transaction_uuid"])
                 parent != null && (kind == Kind.ADDED || changedIds["transactions"]?.contains(parent) == true)
             }
-            "budget_allocations" -> {
+            "budget_allocations", "currency_budget_allocations" -> {
                 val parent = text(row.values["parent_allocation_uuid"])
-                parent != null && (kind == Kind.ADDED || changedIds["budget_allocations"]?.contains(parent) == true)
+                val rule = allocationRule(row)
+                // A repeat with a rule: its later months are news only with its first one.
+                if (rule != null) kind == Kind.ADDED && changedIds[table]?.contains(
+                    com.arthurrios.finova.domain.importer.DeterministicIdentity.allocationRepeat(rule.group, java.time.YearMonth.from(rule.from)),
+                ) != true
+                else parent != null && (kind == Kind.ADDED || changedIds[table]?.contains(parent) == true)
             }
             // Made and removed per month with the card; only a change to one (paid, dates) is news.
             "credit_card_statements" -> kind != Kind.EDITED

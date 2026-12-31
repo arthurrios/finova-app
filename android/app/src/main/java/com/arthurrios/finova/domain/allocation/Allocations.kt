@@ -5,6 +5,7 @@ import com.arthurrios.finova.domain.model.CreditCardStatement
 import com.arthurrios.finova.domain.model.Transaction
 import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.model.TransactionType
+import com.arthurrios.finova.domain.series.RepeatRule
 import com.arthurrios.finova.domain.time.SeriesMonths
 import java.time.YearMonth
 
@@ -23,7 +24,12 @@ data class AllocationRow(
     val isDeleted: Boolean = false,
     /** Identity on every device; carried so an edit never clears it. */
     val uuid: String? = null,
+    /** How it repeats (`RepeatRule` text, see [AllocationRepeats]). Null: one month, or the plain monthly series. */
+    val repeatRule: String? = null,
 ) {
+    /** The rule, or null when there is none or this version can not read it. */
+    val repeat: RepeatRule? by lazy(LazyThreadSafetyMode.PUBLICATION) { RepeatRule.parse(repeatRule) }
+
     val seriesId: Long get() = parentId ?: id
 }
 
@@ -38,6 +44,8 @@ data class BudgetAllocation(
     val isRecurring: Boolean,
     val parentId: Long?,
     val used: Long,
+    /** Set when it repeats with a rule. */
+    val repeat: RepeatRule? = null,
 ) {
     val remaining: Long get() = allocated - used
     val usagePercentage: Double get() = if (allocated <= 0) 0.0 else used.toDouble() / allocated * 100
@@ -47,7 +55,7 @@ data class BudgetAllocation(
             usagePercentage >= 80 -> AllocationStatus.NearLimit
             else -> AllocationStatus.UnderBudget
         }
-    val isPartOfSeries: Boolean get() = isRecurring || parentId != null
+    val isPartOfSeries: Boolean get() = isRecurring || parentId != null || repeat != null
 }
 
 /** The part of the budget no allocation covers (UnallocatedBudgetSummary). */
@@ -81,7 +89,7 @@ object Allocations {
     fun withUsage(allocations: List<AllocationRow>, rows: List<Transaction>, month: YearMonth): List<BudgetAllocation> {
         val used = usage(rows, month)
         return live(allocations).filter { it.month == month }.map {
-            BudgetAllocation(it.id, it.month, it.category, it.amount, it.isRecurring, it.parentId, used[it.category] ?: 0)
+            BudgetAllocation(it.id, it.month, it.category, it.amount, it.isRecurring, it.parentId, used[it.category] ?: 0, it.repeat)
         }
     }
 
@@ -252,13 +260,21 @@ object Allocations {
     /** Parents whose series may need months: repeating, or owning at least one month. */
     fun seriesParents(allocations: List<AllocationRow>): List<AllocationRow> {
         val live = live(allocations)
-        return live.filter { candidate -> candidate.parentId == null && (candidate.isRecurring || live.any { it.parentId == candidate.id }) }
+        return live.filter { candidate -> candidate.parentId == null && candidate.repeatRule == null && (candidate.isRecurring || live.any { it.parentId == candidate.id }) }
     }
 
     /** The ids an edit reaches. Deleted months are never edited. */
     fun editTargets(allocations: List<AllocationRow>, id: Long, scope: AllocationEditScope, through: YearMonth? = null): Set<Long> {
         val live = live(allocations)
         val target = live.firstOrNull { it.id == id } ?: return emptySet()
+        if (target.repeat != null) return AllocationRepeats.members(target, live).filter {
+            when (scope) {
+                AllocationEditScope.ThisOnly -> it.id == id
+                AllocationEditScope.ThisAndLater -> it.month >= target.month
+                AllocationEditScope.Through -> it.month >= target.month && (through == null || it.month <= through)
+                AllocationEditScope.All -> true
+            }
+        }.map { it.id }.toSet()
         val keys = seriesKeys(target, live)
         return when (scope) {
             AllocationEditScope.ThisOnly -> setOf(id)
@@ -276,6 +292,7 @@ object Allocations {
     fun laterSeriesMonths(allocations: List<AllocationRow>, id: Long): List<YearMonth> {
         val live = live(allocations)
         val target = live.firstOrNull { it.id == id } ?: return emptyList()
+        if (target.repeat != null) return AllocationRepeats.members(target, live).map { it.month }.filter { it >= target.month }.distinct().sorted()
         val keys = seriesKeys(target, live)
         return live.filter { isMember(it, keys) && it.month >= target.month }.map { it.month }.distinct().sorted()
     }
@@ -283,7 +300,7 @@ object Allocations {
     fun isPartOfSeries(allocations: List<AllocationRow>, id: Long): Boolean {
         val live = live(allocations)
         val target = live.firstOrNull { it.id == id } ?: return false
-        return target.isRecurring || target.parentId != null || live.any { it.parentId == id }
+        return target.isRecurring || target.parentId != null || target.repeat != null || live.any { it.parentId == id }
     }
 
     /**
@@ -294,7 +311,10 @@ object Allocations {
         live(allocations).filter { it.category == category && it.month > month && (endMonth == null || it.month <= endMonth) }
             .sortedBy { it.month }
 
-    data class DeletePlan(val remove: Set<Long>, val tombstone: Set<Long>, val stopRepeating: Long?)
+    data class DeletePlan(val remove: Set<Long>, val tombstone: Set<Long>, val stopRepeating: Long?,
+        /** New `repeat_rule` text of rows that stay. */
+        val rules: Map<Long, String> = emptyMap(),
+    )
 
     /**
      * Deleting: a month of a series is tombstoned so it is not recreated; a one-off is removed.
@@ -304,6 +324,14 @@ object Allocations {
     fun deletePlan(allocations: List<AllocationRow>, id: Long, scope: AllocationEditScope): DeletePlan {
         val live = live(allocations)
         val target = live.firstOrNull { it.id == id } ?: return DeletePlan(emptySet(), emptySet(), null)
+        if (target.repeat != null) {
+            // One deleted month keeps its rule, so it is not made again. "This and later" ends the rule,
+            // and rows deleted that way (or with "all") lose it: a longer repeat may use their months again.
+            val gone = editTargets(live, id, if (scope == AllocationEditScope.Through) AllocationEditScope.All else scope)
+            val left = if (scope != AllocationEditScope.ThisAndLater) emptyList() else AllocationRepeats.members(target, live).filter { it.id !in gone }
+            val once = scope == AllocationEditScope.ThisOnly
+            return DeletePlan(if (once) emptySet() else gone, if (once) gone else emptySet(), null, left.associate { it.id to AllocationRepeats.ended(it.repeat!!, target.month).text })
+        }
         val keys = seriesKeys(target, live)
         val inSeries = target.isRecurring || target.parentId != null || live.any { it.parentId == target.id }
         return when (scope) {

@@ -441,7 +441,6 @@
     <string name="alloc_edit_title">Edit Allocation</string>
     <string name="alloc_category_placeholder">Select Category</string>
     <string name="alloc_options">Options</string>
-    <string name="alloc_repeat">Repeat Monthly</string>
     <string name="alloc_repeat_for">Repeat for</string>
     <string name="alloc_always">Always</string>
     <string name="alloc_months">%1$d months</string>
@@ -455,9 +454,6 @@
     <string name="alloc_error_amount_message">Please enter a valid amount greater than zero.</string>
     <string name="alloc_exists_title">Allocation Already Exists</string>
     <string name="alloc_exists_message">An allocation for %1$s already exists for this month.</string>
-    <string name="alloc_conflict_title">Future Allocation Exists</string>
-    <string name="alloc_conflict_message">A recurring allocation for %1$s would conflict with existing allocations in: %2$s.</string>
-    <string name="alloc_conflict_overwrite">Overwrite Future Allocations</string>
     <string name="alloc_conflict_keep">Keep Existing, Fill Gaps</string>
     <string name="alloc_conflict_this_month">Create for This Month Only</string>
     <string name="alloc_edit_scope_title">Edit Recurring Allocation</string>
@@ -1811,4 +1807,14 @@
     <string name="repeat_done">Done</string>
     <string name="repeat_every_less">One less</string>
     <string name="repeat_every_more">One more</string>
+    <string name="alloc_repeat_total">%1$s in %2$s (%3$d times)</string>
+    <string name="alloc_repeat_start">First date</string>
+    <string name="alloc_override_title">Change future months?</string>
+    <string name="alloc_override_replaced">New value: %1$s</string>
+    <string name="alloc_override_erased">Erased: %1$s</string>
+    <string name="alloc_override_transactions">Set to that month\'s transactions: %1$s</string>
+    <string name="alloc_override_replace">Replace</string>
+    <string name="alloc_also_create">Also create an allocation</string>
+    <string name="alloc_also_create_note">Same amount and same repeat</string>
+    <string name="alloc_unplanned_row">No allocation · %1$s</string>
 </resources>

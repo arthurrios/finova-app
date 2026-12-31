@@ -261,6 +261,9 @@ object DeterministicIdentity {
     fun allocationInstance(parentUuid: String, month: java.time.YearMonth): String =
         v5("allocinstance|$parentUuid|${monthKey(month)}")
 
+    /** One allocation month per (repeat, month). See `AllocationRepeats`. */
+    fun allocationRepeat(group: String, month: java.time.YearMonth): String = v5("allocrepeat|$group|${monthKey(month)}")
+
     /** One statement per (card, closing month). */
     fun statement(cardUuid: String, closingMonth: java.time.YearMonth): String =
         v5("statement|$cardUuid|${monthKey(closingMonth)}")

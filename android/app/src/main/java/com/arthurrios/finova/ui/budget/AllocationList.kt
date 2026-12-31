@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.arthurrios.finova.R
+import com.arthurrios.finova.domain.allocation.AllocationDraft
 import com.arthurrios.finova.domain.allocation.BudgetAllocation
 import com.arthurrios.finova.domain.allocation.UnallocatedSpending
 import com.arthurrios.finova.domain.model.TransactionCategory
@@ -68,6 +69,46 @@ fun OffPlanRowView(spending: UnallocatedSpending, currencyCode: String, valuesHi
     )
 }
 
+/** An expense without an allocation. A tap opens a new one with the same amount and repeat. */
+@Composable
+fun UnplannedRowView(draft: AllocationDraft, currencyCode: String, valuesHidden: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = stringResource(R.string.alloc_create), onClick = onClick)
+            .padding(horizontal = Spacing.S5, vertical = Spacing.S4),
+    ) {
+        CategoryIcon(draft.category, FinovaColors.Gray500)
+        Spacer(Modifier.width(Spacing.S5))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(draft.title, style = FinovaType.TextSMBold, color = FinovaColors.Gray700, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                stringResource(R.string.alloc_unplanned_row, draft.category.displayName()),
+                style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(Spacing.S2))
+        Text(Money.compactMasked(draft.perTime, currencyCode, valuesHidden), style = FinovaType.TextSM, color = FinovaColors.Gray600)
+        Spacer(Modifier.width(Spacing.S2))
+        Icon(painterResource(R.drawable.ic_plus), contentDescription = null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun CategoryIcon(category: TransactionCategory, tint: Color) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(Spacing.S8)
+            .clip(RoundedCornerShape(CornerRadius.Medium))
+            .background(FinovaColors.Gray200)
+            .border(1.dp, FinovaColors.Gray300, RoundedCornerShape(CornerRadius.Medium)),
+    ) {
+        Icon(painterResource(category.icon(TransactionType.Expense)), contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+    }
+}
+
 @Composable
 private fun CategoryRow(
     category: TransactionCategory,
@@ -85,16 +126,7 @@ private fun CategoryRow(
             .clickable(onClick = onClick)
             .padding(horizontal = Spacing.S5, vertical = Spacing.S4),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(Spacing.S8)
-                .clip(RoundedCornerShape(CornerRadius.Medium))
-                .background(FinovaColors.Gray200)
-                .border(1.dp, FinovaColors.Gray300, RoundedCornerShape(CornerRadius.Medium)),
-        ) {
-            Icon(painterResource(category.icon(TransactionType.Expense)), contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
-        }
+        CategoryIcon(category, iconTint)
         Spacer(Modifier.width(Spacing.S5))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(category.displayName(), style = FinovaType.TextSMBold, color = FinovaColors.Gray700, maxLines = 1, overflow = TextOverflow.Ellipsis)

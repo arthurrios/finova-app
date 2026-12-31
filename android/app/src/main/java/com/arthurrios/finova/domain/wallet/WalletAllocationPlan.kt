@@ -1,6 +1,9 @@
 package com.arthurrios.finova.domain.wallet
 
 import com.arthurrios.finova.domain.allocation.AllocationEditScope
+import com.arthurrios.finova.domain.allocation.AllocationRow
+import com.arthurrios.finova.domain.allocation.Allocations
+import com.arthurrios.finova.domain.model.TransactionCategory
 import java.time.YearMonth
 
 /**
@@ -16,7 +19,7 @@ import java.time.YearMonth
  * Immutable: every change returns the new plan. A row with id 0 is new.
  */
 data class WalletAllocationPlan(val rows: List<Row>) {
-    data class Row(val id: Long, val month: YearMonth, val isRecurring: Boolean, val amount: Long)
+    data class Row(val id: Long, val month: YearMonth, val isRecurring: Boolean, val amount: Long, val rule: String? = null)
 
     /** The series that covers a month. [end] is the first month it no longer covers (null = no end). */
     data class Series(val start: YearMonth, val end: YearMonth?) {
@@ -45,8 +48,21 @@ data class WalletAllocationPlan(val rows: List<Row>) {
         return if (end == start.plusMonths(1)) null else Series(start, end)
     }
 
+    /** The month's own row as a main-account one, when a repeat with a rule made it. */
+    fun repeatRow(month: YearMonth): AllocationRow? =
+        winner(rows.filter { it.month == month && !it.isRecurring })?.let(::ownRow)?.takeIf { it.repeat != null }
+
+    /** The rows for one month only, as `AllocationRepeats` reads them. */
+    fun ownRows(): List<AllocationRow> = rows.filter { !it.isRecurring }.map(::ownRow)
+
+    private fun ownRow(row: Row) = AllocationRow(row.id, row.month, TransactionCategory.Miscellaneous, row.amount, repeatRule = row.rule)
+
+    /** Is the month part of a repeat, of either kind? */
+    fun repeats(month: YearMonth): Boolean = series(month) != null || repeatRow(month) != null
+
     /** The series' months with an allocation from [month] on, at most [limit] months ahead. */
     fun seriesMonths(month: YearMonth, limit: Long): List<YearMonth> {
+        repeatRow(month)?.let { return Allocations.laterSeriesMonths(ownRows(), it.id) }
         val series = series(month) ?: return emptyList()
         return (0..limit).map(month::plusMonths).filter { series.covers(it) && amount(it) > 0 }
     }
@@ -106,6 +122,21 @@ data class WalletAllocationPlan(val rows: List<Row>) {
             }
             AllocationEditScope.All, AllocationEditScope.Through -> without { series.covers(it.month) }
         }
+    }
+
+    /**
+     * Takes the repeating plan off [from] through [through], for a repeat with a rule (its rows are for
+     * their own month only). The months after an end get back what they had, unless the plan is [own]:
+     * the series whose repeat changes, which ends here.
+     */
+    fun withoutRepeating(from: YearMonth, through: YearMonth?, own: Series?): WalletAllocationPlan {
+        fun dropped(m: YearMonth) = m >= from && (through == null || m <= through || own?.covers(m) == true)
+        var plan = without { it.isRecurring && dropped(it.month) }
+        if (plan.repeating(from) > 0) plan = plan.put(0, from, true)
+        if (through == null) return plan
+        val after = through.plusMonths(1)
+        val wanted = if (own?.covers(after) == true) 0 else repeating(after)
+        return if (plan.repeating(after) == wanted) plan else plan.put(wanted, after, true)
     }
 
     // ---- Helpers -------------------------------------------------------------------------------

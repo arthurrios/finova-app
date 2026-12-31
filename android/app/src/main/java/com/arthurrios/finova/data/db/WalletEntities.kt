@@ -110,6 +110,8 @@ data class CurrencyBudgetAllocationEntity(
     val amount: Long,
     @ColumnInfo(name = "is_recurring") val isRecurring: Boolean,
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean,
+    /** How it repeats (version 14, iOS `repeat_rule`): `RepeatRule` text with an empty lane. */
+    @ColumnInfo(name = "repeat_rule") val repeatRule: String? = null,
     /** Family groups (2.0): null = personal, else the group this row belongs to (iOS `shared_group_id`). */
     @ColumnInfo(name = "shared_group_id") val sharedGroupId: String? = null,
     /** Who made the row (iOS `created_by_uid`). Travels in a group space only (`GroupChangeGuard`). */

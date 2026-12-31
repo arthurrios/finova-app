@@ -359,7 +359,10 @@ fun FinovaNavHost(
             val notificationPrefs by appContext.appContainer.notificationSettings.preferences.collectAsStateWithLifecycle()
             // Asks here, on every return: the only place an automatic guide can begin.
             // Wallet repeats are written a year ahead; this tops them up, like the main ledger's pass.
-            androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { appContext.appContainer.wallets.topUpSeries() } }
+            androidx.compose.runtime.LaunchedEffect(Unit) { 
+                runCatching { appContext.appContainer.wallets.topUpSeries() }
+                runCatching { appContext.appContainer.wallets.topUpAllocations() }
+            }
             androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
                 coachMarks.dashboardDidAppear()
                 onPauseOrDispose { }
@@ -850,6 +853,9 @@ fun FinovaNavHost(
                 key = dashboardKey(appContext.appContainer.spaceNow().groupId),
             )
             val dashboardState by dashboard.state.collectAsStateWithLifecycle()
+            val budgetLock = com.arthurrios.finova.ui.groups.rememberGroupLock(
+                com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS),
+            )
             com.arthurrios.finova.ui.addtransaction.AddTransactionSheet(
                 currencyCode = dashboardState.currencyCode,
                 defaultRule = dashboardState.defaultBusinessDayRule,
@@ -864,6 +870,11 @@ fun FinovaNavHost(
                     addOverTab = false
                     navController.navigate(Routes.cardForm())
                 },
+                canAllocate = { category, month ->
+                    budgetLock == null &&
+                        com.arthurrios.finova.domain.allocation.AllocationDrafts.isFree(dashboardState.allocationRows, category, month)
+                },
+                previewAllocation = dashboard::previewRepeat,
             )
         }
     }

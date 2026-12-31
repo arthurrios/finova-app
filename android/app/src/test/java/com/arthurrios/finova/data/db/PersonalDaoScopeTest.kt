@@ -46,7 +46,7 @@ class PersonalDaoScopeTest {
     @Suppress("UNCHECKED_CAST")
     private val entities: List<Map<String, Any?>> by lazy {
         val dir = listOf("schemas", "app/schemas").map { File(it, "com.arthurrios.finova.data.db.FinovaDatabase") }.first { it.exists() }
-        val json = SyncJson.parse(File(dir, "13.json").readText()) as Map<String, Any?>
+        val json = SyncJson.parse(File(dir, "14.json").readText()) as Map<String, Any?>
         (json["database"] as Map<String, Any?>)["entities"] as List<Map<String, Any?>>
     }
 

@@ -6,6 +6,8 @@ import com.arthurrios.finova.data.UserSettingsStore
 import com.arthurrios.finova.data.repo.AllocationRepository
 import com.arthurrios.finova.data.repo.FinanceRepository
 import com.arthurrios.finova.domain.allocation.AllocationEditScope
+import com.arthurrios.finova.domain.allocation.AllocationRepeatPreview
+import com.arthurrios.finova.domain.allocation.AllocationRepeatRequest
 import com.arthurrios.finova.domain.allocation.AllocationRow
 import com.arthurrios.finova.domain.allocation.AllocationStatus
 import com.arthurrios.finova.domain.allocation.Allocations
@@ -140,6 +142,13 @@ class AllocationDetailsViewModel(
     override fun editAllocation(id: Long, amount: Long, scope: AllocationEditScope, through: YearMonth?) {
         wallet?.let { w -> viewModelScope.launch { runCatching { w.edit(amount, scope, through) } }; return }
         viewModelScope.launch { allocations.edit(id, amount, scope, through) }
+    }
+
+    override suspend fun previewRepeat(request: AllocationRepeatRequest): AllocationRepeatPreview =
+        wallet?.previewRepeat(request) ?: allocations.previewRepeat(request, today())
+
+    override fun saveRepeat(request: AllocationRepeatRequest) {
+        viewModelScope.launch { if (wallet != null) runCatching { wallet.saveRepeat(request) } else allocations.saveRepeat(request, today()) }
     }
 
     fun toggleValues() {

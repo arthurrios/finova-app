@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -29,15 +31,18 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.arthurrios.finova.ui.categories.TransactionCategorySaver
 import androidx.compose.runtime.setValue
@@ -47,13 +52,27 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.arthurrios.finova.R
+import com.arthurrios.finova.domain.allocation.AllocationDraft
 import com.arthurrios.finova.domain.allocation.AllocationEditScope
+import com.arthurrios.finova.domain.allocation.AllocationRepeatPreview
+import com.arthurrios.finova.domain.allocation.AllocationRepeatRequest
+import com.arthurrios.finova.domain.allocation.AllocationRepeats
 import com.arthurrios.finova.domain.allocation.AllocationRow
 import com.arthurrios.finova.domain.allocation.Allocations
 import com.arthurrios.finova.domain.allocation.BudgetAllocation
 import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.model.TransactionType
+import com.arthurrios.finova.domain.series.RepeatDay
+import com.arthurrios.finova.domain.series.RepeatHasNoDates
+import com.arthurrios.finova.domain.series.RepeatPattern
+import com.arthurrios.finova.domain.series.RepeatRule
 import com.arthurrios.finova.domain.time.SeriesMonths
+import com.arthurrios.finova.ui.addtransaction.RepeatOptionsSheet
+import com.arthurrios.finova.ui.addtransaction.RepeatRow
+import com.arthurrios.finova.ui.addtransaction.everyText
+import com.arthurrios.finova.ui.addtransaction.summary
+import com.arthurrios.finova.ui.format.LocaleDates
+import com.arthurrios.finova.ui.format.Money
 import com.arthurrios.finova.ui.components.CurrencyTextField
 import com.arthurrios.finova.ui.components.FinovaButton
 import com.arthurrios.finova.ui.components.FinovaTextField
@@ -63,7 +82,11 @@ import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaType
 import com.arthurrios.finova.ui.theme.Spacing
 import com.arthurrios.finova.ui.wallets.WalletPlans
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -77,7 +100,12 @@ interface AllocationSheetActions {
         category: TransactionCategory, amount: Long, month: YearMonth, repeating: Boolean, endMonth: YearMonth?,
         overwrite: Boolean, conflicting: List<Long>,
     )
+    /** [amount] is the amount for one time of the repeat. */
     fun editAllocation(id: Long, amount: Long, scope: AllocationEditScope, through: YearMonth?)
+
+    /** What a new or changed repeat would replace and erase. Throws `RepeatHasNoDates` when it has no day. */
+    suspend fun previewRepeat(request: AllocationRepeatRequest): AllocationRepeatPreview = AllocationRepeatPreview()
+    fun saveRepeat(request: AllocationRepeatRequest) {}
 }
 
 private val MonthYear: DateTimeFormatter get() = DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault())
@@ -103,46 +131,75 @@ fun AllocationSheet(
     preselected: TransactionCategory? = null,
     /** Set for a wallet currency's plan (iOS setWalletCurrency), in place of [allocations]. */
     walletPlans: WalletPlans? = null,
+    /** Opens a new allocation filled in from a transaction (its month is [month]). */
+    draft: AllocationDraft? = null,
 ) {
     val available = walletPlans?.available ?: remember(allocations, month) { Allocations.availableCategories(allocations, month) }
-    var category by rememberSaveable(stateSaver = TransactionCategorySaver) { mutableStateOf(editing?.category ?: preselected) }
-    var amount by rememberSaveable { mutableStateOf(editing?.allocated ?: 0L) }
-    var repeating by rememberSaveable { mutableStateOf(false) }
-    var endMonth by rememberSaveable { mutableStateOf<YearMonth?>(null) }
+    var category by rememberSaveable(stateSaver = TransactionCategorySaver) { mutableStateOf(editing?.category ?: draft?.category ?: preselected) }
+    // The stored row behind an edit: it knows its repeat.
+    val editingRow = remember(editing, allocations, walletPlans) {
+        editing?.let { e -> walletPlans?.of(e.category)?.repeatRow(month) ?: allocations.firstOrNull { it.id == e.id } }
+    }
+    val inSeries = editing != null && (walletPlans?.of(editing.category)?.repeats(month) ?: Allocations.isPartOfSeries(allocations, editing.id))
+    val savedPerTime = editingRow?.let(AllocationRepeats::perTime) ?: editing?.allocated ?: 0L
+    var amount by rememberSaveable { mutableStateOf(if (editing != null) savedPerTime else draft?.perTime ?: 0L) }
+    var repeating by rememberSaveable { mutableStateOf(draft != null || inSeries) }
+    val savedPattern = remember(editingRow) { if (inSeries) editingRow?.let(AllocationRepeats::shownPattern) ?: PlainMonthly else null }
+    var start by rememberSaveable {
+        mutableStateOf(editingRow?.let(AllocationRepeats::shownStart) ?: draft?.start ?: LocalDate.now().takeIf { YearMonth.from(it) == month } ?: month.atDay(1))
+    }
+    val savedStart = remember { start }
+    var pattern by remember { mutableStateOf(savedPattern ?: draft?.pattern ?: RepeatPattern(days = listOf(RepeatDay.day(start.dayOfMonth)))) }
+    val repeatChanged = savedPattern != null &&
+        (pattern != savedPattern || (pattern.unit == RepeatPattern.Unit.Week && start != savedStart))
+    var showRepeat by remember { mutableStateOf(false) }
+    var pickingStart by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf<Pair<AllocationRepeatRequest, AllocationRepeatPreview>?>(null) }
+    val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var conflicts by remember { mutableStateOf<List<YearMonth>>(emptyList()) }
     var askScope by remember { mutableStateOf(false) }
     var askThrough by remember { mutableStateOf(false) }
     val coachMarks = LocalCoachMarks.current
 
-    fun conflictingRows(c: TransactionCategory) = Allocations.conflicts(allocations, c, month, endMonth)
-
-    fun create(repeat: Boolean, overwrite: Boolean = false) {
-        val conflicting = if (overwrite && walletPlans == null) conflictingRows(category!!).map { it.id } else emptyList()
-        actions.createAllocation(category!!, amount, month, repeat, if (repeat) endMonth else null, overwrite, conflicting)
+    fun createOnce() {
+        actions.createAllocation(category!!, amount, month, false, null, false, emptyList())
         coachMarks?.post(CoachMarkEvent.AllocationSaved)
         onDismiss()
+    }
+
+    fun saveRepeat(request: AllocationRepeatRequest) {
+        actions.saveRepeat(request)
+        if (editing == null) coachMarks?.post(CoachMarkEvent.AllocationSaved)
+        onDismiss()
+    }
+
+    /** Asks first when months ahead already have something else. */
+    fun checkRepeat(c: TransactionCategory) {
+        val request = AllocationRepeatRequest(c, month, amount, pattern, start, editing?.id)
+        scope.launch {
+            val preview = try {
+                actions.previewRepeat(request)
+            } catch (e: RepeatHasNoDates) {
+                error = R.string.alert_error to R.string.repeat_preview_none
+                return@launch
+            }
+            if (preview.isEmpty) saveRepeat(request) else confirming = request to preview
+        }
     }
 
     fun save() {
         val c = category ?: return run { error = R.string.alloc_error_category_title to R.string.alloc_error_category_message }
         if (amount <= 0) return run { error = R.string.alloc_error_amount_title to R.string.alloc_error_amount_message }
         if (editing != null) {
-            val inSeries = walletPlans?.let { it.of(editing.category).series(month) != null }
-                ?: Allocations.isPartOfSeries(allocations, editing.id)
-            if (inSeries) askScope = true
+            if (repeatChanged) checkRepeat(c)
+            else if (inSeries) askScope = true
             else {
                 actions.editAllocation(editing.id, amount, AllocationEditScope.ThisOnly, null)
                 onDismiss()
             }
             return
         }
-        if (repeating) {
-            val found = walletPlans?.of(c)?.conflicts(month, endMonth, SeriesMonths.HORIZON_MONTHS.toLong())
-                ?: conflictingRows(c).map { it.month }.distinct()
-            if (found.isNotEmpty()) return run { conflicts = found }
-        }
-        create(repeating)
+        if (repeating) checkRepeat(c) else createOnce()
     }
 
     ModalBottomSheet(
@@ -188,7 +245,16 @@ fun AllocationSheet(
                     .coachMarkTarget(CoachMarkTarget.AllocationAmount)
                     .coachMarkFill(CoachMarkTarget.AllocationAmount) { amount > 0 },
             )
-            if (editing == null) {
+            if (repeating) {
+                val times = AllocationRepeats.count(
+                    RepeatRule("form", pattern, if (pattern.unit == RepeatPattern.Unit.Week) start else month.atDay(1)), month,
+                )
+                if (times > 1) Text(
+                    stringResource(R.string.alloc_repeat_total, Money.format(amount * times, currencyCode), month.label(), times),
+                    style = FinovaType.TextXS, color = FinovaColors.Gray500,
+                )
+            }
+            if (editing == null || inSeries) {
                 // One target, so the guide's ring keeps the duration row in view as it opens.
                 Column(
                     verticalArrangement = Arrangement.spacedBy(Spacing.S3),
@@ -196,13 +262,26 @@ fun AllocationSheet(
                 ) {
                     Text(stringResource(R.string.alloc_options), style = FinovaType.TextSMBold, color = FinovaColors.Gray600,
                         modifier = Modifier.padding(top = Spacing.S2))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.alloc_repeat), style = FinovaType.TextSM, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
+                    if (editing == null) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.repeat_title), style = FinovaType.TextSM, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
                         Switch(checked = repeating, onCheckedChange = { repeating = it },
                             colors = SwitchDefaults.colors(checkedTrackColor = FinovaColors.MainMagenta))
                     }
                     AnimatedVisibility(visible = repeating) {
-                        DurationPicker(month, endMonth) { endMonth = it }
+                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.S3)) {
+                            RepeatRow(if (AllocationRepeats.isPlain(pattern)) pattern.everyText() else pattern.summary(start)) { showRepeat = true }
+                            // Weeks count from a date; months only need the opened month.
+                            if (pattern.unit == RepeatPattern.Unit.Week) {
+                                Text(stringResource(R.string.alloc_repeat_start), style = FinovaType.TextSM, color = FinovaColors.Gray600)
+                                FinovaTextField(
+                                    value = start.format(LocaleDates.numericDate()),
+                                    onValueChange = {},
+                                    placeholder = stringResource(R.string.alloc_repeat_start),
+                                    leadingIcon = R.drawable.ic_calendar,
+                                    onClick = { pickingStart = true },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -224,19 +303,30 @@ fun AllocationSheet(
             confirmButton = { TextButton(onClick = { error = null }) { Text(stringResource(R.string.alert_ok)) } },
         )
     }
-    if (conflicts.isNotEmpty()) {
-        val list = conflicts.take(3).joinToString(", ") { it.label() } + if (conflicts.size > 3) " (+${conflicts.size - 3})" else ""
-        ChoiceDialog(
-            title = stringResource(R.string.alloc_conflict_title),
-            message = stringResource(R.string.alloc_conflict_message, category!!.displayName(), list),
-            choices = listOf(
-                stringResource(R.string.alloc_conflict_overwrite) to { create(true, overwrite = true) },
-                stringResource(R.string.alloc_conflict_keep) to { create(true) },
-                stringResource(R.string.alloc_conflict_this_month) to { create(false) },
-            ),
-            onDismiss = { conflicts = emptyList() },
+    confirming?.let { (request, preview) ->
+        AllocationOverrideDialog(
+            preview,
+            onReplace = { saveRepeat(request) },
+            onKeep = { saveRepeat(request.copy(overwrite = false)) }.takeIf { editing == null },
+            onOnce = ::createOnce.takeIf { editing == null },
+            onDismiss = { confirming = null },
         )
     }
+    if (showRepeat) {
+        RepeatOptionsSheet(
+            initial = pattern,
+            date = start,
+            joinable = emptyList(),
+            // The month's amount is the same wherever a weekend day moves to.
+            workdayRule = null,
+            onDone = { picked, _, _ ->
+                pattern = picked
+                showRepeat = false
+            },
+            onDismiss = { showRepeat = false },
+        )
+    }
+    if (pickingStart) StartDateDialog(month, start, onPick = { start = it }, onDismiss = { pickingStart = false })
     if (askScope && editing != null) {
         ChoiceDialog(
             title = stringResource(R.string.alloc_edit_scope_title),
@@ -252,7 +342,7 @@ fun AllocationSheet(
     }
     if (askThrough && editing != null) {
         val months = remember(allocations, walletPlans) {
-            walletPlans?.of(editing.category)?.seriesMonths(month, SeriesMonths.HORIZON_MONTHS.toLong())
+            walletPlans?.of(editing.category)?.seriesMonths(month, SeriesMonths.HORIZON_MONTHS)
                 ?: Allocations.laterSeriesMonths(allocations, editing.id)
         }
         ChoiceDialog(
@@ -262,6 +352,62 @@ fun AllocationSheet(
             onDismiss = { askThrough = false },
         )
     }
+}
+
+private val PlainMonthly = RepeatPattern(days = listOf(RepeatDay.day(1)))
+
+/** What a repeat changes in the months ahead, before it is saved. */
+@Composable
+internal fun AllocationOverrideDialog(
+    preview: AllocationRepeatPreview,
+    onReplace: () -> Unit,
+    /** Fills only the empty months. Null: not offered. */
+    onKeep: (() -> Unit)?,
+    onDismiss: () -> Unit,
+    onOnce: (() -> Unit)? = null,
+) = ChoiceDialog(
+    title = stringResource(R.string.alloc_override_title),
+    message = listOfNotNull(
+        monthsLine(R.string.alloc_override_replaced, preview.replaced),
+        monthsLine(R.string.alloc_override_erased, preview.erased),
+        monthsLine(R.string.alloc_override_transactions, preview.fromTransactions),
+    ).joinToString("\n\n"),
+    choices = listOfNotNull(
+        stringResource(R.string.alloc_override_replace) to onReplace,
+        onKeep?.let { stringResource(R.string.alloc_conflict_keep) to it },
+        onOnce?.let { stringResource(R.string.alloc_conflict_this_month) to it },
+    ),
+    onDismiss = onDismiss,
+)
+
+/** "New value: Mar 2027, Apr 2027 (+4)". Null when there is no such month. */
+@Composable
+private fun monthsLine(@androidx.annotation.StringRes text: Int, months: List<YearMonth>): String? =
+    if (months.isEmpty()) null
+    else stringResource(text, months.take(6).joinToString(", ") { it.label() } + if (months.size > 6) " (+${months.size - 6})" else "")
+
+/** The first date of a weekly repeat: a day of the opened month. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StartDateDialog(month: YearMonth, start: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+    fun day(millis: Long) = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = start.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        yearRange = month.year..month.year,
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = YearMonth.from(day(utcTimeMillis)) == month
+        },
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                state.selectedDateMillis?.let { onPick(day(it)) }
+                onDismiss()
+            }) { Text(stringResource(R.string.alert_ok)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.alert_cancel)) } },
+    ) { DatePicker(state = state) }
 }
 
 /** The category input: opens the category sheet, limited to [options]. */

@@ -2,10 +2,12 @@ package com.arthurrios.finova.data.groups
 
 import android.database.Cursor
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.arthurrios.finova.data.db.Migration13To14
 import com.arthurrios.finova.data.db.SyncFieldClocks
 import com.arthurrios.finova.domain.groups.GroupChangeLog
 import com.arthurrios.finova.domain.importer.DeterministicIdentity
 import com.arthurrios.finova.domain.model.TransactionCategory
+import com.arthurrios.finova.domain.series.RepeatRule
 import java.time.YearMonth
 import java.util.UUID
 
@@ -164,6 +166,12 @@ private fun relink(sql: CopySql, moved: Map<String, CopiedRows>, transfers: Muta
         new("credit_card_uuid", old("credit_card_uuid")?.let(cards::get))
         new("statement_uuid", old("statement_uuid")?.let(statements::get))
     }
+    // A repeat names its months after its group: the copy is a repeat of its own, or both would give
+    // their new months the same uuid.
+    for (table in Migration13To14.TABLES) for (to in moved.getValue(table).added.values) {
+        val rule = RepeatRule.parse(sql.text(table, "repeat_rule", to)) ?: continue
+        sql.set(table, "repeat_rule", rule.copy(group = transfer("repeat:${rule.group}")).text, to)
+    }
     // The deleted months of each copied series (a table of local ids, so no clock and no link).
     for ((from, to) in moved.getValue("transactions").added) {
         sql.exec("INSERT OR IGNORE INTO recurring_exclusions (parent_id, series_period) SELECT ?, series_period FROM recurring_exclusions WHERE parent_id = ?", to, from)
@@ -283,7 +291,7 @@ object GroupPersonalMerge {
     private fun move(sql: CopySql, table: String, groupId: String, account: String, cards: CopiedRows?): CopiedRows {
         val kept = (sql.columns(table) - ownColumns).toList()
         // A personal row keeps its own links: the group's point at group rows.
-        val values = kept - linkColumns
+        val values = kept - linkColumns - (if (table in Migration13To14.TABLES) setOf("repeat_rule") else emptySet())
         val result = CopiedRows()
         val rows = sql.rows("SELECT rowid AS r, uuid AS u FROM $table WHERE shared_group_id = ? AND is_deleted = 0 ORDER BY rowid", groupId)
         for (row in rows) {

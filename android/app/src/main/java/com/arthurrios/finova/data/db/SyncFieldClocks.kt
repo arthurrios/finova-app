@@ -65,7 +65,7 @@ object SyncFieldClocks {
             "budget_allocations", "budget_allocations",
             mapOf(
                 "month" to "month_date", "category" to "category_key", "amount" to "allocated_amount",
-                "is_recurring" to "is_recurring", "parent_allocation_id" to "parent_allocation_uuid",
+                "is_recurring" to "is_recurring", "parent_allocation_id" to "parent_allocation_uuid", "repeat_rule" to "repeat_rule",
                 "is_deleted" to DELETED_FIELD,
             ),
         ),
@@ -103,7 +103,8 @@ object SyncFieldClocks {
             "currency_budget_allocations", "currency_budget_allocations",
             mapOf(
                 "currency" to "currency", "month" to "month_date", "category_key" to "category_key",
-                "amount" to "allocated_amount", "is_recurring" to "is_recurring", "is_deleted" to DELETED_FIELD,
+                "amount" to "allocated_amount", "is_recurring" to "is_recurring", "repeat_rule" to "repeat_rule",
+                "is_deleted" to DELETED_FIELD,
             ),
         ),
         Table(

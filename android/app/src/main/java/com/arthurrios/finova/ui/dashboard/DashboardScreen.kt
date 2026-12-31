@@ -140,6 +140,7 @@ fun DashboardScreen(
     var showAddSheet by rememberSaveable { mutableStateOf(false) }
     // The budget face, shown on every month at once (iOS isGlobalBudgetViewActive).
     var showingBudget by rememberSaveable { mutableStateOf(false) }
+    var planFor by remember { mutableStateOf<com.arthurrios.finova.domain.allocation.AllocationDraft?>(null) }
     var addAllocationFor by remember { mutableStateOf<YearMonth?>(null) }
     var adjustFrom by remember { mutableStateOf<Long?>(null) }
     // Port of DashboardViewController.globalFilters: type, mode and category follow every month.
@@ -250,6 +251,8 @@ fun DashboardScreen(
                         onOpenTags = onOpenTags,
                         onEditTag = onEditTag,
                         onOpenHistory = onOpenHistory,
+                        onPlan = { draft -> if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addBudgetLock)) planFor = draft },
+                        showsUnplanned = addBudgetLock == null,
                         // Only the settled month carries the ad, so one ad is never in two places.
                         showsAd = index == pagerState.settledPage,
                     )
@@ -313,6 +316,16 @@ fun DashboardScreen(
         )
     }
 
+    planFor?.let { draft ->
+        com.arthurrios.finova.ui.budget.AllocationSheet(
+            month = draft.month,
+            allocations = state.allocationRows,
+            currencyCode = state.currencyCode,
+            actions = actions,
+            onDismiss = { planFor = null },
+            draft = draft,
+        )
+    }
     addAllocationFor?.let { month ->
         com.arthurrios.finova.ui.budget.AllocationSheet(
             month = month,
@@ -338,6 +351,10 @@ fun DashboardScreen(
                 showAddSheet = false
                 onCreateCard()
             },
+            canAllocate = { category, month ->
+                addBudgetLock == null && com.arthurrios.finova.domain.allocation.AllocationDrafts.isFree(state.allocationRows, category, month)
+            },
+            previewAllocation = actions::previewRepeat,
         )
     }
 
@@ -448,12 +465,15 @@ private fun MonthPage(
     onOpenTags: () -> Unit,
     onEditTag: (String) -> Unit,
     onOpenHistory: (YearMonth) -> Unit,
+    onPlan: (com.arthurrios.finova.domain.allocation.AllocationDraft) -> Unit,
+    /** False where the user may not add allocations. */
+    showsUnplanned: Boolean,
     showsAd: Boolean = false,
 ) {
     if (showingBudget) {
         BudgetFace(
-            page, state.currencyCode, state.valuesHidden, state.tagBook, onFlip, onOpenBudgets, onOpenAllocation, onOpenTags, onEditTag,
-            onOpenHistory = onOpenHistory, spendHistories = actions::spendHistories, createTag = actions::createTag,
+            if (showsUnplanned) page else page.copy(unplanned = emptyList()), state.currencyCode, state.valuesHidden, state.tagBook, onFlip, onOpenBudgets, onOpenAllocation, onOpenTags, onEditTag,
+            onOpenHistory = onOpenHistory, spendHistories = actions::spendHistories, createTag = actions::createTag, onPlan = onPlan,
         )
         return
     }
@@ -554,6 +574,8 @@ internal fun BudgetFace(
     onOpenHistory: ((YearMonth) -> Unit)?,
     spendHistories: (MonthPageUi) -> Map<com.arthurrios.finova.domain.model.TransactionCategory, com.arthurrios.finova.domain.allocation.CategorySpendHistory>,
     createTag: (String) -> String?,
+    /** Opens a new allocation filled in from a transaction without one. */
+    onPlan: (com.arthurrios.finova.domain.allocation.AllocationDraft) -> Unit = {},
 ) {
     val state = BudgetFaceLook(currencyCode, valuesHidden, tagBook)
     var explaining by remember { mutableStateOf(false) }
@@ -568,7 +590,8 @@ internal fun BudgetFace(
     val selectedTag = chosenTag?.takeIf { breakdown.arc(it) != null }
     val allocations = if (selectedTag == null) page.allocations
         else page.allocations.filter { breakdown.segmentBelongsTo("alloc-${it.category.key}", selectedTag) }
-    val offPlan = if (selectedTag == null) page.offPlan
+    val unplanned = if (selectedTag == null) page.unplanned else emptyList()
+    val offPlan = if (selectedTag == null) com.arthurrios.finova.domain.allocation.AllocationDrafts.withoutCovered(page.offPlan, unplanned)
         else page.offPlan.filter { breakdown.segmentBelongsTo("offplan-${it.category.key}", selectedTag) }
     Column(
         modifier = Modifier
@@ -593,7 +616,7 @@ internal fun BudgetFace(
         )
         Spacer(Modifier.height(Spacing.S4))
         // The count beside a filtered list is the filtered count, as on iOS.
-        val count = allocations.size + offPlan.size
+        val count = allocations.size + unplanned.size + offPlan.size
         val projection = page.projection()
         CardHeader(stringResource(R.string.budget_allocations_title), count) {
             // Silent without a projection: the card hides the block it would explain.
@@ -663,8 +686,12 @@ internal fun BudgetFace(
                             onOpenAllocation(page.month, allocation.category)
                         }
                     }
-                    itemsIndexed(offPlan, key = { _, o -> "o${o.category.key}" }) { index, spending ->
+                    itemsIndexed(unplanned, key = { _, d -> "t${d.transactionId}" }) { index, draft ->
                         if (index > 0 || allocations.isNotEmpty()) HorizontalDivider(color = FinovaColors.Gray300)
+                        com.arthurrios.finova.ui.budget.UnplannedRowView(draft, state.currencyCode, state.valuesHidden) { onPlan(draft) }
+                    }
+                    itemsIndexed(offPlan, key = { _, o -> "o${o.category.key}" }) { index, spending ->
+                        if (index > 0 || allocations.isNotEmpty() || unplanned.isNotEmpty()) HorizontalDivider(color = FinovaColors.Gray300)
                         com.arthurrios.finova.ui.budget.OffPlanRowView(spending, state.currencyCode, state.valuesHidden) {
                             onOpenAllocation(page.month, spending.category)
                         }
