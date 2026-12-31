@@ -89,8 +89,12 @@ Not checked again on real Google after these two changes (the tool is updated fo
   with "missing files" repeat, scope `drive.file`, one more file when a person replaces another.
 - "Not found" takes a group off the phone only when this Google login opened the files before
   (`DriveSlotAccess`). After "access taken back" the person picks again.
-- Tested with fakes only. NOT yet on real Google from the apps: making the 6 files, `giveSlot`, the
-  search for a second phone, the newest-version writer after a property change, the pick from the apps.
+- Real Google, iPhone app: making the group (6 files) and the invite work. The first try took 50 s
+  (130 calls one after the other); the calls for the 6 files now go at the same time.
+- The website's join page (branch `claude/nituva-website-8e3c75`) refuses `d2.` links ("not complete").
+  It must learn them, and be deployed, BEFORE an app with slot groups goes out.
+- NOT yet on real Google: the join and the pick from the apps, changes both ways, the search for a
+  second phone.
 
 ## Risks to settle while building
 
