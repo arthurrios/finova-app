@@ -97,6 +97,10 @@ Not checked again on real Google after these two changes (the tool is updated fo
   committed), so real groups stay out of the test. That search is therefore not tested on real Google.
 - No TestFlight or Play build with this code before the move of older Drive groups is ready and tested.
 - The live nituva.com/join page was checked on 2026-12-31: its code accepts only `d1.`.
+- Android, 2026-12-31, real Google: the invite opens, the "Choose the group's files" screen shows (6 files),
+  and Google asks only for "the specific Google Drive files you use with this app".
+- To do before launch: that Google screen says Nituva has no Privacy Policy and Terms links. Add them in the
+  Google settings (needs Arthur's yes).
 - NOT yet on real Google: the time of the faster calls, the join and the pick from the apps, changes both ways, the search for a
   second phone.
 
