@@ -782,11 +782,18 @@ final class TransactionRepository: TransactionRepositoryProtocol {
 
       let isRecurringTransaction = transaction.mode == .recurring
 
+      // A repeat with its own rule: "this and future" and "all" reach every day of it.
+      if isRecurringTransaction, option != .currentSelection, RepeatSeries.rule(of: id, db: db) != nil {
+        try RepeatSeries(repo: self, db: db).delete(id: id, option: option)
+        return
+      }
+
       switch option {
       case .currentSelection:
         // Deleting only a series' first occurrence: hand the series to the next one first, or
         // deleting the parent row would end the whole series.
-        if isRecurringTransaction, transaction.isRecurring == true,
+        // A stopped series has a head too: it points at itself and does not repeat.
+        if isRecurringTransaction,
           transaction.parentTransactionId == nil || transaction.parentTransactionId == id
         {
           RecurringTransactionManager(transactionRepo: self)
@@ -802,7 +809,7 @@ final class TransactionRepository: TransactionRepositoryProtocol {
             parentId: parentId, monthAnchor: transaction.seriesPeriod)
         }
 
-      case .futureOnly:
+      case .futureOnly, .futureThisDay:
         if isRecurringTransaction {
           try deleteFutureRecurringInstances(transactionId: id)
         } else if transaction.mode == .installments {

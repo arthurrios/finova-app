@@ -669,7 +669,7 @@ class WalletService(
         val live = all.filter { !it.isDeleted }
         val doomed = when (scope) {
             SeriesDeleteOption.ThisOnly -> listOf(edited)
-            SeriesDeleteOption.ThisAndLater -> live.filter { row ->
+            SeriesDeleteOption.ThisDayAndLater, SeriesDeleteOption.ThisAndLater -> live.filter { row ->
                 if (info.kind == WalletSeriesKind.Recurring) row.series!!.period >= info.period
                 else (row.series!!.installmentNumber ?: 0) >= (info.installmentNumber ?: 0)
             }
@@ -909,14 +909,20 @@ class WalletService(
         cachedRate: (String) -> Long?,
         previousDate: LocalDate? = null,
         dayRate: (String, LocalDate) -> Long? = { _, _ -> null },
+        /** A repeat with several days a month: only the edited one's day (the 15th, not the 31st). */
+        onlyThisDay: Boolean = false,
     ) {
         val rows = store.mainRows()
         val edited = rows.firstOrNull { it.id == editedIncomeId } ?: throw WalletException(WalletException.Reason.NotFound)
         val parent = edited.parentTransactionId ?: edited.id
         val period = edited.seriesPeriod ?: edited.budgetMonth
+        // A repeat with several days (`RepeatRule`): every day of it, unless the user picked one.
+        val group = if (onlyThisDay) null else edited.repeat?.group
         val months = rows.filter {
-            it.parentTransactionId == parent && it.id != editedIncomeId && it.type == TransactionType.Income &&
-                (!futureOnly || (it.seriesPeriod ?: it.budgetMonth) >= period)
+            (it.parentTransactionId == parent || (group != null && it.repeat?.group == group)) &&
+                it.id != editedIncomeId && it.type == TransactionType.Income &&
+                (!futureOnly || (it.seriesPeriod ?: it.budgetMonth) >= period) &&
+                (!futureOnly || group == null || it.unadjusted >= edited.unadjusted)
         }
         val plans = mutableListOf(planSplit(editedIncomeId, parts, cachedRate, previousDate, dayRate))
         for (month in months) {

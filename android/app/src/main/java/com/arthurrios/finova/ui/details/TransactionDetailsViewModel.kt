@@ -13,6 +13,9 @@ import com.arthurrios.finova.domain.model.CreditCardStatement
 import com.arthurrios.finova.domain.model.CreditCard
 import com.arthurrios.finova.domain.model.Transaction
 import com.arthurrios.finova.domain.model.TransactionType
+import com.arthurrios.finova.domain.series.RepeatChange
+import com.arthurrios.finova.domain.series.RepeatHasNoDates
+import com.arthurrios.finova.domain.series.RepeatSeries
 import com.arthurrios.finova.domain.series.SeriesDeleteOption
 import com.arthurrios.finova.domain.series.SeriesEditOption
 import com.arthurrios.finova.domain.series.SeriesKind
@@ -40,6 +43,8 @@ data class TransactionDetailsUiState(
     val lastInstallment: LocalDate? = null,
     /** What the edit sheet opens with. */
     val editRequest: AddTransactionRequest? = null,
+    /** For a repeating row: other series that look like the same money on another day. */
+    val joinable: List<com.arthurrios.finova.domain.series.JoinableSeries> = emptyList(),
     /** True once the row is gone (deleted, or rebuilt by an installment edit). */
     val gone: Boolean = false,
     /** Installments of this series that can still be paid early. */
@@ -134,7 +139,12 @@ class TransactionDetailsViewModel(
             installments = installments,
             totalValue = if (kind == SeriesKind.Installments) row.originalAmount else null,
             lastInstallment = installments.lastOrNull()?.date,
-            editRequest = editRequestFor(row, kind, parent, installments)?.copy(split = splitParts),
+            editRequest = editRequestFor(row, kind, parent, installments).copy(
+                split = splitParts,
+                // A repeat in a wallet of another currency is a plain monthly one.
+                repeat = if (kind == SeriesKind.Recurring && wallet == null) RepeatSeries.shownPattern(row, rows) else null,
+            ),
+            joinable = if (kind == SeriesKind.Recurring && wallet == null) RepeatSeries.joinable(row, rows, today()) else emptyList(),
             splitCount = splitParts.size,
             split = if (splitParts.isEmpty()) null else splitCard(row.id),
             // Paying ahead and cancelling are main-account card features.
@@ -280,6 +290,17 @@ class TransactionDetailsViewModel(
             return
         }
         val draft = request.draft
+        if (request.repeat != null || row.repeat != null) {
+            viewModelScope.launch {
+                try {
+                    repository.editRepeat(row.id, draft, option, request.repeat?.let { RepeatChange(it, request.joining) }, today())
+                    afterSeriesEdit(row, request, option)
+                } catch (e: RepeatHasNoDates) {
+                    _failure.value = com.arthurrios.finova.R.string.repeat_preview_none
+                }
+            }
+            return
+        }
         var edit = SeriesRules.editRecurring(row, draft, option, allRows)
         if (draft.foreignTouched) {
             // The foreign half of a series edit: a locked month keeps its money, the others take
@@ -295,25 +316,30 @@ class TransactionDetailsViewModel(
         }
         viewModelScope.launch {
             repository.applyEdit(edit)
-            if (draft.foreign != null) fx?.refresh()
-            val parts = request.split
-            val service = splits
-            if (service != null && parts != null && row.type == TransactionType.Income) {
-                if (option == SeriesEditOption.ThisOnly) {
-                    // "Only this one": the split goes with this month (its id does not change).
-                    saveSplit(row, request)
-                } else if (request.splitEdited) {
-                    // A split set in this edit goes to every month in the scope, or to none.
-                    runCatching {
-                        service.applySplitToSeries(
-                            row.id, parts, option == SeriesEditOption.ThisAndLater, { fx?.cachedLatestMicros(it) },
-                            previousDate = row.date, dayRate = ::closeRate,
-                        )
-                    }.onFailure { _failure.value = com.arthurrios.finova.R.string.wallet_split_series_failed_body }
-                }
-                // A series edit changes months in place; a month that was split gets its parts re-priced.
-                service.resyncSplits(service.splitIncomeIds()) { fx?.cachedLatestMicros(it) }
+            afterSeriesEdit(row, request, option)
+        }
+    }
+
+    /** The rate and the wallet parts of the months an edit just wrote. */
+    private suspend fun afterSeriesEdit(row: Transaction, request: AddTransactionRequest, option: SeriesEditOption) {
+        if (request.draft.foreign != null) fx?.refresh()
+        val parts = request.split
+        val service = splits
+        if (service != null && parts != null && row.type == TransactionType.Income) {
+            if (option == SeriesEditOption.ThisOnly) {
+                // "Only this one": the split goes with this month (its id does not change).
+                saveSplit(row, request)
+            } else if (request.splitEdited) {
+                // A split set in this edit goes to every month in the scope, or to none.
+                runCatching {
+                    service.applySplitToSeries(
+                        row.id, parts, option != SeriesEditOption.All, { fx?.cachedLatestMicros(it) },
+                        previousDate = row.date, dayRate = ::closeRate, onlyThisDay = option == SeriesEditOption.ThisDayAndLater,
+                    )
+                }.onFailure { _failure.value = com.arthurrios.finova.R.string.wallet_split_series_failed_body }
             }
+            // A series edit changes months in place; a month that was split gets its parts re-priced.
+            service.resyncSplits(service.splitIncomeIds()) { fx?.cachedLatestMicros(it) }
         }
     }
 

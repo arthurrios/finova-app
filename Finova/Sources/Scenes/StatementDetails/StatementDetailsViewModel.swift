@@ -144,7 +144,8 @@ final class StatementDetailsViewModel {
             }
         }
 
-        if transaction.isRecurring == true {
+        // `mode` covers the head of a stopped series: it points at itself and does not repeat.
+        if transaction.isRecurring == true || transaction.mode == .recurring {
             return .recurringParent
         }
         if transaction.hasInstallments == true {

@@ -9,12 +9,16 @@ import Foundation
 
 enum RecurringCleanupOption {
   case currentSelection
+  /// This one and the later ones on the same day of the month (a repeat with several days).
+  case futureThisDay
   case futureOnly
   case all
 }
 
 enum RecurringEditOption {
   case currentSelection
+  /// This one and the later ones on the same day of the month (a repeat with several days).
+  case futureThisDay
   case futureOnly
   case all
 }
@@ -152,6 +156,30 @@ final class RecurringTransactionManager {
     }
   }
 
+  /// Links the rows of a lost series, on the serial queue so no month is generated half way. With
+  /// `repeats` it then fills the series to the horizon. Answers on the main queue.
+  func linkLooseSeries(
+    _ plan: LooseSeriesPlan, repeats: Bool, completion: @escaping (Result<Void, Error>) -> Void
+  ) {
+    Self.operationQueue.async { [self] in
+      let result = Result { () throws -> Void in
+        try LooseSeriesLinker(repo: transactionRepo, db: db).link(plan, repeats: repeats)
+        if repeats { _ = materializeSeriesInline(parentId: plan.headId) }
+      }
+      if case .success = result {
+        // These months had one reminder per row. A series has one per month.
+        TransactionNotificationManager.shared.cancelNotifications(for: [plan.headId] + plan.memberIds)
+        RecurringNotificationManager.shared.rescheduleNotifications(parentTransactionId: plan.headId)
+      }
+      DispatchQueue.main.async {
+        if case .success = result {
+          NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
+        }
+        completion(result)
+      }
+    }
+  }
+
   /// Synchronous core of `materializeSeries`. Safe to call inline when already serialized on
   /// `operationQueue` — the edit and delete paths do exactly that.
   private func materializeSeriesInline(parentId: Int) -> Int {
@@ -177,6 +205,7 @@ final class RecurringTransactionManager {
         return
       }
 
+      let ruled = RepeatSeries(repo: self.transactionRepo, db: self.db, manager: self).topUp()
       let all = self.transactionRepo.fetchAllTransactions()
       let parents = all.filter {
         $0.isRecurring == true && ($0.parentTransactionId == nil || $0.parentTransactionId == $0.id)
@@ -190,12 +219,42 @@ final class RecurringTransactionManager {
       }
 
       guard !anchors.isEmpty else {
-        completion?(0)
+        completion?(ruled)
         return
       }
 
       let created = self.materializeMissingOccurrences(anchors)
-      completion?(created)
+      completion?(created + ruled)
+    }
+  }
+
+  // MARK: - Repeats with a rule
+
+  /// Writes a new repeat with its own days, interval or end. Answers on the main queue.
+  func createRepeat(
+    _ model: TransactionModel, pattern: RepeatPattern, completion: @escaping (Result<Void, Error>) -> Void
+  ) {
+    runRepeat(completion) { try $0.create(model, pattern: pattern) }
+  }
+
+  /// Saves an edit of a repeating row, with its new repeat when the user changed it.
+  func editRepeat(
+    id: Int, newData: TransactionModel, option: RecurringEditOption, change: RepeatChange?,
+    completion: @escaping (Result<Void, Error>) -> Void
+  ) {
+    runRepeat(completion) { try $0.edit(id: id, newData: newData, option: option, change: change) }
+  }
+
+  private func runRepeat(
+    _ completion: @escaping (Result<Void, Error>) -> Void, _ work: @escaping (RepeatSeries) throws -> Void
+  ) {
+    Self.operationQueue.async { [self] in
+      let result = Result { try work(RepeatSeries(repo: transactionRepo, db: db, manager: self)) }
+      TransactionRepository.invalidateCache()
+      DispatchQueue.main.async {
+        NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
+        completion(result)
+      }
     }
   }
 
@@ -238,7 +297,7 @@ final class RecurringTransactionManager {
           } ?? false
         shouldDelete = (isOutsideRange && isFutureInstance) || isBeforeRecurringStart
 
-      case .futureOnly:
+      case .futureOnly, .futureThisDay:
         let isOutsideRange = !validAnchors.contains(instance.budgetMonthDate)
         let isFutureInstance = instance.budgetMonthDate > currentAnchor
         let isBeforeRecurringStart =
@@ -337,7 +396,8 @@ final class RecurringTransactionManager {
     guard let heirId = heir.id else { return nil }
 
     do {
-      try transactionRepo.updateIsRecurring(transactionId: heirId, isRecurring: true)
+      // A stopped series stays stopped under its new head.
+      try transactionRepo.updateIsRecurring(transactionId: heirId, isRecurring: parent.isRecurring == true)
       try transactionRepo.updateTransactionParentId(transactionId: heirId, parentId: heirId)
       for child in children where child.id != heirId {
         if let childId = child.id {
@@ -514,7 +574,7 @@ final class RecurringTransactionManager {
       switch editOption {
       case .currentSelection:
         shouldUpdate = instanceMonthAnchor == selectedAnchor
-      case .futureOnly:
+      case .futureOnly, .futureThisDay:
         shouldUpdate = instanceMonthAnchor >= selectedAnchor
       case .all:
         shouldUpdate = true
@@ -619,10 +679,11 @@ final class RecurringTransactionManager {
       }
 
       // Determine the correct isRecurring value
-      // Parent (id == parentTransactionId) should keep isRecurring = true
+      // Parent (id == parentTransactionId) should keep isRecurring = true, unless the series was
+      // stopped (an explicit false): editing its months must not start it again.
       // Children should keep their original isRecurring value (usually nil or false)
       let isParent = instanceId == parentTransactionId
-      let finalIsRecurring = isParent ? true : originalIsRecurring
+      let finalIsRecurring = isParent ? (originalIsRecurring ?? true) : originalIsRecurring
 
       // Determine the correct parentTransactionId value
       // Parent points to itself, children point to parent
@@ -694,7 +755,7 @@ final class RecurringTransactionManager {
 
   /// The foreign-currency half of a series edit. `updateTransaction` leaves the fx_ columns alone,
   /// so this writes them (and the matching amount) after it.
-  private func applyForeignEdit(instanceId: Int, before: Transaction?, newData: TransactionModel) {
+  func applyForeignEdit(instanceId: Int, before: Transaction?, newData: TransactionModel) {
     let old = before?.foreign
     let new = newData.data.foreign
     guard old != nil || new != nil else { return }
@@ -1126,6 +1187,13 @@ final class RecurringTransactionManager {
   }
 
   // MARK: - Credit Card Statement Assignment
+
+  func assignToCurrentStatement(transactionId: Int, creditCardId: Int, date: Date) {
+    guard let uid = AuthenticationManager.shared.currentUser?.uid else { return }
+    assignToStatement(transactionId: transactionId, creditCardId: creditCardId, transactionDate: date, userId: uid)
+  }
+
+  func recalculateStatement(_ id: Int) { creditCardService.recalculateStatementTotal(statementId: id) }
 
   /// Assigns a transaction to the correct credit card statement based on its date.
   /// When `remapToStatementDueDate` is true (for CC installments), both the transaction's

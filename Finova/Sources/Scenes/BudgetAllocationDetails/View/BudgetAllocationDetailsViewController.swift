@@ -209,6 +209,11 @@ extension BudgetAllocationDetailsViewController: BudgetAllocationDetailsViewDele
         }
 
         alertController.addAction(deleteCurrentAction)
+        if let title = RepeatSeries.oneDayTitle(for: transaction.id, deleting: true) {
+            alertController.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+                self?.performTransactionDeletionWithOption(transaction: transaction, option: .futureThisDay)
+            })
+        }
         alertController.addAction(deleteFutureAction)
         alertController.addAction(deleteAllAction)
         alertController.addAction(cancelAction)

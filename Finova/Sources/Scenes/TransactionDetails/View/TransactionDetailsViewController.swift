@@ -154,6 +154,51 @@ extension TransactionDetailsViewController: TransactionDetailsViewDelegate {
     present(alert, animated: true)
   }
 
+  func didTapLinkSeries() {
+    guard let plan = viewModel.looseSeriesPlan() else { return }
+    let months = DateFormatter.monthYearFormatter
+    var message = "linkSeries.message".localized(
+      plan.count, months.string(from: Date.fromMonthAnchor(plan.firstMonth)),
+      months.string(from: Date.fromMonthAnchor(plan.lastMonth)))
+    if plan.extraCopies > 0 {
+      message += "\n\n" + "linkSeries.extraCopies".localized(plan.extraCopies)
+    }
+    switch plan.overlap {
+    case .none: break
+    case .otherDay: message += "\n\n" + "linkSeries.overlapOtherDay".localized
+    case .sameDay: message += "\n\n" + "linkSeries.overlap".localized
+    }
+    if plan.overlap != .sameDay, plan.monthsToAdd > 0 {
+      message += "\n\n" + "linkSeries.monthsToAdd".localized(plan.monthsToAdd)
+    }
+
+    let alert = UIAlertController(
+      title: "linkSeries.title".localized, message: message, preferredStyle: .alert)
+    if plan.overlap != .sameDay {
+      alert.addAction(UIAlertAction(title: "linkSeries.repeat".localized, style: .default) { [weak self] _ in
+        self?.linkSeries(plan, repeats: true)
+      })
+    }
+    alert.addAction(UIAlertAction(title: "linkSeries.linkOnly".localized, style: .default) { [weak self] _ in
+      self?.linkSeries(plan, repeats: false)
+    })
+    alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+    present(alert, animated: true)
+  }
+
+  private func linkSeries(_ plan: LooseSeriesPlan, repeats: Bool) {
+    view.isUserInteractionEnabled = false
+    viewModel.linkLooseSeries(plan, repeats: repeats) { [weak self] result in
+      guard let self else { return }
+      self.view.isUserInteractionEnabled = true
+      self.refreshTransactionData()
+      if case .failure(let error) = result {
+        logError("[SeriesLink] \(error)")
+        self.showErrorAlert(message: "linkSeries.error".localized)
+      }
+    }
+  }
+
   func didTapPayInstallmentsEarly() {
     flowDelegate?.payInstallmentsEarly(for: viewModel.transaction)
   }
@@ -282,6 +327,11 @@ extension TransactionDetailsViewController: TransactionDetailsViewDelegate {
     }
 
     alertController.addAction(deleteCurrentAction)
+    if let title = RepeatSeries.oneDayTitle(for: transaction.id, deleting: true) {
+      alertController.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+        self?.performInstallmentDeletion(transaction: transaction, cleanupOption: .futureThisDay)
+      })
+    }
     alertController.addAction(deleteFutureAction)
     alertController.addAction(deleteAllAction)
     alertController.addAction(cancelAction)

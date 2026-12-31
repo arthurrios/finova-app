@@ -231,6 +231,15 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
     present(alert, animated: true)
   }
 
+  func didRequestRepeatOptions(
+    pattern: RepeatPattern, date: Date, editing: Transaction?, completion: @escaping (RepeatPattern, Set<Int>) -> Void
+  ) {
+    contentView.endEditing(true)
+    let joinable = editing?.id.map(viewModel.joinableSeries) ?? []
+    let options = RepeatOptionsViewController(pattern: pattern, date: date, joinable: joinable, onDone: completion)
+    present(GroupsUI.sheet(options), animated: true)
+  }
+
   func handleError(title: String, message: String) {
     let alertController = UIAlertController(title: title, message: message, preferredStyle: .alert)
     let retryAction = UIAlertAction(title: "alert.ok".localized, style: .default)
@@ -319,7 +328,8 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
       typeRaw: data.transactionType,
       creditCardId: data.creditCardId,
       businessDayRule: data.businessDayRule,
-      foreign: data.foreign
+      foreign: data.foreign,
+      pattern: data.repeatPattern
     ) { [weak self] result in
       DispatchQueue.main.async {
         self?.contentView.saveButton.stopLoading()
@@ -341,6 +351,8 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
             message = "alert.error.invalidCategory".localized
           case TransactionError.invalidType:
             message = "alert.error.invalidTransactionType".localized
+          case TransactionError.repeatHasNoDates:
+            message = "repeat.preview.none".localized
           default:
             message = "alert.error.defaultMessage".localized
           }
@@ -440,7 +452,8 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
       creditCardId: data.creditCardId,
       editOption: editOption,
       businessDayRule: data.businessDayRule,
-      foreign: data.foreign
+      foreign: data.foreign,
+      change: data.repeatChange
     ) { [weak self] result in
       DispatchQueue.main.async {
         self?.contentView.saveButton.stopLoading()
@@ -454,8 +467,8 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
           if let parts = data.splitParts, data.splitEdited, editOption != .currentSelection {
             do {
               try WalletService.shared.applySplitToSeries(
-                editedIncomeId: id, parts: parts, futureOnly: editOption == .futureOnly,
-                previousDate: data.splitPreviousDate)
+                editedIncomeId: id, parts: parts, futureOnly: editOption != .all,
+                onlyThisDay: editOption == .futureThisDay, previousDate: data.splitPreviousDate)
             } catch {
               logError("Series split not saved: \(error)")
               self?.flowDelegate?.didUpdateTransaction()
@@ -463,6 +476,8 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
                 title: "wallet.split.seriesFailedTitle".localized, message: "wallet.split.seriesFailedBody".localized)
               return
             }
+          } else if editOption == .currentSelection {
+            self?.saveSplitIfNeeded(data, incomeId: id)
           }
           // A series edit updates each month's row in place; a month that was split gets its
           // parts re-priced if its amount changed.

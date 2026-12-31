@@ -18,7 +18,7 @@ import java.io.File
  * One sync store per space (docs/drive-groups-android-port.md step 2): the personal store never
  * reads or sends a group row, a group store only its own rows, each space has its own state keys and
  * delete notes. Runs the store's SQL ([SyncSpaceSql], the clock triggers, `DeleteAct`) on a real
- * SQLite built from Room's exported 12.json.
+ * SQLite built from Room's exported 13.json.
  */
 class SyncSpaceStoreTest {
     private val sql = JdbcSupportDb()
@@ -28,7 +28,7 @@ class SyncSpaceStoreTest {
     @Before fun build() {
         val dir = listOf("schemas", "app/schemas").map { File(it, "com.arthurrios.finova.data.db.FinovaDatabase") }.first { it.exists() }
         @Suppress("UNCHECKED_CAST")
-        val entities = ((SyncJson.parse(File(dir, "12.json").readText()) as Map<String, Any?>)["database"] as Map<String, Any?>)["entities"] as List<Map<String, Any?>>
+        val entities = ((SyncJson.parse(File(dir, "13.json").readText()) as Map<String, Any?>)["database"] as Map<String, Any?>)["entities"] as List<Map<String, Any?>>
         for (e in entities) {
             val t = e["tableName"] as String
             sql.exec((e["createSql"] as String).replace("\${TABLE_NAME}", t))

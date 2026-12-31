@@ -25,6 +25,8 @@ protocol TransactionDetailsViewDelegate: AnyObject {
   func didTapEnterAmountReceived()
   /// Move part of a received income to a wallet (docs/usd-wallet-plan.md §6).
   func didTapSendToWallet()
+  /// Link this single row with its other months again.
+  func didTapLinkSeries()
 }
 
 final class TransactionDetailsView: UIView {
@@ -439,6 +441,7 @@ final class TransactionDetailsView: UIView {
     return (container, label, value)
   }
 
+  private lazy var linkSeriesRow = Self.makeActionRow(systemIcon: "link")
   private lazy var payEarlyRow = Self.makeActionRow(systemIcon: "calendar.badge.clock")
   private lazy var undoEarlyPaymentRow = Self.makeActionRow(
     systemIcon: "arrow.uturn.backward", tintColor: Colors.mainRed, labelColor: Colors.mainRed)
@@ -973,6 +976,11 @@ final class TransactionDetailsView: UIView {
     tailStackView.addArrangedSubview(splitCard)
     tailStackView.setCustomSpacing(0, after: splitHeaderView)
 
+    linkSeriesRow.container.isHidden = true
+    linkSeriesRow.container.addGestureRecognizer(
+      UITapGestureRecognizer(target: self, action: #selector(didTapLinkSeries)))
+    tailStackView.addArrangedSubview(linkSeriesRow.container)
+
     payEarlyRow.container.isHidden = true
     payEarlyRow.container.addGestureRecognizer(
       UITapGestureRecognizer(target: self, action: #selector(didTapPayInstallmentsEarly)))
@@ -1502,6 +1510,11 @@ final class TransactionDetailsView: UIView {
       moveToStatementValueLabel.text = formatter.string(from: stmt.dueDate)
     }
 
+    let looseSeries = viewModel.looseSeriesPlan()
+    linkSeriesRow.container.isHidden = looseSeries == nil
+    linkSeriesRow.label.text = "linkSeries.entry.title".localized
+    linkSeriesRow.value.text = looseSeries.map { "linkSeries.entry.count".localized($0.count) }
+
     configureEarlyPaymentSections(with: viewModel)
     configureExchangeRate(with: viewModel.transaction, valueHidden: isValueHidden)
   }
@@ -1664,6 +1677,10 @@ final class TransactionDetailsView: UIView {
 
   @objc private func didTapMoveToStatement() {
     delegate?.didTapMoveToStatement()
+  }
+
+  @objc private func didTapLinkSeries() {
+    delegate?.didTapLinkSeries()
   }
 
   @objc private func didTapPayInstallmentsEarly() {

@@ -92,14 +92,21 @@ Travels: `title`, `category`, `type`, `amount`, `date`, `budget_month_date`, `is
 `parent_transaction_uuid`, `settled_by_transaction_uuid`, `is_early_payment`,
 `cancelled_by_transaction_uuid`, `is_cancellation_refund`, `statement_payment_uuid`,
 `is_statement_payment`, `business_day_rule`, `unadjusted_date`, `series_period`,
-`import_batch_uuid`, `fx_currency`, `fx_amount`, `fx_rate_micros`, `fx_rate_date`, `fx_locked_at`,
+`repeat_rule`, `import_batch_uuid`, `fx_currency`, `fx_amount`, `fx_rate_micros`, `fx_rate_date`, `fx_locked_at`,
 `fx_entry_rate_micros`, `fx_entry_rate_date`, `fx_is_received`, `fx_rate_source`, `fx_fee_bps`,
 `fx_spread_micros`, `wallet_transfer_uuid`.
 
 Local only, rebuilt from uuids: `credit_card_id`, `statement_id`, `parent_transaction_id`,
 `settled_by_transaction_id`, `cancelled_by_transaction_id`, `statement_payment_id`.
 
-Derived uuid: recurring month `txinstance|<parentUuid>|<yyyymm>`,
+`repeat_rule` is text: `1|<group>|<unit+interval>|<days>|<first day>|<last day>|<lane>`, for example
+`1|6F0…|m1|15,W|20270115||W` (the 15th and the last workday of every month) or `1|6F0…|w2||20270108|20271231|0`.
+Unit `m` = months, `w` = weeks. Days are yyyymmdd. Each lane is its own series (own parent, one row per
+month) and its first row has `is_recurring = 0`, so a version that does not know the rule adds no rows.
+A rule that can not be read is kept as it is, and its rows are not topped up.
+
+Derived uuid: row of a rule `txrepeat|<group>|<lane>|<yyyymmdd>`,
+recurring month `txinstance|<parentUuid>|<yyyymm>`,
 installment `installment|<parentUuid>|<installment_number>`.
 
 **Month keys in every derived name are `yyyymm`** (for example `202612`), on both apps. Not the

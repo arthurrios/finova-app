@@ -171,7 +171,7 @@ object GroupActivityNotifier {
      */
     val BOOKKEEPING_FIELDS: Set<String> = setOf(
         GroupWire.CREATED_BY, "budget_month_date", "unadjusted_date", "statement_uuid", "parent_transaction_uuid",
-        "settled_by_transaction_uuid", "cancelled_by_transaction_uuid", "statement_payment_uuid", "series_period",
+        "settled_by_transaction_uuid", "cancelled_by_transaction_uuid", "statement_payment_uuid", "series_period", "repeat_rule",
         "import_batch_uuid", "created_at",
     )
 

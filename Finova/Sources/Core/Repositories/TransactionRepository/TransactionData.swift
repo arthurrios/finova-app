@@ -60,6 +60,8 @@ enum TransactionError: Error, Equatable {
     case parentTransactionNotFound
     case concurrentModificationError
     case repositoryUnavailable
+    /// The end date is before the first day the repeat would fall on.
+    case repeatHasNoDates
 }
 
 enum TransactionMode: Int, CaseIterable, Codable {

@@ -28,6 +28,7 @@ import java.security.MessageDigest
  * the balance start month that syncs from an iPhone. Version 12 is family groups (`Migration11To12`):
  * `shared_group_id` + `created_by_uid` on every synced table, the `FamilyGroups` and
  * `FamilyGroupMembers` tables, and budgets and categories keyed by uuid, one month or key per space.
+ * Version 13 adds `transactions.repeat_rule` (`Migration12To13`): how a series repeats.
  */
 @Database(
     entities = [
@@ -77,12 +78,12 @@ abstract class FinovaDatabase : RoomDatabase() {
 
     companion object {
         /** The schema version. A backup made by a newer schema is refused (BackupService.validate). */
-        const val VERSION = 12
+        const val VERSION = 13
 
         fun open(context: Context, uid: String): FinovaDatabase {
             val deviceId = SyncDeviceId.current(context.applicationContext)
             return Room.databaseBuilder(context.applicationContext, FinovaDatabase::class.java, fileName(uid))
-                .addMigrations(Migration8To9(uid), Migration9To10(uid), Migration10To11, Migration11To12(uid))
+                .addMigrations(Migration8To9(uid), Migration9To10(uid), Migration10To11, Migration11To12(uid), Migration12To13)
                 .addCallback(syncClocks(deviceId))
                 .build()
                 .also { it.accountId = uid }

@@ -19,7 +19,13 @@ import com.arthurrios.finova.domain.model.BusinessDayRule
 import com.arthurrios.finova.domain.model.CreditCard
 import com.arthurrios.finova.domain.model.CreditCardStatement
 import com.arthurrios.finova.domain.model.Transaction
+import com.arthurrios.finova.domain.series.RepeatChange
+import com.arthurrios.finova.domain.series.RepeatPattern
+import com.arthurrios.finova.domain.series.RepeatPlan
+import com.arthurrios.finova.domain.series.RepeatSeries
 import com.arthurrios.finova.domain.series.SeriesDeleteOption
+import com.arthurrios.finova.domain.series.SeriesDeletion
+import com.arthurrios.finova.domain.series.SeriesEditOption
 import com.arthurrios.finova.domain.series.SeriesEdit
 import com.arthurrios.finova.domain.series.SeriesExclusion
 import com.arthurrios.finova.domain.series.SeriesRules
@@ -158,6 +164,64 @@ class FinanceRepository(
         return id
     }
 
+    /** The planner of repeats with their own rule, at the newest saved rates. [draft]: the edit being saved. */
+    private fun repeats(today: LocalDate, draft: TransactionDraft? = null) = RepeatSeries(
+        today,
+        convertForeign = { fx -> fxLatestMicros(fx.currency)?.let { com.arthurrios.finova.domain.fx.FxConversion.convert(fx, it, appCurrency()) } },
+        foreignEdit = { old, new ->
+            com.arthurrios.finova.domain.fx.FxEditPlanner.seriesRow(old, new, draft?.foreign, appCurrency()) { fxLatestMicros(it) }
+        },
+    )
+
+    /** A repeat with its own days, interval or end. Returns its first row. Throws [com.arthurrios.finova.domain.series.RepeatHasNoDates]. */
+    suspend fun addRepeat(draft: TransactionDraft, pattern: RepeatPattern, today: LocalDate = LocalDate.now()): Long = db.withTransaction {
+        val ids = save(repeats(today).create(draft, pattern))
+        settleCardRows()
+        ids.first()
+    }
+
+    /** Saves an edit of a row whose series has a rule, or gets one ([change]). */
+    suspend fun editRepeat(
+        rowId: Long, draft: TransactionDraft, option: SeriesEditOption, change: RepeatChange?, today: LocalDate = LocalDate.now(),
+    ) {
+        val made = DeleteAct.run(db) {
+            db.withTransaction {
+                val rows = db.transactions().getAll(g).map { it.toDomain() }
+                val target = rows.firstOrNull { it.id == rowId } ?: return@withTransaction emptyList()
+                val excluded = db.recurringExclusions().getAll().map { SeriesExclusion(it.parentId, it.seriesPeriod) }.toSet()
+                val gone = (excluded + db.transactions().deletedSlots(g).map { SeriesExclusion(it.parentId, it.slot) })
+                    .groupBy({ it.parentId }, { it.slot }).mapValues { it.value.toSet() }
+                val hidden = rows.filter { SeriesExclusion(it.id, it.slot) in excluded }.map { it.id }.toSet()
+                val plan = repeats(today, draft).edit(target, draft, option, change, rows, gone, hidden)
+                val ids = save(plan)
+                if (plan.removeIds.isNotEmpty()) {
+                    remove(SeriesDeletion(plan.removeIds, clearExclusionsFor = plan.removeIds, detach = plan.removeIds))
+                }
+                settleCardRows()
+                ids
+            }
+        }
+        if (made.isNotEmpty()) onMonthsMade(made)
+    }
+
+    /** Writes a plan's new and changed rows. Returns the ids of the new ones. Call inside a transaction. */
+    private suspend fun save(plan: RepeatPlan): List<Long> {
+        val dao = db.transactions()
+        dao.requireRows(plan.updates.map { it.id }, space, delete = false)
+        dao.requireRows(plan.removeIds.toList(), space, delete = true)
+        val saved = mutableMapOf<Long, Long>()
+        fun parentOf(row: com.arthurrios.finova.domain.model.Transaction) = row.parentTransactionId?.let { if (it < 0) saved[it] else it }
+        for (row in plan.inserts) {
+            val parent = parentOf(row)
+            val id = dao.insert(row.copy(id = 0, parentTransactionId = parent).toEntity(), space)
+            if (parent == null) dao.setParent(id, id, space)
+            identity.assignRepeat(id, row)
+            saved[row.id] = id
+        }
+        dao.updateAll(plan.updates.map { it.copy(parentTransactionId = parentOf(it)).toEntity() }, space)
+        return plan.inserts.map { saved.getValue(it.id) }
+    }
+
     /** An installment purchase: the hidden parent and every installment, created together. */
     suspend fun addInstallments(draft: TransactionDraft, count: Int): Long = db.withTransaction {
         val (parent, children) = SeriesRules.installmentSeries(draft, count)
@@ -251,7 +315,10 @@ class FinanceRepository(
     else materializeRecurringNow(today).also { ids -> if (ids.isNotEmpty()) onMonthsMade(ids) }.size
 
     private suspend fun materializeRecurringNow(today: LocalDate): List<Long> = db.withTransaction {
-        val rows = db.transactions().getAll(g).map { it.toDomain() }
+        val stored = db.transactions().getAll(g).map { it.toDomain() }
+        val ruled = if (stored.none { it.repeat != null }) emptyList()
+        else save(repeats(today).topUp(stored, db.transactions().deletedWithRule(g).map { it.toDomain() }))
+        val rows = if (ruled.isEmpty()) stored else db.transactions().getAll(g).map { it.toDomain() }
         // A deleted month is a tombstone row now (sync plan step 3d); the stored exclusions still
         // cover the months deleted before, and a series head's own month.
         val excluded = db.recurringExclusions().getAll().map { SeriesExclusion(it.parentId, it.seriesPeriod) }.toSet() +
@@ -259,11 +326,14 @@ class FinanceRepository(
         val missing = SeriesRules.missingOccurrences(rows, excluded, today) { fx ->
             fxLatestMicros(fx.currency)?.let { com.arthurrios.finova.domain.fx.FxConversion.convert(fx, it, appCurrency()) }
         }
-        if (missing.isEmpty()) return@withTransaction emptyList()
+        if (missing.isEmpty()) {
+            if (ruled.isNotEmpty()) settleCardRows()
+            return@withTransaction ruled
+        }
         val ids = db.transactions().insertAll(missing.map { it.toEntity() }, space)
         identity.assignTransactions(ids, missing)
         settleCardRows()
-        ids
+        ruled + ids
     }
 
     /** Saves an edited one-off. */
@@ -302,7 +372,17 @@ class FinanceRepository(
     private suspend fun deleteActed(transactionId: Long, option: SeriesDeleteOption): Unit = db.withTransaction {
         val rows = db.transactions().getAll(g).map { it.toDomain() }
         val target = rows.firstOrNull { it.id == transactionId } ?: return@withTransaction
-        val series = SeriesRules.deletion(target, option, rows)
+        remove(SeriesRules.deletion(target, option, rows))
+    }
+
+    /** Carries out a delete, with everything that must go or change with it. Call inside a transaction. */
+    private suspend fun remove(series: SeriesDeletion) {
+        val dao = db.transactions()
+        dao.requireRows(series.deleteIds.toList(), space, delete = true)
+        series.newParents.forEach { (id, parent) -> dao.setParentRow(id, parent) }
+        series.rules.forEach { (id, rule) -> dao.setRepeatRuleRow(id, rule) }
+        series.detach.chunked(500).forEach { dao.detachRows(it) }
+        val rows = dao.getAll(g).map { it.toDomain() }
         // Half of a statement payment never stays behind alone: an orphan debit charges for a
         // payment the invoice no longer shows, an orphan credit discounts an invoice nobody paid.
         val partners = series.deleteIds.flatMap { id -> rows.firstOrNull { it.id == id }?.let { StatementPayments.partners(it, rows) }.orEmpty() }

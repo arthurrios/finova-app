@@ -15,10 +15,22 @@ import java.time.YearMonth
 data class SeriesExclusion(val parentId: Long, val slot: YearMonth)
 
 /** What the user picks when deleting part of a series. Port of RecurringCleanupOption. */
-enum class SeriesDeleteOption { ThisOnly, ThisAndLater, All }
+enum class SeriesDeleteOption {
+    ThisOnly,
+    /** A repeat with several days a month: only this day (the 15th, not the 31st). Elsewhere = [ThisAndLater]. */
+    ThisDayAndLater,
+    ThisAndLater,
+    All,
+}
 
 /** What the user picks when editing one row of a recurring series. Port of RecurringEditOption. */
-enum class SeriesEditOption { ThisOnly, ThisAndLater, All }
+enum class SeriesEditOption {
+    ThisOnly,
+    /** See [SeriesDeleteOption.ThisDayAndLater]. */
+    ThisDayAndLater,
+    ThisAndLater,
+    All,
+}
 
 /**
  * The rows an edit rewrites. When the series splits: the old parent stops repeating, and the
@@ -42,6 +54,15 @@ data class SeriesDeletion(
     val addExclusions: Set<SeriesExclusion> = emptySet(),
     val clearExclusionsFor: Set<Long> = emptySet(),
     val stopRepeating: Set<Long> = emptySet(),
+    /**
+     * Rows that leave their series before they are deleted: a deleted row that is still in a series
+     * means "the user removed this one month", and it would never come back.
+     */
+    val detach: Set<Long> = emptySet(),
+    /** New `repeat_rule` text of rows that stay. */
+    val rules: Map<Long, String> = emptyMap(),
+    /** New series of rows, when their first row goes. */
+    val newParents: Map<Long, Long> = emptyMap(),
 )
 
 /** What the user typed in the add sheet, before it becomes rows. */
@@ -262,7 +283,7 @@ object SeriesRules {
         val parent = members.firstOrNull { it.id == parentId } ?: target
         val chosen = when (option) {
             SeriesEditOption.ThisOnly -> members.filter { it.id == target.id }
-            SeriesEditOption.ThisAndLater -> members.filter { it.slot >= target.slot }
+            SeriesEditOption.ThisDayAndLater, SeriesEditOption.ThisAndLater -> members.filter { it.slot >= target.slot }
             SeriesEditOption.All -> members
         }.sortedBy { it.slot }
         val anchorDay = parent.unadjusted.dayOfMonth
@@ -293,7 +314,7 @@ object SeriesRules {
             }
         }
 
-        val splits = option == SeriesEditOption.ThisAndLater && chosen.none { it.id == parentId }
+        val splits = (option == SeriesEditOption.ThisAndLater || option == SeriesEditOption.ThisDayAndLater) && chosen.none { it.id == parentId }
         if (!splits) return SeriesEdit(rewritten)
         val head = rewritten.first()
         // The new part repeats only if the series still did: a series the user already stopped
@@ -321,7 +342,7 @@ object SeriesRules {
     fun deletion(target: Transaction, option: SeriesDeleteOption, rows: List<Transaction>): SeriesDeletion =
         when (kindOf(target)) {
             SeriesKind.Simple -> SeriesDeletion(deleteIds = setOf(target.id))
-            SeriesKind.Recurring -> recurringDeletion(target, option, rows)
+            SeriesKind.Recurring -> if (target.repeat != null) RepeatSeries.deletion(target, option, rows) else recurringDeletion(target, option, rows)
             SeriesKind.Installments -> installmentDeletion(target, option, rows)
         }
 
@@ -334,7 +355,7 @@ object SeriesRules {
                 deleteIds = if (isParent) emptySet() else setOf(target.id),
                 addExclusions = setOf(SeriesExclusion(parentId, target.slot)),
             )
-            SeriesDeleteOption.ThisAndLater -> {
+            SeriesDeleteOption.ThisDayAndLater, SeriesDeleteOption.ThisAndLater -> {
                 val doomed = members.filter { it.slot >= target.slot }.map { it.id }.toSet()
                 if (parentId in doomed) {
                     SeriesDeletion(deleteIds = members.map { it.id }.toSet(), clearExclusionsFor = setOf(parentId))
@@ -355,7 +376,7 @@ object SeriesRules {
         val number = target.installmentNumber ?: 1
         val doomed = when (option) {
             SeriesDeleteOption.ThisOnly -> setOf(target.id)
-            SeriesDeleteOption.ThisAndLater -> children.filter { (it.installmentNumber ?: 0) >= number }.map { it.id }.toSet()
+            SeriesDeleteOption.ThisDayAndLater, SeriesDeleteOption.ThisAndLater -> children.filter { (it.installmentNumber ?: 0) >= number }.map { it.id }.toSet()
             SeriesDeleteOption.All -> children.map { it.id }.toSet()
         }
         // The hidden parent goes once no installment is left.

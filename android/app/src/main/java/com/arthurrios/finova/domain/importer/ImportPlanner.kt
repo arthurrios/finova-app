@@ -247,6 +247,9 @@ object DeterministicIdentity {
 
     fun monthKey(month: java.time.YearMonth): Int = month.year * 100 + month.monthValue
 
+    /** One row per (repeat, day of the repeat, date). [day] is yyyymmdd. See `RepeatRule`. */
+    fun repeatInstance(group: String, lane: String, day: String): String = v5("txrepeat|$group|$lane|$day")
+
     /** One recurring month per (series, month). */
     fun recurringInstance(parentUuid: String, slot: java.time.YearMonth): String =
         v5("txinstance|$parentUuid|${monthKey(slot)}")

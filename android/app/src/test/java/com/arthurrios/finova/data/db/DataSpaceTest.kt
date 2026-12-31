@@ -40,6 +40,9 @@ class DataSpaceTest {
         override suspend fun getAll(space: String?) = rows.values.filter { !it.isDeleted && it.sharedGroupId == space }
         override suspend fun getById(id: Long, space: String?) = rows[id]?.takeIf { it.sharedGroupId == space }
         override suspend fun deletedSlots(space: String?) = emptyList<DeletedSlot>()
+        override suspend fun deletedWithRule(space: String?) = rows.values.filter { it.isDeleted && it.repeatRule != null && it.sharedGroupId == space }
+        override suspend fun detachRows(ids: List<Long>) = ids.forEach { id -> rows[id]?.let { rows[id] = it.copy(parentTransactionId = id, repeatRule = null) } }
+        override suspend fun setRepeatRuleRow(id: Long, rule: String?) { rows[id] = rows.getValue(id).copy(repeatRule = rule) }
         override suspend fun uuidOf(id: Long) = rows[id]?.uuid
         override suspend fun setUuid(id: Long, uuid: String) {}
         override suspend fun ownerOf(id: Long) = rows[id]?.let { RowOwner(it.sharedGroupId, it.createdByUid) }

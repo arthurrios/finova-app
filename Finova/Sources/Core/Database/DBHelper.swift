@@ -3043,6 +3043,9 @@ class DBHelper {
         // which is exactly right for existing rows because nothing has ever shifted them.
         try addColumnIfNotExists(
             table: "Transactions", column: "series_period", definition: "INTEGER")
+        // How the row's series repeats (`RepeatRule`). NULL: a plain monthly series, or no series.
+        try addColumnIfNotExists(
+            table: "Transactions", column: "repeat_rule", definition: "TEXT")
     }
 
     /// Deterministic per-record version for conflict resolution. `rev` is a logical clock
@@ -3293,8 +3296,11 @@ class DBHelper {
     /// 2. A row that matches a live series (same account, ledger, title, category, type and day,
     ///    started on or before it) joins that series. Here it already blocked that month for the
     ///    series (same fingerprint), so the series makes the same months as before.
-    /// 3. Any other row becomes a one-off row. No live series here matches it, so nothing changes;
-    ///    it just stops another device from taking it for a series.
+    /// 3. Any other rows with the same title, category, type, card and day become one stopped series:
+    ///    the first is the head and does not repeat, so no device makes months from it. An edit or
+    ///    delete of "this and future" still reaches them all. Until 2026-12-30 each became a one-off
+    ///    row, and the user had to change every month by hand (503 rows on a real phone).
+    /// 4. A row with no such partner becomes a one-off row.
     ///
     /// Installments whose parent id points at a row this device does not hold, with no parent uuid.
     ///
@@ -3488,7 +3494,36 @@ class DBHelper {
             adopted += changed
         }
 
-        // 3. The rest become one-off rows.
+        // 3. The rest keep together as stopped series. One row per month, by slot and by date: the
+        //    clean-ups delete a second row of a series in the same month.
+        let left = queryRows("""
+            SELECT c.id AS id, c.title AS title, c.category AS category, c.type AS type,
+                   IFNULL(c.credit_card_id, 0) AS card, \(day("c")) AS day, \(start("c")) AS slot,
+                   strftime('%Y-%m', c.date, 'unixepoch', 'localtime') AS month
+              FROM Transactions c
+             WHERE \(live) AND c.user_id IS ? AND c.shared_group_id IS NULL AND \(dangling) AND c.installment_number IS NULL
+             ORDER BY slot, c.id;
+            """, [userId])
+        var stoppedSeries: [[String]: [(id: Int, slot: Int, month: String)]] = [:]
+        for row in left {
+            guard let id = row["id"] as? Int, let slot = row["slot"] as? Int, let month = row["month"] as? String,
+                  let title = row["title"] as? String, let category = row["category"] as? String,
+                  let type = row["type"] as? String, let day = row["day"] as? String else { continue }
+            let key = [title, category, type, "\(row["card"] as? Int ?? 0)", day]
+            guard !(stoppedSeries[key] ?? []).contains(where: { $0.slot == slot || $0.month == month }) else { continue }
+            stoppedSeries[key, default: []].append((id, slot, month))
+        }
+        var kept = 0
+        for rows in stoppedSeries.values where rows.count > 1 {
+            let head = rows[0].id
+            runStatement("UPDATE Transactions SET parent_transaction_id = ?, is_recurring = 0 WHERE id = ?;", [head, head])
+            for row in rows.dropFirst() {
+                runStatement("UPDATE Transactions SET parent_transaction_id = ? WHERE id = ?;", [head, row.id])
+            }
+            kept += rows.count
+        }
+
+        // 4. A row with no partner becomes a one-off row.
         let rest = queryRows("""
             SELECT c.id AS id FROM Transactions c
              WHERE \(live) AND c.user_id IS ? AND c.shared_group_id IS NULL AND \(dangling) AND c.installment_number IS NULL;
@@ -3497,12 +3532,12 @@ class DBHelper {
             runStatement("UPDATE Transactions SET parent_transaction_id = NULL, is_recurring = 0 WHERE id = ?;", [id])
         }
 
-        if !heads.isEmpty || adopted > 0 || !rest.isEmpty {
-            logWarning("[Series] Dead parent pointers: \(heads.count) series head(s) fixed, \(adopted) row(s) rejoined their series, \(rest.count) made one-off")
+        if !heads.isEmpty || adopted > 0 || kept > 0 || !rest.isEmpty {
+            logWarning("[Series] Dead parent pointers: \(heads.count) series head(s) fixed, \(adopted) row(s) rejoined their series, \(kept) kept as stopped series, \(rest.count) made one-off")
             TransactionRepository.invalidateCache()
         }
 
-        // 4. Budget allocations, same rule. The top-up here only extends a row with no parent, so a
+        // 5. Budget allocations, same rule. The top-up here only extends a row with no parent, so a
         //    row whose parent is gone makes no months here. It arrived elsewhere with no parent and
         //    still recurring, and that device extended it for years (real two-device run,
         //    2026-12-11: 141 allocations, R$ 83,030 of budget that no device had). It loses the dead

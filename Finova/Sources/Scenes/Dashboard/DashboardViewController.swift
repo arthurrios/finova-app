@@ -2688,6 +2688,12 @@ extension DashboardViewController {
         }
         
         alertController.addAction(deleteCurrentAction)
+        if let title = RepeatSeries.oneDayTitle(for: transactionId, deleting: true) {
+            alertController.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+                self?.performComplexTransactionDeletion(
+                    transactionId: transactionId, cleanupOption: .futureThisDay, indexPath: indexPath, completion: completion)
+            })
+        }
         alertController.addAction(deleteFutureAction)
         alertController.addAction(deleteAllAction)
         alertController.addAction(cancelAction)

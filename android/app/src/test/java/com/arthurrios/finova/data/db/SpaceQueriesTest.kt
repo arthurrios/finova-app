@@ -22,7 +22,7 @@ class SpaceQueriesTest {
     @Suppress("UNCHECKED_CAST")
     private val entities: List<Map<String, Any?>> by lazy {
         val dir = listOf("schemas", "app/schemas").map { File(it, "com.arthurrios.finova.data.db.FinovaDatabase") }.first { it.exists() }
-        ((SyncJson.parse(File(dir, "12.json").readText()) as Map<String, Any?>)["database"] as Map<String, Any?>)["entities"] as List<Map<String, Any?>>
+        ((SyncJson.parse(File(dir, "13.json").readText()) as Map<String, Any?>)["database"] as Map<String, Any?>)["entities"] as List<Map<String, Any?>>
     }
 
     private val tables = listOf(

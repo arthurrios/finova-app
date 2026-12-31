@@ -1,0 +1,333 @@
+//
+//  RepeatOptionsViewController.swift
+//  Finova
+//
+//  How often a transaction repeats, on which days, and until when.
+//
+
+import UIKit
+
+final class RepeatOptionsViewController: UITableViewController {
+  private var pattern: RepeatPattern
+  private let date: Date
+  /// Other series that look like the same money (edit only).
+  private let joinable: [JoinableSeries]
+  private var joining: Set<Int> = []
+  private let daysAtStart: Int
+  private let onDone: (RepeatPattern, Set<Int>) -> Void
+
+  private enum Section { case every, days, end, join, preview }
+  private var sections: [Section] {
+    [.every] + (pattern.unit == .month ? [.days] : []) + [.end]
+      + (pattern.unit == .month && !joinable.isEmpty ? [.join] : []) + [.preview]
+  }
+
+  init(
+    pattern: RepeatPattern, date: Date, joinable: [JoinableSeries] = [],
+    onDone: @escaping (RepeatPattern, Set<Int>) -> Void
+  ) {
+    self.pattern = pattern
+    self.date = date
+    self.joinable = joinable
+    self.onDone = onDone
+    daysAtStart = pattern.days.count
+    super.init(style: .insetGrouped)
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    title = "repeat.title".localized
+    GroupsUI.styleTable(tableView)
+    navigationItem.leftBarButtonItem = UIBarButtonItem(
+      systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+    navigationItem.rightBarButtonItem = UIBarButtonItem(
+      systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.done() })
+    navigationItem.rightBarButtonItem?.accessibilityIdentifier = "repeat.done"
+    updateDone()
+  }
+
+  private var firstDay: DayNumber { RepeatCalendar.number(date) }
+
+  /// The next dates, as they will be saved for a last workday.
+  private var nextDates: [Date] {
+    let rule = RepeatRule(group: "preview", pattern: pattern, from: firstDay)
+    return rule.occurrences(from: firstDay, through: firstDay + 40_000).prefix(4).compactMap {
+      RepeatCalendar.date($0.isLastWorkday ? RepeatCalendar.lastWorkday($0.day) : $0.day)
+    }
+  }
+
+  private func updateDone() { navigationItem.rightBarButtonItem?.isEnabled = !nextDates.isEmpty }
+
+  private func changed(reload: Bool = true) {
+    updateDone()
+    if reload { tableView.reloadData() } else {
+      guard let index = sections.firstIndex(of: .preview) else { return }
+      tableView.reloadSections([index], with: .none)
+    }
+  }
+
+  // MARK: - Done
+
+  private func done() {
+    // A day was added by hand, and there is another series for the same money: without this question
+    // the user would get that day twice.
+    let left = joinable.filter { !joining.contains($0.headId) }
+    guard pattern.unit == .month, pattern.days.count > daysAtStart + joining.count, let other = left.first else {
+      return finish()
+    }
+    let alert = UIAlertController(
+      title: "repeat.join.ask.title".localized, message: "repeat.join.ask.message".localized(other.day),
+      preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "repeat.join.ask.yes".localized, style: .default) { [weak self] _ in
+      self?.joining.insert(other.headId)
+      self?.finish()
+    })
+    alert.addAction(UIAlertAction(title: "repeat.join.ask.no".localized, style: .default) { [weak self] _ in
+      self?.finish()
+    })
+    alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+    present(alert, animated: true)
+  }
+
+  private func finish() {
+    // Fewer days than series to join would delete one of them.
+    let kept = pattern.unit == .month && pattern.days.count > joining.count ? joining : []
+    onDone(pattern, kept)
+    dismiss(animated: true)
+  }
+
+  // MARK: - Table
+
+  override func numberOfSections(in tableView: UITableView) -> Int { sections.count }
+
+  override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+    switch sections[section] {
+    case .every: return 2
+    case .days: return 2
+    case .end: return pattern.until == nil ? 1 : 2
+    case .join: return joinable.count
+    case .preview: return 1
+    }
+  }
+
+  override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+    switch sections[section] {
+    case .every: return "repeat.section.every".localized
+    case .days: return "repeat.section.days".localized
+    case .end: return "repeat.section.end".localized
+    case .join: return "repeat.section.join".localized
+    case .preview: return "repeat.section.preview".localized
+    }
+  }
+
+  override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+    switch sections[section] {
+    case .every: return pattern.unit == .week ? "repeat.footer.week".localized(RepeatPattern.weekday(of: date)) : nil
+    case .days: return "repeat.footer.days".localized
+    case .join: return "repeat.footer.join".localized
+    case .end, .preview: return nil
+    }
+  }
+
+  override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+    let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+    cell.selectionStyle = .none
+    cell.backgroundColor = GroupsUI.cardRow
+    cell.tintColor = Colors.mainMagenta
+
+    switch (sections[indexPath.section], indexPath.row) {
+    case (.every, 0):
+      let control = segment(["repeat.unit.weeks".localized, "repeat.unit.months".localized],
+                            selected: pattern.unit == .week ? 0 : 1) { [weak self] index in self?.pick(unit: index == 0 ? .week : .month) }
+      fill(cell, with: control)
+    case (.every, _):
+      let one = RepeatPattern(unit: pattern.unit, every: pattern.every)
+      setText(cell, one.everyText)
+      let stepper = UIStepper()
+      stepper.minimumValue = Double(RepeatPattern.everyRange.lowerBound)
+      stepper.maximumValue = Double(RepeatPattern.everyRange.upperBound)
+      stepper.value = Double(pattern.every)
+      stepper.accessibilityIdentifier = "repeat.every"
+      stepper.accessibilityLabel = "repeat.section.every".localized
+      stepper.addAction(UIAction { [weak self, weak stepper, weak cell] _ in
+        guard let self, let stepper else { return }
+        self.pattern.every = Int(stepper.value)
+        if let cell { self.setText(cell, RepeatPattern(unit: self.pattern.unit, every: self.pattern.every).everyText) }
+        self.changed(reload: false)
+      }, for: .valueChanged)
+      cell.accessoryView = stepper
+    case (.days, 0):
+      let grid = DayGrid(selected: pattern.days.filter { $0 != .lastWorkday }) { [weak self] days in
+        guard let self else { return }
+        self.pick(days: days + self.pattern.days.filter { $0 == .lastWorkday })
+      }
+      fill(cell, with: grid)
+    case (.days, _):
+      setText(cell, "repeat.lastWorkday.row".localized)
+      cell.accessoryView = toggle(pattern.days.contains(.lastWorkday), id: "repeat.lastWorkday") { [weak self] on in
+        guard let self else { return }
+        self.pick(days: self.pattern.days.filter { $0 != .lastWorkday } + (on ? [.lastWorkday] : []))
+      }
+    case (.end, 0):
+      let control = segment(["repeat.end.never".localized, "repeat.end.date".localized],
+                            selected: pattern.until == nil ? 0 : 1) { [weak self] index in
+        guard let self else { return }
+        self.pattern.until = index == 0 ? nil
+          : RepeatCalendar.calendar.date(byAdding: .year, value: 1, to: max(self.date, Date())).map(RepeatCalendar.number)
+        self.changed()
+      }
+      fill(cell, with: control)
+    case (.end, _):
+      setText(cell, "repeat.end.last".localized)
+      let picker = UIDatePicker()
+      picker.datePickerMode = .date
+      picker.preferredDatePickerStyle = .compact
+      picker.minimumDate = date
+      picker.date = pattern.until.flatMap(RepeatCalendar.date) ?? date
+      picker.accessibilityIdentifier = "repeat.end.picker"
+      picker.addAction(UIAction { [weak self, weak picker] _ in
+        guard let self, let picker else { return }
+        self.pattern.until = RepeatCalendar.number(picker.date)
+        self.changed(reload: false)
+      }, for: .valueChanged)
+      picker.sizeToFit()
+      cell.accessoryView = picker
+    case (.join, let row):
+      let other = joinable[row]
+      setText(cell, "repeat.join.row".localized(other.day, other.count))
+      cell.accessoryView = toggle(joining.contains(other.headId), id: "repeat.join") { [weak self] on in self?.join(other, on) }
+    case (.preview, _):
+      let text = nextDates.map { DateFormatter.fullDateFormatter.string(from: $0) }.joined(separator: "\n")
+      setText(cell, text.isEmpty ? "repeat.preview.none".localized : text)
+    }
+    return cell
+  }
+
+  // MARK: - Changes
+
+  private func pick(unit: RepeatPattern.Unit) {
+    guard unit != pattern.unit else { return }
+    pattern.unit = unit
+    pattern.days = unit == .month ? [.day(firstDay % 100)] : []
+    joining = []
+    changed()
+  }
+
+  private func pick(days: [RepeatDay]) {
+    pattern.days = days.sorted()
+    if pattern.days.count <= joining.count { joining = [] }
+    changed(reload: false)
+    if let index = sections.firstIndex(of: .join) { tableView.reloadSections([index], with: .none) }
+  }
+
+  private func join(_ other: JoinableSeries, _ on: Bool) {
+    let day = RepeatDay.day(other.day)
+    if on {
+      joining.insert(other.headId)
+      if !pattern.days.contains(day) { pattern.days = (pattern.days + [day]).sorted() }
+    } else {
+      joining.remove(other.headId)
+      if pattern.days.count > 1 { pattern.days.removeAll { $0 == day } }
+    }
+    changed()
+  }
+
+  // MARK: - Cells
+
+  private func setText(_ cell: UITableViewCell, _ text: String) {
+    var content = cell.defaultContentConfiguration()
+    content.text = text
+    content.textProperties.font = Fonts.textSM.font
+    content.textProperties.color = Colors.gray700
+    content.textProperties.numberOfLines = 0
+    cell.contentConfiguration = content
+  }
+
+  private func fill(_ cell: UITableViewCell, with view: UIView) {
+    view.translatesAutoresizingMaskIntoConstraints = false
+    cell.contentView.addSubview(view)
+    NSLayoutConstraint.activate([
+      view.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: Metrics.spacing3),
+      view.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -Metrics.spacing3),
+      view.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: Metrics.spacing4),
+      view.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -Metrics.spacing4),
+    ])
+  }
+
+  private func segment(_ titles: [String], selected: Int, _ change: @escaping (Int) -> Void) -> UISegmentedControl {
+    let control = UISegmentedControl(items: titles)
+    control.selectedSegmentIndex = selected
+    control.addAction(UIAction { [weak control] _ in
+      if let control { change(control.selectedSegmentIndex) }
+    }, for: .valueChanged)
+    return control
+  }
+
+  private func toggle(_ on: Bool, id: String, _ change: @escaping (Bool) -> Void) -> UISwitch {
+    let control = UISwitch()
+    control.isOn = on
+    control.onTintColor = Colors.mainMagenta
+    control.accessibilityIdentifier = id
+    control.addAction(UIAction { [weak control] _ in if let control { change(control.isOn) } }, for: .valueChanged)
+    return control
+  }
+}
+
+private extension RepeatPattern {
+  var everyText: String {
+    switch unit {
+    case .week: return every == 1 ? "repeat.everyWeek".localized : "repeat.everyWeeks".localized(every)
+    case .month: return every == 1 ? "repeat.everyMonth".localized : "repeat.everyMonths".localized(every)
+    }
+  }
+}
+
+/// The days 1 to 31, seven in a row like a calendar. Several can be on.
+private final class DayGrid: UIStackView {
+  private var selected: [RepeatDay]
+  private let onChange: ([RepeatDay]) -> Void
+
+  init(selected: [RepeatDay], onChange: @escaping ([RepeatDay]) -> Void) {
+    self.selected = selected
+    self.onChange = onChange
+    super.init(frame: .zero)
+    axis = .vertical
+    spacing = Metrics.spacing1
+    for first in stride(from: 1, through: 31, by: 7) {
+      let row = UIStackView()
+      row.distribution = .fillEqually
+      row.spacing = Metrics.spacing1
+      for day in first..<(first + 7) { row.addArrangedSubview(day <= 31 ? button(day) : UIView()) }
+      addArrangedSubview(row)
+    }
+  }
+
+  required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  private func button(_ number: Int) -> UIButton {
+    let button = UIButton(type: .custom)
+    button.setTitle(String(number), for: .normal)
+    button.titleLabel?.font = Fonts.textSM.font
+    button.layer.cornerRadius = CornerRadius.large
+    button.heightAnchor.constraint(equalToConstant: 40).isActive = true
+    button.accessibilityIdentifier = "repeat.day.\(number)"
+    style(button, on: selected.contains(.day(number)))
+    button.addAction(UIAction { [weak self, weak button] _ in
+      guard let self, let button else { return }
+      let day = RepeatDay.day(number)
+      let on = !self.selected.contains(day)
+      if on { self.selected.append(day) } else { self.selected.removeAll { $0 == day } }
+      self.style(button, on: on)
+      self.onChange(self.selected)
+    }, for: .touchUpInside)
+    return button
+  }
+
+  private func style(_ button: UIButton, on: Bool) {
+    button.backgroundColor = on ? Colors.accentFill : .clear
+    button.setTitleColor(on ? .white : Colors.gray700, for: .normal)
+    button.accessibilityTraits = on ? [.button, .selected] : .button
+  }
+}

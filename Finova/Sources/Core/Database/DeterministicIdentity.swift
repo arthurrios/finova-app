@@ -90,6 +90,11 @@ enum DeterministicIdentity {
     // unique within that parent). The prefixes keep the keyspaces apart, so a transaction instance
     // and an allocation instance for the same month can never collide.
 
+    /// One row per (repeat, day of the repeat, date). `day` is yyyymmdd. See `RepeatRule`.
+    static func repeatInstance(group: String, lane: String, day: Int) -> String {
+        v5("txrepeat|\(group)|\(lane)|\(day)")
+    }
+
     /// One recurring transaction instance per (series, month).
     static func recurringInstance(parentUuid: String, monthDate: Int) -> String {
         v5("txinstance|\(parentUuid)|\(monthKey(monthDate))")

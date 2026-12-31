@@ -211,7 +211,14 @@ class DashboardViewModel(
                 }
                 AddMode.Recurring -> {
                     // The series' first month is its parent row; the parts go to every month made.
-                    val parentId = repository.addRecurring(draft, today())
+                    // Its own days, interval or end: the rows carry a rule. A plain monthly repeat stays as it was.
+                    val pattern = request.repeat?.takeUnless { it.isPlainMonthly(draft.date) }
+                    val parentId = if (pattern == null) repository.addRecurring(draft, today())
+                    else try {
+                        repository.addRepeat(draft, pattern, today())
+                    } catch (e: com.arthurrios.finova.domain.series.RepeatHasNoDates) {
+                        return@launch // The form asks for a date that fits before it saves.
+                    }
                     saveSeriesSplit(parentId, request)
                 }
                 AddMode.Installments -> {
