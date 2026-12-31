@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug builds only: the screen used to take paywall screenshots. Not in release. -->
+<!-- Debug builds only: screens for tests and paywall screenshots. Not in release. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity
             android:name=".debug.ScreenshotActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <!-- tools/drive-file-test: can a member open the owner's files with drive.file? -->
+        <activity
+            android:name=".debug.DrivePickTestActivity"
             android:exported="true"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>
